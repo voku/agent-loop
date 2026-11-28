@@ -178,6 +178,26 @@ the wrong content; these cases get host work instead:
   a clean candidate worktree with `--workspace`.
 - The Run already recorded its Learning decision: start a new Contract revision.
 
+One case is not a changed candidate at all. After a squash merge, the owner
+checkout's committed `HEAD` can hold every reviewed change next to other
+committed work on the same files, such as another task's changelog entry. Loop
+reports `merged_with_other_work` and names no recovery when three things hold:
+the scope has no uncommitted change, every path the candidate changed is in
+scope, and `HEAD`'s version of each such path is the reviewed version with lines
+only inserted. Loop instead names a commit that has exactly the reviewed tree on
+the governed base. It writes that commit itself, and no ref points at it.
+Finish there and switch back:
+
+```bash
+git switch --detach <commit> && agent-loop finish <task-id>
+git switch -
+```
+
+A merge that removes or rewrites a reviewed line is still a changed candidate.
+The canonical order avoids this case altogether. Once verify and the exact-head
+CI of the pull request pass, run `finish` (review acknowledgement and Learning)
+at the reviewed head, then merge.
+
 Loop does not recover on its own; the owner supplies the content-addressed
 candidate to:
 

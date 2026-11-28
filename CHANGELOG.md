@@ -11,6 +11,10 @@
 
 - The synced router block and the `agent-loop-surgical-edit` skill now send PHP renames, moves and removals to the plan route: `map plan-capabilities`, the matching `map <kind>-plan`, then `edit refactor` (dry-run, apply, `edit refactor verify`). Before, no instruction an agent loads named this route, so agents hand-edited refactors that agent-edit could apply and verify. Hand-editing stays the fallback when no executable plan type fits; `blocked` and `review_required` plans are never overridden.
 
+### Fixed
+
+- A squash merge no longer turns a finished candidate into a recovery case. Before, `finish` after merging blocked whenever main also carried other work on an in-scope file, such as another task's `CHANGELOG.md` entry. It named `pipeline recover`, which means a new build and two fresh reviews for a merge (GH-1141 hit this after #1232). Now, when the owner checkout's committed `HEAD` holds every reviewed change with lines only inserted next to it, and nothing in the scope is uncommitted, the drift gate reports `merged_with_other_work`. It names a deterministic commit with exactly the reviewed tree on the governed base: `git switch --detach <commit> && agent-loop finish <task>`, then `git switch -`. A merge that removes or rewrites a reviewed line is still a changed candidate. `docs/workflow/lifecycle.md` now states the canonical order: verify, exact-head CI, `finish` at the reviewed head, then merge (#1237).
+
 ## [0.20.110] - 2026-11-28
 
 ### Added

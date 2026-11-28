@@ -236,6 +236,11 @@ final readonly class WorkflowCloseReadinessInspector
             return 'the workspace changed after the reviewed candidate ' . $reviewedCandidate
                 . ' and holds base content again on a path that candidate changed; adopt the reviewed candidate from its worktree (or restore those paths) before agent-loop pipeline recover ' . $taskId . ' or finish';
         }
+        if ($kind === 'merged_with_other_work' && $observed !== null) {
+            return 'the owner checkout\'s HEAD holds the reviewed candidate ' . $reviewedCandidate
+                . ' merged with other committed work on the approved scope, so it is no new candidate and needs no recovery; finish against the reviewed content: git switch --detach ' . $observed
+                . ' && agent-loop finish ' . $taskId . ', then git switch - (commit ' . $observed . ' has exactly the reviewed tree; finish at the reviewed head before merging avoids this)';
+        }
         if ($kind === 'changed_with_foreign_files') {
             return 'the owner checkout changed the approved scope after the reviewed candidate ' . $reviewedCandidate
                 . ' and also holds unrelated changes outside the scope; set those aside, or move the changed candidate into a clean worktree and run agent-loop pipeline recover ' . $taskId . ' --candidate <its candidate> --workspace <that worktree>';
