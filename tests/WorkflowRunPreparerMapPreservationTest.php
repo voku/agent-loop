@@ -113,6 +113,31 @@ final class WorkflowRunPreparerMapPreservationTest extends TestCase
         self::assertSame($before, file_get_contents($this->governedIndex()));
     }
 
+    public function testConfiguredPhpScopeDoesNotReplaceExistingMixedBackend(): void
+    {
+        $this->buildStructuralIndexOfSrc();
+        file_put_contents($this->root . '/.agent-loop/init.json', '{"map":{"paths":["scripts"]}}');
+        file_put_contents(
+            $this->governedIndex(),
+            str_replace(
+                'simple-php-code-parser+structural-only',
+                'simple-php-code-parser+typescript-compiler+structural-only',
+                (string) file_get_contents($this->governedIndex()),
+            ),
+        );
+        $before = (string) file_get_contents($this->governedIndex());
+
+        try {
+            (new WorkflowRunPreparer($this->root))->reconcileDiscovery($this->contract());
+            self::fail('Configured paths must not replace a mixed backend with PHP-only coverage.');
+        } catch (RuntimeException $exception) {
+            self::assertStringContainsString('left untouched', $exception->getMessage());
+            self::assertStringContainsString('Incompatible existing map backend', $exception->getMessage());
+        }
+
+        self::assertSame($before, file_get_contents($this->governedIndex()));
+    }
+
     private function buildStructuralIndexOfSrc(): void
     {
         $artifacts = MapArtifactPaths::forProject($this->root, $this->root . '/.agent-loop/map');

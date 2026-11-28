@@ -110,19 +110,7 @@ final readonly class InitMapSettings
                 return [null, 'map.paths entries must be plain project-relative directories'];
             }
 
-            $resolved = realpath(rtrim($this->rootPath, '/\\') . '/' . $path);
-            $normalizedRoot = rtrim(str_replace('\\', '/', $root), '/');
-            $normalizedResolved = $resolved === false ? null : rtrim(str_replace('\\', '/', $resolved), '/');
-            $prefix = ($normalizedRoot === '' ? '/' : $normalizedRoot . '/');
-            $withinRoot = $normalizedResolved !== null && (
-                (PHP_OS_FAMILY === 'Windows'
-                    ? strcasecmp($normalizedResolved, $normalizedRoot) === 0
-                    : $normalizedResolved === $normalizedRoot)
-                || (PHP_OS_FAMILY === 'Windows'
-                    ? strncasecmp($normalizedResolved, $prefix, strlen($prefix)) === 0
-                    : str_starts_with($normalizedResolved, $prefix))
-            );
-            if ($resolved === false || !is_dir($resolved) || !$withinRoot) {
+            if (!self::isProjectDirectory($root, $path)) {
                 return [null, 'map.paths entry ' . json_encode($path) . ' is not an existing project-relative directory'];
             }
 
@@ -130,5 +118,21 @@ final readonly class InitMapSettings
         }
 
         return [array_values(array_unique($paths)), null];
+    }
+
+    /** The root is canonical; only Windows treats a backslash as a directory separator. */
+    public static function isProjectDirectory(string $root, string $path): bool
+    {
+        $resolved = realpath($root . '/' . $path);
+        if ($resolved === false || !is_dir($resolved)) {
+            return false;
+        }
+
+        if (PHP_OS_FAMILY === 'Windows') {
+            $root = strtolower(str_replace('\\', '/', $root));
+            $resolved = strtolower(str_replace('\\', '/', $resolved));
+        }
+
+        return $resolved === $root || str_starts_with($resolved, rtrim($root, '/') . '/');
     }
 }

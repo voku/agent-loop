@@ -456,10 +456,7 @@ final readonly class InitWizardCommand
     private function isProjectDirectory(string $path): bool
     {
         $root = realpath($this->rootPath);
-        $resolved = realpath($this->rootPath . '/' . $path);
-
-        return $root !== false && $resolved !== false && is_dir($resolved)
-            && ($resolved === $root || str_starts_with($resolved, rtrim($root, '/') . '/'));
+        return $root !== false && InitMapSettings::isProjectDirectory($root, $path);
     }
 
     /**

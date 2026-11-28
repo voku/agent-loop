@@ -72,6 +72,27 @@ final class InitConfigLoaderTest extends TestCase
         }
     }
 
+    public function testUnixBackslashInProjectRootDoesNotAliasAnOutsideDirectory(): void
+    {
+        if (PHP_OS_FAMILY === 'Windows') {
+            self::markTestSkipped('Literal backslashes in directory names are Unix-specific.');
+        }
+
+        $parent = $this->tempDir();
+        $root = $parent . '/map\\project';
+        mkdir($root . '/src', 0o775, true);
+        mkdir($parent . '/map/project/private', 0o775, true);
+        symlink($parent . '/map/project/private', $root . '/scope');
+        $warnings = [];
+        $settings = new \voku\AgentLoop\Init\InitMapSettings($root);
+
+        self::assertSame(['src'], $settings->read((object) ['paths' => ['src']], $warnings)['paths']);
+        self::assertSame([], $warnings);
+        $invalid = $settings->read((object) ['paths' => ['scope']], $warnings);
+        self::assertNull($invalid['paths']);
+        self::assertNotNull($invalid['paths_error']);
+    }
+
     public function testAbsoluteConfigPathsWorkForWindowsAndUnixProjectRoots(): void
     {
         // Verify the path passed to is_file(), without depending on a Windows

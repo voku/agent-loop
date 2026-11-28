@@ -661,16 +661,19 @@ final readonly class InitRecommendCommand
 
         foreach ($candidates as $candidate) {
             $path = rtrim(str_replace('\\', '/', $candidate), '/');
+            while (str_starts_with($path, './')) {
+                $path = substr($path, 2);
+            }
             if ($path === '.') {
                 // A literal project-root scope is valid, but should not be expanded to
                 // a guessed list of directories. The caller must confirm it.
                 return ['.'];
             }
-            if ($path === '' || str_starts_with($path, '/') || preg_match('/\A[a-zA-Z0-9_.\/-]+\z/', $path) !== 1 || in_array('..', explode('/', $path), true)) {
+            if (preg_match('#\A[A-Za-z0-9_.][A-Za-z0-9._/-]*\z#', $path) !== 1
+                || in_array('.', explode('/', $path), true) || in_array('..', explode('/', $path), true)) {
                 continue;
             }
-            $resolved = realpath($root . '/' . $path);
-            if ($resolved === false || !is_dir($resolved) || !str_starts_with($resolved, $root . '/')) {
+            if (!InitMapSettings::isProjectDirectory($root, $path)) {
                 continue;
             }
             $paths[] = $path;

@@ -331,7 +331,7 @@ PHP,
         mkdir($this->root . '/lib', 0o775, true);
         file_put_contents($this->root . '/phpstan.neon', "includes:\n  - other.neon\nparameters:\n  paths: %dynamicPath%\n");
         file_put_contents($this->root . '/composer.json', json_encode([
-            'autoload' => ['psr-4' => ['Acme\\' => ['app/', 'lib/'], 'Outside\\' => '../outside']],
+            'autoload' => ['psr-4' => ['Acme\\' => ['./app/', 'lib/'], 'Outside\\' => '../outside']],
         ], JSON_THROW_ON_ERROR));
 
         $report = (new InitRecommendCommand($this->root))->inspect();

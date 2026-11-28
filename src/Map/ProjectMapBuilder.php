@@ -99,6 +99,7 @@ final readonly class ProjectMapBuilder
     public function rebuild(MapArtifactPaths $artifacts, array $scope): AgentMapIndex
     {
         $indexPath = $artifacts->indexJson();
+        $scope = array_values(array_unique([...$this->paths, ...$scope]));
         try {
             $existing = $this->existingMap($indexPath);
         } catch (Throwable $exception) {
@@ -110,7 +111,6 @@ final readonly class ProjectMapBuilder
             );
         }
 
-        $scope = array_values(array_unique([...$this->paths, ...$scope]));
         $paths = $this->rebuildPaths($existing, $scope);
         $recorded = $existing?->fingerprint?->semanticScope;
         // PHPStan is the semantic backend of PHP files only (the owner's own CLI rule); a missing
@@ -126,11 +126,17 @@ final readonly class ProjectMapBuilder
         }
 
         try {
-            $index = AgentMapBuilder::forLanguages(
+            $builder = AgentMapBuilder::forLanguages(
                 $this->languages,
                 $structural ? new StructuralOnlySemanticAnalyzer() : new PhpStanSemanticAnalyzer($artifacts),
                 $artifacts,
-            )->build(
+            );
+            // PHP-only automatic preparation previously refused incompatible backends.
+            // Configured paths must not turn that refusal into a destructive full rebuild.
+            if ($existing !== null && !$this->indexesBeyondPhp() && $existing->backend !== $builder->backend()) {
+                throw new RuntimeException('Incompatible existing map backend ' . $existing->backend . '; explicit map rebuild required.');
+            }
+            $index = $builder->build(
                 $this->rootPath,
                 $paths,
                 $recorded !== null ? $recorded->excludes : [],
