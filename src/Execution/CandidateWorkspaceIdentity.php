@@ -96,6 +96,134 @@ final readonly class CandidateWorkspaceIdentity
         );
     }
 
+    /**
+     * The commit for the accepted candidate when the workspace's committed HEAD already holds it merged with other
+     * committed work on the approved scope (a squash merge next to another task's changelog entry), otherwise null.
+     *
+     * Every path the candidate changed from the base must be in the scope, the scope must have no uncommitted or
+     * untracked change, and HEAD's version of each such path must hold the candidate's change from the base next
+     * to lines only inserted ({@see self::headHoldsChange()}). The returned commit has exactly the candidate tree on the governed
+     * base, deterministic author/committer data, and no ref points at it: it only names the reviewed content.
+     *
+     * @param list<string> $scopePaths literal repository-relative paths of the approved Contract scope (non-empty)
+     */
+    public function mergedCandidateCommit(string $workspace, string $baseCommit, string $candidateRevision, array $scopePaths): ?string
+    {
+        if ($scopePaths === [] || hash_equals($baseCommit, $candidateRevision)) {
+            return null;
+        }
+        $this->assertSafeScope($scopePaths);
+        $head = $this->git($workspace, ['rev-parse', '--verify', 'HEAD']);
+        if (!hash_equals($baseCommit, $head)) {
+            $this->assertDescendsFrom($workspace, $head, $baseCommit);
+        }
+        $candidateTree = $this->candidateTree($baseCommit, $candidateRevision);
+        // Every scope path, not only those present now: a staged deletion of a committed file must count too.
+        if ($this->git($workspace, ['--literal-pathspecs', 'status', '--porcelain=v1', '-z', '--untracked-files=all', '--', ...$scopePaths], [], false) !== '') {
+            return null;
+        }
+        // The files themselves, read through a private index, so skip-worktree or assume-unchanged flags in the real
+        // index cannot hide an edit from the check above.
+        if (!hash_equals($this->git($workspace, ['rev-parse', '--verify', 'HEAD^{tree}']), $this->tree($workspace, $head, null, $scopePaths))) {
+            return null;
+        }
+
+        $changed = $this->git($workspace, ['diff-tree', '-r', '--no-renames', '--name-only', '-z', $baseCommit . '^{tree}', $candidateTree], [], false);
+        $paths = array_values(array_filter(explode("\0", $changed), static fn (string $path): bool => $path !== ''));
+        if ($paths === []) {
+            return null;
+        }
+        foreach ($paths as $path) {
+            if (!$this->scopeCovers($scopePaths, $path) || !$this->headHoldsChange($workspace, $baseCommit, $candidateTree, $path)) {
+                return null;
+            }
+        }
+
+        return $this->git($workspace, ['commit-tree', $candidateTree, '-p', $baseCommit, '-m', 'agent-loop: reviewed candidate ' . $candidateRevision], [
+            'GIT_AUTHOR_NAME' => 'agent-loop',
+            'GIT_AUTHOR_EMAIL' => 'agent-loop@localhost',
+            'GIT_AUTHOR_DATE' => '@0 +0000',
+            'GIT_COMMITTER_NAME' => 'agent-loop',
+            'GIT_COMMITTER_EMAIL' => 'agent-loop@localhost',
+            'GIT_COMMITTER_DATE' => '@0 +0000',
+        ]);
+    }
+
+    /**
+     * Whether HEAD's version of `$path` holds the candidate's change of it from the base, next to other inserted
+     * lines (another task's changelog entry). HEAD must be the candidate's version with lines only inserted, none of
+     * them a line the candidate removed from the base (which would undo a reviewed deletion, or be the base itself),
+     * and with the candidate's file mode and type. Anything else, binary content, or a path deleted on one side
+     * only is not an adoption, so the drift gate keeps its usual kinds there.
+     */
+    private function headHoldsChange(string $workspace, string $baseCommit, string $candidateTree, string $path): bool
+    {
+        $candidate = $this->entry($workspace, $candidateTree, $path);
+        $head = $this->entry($workspace, 'HEAD', $path);
+        if ($candidate === $head) {
+            return true; // identical mode and content, or deleted in both
+        }
+        if ($candidate === null || $head === null || $candidate['mode'] !== $head['mode'] || $candidate['type'] !== 'blob' || $head['type'] !== 'blob') {
+            return false; // deleted on one side, another mode, or a gitlink/tree that is not identical
+        }
+        $numstat = $this->git($workspace, ['diff', '--no-ext-diff', '--no-textconv', '--no-renames', '--numstat', $candidate['id'], $head['id']]);
+        if (preg_match('/^\d+\t0\t/', $numstat) !== 1) {
+            return false;
+        }
+        $base = $this->entry($workspace, $baseCommit, $path);
+        if ($base === null) {
+            return true; // the candidate added the file: it removed nothing that could come back
+        }
+        $removed = $this->diffLines($workspace, $base['id'], $candidate['id'], '-');
+        $inserted = $this->diffLines($workspace, $candidate['id'], $head['id'], '+');
+
+        return array_intersect_key($removed, $inserted) === [];
+    }
+
+    /**
+     * The distinct lines a zero-context diff marks with `$sign` (`-` removed, `+` added), as keys.
+     *
+     * @return array<string, true>
+     */
+    private function diffLines(string $workspace, string $from, string $to, string $sign): array
+    {
+        $diff = $this->git($workspace, ['diff', '--no-ext-diff', '--no-textconv', '--no-color', '-U0', $from, $to], [], false);
+        $lines = [];
+        $inHunks = false;
+        foreach (explode("\n", $diff) as $line) {
+            // Everything before the first hunk is the one file header (`--- a/...`, `+++ b/...`); after it a line
+            // starting `--- ` is content (`-- x` removed), never a header.
+            if (str_starts_with($line, '@@')) {
+                $inHunks = true;
+
+                continue;
+            }
+            if ($inHunks && $line !== '' && $line[0] === $sign) {
+                $lines[substr($line, 1)] = true;
+            }
+        }
+
+        return $lines;
+    }
+
+    /**
+     * The tree entry of `$path` in `$treeish` (mode, object type and id), or null only when the path is absent there.
+     *
+     * @return array{mode: string, type: string, id: string}|null
+     */
+    private function entry(string $workspace, string $treeish, string $path): ?array
+    {
+        $entry = $this->git($workspace, ['--literal-pathspecs', 'ls-tree', '-z', $treeish, '--', $path], [], false);
+        if ($entry === '') {
+            return null;
+        }
+        if (preg_match('/^(\d+) (blob|commit|tree) ([0-9a-f]{40,64})\t/', $entry, $match) !== 1) {
+            throw new RuntimeException('STALE_CANDIDATE: unexpected tree entry for ' . $path . ' in ' . $treeish . '.');
+        }
+
+        return ['mode' => $match[1], 'type' => $match[2], 'id' => $match[3]];
+    }
+
     /** Writes the files of an accepted candidate into an empty directory, without registering a Git worktree. */
     public function exportCandidate(string $workspace, string $baseCommit, string $candidateRevision, string $destination): void
     {
@@ -280,6 +408,18 @@ final readonly class CandidateWorkspaceIdentity
                 unlink($index);
             }
         }
+    }
+
+    /** @param list<string> $scopePaths */
+    private function scopeCovers(array $scopePaths, string $path): bool
+    {
+        foreach ($scopePaths as $scope) {
+            if ($path === $scope || str_starts_with($path, rtrim($scope, '/') . '/')) {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     private function assertDescendsFrom(string $workspace, string $head, string $baseCommit): void
