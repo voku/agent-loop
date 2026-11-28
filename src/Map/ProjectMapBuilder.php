@@ -71,17 +71,22 @@ final readonly class ProjectMapBuilder
     {
         $directory = rtrim($recordedPath, '/');
         if ($directory === '.') {
-            return !$this->isImplicitlyExcludedCompiledTypeScriptPath($path);
+            return !$this->isImplicitlyExcludedCompiledTypeScriptPath($path)
+                && !$this->hasSymlinkBelowRecordedScope($directory, $path);
         }
 
         if ($path !== $directory && !str_starts_with($path, $directory . '/')) {
             return false;
         }
 
-        // A compiled-output alias beneath a broad parent is not covered by that parent's
-        // traversal. An explicitly recorded alias scope does cover the alias and its children.
-        return $this->isImplicitlyExcludedCompiledTypeScriptPath($directory)
-            || !$this->isImplicitlyExcludedCompiledTypeScriptPath($path);
+        // An explicitly recorded alias scope covers itself and its children. A symlink below a
+        // broader recorded scope is not traversed by Agent Map and must be added explicitly.
+        if ($this->isImplicitlyExcludedCompiledTypeScriptPath($directory)) {
+            return true;
+        }
+
+        return !$this->hasSymlinkBelowRecordedScope($directory, $path)
+            && !$this->isImplicitlyExcludedCompiledTypeScriptPath($path);
     }
 
     /** The `--languages` value that reproduces the declaration on the owner's command line. */
@@ -359,6 +364,39 @@ final readonly class ProjectMapBuilder
     {
         foreach ($recordedPaths as $recordedPath) {
             if ($this->isCoveredByRecordedScope($recordedPath, $path)) {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    private function hasSymlinkBelowRecordedScope(string $recordedPath, string $path): bool
+    {
+        $recorded = trim(str_replace('\\', '/', $recordedPath), '/');
+        $candidate = trim(str_replace('\\', '/', $path), '/');
+        if ($recorded === '.') {
+            $recorded = '';
+        }
+        if ($candidate === '' || $candidate === '.') {
+            return false;
+        }
+
+        $relative = $recorded === '' ? $candidate : substr($candidate, strlen($recorded) + 1);
+        if ($relative === '') {
+            return false;
+        }
+
+        $absolute = rtrim($this->rootPath, '/\\');
+        if ($recorded !== '') {
+            $absolute .= DIRECTORY_SEPARATOR . str_replace('/', DIRECTORY_SEPARATOR, $recorded);
+        }
+        foreach (explode('/', $relative) as $segment) {
+            if ($segment === '' || $segment === '.') {
+                continue;
+            }
+            $absolute .= DIRECTORY_SEPARATOR . $segment;
+            if (is_link($absolute)) {
                 return true;
             }
         }

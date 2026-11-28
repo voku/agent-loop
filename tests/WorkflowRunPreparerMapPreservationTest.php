@@ -71,6 +71,35 @@ final class WorkflowRunPreparerMapPreservationTest extends TestCase
         self::assertNotNull($map->file('src/Indexed.php'), 'configured project scope is added to the current map');
     }
 
+    public function testConfiguredNestedSymlinkScopeIsNotCoveredByItsRecordedParent(): void
+    {
+        mkdir($this->root . '/lib/shared', 0o700, true);
+        file_put_contents($this->root . '/lib/shared/Shared.php', "<?php\n\nfinal class Shared {}\n");
+        if (!symlink($this->root . '/lib/shared', $this->root . '/src/shared-link')) {
+            self::markTestSkipped('Directory symlinks are unavailable.');
+        }
+        mkdir($this->root . '/.agent-loop', 0o700, true);
+        file_put_contents($this->root . '/.agent-loop/init.json', '{"map":{"paths":["src/shared-link"]}}');
+
+        $artifacts = MapArtifactPaths::forProject($this->root, $this->root . '/.agent-loop/map');
+        (new IndexWriter())->write(
+            (new AgentMapBuilder(semanticAnalyzer: new StructuralOnlySemanticAnalyzer(), artifacts: $artifacts))
+                ->build($this->root, ['src'], []),
+            $this->governedIndex(),
+        );
+        self::assertNull((new IndexReader())->read($this->governedIndex())->file('lib/shared/Shared.php'));
+
+        $readiness = (new WorkflowRunPreparer($this->root))->reconcileDiscovery($this->contract());
+
+        self::assertSame('ready', $readiness->mapState);
+        $map = (new IndexReader())->read($this->governedIndex());
+        self::assertNotNull($map->file('lib/shared/Shared.php'), 'the configured symlink scope must be built explicitly');
+        $semanticScope = $map->fingerprint?->semanticScope;
+        self::assertNotNull($semanticScope);
+        self::assertContains('src', $semanticScope->paths);
+        self::assertContains('src/shared-link', $semanticScope->paths);
+    }
+
     public function testReconcileDiscoveryAutomaticallyRepairsStaleEntries(): void
     {
         $this->buildStructuralIndexOfSrc();
@@ -297,7 +326,11 @@ final class WorkflowRunPreparerMapPreservationTest extends TestCase
             }
             $full = $path . '/' . $entry;
             if (is_link($full)) {
-                unlink($full);
+                if (PHP_OS_FAMILY === 'Windows' && is_dir($full)) {
+                    rmdir($full);
+                } else {
+                    unlink($full);
+                }
                 continue;
             }
             is_dir($full) ? $this->removeDirectory($full) : unlink($full);
