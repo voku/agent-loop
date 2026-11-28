@@ -451,6 +451,42 @@ final class TypeScriptMapSupportTest extends TestCase
         self::assertNotNull($semanticScope);
         self::assertContains('src/dist-link', $semanticScope->paths);
     }
+
+    public function testCompiledParentScopeDoesNotCoverNestedSymlinkAliasToProjectSourceDirectory(): void
+    {
+        $this->requireTypeScript();
+        mkdir($this->root . '/dist', 0o775, true);
+        mkdir($this->root . '/lib/plugin', 0o775, true);
+        if (!symlink($this->root . '/lib/plugin', $this->root . '/dist/plugin-link')) {
+            self::markTestSkipped('Directory symlinks are unavailable.');
+        }
+        $this->declareMapSettings(['typescript'], ['dist/plugin-link']);
+        file_put_contents($this->root . '/lib/plugin/plugin.ts', "export const PLUGIN = true;\n");
+
+        $artifacts = MapArtifactPaths::forProject($this->root, $this->root . '/.agent-loop/map');
+        $parentMap = AgentMapBuilder::forLanguages(
+            ['typescript'],
+            new StructuralOnlySemanticAnalyzer(),
+            $artifacts,
+        )->build($this->root, ['dist'], []);
+        (new IndexWriter())->write($parentMap, $this->mapIndex());
+        self::assertNull((new IndexReader())->read($this->mapIndex())->file('lib/plugin/plugin.ts'));
+
+        $this->approvedContract('TS-DIST-SOURCE-LINK', ['src/matcher.ts']);
+        $readiness = (new WorkflowRunPreparer($this->root))->reconcileDiscovery(
+            (new TaskContractStore($this->root))->load('TS-DIST-SOURCE-LINK'),
+        );
+
+        self::assertSame('ready', $readiness->mapState);
+        $map = (new IndexReader())->read($this->mapIndex());
+        self::assertNotNull($map->file('lib/plugin/plugin.ts'), 'the nested source alias must be added explicitly');
+        $fingerprint = $map->fingerprint;
+        self::assertNotNull($fingerprint);
+        $semanticScope = $fingerprint->semanticScope;
+        self::assertNotNull($semanticScope);
+        self::assertContains('dist', $semanticScope->paths);
+        self::assertContains('dist/plugin-link', $semanticScope->paths);
+    }
     public function testAMixedProjectIndexesPhpAndTypeScriptScopeTogether(): void
     {
         $this->requireTypeScript();

@@ -81,12 +81,15 @@ final readonly class ProjectMapBuilder
 
         // An explicitly recorded alias scope covers itself and its children. A symlink below a
         // broader recorded scope is not traversed by Agent Map and must be added explicitly.
+        if ($this->hasSymlinkBelowRecordedScope($directory, $path)) {
+            return false;
+        }
+
         if ($this->isImplicitlyExcludedCompiledTypeScriptPath($directory)) {
             return true;
         }
 
-        return !$this->hasSymlinkBelowRecordedScope($directory, $path)
-            && !$this->isImplicitlyExcludedCompiledTypeScriptPath($path);
+        return !$this->isImplicitlyExcludedCompiledTypeScriptPath($path);
     }
 
     /** The `--languages` value that reproduces the declaration on the owner's command line. */
