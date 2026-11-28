@@ -13,6 +13,14 @@
 
 ### Changed
 
+- Setup subcommands use the canonical `setup` name in their own output (#1217 item 1): `[FAIL]`/`[OK]` lines such as `[FAIL] setup scaffold: …`, `[WARN] setup config: …` warnings from `.agent-loop/init.json`, command headers (`agent-loop setup status`), argument errors, and the next-step commands they emit (`vendor/bin/agent-loop setup install-assets …`, `setup sync-githooks …`, `setup host-status …`). Before, only the help text followed the invoked name and about 140 messages still said `init`. `agent-loop init` stays an identical alias, and help keeps naming the command it was invoked as. A host that matched the literal `init` prefix in these messages must match `setup`.
+
+### Tests
+
+- The setup wizard's emitted `map build` command is now executed against a small PHP fixture with the PHPStan backend, and the test asserts a PHPStan-resolved cross-file property access, instead of comparing the command string only (#1217 item 2).
+
+### Changed
+
 - The synced router block and the `agent-loop-surgical-edit` skill now send PHP renames, moves and removals to the plan route: `map plan-capabilities`, the matching `map <kind>-plan`, then `edit refactor` (dry-run, apply, `edit refactor verify`). Before, no instruction an agent loads named this route, so agents hand-edited refactors that agent-edit could apply and verify. Hand-editing stays the fallback when no executable plan type fits; `blocked` and `review_required` plans are never overridden.
 
 ### Fixed

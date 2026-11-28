@@ -65,7 +65,7 @@ final readonly class RepositoryActivation
         }
 
         return InitCheckResult::warn(
-            'CLI: ' . $this->cliPath() . ' is missing; install the Composer dependencies before running any other init command',
+            'CLI: ' . $this->cliPath() . ' is missing; install the Composer dependencies before running any other setup command',
         );
     }
 
@@ -110,7 +110,7 @@ final readonly class RepositoryActivation
     /** @return non-empty-string */
     public function syncGitHooksCommand(): string
     {
-        return $this->cliPath() . ' ' . implode(' ', ['init', 'sync-githooks', ...$this->syncGitHooksTokens()]);
+        return $this->cliPath() . ' ' . implode(' ', ['setup', 'sync-githooks', ...$this->syncGitHooksTokens()]);
     }
 
     /**
@@ -129,7 +129,7 @@ final readonly class RepositoryActivation
 
     public function installAssetsCommand(): string
     {
-        return $this->cliPath() . ' init install-assets --agent=<' . implode('|', InitAgent::canonicalNames()) . '>'
+        return $this->cliPath() . ' setup install-assets --agent=<' . implode('|', InitAgent::canonicalNames()) . '>'
             . $this->installAssetsGitSuffix();
     }
 
@@ -205,7 +205,7 @@ final readonly class RepositoryActivation
 
         return $where . '; pointing core.hooksPath at ' . $hooksDir . ' would disable them. '
             . 'Whose hooks run is the repository owner\'s decision: either review them, then run git config core.hooksPath ' . $hooksDir
-            . ' and ' . ($hooksDir === $this->gitHooksDirectory() ? $this->syncGitHooksCommand() : $this->cliPath() . ' init sync-githooks --hooks-dir=' . $hooksDir)
+            . ' and ' . ($hooksDir === $this->gitHooksDirectory() ? $this->syncGitHooksCommand() : $this->cliPath() . ' setup sync-githooks --hooks-dir=' . $hooksDir)
             . '; or keep them and remove ' . self::HOOK_POLICY_FILE . ' so this repository stops declaring agent-loop Git hooks';
     }
 

@@ -29,7 +29,7 @@ final readonly class InitRecommendCommand
     public function run(array $tokens): int
     {
         if ($tokens !== [] && $tokens !== ['--format=json']) {
-            fwrite(STDERR, "[FAIL] init recommend: supported option is --format=json\n");
+            fwrite(STDERR, "[FAIL] setup recommend: supported option is --format=json\n");
 
             return 1;
         }
@@ -40,7 +40,7 @@ final readonly class InitRecommendCommand
 
             return 0;
         } catch (JsonException | RuntimeException $exception) {
-            fwrite(STDERR, '[FAIL] init recommend: ' . $exception->getMessage() . "\n");
+            fwrite(STDERR, '[FAIL] setup recommend: ' . $exception->getMessage() . "\n");
 
             return 1;
         }
@@ -98,7 +98,7 @@ final readonly class InitRecommendCommand
 
         $mapCommand = $paths === [] ? null : 'vendor/bin/agent-loop map build --paths=' . implode(',', $paths)
             . ($declaresLanguages ? ' --languages=' . implode(',', $node['languages']) : '');
-        $actions = ['vendor/bin/agent-loop init sync-tools --dry-run'];
+        $actions = ['vendor/bin/agent-loop setup sync-tools --dry-run'];
         if ($mapCommand !== null) {
             $actions[] = $mapCommand;
         }

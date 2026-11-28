@@ -100,7 +100,7 @@ final class TypeScriptMapSupportTest extends TestCase
 
         $config = (new InitConfigLoader($this->root))->load('.agent-loop/init.json');
         self::assertSame(
-            ['[WARN] init config: map.languages is invalid. Unknown language: rust. Supported: php, typescript.'],
+            ['[WARN] setup config: map.languages is invalid. Unknown language: rust. Supported: php, typescript.'],
             $config['warnings'],
         );
 

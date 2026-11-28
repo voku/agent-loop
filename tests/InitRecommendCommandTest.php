@@ -50,7 +50,7 @@ final class InitRecommendCommandTest extends TestCase
         self::assertSame('en', $report['prompting']['language']);
         self::assertSame('default', $report['prompting']['source']);
         self::assertSame(3, $report['review']['human_attention_every_changes_required']);
-        self::assertSame(['vendor/bin/agent-loop init sync-tools --dry-run'], $report['next_actions']);
+        self::assertSame(['vendor/bin/agent-loop setup sync-tools --dry-run'], $report['next_actions']);
 
         ob_start();
         try {

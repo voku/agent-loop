@@ -36,7 +36,7 @@ final class InitScaffoldHostDiscoveryTest extends TestCase
         }
 
         self::assertSame(0, $exit, $output);
-        self::assertStringContainsString('init host-status --format=json', $output);
+        self::assertStringContainsString('setup host-status --format=json', $output);
         self::assertStringNotContainsString('host-status --agent=all', $output);
     }
 
@@ -51,7 +51,7 @@ final class InitScaffoldHostDiscoveryTest extends TestCase
         }
 
         self::assertSame(0, $exit, $output);
-        self::assertStringContainsString('init host-status --agent=cursor --format=json', $output);
+        self::assertStringContainsString('setup host-status --agent=cursor --format=json', $output);
         self::assertStringContainsString('.cursor/skills', $output);
         self::assertStringContainsString('.cursor/agents', $output);
     }
