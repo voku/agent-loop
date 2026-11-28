@@ -1,5 +1,11 @@
 ## [Unreleased]
 
+## [0.20.110] - 2026-11-28
+
+### Added
+
+- `WorkflowHumanDecisionService::requestContractChanges()` records a human change request on the exact candidate Contract revision for embedding hosts, with the same availability, revision and HEAD checks as `rejectContract()`. Before, only `workflow request-changes` could record `rejection_kind` = `change_request`: the embedding API had no way to carry the kind, so a UI could approve or reject but not request changes. `rejectContract()` and the new method also accept an optional `$recordedBy`, like `--recorded-by`. `workflow reject` and `workflow request-changes` now go through these methods instead of repeating the availability check and store call.
+
 ### Fixed
 
 - A governed candidate now includes the repository configuration tracked below the state root, `.agent-loop/githooks.json` and `.agent-loop/init.json`. Before, the `git-tree-v1` identity excluded the whole `.agent-loop/` state root. A Contract that changed one of these files therefore got reviews and a verify that were not bound to that change: GH-1201's reviewed tree still held the base `githooks.json`. agent-loop-runner, which hashes its worktree without that exclusion, also disagreed with Loop about such a candidate. Loop's own state below the root (runs, contracts, recall, sessions, learning) still never enters a candidate. A scoped owner-checkout identity binds a config file only when the approved scope names it, so another task's config edit stays foreign. With unchanged config every identity is unchanged (#1237).

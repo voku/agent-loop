@@ -41,14 +41,10 @@ final readonly class WorkflowRejectCommand
                 throw new InvalidArgumentException('Usage: workflow ' . $this->command() . ' <task-id> --revision <revision> --by <actor> --reason <reason> [--head <commit>] [--recorded-by <actor>].');
             }
             $decisions = new WorkflowHumanDecisionService($this->rootPath);
-            // Same availability check and store call as the embedding API's
-            // rejectContract(), which cannot carry a change-request kind or a recorder.
-            if (!$decisions->availableActions($taskId)->allows(WorkflowHumanDecisionProjection::REJECT_CONTRACT)) {
-                throw new RuntimeException($this->kind === TaskContract::CHANGE_REQUEST
-                    ? 'A change request is not a currently available human action.'
-                    : 'Contract rejection is not a currently available human action.');
-            }
-            (new TaskContractStore($this->rootPath))->reject($taskId, $options['--by'], $revision, $options['--reason'], $options['--head'] ?? null, $this->kind, $options['--recorded-by'] ?? null);
+            $record = $this->kind === TaskContract::CHANGE_REQUEST
+                ? $decisions->requestContractChanges(...)
+                : $decisions->rejectContract(...);
+            $record($taskId, $options['--by'], $revision, $options['--reason'], $options['--head'] ?? null, $options['--recorded-by'] ?? null);
             if ($this->kind === TaskContract::REJECTION) {
                 echo sprintf("[OK] workflow reject: Contract revision %d rejected for %s; revise the Contract before continuing.\n", $revision, $taskId);
 
