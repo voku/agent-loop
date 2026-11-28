@@ -25,7 +25,12 @@ jobs:
       - name: Capture canonical entry response
         run: |
           mkdir -p build/remote-bootstrap
+          set +e
           bin/agent-loop enter GH-1141 --format=json > build/remote-bootstrap/enter.json
+          status=$?
+          set -e
+          cat build/remote-bootstrap/enter.json
+          exit "$status"
       - name: Upload entry response
         if: always()
         uses: actions/upload-artifact@v7
