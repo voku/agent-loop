@@ -213,6 +213,23 @@ final class PipelineCandidateDriftTest extends TestCase
         self::assertSame($completed, file_get_contents($statePath));
     }
 
+    public function testAnInScopeEditNextToForeignFilesAtVerifyNamesHostWorkInsteadOfDeadEnding(): void
+    {
+        $statePath = (new ExecutionStateStore($this->run->root))->path('VER-1');
+        $this->copyWorkspaceSourceIntoRoot();
+        file_put_contents($this->run->root . '/src/Foo.php', "<?php\nfinal class Foo { public const int VALUE = 4; }\n");
+        file_put_contents($this->run->root . '/foreign.txt', "unrelated\n");
+        $state = file_get_contents($statePath);
+
+        foreach (['status', 'run'] as $command) {
+            [$exit, $payload] = $this->pipeline([$command, 'VER-1', '--workspace=' . $this->run->root]);
+            self::assertSame(0, $exit, $command . ': ' . json_encode($payload, JSON_THROW_ON_ERROR));
+            self::assertSame('host_work', $payload['next_action_kind'], $command);
+            self::assertStringContainsString('also holds unrelated changes outside the scope', $payload['next_action'], $command);
+        }
+        self::assertSame($state, file_get_contents($statePath), 'Routing alone never changes execution state.');
+    }
+
     public function testAForeignOutOfScopeEditDoesNotTurnAnUnadoptedCandidateIntoRecovery(): void
     {
         $gateway = new ExecutionGateway($this->run->root);

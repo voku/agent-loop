@@ -652,7 +652,7 @@ final readonly class WorkflowPipelineCommand
     }
 
     /**
-     * For a completed execution whose drift cannot be recovered (awaiting adoption,
+     * For an execution at verify or completed whose drift cannot be recovered (awaiting adoption,
      * foreign owner-checkout files, after the Learning decision, reverted reviewed
      * paths), the same host work
      * the close gate names, so pipeline status and finish do not point at each other.
@@ -660,15 +660,11 @@ final readonly class WorkflowPipelineCommand
     private function driftHostWork(ExecutionGateway $gateway, string $taskId, ExecutionProjection $projection, ?string $candidateWorkspace): ?string
     {
         [$kind, $observed] = $this->driftObservation($gateway, $taskId, $projection, $candidateWorkspace);
-        if (!$projection->complete()) {
-            // At verify, an owner checkout that still holds the base is not where
-            // the reviewed candidate lives; name the worktree, never a recovery.
-            if ($kind === 'awaiting_adoption') {
-                return 'the workspace ' . escapeshellarg((string) $candidateWorkspace) . ' still holds the base on the approved scope, not the reviewed candidate ' . $projection->candidateRevision
-                    . '; run agent-loop pipeline run ' . $taskId . ' --workspace <the worktree that holds the reviewed candidate>';
-            }
-
-            return $kind === 'reverts_reviewed_paths' ? WorkflowCloseReadinessInspector::driftGuidance($kind, $observed, $taskId, $projection->candidateRevision) : null;
+        if (!$projection->complete() && $kind === 'awaiting_adoption') {
+            // At verify, a workspace that still holds the base is not where the
+            // reviewed candidate lives; name the worktree, never a recovery.
+            return 'the workspace ' . escapeshellarg((string) $candidateWorkspace) . ' still holds the base on the approved scope, not the reviewed candidate ' . $projection->candidateRevision
+                . '; run agent-loop pipeline run ' . $taskId . ' --workspace <the worktree that holds the reviewed candidate>';
         }
         if (!in_array($kind, ['awaiting_adoption', 'changed_with_foreign_files', 'changed_after_learning', 'reverts_reviewed_paths'], true)) {
             return null;
