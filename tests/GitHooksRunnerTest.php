@@ -6,6 +6,7 @@ namespace voku\AgentLoop\Tests;
 
 use PHPUnit\Framework\TestCase;
 use voku\AgentLoop\GitHooks\CheckCommandFactory;
+use voku\AgentLoop\GitHooks\CommitMessageExamples;
 use voku\AgentLoop\GitHooks\CommitMessageValidator;
 use voku\AgentLoop\GitHooks\GitHooksCli;
 use voku\AgentLoop\GitHooks\GitHookConfig;
@@ -370,6 +371,221 @@ final class GitHooksRunnerTest extends TestCase
         self::assertStringContainsString('vague', $vague[0]);
 
         self::assertSame([], $validator->validate("[+]: \"scope\" -> subject\n\nWHY:\n- TICKET-42 blocked the nightly sync\n"));
+    }
+
+    public function testWhySectionEndsOnlyAtADeclaredOrBareHeaderAndNeedsMoreThanReferences(): void
+    {
+        $validator = new CommitMessageValidator($this->commitConfig());
+        $message = static fn (string $body): string => "[+]: \"scope\" -> subject\n\n" . $body;
+
+        // An all-caps "Key: value" line inside WHY is a reason, not a new section (#1201).
+        self::assertSame([], $validator->validate($message("WHY:\nCI: failed on main because the tokenizer crashed.\n")));
+        // A prose reason that starts with a trailer key is still a reason.
+        self::assertSame([], $validator->validate($message("WHY:\nFixes: the tokenizer crash on empty input.\n")));
+        // A later WHY that carries a reason counts.
+        self::assertSame([], $validator->validate($message("WHY:\nRefs: #1184\n\nWHY: Empty input crashed the tokenizer.\n")));
+        self::assertSame([], $validator->validate($message("WHY:\n- TICKET-42 blocked the nightly sync\n")));
+        // An address inside a sentence is not an identity trailer, and a mixed-case key is not a header.
+        self::assertSame([], $validator->validate($message("WHY: Addresses like <user@example.com> crashed the address parser.\n")));
+        self::assertSame([], $validator->validate($message("WHY:\nEvidence: logs show the parser crashed on empty input.\n")));
+        // A keyed single plain word is not an id; it is left to the vague-phrase rule.
+        self::assertSame([], $validator->validate($message("WHY:\nCause: overflow.\n")));
+        self::assertSame([], $validator->validate($message("WHY: Refs #1184 because empty input crashed the tokenizer.\n")));
+        self::assertSame([], $validator->validate($message("WHY: The bug 42 report showed the tokenizer crashing on empty input.\n")));
+        // A message in another encoding is never misread as "only references".
+        self::assertSame([], $validator->validate($message("WHY: Der Parser st\xFCrzt bei leerer Eingabe ab.\n")));
+        // Reasons the removed config regex accepted stay accepted (#1201 review 5).
+        foreach (["WHY:\nCause: off-by-one.\n", "WHY:\nRoot-cause: race-condition\n", "WHY:\nReason: use-after-free\n", "WHY: Fix UTF-8\n", "WHY: Fix CVE-2024-1234\n", "WHY:\nRegression: v0.20.108\n", "WHY:\nError: E_WARNING\n"] as $body) {
+            self::assertSame([], $validator->validate($message($body)), $body);
+        }
+
+        // The template's EVIDENCE header ends WHY inline or alone; so does any bare all-caps header.
+        foreach (["WHY:\nEVIDENCE: A check ran.\n", "WHY:\n\nEVIDENCE:\n- tests ran\n", "WHY:\nNOTES:\n- later\n"] as $body) {
+            self::assertStringContainsString('section is empty', $validator->validate($message($body))[0], $body);
+        }
+
+        foreach ([
+            "WHY: Refs: #1184\n",
+            "WHY:\n- Refs: #1184\n",
+            "WHY:\n  Refs: #1184\n",
+            "WHY:\nRefs:#1184\n",
+            "WHY:\nBug: #1184\n",
+            "WHY: #1184\n",
+            "WHY: Fixes #1184\n",
+            "WHY: see voku/agent-loop#1184 and GH-1190\n",
+            "WHY:\nSee-also: https://example.invalid/issues/1184\n",
+            "WHY:\nReverts: 0123456789abcdef\n",
+            "WHY: https://github.com/voku/agent-loop/issues/1184\n",
+            "WHY:\n- https://github.com/voku/agent-loop/issues/1184\n",
+            "WHY:\nReported-by: Jane Doe\n",
+            "WHY:\nSigned-off-by: dev@example.com\n",
+            "WHY:\nCo-authored-by: A <a@x.io>, B <b@x.io>\n",
+            "WHY:\nChange-Id: I8473b95934b5732ac55d26311a706c9c2bde9940\n",
+            "WHY:\nClaude-Session: f47ac10b-58cc-4372-a567-0e02b2c3d479\n",
+            "WHY:\nRefs: gh-1184\n",
+            "WHY:\nRefs: issue 1184\n",
+            "WHY:\nFixes: PR 77\n",
+            "WHY:\nResolves: ticket 9\n",
+            "WHY:\nSee-also: commit 0123abcd\n",
+            "WHY: issue 1184\n",
+            "WHY:\nSee-also: CommitMessageValidator\n",
+            "WHY:\nRefs: GitHookConfig\n",
+            "WHY:\nRefs: RFC 7231\n",
+            "WHY:\nRefs: #1184 (follow-up)\n",
+            "WHY:\nRefs: the issue\n",
+            "WHY: TICKET-42\n",
+            "WHY:\nFixes: 1184\n",
+            "WHY:\nCloses: 42\n",
+            "WHY:\nResolves: !12\n",
+            "WHY:\nCloses: voku/agent-loop!12\n",
+            "WHY:\nFixes: abc123\n",
+            "WHY:\nFixes: 0123456789ab (\"fix(parser): reject empty input\")\n",
+            "WHY:\nCo-authored-by: Example Agent <agent@example.invalid>\nFixes: 42\n",
+            "WHY:\n\nCo-Authored-By: Example Agent <agent@example.invalid>\nSigned-off-by: Example Dev <dev@example.invalid>\n",
+        ] as $body) {
+            $violations = $validator->validate($message($body));
+            self::assertNotSame([], $violations, $body);
+            self::assertStringContainsString('only references or trailers', $violations[0], $body);
+        }
+    }
+
+    public function testSectionHeadersAreConfigurable(): void
+    {
+        $config = GitHookConfig::fromArray(['commit_msg' => ['required_section' => 'WHY', 'section_headers' => ['RISK']]]);
+        $validator = new CommitMessageValidator($config);
+
+        self::assertSame(['RISK'], $config->sectionHeaders);
+        self::assertSame(['EVIDENCE'], GitHookConfig::fromArray([])->sectionHeaders);
+        self::assertStringContainsString('section is empty', $validator->validate("Subject\n\nWHY:\nRISK: none known.\n")[0]);
+        self::assertSame([], $validator->validate("Subject\n\nWHY:\nEVIDENCE: is a reason here, not a header.\n"));
+    }
+
+    public function testRepositoryCommitPolicyDeclaresWorkingExamples(): void
+    {
+        $config = GitHookConfig::load(dirname(__DIR__));
+        $examples = new CommitMessageExamples($config);
+
+        self::assertSame('WHY', $config->requiredSection);
+        self::assertTrue($examples->declared());
+        self::assertGreaterThan(0, $examples->passCount());
+        self::assertGreaterThan(0, $examples->failCount());
+        self::assertSame([], $examples->problems());
+
+        // A structurally valid claim is not evidence that the claimed motivation is true.
+        $validator = new CommitMessageValidator($config);
+        self::assertSame([], $validator->validate("fix(parser): prevent a security vulnerability\n\nWHY: An attacker could trigger a crash.\n"));
+    }
+
+    public function testRejectedCommitMessageRequestsClarificationInsteadOfHookBypass(): void
+    {
+        mkdir($this->root . '/.agent-loop');
+        self::assertTrue(copy(
+            dirname(__DIR__) . '/.agent-loop/githooks.json',
+            $this->root . '/.agent-loop/githooks.json',
+        ));
+        exec('git -C ' . escapeshellarg($this->root) . ' init --quiet', $output, $exitCode);
+        self::assertSame(0, $exitCode);
+        exec('git -C ' . escapeshellarg($this->root) . ' config commit.cleanup strip', $output, $exitCode);
+        self::assertSame(0, $exitCode);
+
+        $message = $this->root . '/message.txt';
+        file_put_contents($message, "fix(parser): reject empty input\n");
+
+        ob_start();
+        try {
+            $exit = (new GitHooksCli($this->root))->run(['commit-msg', $message]);
+        } finally {
+            $result = (string) ob_get_clean();
+        }
+
+        self::assertSame(1, $exit);
+        self::assertStringContainsString('stop and ask the developer', $result);
+        self::assertStringNotContainsString('--no-verify', $result);
+
+        file_put_contents($message, "fix(parser): reject empty input\n\nWHY: Empty input crashed the tokenizer.\n");
+        self::assertSame(0, (new GitHooksCli($this->root))->run(['commit-msg', $message]));
+    }
+
+    public function testRealGitCommitRejectsATrailerOnlyWhyAndKeepsAReasonFollowedByTrailers(): void
+    {
+        mkdir($this->root . '/.agent-loop');
+        self::assertTrue(copy(
+            dirname(__DIR__) . '/.agent-loop/githooks.json',
+            $this->root . '/.agent-loop/githooks.json',
+        ));
+        mkdir($this->root . '/.githooks');
+        file_put_contents(
+            $this->root . '/.githooks/commit-msg',
+            "#!/bin/sh\nexec " . escapeshellarg(PHP_BINARY) . ' ' . escapeshellarg(dirname(__DIR__) . '/bin/agent-loop')
+            . " githooks commit-msg \"\$1\"\n",
+        );
+        chmod($this->root . '/.githooks/commit-msg', 0o775);
+
+        $git = 'git -C ' . escapeshellarg($this->root)
+            . ' -c user.name=Test -c user.email=test@example.invalid -c commit.gpgsign=false ';
+        foreach (['init --quiet', 'config core.hooksPath .githooks', 'config commit.cleanup strip'] as $setup) {
+            exec($git . $setup, $output, $exitCode);
+            self::assertSame(0, $exitCode, $setup);
+        }
+
+        $commit = function (string $message) use ($git): int {
+            file_put_contents($this->root . '/tracked.txt', bin2hex(random_bytes(4)) . "\n");
+            exec($git . 'add tracked.txt', $output, $exitCode);
+            self::assertSame(0, $exitCode);
+            file_put_contents($this->root . '/message.txt', $message);
+            exec($git . 'commit --quiet -F message.txt 2>&1', $output, $exitCode);
+
+            return $exitCode;
+        };
+
+        $trailers = "Refs: #1184\nCo-Authored-By: Example Agent <agent@example.invalid>\n";
+        self::assertNotSame(0, $commit("fix(parser): reject empty input\n\nWHY:\n\n" . $trailers));
+        self::assertNotSame(0, $commit("fix(parser): reject empty input\n\nWHY:\nRefs: #1184\n"));
+        self::assertSame(0, $commit("fix(parser): reject empty input\n\nWHY: Empty input crashed the tokenizer.\n\n" . $trailers));
+        self::assertSame(0, $commit("fixup! fix(parser): reject empty input\n"));
+        // A reason that merely looks like "Key: value" is a reason, not a trailer.
+        self::assertSame(0, $commit("fix(parser): reject empty input\n\nWHY:\nPHPStan: reported an undefined method on main.\n"));
+        // Trailers followed by another section still leave WHY empty.
+        self::assertNotSame(0, $commit("fix(parser): reject empty input\n\nWHY:\nRefs: #1184\n\nEVIDENCE:\n- tests ran\n"));
+        // An all-caps key that starts a sentence is a reason (#1201) ...
+        self::assertSame(0, $commit("fix(parser): reject empty input\n\nWHY:\nCI: failed on main because the tokenizer crashed.\n"));
+        // ... while an inline or keyless bare reference is not.
+        self::assertNotSame(0, $commit("fix(parser): reject empty input\n\nWHY: Refs: #1184\n"));
+        self::assertNotSame(0, $commit("fix(parser): reject empty input\n\nWHY:\nBug: #1184\n"));
+
+        exec($git . 'rev-list --count HEAD', $count);
+        self::assertSame(['4'], $count, 'only the four accepted messages were stored');
+
+        // A conflicted revert finishes with Git's own "Revert ..." message, which has no WHY.
+        $target = trim((string) shell_exec($git . 'rev-parse HEAD~1'));
+        file_put_contents($this->root . '/tracked.txt', "diverged\n");
+        exec($git . 'commit --quiet -am ' . escapeshellarg("Diverge tracked file\n\nWHY: Force a revert conflict.") . ' 2>&1', $output, $exitCode);
+        self::assertSame(0, $exitCode);
+        exec($git . 'revert --no-edit ' . escapeshellarg($target) . ' 2>&1', $output, $exitCode);
+        self::assertNotSame(0, $exitCode, 'the revert must conflict for this check to mean anything');
+        file_put_contents($this->root . '/tracked.txt', "resolved\n");
+        exec($git . 'add tracked.txt', $output, $exitCode);
+        exec('GIT_EDITOR=true ' . $git . 'revert --continue 2>&1', $output, $exitCode);
+        self::assertSame(0, $exitCode, implode("\n", $output));
+
+        // Reverting that revert makes Git 2.43+ title the message `Reapply "..."`, again without a WHY;
+        // older Git writes `Revert "Revert ..."`, which the Revert exemption already covers. A clean
+        // `revert --no-edit` skips the commit-msg hook, so the reapply must conflict and finish with
+        // `revert --continue`, which runs it.
+        $revert = trim((string) shell_exec($git . 'rev-parse HEAD'));
+        file_put_contents($this->root . '/tracked.txt', "diverged again\n");
+        exec($git . 'commit --quiet -am ' . escapeshellarg("Diverge tracked file again\n\nWHY: Force a reapply conflict.") . ' 2>&1', $output, $exitCode);
+        self::assertSame(0, $exitCode);
+        exec($git . 'revert --no-edit ' . escapeshellarg($revert) . ' 2>&1', $output, $exitCode);
+        self::assertNotSame(0, $exitCode, 'the reapply must conflict for this check to mean anything');
+        file_put_contents($this->root . '/tracked.txt', "resolved again\n");
+        exec($git . 'add tracked.txt', $output, $exitCode);
+        exec('GIT_EDITOR=true ' . $git . 'revert --continue 2>&1', $output, $exitCode);
+        self::assertSame(0, $exitCode, implode("\n", $output));
+        preg_match('/(\d+\.\d+)/', (string) shell_exec('git --version'), $gitVersion);
+        if (version_compare($gitVersion[1] ?? '0', '2.43', '>=')) {
+            self::assertStringStartsWith('Reapply "', trim((string) shell_exec($git . 'log -1 --format=%s')));
+        }
     }
 
     public function testBuiltInCheckTypesRenderTheStandardToolCommands(): void

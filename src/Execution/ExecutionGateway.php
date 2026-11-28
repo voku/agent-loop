@@ -170,6 +170,135 @@ final readonly class ExecutionGateway
         return (new CompletedPipelineRecovery($this->rootPath))->recover($plan, $contract, $observedCandidateRevision, $candidateWorkspace);
     }
 
+    /**
+     * Observation only: the candidate the workspace holds now when it differs from
+     * the execution's accepted candidate, compared the way verify compares it (the
+     * approved scope in the owner checkout, the whole tree in a candidate worktree).
+     * Null means the workspace still holds the accepted candidate, or the implicit
+     * owner checkout still holds the unchanged base (see candidateAwaitingAdoption()).
+     * It never changes execution state; recovery stays the explicit `pipeline recover` step.
+     *
+     * @return non-empty-string|null
+     */
+    public function candidateDrift(string $taskId, ?string $candidateWorkspace = null): ?string
+    {
+        [$kind, $observed] = $this->observeCandidateDrift($taskId, $candidateWorkspace);
+
+        return $kind === 'changed' ? $observed : null;
+    }
+
+    /**
+     * True when the implicit owner checkout holds the unchanged base on the approved
+     * scope while the accepted candidate differs: the reviewed candidate still lives
+     * in another worktree and must be adopted before close. Not a recovery case,
+     * because recovering to the base would reopen build on reverted content.
+     */
+    public function candidateAwaitingAdoption(string $taskId): bool
+    {
+        return $this->observeCandidateDrift($taskId, null)[0] === 'awaiting_adoption';
+    }
+
+    /**
+     * How the workspace relates to the accepted candidate, for the close gate:
+     * 'none' (nothing to compare), 'unchanged', 'awaiting_adoption', 'changed'
+     * (recoverable with the returned candidate), 'changed_with_foreign_files'
+     * (an in-scope change in an owner checkout that also holds unrelated files
+     * outside the scope, which recovery would refuse; no candidate is named) or
+     * 'changed_after_learning' (the Run recorded its Learning decision, so the
+     * change needs a new Contract revision; no candidate is named) or
+     * 'reverts_reviewed_paths' (the workspace puts a path the reviewed candidate
+     * changed back to its base content; no candidate is named).
+     *
+     * @return array{0: 'none'|'unchanged'|'awaiting_adoption'|'changed'|'changed_with_foreign_files'|'changed_after_learning'|'reverts_reviewed_paths', 1: non-empty-string|null}
+     */
+    public function observeCandidateDrift(string $taskId, ?string $candidateWorkspace = null): array
+    {
+        [$contract, $run, $plan] = $this->current($taskId);
+        $state = (new ExecutionStateStore($this->rootPath))->find($taskId);
+        if (!$state instanceof ExecutionState || $plan->baseCommit === null || !$this->hasMutatingAgentStage($plan)) {
+            // A plan without a mutating agent stage (the manual profile) never
+            // accepts a candidate, so its workspace has nothing to drift from.
+            return ['none', null];
+        }
+        $learningDecided = (new RunLearningDecisionStore(WorkflowLearningRoot::forRun($this->rootPath, $run)))->find($run->runId) !== null;
+        $workspace = $this->verifyWorkspace($candidateWorkspace);
+        $identity = new CandidateWorkspaceIdentity();
+        $identity->assertSameRepository($this->rootPath, $workspace);
+        $statePath = $this->relativeStateRoot();
+        $root = realpath($this->rootPath);
+        $scope = $root !== false && realpath($workspace) === $root ? CandidateWorkspaceIdentity::normalizeScope($contract->scope) : [];
+        try {
+            $identity->assertHolds($workspace, $plan->baseCommit, $state->candidateRevision, $statePath, $scope);
+
+            return ['unchanged', null];
+        } catch (RuntimeException $exception) {
+            if (!str_starts_with($exception->getMessage(), 'CANDIDATE_MISMATCH:')) {
+                throw $exception;
+            }
+        }
+        // A workspace still holding the base is not where the reviewed candidate
+        // lives: recovering to the base would reopen build on reverted content.
+        // Compared on the same paths as the drift check above (the owner checkout
+        // on its scope, any other worktree on its whole tree), so unrelated owner
+        // checkout files do not hide that its scope still holds the base.
+        if (hash_equals(
+            $identity->normalize($workspace, $plan->baseCommit, $plan->baseCommit),
+            $identity->observe($workspace, $plan->baseCommit, $statePath, $scope),
+        )) {
+            return ['awaiting_adoption', null];
+        }
+        // Recovery claims the whole tree and refuses changed files outside the
+        // scope, so naming it for an owner checkout with foreign files would
+        // route to a command that is bound to fail.
+        if ($learningDecided) {
+            // recoverCompletedPipeline() refuses after the Learning decision: the
+            // change needs a new Contract revision, so no recovery is named.
+            return ['changed_after_learning', null];
+        }
+        if ($scope !== [] && $identity->differsOutsideScope($workspace, $plan->baseCommit, $statePath, $scope)) {
+            return ['changed_with_foreign_files', null];
+        }
+        $observed = $identity->observe($workspace, $plan->baseCommit, $statePath);
+        if ($observed === '' || hash_equals($observed, $state->candidateRevision)) {
+            return ['unchanged', null];
+        }
+        // Recovering to a candidate that puts a reviewed path back to its base content
+        // would reopen build on reverted reviewed work and discard valid reviews, for
+        // example an unadopted worktree candidate next to one unrelated owner edit.
+        if ($this->revertsReviewedPaths($plan->baseCommit, $state->candidateRevision, $observed)) {
+            return ['reverts_reviewed_paths', null];
+        }
+
+        return ['changed', $observed];
+    }
+
+    /**
+     * True when a path the reviewed candidate changed from the base is unchanged from
+     * the base in the observed candidate. Fails closed (true) when either listing is
+     * unavailable, so no recovery is named on an unknown comparison.
+     */
+    private function revertsReviewedPaths(string $baseCommit, string $reviewedCandidate, string $observedCandidate): bool
+    {
+        $reviewed = $this->observeChangedCandidateFiles($baseCommit, $reviewedCandidate);
+        $observed = $this->observeChangedCandidateFiles($baseCommit, $observedCandidate);
+        if ($reviewed === null || $observed === null) {
+            return true;
+        }
+
+        return array_diff($reviewed, $observed) !== [];
+    }
+
+    private function hasMutatingAgentStage(ExecutionPlan $plan): bool
+    {
+        foreach ($plan->stages as $stage) {
+            if ($stage->kind === ExecutionStageKind::AGENT && $stage->mayMutate) {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
     public function prepareStage(string $taskId, string $stageId): StageExecutionBundle
     {
         return $this->prepareStageBundle($taskId, $stageId, null);

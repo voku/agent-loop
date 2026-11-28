@@ -48,6 +48,34 @@ structural references remain unverified navigation evidence: the host inspects
 source and chooses the Contract scope, and the human approval boundary is
 unchanged. Without `--request`, the existing PLAN response is unchanged.
 
+Once the host can name the behavior it is changing, it can ask which files
+structurally depend on that symbol:
+
+```bash
+agent-loop enter <task-id> --target '<Class>::$property' --target '<Class>::method' --format=json
+```
+
+`--target` accepts a class, `Class::method`, `Class::$property` or function
+(at most five, repeatable) and works on every `enter` path. Loop reads the
+already-current Map through its typed relation API and adds
+`references.target_evidence`: the declaring file, then test and source files
+whose relations (calls, property access, instantiation, type references,
+inheritance, trait use) point at the symbol, with per-kind counts, most references first,
+eight files per role and an `omitted` count. For a class, references to its
+methods and properties count too. A short class name resolves only when exactly
+one class, interface, trait or enum carries it. A function name resolves to the
+global function of that name; without one it resolves only when exactly one
+namespaced function carries it. Otherwise the row abstains as
+`target_ambiguous`. When the Contract is approved each path carries
+`in_contract_scope`; the Contract is not changed. An unresolved or ambiguous
+target abstains on its own row; a missing or stale Map abstains for the whole
+projection, as does a source edit while the evidence was being read
+(`evidence_became_stale`) or an owner failure (`projection_failed`), and
+neither changes the `enter` result. A file with no recorded references is missing evidence, not proof
+that nothing depends on the symbol. The projection has authority `none`: it is
+a list of files to read, and choosing scope or requesting a Contract revision
+stays with the host and the human approval boundary.
+
 The structured lifecycle result exposes the facts needed for routing:
 
 - `mutation_ready` — whether implementation work is currently authorized;
@@ -125,11 +153,33 @@ rules. Constructing that project-specific L1 from approved intent/evidence is a
 `command_template` unless the lifecycle explicitly reports a human authority
 boundary.
 
-## Recovering a Completed Execution
+## Recovering a Changed Candidate
 
-If implementation changes after an execution pipeline completes, recovery keeps
-the same Run, approved Contract revision and execution plan. The owner supplies a
-content-addressed candidate to:
+If implementation changes after the fresh-context reviews passed, either after
+the execution pipeline completed or while it waits at the deterministic `verify`
+stage, recovery keeps the same Run, approved Contract revision and execution
+plan. Loop never carries the earlier reviews over to the changed content:
+`pipeline status` and `pipeline run` report `candidate_changed` with the observed
+`workspace_candidate`, and the close gate (`finish`, `workflow status`) blocks at
+the execution review gate with a reason naming both candidates and the exact
+recovery command. A Run waiting at `verify` is compared only when `--workspace`
+names where the candidate lives; a completed Run is compared in the owner
+checkout, where it closes. Recovery is never named when it would reopen build on
+the wrong content; these cases get host work instead:
+
+- The compared workspace still holds the base (the owner checkout on its approved
+  scope, any other worktree on its whole tree): the reviewed candidate is waiting
+  to be adopted from its worktree.
+- The workspace holds base content again on a path the reviewed candidate changed,
+  for example an unadopted candidate next to an unrelated owner-checkout edit:
+  adopt the reviewed candidate, or restore those paths, first.
+- An in-scope change in an owner checkout that also holds unrelated files outside
+  the scope: recovery would refuse those files, so set them aside or recover from
+  a clean candidate worktree with `--workspace`.
+- The Run already recorded its Learning decision: start a new Contract revision.
+
+Loop does not recover on its own; the owner supplies the content-addressed
+candidate to:
 
 ```bash
 agent-loop pipeline recover <task-id> --candidate <git-tree-v1-revision>

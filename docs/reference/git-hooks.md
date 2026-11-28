@@ -36,6 +36,7 @@ Without `.agent-loop/githooks.json` both hooks do nothing.
 | `forbidden_patterns` | list of `{pattern, message}` | Every pattern is matched against the whole message Git will store. A match blocks the commit and prints `message`. |
 | `examples` | `{pass: [...], fail: [...]}` | Messages the convention must accept (`pass`) and must reject (`fail`). `githooks verify` and `init doctor` run them through the same validator, see [Prove the rules still work](#prove-the-rules-still-work). |
 | `required_section` | string | Name of a section (`WHY` matches `WHY:` at line start) that non-trivial commits must contain with real content. |
+| `section_headers` | list of strings | The other headers of the commit template (default `["EVIDENCE"]`). One of them, spelled exactly (case-sensitive), ends the required section even with text on the same line; a bare all-caps `KEY:` line alone also ends it. Any other `Key: value` line, such as `CI: failed on main ...`, belongs to the section. |
 | `vague_phrases` | list of strings | Phrases that make a short section count as vague. |
 | `vague_word_threshold` | int | A section with this many words or more is never called vague (default 8). |
 
@@ -165,6 +166,52 @@ vendor/bin/agent-loop githooks commit-msg /path/to/message.txt
 
 Put the file in a directory you own (for example one from `mktemp -d`); a fixed
 name in a shared `/tmp` can belong to another user or session.
+
+## Ground the title and WHY before committing
+
+The Loop development repository requires a non-empty WHY, rejects exact generic
+titles and an unresolved WHY placeholder, and declares executable pass/fail
+examples. A WHY counts as empty when it holds only references: Git trailers
+such as `Refs:`, `Co-Authored-By:` or `Signed-off-by:` (inline, bulleted,
+indented or without a space, and with any key, for example `Bug: #1184`), bare
+tickets (`#1184`, `GH-1184`, `owner/repo#12`, `Fixes #1184`, `issue 1184`, `PR 77`),
+links, commit ids (`0123abcd`, `commit 0123abcd`), and any value after a
+pointer or id key (`Refs:`, `References:`, `See-also:`, `Change-Id:`,
+`Claude-Session:`) or an identity key (any `*-by` trailer; a bare `Name <mail>`). A bare ticket is not a reason; put the reason
+before the trailer block. The validator checks this itself, so no
+`forbidden_patterns` regex is needed. A line with words of its own, such as
+`PHPStan: reported ...`, `CI: failed on main because ...` or
+`Fixes: the tokenizer crash on empty input.`, is an ordinary reason. WHY ends at
+`EVIDENCE` (or another `section_headers` entry) or a bare all-caps `KEY:` line,
+and a later `WHY:` section adds to the first. `fixup!`, `squash!` and `amend!`
+commits are exempt because autosquash folds them into a commit that carries a
+WHY, and Git's own `Revert "..."` and `Reapply "..."` messages are exempt so a
+conflicted `git revert --continue`, or reverting a revert, still completes.
+Amending or re-committing an older commit that has no WHY (for example
+`git commit --amend --no-edit` or a conflicted cherry-pick) needs a WHY added
+to its message. These are structural checks: they cannot tell a true reason
+from an invented one. Consumer repositories still choose their own rules.
+
+For developer-facing changes, inspect the exact commit selection, including
+partial staging, and the authorized task or decision evidence. Describe what
+actually changed in the title and why it was wanted in the body. A reproduced
+failure, an explicit developer request, a documented constraint or a confirmed
+review finding can ground the reason. A plausible benefit inferred from a diff
+is not the same as the developer's actual intent.
+
+When the reason or intended outcome remains materially unclear after bounded
+investigation, stop the affected commit and ask the developer a specific
+question, even in autonomous mode. Preserve the work and reuse a recorded
+answer where applicable. Do not invent a reason, self-answer, or bypass the
+hook. This is agent guidance, not a guarantee that Git can detect deception:
+a fabricated but well-formed WHY can still pass deterministic validation.
+A successful examples check says nothing about the truth of a message.
+
+For manual commits, use the same message convention; there is no required
+model, task ID, or additional runtime interaction in the hook. The commit-msg
+rules apply as soon as the configuration changes; only the pre-commit checks
+need a re-trust. When the project hook configuration changes, review the new
+bytes before re-trusting them with the existing `githooks trust` command.
 
 ## Limits
 

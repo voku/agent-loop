@@ -153,7 +153,9 @@ final readonly class GitHooksCli
         foreach ($violations as $violation) {
             echo '  - ' . $violation . "\n";
         }
-        echo "Use --no-verify only when the message is genuinely self-explanatory.\n";
+        echo "Describe the actual staged change and its grounded reason.\n";
+        echo "If the reason or intended outcome is unclear, ask whoever requested the change; do not invent it.\n";
+        echo "A coding agent must stop and ask the developer instead of bypassing this hook.\n";
 
         return 1;
     }
