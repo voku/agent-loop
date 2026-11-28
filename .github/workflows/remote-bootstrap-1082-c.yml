@@ -18,5 +18,24 @@ jobs:
           coverage: none
           tools: composer:v2
       - run: composer install --no-interaction --prefer-dist
-      - name: Native workflow entry
-        run: bin/agent-loop enter GH-1082-C-OPERATING-PROMPT-VALIDATION --format=json
+      - name: Prepare candidate Contract only
+        run: |
+          bin/agent-loop workflow plan GH-1082-C-OPERATING-PROMPT-VALIDATION \
+            --by chatgpt \
+            --file src/Workflow/TaskContractStore.php \
+            --scope src/Workflow/TaskContractStore.php \
+            --scope tests/ \
+            --goal 'Validate operating prompt selections using the pinned Recall owner API before persisting new or revised Task Contracts.' \
+            --non-goal 'No changes to historical reads, governance, dependency versions or other GH-1082 slices.' \
+            --acceptance 'Unknown IDs, invalid arguments and missing manifests are rejected before persistence; valid selections persist; rejected revisions preserve prior state; historical reads remain compatible.' \
+            --validation 'composer ci' --format=json | tee "$RUNNER_TEMP/plan.json"
+      - name: Export candidate evidence
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: gh-1082-c-candidate
+          path: |
+            ${{ runner.temp }}/plan.json
+            .agent-loop/**/contract.json
+          include-hidden-files: true
+          if-no-files-found: error
