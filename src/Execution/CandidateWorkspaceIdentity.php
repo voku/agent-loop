@@ -5,6 +5,8 @@ declare(strict_types=1);
 namespace voku\AgentLoop\Execution;
 
 use RuntimeException;
+use voku\AgentLoop\GitHooks\GitHookConfig;
+use voku\AgentLoop\ProjectLayout;
 
 /**
  * Observes which governed candidate a workspace actually holds.
@@ -13,10 +15,15 @@ use RuntimeException;
  * mutating stages: the workspace's files (tracked and untracked, honouring ignore rules) staged into a private
  * index on top of the governed base commit. Loop recomputes it itself, so a consumer-supplied path is evidence
  * only after its content matches the candidate the Run already accepted. Loop's own state root is excluded: it is
- * governance state that Loop itself writes while verifying, not candidate content.
+ * governance state that Loop itself writes while verifying, not candidate content. The repository configuration
+ * that lives below it ({@see self::REPOSITORY_CONFIGURATION}) is the exception: it is tracked with the code, Loop
+ * does not write it during a Run, and a Contract that changes it must have that change reviewed and verified.
  */
 final readonly class CandidateWorkspaceIdentity
 {
+    /** @var non-empty-list<non-empty-string> */
+    private const array REPOSITORY_CONFIGURATION = [GitHookConfig::DEFAULT_PATH, ProjectLayout::CONFIG_RELATIVE];
+
     /**
      * Observes the `git-tree-v1:<base>:<tree>` candidate the workspace holds on top of the governed base.
      *
@@ -393,13 +400,24 @@ final readonly class CandidateWorkspaceIdentity
             if ($scopePaths === []) {
                 $this->git($workspace, ['add', '-A', '--', '.'], $environment);
             } else {
-                $present = $this->presentScopePaths($workspace, $baseCommit, $scopePaths);
+                // Entries inside the excluded state root are reset below anyway; staging them here would fail in a
+                // repository that ignores its whole state root, and its tracked configuration is bound below.
+                $present = array_values(array_filter(
+                    $this->presentScopePaths($workspace, $baseCommit, $scopePaths),
+                    fn (string $path): bool => $excludedStatePath === null || !$this->withinStateRoot($path, $excludedStatePath),
+                ));
                 if ($present !== []) {
                     $this->git($workspace, ['--literal-pathspecs', 'add', '-A', '--', ...$present], $environment);
                 }
             }
             if ($excludedStatePath !== null) {
                 $this->git($workspace, ['reset', '-q', $baseCommit, '--', $excludedStatePath], $environment);
+                $tracked = $this->trackedConfiguration($workspace, $baseCommit, $this->configurationWithin($excludedStatePath, $scopePaths));
+                if ($tracked !== []) {
+                    // Forced: a repository may ignore its whole state root and force-track the configuration (agent-ui).
+                    // Only tracked paths are staged, so an ignored, untracked configuration never enters a candidate.
+                    $this->git($workspace, ['--literal-pathspecs', 'add', '-A', '-f', '--', ...$tracked], $environment);
+                }
             }
 
             return $this->git($workspace, ['write-tree'], $environment);
@@ -408,6 +426,66 @@ final readonly class CandidateWorkspaceIdentity
                 unlink($index);
             }
         }
+    }
+
+    /**
+     * The repository configuration files the excluded state root would hide. A scoped observation keeps only those
+     * its approved scope names, so another task's configuration edit in a shared checkout stays foreign.
+     *
+     * @param list<string> $scopePaths
+     * @return list<string>
+     */
+    private function configurationWithin(string $excludedStatePath, array $scopePaths): array
+    {
+        $configuration = [];
+        foreach (self::REPOSITORY_CONFIGURATION as $path) {
+            if (!$this->withinStateRoot($path, $excludedStatePath) || $path === $this->stateRoot($excludedStatePath)) {
+                continue;
+            }
+            if ($scopePaths !== [] && !$this->scopeCovers($scopePaths, $path)) {
+                continue;
+            }
+            $configuration[] = $path;
+        }
+
+        return $configuration;
+    }
+
+    private function stateRoot(string $excludedStatePath): string
+    {
+        $root = trim(str_replace('\\', '/', $excludedStatePath), '/');
+        while (str_starts_with($root, './')) {
+            $root = substr($root, 2);
+        }
+
+        return $root;
+    }
+
+    /** Whether a repository-relative path is the excluded state root or lies below it. */
+    private function withinStateRoot(string $path, string $excludedStatePath): bool
+    {
+        $root = $this->stateRoot($excludedStatePath);
+
+        return $root !== '' && ($path === $root || str_starts_with($path, $root . '/'));
+    }
+
+    /**
+     * The configuration paths Git tracks at the base or in the workspace index: only those belong to a candidate.
+     *
+     * @param list<string> $paths
+     * @return list<string>
+     */
+    private function trackedConfiguration(string $workspace, string $baseCommit, array $paths): array
+    {
+        $tracked = [];
+        foreach ($paths as $path) {
+            if ($this->git($workspace, ['--literal-pathspecs', 'ls-tree', '--name-only', $baseCommit, '--', $path]) !== ''
+                || $this->git($workspace, ['--literal-pathspecs', 'ls-files', '--cached', '--', $path]) !== '') {
+                $tracked[] = $path;
+            }
+        }
+
+        return $tracked;
     }
 
     /** @param list<string> $scopePaths */
