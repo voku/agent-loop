@@ -24,7 +24,8 @@ use voku\AgentMap\MapArtifactPaths;
  */
 final readonly class ProjectLayout
 {
-    private const string CONFIG_RELATIVE = '.agent-loop/init.json';
+    /** Repository configuration, tracked with the code, below the default state root. */
+    public const string CONFIG_RELATIVE = '.agent-loop/init.json';
 
     private const string DEFAULT_STATE_ROOT = '.agent-loop';
 
