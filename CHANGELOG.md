@@ -1,5 +1,9 @@
 ## [Unreleased]
 
+### Fixed
+
+- `workflow status` now routes to `agent-loop pipeline status <task>` while an execution pipeline has a current stage or pending Attention, even when the Run also has stale validation or review evidence. Before, the close-readiness gate listed those `integrity` failures ahead of an ordinary pipeline's stage, so the projected next action fell through to the generic "perform the approved host-native implementation" sentence while `pipeline status` named the next stage. `references.verification.action` still names `workflow status` in that case. The integrity failures stay listed behind the stage; a pipeline that has not started and a failed validation keep their earlier order (#1240).
+
 ## [0.20.111] - 2026-11-28
 
 ### Added
