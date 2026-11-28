@@ -84,13 +84,15 @@ final readonly class WorkflowCloseReadinessInspector
         if ($learningBindingFailure !== null) {
             $nonWaivable[] = ['gate' => 'integrity', 'detail' => $learningBindingFailure];
         }
-        if ($executionReviewFailure !== null && $recoveredExecutionPending) {
-            // Resume the current execution stage before acting on older
-            // close-out evidence, while retaining the full boundary projection.
+        if ($executionReviewFailure !== null && $this->executionStageInProgress($contract, $run)) {
+            // Resume the current execution stage (or its pending Attention),
+            // recovered or not, before acting on older close-out evidence: the pipeline is what
+            // produces fresh validation and review evidence, so the integrity
+            // failures stay listed but do not hide the actionable stage.
             array_unshift($nonWaivable, ['gate' => 'execution_review', 'detail' => $executionReviewFailure]);
         } elseif ($executionReviewFailure !== null) {
-            // Preserve the established close ordering for ordinary pipelines;
-            // only recovery makes the current execution stage take priority.
+            // A pipeline that has not started or has no pending stage keeps
+            // the established close ordering behind integrity failures.
             $nonWaivable[] = ['gate' => 'execution_review', 'detail' => $executionReviewFailure];
         }
 
@@ -169,6 +171,31 @@ final readonly class WorkflowCloseReadinessInspector
             && $state->contractRevision === $contract->revision
             && hash_equals($state->executionPlanDigest, $plan->digest())
             && $state->recoveryHistory !== []
+            && ($state->currentStageId !== null || $state->attention !== null);
+    }
+
+    /**
+     * An ordinary (non-manual) pipeline bound to this Run that still has a
+     * current stage or pending Attention to act on.
+     */
+    private function executionStageInProgress(TaskContract $contract, GovernedRun $run): bool
+    {
+        $plan = (new ExecutionPlanStore($this->rootPath))->find($contract->taskId);
+        if ($plan === null
+            || $plan->profile === ExecutionProfileName::MANUAL
+            || $plan->runId !== $run->runId
+            || $plan->contractRevision !== $contract->revision
+            || $plan->contractSource !== $run->contractSource) {
+            return false;
+        }
+
+        $state = (new ExecutionStateStore($this->rootPath))->find($contract->taskId);
+
+        return $state !== null
+            && $state->taskId === $contract->taskId
+            && $state->runId === $run->runId
+            && $state->contractRevision === $contract->revision
+            && hash_equals($state->executionPlanDigest, $plan->digest())
             && ($state->currentStageId !== null || $state->attention !== null);
     }
 

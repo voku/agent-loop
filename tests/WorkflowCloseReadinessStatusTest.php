@@ -4,12 +4,16 @@ declare(strict_types=1);
 
 namespace voku\AgentLoop\Tests;
 
+use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 use RuntimeException;
 use voku\AgentLoop\Execution\AcceptedStageResult;
+use voku\AgentLoop\Execution\AttentionKind;
+use voku\AgentLoop\Execution\AttentionRequest;
 use voku\AgentLoop\Execution\ExecutionEvidenceClaim;
 use voku\AgentLoop\Execution\ExecutionEvidenceKind;
 use voku\AgentLoop\Execution\ExecutionEvidenceStore;
+use voku\AgentLoop\Execution\ExecutionPlan;
 use voku\AgentLoop\Execution\ExecutionPlanStore;
 use voku\AgentLoop\Execution\ExecutionState;
 use voku\AgentLoop\Execution\ExecutionStateStore;
@@ -28,6 +32,8 @@ use voku\AgentLoop\Workflow\PostExecutionEvidenceBoundary;
 use voku\AgentLoop\Workflow\ReviewAcknowledgementStore;
 use voku\AgentLoop\Workflow\TaskContractStore;
 use voku\AgentLoop\Workflow\WorkflowCloseCommand;
+use voku\AgentLoop\Workflow\WorkflowCloseReadiness;
+use voku\AgentLoop\Workflow\WorkflowCloseReadinessInspector;
 use voku\AgentLoop\Workflow\WorkflowReviewReportReader;
 use voku\AgentLoop\Workflow\WorkflowStatusCommand;
 use voku\AgentSession\Session;
@@ -194,6 +200,106 @@ final class WorkflowCloseReadinessStatusTest extends TestCase
         self::assertStringNotContainsString('pipeline status ABC-123', $nextAction);
         self::assertStringNotContainsString('--reviewed-report-sha256', $nextAction);
         self::assertSame('host_work', $status['policy']['next_action_kind'] ?? null);
+    }
+
+    /** @return iterable<string, array{0: bool, 1: bool, 2: list<string>}> */
+    public static function staleIntegrityEvidence(): iterable
+    {
+        yield 'stale validation evidence' => [true, false, ["stale validation evidence for 'vendor/bin/phpunit'"]];
+        yield 'stale review evidence' => [false, true, ['stale review evidence']];
+        yield 'stale validation and review evidence' => [true, true, ["stale validation evidence for 'vendor/bin/phpunit'", 'stale review evidence']];
+    }
+
+    /**
+     * GH-1240: a pipeline mid-stage regenerates validation and review
+     * evidence itself, so stale evidence must not hide its next stage behind
+     * the generic host-work sentence.
+     *
+     * @param list<string> $expectedIntegrity
+     */
+    #[DataProvider('staleIntegrityEvidence')]
+    public function testInProgressPipelineStageOutranksStaleIntegrityEvidence(
+        bool $staleValidation,
+        bool $staleReview,
+        array $expectedIntegrity,
+    ): void {
+        $this->commitFixtureBase();
+        $this->prepareGovernedRun(ValidationStatus::PASSED, 0);
+        $this->writeExecutionState('correctness-review', null);
+        $this->makeIntegrityEvidenceStale($staleValidation, $staleReview);
+
+        $readiness = $this->inspectReadiness();
+        self::assertSame(
+            ['gate' => 'execution_review', 'detail' => 'independent review pipeline is incomplete at stage correctness-review'],
+            $readiness->firstFailure(),
+        );
+        // The integrity gates are not removed or weakened, only ordered after
+        // the actionable stage (the fixture's Learning binding is stale too).
+        $integrity = implode("\n", array_map(
+            static fn (array $failure): string => $failure['detail'],
+            array_filter($readiness->nonWaivableFailures, static fn (array $failure): bool => $failure['gate'] === 'integrity'),
+        ));
+        foreach ($expectedIntegrity as $expected) {
+            self::assertStringContainsString($expected, $integrity);
+        }
+        if (!$staleReview) {
+            self::assertStringNotContainsString('stale review evidence', $integrity);
+        }
+        if (!$staleValidation) {
+            self::assertStringNotContainsString('stale validation evidence', $integrity);
+        }
+
+        $this->assertStatusRoutesToPipelineStatus('independent review pipeline is incomplete at stage correctness-review');
+    }
+
+    public function testPendingPipelineAttentionOutranksStaleIntegrityEvidence(): void
+    {
+        $this->commitFixtureBase();
+        $this->prepareGovernedRun(ValidationStatus::PASSED, 0);
+        $this->writeExecutionState(null, new AttentionRequest(
+            'attention:fixture',
+            'ABC-123',
+            $this->runId(),
+            AttentionKind::REVIEW_CHANGES_REQUIRED,
+            'Fixture review requested changes.',
+            'correctness-review',
+            '2026-10-20T00:03:00+00:00',
+        ));
+        $this->makeIntegrityEvidenceStale(true, true);
+
+        self::assertSame(
+            ['gate' => 'execution_review', 'detail' => 'independent review pipeline is waiting for Attention'],
+            $this->inspectReadiness()->firstFailure(),
+        );
+
+        $this->assertStatusRoutesToPipelineStatus('independent review pipeline is waiting for Attention');
+    }
+
+    public function testNotStartedPipelineKeepsStaleIntegrityEvidenceFirst(): void
+    {
+        $this->commitFixtureBase();
+        $this->prepareGovernedRun(ValidationStatus::PASSED, 0);
+        $this->prepareExecutionPlan();
+        $this->makeIntegrityEvidenceStale(true, false);
+
+        $readiness = $this->inspectReadiness();
+        self::assertSame('integrity', $readiness->firstFailure()['gate'] ?? null);
+        $last = $readiness->nonWaivableFailures[count($readiness->nonWaivableFailures) - 1];
+        self::assertSame(
+            ['gate' => 'execution_review', 'detail' => 'independent review pipeline has not started'],
+            $last,
+        );
+    }
+
+    public function testFailedValidationStillOutranksAnInProgressPipelineStage(): void
+    {
+        $this->commitFixtureBase();
+        $this->prepareGovernedRun(ValidationStatus::FAILED, 1);
+        $this->writeExecutionState('correctness-review', null);
+
+        $readiness = $this->inspectReadiness();
+        self::assertSame('validation', $readiness->firstFailure()['gate'] ?? null);
+        self::assertSame('execution_review', $readiness->nonWaivableFailures[1]['gate'] ?? null);
     }
 
     public function testFailedCurrentValidationBlocksStatusWithSameReasonAsClose(): void
@@ -565,6 +671,110 @@ final class WorkflowCloseReadinessStatusTest extends TestCase
         );
 
         return $session;
+    }
+
+    private function commitFixtureBase(): void
+    {
+        $this->git('init', '-q');
+        $this->git('config', 'user.email', 'tests@example.test');
+        $this->git('config', 'user.name', 'Tests');
+        $this->git('add', 'src/Foo.php');
+        $this->git('commit', '-qm', 'base');
+    }
+
+    private function prepareExecutionPlan(): ExecutionPlan
+    {
+        $contract = (new TaskContractStore($this->root))->load('ABC-123');
+        $run = (new GovernedRunStore($this->root))->findForContract($contract);
+        self::assertNotNull($run);
+
+        return (new ExecutionPlanStore($this->root))->prepare($run, $contract);
+    }
+
+    private function runId(): string
+    {
+        $contract = (new TaskContractStore($this->root))->load('ABC-123');
+        $run = (new GovernedRunStore($this->root))->findForContract($contract);
+        self::assertNotNull($run);
+
+        return $run->runId;
+    }
+
+    private function writeExecutionState(?string $currentStageId, ?AttentionRequest $attention): void
+    {
+        $plan = $this->prepareExecutionPlan();
+        $candidate = 'git-tree-v1:fixture:fixture';
+        $build = new StageResult(
+            'fixture:build',
+            $plan->taskId,
+            $plan->runId,
+            $plan->contractRevision,
+            $plan->digest(),
+            'build',
+            1,
+            StageOutcome::COMPLETED,
+            $candidate,
+            [],
+            [],
+            'Fixture build completed.',
+            'ctx:build',
+        );
+        $state = new ExecutionState(
+            $plan->taskId,
+            $plan->runId,
+            $plan->contractRevision,
+            $plan->digest(),
+            $currentStageId,
+            1,
+            $candidate,
+            $attention,
+            [new AcceptedStageResult($build, null, '2026-10-20T00:00:00+00:00')],
+        );
+        $statePath = (new ExecutionStateStore($this->root))->path('ABC-123');
+        if (!is_dir(dirname($statePath))) {
+            mkdir(dirname($statePath), 0o775, true);
+        }
+        file_put_contents($statePath, json_encode($state->toArray(), JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES | JSON_THROW_ON_ERROR));
+    }
+
+    /**
+     * Stale validation evidence comes from changing the scoped file; stale
+     * review evidence from a report bound to another snapshot.
+     */
+    private function makeIntegrityEvidenceStale(bool $validation, bool $review): void
+    {
+        if ($validation) {
+            file_put_contents($this->root . '/src/Foo.php', "<?php\nfinal class Foo { public int \$changed = 1; }\n");
+        }
+        $contract = (new TaskContractStore($this->root))->load('ABC-123');
+        $reportPath = $this->root . '/.agent-loop/recall/ABC-123/reviews/ABC-123.blindspots.json';
+        $report = json_decode((string) file_get_contents($reportPath), true, 512, JSON_THROW_ON_ERROR);
+        $report['implementation_snapshot'] = $review
+            ? 'sha256:' . str_repeat('0', 64)
+            : ImplementationSnapshot::capture($this->root, $contract)->digest;
+        file_put_contents($reportPath, json_encode($report, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES | JSON_THROW_ON_ERROR) . "\n");
+    }
+
+    private function inspectReadiness(): WorkflowCloseReadiness
+    {
+        $contract = (new TaskContractStore($this->root))->load('ABC-123');
+        $run = (new GovernedRunStore($this->root))->findForContract($contract);
+        self::assertNotNull($run);
+        $session = (new SessionStore())->load($this->root . '/.agent-loop/sessions', $run->sessionId);
+
+        return (new WorkflowCloseReadinessInspector($this->root))->inspect($contract, $run, $session);
+    }
+
+    private function assertStatusRoutesToPipelineStatus(string $expectedReason): void
+    {
+        [, $statusOutput] = $this->runStatus(['--format=json']);
+        $status = json_decode($statusOutput, true, 512, JSON_THROW_ON_ERROR);
+        $verification = $status['manifest']['references']['verification'] ?? [];
+        self::assertSame('blocked', $verification['state'] ?? null);
+        self::assertSame('execution_review', $verification['gate'] ?? null);
+        self::assertSame($expectedReason, $verification['reason'] ?? null);
+        self::assertSame('agent-loop pipeline status ABC-123 --format=json', $status['manifest']['next_action'] ?? null);
+        self::assertSame('command', $status['policy']['next_action_kind'] ?? null);
     }
 
     /**
