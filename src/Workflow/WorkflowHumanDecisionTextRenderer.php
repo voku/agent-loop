@@ -90,8 +90,34 @@ final readonly class WorkflowHumanDecisionTextRenderer
         }
         if ($card->proposedOutcomes !== null) {
             $lines[] = $german ? 'Vorgeschlagene Ergebnisse (nicht nachgewiesen):' : 'Proposed outcomes (not verified):';
+            $previous = $card->proposedOutcomes['previous_contract_declaration'] ?? null;
+            if ($previous !== null) {
+                $lines[] = sprintf(
+                    $german ? 'Vorherige Contract-Angaben (Revision %d; nicht als Laufzeitverhalten nachgewiesen; Freigabe-Metadaten: %s):' : 'Previous Contract declaration (revision %d; not runtime evidence; approval metadata: %s):',
+                    $previous['revision'],
+                    $previous['recorded_as_approved'] ? ($german ? 'als freigegeben vermerkt' : 'recorded as approved') : ($german ? 'nicht als freigegeben vermerkt' : 'not recorded as approved'),
+                );
+                $this->appendList($lines, $german ? 'Frühere deklarierte Verhaltensanker' : 'Previous declared behavior anchors', $previous['behavior_anchors'], $german);
+                $this->appendList($lines, $german ? 'Frühere Abnahmekriterien' : 'Previous acceptance criteria', $previous['acceptance_criteria'], $german);
+            }
             $this->appendList($lines, $german ? 'Deklarierte Verhaltensanker' : 'Declared behavior anchors', $card->proposedOutcomes['behavior_anchors'], $german);
             $this->appendList($lines, $german ? 'Abnahmekriterien' : 'Acceptance criteria', $card->proposedOutcomes['acceptance_criteria'], $german);
+            if (isset($card->subject['owner_attributions']) && is_array($card->subject['owner_attributions']) && $card->subject['owner_attributions'] !== []) {
+                $lines[] = $german
+                    ? 'Contract-Attributionstext (selbst angegeben; Identität und Absicht sind nicht authentifiziert):'
+                    : 'Contract attribution text (self-asserted; identity and intent are not authenticated):';
+                foreach ($card->subject['owner_attributions'] as $attribution) {
+                    if (!is_array($attribution) || !is_string($attribution['value'] ?? null)) {
+                        continue;
+                    }
+                    $lines[] = sprintf('  - revision %s %s: %s', $attribution['revision'] ?? '?', $attribution['source'] ?? 'unknown source', $attribution['value']);
+                }
+            }
+            $review = $card->proposedOutcomes['owner_note_review'] ?? null;
+            if ($review !== null) {
+                $lines[] = $german ? 'Vor der Freigabe klären:' : 'Clarification before approval:';
+                $lines[] = '  ' . $review['guidance'];
+            }
         }
         if ($card->mayChange !== [] || $card->type === 'contract_approval') {
             $this->appendList($lines, $german ? 'Darf ändern' : 'May change', $card->mayChange, $german);

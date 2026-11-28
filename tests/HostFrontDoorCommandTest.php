@@ -131,6 +131,53 @@ final class HostFrontDoorCommandTest extends TestCase
         self::assertStringContainsString('Reject: Record a rejection and reason.', $result['stdout']);
     }
 
+    public function testEnterPresentsConflictingAttributionBeforeApprovalAction(): void
+    {
+        if (!mkdir($this->root . '/src', 0o775, true) && !is_dir($this->root . '/src')) {
+            throw new RuntimeException('Unable to create source directory.');
+        }
+        file_put_contents($this->root . '/src/Foo.php', "<?php\nfinal class Foo {}\n");
+
+        $contracts = new TaskContractStore($this->root);
+        $contracts->create(
+            'CARD-CONFLICT',
+            'Keep the prior behavior declaration visible.',
+            ['src/Foo.php'],
+            [],
+            ['vendor/bin/phpunit'],
+            'planner',
+            acceptanceCriteria: ['While listening, the camera stops and the view closes after RECOGNISE_IDLE_MS without a hand seen; a hand seen restarts the wait'],
+        );
+        $contracts->approve('CARD-CONFLICT', 'project-owner', 1);
+        $contracts->revise(
+            'CARD-CONFLICT',
+            'Present the current candidate.',
+            ['src/Foo.php'],
+            [],
+            ['vendor/bin/phpunit'],
+            "Lars Moelleken (owner decisions in session, 2026-11-25: tiles stay on idle, board's voice lines)",
+            acceptanceCriteria: ['While listening, the camera stops and the view closes after RECOGNISE_IDLE_MS without a hand seen; a hand seen restarts the wait'],
+        );
+
+        $result = $this->runBinary(['enter', 'CARD-CONFLICT']);
+
+        self::assertSame(1, $result['exit'], $result['stderr']);
+        $previous = strpos($result['stdout'], 'Previous acceptance criteria:');
+        $ownerNote = strpos($result['stdout'], 'Contract attribution text (self-asserted; identity and intent are not authenticated):');
+        $clarification = strpos($result['stdout'], 'Clarification before approval:');
+        $approval = strpos($result['stdout'], 'Approval action: agent-loop workflow approve CARD-CONFLICT --revision 2 --by <named-actor>');
+        self::assertNotFalse($previous, $result['stdout']);
+        self::assertNotFalse($ownerNote, $result['stdout']);
+        self::assertNotFalse($clarification, $result['stdout']);
+        self::assertNotFalse($approval, $result['stdout']);
+        self::assertLessThan($ownerNote, $previous);
+        self::assertLessThan($clarification, $ownerNote);
+        self::assertLessThan($approval, $clarification);
+        self::assertStringContainsString('While listening, the camera stops and the view closes after RECOGNISE_IDLE_MS without a hand seen; a hand seen restarts the wait', $result['stdout']);
+        self::assertStringContainsString("Lars Moelleken (owner decisions in session, 2026-11-25: tiles stay on idle, board's voice lines)", $result['stdout']);
+        self::assertStringContainsString('pause before approval and ask what behavior is intended', $result['stdout']);
+    }
+
     public function testEnterJsonRemainsOneDocumentWhileRecallIsPrepared(): void
     {
         $docsDirectory = $this->root . '/docs';

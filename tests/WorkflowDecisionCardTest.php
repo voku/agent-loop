@@ -9,6 +9,7 @@ use RecursiveDirectoryIterator;
 use RecursiveIteratorIterator;
 use voku\AgentLoop\Workflow\HostFrontDoorApplication;
 use voku\AgentLoop\Workflow\HostFrontDoorCommand;
+use voku\AgentLoop\Workflow\TaskContractStore;
 use voku\AgentLoop\Workflow\WorkflowDecisionCardFactory;
 use voku\AgentLoop\Workflow\WorkflowInteractionCommand;
 use voku\AgentLoop\Workflow\WorkflowPlanCommand;
@@ -130,6 +131,61 @@ final class WorkflowDecisionCardTest extends TestCase
         self::assertSame('supersedes_draft', $card['why_now']['kind']);
         self::assertSame(['Scope: + src/Bar.php'], $card['why_now']['changes']);
         self::assertSame(2, $card['subject']['contract_revision']);
+    }
+
+    public function testRevisedCardShowsExactDeclarationsAndSelfAssertedAttributionForHumanClarification(): void
+    {
+        // Frozen voku/AmysEcho NG-55 at 88a1b280: the note and criterion are
+        // taken verbatim from the approved revision-2 Contract artifact.
+        $criterion = 'While listening, the camera stops and the view closes after RECOGNISE_IDLE_MS without a hand seen; a hand seen restarts the wait';
+        $this->plan([
+            '--file', 'src/Foo.php',
+            '--acceptance', $criterion,
+        ]);
+        (new TaskContractStore($this->root))->approve('DEMO-1', 'Lars Moelleken', 1);
+
+        $ownerNote = "Lars Moelleken (owner decisions in session, 2026-11-25: tiles stay on idle, board's voice lines)";
+        $this->plan([
+            '--supersede',
+            '--file', 'src/Foo.php',
+            '--acceptance', $criterion,
+            '--by', $ownerNote,
+        ]);
+
+        $card = $this->enterJson()['human_decision']['card'];
+        $outcomes = $card['proposed_outcomes'];
+
+        self::assertSame([
+            'revision' => 1,
+            'recorded_as_approved' => true,
+            'behavior_anchors' => [],
+            'acceptance_criteria' => [$criterion],
+        ], $outcomes['previous_contract_declaration']);
+        self::assertSame([], $outcomes['behavior_anchors']);
+        self::assertSame([$criterion], $outcomes['acceptance_criteria']);
+        self::assertTrue($outcomes['criteria_unchanged_since_previous_revision']);
+        self::assertSame('host_must_assess', $outcomes['owner_note_review']['state']);
+        self::assertSame('not_performed', $outcomes['owner_note_review']['conflict_detection']);
+        self::assertContains([
+            'revision' => 2,
+            'source' => 'planned_by',
+            'value' => $ownerNote,
+            'status' => 'self_asserted',
+        ], $card['subject']['owner_attributions']);
+        self::assertSame(['approve', 'request_changes', 'reject'], array_column($card['choices'], 'id'));
+
+        $text = $this->plan([
+            '--supersede',
+            '--file', 'src/Foo.php',
+            '--acceptance', $criterion,
+            '--by', $ownerNote,
+        ]);
+        self::assertStringContainsString('Previous acceptance criteria:', $text);
+        self::assertStringContainsString($criterion, $text);
+        self::assertStringContainsString('Contract attribution text (self-asserted; identity and intent are not authenticated):', $text);
+        self::assertStringContainsString($ownerNote, $text);
+        self::assertStringContainsString('pause before approval and ask what behavior is intended', $text);
+        self::assertStringContainsString('record it in a revised Contract before approval', $text);
     }
 
     public function testTextOutputPrintsTheCardBeforeTheContractDetails(): void
