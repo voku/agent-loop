@@ -15,6 +15,7 @@ parameters:
   excludePaths:
     analyse:
       - tests/PHPStan/data/*
+      - tests/PHPStan/rule-fixtures/*
   checkMissingOverrideMethodAttribute: false
 
 services:

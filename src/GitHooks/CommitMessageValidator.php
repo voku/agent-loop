@@ -75,7 +75,7 @@ final readonly class CommitMessageValidator
         if ($sectionContent === null) {
             return [
                 'No ' . $section . ' section found.',
-                'Add what broke, which constraint forced this, the ticket, the trade-off, or the revert impact.',
+                'Add what broke, which constraint forced this, the problem behind the ticket, the trade-off, or the revert impact.',
             ];
         }
 
@@ -83,7 +83,18 @@ final readonly class CommitMessageValidator
             return [$section . ' section is empty: add at least one concrete reason.'];
         }
 
-        return $this->vagueSectionViolations($sectionContent, $section);
+        $reasons = array_values(array_filter(
+            $sectionContent,
+            fn (string $line): bool => !$this->isReferenceOnly($line),
+        ));
+        if ($reasons === []) {
+            return [
+                $section . ' section holds only references or trailers (Refs: #1184, Co-Authored-By: ..., a ticket or a link).',
+                'A bare ticket is not a reason: state what broke or why the change was wanted, or ask the developer.',
+            ];
+        }
+
+        return $this->vagueSectionViolations($reasons, $section);
     }
 
     private function isTrivial(string $header): bool
@@ -113,6 +124,12 @@ final readonly class CommitMessageValidator
     }
 
     /**
+     * Every line of every occurrence of the section, so a later `WHY:` with a reason still counts.
+     *
+     * The section ends at a declared header of the commit template (`section_headers`, `EVIDENCE` by
+     * default) or at a bare all-caps `KEY:` line. Any other `Key: value` line is part of the reason:
+     * `CI: failed on main because ...` explains a change, it does not open a section.
+     *
      * @param list<string> $body
      * @return list<string>|null null when the section is absent, otherwise its content lines
      */
@@ -120,10 +137,12 @@ final readonly class CommitMessageValidator
     {
         $sectionPattern = '/^' . preg_quote($section, '/') . ':/i';
         $content = [];
+        $found = false;
         $insideSection = false;
 
         foreach ($body as $line) {
             if (preg_match($sectionPattern, $line) === 1) {
+                $found = true;
                 $insideSection = true;
                 $inline = trim((string) preg_replace($sectionPattern, '', $line));
                 if ($inline !== '') {
@@ -133,19 +152,18 @@ final readonly class CommitMessageValidator
                 continue;
             }
 
-            if (!$insideSection) {
+            if ($this->isSectionHeader($line)) {
+                $insideSection = false;
+
                 continue;
             }
 
-            // Another all-caps section header ends this one.
-            if (preg_match('/^[A-Z]+:/', $line) === 1) {
-                break;
+            if ($insideSection) {
+                $content[] = $line;
             }
-
-            $content[] = $line;
         }
 
-        if (!$insideSection) {
+        if (!$found) {
             return null;
         }
 
@@ -153,6 +171,100 @@ final readonly class CommitMessageValidator
             $content,
             static fn (string $line): bool => trim(str_replace(['-', '*', '•'], '', $line)) !== '',
         ));
+    }
+
+    private function isSectionHeader(string $line): bool
+    {
+        if (preg_match('/^([A-Za-z][A-Za-z0-9_-]*):(.*)$/', $line, $match) !== 1) {
+            return false;
+        }
+
+        foreach ($this->config->sectionHeaders as $header) {
+            // Case-sensitive: `EVIDENCE:` is a header, `Evidence: logs show ...` is a sentence.
+            if ($header === $match[1]) {
+                return true;
+            }
+        }
+
+        // `NOTES:` alone on its line is a header; `CI: failed ...` is a sentence.
+        return trim($match[2]) === '' && preg_match('/^[A-Z][A-Z0-9_-]*$/', $match[1]) === 1;
+    }
+
+    /**
+     * A line that only points somewhere - a Git trailer, a ticket, a link, a commit id, an identity -
+     * and gives no reason of its own. Purely structural: it cannot tell a true reason from an invented one.
+     */
+    private function isReferenceOnly(string $line): bool
+    {
+        // Only a UTF-8 line can be judged by the patterns below; any other line is the committer's own words.
+        if (preg_match('//u', $line) !== 1) {
+            return false;
+        }
+
+        $value = trim((string) preg_replace('/^[-*•]\s*/u', '', trim($line)));
+        // A trailer key, but not the scheme of a bare link (`https://...`).
+        $key = preg_match('~^([A-Za-z][A-Za-z0-9-]*):(?!//)~', $value, $keyMatch) === 1 ? $keyMatch[1] : null;
+        if ($key !== null) {
+            $value = trim(substr($value, strlen($key) + 1));
+        }
+        if ($value === '') {
+            return true;
+        }
+
+        // An identity trailer names a person, never a reason: `Signed-off-by: ...`, `Reported-by: Jane Doe`,
+        // `Co-Authored-By: A <a@x>, B <b@x>`. Without a key, only a value shaped like `Name <mail>` is one.
+        if ($key !== null && preg_match('/-by$/i', $key) === 1) {
+            return true;
+        }
+        if (preg_match('/^[^<>:]*<[^<>\s]+@[^<>\s]+>$/', $value) === 1) {
+            return true;
+        }
+
+        // Keys that only point somewhere or carry an id never hold a reason, whatever follows them:
+        // `Refs: GitHookConfig`, `See-also: ...`, `Change-Id: I8473b9...`, `Claude-Session: <uuid>`.
+        // Other keys keep their value as a possible reason (`Fixes: the tokenizer crash ...`).
+        if ($key !== null && preg_match('/^(?:refs?|references?|see-also|change-id|claude-session)$/i', $key) === 1) {
+            return true;
+        }
+
+        // Strong references: `issue 1184`, `PR 77`, `commit 0123abcd`, links, `#1184`, `owner/repo#12`,
+        // `GH-1184` and commit ids. Only next to one of them are words like `Fixes` or `see` filler.
+        $remaining = (string) preg_replace([
+            '~\b(?:issues?|pr|pull\s+requests?|tickets?|bugs?)\s+#?\d+\b~i',
+            '~\bcommits?\s+(?=[0-9a-f]*\d)[0-9a-f]{7,40}\b~i',
+            '~\b[a-z][a-z0-9+.-]*://\S+~i',
+            '~(?:[\w.-]+/[\w.-]+)?#\d+\b~',
+            '~\bgh-\d+\b~i',
+            '~\b(?=[0-9a-f]*\d)[0-9a-f]{7,40}\b~i',
+        ], ' ', $value, -1, $strongReferences);
+        if ($key !== null && preg_match('/^(?:fix(?:es|ed)?|close[sd]?|resolve[sd]?)$/i', $key) === 1) {
+            // After a reference verb, a bare number, a merge request (`!12`), a short commit id and the
+            // kernel-style quoted subject (`0123abcd ("fix: ...")`) are references too.
+            $remaining = (string) preg_replace(
+                ['~\("[^"]*"\)~', '~(?:[\w.-]+/[\w.-]+)?!\d+\b~', '~\b(?=[0-9a-f]*\d)[0-9a-f]{4,6}\b~i', '~\b\d+\b~'],
+                ' ',
+                $remaining,
+                -1,
+                $verbReferences,
+            );
+            $strongReferences += $verbReferences;
+        }
+        if ($strongReferences > 0) {
+            $remaining = (string) preg_replace(
+                '/\b(?:refs?|references?|fix(?:es|ed)?|close[sd]?|resolve[sd]?|see|also|related|to|part|of|issue|ticket|pr|pull|request|commit|and)\b/i',
+                ' ',
+                $remaining,
+            );
+        }
+
+        // A ticket-shaped token (`TICKET-42`) is a reference when nothing else is left, but it is
+        // not strong enough to turn `Fix UTF-8` or `Fix CVE-2024-1234` into filler.
+        $remaining = (string) preg_replace('~\b[A-Z][A-Z0-9]*-\d+\b~', ' ', $remaining, -1, $ticketReferences);
+        if ($strongReferences + $ticketReferences === 0) {
+            return false; // nothing reference-shaped: `Regression: v0.20.108` is the committer's own words
+        }
+
+        return preg_match('/\p{L}{2,}/u', $remaining) !== 1;
     }
 
     /**
@@ -174,7 +286,7 @@ final readonly class CommitMessageValidator
             if (preg_match('/\b' . preg_quote(strtolower($phrase), '/') . '\b/', $text) === 1) {
                 return [
                     $section . ' section is brief and vague ("' . $phrase . '").',
-                    'Name the metric, the failure, the ticket, or the risk instead.',
+                    'Name the metric, the failure, the problem behind the ticket, or the risk instead.',
                 ];
             }
         }
