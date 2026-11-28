@@ -117,7 +117,7 @@ final class HostFrontDoorCommandTest extends TestCase
 
         self::assertSame(1, $result['exit'], $result['stderr']);
         $goalOffset = strpos($result['stdout'], "Decision required: Contract approval\nTask: TEXT-1\nRevision: 1\nGoal:\n  " . $goal);
-        $scopeOffset = strpos($result['stdout'], "Scope:\n  - src/Foo.php");
+        $scopeOffset = strpos($result['stdout'], "May change:\n  - src/Foo.php");
         $authorityOffset = strpos($result['stdout'], 'What approval authorizes: work only within the Contract scope. It does not approve the implementation, validation results, or Learning.');
         $nextOffset = strpos($result['stdout'], 'Next: agent-loop workflow approve TEXT-1 --revision 1 --by <named-actor>');
         self::assertNotFalse($goalOffset, $result['stdout']);
