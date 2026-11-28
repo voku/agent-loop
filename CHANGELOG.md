@@ -1,5 +1,39 @@
 ## [Unreleased]
 
+### Fixed
+
+- A failed validation's persisted `raw_output` now keeps the last 32768 bytes of the command's output instead of the first, cut on a UTF-8 character boundary. Before, a command with long early output (for example many deprecation notices) lost the late error that explained the failure; parsed `errors`, the exit code, the tool category and the size bound are unchanged (#1172).
+- A governed candidate that changes after its fresh-context reviews passed no longer keeps those reviews. Before, `finish` accepted in-scope edits made after a completed standard pipeline without fresh reviews, because the close gate compared review results only with the candidate stored in the execution state, never with what the workspace holds (Finding e61816). An edit while the Run waited at `verify` had no route back at all: `pipeline run` failed with `CANDIDATE_MISMATCH` and `pipeline recover` refused anything but a completed execution (#1198). Now the close gate blocks with both candidates and the exact `agent-loop pipeline recover <task> --candidate <observed>` command, `pipeline status` and `pipeline run` report `candidate_changed` and route there, an owner checkout whose approved scope still holds the base (a Runner worktree candidate not yet adopted, or a reverted adoption) is reported as awaiting adoption rather than routed to a reverting recovery, and recovery also reopens `build` from a Run waiting at `verify`, with the same scope, identity, history and idempotency rules; it stays refused at agent stages, with pending Attention and after a Learning decision.
+
+## [0.20.109] - 2026-11-28
+
+### Added
+
+- A project can record that it does not adopt the publication deny rules (direct `git push`, `gh pr create`, `gh pr merge`) with `"host_policy": {"publication": "host_managed", "reason": "<why>"}` in `.agent-loop/init.json`. `init host-status` then reports `policy: waived` with the reason instead of `missing` and no longer routes to `init sync-policy`, and `sync-policy` (also with `--force`) writes no publication rules and removes none a project already has. Before, a deliberate decision against the rules, for example in cloud sessions that push and merge after green CI, showed up as a permanent open setup step. The setting is recorded attribution, not an authenticated permission, and changes no Contract approval, review, CI or merge gate; a malformed declaration is a config warning and keeps the default projection (#1213).
+
+### Fixed
+
+- `finish` no longer asks to acknowledge the Recall review report while the independent execution-review pipeline is still incomplete, including a recovered one. It routes to `pipeline status` first, and terminal missing or stale review evidence routes to host work and stays fail-closed. Report acknowledgement is still required once the pipeline completes (#1142, #1218).
+- Publication waiver follow-ups (#1213, #1224):
+  - With the waiver, `runtime_boundary` keeps the Claude and Cursor caveats that do not depend on the projected rules.
+  - The waiver reason is collapsed to one line with every control character and U+2028/U+2029 removed, not only line breaks.
+  - `init sync-policy` prints malformed-waiver warnings and says that the publication deny rules are projected as usual. Before, the warnings showed only in `init status`.
+  - Those warnings are selected by their `host_policy` prefix, so an unrelated warning that mentions `host_policy` is not reported as an ignored waiver.
+- `enter --target` review follow-ups (#1194). A target that merely contains the word "ambiguous", such as `Contract::ambiguousNope`, is reported `target_unresolved` instead of `target_ambiguous`. A source file edited while the evidence was read now abstains as `evidence_became_stale`; before, only the stored Map fingerprint was compared, which a source edit does not change. Classes that `use` a trait are listed as its references (`uses_trait`). A namespaced function resolves by its short name when no global function has that name and exactly one namespaced function carries it. An owner failure while building the projection abstains as `projection_failed` instead of failing the whole `enter`.
+- Setup wizard review follow-ups (#1197, #1205):
+  - An `init.json` that is not valid JSON is reported as `invalid_config` for `map.languages` and `prompting.language`. Before, it showed as `not_configured`, or as `.agent-loop/init.json` for a language that was really the built-in default. An invalid `prompting.language` tag is `invalid_config` too.
+  - Answering only `map.paths` on an unconfigured polyglot project no longer adds `--languages=<proposal>` with no matching config change. The build indexes what a later plain `map build` indexes. Only an invalid declaration, which `map build` refuses, still gets explicit languages.
+  - Repairing an invalid `map.languages` declaration shows the stored value as `before` instead of `null`.
+  - `--next` derives the `recommended` effect from what the answer would actually propose. Unconfigured `map.languages` recommending `php` now says `No change.`.
+  - A version 1 answers file that sets `personal.language` gets a warning, because that answer now sets the default language for every session.
+  - `workflow interaction <session> <mode> --default-language=…` confirms the default language, as the plain `--default-language` form does.
+  - `setup help` no longer says "Every init subcommand" or "Show init help".
+  - The docs now say that the final `--interactive` / `--next` output is the `--answers` result plus `progress` and `step: null` (and `answers_document` for `--interactive`), that `k`/`r`/`s`/`keep`/`recommended`/`skip` are reserved interactive inputs (a directory of that name takes a trailing slash), and that language tags are stored lower-cased.
+
+### Changed
+
+- Skill guidance for `enter --target` evidence (#1215). `agent-loop-l2-context` says an outside-scope reader is a lead, not a required change: revise the Contract only if that file must actually change. `agent-loop-task-start` says a `references: not_indexed_for_language` row is a capability gap, not evidence, and tells agents to search the repository by hand and read the matching tests before choosing scope.
+
 ## [0.20.108] - 2026-11-27
 
 ### Fixed
