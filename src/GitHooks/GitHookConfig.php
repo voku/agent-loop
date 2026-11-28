@@ -24,6 +24,7 @@ final readonly class GitHookConfig
      * @param list<array{name: string, command: string, optional: bool, per_file: bool}> $checks
      * @param list<array{pattern: string, message: string}>                $forbiddenPatterns
      * @param list<string>                                                 $vaguePhrases
+     * @param list<string>                                                 $sectionHeaders
      * @param array{pass: list<string>, fail: list<string>}                $commitMessageExamples
      * @param int<1, max>                                                  $batchSize
      */
@@ -41,6 +42,7 @@ final readonly class GitHookConfig
         public array $vaguePhrases,
         public int $vagueWordThreshold,
         public array $commitMessageExamples,
+        public array $sectionHeaders,
     ) {
     }
 
@@ -88,6 +90,9 @@ final readonly class GitHookConfig
             self::stringList($commitMessage['vague_phrases'] ?? []),
             max(0, (int) ($commitMessage['vague_word_threshold'] ?? 8)),
             self::commitMessageExamples($commitMessage['examples'] ?? []),
+            // The other headers of the commit template: one of them ends the required section even when
+            // it carries text on the same line. Unset means the shipped template's `EVIDENCE`.
+            self::stringList($commitMessage['section_headers'] ?? ['EVIDENCE']),
         );
     }
 
