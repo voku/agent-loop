@@ -155,7 +155,7 @@ final class ManagedAssetDesiredSetParityTest extends TestCase
 
         $hostStatus = $this->hostStatus();
         self::assertSame('missing', $hostStatus['integration']['skills'] ?? null);
-        self::assertSame('vendor/bin/agent-loop init install-assets --agent=claude', $hostStatus['next_action']);
+        self::assertSame('vendor/bin/agent-loop setup install-assets --agent=claude', $hostStatus['next_action']);
     }
 
     public function testDisablingPackageAssetsLetsDefaultModeSyncPruneTheirCopies(): void

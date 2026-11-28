@@ -172,7 +172,7 @@ final readonly class InitWizardCommand
         $questions = [];
         $skipped = [];
         // An init.json that is not valid JSON is ignored by every reader; its values are defaults, not configuration.
-        $configUnreadable = in_array('[WARN] init config: invalid JSON', $config['warnings'], true);
+        $configUnreadable = in_array('[WARN] setup config: invalid JSON', $config['warnings'], true);
         foreach ($this->questions($evidence, $config, $configUnreadable, $preference, $defaultLanguage) as $order => $question) {
             $question = ['order' => $order + 1, ...$question];
             if (isset($question['skipped_because'])) {
@@ -191,7 +191,7 @@ final readonly class InitWizardCommand
             'skipped' => $skipped,
         ];
         if ($answers !== null) {
-            $configWarnings = array_values(array_filter($evidence['warnings'], static fn (string $warning): bool => str_contains($warning, 'init config:')));
+            $configWarnings = array_values(array_filter($evidence['warnings'], static fn (string $warning): bool => str_contains($warning, 'setup config:')));
             $result += $this->evaluate($this->validate($answers, $questions, $skipped), $questions, $session, $store !== null && $hasSharedDefault, $configWarnings, $this->storedLanguages($config));
         }
 
@@ -209,7 +209,7 @@ final readonly class InitWizardCommand
      */
     private function questions(array $evidence, array $config, bool $configUnreadable, ?InteractionPreference $preference, ?string $defaultLanguage): array
     {
-        $languageWarning = array_intersect(['[WARN] init config: prompting.language must be a BCP 47 language tag', '[WARN] init config: prompting must be an object'], $config['warnings']) !== [];
+        $languageWarning = array_intersect(['[WARN] setup config: prompting.language must be a BCP 47 language tag', '[WARN] setup config: prompting must be an object'], $config['warnings']) !== [];
         $map = $evidence['map'];
         $configuredLanguages = $config['map']['languages'] ?? null;
         $configuredPaths = $config['map']['paths'] ?? null;

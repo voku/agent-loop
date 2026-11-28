@@ -67,7 +67,7 @@ final class InitStatusCommandTest extends TestCase
         $result = $this->runStatus([]);
 
         self::assertSame(0, $result['exit']);
-        self::assertStringContainsString('agent-loop init status', $result['output']);
+        self::assertStringContainsString('agent-loop setup status', $result['output']);
     }
 
     public function testStatusWritesNoFiles(): void
@@ -346,7 +346,7 @@ final class InitStatusCommandTest extends TestCase
 
         self::assertSame(0, $result['exit']);
         self::assertStringContainsString('[WARN] codex skills:', $result['output']);
-        self::assertStringContainsString('agent-loop init status', $result['output']);
+        self::assertStringContainsString('agent-loop setup status', $result['output']);
     }
 
     public function testStatusDoesNotFlagHooksAsStaleWhenHooksJsonIsInvalid(): void
@@ -386,11 +386,11 @@ final class InitStatusCommandTest extends TestCase
         self::assertSame(0, $result['exit']);
         self::assertStringContainsString('Activation:', $result['output']);
         self::assertStringContainsString(
-            '[WARN] Host skills: not projected for any host, so no running agent can read them; run vendor/bin/agent-loop init install-assets --agent=',
+            '[WARN] Host skills: not projected for any host, so no running agent can read them; run vendor/bin/agent-loop setup install-assets --agent=',
             $result['output'],
         );
         self::assertStringContainsString(
-            "Next:\n  vendor/bin/agent-loop init install-assets --agent=",
+            "Next:\n  vendor/bin/agent-loop setup install-assets --agent=",
             $result['output'],
         );
     }
@@ -408,7 +408,7 @@ final class InitStatusCommandTest extends TestCase
         $output = $this->runStatus([])['output'];
 
         self::assertStringContainsString('[OK] Host skills: projected for claude', $output);
-        self::assertStringNotContainsString('init install-assets --agent=', $output);
+        self::assertStringNotContainsString('setup install-assets --agent=', $output);
     }
 
     public function testReExportedRecallSkillsAreNotReportedAsStaleRightAfterInstalling(): void
@@ -446,7 +446,7 @@ final class InitStatusCommandTest extends TestCase
         $output = $this->runStatus([])['output'];
 
         self::assertStringContainsString('[WARN] Git hooks: project policy exists but core.hooksPath is unset', $output);
-        self::assertStringContainsString('  vendor/bin/agent-loop init sync-githooks --hooks-dir=.githooks', $output);
+        self::assertStringContainsString('  vendor/bin/agent-loop setup sync-githooks --hooks-dir=.githooks', $output);
     }
 
     /**

@@ -52,7 +52,7 @@ final readonly class InitStatusCommand
 
         $paths = AgentAssetSourcePaths::fromConfig($this->rootPath, $config, $this->readPathOverrides($tokens));
 
-        echo "agent-loop init status\n\n";
+        echo "agent-loop setup status\n\n";
 
         $activation = new RepositoryActivation($this->rootPath);
         $projectedAgents = $this->projectedSkillAgents();
@@ -346,18 +346,18 @@ final readonly class InitStatusCommand
         for ($i = 0; $i < $count; ++$i) {
             $token = $tokens[$i];
             if (!str_starts_with($token, '--')) {
-                return 'Unknown init status argument: ' . $token;
+                return 'Unknown setup status argument: ' . $token;
             }
 
             $normalized = strtok(substr($token, 2), '=');
             if (!in_array($normalized, $valueOptions, true)) {
-                return 'Unknown init status option: --' . $normalized;
+                return 'Unknown setup status option: --' . $normalized;
             }
 
             if (!str_contains($token, '=')) {
                 $candidate = $tokens[$i + 1] ?? null;
                 if (!is_string($candidate) || str_starts_with($candidate, '--')) {
-                    return 'Missing value for init status option: --' . $normalized;
+                    return 'Missing value for setup status option: --' . $normalized;
                 }
 
                 ++$i;

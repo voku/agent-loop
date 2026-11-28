@@ -403,10 +403,10 @@ final readonly class WorkflowContextCommand
         $config = (new InitConfigLoader($this->rootPath))->load($layout->configPath());
         $warnings = array_values(array_filter(
             $config['warnings'],
-            static fn (string $warning): bool => $warning === '[WARN] init config: invalid JSON'
-                || str_starts_with($warning, '[WARN] init config: interaction')
-                || str_starts_with($warning, '[WARN] init config: prompting')
-                || str_starts_with($warning, '[WARN] init config: workflow'),
+            static fn (string $warning): bool => $warning === '[WARN] setup config: invalid JSON'
+                || str_starts_with($warning, '[WARN] setup config: interaction')
+                || str_starts_with($warning, '[WARN] setup config: prompting')
+                || str_starts_with($warning, '[WARN] setup config: workflow'),
         ));
 
         return [

@@ -107,7 +107,7 @@ final readonly class InitToolsCommand
             $this->writeCache($cachePath, $report);
         }
 
-        echo "agent-loop init tools\n\n";
+        echo "agent-loop setup tools\n\n";
         echo $this->render($report, $useCache, $cachePath);
         echo $this->renderProjectComposerTools();
 
@@ -440,7 +440,7 @@ final readonly class InitToolsCommand
             $token = $tokens[$i];
 
             if (!str_starts_with($token, '--')) {
-                return 'Unknown init tools argument: ' . $token;
+                return 'Unknown setup tools argument: ' . $token;
             }
 
             $normalized = strtok(substr($token, 2), '=');
@@ -450,13 +450,13 @@ final readonly class InitToolsCommand
             }
 
             if (!in_array($normalized, $valueOptions, true)) {
-                return 'Unknown init tools option: --' . $normalized;
+                return 'Unknown setup tools option: --' . $normalized;
             }
 
             if (!str_contains($token, '=')) {
                 $candidate = $tokens[$i + 1] ?? null;
                 if (!is_string($candidate) || str_starts_with($candidate, '--')) {
-                    return 'Missing value for init tools option: --' . $normalized;
+                    return 'Missing value for setup tools option: --' . $normalized;
                 }
 
                 ++$i;
@@ -483,7 +483,7 @@ final readonly class InitToolsCommand
     {
         return <<<'TXT'
         Usage:
-          agent-loop init tools [--refresh] [--max-age=SECONDS] [--cache=PATH]
+          agent-loop setup tools [--refresh] [--max-age=SECONDS] [--cache=PATH]
 
         Probes whether rg, jq, git, php, composer, and docker are reachable in PATH,
         and whether an agent-map index exists, then caches the result so agents

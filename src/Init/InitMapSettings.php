@@ -119,10 +119,10 @@ final readonly class InitMapSettings
         }
 
         if ($languagesError !== null) {
-            $warnings[] = '[WARN] init config: ' . $languagesError;
+            $warnings[] = '[WARN] setup config: ' . $languagesError;
         }
         if ($pathsError !== null) {
-            $warnings[] = '[WARN] init config: ' . $pathsError;
+            $warnings[] = '[WARN] setup config: ' . $pathsError;
         }
 
         return [

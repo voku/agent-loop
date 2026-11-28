@@ -290,8 +290,8 @@ final class InitConfigLoaderTest extends TestCase
             'blindspots' => ['tone' => 'measured'],
         ], $config['prompting']);
         self::assertSame([
-            '[WARN] init config: prompting.language must be a BCP 47 language tag',
-            '[WARN] init config: prompting.blindspots.tone must be measured or direct or unflinching',
+            '[WARN] setup config: prompting.language must be a BCP 47 language tag',
+            '[WARN] setup config: prompting.blindspots.tone must be measured or direct or unflinching',
         ], $config['warnings']);
     }
 
@@ -341,7 +341,7 @@ final class InitConfigLoaderTest extends TestCase
 
         self::assertSame('cli', $config['interaction']['decision_presentation']);
         self::assertContains(
-            '[WARN] init config: interaction.decision_presentation must be cli or html',
+            '[WARN] setup config: interaction.decision_presentation must be cli or html',
             $config['warnings'],
         );
     }
@@ -389,19 +389,19 @@ final class InitConfigLoaderTest extends TestCase
         foreach ([
             [
                 'value' => false,
-                'warning' => '[WARN] init config: interaction.control_plane must be an object',
+                'warning' => '[WARN] setup config: interaction.control_plane must be an object',
             ],
             [
                 'value' => ['enabled' => 'yes'],
-                'warning' => '[WARN] init config: interaction.control_plane.enabled must be a boolean',
+                'warning' => '[WARN] setup config: interaction.control_plane.enabled must be a boolean',
             ],
             [
                 'value' => ['enabled' => true, 'host' => 'example.com'],
-                'warning' => '[WARN] init config: interaction.control_plane.host must be a loopback host',
+                'warning' => '[WARN] setup config: interaction.control_plane.host must be a loopback host',
             ],
             [
                 'value' => ['enabled' => true, 'port' => 70000],
-                'warning' => '[WARN] init config: interaction.control_plane.port must be an integer from 1 to 65535',
+                'warning' => '[WARN] setup config: interaction.control_plane.port must be an integer from 1 to 65535',
             ],
         ] as $case) {
             $root = $this->tempDir();
@@ -472,11 +472,11 @@ final class InitConfigLoaderTest extends TestCase
             'max_follow_up_slices' => 1,
         ], $config['workflow']['future_work']);
         self::assertContains(
-            '[WARN] init config: workflow.future_work.mode must be focus, discover, or invest',
+            '[WARN] setup config: workflow.future_work.mode must be focus, discover, or invest',
             $config['warnings'],
         );
         self::assertContains(
-            '[WARN] init config: workflow.future_work.max_follow_up_slices must be an integer from 1 to 10',
+            '[WARN] setup config: workflow.future_work.max_follow_up_slices must be an integer from 1 to 10',
             $config['warnings'],
         );
     }
@@ -542,7 +542,7 @@ final class InitConfigLoaderTest extends TestCase
 
         self::assertSame('ask', $config['interaction']['human_explanations']);
         self::assertContains(
-            '[WARN] init config: interaction.human_explanations must be ask, always, or never',
+            '[WARN] setup config: interaction.human_explanations must be ask, always, or never',
             $config['warnings'],
         );
     }
@@ -560,7 +560,7 @@ final class InitConfigLoaderTest extends TestCase
 
             self::assertSame('ask', $config['interaction']['human_explanations']);
             self::assertFalse($config['interaction']['control_plane']['enabled']);
-            self::assertContains('[WARN] init config: interaction must be an object', $config['warnings']);
+            self::assertContains('[WARN] setup config: interaction must be an object', $config['warnings']);
         }
     }
 
@@ -617,11 +617,11 @@ final class InitConfigLoaderTest extends TestCase
 
         self::assertSame(['valid-skills'], $config['extra_skills_roots']);
         self::assertContains(
-            '[WARN] init config: extra_skills_roots must contain only non-empty strings',
+            '[WARN] setup config: extra_skills_roots must contain only non-empty strings',
             $config['warnings'],
         );
         self::assertContains(
-            '[WARN] init config: extra_skills_roots must not contain control characters',
+            '[WARN] setup config: extra_skills_roots must not contain control characters',
             $config['warnings'],
         );
     }
@@ -672,9 +672,9 @@ final class InitConfigLoaderTest extends TestCase
 
         self::assertSame(['service' => 'php'], $config['runtime']['container']);
         self::assertSame([
-            '[WARN] init config: runtime.container.workdir must be an absolute path inside the container',
-            '[WARN] init config: runtime.container.user must be a non-empty string',
-            '[WARN] init config: runtime.container.network is not supported (service, image, workdir, user)',
+            '[WARN] setup config: runtime.container.workdir must be an absolute path inside the container',
+            '[WARN] setup config: runtime.container.user must be a non-empty string',
+            '[WARN] setup config: runtime.container.network is not supported (service, image, workdir, user)',
         ], $config['warnings']);
     }
 
@@ -690,7 +690,7 @@ final class InitConfigLoaderTest extends TestCase
 
         // A quote is plain data for the hooks; a newline is not a service name.
         self::assertSame(['workdir' => "/var/www/it's"], $config['runtime']['container']);
-        self::assertSame(['[WARN] init config: runtime.container.service must not contain control characters'], $config['warnings']);
+        self::assertSame(['[WARN] setup config: runtime.container.service must not contain control characters'], $config['warnings']);
     }
 
     public function testRuntimeThatIsNotAnObjectWarns(): void
@@ -702,7 +702,7 @@ final class InitConfigLoaderTest extends TestCase
         $config = (new InitConfigLoader($root))->load('.agent-loop/init.json');
 
         self::assertSame([], $config['runtime']['container']);
-        self::assertSame(['[WARN] init config: runtime must be an object'], $config['warnings']);
+        self::assertSame(['[WARN] setup config: runtime must be an object'], $config['warnings']);
     }
 
     private function tempDir(): string
