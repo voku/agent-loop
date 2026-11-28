@@ -1,8 +1,11 @@
 ## [Unreleased]
 
+## [0.20.111] - 2026-11-28
+
 ### Added
 
 - `ExecutionGateway::observeProjection(string $taskId): ?ExecutionProjection` is the read-only counterpart of `projection()`, for hosts that render on GET. It returns null when nothing is prepared to project (no approved Contract, no current or a retired Run, no plan, or a plan without state) and never writes the ExecutionPlan or ExecutionState. Drifted or corrupt artifacts throw. `ExecutionStateStore::observeProjection(ExecutionPlan)` is the same for a known plan. Before, a dashboard that needed the current stage, attempt or Attention could only call `projection()`, which prepares and persists missing artifacts (voku/agent-ui#189).
+- A project can persist its map scope as project-relative `map.paths` in `.agent-loop/init.json`. Ordinary `map build` uses them unless the CLI passes an explicit scope, and governed Run map preparation adds them to the approved task scope while keeping existing Map coverage. Paths are validated against existing directories below the project root: empty, malformed, missing, traversal, absolute and escaping-symlink paths are rejected, and valid dot-prefixed directories such as `.source` are allowed. `init recommend` and the setup wizard (version 3) show the current and proposed scope as a reviewable config fragment and write nothing. Unconfigured projects keep agent-map's defaults (#1221, part of #1208).
 
 ### Changed
 
