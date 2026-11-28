@@ -306,6 +306,72 @@ final class ExecutionGatewayExecutionContractTest extends TestCase
         $gateway->observeCurrentExecutionBinding(self::TASK);
     }
 
+    public function testObservedProjectionDoesNotPrepareMissingPlanOrState(): void
+    {
+        $this->prepareSurgicalRun(l2: false);
+        $planPath = (new ExecutionPlanStore($this->root))->path(self::TASK);
+        $statePath = (new ExecutionStateStore($this->root))->path(self::TASK);
+        foreach ([$statePath, $planPath] as $path) {
+            if (is_file($path)) {
+                self::assertTrue(unlink($path));
+            }
+        }
+
+        self::assertNull((new ExecutionGateway($this->root))->observeProjection(self::TASK));
+        self::assertFileDoesNotExist($planPath);
+        self::assertFileDoesNotExist($statePath);
+    }
+
+    public function testObservedProjectionIsNullForAPreparedPlanWithoutStateAndWritesNothing(): void
+    {
+        $this->prepareSurgicalRun(l2: false);
+        $gateway = new ExecutionGateway($this->root);
+        $gateway->projection(self::TASK);
+        $statePath = (new ExecutionStateStore($this->root))->path(self::TASK);
+        self::assertTrue(unlink($statePath));
+
+        self::assertNull($gateway->observeProjection(self::TASK));
+        self::assertFileDoesNotExist($statePath);
+    }
+
+    public function testObservedProjectionEqualsProjectionWithoutRewritingArtifacts(): void
+    {
+        $this->prepareSurgicalRun(l2: false);
+        $gateway = new ExecutionGateway($this->root);
+        $prepared = $gateway->projection(self::TASK);
+        $planPath = (new ExecutionPlanStore($this->root))->path(self::TASK);
+        $statePath = (new ExecutionStateStore($this->root))->path(self::TASK);
+        $planBefore = file_get_contents($planPath);
+        $stateBefore = file_get_contents($statePath);
+
+        $observed = $gateway->observeProjection(self::TASK);
+
+        self::assertEquals($prepared, $observed);
+        self::assertSame($planBefore, file_get_contents($planPath));
+        self::assertSame($stateBefore, file_get_contents($statePath));
+    }
+
+    public function testObservedProjectionIsNullForRetiredRunAndRefusesTamperedState(): void
+    {
+        $this->prepareSurgicalRun(l2: false);
+        $gateway = new ExecutionGateway($this->root);
+        $gateway->projection(self::TASK);
+        $this->rewriteJson((new ExecutionStateStore($this->root))->path(self::TASK), 'run_id', 'run:other');
+        try {
+            $gateway->observeProjection(self::TASK);
+            self::fail('State bound to another Run must not project as current.');
+        } catch (RuntimeException $exception) {
+            self::assertStringContainsString('stale', $exception->getMessage());
+        }
+
+        ob_start();
+        self::assertSame(0, (new WorkflowRetireCommand($this->root))->run([
+            self::TASK, '--status', 'abandoned', '--reason', 'Dropped by owner.', '--by', 'lars',
+        ]));
+        ob_end_clean();
+        self::assertNull($gateway->observeProjection(self::TASK));
+    }
+
     public function testReadOnlyAttentionDoesNotPrepareMissingPlanOrState(): void
     {
         $this->prepareSurgicalRun(l2: false);
