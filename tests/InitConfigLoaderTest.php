@@ -7,6 +7,8 @@ namespace voku\AgentLoop\Tests;
 use PHPUnit\Framework\Attributes\After;
 use PHPUnit\Framework\TestCase;
 use voku\AgentLoop\Init\InitConfigLoader;
+use voku\AgentLoop\Init\InitMapSettings;
+use voku\AgentMap\IO\PhpFileFinder;
 
 final class InitConfigLoaderTest extends TestCase
 {
@@ -93,6 +95,37 @@ final class InitConfigLoaderTest extends TestCase
         self::assertNotNull($invalid['paths_error']);
     }
 
+    public function testMapPathsRejectAgentMapDefaultExcludedScopes(): void
+    {
+        $root = $this->tempDir();
+        mkdir($root . '/.agent-loop', 0o775, true);
+        $path = '.agent-loop/init.json';
+        $excludedPaths = ['vendor', 'src/vendor', '.git', 'node_modules', 'var/cache'];
+        foreach ($excludedPaths as $excludedPath) {
+            $directory = $root . '/' . $excludedPath;
+            mkdir($directory, 0o775, true);
+            file_put_contents($directory . '/Scoped.php', "<?php\n\nfinal class Scoped {}\n");
+            self::assertSame(
+                [],
+                (new PhpFileFinder())->find($root, [$excludedPath]),
+                'The path must match the installed agent-map owner exclusion: ' . $excludedPath,
+            );
+
+            file_put_contents($root . '/' . $path, json_encode(['map' => ['paths' => [$excludedPath]]], JSON_THROW_ON_ERROR));
+            $config = (new InitConfigLoader($root))->load($path);
+            self::assertNull($config['map']['paths'], $excludedPath);
+            self::assertStringContainsString('excluded by agent-map default source exclusions', (string) $config['map']['paths_error']);
+        }
+
+        if (DIRECTORY_SEPARATOR !== '\\' && @symlink($root . '/vendor', $root . '/vendor-link')) {
+            self::assertSame([], (new PhpFileFinder())->find($root, ['vendor-link']));
+            file_put_contents($root . '/' . $path, json_encode(['map' => ['paths' => ['vendor-link']]], JSON_THROW_ON_ERROR));
+            $config = (new InitConfigLoader($root))->load($path);
+            self::assertNull($config['map']['paths']);
+            self::assertStringContainsString('excluded by agent-map default source exclusions', (string) $config['map']['paths_error']);
+        }
+    }
+
     public function testAbsoluteConfigPathsWorkForWindowsAndUnixProjectRoots(): void
     {
         // Verify the path passed to is_file(), without depending on a Windows
@@ -116,6 +149,62 @@ final class InitConfigLoaderTest extends TestCase
             '/srv/project/.agent-loop/init.json',
             $resolve->invoke(new InitConfigLoader('/srv/project'), '.agent-loop/init.json'),
         );
+    }
+
+    public function testResolvedProjectPathContainmentUsesWindowsCaseAndSeparatorRules(): void
+    {
+        self::assertTrue(InitMapSettings::isWithinProjectRoot('C:\\Repo\\', 'c:/repo/src', true));
+        self::assertTrue(InitMapSettings::isWithinProjectRoot('C:/Repo', 'C:\\repo\\src\\nested', true));
+        self::assertFalse(InitMapSettings::isWithinProjectRoot('C:/Repo', 'C:/Repository/src', true));
+        self::assertFalse(InitMapSettings::isWithinProjectRoot('C:/Repo', 'C:/Other/src', true));
+        self::assertTrue(InitMapSettings::isWithinProjectRoot('/srv/project', '/srv/project/src', false));
+        self::assertFalse(InitMapSettings::isWithinProjectRoot('/srv/project', '/srv/Project/src', false));
+        self::assertTrue(InitMapSettings::isWithinProjectRoot('/srv/project\\name', '/srv/project\\name/src', false));
+        self::assertFalse(InitMapSettings::isWithinProjectRoot('/srv/project\\name', '/srv/project/name/src', false));
+    }
+
+    public function testMapPathsRejectEscapingSymlinkWhenPosixRootContainsBackslash(): void
+    {
+        if (DIRECTORY_SEPARATOR === '\\') {
+            self::markTestSkipped('Backslash is a path separator on Windows.');
+        }
+
+        $base = $this->tempDir();
+        $root = $base . '/project\\root';
+        $external = $base . '/project/root';
+        self::assertTrue(mkdir($root . '/.agent-loop', 0o775, true));
+        self::assertTrue(mkdir($external, 0o775, true));
+        if (!@symlink($external, $root . '/escape')) {
+            self::markTestSkipped('symlink() is not available.');
+        }
+        file_put_contents($root . '/.agent-loop/init.json', json_encode(['map' => ['paths' => ['escape']]], JSON_THROW_ON_ERROR));
+
+        $config = (new InitConfigLoader($root))->load('.agent-loop/init.json');
+
+        self::assertNull($config['map']['paths']);
+        self::assertSame(
+            'map.paths entry "escape" is not an existing project-relative directory',
+            $config['map']['paths_error'],
+        );
+    }
+
+    public function testMapPathsResolveWhenPosixProjectRootEndsInBackslash(): void
+    {
+        if (DIRECTORY_SEPARATOR === '\\') {
+            self::markTestSkipped('A trailing backslash is a path separator on Windows.');
+        }
+
+        $base = $this->tempDir();
+        $root = $base . '/project\\';
+        self::assertTrue(mkdir($root . '/src', 0o775, true));
+        self::assertTrue(mkdir($base . '/project/src', 0o775, true));
+        self::assertTrue(mkdir($root . '/.agent-loop', 0o775, true));
+        file_put_contents($root . '/.agent-loop/init.json', json_encode(['map' => ['paths' => ['src']]], JSON_THROW_ON_ERROR));
+
+        $config = (new InitConfigLoader($root))->load('.agent-loop/init.json');
+
+        self::assertSame(['src'], $config['map']['paths']);
+        self::assertNull($config['map']['paths_error']);
     }
 
     public function testUnixLiteralBackslashInConfigFilenameIsNotRewritten(): void

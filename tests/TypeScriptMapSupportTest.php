@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace voku\AgentLoop\Tests;
 
+use Composer\InstalledVersions;
 use PHPUnit\Framework\Attributes\Group;
 use PHPUnit\Framework\TestCase;
 use RecursiveDirectoryIterator;
@@ -19,10 +20,15 @@ use voku\AgentLoop\Tests\Support\ManualProfileLifecycleFixture;
 use voku\AgentLoop\Workflow\HostFrontDoorCommand;
 use voku\AgentLoop\Workflow\TaskContractStore;
 use voku\AgentLoop\Workflow\WorkflowRunPreparer;
+use voku\AgentMap\Build\StructuralOnlySemanticAnalyzer;
+use voku\AgentMap\Build\PhpStanSemanticAnalyzer;
 use voku\AgentMap\Extract\TypeScriptSymbolExtractor;
+use voku\AgentMap\Index\AgentMapBuilder;
 use voku\AgentMap\Index\AgentMapIndex;
+use voku\AgentMap\Index\AnalysisFingerprint;
 use voku\AgentMap\Index\IndexReader;
 use voku\AgentMap\Index\IndexWriter;
+use voku\AgentMap\Index\SemanticScope;
 use voku\AgentMap\Inspect\MapReadinessInspector;
 use voku\AgentMap\MapArtifactPaths;
 
@@ -149,6 +155,110 @@ final class TypeScriptMapSupportTest extends TestCase
         self::assertFalse($mixed->requiresMap('docs/guide.md'));
     }
 
+    public function testRetryCommandShellQuotesPathsContainingSpaces(): void
+    {
+        $builder = new ProjectMapBuilder($this->root, ['typescript']);
+        $command = $builder->rebuildCommand(MapArtifactPaths::forProject($this->root, $this->root . '/.agent-loop/map'), ['src/feature area/matcher.ts']);
+
+        self::assertSame(
+            'agent-loop map build --languages=typescript --paths=' . escapeshellarg('src/feature area/matcher.ts'),
+            $command,
+        );
+    }
+
+    public function testRetryCommandDoesNotSplitACommaInsideOnePath(): void
+    {
+        $builder = new ProjectMapBuilder($this->root, ['typescript']);
+        $command = $builder->rebuildCommand(
+            MapArtifactPaths::forProject($this->root, $this->root . '/.agent-loop/map'),
+            ['src/foo,bar.ts'],
+        );
+
+        self::assertStringContainsString('Manual recovery required', $command);
+        self::assertStringNotContainsString('--paths=', $command);
+    }
+
+    public function testRetryCommandPreservesRecordedMapExclusions(): void
+    {
+        $exclude = '#^src/other\\.ts$#';
+        $artifacts = MapArtifactPaths::forProject($this->root, $this->root . '/.agent-loop/map');
+        $index = (new AgentMapBuilder(semanticAnalyzer: new StructuralOnlySemanticAnalyzer(), artifacts: $artifacts))
+            ->build($this->root, ['src'], [$exclude]);
+        (new IndexWriter())->write($index, $artifacts->indexJson());
+
+        $command = (new ProjectMapBuilder($this->root, ['php']))->rebuildCommand($artifacts, ['src/Scoped.php']);
+
+        self::assertSame(
+            'agent-loop map build --languages=php --backend=structural --paths=' . escapeshellarg('src')
+                . ' --exclude=' . escapeshellarg($exclude),
+            $command,
+        );
+    }
+
+    public function testRecoveryAfterPhpStanBecomesUnavailableKeepsTheRecordedBackendAndScanScope(): void
+    {
+        $exclude = '#^src/ignored\\.php$#';
+        $artifacts = MapArtifactPaths::forProject($this->root, $this->root . '/.agent-loop/map');
+        (new IndexWriter())->write(new AgentMapIndex(
+            schemaVersion: '2.0',
+            root: $this->root,
+            backend: 'simple-php-code-parser+phpstan',
+            files: [],
+            fingerprint: new AnalysisFingerprint(
+                phpStanVersion: '2.3.0',
+                phpStanConfigSha256: 'sha256:config',
+                composerLockSha256: 'sha256:lock',
+                sourceDigest: 'sha256:source',
+                phpStanReference: 'phpstan-2.3.0',
+                semanticScope: new SemanticScope(['src'], [$exclude], ['vendor/acme']),
+            ),
+        ), $artifacts->indexJson());
+        $before = (string) file_get_contents($artifacts->indexJson());
+
+        $properties = [];
+        foreach (['installed', 'installedByVendor'] as $name) {
+            $property = new \ReflectionProperty(InstalledVersions::class, $name);
+            $properties[$name] = [$property, $property->getValue()];
+        }
+        InstalledVersions::getInstalledPackages();
+        $installedProperty = $properties['installed'][0];
+        $installed = $installedProperty->getValue();
+        if (is_array($installed) && is_array($installed['versions'] ?? null)) {
+            unset($installed['versions']['phpstan/phpstan']);
+            $installedProperty->setValue(null, $installed);
+        }
+        $vendorsProperty = $properties['installedByVendor'][0];
+        $vendors = $vendorsProperty->getValue();
+        if (is_array($vendors)) {
+            foreach ($vendors as $vendor => $data) {
+                if (is_array($data) && is_array($data['versions'] ?? null)) {
+                    unset($data['versions']['phpstan/phpstan']);
+                    $vendors[$vendor] = $data;
+                }
+            }
+            $vendorsProperty->setValue(null, $vendors);
+        }
+
+        try {
+            self::assertFalse(PhpStanSemanticAnalyzer::isAvailable());
+            try {
+                (new ProjectMapBuilder($this->root, ['php']))->rebuild($artifacts, ['src/changed.php']);
+                self::fail('A recorded PHPStan map must not silently fall back to structural analysis.');
+            } catch (RuntimeException $exception) {
+                self::assertStringContainsString('recorded PHPStan backend is unavailable', $exception->getMessage());
+                self::assertStringContainsString('--backend=phpstan', $exception->getMessage());
+                self::assertStringContainsString('--scan=' . escapeshellarg('vendor/acme'), $exception->getMessage());
+                self::assertStringNotContainsString('--backend=structural', $exception->getMessage());
+            }
+        } finally {
+            foreach ($properties as [$property, $value]) {
+                $property->setValue(null, $value);
+            }
+        }
+
+        self::assertSame($before, (string) file_get_contents($artifacts->indexJson()));
+    }
+
     public function testAPhpOnlyProjectBuildsNoMapForTypeScriptScope(): void
     {
         $this->approvedContract('PHP-ONLY', ['src/matcher.ts']);
@@ -217,7 +327,7 @@ final class TypeScriptMapSupportTest extends TestCase
         } catch (RuntimeException $exception) {
             self::assertStringContainsString('Existing map scope (typescript) is not covered by a fresh agent-map snapshot', $exception->getMessage());
             self::assertStringContainsString(
-                'agent-loop map build --languages=typescript --paths=src',
+                "agent-loop map build --languages=typescript --backend=structural --paths='src'",
                 $exception->getMessage(),
                 'the named build keeps the scope the map was built from',
             );
@@ -235,6 +345,102 @@ final class TypeScriptMapSupportTest extends TestCase
         self::assertNotNull($map->file('src/other.ts'), 'the full rebuild keeps the scope the map was built from');
     }
 
+    public function testRootScopeDoesNotCoverConfiguredDistTypeScriptScope(): void
+    {
+        $this->requireTypeScript();
+        $this->declareMapSettings(['typescript'], ['dist']);
+        mkdir($this->root . '/dist', 0o775, true);
+        file_put_contents($this->root . '/dist/compiled.ts', "export const COMPILED = true;\n");
+
+        $artifacts = MapArtifactPaths::forProject($this->root, $this->root . '/.agent-loop/map');
+        $rootMap = AgentMapBuilder::forLanguages(
+            ['typescript'],
+            new StructuralOnlySemanticAnalyzer(),
+            $artifacts,
+        )->build($this->root, ['.'], []);
+        (new IndexWriter())->write($rootMap, $this->mapIndex());
+        self::assertNull((new IndexReader())->read($this->mapIndex())->file('dist/compiled.ts'));
+
+        $this->approvedContract('TS-DIST', ['src/matcher.ts']);
+        $readiness = (new WorkflowRunPreparer($this->root))->reconcileDiscovery(
+            (new TaskContractStore($this->root))->load('TS-DIST'),
+        );
+
+        self::assertSame('ready', $readiness->mapState);
+        $map = (new IndexReader())->read($this->mapIndex());
+        self::assertNotNull($map->file('dist/compiled.ts'), 'the configured dist scope must be rebuilt explicitly');
+        $fingerprint = $map->fingerprint;
+        self::assertNotNull($fingerprint);
+        $semanticScope = $fingerprint->semanticScope;
+        self::assertNotNull($semanticScope);
+        self::assertContains('dist', $semanticScope->paths);
+    }
+
+    public function testRootScopeDoesNotCoverConfiguredSymlinkAliasToDist(): void
+    {
+        $this->requireTypeScript();
+        mkdir($this->root . '/dist', 0o775, true);
+        if (!symlink($this->root . '/dist', $this->root . '/dist-link')) {
+            self::markTestSkipped('Directory symlinks are unavailable.');
+        }
+        $this->declareMapSettings(['typescript'], ['dist-link']);
+        file_put_contents($this->root . '/dist/compiled.ts', "export const COMPILED = true;\n");
+
+        $artifacts = MapArtifactPaths::forProject($this->root, $this->root . '/.agent-loop/map');
+        $rootMap = AgentMapBuilder::forLanguages(
+            ['typescript'],
+            new StructuralOnlySemanticAnalyzer(),
+            $artifacts,
+        )->build($this->root, ['.'], []);
+        (new IndexWriter())->write($rootMap, $this->mapIndex());
+        self::assertNull((new IndexReader())->read($this->mapIndex())->file('dist/compiled.ts'));
+
+        $this->approvedContract('TS-DIST-ALIAS', ['src/matcher.ts']);
+        $readiness = (new WorkflowRunPreparer($this->root))->reconcileDiscovery(
+            (new TaskContractStore($this->root))->load('TS-DIST-ALIAS'),
+        );
+
+        self::assertSame('ready', $readiness->mapState);
+        $map = (new IndexReader())->read($this->mapIndex());
+        self::assertNotNull($map->file('dist/compiled.ts'), 'the explicitly configured alias resolves to compiled output');
+        $fingerprint = $map->fingerprint;
+        self::assertNotNull($fingerprint);
+        $semanticScope = $fingerprint->semanticScope;
+        self::assertNotNull($semanticScope);
+        self::assertContains('dist-link', $semanticScope->paths);
+    }
+
+    public function testParentScopeDoesNotCoverNestedSymlinkAliasToDist(): void
+    {
+        $this->requireTypeScript();
+        mkdir($this->root . '/dist', 0o775, true);
+        if (!symlink($this->root . '/dist', $this->root . '/src/dist-link')) {
+            self::markTestSkipped('Directory symlinks are unavailable.');
+        }
+        $this->declareMapSettings(['typescript'], ['src/dist-link']);
+        file_put_contents($this->root . '/dist/compiled.ts', "export const COMPILED = true;\n");
+
+        $artifacts = MapArtifactPaths::forProject($this->root, $this->root . '/.agent-loop/map');
+        $parentMap = AgentMapBuilder::forLanguages(
+            ['typescript'],
+            new StructuralOnlySemanticAnalyzer(),
+            $artifacts,
+        )->build($this->root, ['src'], []);
+        (new IndexWriter())->write($parentMap, $this->mapIndex());
+        self::assertNull((new IndexReader())->read($this->mapIndex())->file('dist/compiled.ts'));
+
+        $this->approvedContract('TS-DIST-NESTED-ALIAS', ['src/matcher.ts']);
+        $readiness = (new WorkflowRunPreparer($this->root))->reconcileDiscovery(
+            (new TaskContractStore($this->root))->load('TS-DIST-NESTED-ALIAS'),
+        );
+
+        self::assertSame('ready', $readiness->mapState);
+        $map = (new IndexReader())->read($this->mapIndex());
+        self::assertNotNull($map->file('dist/compiled.ts'), 'the explicit nested alias scope must be rebuilt');
+        $semanticScope = $map->fingerprint?->semanticScope;
+        self::assertNotNull($semanticScope);
+        self::assertContains('src/dist-link', $semanticScope->paths);
+    }
     public function testAMixedProjectIndexesPhpAndTypeScriptScopeTogether(): void
     {
         $this->requireTypeScript();
@@ -288,7 +494,7 @@ final class TypeScriptMapSupportTest extends TestCase
             self::assertStringContainsString('declared languages (typescript, from map.languages in .agent-loop/init.json)', $exception->getMessage());
             self::assertStringContainsString('Parsing failed for src/matcher.ts', $exception->getMessage(), "agent-map's own reason must be surfaced");
             self::assertStringContainsString('needs Node.js on PATH and the `typescript` npm package', $exception->getMessage());
-            self::assertStringContainsString('Retry: agent-loop map build --languages=typescript --paths=src/matcher.ts', $exception->getMessage());
+            self::assertStringContainsString("Retry: agent-loop map build --languages=typescript --paths='src/matcher.ts'", $exception->getMessage());
         }
         self::assertFileDoesNotExist($this->mapIndex(), 'a failed build publishes nothing');
     }

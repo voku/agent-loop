@@ -320,7 +320,7 @@ final readonly class WorkflowRunPreparer
             }
         }
         foreach ($maps->paths() as $configuredPath) {
-            if (!$this->mapScopeCovers($map, $configuredPath)) {
+            if (!$this->mapScopeCovers($map, $maps, $configuredPath)) {
                 $missingScope[] = $configuredPath;
             }
         }
@@ -335,16 +335,15 @@ final readonly class WorkflowRunPreparer
         return null;
     }
 
-    private function mapScopeCovers(AgentMapIndex $map, string $path): bool
+    private function mapScopeCovers(AgentMapIndex $map, ProjectMapBuilder $maps, string $path): bool
     {
-        $recordedPaths = $map->fingerprint?->semanticScope?->paths;
-        if ($recordedPaths === null) {
+        $scope = $map->fingerprint?->semanticScope;
+        if ($scope === null || $maps->isExcludedBy($scope->excludes, $path)) {
             return false;
         }
 
-        foreach ($recordedPaths as $recordedPath) {
-            $directory = rtrim($recordedPath, '/');
-            if ($directory === '.' || $path === $directory || str_starts_with($path, $directory . '/')) {
+        foreach ($scope->paths as $recordedPath) {
+            if ($maps->isCoveredByRecordedScope($recordedPath, $path)) {
                 return true;
             }
         }

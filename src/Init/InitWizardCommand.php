@@ -436,27 +436,12 @@ final readonly class InitWizardCommand
      */
     private function paths(string $id, array $value): array
     {
-        if ($value === []) {
-            throw new InvalidArgumentException($id . ' must be a non-empty list of project-relative directories.');
-        }
-        $paths = [];
-        foreach ($value as $path) {
-            if (!is_string($path) || ($path !== '.' && preg_match('#\A[A-Za-z0-9_.][A-Za-z0-9._/-]*\z#', $path) !== 1)
-                || ($path !== '.' && in_array('.', explode('/', rtrim($path, '/')), true))
-                || in_array('..', explode('/', $path), true) || !$this->isProjectDirectory($path)) {
-                throw new InvalidArgumentException(sprintf('%s entry %s is not an existing project-relative directory.', $id, json_encode($path)));
-            }
-            $paths[] = rtrim($path, '/');
+        [$paths, $error] = (new InitMapSettings($this->rootPath))->validatePaths($value);
+        if ($error !== null || $paths === null || $paths === []) {
+            throw new InvalidArgumentException($id . ' is invalid: ' . ($error ?? 'map paths could not be validated'));
         }
 
-        return array_values(array_unique($paths));
-    }
-
-    /** An existing directory that resolves inside the project, so a symlink cannot point the Map elsewhere. */
-    private function isProjectDirectory(string $path): bool
-    {
-        $root = realpath($this->rootPath);
-        return $root !== false && InitMapSettings::isProjectDirectory($root, $path);
+        return $paths;
     }
 
     /**

@@ -293,6 +293,37 @@ final class DispatcherTest extends TestCase
         }
     }
 
+    public function testMapBuildRefusesConfiguredAgentMapDefaultExcludedScopes(): void
+    {
+        $root = sys_get_temp_dir() . '/agent-loop-map-excluded-path-' . bin2hex(random_bytes(6));
+        mkdir($root . '/vendor', 0o775, true);
+        mkdir($root . '/src', 0o775, true);
+        mkdir($root . '/.agent-loop', 0o775, true);
+        file_put_contents($root . '/vendor/Dependency.php', $this->mapFixture('Dependency'));
+        file_put_contents($root . '/src/Source.php', $this->mapFixture('Source'));
+        file_put_contents($root . '/.agent-loop/init.json', '{"map":{"paths":["vendor"]}}');
+
+        try {
+            ob_start();
+            $exit = (new Dispatcher($root))->run(['agent-loop', 'map', 'build']);
+            $output = (string) ob_get_clean();
+            self::assertSame(1, $exit, $output);
+            self::assertFileDoesNotExist($root . '/.agent-loop/map/php-symbols.json');
+
+            $this->assertRun(
+                ['agent-loop', 'map', 'build', '--paths=src'],
+                0,
+                ['Wrote 1 file(s),'],
+                $root,
+            );
+            $map = (new IndexReader())->read($root . '/.agent-loop/map/php-symbols.json');
+            self::assertNotNull($map->file('src/Source.php'), 'an explicit CLI path remains an intentional override');
+            self::assertNull($map->file('vendor/Dependency.php'));
+        } finally {
+            $this->removeDirectory($root);
+        }
+    }
+
     public function testConfiguredStateRootMovesTheWholeMapTree(): void
     {
         $root = sys_get_temp_dir() . '/agent-loop-map-root-' . bin2hex(random_bytes(6));
