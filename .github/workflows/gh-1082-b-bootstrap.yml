@@ -1,0 +1,97 @@
+name: GH-1082-B isolated Contract bootstrap
+on:
+  pull_request:
+    paths:
+      - '.github/workflows/gh-1082-b-bootstrap.yml'
+permissions:
+  contents: read
+jobs:
+  probe:
+    if: github.head_ref == 'probe/gh-1082-b-contract-bootstrap'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: 74e676e639e10dc1c9b3b87eaf35e2426f278cee
+          persist-credentials: false
+      - uses: shivammathur/setup-php@eb7c497e18156a6bbabfef1d3a82760b9eda3962
+        with:
+          php-version: '8.5'
+          coverage: none
+          tools: composer:v2
+      - run: composer install --no-interaction --prefer-dist --no-progress
+      - name: Prepare canonical candidate Contract
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p build/evidence/GH-1082-B/probes
+          evidence=build/evidence/GH-1082-B
+          php bin/agent-loop init host-status --format=json
+          status=0
+          php bin/agent-loop enter GH-1082-B --format=json > "$evidence/enter.json" || status=$?
+          cat "$evidence/enter.json"
+          test "$status" -le 1
+          jq -e '.next_action_kind == "command_template" or .lifecycle.next_action_kind == "command_template" or ([.. | objects | .next_action_kind?] | index("command_template") != null)' "$evidence/enter.json"
+          php bin/agent-loop workflow plan GH-1082-B --format=json --by chatgpt \
+            --goal 'Reject unmistakable whole-value canonical validation placeholders before persisting new or revised Contracts.' \
+            --file src/Workflow/TaskContractStore.php \
+            --file tests/WorkflowPlanCommandTest.php \
+            --non-goal 'No generic shell syntax validation, historical Contract migration, approval changes or unrelated issue slices.' \
+            --behavior-anchor 'Issue 1082 finding 4d46d2; TaskContractStore normalizes validation before writing new or revised Contracts.' \
+            --acceptance 'Reject whole values <goal>, <validation> and legacy ... after normalization, including mixed lists, without writing invalid new or revised state. Preserve approved previous revision and accept legitimate commands containing these strings.' \
+            --validation 'vendor/bin/phpunit tests/WorkflowPlanCommandTest.php' \
+            --validation 'composer ci' \
+            --base-commit 74e676e639e10dc1c9b3b87eaf35e2426f278cee > "$evidence/plan.json"
+          cat "$evidence/plan.json"
+          jq -e '.next_action_kind == "decision_required" and .human_decision.type == "contract_approval"' "$evidence/plan.json"
+          cp "$(jq -r .path "$evidence/plan.json")" "$evidence/contract.json"
+          sha256sum "$evidence/contract.json"
+      - name: Reproduce baseline acceptance of invalid placeholders
+        shell: bash
+        run: |
+          set -euo pipefail
+          evidence=build/evidence/GH-1082-B
+          export PROBE_ROOT="$(mktemp -d)"
+          trap 'rm -rf -- "$PROBE_ROOT"' EXIT
+          cat > "$evidence/probes/baseline.php" <<'PHP'
+          <?php
+
+          declare(strict_types=1);
+
+          require getcwd() . '/vendor/autoload.php';
+
+          $root = getenv('PROBE_ROOT');
+          if ($root === false || $root === '') {
+              throw new RuntimeException('Missing isolated probe root.');
+          }
+
+          $store = new \voku\AgentLoop\Workflow\TaskContractStore($root);
+          $cases = [
+              ['composer ci'],
+              ['<goal>'],
+              [' <validation> '],
+              ['...'],
+              ['composer ci', '<validation>'],
+              ['echo "<validation>"'],
+          ];
+
+          foreach ($cases as $index => $validation) {
+              $id = 'PROBE-' . ($index + 1);
+              $store->create($id, 'Baseline calibration.', ['src/Foo.php'], [], $validation, 'probe');
+              $contract = $store->load($id);
+              echo json_encode(['input' => $validation, 'persisted' => $contract->validation], JSON_THROW_ON_ERROR), PHP_EOL;
+          }
+          PHP
+          php "$evidence/probes/baseline.php" | tee "$evidence/baseline.jsonl"
+      - name: Upload candidate and calibration evidence
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: gh-1082-b-evidence
+          path: |
+            build/evidence/GH-1082-B/enter.json
+            build/evidence/GH-1082-B/plan.json
+            build/evidence/GH-1082-B/contract.json
+            build/evidence/GH-1082-B/baseline.jsonl
+          retention-days: 7
