@@ -768,7 +768,7 @@ final readonly class RepositorySetupService
         ) {
             return [
                 'kind' => RepositorySetupNextActionKind::COMMAND,
-                'action' => (new RepositoryActivation($this->rootPath))->cliPath() . ' init install-assets --agent=' . $host
+                'action' => (new RepositoryActivation($this->rootPath))->cliPath() . ' setup install-assets --agent=' . $host
                     . (new RepositoryActivation($this->rootPath))->installAssetsGitSuffix(),
             ];
         }
@@ -776,7 +776,7 @@ final readonly class RepositorySetupService
         if ($integration->policy === RepositorySetupIntegrationState::MISSING) {
             return [
                 'kind' => RepositorySetupNextActionKind::COMMAND,
-                'action' => (new RepositoryActivation($this->rootPath))->cliPath() . ' init sync-policy --agent=' . $host,
+                'action' => (new RepositoryActivation($this->rootPath))->cliPath() . ' setup sync-policy --agent=' . $host,
             ];
         }
 

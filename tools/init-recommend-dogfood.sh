@@ -179,7 +179,7 @@ jq -e '
   and .map.paths == []
   and .map.command == null
   and .quality.composer_scripts == []
-  and .next_actions == ["vendor/bin/agent-loop init sync-tools --dry-run"]
+  and .next_actions == ["vendor/bin/agent-loop setup sync-tools --dry-run"]
   and .review.human_attention_every_changes_required == 3
 ' "$evidence/empty-recommend.json" > /dev/null
 jq -e '

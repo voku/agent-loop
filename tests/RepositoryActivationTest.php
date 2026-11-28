@@ -68,7 +68,7 @@ final class RepositoryActivationTest extends TestCase
 
         self::assertSame('.githooks', $activation->gitHooksDirectory());
         self::assertSame(
-            'vendor/bin/agent-loop init sync-githooks --hooks-dir=.githooks',
+            'vendor/bin/agent-loop setup sync-githooks --hooks-dir=.githooks',
             $activation->syncGitHooksCommand(),
         );
     }
@@ -83,7 +83,7 @@ final class RepositoryActivationTest extends TestCase
 
         self::assertSame(PackageResources::GIT_HOOKS, $activation->gitHooksDirectory());
         self::assertSame(
-            'bin/agent-loop init sync-githooks --hooks-dir=' . PackageResources::GIT_HOOKS . ' --commit-template=.gitmessage --adopt-existing',
+            'bin/agent-loop setup sync-githooks --hooks-dir=' . PackageResources::GIT_HOOKS . ' --commit-template=.gitmessage --adopt-existing',
             $activation->syncGitHooksCommand(),
         );
     }
@@ -97,7 +97,7 @@ final class RepositoryActivationTest extends TestCase
         );
 
         self::assertSame(
-            'vendor/bin/agent-loop init sync-githooks --hooks-dir=.githooks',
+            'vendor/bin/agent-loop setup sync-githooks --hooks-dir=.githooks',
             (new RepositoryActivation($this->root))->syncGitHooksCommand(),
         );
     }
@@ -184,10 +184,10 @@ final class RepositoryActivationTest extends TestCase
 
         $rendered = $this->renderedChecks(new RepositoryActivation($this->root));
         self::assertStringContainsString(
-            'run bin/agent-loop init sync-githooks --hooks-dir=' . PackageResources::GIT_HOOKS . ' --commit-template=.gitmessage --adopt-existing',
+            'run bin/agent-loop setup sync-githooks --hooks-dir=' . PackageResources::GIT_HOOKS . ' --commit-template=.gitmessage --adopt-existing',
             $rendered,
         );
-        self::assertStringNotContainsString('vendor/bin/agent-loop init sync-githooks', $rendered);
+        self::assertStringNotContainsString('vendor/bin/agent-loop setup sync-githooks', $rendered);
     }
 
     public function testRepositoryWithoutGitHookPolicyReportsNoGitIntegration(): void

@@ -32,8 +32,8 @@ final class InitInstallPlanCommandTest extends TestCase
         self::assertSame(0, $result['exit']);
         self::assertStringContainsString('Profile: wsl2', $result['output']);
         self::assertStringContainsString('Agent: codex', $result['output']);
-        self::assertStringContainsString('init install-assets --agent=codex --dry-run', $result['output']);
-        self::assertStringContainsString('init host-status --agent=codex --format=json', $result['output']);
+        self::assertStringContainsString('setup install-assets --agent=codex --dry-run', $result['output']);
+        self::assertStringContainsString('setup host-status --agent=codex --format=json', $result['output']);
         self::assertStringContainsString('.codex/rules/agent-loop.rules', $result['output']);
         self::assertStringContainsString('`--with-hooks` opt-in', $result['output']);
         self::assertOfflineContract($result['output']);
@@ -45,8 +45,8 @@ final class InitInstallPlanCommandTest extends TestCase
 
         self::assertSame(0, $result['exit']);
         self::assertStringContainsString('Agent: claude', $result['output']);
-        self::assertStringContainsString('init install-assets --agent=claude', $result['output']);
-        self::assertStringContainsString('init host-status --agent=claude --format=json', $result['output']);
+        self::assertStringContainsString('setup install-assets --agent=claude', $result['output']);
+        self::assertStringContainsString('setup host-status --agent=claude --format=json', $result['output']);
         self::assertStringContainsString('Restart Claude Code inside Linux', $result['output']);
         self::assertOfflineContract($result['output']);
     }
@@ -57,8 +57,8 @@ final class InitInstallPlanCommandTest extends TestCase
 
         self::assertSame(0, $result['exit']);
         self::assertStringContainsString('Agent: copilot', $result['output']);
-        self::assertStringContainsString('init install-assets --agent=copilot', $result['output']);
-        self::assertStringContainsString('init host-status --agent=copilot --format=json', $result['output']);
+        self::assertStringContainsString('setup install-assets --agent=copilot', $result['output']);
+        self::assertStringContainsString('setup host-status --agent=copilot --format=json', $result['output']);
         self::assertStringContainsString('Restart or reload skills and repository agents in Copilot inside Windows', $result['output']);
         self::assertOfflineContract($result['output']);
     }
@@ -70,8 +70,8 @@ final class InitInstallPlanCommandTest extends TestCase
         self::assertSame(0, $result['exit']);
         self::assertStringNotContainsString('legacy', strtolower($result['output']));
         self::assertStringContainsString('Agent: gemini', $result['output']);
-        self::assertStringContainsString('init install-assets --agent=gemini', $result['output']);
-        self::assertStringContainsString('init host-status --agent=gemini --format=json', $result['output']);
+        self::assertStringContainsString('setup install-assets --agent=gemini', $result['output']);
+        self::assertStringContainsString('setup host-status --agent=gemini --format=json', $result['output']);
         self::assertStringContainsString('Restart Gemini CLI inside WSL2', $result['output']);
         self::assertOfflineContract($result['output']);
     }
@@ -82,10 +82,10 @@ final class InitInstallPlanCommandTest extends TestCase
 
         self::assertSame(0, $result['exit']);
         self::assertStringContainsString('Agent: cursor', $result['output']);
-        self::assertStringContainsString('init install-assets --agent=cursor', $result['output']);
-        self::assertStringContainsString('init host-status --agent=cursor --format=json', $result['output']);
+        self::assertStringContainsString('setup install-assets --agent=cursor', $result['output']);
+        self::assertStringContainsString('setup host-status --agent=cursor --format=json', $result['output']);
         self::assertStringContainsString('Restart Cursor inside Linux', $result['output']);
-        self::assertStringContainsString('init sync-policy --agent=cursor', $result['output']);
+        self::assertStringContainsString('setup sync-policy --agent=cursor', $result['output']);
         self::assertStringContainsString('fail-closed', $result['output']);
         self::assertStringContainsString('Runtime auto-detection and live enforcement', $result['output']);
         self::assertStringContainsString('select Cursor explicitly with --agent=cursor', $result['output']);

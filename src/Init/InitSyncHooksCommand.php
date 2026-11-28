@@ -465,18 +465,18 @@ final readonly class InitSyncHooksCommand
         for ($i = 0; $i < $count; ++$i) {
             $token = $tokens[$i];
             if (!str_starts_with($token, '--')) {
-                return 'Unknown init sync-hooks argument: ' . $token;
+                return 'Unknown setup sync-hooks argument: ' . $token;
             }
 
             $normalized = strtok(substr($token, 2), '=');
             if (!in_array($normalized, array_merge($valueOptions, $flagOptions), true)) {
-                return 'Unknown init sync-hooks option: --' . $normalized;
+                return 'Unknown setup sync-hooks option: --' . $normalized;
             }
 
             if (in_array($normalized, $valueOptions, true) && !str_contains($token, '=')) {
                 $candidate = $tokens[$i + 1] ?? null;
                 if (!is_string($candidate) || str_starts_with($candidate, '--')) {
-                    return 'Missing value for init sync-hooks option: --' . $normalized;
+                    return 'Missing value for setup sync-hooks option: --' . $normalized;
                 }
 
                 ++$i;

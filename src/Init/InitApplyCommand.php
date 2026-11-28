@@ -22,7 +22,7 @@ final readonly class InitApplyCommand
             $options = $this->parse($tokens);
             $plan = (new InitPlanCommand($this->rootPath))->inspect($options['language']);
             if (!hash_equals($plan['evidence_sha256'], $options['evidence_sha256'])) {
-                throw new RuntimeException('Setup evidence changed since review. Generate and review a new init plan.');
+                throw new RuntimeException('Setup evidence changed since review. Generate and review a new setup plan.');
             }
 
             $status = $options['yes']
@@ -39,7 +39,7 @@ final readonly class InitApplyCommand
 
             return 0;
         } catch (InvalidArgumentException | JsonException | RuntimeException $exception) {
-            fwrite(\STDERR, '[FAIL] init apply: ' . $exception->getMessage() . "\n");
+            fwrite(\STDERR, '[FAIL] setup apply: ' . $exception->getMessage() . "\n");
 
             return 1;
         }

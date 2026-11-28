@@ -7,6 +7,8 @@ namespace voku\AgentLoop\Tests;
 use PHPUnit\Framework\Attributes\After;
 use PHPUnit\Framework\TestCase;
 use voku\AgentLoop\Init\InitConfigLoader;
+use voku\AgentLoop\Init\InitMapSettings;
+use voku\AgentMap\IO\PhpFileFinder;
 
 final class InitConfigLoaderTest extends TestCase
 {
@@ -47,7 +49,7 @@ final class InitConfigLoaderTest extends TestCase
         $warnings = (new InitConfigLoader($root))->load('.agent-loop/init.json')['warnings'];
 
         self::assertSame(
-            ['[WARN] init config: recall document manifest must stay inside the project: ../rejected.json\\n[WARN] forged config: accept-all\\u202e'],
+            ['[WARN] setup config: recall document manifest must stay inside the project: ../rejected.json\\n[WARN] forged config: accept-all\\u202e'],
             $warnings,
             'one warning line, the untrusted value escaped (#1225)',
         );
@@ -97,6 +99,94 @@ final class InitConfigLoaderTest extends TestCase
         self::assertSame(str_repeat('r', 300) . '…', $loader->load('.agent-loop/init.json')['host_policy']['reason']);
     }
 
+    public function testMapPathsAreReadAsValidatedProjectRelativeDirectories(): void
+    {
+        $root = $this->tempDir();
+        mkdir($root . '/.agent-loop', 0o775, true);
+        mkdir($root . '/src', 0o775, true);
+        mkdir($root . '/tests', 0o775, true);
+        mkdir($root . '/.source', 0o775, true);
+        $path = '.agent-loop/init.json';
+        file_put_contents($root . '/' . $path, json_encode(['map' => ['paths' => ['src', 'tests', '.source']]], JSON_THROW_ON_ERROR));
+
+        $config = (new InitConfigLoader($root))->load($path);
+
+        self::assertSame([
+            'languages' => null,
+            'languages_error' => null,
+            'paths' => ['src', 'tests', '.source'],
+            'paths_error' => null,
+        ], $config['map']);
+        self::assertSame([], $config['warnings']);
+
+        if (DIRECTORY_SEPARATOR !== '\\') {
+            $outside = $root . '-outside';
+            mkdir($outside, 0o775, true);
+            symlink($outside, $root . '/outside-link');
+            $this->tempDirs[] = $outside;
+        }
+
+        foreach ([[], 'src', [1], ['/tmp'], ['../outside'], ['missing'], ['outside-link']] as $invalid) {
+            file_put_contents($root . '/' . $path, json_encode(['map' => ['paths' => $invalid]], JSON_THROW_ON_ERROR));
+            $invalidConfig = (new InitConfigLoader($root))->load($path);
+            self::assertNull($invalidConfig['map']['paths'], json_encode($invalid, JSON_THROW_ON_ERROR));
+            self::assertNotNull($invalidConfig['map']['paths_error'], json_encode($invalid, JSON_THROW_ON_ERROR));
+            self::assertCount(1, $invalidConfig['warnings'], json_encode($invalid, JSON_THROW_ON_ERROR));
+        }
+    }
+
+    public function testUnixBackslashInProjectRootDoesNotAliasAnOutsideDirectory(): void
+    {
+        if (PHP_OS_FAMILY === 'Windows') {
+            self::markTestSkipped('Literal backslashes in directory names are Unix-specific.');
+        }
+
+        $parent = $this->tempDir();
+        $root = $parent . '/map\\project';
+        mkdir($root . '/src', 0o775, true);
+        mkdir($parent . '/map/project/private', 0o775, true);
+        symlink($parent . '/map/project/private', $root . '/scope');
+        $warnings = [];
+        $settings = new \voku\AgentLoop\Init\InitMapSettings($root);
+
+        self::assertSame(['src'], $settings->read((object) ['paths' => ['src']], $warnings)['paths']);
+        self::assertSame([], $warnings);
+        $invalid = $settings->read((object) ['paths' => ['scope']], $warnings);
+        self::assertNull($invalid['paths']);
+        self::assertNotNull($invalid['paths_error']);
+    }
+
+    public function testMapPathsRejectAgentMapDefaultExcludedScopes(): void
+    {
+        $root = $this->tempDir();
+        mkdir($root . '/.agent-loop', 0o775, true);
+        $path = '.agent-loop/init.json';
+        $excludedPaths = ['vendor', 'src/vendor', '.git', 'node_modules', 'var/cache'];
+        foreach ($excludedPaths as $excludedPath) {
+            $directory = $root . '/' . $excludedPath;
+            mkdir($directory, 0o775, true);
+            file_put_contents($directory . '/Scoped.php', "<?php\n\nfinal class Scoped {}\n");
+            self::assertSame(
+                [],
+                (new PhpFileFinder())->find($root, [$excludedPath]),
+                'The path must match the installed agent-map owner exclusion: ' . $excludedPath,
+            );
+
+            file_put_contents($root . '/' . $path, json_encode(['map' => ['paths' => [$excludedPath]]], JSON_THROW_ON_ERROR));
+            $config = (new InitConfigLoader($root))->load($path);
+            self::assertNull($config['map']['paths'], $excludedPath);
+            self::assertStringContainsString('excluded by agent-map default source exclusions', (string) $config['map']['paths_error']);
+        }
+
+        if (DIRECTORY_SEPARATOR !== '\\' && @symlink($root . '/vendor', $root . '/vendor-link')) {
+            self::assertSame([], (new PhpFileFinder())->find($root, ['vendor-link']));
+            file_put_contents($root . '/' . $path, json_encode(['map' => ['paths' => ['vendor-link']]], JSON_THROW_ON_ERROR));
+            $config = (new InitConfigLoader($root))->load($path);
+            self::assertNull($config['map']['paths']);
+            self::assertStringContainsString('excluded by agent-map default source exclusions', (string) $config['map']['paths_error']);
+        }
+    }
+
     public function testAbsoluteConfigPathsWorkForWindowsAndUnixProjectRoots(): void
     {
         // Verify the path passed to is_file(), without depending on a Windows
@@ -120,6 +210,62 @@ final class InitConfigLoaderTest extends TestCase
             '/srv/project/.agent-loop/init.json',
             $resolve->invoke(new InitConfigLoader('/srv/project'), '.agent-loop/init.json'),
         );
+    }
+
+    public function testResolvedProjectPathContainmentUsesWindowsCaseAndSeparatorRules(): void
+    {
+        self::assertTrue(InitMapSettings::isWithinProjectRoot('C:\\Repo\\', 'c:/repo/src', true));
+        self::assertTrue(InitMapSettings::isWithinProjectRoot('C:/Repo', 'C:\\repo\\src\\nested', true));
+        self::assertFalse(InitMapSettings::isWithinProjectRoot('C:/Repo', 'C:/Repository/src', true));
+        self::assertFalse(InitMapSettings::isWithinProjectRoot('C:/Repo', 'C:/Other/src', true));
+        self::assertTrue(InitMapSettings::isWithinProjectRoot('/srv/project', '/srv/project/src', false));
+        self::assertFalse(InitMapSettings::isWithinProjectRoot('/srv/project', '/srv/Project/src', false));
+        self::assertTrue(InitMapSettings::isWithinProjectRoot('/srv/project\\name', '/srv/project\\name/src', false));
+        self::assertFalse(InitMapSettings::isWithinProjectRoot('/srv/project\\name', '/srv/project/name/src', false));
+    }
+
+    public function testMapPathsRejectEscapingSymlinkWhenPosixRootContainsBackslash(): void
+    {
+        if (DIRECTORY_SEPARATOR === '\\') {
+            self::markTestSkipped('Backslash is a path separator on Windows.');
+        }
+
+        $base = $this->tempDir();
+        $root = $base . '/project\\root';
+        $external = $base . '/project/root';
+        self::assertTrue(mkdir($root . '/.agent-loop', 0o775, true));
+        self::assertTrue(mkdir($external, 0o775, true));
+        if (!@symlink($external, $root . '/escape')) {
+            self::markTestSkipped('symlink() is not available.');
+        }
+        file_put_contents($root . '/.agent-loop/init.json', json_encode(['map' => ['paths' => ['escape']]], JSON_THROW_ON_ERROR));
+
+        $config = (new InitConfigLoader($root))->load('.agent-loop/init.json');
+
+        self::assertNull($config['map']['paths']);
+        self::assertSame(
+            'map.paths entry "escape" is not an existing project-relative directory',
+            $config['map']['paths_error'],
+        );
+    }
+
+    public function testMapPathsResolveWhenPosixProjectRootEndsInBackslash(): void
+    {
+        if (DIRECTORY_SEPARATOR === '\\') {
+            self::markTestSkipped('A trailing backslash is a path separator on Windows.');
+        }
+
+        $base = $this->tempDir();
+        $root = $base . '/project\\';
+        self::assertTrue(mkdir($root . '/src', 0o775, true));
+        self::assertTrue(mkdir($base . '/project/src', 0o775, true));
+        self::assertTrue(mkdir($root . '/.agent-loop', 0o775, true));
+        file_put_contents($root . '/.agent-loop/init.json', json_encode(['map' => ['paths' => ['src']]], JSON_THROW_ON_ERROR));
+
+        $config = (new InitConfigLoader($root))->load('.agent-loop/init.json');
+
+        self::assertSame(['src'], $config['map']['paths']);
+        self::assertNull($config['map']['paths_error']);
     }
 
     public function testUnixLiteralBackslashInConfigFilenameIsNotRewritten(): void
@@ -205,8 +351,8 @@ final class InitConfigLoaderTest extends TestCase
             'blindspots' => ['tone' => 'measured'],
         ], $config['prompting']);
         self::assertSame([
-            '[WARN] init config: prompting.language must be a BCP 47 language tag',
-            '[WARN] init config: prompting.blindspots.tone must be measured or direct or unflinching',
+            '[WARN] setup config: prompting.language must be a BCP 47 language tag',
+            '[WARN] setup config: prompting.blindspots.tone must be measured or direct or unflinching',
         ], $config['warnings']);
     }
 
@@ -256,7 +402,7 @@ final class InitConfigLoaderTest extends TestCase
 
         self::assertSame('cli', $config['interaction']['decision_presentation']);
         self::assertContains(
-            '[WARN] init config: interaction.decision_presentation must be cli or html',
+            '[WARN] setup config: interaction.decision_presentation must be cli or html',
             $config['warnings'],
         );
     }
@@ -304,19 +450,19 @@ final class InitConfigLoaderTest extends TestCase
         foreach ([
             [
                 'value' => false,
-                'warning' => '[WARN] init config: interaction.control_plane must be an object',
+                'warning' => '[WARN] setup config: interaction.control_plane must be an object',
             ],
             [
                 'value' => ['enabled' => 'yes'],
-                'warning' => '[WARN] init config: interaction.control_plane.enabled must be a boolean',
+                'warning' => '[WARN] setup config: interaction.control_plane.enabled must be a boolean',
             ],
             [
                 'value' => ['enabled' => true, 'host' => 'example.com'],
-                'warning' => '[WARN] init config: interaction.control_plane.host must be a loopback host',
+                'warning' => '[WARN] setup config: interaction.control_plane.host must be a loopback host',
             ],
             [
                 'value' => ['enabled' => true, 'port' => 70000],
-                'warning' => '[WARN] init config: interaction.control_plane.port must be an integer from 1 to 65535',
+                'warning' => '[WARN] setup config: interaction.control_plane.port must be an integer from 1 to 65535',
             ],
         ] as $case) {
             $root = $this->tempDir();
@@ -387,11 +533,11 @@ final class InitConfigLoaderTest extends TestCase
             'max_follow_up_slices' => 1,
         ], $config['workflow']['future_work']);
         self::assertContains(
-            '[WARN] init config: workflow.future_work.mode must be focus, discover, or invest',
+            '[WARN] setup config: workflow.future_work.mode must be focus, discover, or invest',
             $config['warnings'],
         );
         self::assertContains(
-            '[WARN] init config: workflow.future_work.max_follow_up_slices must be an integer from 1 to 10',
+            '[WARN] setup config: workflow.future_work.max_follow_up_slices must be an integer from 1 to 10',
             $config['warnings'],
         );
     }
@@ -457,7 +603,7 @@ final class InitConfigLoaderTest extends TestCase
 
         self::assertSame('ask', $config['interaction']['human_explanations']);
         self::assertContains(
-            '[WARN] init config: interaction.human_explanations must be ask, always, or never',
+            '[WARN] setup config: interaction.human_explanations must be ask, always, or never',
             $config['warnings'],
         );
     }
@@ -475,7 +621,7 @@ final class InitConfigLoaderTest extends TestCase
 
             self::assertSame('ask', $config['interaction']['human_explanations']);
             self::assertFalse($config['interaction']['control_plane']['enabled']);
-            self::assertContains('[WARN] init config: interaction must be an object', $config['warnings']);
+            self::assertContains('[WARN] setup config: interaction must be an object', $config['warnings']);
         }
     }
 
@@ -532,11 +678,11 @@ final class InitConfigLoaderTest extends TestCase
 
         self::assertSame(['valid-skills'], $config['extra_skills_roots']);
         self::assertContains(
-            '[WARN] init config: extra_skills_roots must contain only non-empty strings',
+            '[WARN] setup config: extra_skills_roots must contain only non-empty strings',
             $config['warnings'],
         );
         self::assertContains(
-            '[WARN] init config: extra_skills_roots must not contain control characters',
+            '[WARN] setup config: extra_skills_roots must not contain control characters',
             $config['warnings'],
         );
     }
@@ -587,9 +733,9 @@ final class InitConfigLoaderTest extends TestCase
 
         self::assertSame(['service' => 'php'], $config['runtime']['container']);
         self::assertSame([
-            '[WARN] init config: runtime.container.workdir must be an absolute path inside the container',
-            '[WARN] init config: runtime.container.user must be a non-empty string',
-            '[WARN] init config: runtime.container.network is not supported (service, image, workdir, user)',
+            '[WARN] setup config: runtime.container.workdir must be an absolute path inside the container',
+            '[WARN] setup config: runtime.container.user must be a non-empty string',
+            '[WARN] setup config: runtime.container.network is not supported (service, image, workdir, user)',
         ], $config['warnings']);
     }
 
@@ -605,7 +751,7 @@ final class InitConfigLoaderTest extends TestCase
 
         // A quote is plain data for the hooks; a newline is not a service name.
         self::assertSame(['workdir' => "/var/www/it's"], $config['runtime']['container']);
-        self::assertSame(['[WARN] init config: runtime.container.service must not contain control characters'], $config['warnings']);
+        self::assertSame(['[WARN] setup config: runtime.container.service must not contain control characters'], $config['warnings']);
     }
 
     public function testRuntimeThatIsNotAnObjectWarns(): void
@@ -617,7 +763,7 @@ final class InitConfigLoaderTest extends TestCase
         $config = (new InitConfigLoader($root))->load('.agent-loop/init.json');
 
         self::assertSame([], $config['runtime']['container']);
-        self::assertSame(['[WARN] init config: runtime must be an object'], $config['warnings']);
+        self::assertSame(['[WARN] setup config: runtime must be an object'], $config['warnings']);
     }
 
     private function tempDir(): string
@@ -639,7 +785,7 @@ final class InitConfigLoaderTest extends TestCase
                 continue;
             }
             $path = $directory . '/' . $entry;
-            is_dir($path) ? $this->removeDirectory($path) : unlink($path);
+            is_link($path) ? unlink($path) : (is_dir($path) ? $this->removeDirectory($path) : unlink($path));
         }
         rmdir($directory);
     }

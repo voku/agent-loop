@@ -28,7 +28,7 @@ final readonly class InitPlanCommand
 
             return 0;
         } catch (InvalidArgumentException | JsonException | RuntimeException $exception) {
-            fwrite(\STDERR, '[FAIL] init plan: ' . $exception->getMessage() . "\n");
+            fwrite(\STDERR, '[FAIL] setup plan: ' . $exception->getMessage() . "\n");
 
             return 1;
         }
@@ -270,8 +270,8 @@ final readonly class InitPlanCommand
 
         $language = $this->normalizeLanguage($requestedLanguage);
         foreach ($warnings as $warning) {
-            if (str_contains($warning, 'init config:')) {
-                throw new RuntimeException('Cannot propose a language change while init config validation has warnings.');
+            if (str_contains($warning, 'setup config:')) {
+                throw new RuntimeException('Cannot propose a language change while setup config validation has warnings.');
             }
         }
 
@@ -294,7 +294,7 @@ final readonly class InitPlanCommand
     private function normalizeLanguage(string $language): string
     {
         if (strlen($language) > 35 || preg_match('/\\A[a-zA-Z]{2,3}(?:-[a-zA-Z0-9]{2,8})*\\z/', $language) !== 1) {
-            throw new InvalidArgumentException('language must be a BCP 47 language tag accepted by init config.');
+            throw new InvalidArgumentException('language must be a BCP 47 language tag accepted by setup config.');
         }
 
         return strtolower($language);

@@ -210,7 +210,7 @@ final class InitDoctorCommandTest extends TestCase
 
         $result = $this->runDoctor(['--config=.agent-loop.init.json']);
 
-        self::assertStringContainsString('[WARN] init config: invalid JSON', $result['output']);
+        self::assertStringContainsString('[WARN] setup config: invalid JSON', $result['output']);
     }
 
     public function testDoctorReportsSubagentsHooksAndTools(): void

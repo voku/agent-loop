@@ -84,6 +84,26 @@ final readonly class ExecutionGateway
     }
 
     /**
+     * Observe the current execution projection without preparing a plan or
+     * state: the read-only counterpart of projection() for GET-rendering hosts.
+     *
+     * Null means nothing is prepared to project: the conditions under which
+     * observeCurrentExecutionBinding() is null, or a bound plan whose state was
+     * not written yet. Drifted or corrupt artifacts throw, so a caller must
+     * treat a throw as unavailable, never as "not prepared".
+     */
+    public function observeProjection(string $taskId): ?ExecutionProjection
+    {
+        if ($this->observeCurrentExecutionBinding($taskId) === null) {
+            return null;
+        }
+
+        return (new ExecutionStateStore($this->rootPath))->observeProjection(
+            (new ExecutionPlanStore($this->rootPath))->load($taskId),
+        );
+    }
+
+    /**
      * Observe current Execution Attention without preparing a plan or state.
      *
      * No state means no pending Attention. Known lifecycle states that cannot
@@ -207,9 +227,13 @@ final readonly class ExecutionGateway
      * 'changed_after_learning' (the Run recorded its Learning decision, so the
      * change needs a new Contract revision; no candidate is named) or
      * 'reverts_reviewed_paths' (the workspace puts a path the reviewed candidate
-     * changed back to its base content; no candidate is named).
+     * changed back to its base content; no candidate is named) or
+     * 'merged_with_other_work' (the owner checkout's committed HEAD holds every
+     * change of the reviewed candidate next to other committed work on the scope,
+     * as after a squash merge; the returned value is a commit with exactly the
+     * reviewed tree to finish against, never a recovery candidate).
      *
-     * @return array{0: 'none'|'unchanged'|'awaiting_adoption'|'changed'|'changed_with_foreign_files'|'changed_after_learning'|'reverts_reviewed_paths', 1: non-empty-string|null}
+     * @return array{0: 'none'|'unchanged'|'awaiting_adoption'|'changed'|'changed_with_foreign_files'|'changed_after_learning'|'reverts_reviewed_paths'|'merged_with_other_work', 1: non-empty-string|null}
      */
     public function observeCandidateDrift(string $taskId, ?string $candidateWorkspace = null): array
     {
@@ -234,6 +258,15 @@ final readonly class ExecutionGateway
         } catch (RuntimeException $exception) {
             if (!str_starts_with($exception->getMessage(), 'CANDIDATE_MISMATCH:')) {
                 throw $exception;
+            }
+        }
+        // After a squash merge the owner checkout holds the reviewed change next
+        // to other merged work on the same files. That is not a new candidate, so
+        // no recovery is named: the reviewed content still exists as its own tree.
+        if ($scope !== []) {
+            $merged = $identity->mergedCandidateCommit($workspace, $plan->baseCommit, $state->candidateRevision, $scope);
+            if ($merged !== null && $merged !== '') {
+                return ['merged_with_other_work', $merged];
             }
         }
         // A workspace still holding the base is not where the reviewed candidate

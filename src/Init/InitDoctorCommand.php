@@ -46,7 +46,7 @@ final readonly class InitDoctorCommand
 
         $paths = AgentAssetSourcePaths::fromConfig($this->rootPath, $config, $this->readPathOverrides($tokens));
 
-        echo "agent-loop init doctor\n\n";
+        echo "agent-loop setup doctor\n\n";
         foreach ($this->diagnostics($paths)->diagnostics as $diagnostic) {
             echo $diagnostic->render() . "\n";
         }
@@ -95,18 +95,18 @@ final readonly class InitDoctorCommand
             }
 
             if (!str_starts_with($token, '--')) {
-                return 'Unknown init doctor argument: ' . $token;
+                return 'Unknown setup doctor argument: ' . $token;
             }
 
             $normalized = strtok(substr($token, 2), '=');
             if (!in_array($normalized, $valueOptions, true)) {
-                return 'Unknown init doctor option: --' . $normalized;
+                return 'Unknown setup doctor option: --' . $normalized;
             }
 
             if (!str_contains($token, '=')) {
                 $candidate = $tokens[$i + 1] ?? null;
                 if (!is_string($candidate) || str_starts_with($candidate, '--')) {
-                    return 'Missing value for init doctor option: --' . $normalized;
+                    return 'Missing value for setup doctor option: --' . $normalized;
                 }
 
                 ++$i;
