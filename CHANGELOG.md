@@ -1,12 +1,15 @@
 ## [Unreleased]
 
+## [0.20.111] - 2026-11-28
+
 ### Added
 
+- `map.paths` in `.agent-loop/init.json` persists the project's map scope. Paths must be existing project-relative directories; empty, malformed, missing, absolute, traversal and escaping-symlink paths are rejected. `map build` uses the configured paths unless the CLI passes an explicit scope, and governed Run map preparation adds them while keeping the approved task scope and existing Map coverage. `init recommend` and the version 3 setup wizard show the current scope and a config fragment to review; neither writes `init.json`. Projects without `map.paths` keep agent-map's defaults (#1221).
 - `ExecutionGateway::observeProjection(string $taskId): ?ExecutionProjection` is the read-only counterpart of `projection()`, for hosts that render on GET. It returns null when nothing is prepared to project (no approved Contract, no current or a retired Run, no plan, or a plan without state) and never writes the ExecutionPlan or ExecutionState. Drifted or corrupt artifacts throw. `ExecutionStateStore::observeProjection(ExecutionPlan)` is the same for a known plan. Before, a dashboard that needed the current stage, attempt or Attention could only call `projection()`, which prepares and persists missing artifacts (voku/agent-ui#189).
 
 ### Changed
 
-- The synced router block and the `agent-loop-surgical-edit` skill now send PHP renames, moves and removals to the plan route: `map plan-capabilities`, the matching `map <kind>-plan`, then `edit refactor` (dry-run, apply, `edit refactor verify`). Before, no instruction an agent loads named this route, so agents hand-edited refactors that agent-edit could apply and verify. Hand-editing stays the fallback when no executable plan type fits; `blocked` and `review_required` plans are never overridden.
+- The synced router block and the `agent-loop-surgical-edit` skill now send PHP renames, moves and removals to the plan route: `map plan-capabilities`, the matching `map <kind>-plan`, then `edit refactor` (dry-run, apply, `edit refactor verify`). Before, no instruction an agent loads named this route, so agents hand-edited refactors that agent-edit could apply and verify (#1251). Hand-editing stays the fallback when no executable plan type fits; `blocked` and `review_required` plans are never overridden.
 
 ## [0.20.110] - 2026-11-28
 
