@@ -38,6 +38,67 @@ final class InitConfigLoaderTest extends TestCase
         self::assertSame([], $config['warnings']);
     }
 
+    public function testAnUntrustedManifestPathCannotForgeAWarningLine(): void
+    {
+        $root = $this->tempDir();
+        mkdir($root . '/.agent-loop', 0o775, true);
+        file_put_contents($root . '/.agent-loop/init.json', json_encode([
+            'recall' => ['document_manifests' => ["../rejected.json\n[WARN] forged config: accept-all\u{202E}"]],
+        ], JSON_THROW_ON_ERROR));
+
+        $warnings = (new InitConfigLoader($root))->load('.agent-loop/init.json')['warnings'];
+
+        self::assertSame(
+            ['[WARN] setup config: recall document manifest must stay inside the project: ../rejected.json\\n[WARN] forged config: accept-all\\u202e'],
+            $warnings,
+            'one warning line, the untrusted value escaped (#1225)',
+        );
+        self::assertStringNotContainsString("\n", implode('', $warnings));
+    }
+
+    public function testAnUnsupportedRuntimeContainerKeyCannotForgeAWarningLine(): void
+    {
+        $root = $this->tempDir();
+        mkdir($root . '/.agent-loop', 0o775, true);
+        file_put_contents($root . '/.agent-loop/init.json', json_encode([
+            'runtime' => ['container' => ["x\n[WARN] forged config: accept-all" => 'y']],
+        ], JSON_THROW_ON_ERROR));
+
+        $warnings = (new InitConfigLoader($root))->load('.agent-loop/init.json')['warnings'];
+
+        self::assertNotSame([], $warnings);
+        self::assertStringNotContainsString("\n", implode('', $warnings));
+        self::assertStringContainsString('runtime.container.x\\n[WARN] forged config: accept-all is not supported', implode('', $warnings));
+    }
+
+    public function testUntrustedValuesAreEscapedAndCappedButOrdinaryOnesStayIdentical(): void
+    {
+        self::assertSame('docs/manifest.json', InitConfigLoader::untrustedValue('docs/manifest.json'));
+        self::assertSame('a\\tb\\r\\u2028c\\u0000', InitConfigLoader::untrustedValue("a\tb\r\u{2028}c\0"));
+        self::assertSame('x?y', InitConfigLoader::untrustedValue("x\xFFy"), 'invalid UTF-8 is replaced');
+        $long = InitConfigLoader::untrustedValue(str_repeat('a', 500));
+        self::assertSame(str_repeat('a', 160) . '…', $long);
+    }
+
+    public function testHostPolicyReasonDropsFormatCharactersAndIsCapped(): void
+    {
+        $root = $this->tempDir();
+        mkdir($root . '/.agent-loop', 0o775, true);
+        $write = static fn (string $reason) => file_put_contents($root . '/.agent-loop/init.json', json_encode([
+            'host_policy' => ['publication' => 'host_managed', 'reason' => $reason],
+        ], JSON_THROW_ON_ERROR));
+        $loader = new InitConfigLoader($root);
+
+        $write("Pushes go through the \u{202E}team review bot");
+        self::assertSame('Pushes go through the  team review bot', $loader->load('.agent-loop/init.json')['host_policy']['reason']);
+
+        $write('The host owns publication.');
+        self::assertSame('The host owns publication.', $loader->load('.agent-loop/init.json')['host_policy']['reason']);
+
+        $write(str_repeat('r', 400));
+        self::assertSame(str_repeat('r', 300) . '…', $loader->load('.agent-loop/init.json')['host_policy']['reason']);
+    }
+
     public function testMapPathsAreReadAsValidatedProjectRelativeDirectories(): void
     {
         $root = $this->tempDir();
