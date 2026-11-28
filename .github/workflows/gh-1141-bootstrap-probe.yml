@@ -1,0 +1,36 @@
+name: GH-1141 remote bootstrap probe
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - '.github/workflows/gh-1141-bootstrap-probe.yml'
+permissions:
+  contents: read
+jobs:
+  bootstrap:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: shivammathur/setup-php@v2
+        with:
+          php-version: '8.5'
+          coverage: none
+          tools: composer:v2
+      - run: composer install --no-interaction --prefer-dist
+      - name: Inspect canonical host status
+        run: bin/agent-loop init host-status --format=json
+      - name: Capture canonical entry response
+        run: |
+          mkdir -p build/remote-bootstrap
+          bin/agent-loop enter GH-1141 --format=json > build/remote-bootstrap/enter.json
+      - name: Upload entry response
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: gh-1141-entry-response
+          path: build/remote-bootstrap/enter.json
+          if-no-files-found: warn
+          retention-days: 3
