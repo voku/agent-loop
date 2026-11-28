@@ -104,7 +104,7 @@ final readonly class WorkflowHumanDecisionService
         return $this->endCandidateRevision(TaskContract::CHANGE_REQUEST, $taskId, $requestedBy, $expectedRevision, $reason, $expectedHead, $recordedBy);
     }
 
-    private function endCandidateRevision(string $kind, string $taskId, string $by, int $expectedRevision, string $reason, ?string $expectedHead, ?string $recordedBy): TaskContract
+    private function endCandidateRevision(string $kind, string $taskId, string $actor, int $expectedRevision, string $reason, ?string $expectedHead, ?string $recordedBy): TaskContract
     {
         $task = new WorkflowTaskId($taskId);
         if (!$this->availableActions($task->value)->allows(WorkflowHumanDecisionProjection::REJECT_CONTRACT)) {
@@ -113,7 +113,7 @@ final readonly class WorkflowHumanDecisionService
                 : 'Contract rejection is not a currently available human action.');
         }
 
-        return (new TaskContractStore($this->rootPath))->reject($task->value, $by, $expectedRevision, $reason, $expectedHead, $kind, $recordedBy);
+        return (new TaskContractStore($this->rootPath))->reject($task->value, $actor, $expectedRevision, $reason, $expectedHead, $kind, $recordedBy);
     }
 
     public function pendingAttention(string $taskId): ?WorkflowAttentionProjection

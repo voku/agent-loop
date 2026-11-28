@@ -41,11 +41,10 @@ final readonly class WorkflowRejectCommand
                 throw new InvalidArgumentException('Usage: workflow ' . $this->command() . ' <task-id> --revision <revision> --by <actor> --reason <reason> [--head <commit>] [--recorded-by <actor>].');
             }
             $decisions = new WorkflowHumanDecisionService($this->rootPath);
-            if ($this->kind === TaskContract::CHANGE_REQUEST) {
-                $decisions->requestContractChanges($taskId, $options['--by'], $revision, $options['--reason'], $options['--head'] ?? null, $options['--recorded-by'] ?? null);
-            } else {
-                $decisions->rejectContract($taskId, $options['--by'], $revision, $options['--reason'], $options['--head'] ?? null, $options['--recorded-by'] ?? null);
-            }
+            $record = $this->kind === TaskContract::CHANGE_REQUEST
+                ? $decisions->requestContractChanges(...)
+                : $decisions->rejectContract(...);
+            $record($taskId, $options['--by'], $revision, $options['--reason'], $options['--head'] ?? null, $options['--recorded-by'] ?? null);
             if ($this->kind === TaskContract::REJECTION) {
                 echo sprintf("[OK] workflow reject: Contract revision %d rejected for %s; revise the Contract before continuing.\n", $revision, $taskId);
 
