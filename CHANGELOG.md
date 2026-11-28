@@ -1,5 +1,7 @@
 ## [Unreleased]
 
+## [0.20.110] - 2026-11-28
+
 ### Added
 
 - `WorkflowHumanDecisionService::requestContractChanges()` records a human change request on the exact candidate Contract revision for embedding hosts, with the same availability, revision and HEAD checks as `rejectContract()`. Before, only `workflow request-changes` could record `rejection_kind` = `change_request`: the embedding API had no way to carry the kind, so a UI could approve or reject but not request changes. `rejectContract()` and the new method also accept an optional `$recordedBy`, like `--recorded-by`. `workflow reject` and `workflow request-changes` now go through these methods instead of repeating the availability check and store call.
