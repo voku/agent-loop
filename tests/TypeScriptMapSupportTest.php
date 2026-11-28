@@ -68,7 +68,11 @@ final class TypeScriptMapSupportTest extends TestCase
         );
         foreach ($items as $item) {
             if ($item->isLink()) {
-                unlink($item->getPathname());
+                if (PHP_OS_FAMILY === 'Windows' && $item->isDir()) {
+                    rmdir($item->getPathname());
+                } else {
+                    unlink($item->getPathname());
+                }
             } elseif ($item->isDir()) {
                 rmdir($item->getPathname());
             } else {
