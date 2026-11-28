@@ -1,0 +1,25 @@
+{
+    "id": "finding.2026-11-28.696667",
+    "task_id": "GH-1126",
+    "session": "ungoverned-2026-11-28-agent-ui",
+    "created_at": "2026-11-28T19:29:05+00:00",
+    "created_by": "claude-opus-5.5",
+    "scope": [
+        "src/Workflow/WorkflowHumanDecisionService.php",
+        "src/Workflow/"
+    ],
+    "observation": "The WorkflowDecisionCard for Contract approval offered approve, request_changes and reject, each with a CLI command. The typed embedding API WorkflowHumanDecisionService exposed only approveContract() and rejectContract(). WorkflowRejectCommand carried the comment 'Same availability check and store call as the embedding API's rejectContract(), which cannot carry a change-request kind or a recorder' and called TaskContractStore::reject() directly. agent-ui could therefore not offer Request changes without bypassing the service boundary. Fixed in 6779aed9 by adding requestContractChanges() and recordedBy, with the CLI routed through the service.",
+    "evidence": [
+        {
+            "type": "test_result",
+            "command": "composer ci",
+            "summary": "Exit 0 on 6779aed9, including WorkflowHumanDecisionServiceTest::testChangeRequestIsRecordedThroughTheEmbeddingApiWithItsKindAndRecorder."
+        }
+    ],
+    "hypothesis": "Proposed improvement: every choice a decision card projects should have a typed service method, and the CLI command should be a thin adapter over it. A structural test could assert that each card choice id maps to a WorkflowHumanDecisionService method, so a new choice cannot ship CLI-only.",
+    "validated_conclusion": "Architectural deficiency: a new human decision kind (#1126) shipped through the CLI, which duplicated the service's availability check, instead of through the embedding API. Card, CLI and embedding API then offered different decision sets, and consumers that must not parse CLI output fell behind.",
+    "confidence": "high",
+    "validation_status": "validated",
+    "status": "validated",
+    "sensitivity": "public"
+}
