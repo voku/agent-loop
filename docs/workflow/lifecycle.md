@@ -65,13 +65,15 @@ eight files per role and an `omitted` count. For a class, references to its
 methods and properties count too. A short class name resolves only when exactly
 one class, interface, trait or enum carries it. A function name resolves to the
 global function of that name; without one it resolves only when exactly one
-namespaced function carries it. Otherwise the row abstains as
-`target_ambiguous`. When the Contract is approved each path carries
-`in_contract_scope`; the Contract is not changed. An unresolved or ambiguous
-target abstains on its own row; a missing or stale Map abstains for the whole
-projection, as does a source edit while the evidence was being read
-(`evidence_became_stale`) or an owner failure (`projection_failed`), and
-neither changes the `enter` result. A file with no recorded references is missing evidence, not proof
+namespaced function carries it. A target that matches several candidates
+abstains on its own row as `target_ambiguous`, one that matches none as
+`target_unresolved`. When the Contract is approved each path carries
+`in_contract_scope`; the Contract is not changed. A missing or stale Map
+(`map_not_current`), a source edit while the evidence was being read
+(`evidence_became_stale`) or an agent-map failure while building it
+(`projection_failed`) abstains for the whole projection; none of these, and no
+per-target abstention, changes the `enter` result. A failure reading Loop's own
+Contract is a Loop error and fails `enter` like any other read of that store. A file with no recorded references is missing evidence, not proof
 that nothing depends on the symbol. The projection has authority `none`: it is
 a list of files to read, and choosing scope or requesting a Contract revision
 stays with the host and the human approval boundary.
