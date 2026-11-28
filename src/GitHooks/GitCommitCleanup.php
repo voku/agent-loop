@@ -164,7 +164,8 @@ final readonly class GitCommitCleanup
 
         // Every mode but `verbatim` trims trailing whitespace and drops leading and
         // trailing blank lines. Git also collapses runs of blank lines; that is not
-        // modelled because no rule here reads blank lines.
+        // modelled, so a configured `forbidden_patterns` rule that reads blank lines
+        // must accept one or more of them.
         $lines = array_map(static fn (string $line): string => rtrim($line), $lines);
         while ($lines !== [] && $lines[0] === '') {
             array_shift($lines);

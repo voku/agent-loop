@@ -2,6 +2,7 @@
 
 ### Fixed
 
+- The commit-msg WHY rule now parses the section in `CommitMessageValidator` instead of a trailer regex in `.agent-loop/githooks.json`. Before, any all-caps `Key:` line ended WHY, so `WHY:\nCI: failed on main because ...` was reported empty; a WHY of only a reference still passed when it was inline (`WHY: Refs: #1184`), bulleted, indented, written without a space or used an unlisted key (`Bug: #1184`); a prose reason starting with a trailer key (`Fixes: the tokenizer crash ...`) was blocked; and Git's `Reapply "..."` title, written when a revert is reverted, was not exempt. Now WHY ends only at a declared template header (new `commit_msg.section_headers`, default `["EVIDENCE"]`) or a bare all-caps `KEY:` line, a WHY of only trailers, tickets, links, commit ids or identities is rejected, a later WHY section counts, and `Reapply "..."` is exempt in this repository's policy. The rejection text now also reads for a human committing by hand (#1201).
 - A failed validation's persisted `raw_output` now keeps the last 32768 bytes of the command's output instead of the first, cut on a UTF-8 character boundary. Before, a command with long early output (for example many deprecation notices) lost the late error that explained the failure; parsed `errors`, the exit code, the tool category and the size bound are unchanged (#1172).
 
 ## [0.20.109] - 2026-11-28
