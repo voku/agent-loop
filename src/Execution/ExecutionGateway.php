@@ -205,9 +205,11 @@ final readonly class ExecutionGateway
      * (an in-scope change in an owner checkout that also holds unrelated files
      * outside the scope, which recovery would refuse; no candidate is named) or
      * 'changed_after_learning' (the Run recorded its Learning decision, so the
-     * change needs a new Contract revision; no candidate is named).
+     * change needs a new Contract revision; no candidate is named) or
+     * 'reverts_reviewed_paths' (the workspace puts a path the reviewed candidate
+     * changed back to its base content; no candidate is named).
      *
-     * @return array{0: 'none'|'unchanged'|'awaiting_adoption'|'changed'|'changed_with_foreign_files'|'changed_after_learning', 1: non-empty-string|null}
+     * @return array{0: 'none'|'unchanged'|'awaiting_adoption'|'changed'|'changed_with_foreign_files'|'changed_after_learning'|'reverts_reviewed_paths', 1: non-empty-string|null}
      */
     public function observeCandidateDrift(string $taskId, ?string $candidateWorkspace = null): array
     {
@@ -257,8 +259,33 @@ final readonly class ExecutionGateway
             return ['changed_with_foreign_files', null];
         }
         $observed = $identity->observe($workspace, $plan->baseCommit, $statePath);
+        if ($observed === '' || hash_equals($observed, $state->candidateRevision)) {
+            return ['unchanged', null];
+        }
+        // Recovering to a candidate that puts a reviewed path back to its base content
+        // would reopen build on reverted reviewed work and discard valid reviews, for
+        // example an unadopted worktree candidate next to one unrelated owner edit.
+        if ($this->revertsReviewedPaths($plan->baseCommit, $state->candidateRevision, $observed)) {
+            return ['reverts_reviewed_paths', null];
+        }
 
-        return $observed === '' || hash_equals($observed, $state->candidateRevision) ? ['unchanged', null] : ['changed', $observed];
+        return ['changed', $observed];
+    }
+
+    /**
+     * True when a path the reviewed candidate changed from the base is unchanged from
+     * the base in the observed candidate. Fails closed (true) when either listing is
+     * unavailable, so no recovery is named on an unknown comparison.
+     */
+    private function revertsReviewedPaths(string $baseCommit, string $reviewedCandidate, string $observedCandidate): bool
+    {
+        $reviewed = $this->observeChangedCandidateFiles($baseCommit, $reviewedCandidate);
+        $observed = $this->observeChangedCandidateFiles($baseCommit, $observedCandidate);
+        if ($reviewed === null || $observed === null) {
+            return true;
+        }
+
+        return array_diff($reviewed, $observed) !== [];
     }
 
     private function hasMutatingAgentStage(ExecutionPlan $plan): bool

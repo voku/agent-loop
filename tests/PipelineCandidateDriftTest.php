@@ -11,6 +11,7 @@ use voku\AgentLoop\Execution\ExecutionProfileName;
 use voku\AgentLoop\Execution\ExecutionPlanStore;
 use voku\AgentLoop\Execution\ExecutionState;
 use voku\AgentLoop\Execution\ExecutionStateStore;
+use voku\AgentLoop\Execution\StageOutcome;
 use voku\AgentLoop\ProjectLayout;
 use voku\AgentLoop\Run\GovernedRunStore;
 use voku\AgentLoop\Tests\Support\VerifyStageRunFixture;
@@ -178,6 +179,38 @@ final class PipelineCandidateDriftTest extends TestCase
         } finally {
             exec('git -C ' . escapeshellarg($this->run->root) . ' worktree remove --force ' . escapeshellarg($clean) . ' 2>/dev/null');
         }
+    }
+
+    public function testAnUnrelatedOwnerEditNextToAnUnadoptedCandidateNeverRecoversOverTheReviewedWork(): void
+    {
+        $this->run->remove();
+        $this->run = new VerifyStageRunFixture();
+        $this->run->reachPreReviewWith("<?php\nfinal class Foo { public const int VALUE = 1; }\n", legacyPlan: true, additionalScope: ['src/Foo.php', 'prepare.php']);
+        $gateway = new ExecutionGateway($this->run->root);
+        $this->run->submit($gateway, $gateway->prepareStage('VER-1', 'review'), StageOutcome::PASS, $gateway->projection('VER-1')->candidateRevision, 'ctx:review');
+        $statePath = (new ExecutionStateStore($this->run->root))->path('VER-1');
+
+        // The reviewed src/Foo.php lives only in the worktree; the owner checkout edits another in-scope file.
+        file_put_contents($this->run->root . '/prepare.php', "<?php\n// unrelated owner edit\n", FILE_APPEND);
+        $atVerify = file_get_contents($statePath);
+        foreach (['status', 'run'] as $command) {
+            [, $payload] = $this->pipeline([$command, 'VER-1', '--workspace=' . $this->run->root]);
+            self::assertSame('host_work', $payload['next_action_kind'], $command);
+            self::assertStringContainsString('holds base content again on a path that candidate changed', $payload['next_action'], $command);
+            self::assertStringNotContainsString('pipeline recover VER-1 --candidate git-tree', $payload['next_action'], $command);
+        }
+        self::assertSame($atVerify, file_get_contents($statePath), 'Routing alone never changes execution state.');
+
+        self::assertTrue($gateway->runDeterministicStage('VER-1', 'verify', $this->run->workspace)->complete());
+        $completed = file_get_contents($statePath);
+        self::assertSame('reverts_reviewed_paths', $gateway->observeCandidateDrift('VER-1')[0]);
+        foreach (['status', 'run'] as $command) {
+            [, $payload] = $this->pipeline([$command, 'VER-1']);
+            self::assertSame('host_work', $payload['next_action_kind'], $command);
+            self::assertStringNotContainsString('pipeline recover VER-1 --candidate git-tree', $payload['next_action'], $command);
+        }
+        self::assertStringContainsString('holds base content again', (string) $this->pendingFailure());
+        self::assertSame($completed, file_get_contents($statePath));
     }
 
     public function testAForeignOutOfScopeEditDoesNotTurnAnUnadoptedCandidateIntoRecovery(): void

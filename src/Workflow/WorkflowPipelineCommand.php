@@ -653,7 +653,8 @@ final readonly class WorkflowPipelineCommand
 
     /**
      * For a completed execution whose drift cannot be recovered (awaiting adoption,
-     * foreign owner-checkout files, after the Learning decision), the same host work
+     * foreign owner-checkout files, after the Learning decision, reverted reviewed
+     * paths), the same host work
      * the close gate names, so pipeline status and finish do not point at each other.
      */
     private function driftHostWork(ExecutionGateway $gateway, string $taskId, ExecutionProjection $projection, ?string $candidateWorkspace): ?string
@@ -662,12 +663,14 @@ final readonly class WorkflowPipelineCommand
         if (!$projection->complete()) {
             // At verify, an owner checkout that still holds the base is not where
             // the reviewed candidate lives; name the worktree, never a recovery.
-            return $kind === 'awaiting_adoption'
-                ? 'the workspace ' . $candidateWorkspace . ' still holds the base on the approved scope, not the reviewed candidate ' . $projection->candidateRevision
-                    . '; run agent-loop pipeline run ' . $taskId . ' --workspace <the worktree that holds the reviewed candidate>'
-                : null;
+            if ($kind === 'awaiting_adoption') {
+                return 'the workspace ' . escapeshellarg((string) $candidateWorkspace) . ' still holds the base on the approved scope, not the reviewed candidate ' . $projection->candidateRevision
+                    . '; run agent-loop pipeline run ' . $taskId . ' --workspace <the worktree that holds the reviewed candidate>';
+            }
+
+            return $kind === 'reverts_reviewed_paths' ? WorkflowCloseReadinessInspector::driftGuidance($kind, $observed, $taskId, $projection->candidateRevision) : null;
         }
-        if (!in_array($kind, ['awaiting_adoption', 'changed_with_foreign_files', 'changed_after_learning'], true)) {
+        if (!in_array($kind, ['awaiting_adoption', 'changed_with_foreign_files', 'changed_after_learning', 'reverts_reviewed_paths'], true)) {
             return null;
         }
 
@@ -875,7 +878,7 @@ final readonly class WorkflowPipelineCommand
     private function renderTransitionText(string $taskId, ExecutionProjection $projection, string $nextAction, ?array $candidateFiles, ?string $recoveryCandidate = null, bool $driftBlocked = false): void
     {
         if ($driftBlocked) {
-            echo "[CHANGED] The pipeline is complete, but the workspace no longer holds the reviewed candidate " . $projection->candidateRevision . ".\n";
+            echo "[CHANGED] " . ($projection->complete() ? 'The pipeline is complete, but the' : 'The') . " workspace no longer holds the reviewed candidate " . $projection->candidateRevision . ".\n";
             echo "Next: " . $nextAction . "\n";
 
             return;
