@@ -93,6 +93,46 @@ final class WorkflowHumanDecisionServiceTest extends TestCase
         }
     }
 
+    public function testChangeRequestIsRecordedThroughTheEmbeddingApiWithItsKindAndRecorder(): void
+    {
+        $root = $this->root('request-changes');
+        try {
+            $contracts = new TaskContractStore($root);
+            $contracts->create('UI-19', 'Original goal', ['src/Foo.php'], [], ['php -l src/Foo.php'], 'planner');
+            $service = new WorkflowHumanDecisionService($root);
+            try {
+                $service->requestContractChanges('UI-19', 'lars', 2, 'Narrow the scope');
+                self::fail('A stale revision must not receive a change request.');
+            } catch (RuntimeException $exception) {
+                self::assertStringContainsString('revision changed', $exception->getMessage());
+            }
+
+            $requested = $service->requestContractChanges('UI-19', 'lars', 1, 'Narrow the scope', recordedBy: 'agent-ui');
+
+            self::assertSame(TaskContract::REJECTED, $requested->status);
+            $stored = $contracts->load('UI-19');
+            self::assertSame(TaskContract::CHANGE_REQUEST, $stored->rejectionKind);
+            self::assertSame('lars', $stored->rejectedBy);
+            self::assertSame('Narrow the scope', $stored->rejectionReason);
+            self::assertSame('agent-ui', $stored->recordedBy);
+            self::assertSame([], $service->availableActions('UI-19')->actions);
+            try {
+                $service->requestContractChanges('UI-19', 'lars', 1, 'Again');
+                self::fail('An ended revision cannot receive another change request.');
+            } catch (RuntimeException $exception) {
+                self::assertStringContainsString('A change request is not a currently available human action', $exception->getMessage());
+            }
+            self::assertSame(TaskContract::REJECTION, $service->rejectContract(
+                'UI-19',
+                'lars',
+                $contracts->revise('UI-19', 'Revised goal', ['src/Foo.php'], [], ['php -l src/Foo.php'], 'planner')->revision,
+                'Still wrong',
+            )->rejectionKind);
+        } finally {
+            $this->removeDirectory($root);
+        }
+    }
+
     public function testCliRejectionRoutesToRevision(): void
     {
         $root = $this->root('reject-cli');

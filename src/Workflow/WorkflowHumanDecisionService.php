@@ -87,14 +87,33 @@ final readonly class WorkflowHumanDecisionService
         return (new TaskContractStore($this->rootPath))->approve($task->value, $approvedBy, $expectedRevision, $expectedHead);
     }
 
-    public function rejectContract(string $taskId, string $rejectedBy, int $expectedRevision, string $reason, ?string $expectedHead = null): TaskContract
+    public function rejectContract(string $taskId, string $rejectedBy, int $expectedRevision, string $reason, ?string $expectedHead = null, ?string $recordedBy = null): TaskContract
+    {
+        return $this->endCandidateRevision(TaskContract::REJECTION, $taskId, $rejectedBy, $expectedRevision, $reason, $expectedHead, $recordedBy);
+    }
+
+    /**
+     * Record a human change request on the exact candidate revision.
+     *
+     * It is the same transition as a rejection (the revision is never approved
+     * and a new revision is required) with `rejection_kind` = `change_request`,
+     * so it is available exactly when {@see WorkflowHumanDecisionProjection::REJECT_CONTRACT} is.
+     */
+    public function requestContractChanges(string $taskId, string $requestedBy, int $expectedRevision, string $reason, ?string $expectedHead = null, ?string $recordedBy = null): TaskContract
+    {
+        return $this->endCandidateRevision(TaskContract::CHANGE_REQUEST, $taskId, $requestedBy, $expectedRevision, $reason, $expectedHead, $recordedBy);
+    }
+
+    private function endCandidateRevision(string $kind, string $taskId, string $by, int $expectedRevision, string $reason, ?string $expectedHead, ?string $recordedBy): TaskContract
     {
         $task = new WorkflowTaskId($taskId);
         if (!$this->availableActions($task->value)->allows(WorkflowHumanDecisionProjection::REJECT_CONTRACT)) {
-            throw new RuntimeException('Contract rejection is not a currently available human action.');
+            throw new RuntimeException($kind === TaskContract::CHANGE_REQUEST
+                ? 'A change request is not a currently available human action.'
+                : 'Contract rejection is not a currently available human action.');
         }
 
-        return (new TaskContractStore($this->rootPath))->reject($task->value, $rejectedBy, $expectedRevision, $reason, $expectedHead);
+        return (new TaskContractStore($this->rootPath))->reject($task->value, $by, $expectedRevision, $reason, $expectedHead, $kind, $recordedBy);
     }
 
     public function pendingAttention(string $taskId): ?WorkflowAttentionProjection

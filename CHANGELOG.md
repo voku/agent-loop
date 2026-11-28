@@ -1,5 +1,9 @@
 ## [Unreleased]
 
+### Added
+
+- `WorkflowHumanDecisionService::requestContractChanges()` records a human change request on the exact candidate Contract revision for embedding hosts, with the same availability, revision and HEAD checks as `rejectContract()`. Before, only `workflow request-changes` could record `rejection_kind` = `change_request`: the embedding API had no way to carry the kind, so a UI could approve or reject but not request changes. `rejectContract()` and the new method also accept an optional `$recordedBy`, like `--recorded-by`. `workflow reject` and `workflow request-changes` now go through these methods instead of repeating the availability check and store call.
+
 ### Fixed
 
 - The commit-msg WHY rule now parses the section in `CommitMessageValidator` instead of a trailer regex in `.agent-loop/githooks.json`. Before, any all-caps `Key:` line ended WHY, so `WHY:\nCI: failed on main because ...` was reported empty; a WHY of only a reference still passed when it was inline (`WHY: Refs: #1184`), bulleted, indented, written without a space or used an unlisted key (`Bug: #1184`); a prose reason starting with a trailer key (`Fixes: the tokenizer crash ...`) was blocked; and Git's `Reapply "..."` title, written when a revert is reverted, was not exempt. Now WHY ends only at a declared template header (new `commit_msg.section_headers`, default `["EVIDENCE"]`) or a bare all-caps `KEY:` line, a WHY of only trailers, tickets, links, commit ids or identities is rejected, a later WHY section counts, and `Reapply "..."` is exempt in this repository's policy. The rejection text now also reads for a human committing by hand (#1201).
