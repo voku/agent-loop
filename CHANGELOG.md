@@ -1,5 +1,9 @@
 ## [Unreleased]
 
+### Fixed
+
+- A failed validation's persisted `raw_output` now keeps the last 32768 bytes of the command's output instead of the first, cut on a UTF-8 character boundary. Before, a command with long early output (for example many deprecation notices) lost the late error that explained the failure; parsed `errors`, the exit code, the tool category and the size bound are unchanged (#1172).
+
 ## [0.20.109] - 2026-11-28
 
 ### Added
