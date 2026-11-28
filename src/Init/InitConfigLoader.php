@@ -11,6 +11,42 @@ use voku\AgentLoop\PathResolver;
 
 final readonly class InitConfigLoader
 {
+    /** The longest host_policy.reason kept; longer reasons are cut with a marker. */
+    private const int MAX_REASON_LENGTH = 300;
+
+    /** The longest untrusted value echoed into a message; longer values are cut with a marker. */
+    private const int MAX_UNTRUSTED_VALUE_LENGTH = 160;
+
+    /**
+     * An untrusted configuration value as it may appear inside a one-line message: control, line-separator and
+     * format characters are escaped visibly (`\n`, `\u202e`), invalid UTF-8 is replaced, and the value is capped,
+     * so a configured path can never start a forged `[WARN]` line or reorder what a reader sees.
+     */
+    public static function untrustedValue(string $value): string
+    {
+        $value = mb_scrub($value, 'UTF-8');
+        $capped = mb_strlen($value, 'UTF-8') > self::MAX_UNTRUSTED_VALUE_LENGTH;
+        if ($capped) {
+            $value = mb_substr($value, 0, self::MAX_UNTRUSTED_VALUE_LENGTH, 'UTF-8');
+        }
+        $escaped = preg_replace_callback(
+            '/[\p{Cc}\p{Cf}\x{2028}\x{2029}]/u',
+            static fn (array $match): string => match ($match[0]) {
+                "\n" => '\\n',
+                "\r" => '\\r',
+                "\t" => '\\t',
+                default => sprintf('\\u%04x', mb_ord($match[0], 'UTF-8')),
+            },
+            $value,
+        );
+        if ($escaped === null) {
+            // Unreachable after mb_scrub(); never echo the raw value if PCRE still refuses it.
+            return '[unprintable value]';
+        }
+
+        return $capped ? $escaped . '…' : $escaped;
+    }
+
     public const string PUBLICATION_PROJECTED = 'projected';
     public const string PUBLICATION_HOST_MANAGED = 'host_managed';
 
@@ -225,7 +261,7 @@ final readonly class InitConfigLoader
 
                     $manifest = str_replace('\\', '/', trim($manifest));
                     if (PathResolver::isAbsolute($manifest) || in_array('..', explode('/', $manifest), true)) {
-                        $result['warnings'][] = '[WARN] init config: recall document manifest must stay inside the project: ' . $manifest;
+                        $result['warnings'][] = '[WARN] init config: recall document manifest must stay inside the project: ' . self::untrustedValue($manifest);
 
                         continue;
                     }
@@ -472,8 +508,14 @@ final readonly class InitConfigLoader
 
             return $default;
         }
-        // One line: the reason is echoed into line-oriented command output.
-        $reason = property_exists($shape, 'reason') && is_string($shape->reason) ? trim(preg_replace('/[\p{Cc}\x{2028}\x{2029}]+/u', ' ', $shape->reason) ?? '') : '';
+        // One line: the reason is echoed into line-oriented command output. Format characters (a U+202E bidi
+        // override) would reorder what a reader sees, so they go too, and the length is capped.
+        $reason = property_exists($shape, 'reason') && is_string($shape->reason)
+            ? trim(preg_replace('/[\p{Cc}\p{Cf}\x{2028}\x{2029}]+/u', ' ', mb_scrub($shape->reason, 'UTF-8')) ?? '')
+            : '';
+        if (mb_strlen($reason, 'UTF-8') > self::MAX_REASON_LENGTH) {
+            $reason = rtrim(mb_substr($reason, 0, self::MAX_REASON_LENGTH, 'UTF-8')) . '…';
+        }
         if ($reason === '') {
             $warnings[] = '[WARN] init config: host_policy.publication host_managed requires a non-empty reason';
 
@@ -503,7 +545,7 @@ final readonly class InitConfigLoader
         $result = [];
         foreach ($container as $key => $value) {
             if (!in_array($key, ['service', 'image', 'workdir', 'user'], true)) {
-                $warnings[] = '[WARN] init config: runtime.container.' . $key . ' is not supported (service, image, workdir, user)';
+                $warnings[] = '[WARN] init config: runtime.container.' . self::untrustedValue(sprintf('%s', $key)) . ' is not supported (service, image, workdir, user)';
 
                 continue;
             }

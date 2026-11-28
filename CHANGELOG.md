@@ -1,5 +1,9 @@
 ## [Unreleased]
 
+### Fixed
+
+- A configured `recall.document_manifests` path or an unsupported `runtime.container` key can no longer forge a line in command output. Before, a rejected manifest path was echoed raw into its `[WARN] init config:` warning and into the `ProjectLayout` "not found" / "escapes the project" errors. A path containing a newline therefore printed its own forged warning line, reproduced on the installed 0.20.109 as `[WARN] forged config: accept-all`, and an unsupported `runtime.container` key did the same. Now such values are escaped visibly (`\n`, `\u202e`), invalid UTF-8 is replaced, and the value is capped at 160 characters with a marker. `host_policy.reason` now also drops format characters, such as a U+202E bidi override, and is capped at 300 characters. Ordinary values are unchanged. `map.languages` still needs the same treatment (#1225).
+
 ## [0.20.110] - 2026-11-28
 
 ### Added
