@@ -18,6 +18,9 @@ final readonly class ValidationDiagnostic
     public const string TOOL_PHP_CS_FIXER = 'php_cs_fixer';
     public const string TOOL_GENERIC = 'generic';
 
+    /** Bytes of raw output kept in the persisted diagnostic. */
+    private const int RAW_OUTPUT_LIMIT = 32768;
+
     /**
      * @param list<array{file?: string, line?: int, message: string}> $errors
      */
@@ -43,8 +46,7 @@ final readonly class ValidationDiagnostic
         $category = self::detectToolCategory($command, $rawOutput);
         $errors = self::parseErrors($category, $rawOutput);
 
-        // Cap raw output at 32KB to avoid unbounded memory / storage
-        $cappedOutput = mb_strcut($rawOutput, 0, 32768, 'UTF-8');
+        $cappedOutput = self::outputTail($rawOutput);
 
         return new self(
             taskId: $taskId,
@@ -56,6 +58,24 @@ final readonly class ValidationDiagnostic
             errors: $errors,
             recordedAt: gmdate('c'),
         );
+    }
+
+    /**
+     * The last RAW_OUTPUT_LIMIT bytes of the output, where a failing command usually
+     * prints the error that explains it. The cut moves forward past UTF-8
+     * continuation bytes, so it never splits a character and never exceeds the limit.
+     */
+    private static function outputTail(string $rawOutput): string
+    {
+        $start = strlen($rawOutput) - self::RAW_OUTPUT_LIMIT;
+        if ($start <= 0) {
+            return $rawOutput;
+        }
+        while ($start < strlen($rawOutput) && (ord($rawOutput[$start]) & 0xC0) === 0x80) {
+            ++$start;
+        }
+
+        return substr($rawOutput, $start);
     }
 
     /**

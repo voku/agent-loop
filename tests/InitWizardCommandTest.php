@@ -7,10 +7,10 @@ namespace voku\AgentLoop\Tests;
 use PHPUnit\Framework\TestCase;
 use RecursiveDirectoryIterator;
 use RecursiveIteratorIterator;
-use voku\AgentLoop\AgentGuidance\InteractionPreferenceStore;
 use voku\AgentLoop\Dispatcher;
 use voku\AgentLoop\Init\InitPlanCommand;
 use voku\AgentLoop\Init\InitWizardCommand;
+use voku\AgentLoop\Workflow\WorkflowPresentationLanguage;
 
 /** @internal */
 final class InitWizardCommandTest extends TestCase
@@ -59,7 +59,7 @@ final class InitWizardCommandTest extends TestCase
         self::assertSame($first, $second);
         $payload = json_decode($first, true, 512, JSON_THROW_ON_ERROR);
         self::assertSame(InitWizardCommand::SCHEMA, $payload['schema']);
-        self::assertSame(1, $payload['version']);
+        self::assertSame(2, $payload['version']);
         $order = array_merge(array_column($payload['questions'], 'order', 'id'), array_column($payload['skipped'], 'order', 'id'));
         asort($order);
         self::assertSame(InitWizardCommand::QUESTION_IDS, array_keys($order), 'Asked and skipped questions keep their fixed positions.');
@@ -178,45 +178,46 @@ final class InitWizardCommandTest extends TestCase
         self::assertSame([], (new InitWizardCommand($this->root))->inspect(['prompting.language' => 'de-de'])['changes'], 'A rerun after applying reports nothing left to change.');
     }
 
-    public function testTwoUsersKeepDifferentPersonalLanguagesWithoutTouchingProjectConfig(): void
+    public function testTwoUsersKeepDifferentPersonalLanguagesAcrossSessionsWithoutTouchingProjectConfig(): void
     {
         $this->writePhpProject();
         mkdir($this->root . '/.agent-loop', 0o775, true);
         file_put_contents($this->root . '/.agent-loop/init.json', "{\n  \"prompting\": {\"language\": \"en\"}\n}\n");
         $configBefore = file_get_contents($this->root . '/.agent-loop/init.json');
-        $store = new InteractionPreferenceStore($this->preferences);
-        $store->update('session-anna', 'collaborative', null);
-        $store->setLanguage('session-anna', 'de');
-        $store->update('session-ben', 'autonomous', null);
+        // Each user has their own state directory; the default language lives there.
+        $anna = $this->preferences . '/anna';
+        $ben = $this->preferences . '/ben';
+        foreach (['anna' => $anna, 'ben' => $ben] as $user => $directory) {
+            putenv('AGENT_LOOP_INTERACTION_DIR=' . $directory);
+            self::assertSame(0, $this->dispatch(['workflow', 'interaction', 'session-' . $user . '-1', 'collaborative']));
+        }
 
-        putenv('AGENT_LOOP_HOST_SESSION_ID=session-anna');
-        $anna = array_column((new InitWizardCommand($this->root))->inspect()['questions'], null, 'id')['personal.language'];
-        putenv('AGENT_LOOP_HOST_SESSION_ID=session-ben');
-        $ben = (new InitWizardCommand($this->root))->inspect(['personal.language' => 'fr']);
+        putenv('AGENT_LOOP_INTERACTION_DIR=' . $anna);
+        putenv('AGENT_LOOP_HOST_SESSION_ID=session-anna-1');
+        $change = (new InitWizardCommand($this->root))->inspect(['personal.language' => 'de'])['changes'][0];
+        self::assertSame('user_default_language', $change['target']);
+        self::assertSame(['inherit', 'de'], [$change['before'], $change['after']]);
+        self::assertSame('vendor/bin/agent-loop workflow interaction --default-language=de', $change['apply']['command']);
+        self::assertSame(0, $this->dispatch(['workflow', 'interaction', '--default-language=de']), 'The reported command is accepted by the preference owner.');
 
-        self::assertSame(['de', 'host_session'], [$anna['current'], $anna['current_source']]);
-        $benChange = $ben['changes'][0];
-        self::assertSame('host_session_preference', $benChange['target']);
-        self::assertSame(['inherit', 'fr'], [$benChange['before'], $benChange['after']]);
-        self::assertSame("vendor/bin/agent-loop workflow interaction 'session-ben' --language=fr", $benChange['apply']['command']);
-        ob_start();
-        $followed = (new Dispatcher($this->root))->run(['agent-loop', 'workflow', 'interaction', 'session-ben', '--language=fr']);
-        ob_end_clean();
-        self::assertSame(0, $followed, 'The reported command is accepted by the existing preference owner.');
-        self::assertSame([], (new InitWizardCommand($this->root))->inspect(['personal.language' => 'fr'])['changes']);
+        putenv('AGENT_LOOP_HOST_SESSION_ID=session-anna-2');
+        $fresh = array_column((new InitWizardCommand($this->root))->inspect()['questions'], null, 'id')['personal.language'];
+        self::assertSame(['de', 'user_default'], [$fresh['current'], $fresh['current_source']], 'A fresh session of the same user keeps the default language.');
+        self::assertSame('de', WorkflowPresentationLanguage::resolve($this->root)->language);
+        self::assertSame([], (new InitWizardCommand($this->root))->inspect(['personal.language' => 'de'])['changes'], 'A rerun after applying reports nothing left to change.');
+
+        putenv('AGENT_LOOP_INTERACTION_DIR=' . $ben);
+        putenv('AGENT_LOOP_HOST_SESSION_ID=session-ben-2');
+        $other = array_column((new InitWizardCommand($this->root))->inspect()['questions'], null, 'id')['personal.language'];
+        self::assertSame(['inherit', 'project_language'], [$other['current'], $other['current_source']], "Another user's preference is unaffected.");
         self::assertSame($configBefore, file_get_contents($this->root . '/.agent-loop/init.json'));
-        putenv('AGENT_LOOP_HOST_SESSION_ID=session-anna');
-        self::assertSame('de', array_column((new InitWizardCommand($this->root))->inspect()['questions'], null, 'id')['personal.language']['current'], "Another user's language is unaffected.");
 
-        putenv('AGENT_LOOP_HOST_SESSION_ID=session-carl');
-        $withoutMode = (new InitWizardCommand($this->root))->inspect(['personal.language' => 'fr'])['changes'][0]['apply'];
-        self::assertSame('prerequisite_required', $withoutMode['status'], 'The language command fails until a session mode exists.');
-        self::assertSame("vendor/bin/agent-loop workflow interaction 'session-carl' --language=fr", $withoutMode['then']);
-        self::assertArrayNotHasKey('command', $withoutMode);
-
-        putenv('AGENT_LOOP_HOST_SESSION_ID');
-        $unbound = (new InitWizardCommand($this->root))->inspect(['personal.language' => 'fr'])['changes'][0]['apply'];
-        self::assertSame('host_session_required', $unbound['status']);
+        putenv('AGENT_LOOP_INTERACTION_DIR=' . $this->preferences . '/carl');
+        $withoutDefault = (new InitWizardCommand($this->root))->inspect(['personal.language' => 'fr'])['changes'][0]['apply'];
+        self::assertSame('prerequisite_required', $withoutDefault['status'], 'The default language needs a shared default mode first.');
+        self::assertStringContainsString("vendor/bin/agent-loop workflow interaction 'session-ben-2' <collaborative|autonomous> first", $withoutDefault['prerequisite']);
+        self::assertSame('vendor/bin/agent-loop workflow interaction --default-language=fr', $withoutDefault['then']);
+        self::assertArrayNotHasKey('command', $withoutDefault);
     }
 
     public function testUnknownSkippedOrInvalidAnswersFailExplicitly(): void
@@ -247,6 +248,23 @@ final class InitWizardCommandTest extends TestCase
         self::assertSame(1, $this->runWizard(['--answers=' . $this->root . '/bad.json'])[0], 'An unversioned answers file is refused.');
         self::assertSame(1, $this->runWizard(['--answers=' . $this->root . '/missing.json'])[0]);
         self::assertSame(1, $this->runWizard(['--format=text'])[0]);
+    }
+
+    public function testPathsOnlyKeepsEffectiveFallbackUntilLanguagesAreAccepted(): void
+    {
+        $this->writePhpProject();
+        $this->writeJavaScriptProject();
+
+        $wizard = new InitWizardCommand($this->root);
+        $paths = $wizard->inspect(['map.paths' => ['src', 'lib']]);
+        self::assertSame([], $paths['changes']);
+        self::assertSame("vendor/bin/agent-loop map build --paths='src,lib'", $paths['next_actions'][0]['command']);
+        self::assertSame(['php', 'typescript'], array_column($paths['questions'], null, 'id')['map.languages']['default']);
+
+        $accepted = $wizard->inspect(['map.paths' => ['src', 'lib'], 'map.languages' => ['action' => 'recommended']]);
+        self::assertSame(['map' => ['languages' => ['php', 'typescript']]], $accepted['changes'][0]['apply']['fragment']);
+        self::assertSame("vendor/bin/agent-loop map build --paths='src,lib' --languages='php,typescript'", $accepted['next_actions'][0]['command']);
+        self::assertDirectoryDoesNotExist($this->root . '/.agent-loop');
     }
 
     public function testMapBuildCommandKeepsConfiguredLanguagesAndQuotesItsValues(): void
@@ -281,12 +299,72 @@ final class InitWizardCommandTest extends TestCase
         self::assertSame("vendor/bin/agent-loop map build --paths='src' --languages='php'", $answered['next_actions'][0]['command'], 'map build refuses an invalid declaration unless --languages is explicit.');
 
         $unanswered = (new InitWizardCommand($this->root))->inspect(['map.paths' => ['src']]);
-        self::assertSame("vendor/bin/agent-loop map build --paths='src' --languages='php'", $unanswered['next_actions'][0]['command']);
+        self::assertSame('prerequisite_required', $unanswered['next_actions'][0]['status']);
+        self::assertStringContainsString('map.languages', $unanswered['next_actions'][0]['prerequisite']);
+        self::assertArrayNotHasKey('command', $unanswered['next_actions'][0]);
+        self::assertSame('map.languages', (new InitWizardCommand($this->root))->next(['map.paths' => ['src']])['step']['id']);
 
         $withLanguage = (new InitWizardCommand($this->root))->inspect(['map.languages' => ['php'], 'prompting.language' => 'de']);
         self::assertSame(['map.languages', 'prompting.language'], array_column($withLanguage['changes'], 'id'), 'The repair is still offered next to the blocked language change.');
         self::assertSame('prerequisite_required', $withLanguage['changes'][1]['apply']['status']);
         self::assertStringContainsString('init.json warnings', $withLanguage['changes'][1]['apply']['prerequisite']);
+    }
+
+    public function testAnUnreadableInitJsonIsReportedAsInvalidNotAsUnconfiguredOrAsItsOwnSource(): void
+    {
+        $this->writePhpProject();
+        mkdir($this->root . '/.agent-loop', 0o775, true);
+        file_put_contents($this->root . '/.agent-loop/init.json', '{"map": {"languages": ["php"]');
+
+        $questions = array_column((new InitWizardCommand($this->root))->inspect()['questions'], null, 'id');
+
+        self::assertSame([null, 'invalid_config'], [$questions['map.languages']['current'], $questions['map.languages']['current_source']]);
+        self::assertSame('invalid_config', $questions['prompting.language']['current_source'], 'The language is the built-in default, not a value read from init.json.');
+
+        file_put_contents($this->root . '/.agent-loop/init.json', '{"prompting": {"language": "not a tag"}}');
+        $badTag = array_column((new InitWizardCommand($this->root))->inspect()['questions'], null, 'id');
+        self::assertSame('invalid_config', $badTag['prompting.language']['current_source']);
+        self::assertSame('not_configured', $badTag['map.languages']['current_source']);
+    }
+
+    public function testAnUnansweredLanguageQuestionProposesNoLanguagesThatInitJsonWouldNotKeep(): void
+    {
+        $this->writePhpProject();
+        $this->writeJavaScriptProject();
+        file_put_contents($this->root . '/tsconfig.json', '{}');
+
+        $result = (new InitWizardCommand($this->root))->inspect(['map.paths' => ['src', 'lib']]);
+
+        self::assertSame(['php', 'typescript'], array_column($result['questions'], null, 'id')['map.languages']['default'], 'The proposal is still the recommendation.');
+        self::assertSame("vendor/bin/agent-loop map build --paths='src,lib'", $result['next_actions'][0]['command'], 'Without a map.languages answer the build indexes what a later plain map build indexes.');
+        self::assertSame([], $result['changes']);
+    }
+
+    public function testRepairingAnInvalidLanguageDeclarationShowsTheStoredValueAsBefore(): void
+    {
+        $this->writePhpProject();
+        mkdir($this->root . '/.agent-loop', 0o775, true);
+        file_put_contents($this->root . '/.agent-loop/init.json', '{"map": {"languages": ["php", "rust"]}}');
+
+        $change = (new InitWizardCommand($this->root))->inspect(['map.languages' => ['php']])['changes'][0];
+
+        self::assertSame(['php', 'rust'], $change['before']);
+        self::assertSame('invalid_config', $change['before_source']);
+    }
+
+    public function testAVersionOneAnswersFileThatSetsAPersonalLanguageIsWarnedAbout(): void
+    {
+        $this->writePhpProject();
+        $warning = 'this version 1 answers file sets personal.language';
+
+        [$exit, $stdout] = $this->runWizard(['--answers=' . $this->answersFile(['personal.language' => 'de'], 1)]);
+        self::assertSame(0, $exit);
+        self::assertStringContainsString($warning, implode("\n", json_decode($stdout, true, 512, JSON_THROW_ON_ERROR)['warnings']));
+
+        foreach ([[['personal.language' => 'de'], 2], [['prompting.language' => 'de'], 1]] as [$answers, $version]) {
+            [, $stdout] = $this->runWizard(['--answers=' . $this->answersFile($answers, $version)]);
+            self::assertStringNotContainsString($warning, $stdout);
+        }
     }
 
     public function testMapPathsMustBePlainDirectoriesInsideTheProject(): void
@@ -317,6 +395,17 @@ final class InitWizardCommandTest extends TestCase
         self::assertSame($setup, $init);
     }
 
+    /** @param list<string> $arguments */
+    private function dispatch(array $arguments): int
+    {
+        ob_start();
+        try {
+            return (new Dispatcher($this->root))->run(['agent-loop', ...$arguments]);
+        } finally {
+            ob_end_clean();
+        }
+    }
+
     private function writePhpProject(): void
     {
         mkdir($this->root . '/src', 0o775, true);
@@ -337,10 +426,10 @@ final class InitWizardCommandTest extends TestCase
     }
 
     /** @param array<string, mixed> $answers */
-    private function answersFile(array $answers): string
+    private function answersFile(array $answers, int $version = InitWizardCommand::VERSION): string
     {
         $path = $this->root . '-answers-' . bin2hex(random_bytes(4)) . '.json';
-        file_put_contents($path, json_encode(['version' => 1, 'answers' => $answers], JSON_THROW_ON_ERROR));
+        file_put_contents($path, json_encode(['version' => $version, 'answers' => $answers], JSON_THROW_ON_ERROR));
         $this->answerFiles[] = $path;
 
         return $path;

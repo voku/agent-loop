@@ -152,7 +152,17 @@ final readonly class WorkflowPipelineCommand
         $nextActionKind = RunPolicyEvaluation::KIND_HOST_WORK;
         $nextAction = "agent-loop pipeline stage " . $taskId;
 
-        if ($isComplete) {
+        $recoveryCandidate = $this->recoveryCandidate($gateway, $taskId, $projection, OptionTokens::value($tokens, 'workspace'));
+        $driftHostWork = $recoveryCandidate === null ? $this->driftHostWork($gateway, $taskId, $projection, OptionTokens::value($tokens, 'workspace')) : null;
+        if ($recoveryCandidate !== null) {
+            $statusStr = "candidate_changed";
+            $nextActionKind = RunPolicyEvaluation::KIND_COMMAND;
+            $nextAction = $this->recoverCommand($taskId, $recoveryCandidate, OptionTokens::value($tokens, 'workspace'));
+        } elseif ($driftHostWork !== null) {
+            $statusStr = "candidate_changed";
+            $nextActionKind = RunPolicyEvaluation::KIND_HOST_WORK;
+            $nextAction = $driftHostWork;
+        } elseif ($isComplete) {
             $statusStr = "complete";
             $nextActionKind = RunPolicyEvaluation::KIND_COMMAND;
             $nextAction = "agent-loop finish " . $taskId;
@@ -189,6 +199,7 @@ final readonly class WorkflowPipelineCommand
             "context_guidance" => $contextGuidance,
             "attempt" => $projection->currentAttempt,
             "candidate_revision" => $projection->candidateRevision,
+            "workspace_candidate" => $recoveryCandidate,
             "validation_failure" => $repairFeedback,
             "attention" => $projection->attention?->toArray(),
             "handoffs_count" => count($projection->handoffs),
@@ -626,6 +637,65 @@ final readonly class WorkflowPipelineCommand
     }
 
     /**
+     * A completed execution, or one waiting at verify (with an explicit workspace),
+     * whose workspace now holds a different candidate is routed to the explicit
+     * recovery command instead of reporting completion or dead-ending at verify.
+     * Observation only.
+     *
+     * @return non-empty-string|null
+     */
+    private function recoveryCandidate(ExecutionGateway $gateway, string $taskId, ExecutionProjection $projection, ?string $candidateWorkspace): ?string
+    {
+        [$kind, $observed] = $this->driftObservation($gateway, $taskId, $projection, $candidateWorkspace);
+
+        return $kind === 'changed' ? $observed : null;
+    }
+
+    /**
+     * For an execution at verify or completed whose drift cannot be recovered (awaiting adoption,
+     * foreign owner-checkout files, after the Learning decision, reverted reviewed
+     * paths), the same host work
+     * the close gate names, so pipeline status and finish do not point at each other.
+     */
+    private function driftHostWork(ExecutionGateway $gateway, string $taskId, ExecutionProjection $projection, ?string $candidateWorkspace): ?string
+    {
+        [$kind, $observed] = $this->driftObservation($gateway, $taskId, $projection, $candidateWorkspace);
+        if (!$projection->complete() && $kind === 'awaiting_adoption') {
+            // At verify, a workspace that still holds the base is not where the
+            // reviewed candidate lives; name the worktree, never a recovery.
+            return 'the workspace ' . escapeshellarg((string) $candidateWorkspace) . ' still holds the base on the approved scope, not the reviewed candidate ' . $projection->candidateRevision
+                . '; run agent-loop pipeline run ' . $taskId . ' --workspace <the worktree that holds the reviewed candidate>';
+        }
+        if (!in_array($kind, ['awaiting_adoption', 'changed_with_foreign_files', 'changed_after_learning', 'reverts_reviewed_paths'], true)) {
+            return null;
+        }
+
+        return WorkflowCloseReadinessInspector::driftGuidance($kind, $observed, $taskId, $projection->candidateRevision);
+    }
+
+    /** @return array{0: string, 1: non-empty-string|null} */
+    private function driftObservation(ExecutionGateway $gateway, string $taskId, ExecutionProjection $projection, ?string $candidateWorkspace): array
+    {
+        if ($projection->attention !== null) {
+            return ['none', null];
+        }
+        // While a Run waits at verify the candidate may live in a separate
+        // worktree, so only an explicit workspace says where to compare. A
+        // completed Run closes in the owner checkout, which is compared by default.
+        if (!$projection->complete() && ($projection->currentStageId !== 'verify' || $candidateWorkspace === null)) {
+            return ['none', null];
+        }
+
+        return $gateway->observeCandidateDrift($taskId, $candidateWorkspace);
+    }
+
+    private function recoverCommand(string $taskId, string $candidate, ?string $candidateWorkspace): string
+    {
+        return 'agent-loop pipeline recover ' . $taskId . ' --candidate ' . $candidate
+            . ($candidateWorkspace === null ? '' : ' --workspace ' . escapeshellarg($candidateWorkspace));
+    }
+
+    /**
      * @param list<string> $tokens
      */
     private function recover(string $taskIdString, array $tokens, string $format): int
@@ -683,6 +753,15 @@ final readonly class WorkflowPipelineCommand
         $projection = $gateway->projection($taskId);
         $planStore = new ExecutionPlanStore($this->rootPath);
 
+        $recoveryCandidate = $this->recoveryCandidate($gateway, $taskId, $projection, $candidateWorkspace);
+        if ($recoveryCandidate !== null) {
+            return $this->renderTransition($taskId, $projection, $format, candidateWorkspace: $candidateWorkspace, recoveryCandidate: $recoveryCandidate);
+        }
+        $driftHostWork = $this->driftHostWork($gateway, $taskId, $projection, $candidateWorkspace);
+        if ($driftHostWork !== null) {
+            return $this->renderTransition($taskId, $projection, $format, candidateWorkspace: $candidateWorkspace, driftHostWork: $driftHostWork);
+        }
+
         // Loop through deterministic stages automatically
         while (!$projection->complete() && $projection->attention === null) {
             $stageId = $projection->currentStageId;
@@ -709,7 +788,7 @@ final readonly class WorkflowPipelineCommand
     }
 
     /** @param list<string>|null $candidateFiles */
-    private function renderTransition(string $taskId, ExecutionProjection $projection, string $format, ?array $candidateFiles = null, ?string $candidateWorkspace = null): int
+    private function renderTransition(string $taskId, ExecutionProjection $projection, string $format, ?array $candidateFiles = null, ?string $candidateWorkspace = null, ?string $recoveryCandidate = null, ?string $driftHostWork = null): int
     {
         $isComplete = $projection->complete();
         $currentStage = $projection->currentStageId;
@@ -718,7 +797,13 @@ final readonly class WorkflowPipelineCommand
         $nextActionKind = RunPolicyEvaluation::KIND_HOST_WORK;
 
         $plan = (new ExecutionPlanStore($this->rootPath))->load($taskId);
-        if ($isComplete) {
+        if ($recoveryCandidate !== null) {
+            $nextAction = $this->recoverCommand($taskId, $recoveryCandidate, $candidateWorkspace);
+            $nextActionKind = RunPolicyEvaluation::KIND_COMMAND;
+        } elseif ($driftHostWork !== null) {
+            $nextAction = $driftHostWork;
+            $nextActionKind = RunPolicyEvaluation::KIND_HOST_WORK;
+        } elseif ($isComplete) {
             $nextAction = "agent-loop finish " . $taskId;
             $nextActionKind = RunPolicyEvaluation::KIND_COMMAND;
         } elseif ($projection->attention !== null) {
@@ -764,6 +849,10 @@ final readonly class WorkflowPipelineCommand
             $payload['validation_failure'] = $repairFeedback;
         }
 
+        if ($recoveryCandidate !== null) {
+            $payload["workspace_candidate"] = $recoveryCandidate;
+        }
+
         if ($candidateFiles !== null) {
             $payload["candidate_changed_files"] = $candidateFiles;
             $payload["candidate_scope_notice"] = "These are all changed files in the accepted candidate; pre-existing scoped changes are included and ownership is not inferred.";
@@ -775,15 +864,27 @@ final readonly class WorkflowPipelineCommand
             if ($repairFeedback !== null) {
                 echo "Validation failure (JSON-escaped untrusted data):\n" . $this->jsonEncodedValidationFeedback($repairFeedback) . "\n";
             }
-            $this->renderTransitionText($taskId, $projection, $nextAction, $candidateFiles);
+            $this->renderTransitionText($taskId, $projection, $nextAction, $candidateFiles, $recoveryCandidate, $driftHostWork !== null);
         }
 
         return $projection->attention !== null || $repairFeedback !== null ? 1 : 0;
     }
 
     /** @param list<string>|null $candidateFiles */
-    private function renderTransitionText(string $taskId, ExecutionProjection $projection, string $nextAction, ?array $candidateFiles): void
+    private function renderTransitionText(string $taskId, ExecutionProjection $projection, string $nextAction, ?array $candidateFiles, ?string $recoveryCandidate = null, bool $driftBlocked = false): void
     {
+        if ($driftBlocked) {
+            echo "[CHANGED] " . ($projection->complete() ? 'The pipeline is complete, but the' : 'The') . " workspace no longer holds the reviewed candidate " . $projection->candidateRevision . ".\n";
+            echo "Next: " . $nextAction . "\n";
+
+            return;
+        }
+        if ($recoveryCandidate !== null) {
+            echo "[CHANGED] The workspace holds candidate " . $recoveryCandidate . ", not the reviewed candidate " . $projection->candidateRevision . ".\n";
+            echo "Reopen the pipeline for fresh reviews: " . $nextAction . "\n";
+
+            return;
+        }
         if ($candidateFiles !== null) {
             echo "Accepted candidate changed files (including any pre-existing scoped changes; ownership not inferred):\n";
             foreach ($candidateFiles as $file) {
