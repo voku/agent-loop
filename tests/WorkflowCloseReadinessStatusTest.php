@@ -275,6 +275,22 @@ final class WorkflowCloseReadinessStatusTest extends TestCase
         $this->assertStatusRoutesToPipelineStatus('independent review pipeline is waiting for Attention');
     }
 
+    public function testAnInProgressStageIsReportedWhenTheImplementationSnapshotIsUnavailable(): void
+    {
+        $this->commitFixtureBase();
+        $this->prepareGovernedRun(ValidationStatus::PASSED, 0);
+        $this->writeExecutionState('correctness-review', null);
+        unlink($this->root . '/src/Foo.php');
+
+        $readiness = $this->inspectReadiness();
+        self::assertSame(
+            [['gate' => 'execution_review', 'detail' => 'independent review pipeline is incomplete at stage correctness-review']],
+            $readiness->nonWaivableFailures,
+            'An ordinary in-progress pipeline is not hidden behind the unavailable snapshot (#1252).',
+        );
+        self::assertSame('implementation', $readiness->gateFailures[0]['gate'] ?? null);
+    }
+
     public function testNotStartedPipelineKeepsStaleIntegrityEvidenceFirst(): void
     {
         $this->commitFixtureBase();
@@ -773,6 +789,12 @@ final class WorkflowCloseReadinessStatusTest extends TestCase
         self::assertSame('blocked', $verification['state'] ?? null);
         self::assertSame('execution_review', $verification['gate'] ?? null);
         self::assertSame($expectedReason, $verification['reason'] ?? null);
+        // The verification reference names the same command as the policy, not an extra hop through workflow status (#1252).
+        self::assertSame('agent-loop pipeline status ABC-123 --format=json', $verification['action'] ?? null);
+        self::assertEquals(
+            ['executable' => 'agent-loop', 'arguments' => ['pipeline', 'status', 'ABC-123', '--format=json'], 'template' => false],
+            $verification['action_invocation'] ?? null,
+        );
         self::assertSame('agent-loop pipeline status ABC-123 --format=json', $status['manifest']['next_action'] ?? null);
         self::assertSame('command', $status['policy']['next_action_kind'] ?? null);
     }
