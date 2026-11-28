@@ -1,0 +1,82 @@
+name: GH-1082-A isolated evidence
+on:
+  push:
+    branches: [chatgpt/gh1082-docker-profile-ci]
+permissions:
+  contents: read
+jobs:
+  probe:
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: 74e676e639e10dc1c9b3b87eaf35e2426f278cee
+          persist-credentials: false
+      - uses: shivammathur/setup-php@eb7c497e18156a6bbabfef1d3a82760b9eda3962
+        with:
+          php-version: '8.5'
+          coverage: none
+          tools: composer:v2
+      - run: composer install --no-interaction --prefer-dist --no-progress
+      - name: Prepare owner Contract without approval
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p build/gh1082-evidence
+          php bin/agent-loop enter GH-1082-A --format=json > build/gh1082-evidence/enter.json || true
+          cat build/gh1082-evidence/enter.json
+          php bin/agent-loop workflow plan GH-1082-A --format=json --by chatgpt \
+            --goal 'Run the existing CLI Docker profile regression in CI and prove it detects missing helper restoration across a POSIX shell boundary.' \
+            --file docker/test-dotfiles-profile.sh \
+            --file .github/workflows/docker-smoke.yml \
+            --scope docker/test-dotfiles-profile.sh \
+            --scope .github/workflows/docker-smoke.yml \
+            --non-goal 'Production image changes, new framework, authority changes or publishing unapproved code.' \
+            --behavior-anchor 'Issue 1082 finding 41bce3; existing Docker smoke workflow does not execute the profile test.' \
+            --acceptance 'The CLI image runs the mounted regression through its entrypoint; a scratch image without the restoration block fails the strengthened test.' \
+            --validation 'composer ci' \
+            --validation 'docker build --file Dockerfile --tag gh1082-positive .' \
+            --validation 'docker run --rm --mount type=bind,source="$PWD/docker/test-dotfiles-profile.sh",target=/tmp/test-dotfiles-profile.sh,readonly gh1082-positive --exec bash /tmp/test-dotfiles-profile.sh' \
+            --base-commit 74e676e639e10dc1c9b3b87eaf35e2426f278cee > build/gh1082-evidence/plan.json
+          cat build/gh1082-evidence/plan.json
+          jq -e '.next_action_kind == "decision_required" and .human_decision.type == "contract_approval"' build/gh1082-evidence/plan.json
+          cp "$(jq -r .path build/gh1082-evidence/plan.json)" build/gh1082-evidence/contract.json
+          sha256sum build/gh1082-evidence/contract.json
+      - name: Build positive image and calibrate scratch regression
+        shell: bash
+        run: |
+          set -euo pipefail
+          docker build --file Dockerfile --tag gh1082-positive .
+          cp docker/test-dotfiles-profile.sh build/gh1082-evidence/probe.sh
+          cat >> build/gh1082-evidence/probe.sh <<'PROBE'
+
+          # POSIX sh can discard exported Bash functions.
+          sh -c 'exec bash -c "declare -F agent_git >/dev/null && declare -F agent_rg >/dev/null && declare -F agent_deactivate >/dev/null"'
+          PROBE
+          docker run --rm --mount "type=bind,source=$PWD/build/gh1082-evidence/probe.sh,target=/tmp/probe.sh,readonly" gh1082-positive --exec bash /tmp/probe.sh
+          python3 - <<'PY'
+          from pathlib import Path
+          p = Path('docker/container-bash-env.sh')
+          s = p.read_text()
+          start = s.index('_agent_loop_restore_functions=0')
+          end = s.index('export AGENT_DOTFILES_EXPORTED AGENT_DOTFILES_FUNCTIONS', start)
+          s = s[:start] + s[end:]
+          s = s.replace('unset _agent_loop_restore_functions\n', '')
+          p.write_text(s)
+          PY
+          docker build --file Dockerfile --tag gh1082-negative .
+          git restore -- docker/container-bash-env.sh
+          set +e
+          docker run --rm --mount "type=bind,source=$PWD/build/gh1082-evidence/probe.sh,target=/tmp/probe.sh,readonly" gh1082-negative --exec bash /tmp/probe.sh > build/gh1082-evidence/negative.log 2>&1
+          status=$?
+          set -e
+          cat build/gh1082-evidence/negative.log
+          test "$status" -eq 1
+          echo "Negative control exit: $status"
+      - name: Upload isolated evidence
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: gh1082-evidence
+          path: build/gh1082-evidence/
