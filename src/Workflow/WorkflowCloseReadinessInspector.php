@@ -58,7 +58,9 @@ final readonly class WorkflowCloseReadinessInspector
             return new WorkflowCloseReadiness(null, $nonWaivable, [], [], []);
         }
 
-        $recoveredExecutionPending = $this->recoveredExecutionPending($contract, $run);
+        $pendingExecution = $this->pendingExecution($contract, $run);
+        $recoveredExecutionPending = $pendingExecution === 'recovered';
+        $executionStageInProgress = $pendingExecution !== null;
         $executionReviewFailure = $this->independentReviewPipelineFailure($contract, $run);
         if ($recoveredExecutionPending && $executionReviewFailure !== null) {
             $executionReviewFailure = 'recovered execution pipeline: ' . $executionReviewFailure;
@@ -69,7 +71,7 @@ final readonly class WorkflowCloseReadinessInspector
         } catch (ImplementationSnapshotUnavailable $exception) {
             return new WorkflowCloseReadiness(
                 null,
-                $recoveredExecutionPending && $executionReviewFailure !== null
+                $executionStageInProgress && $executionReviewFailure !== null
                     ? [['gate' => 'execution_review', 'detail' => $executionReviewFailure]]
                     : [],
                 [['gate' => 'implementation', 'detail' => $exception->getMessage()]],
@@ -84,11 +86,13 @@ final readonly class WorkflowCloseReadinessInspector
         if ($learningBindingFailure !== null) {
             $nonWaivable[] = ['gate' => 'integrity', 'detail' => $learningBindingFailure];
         }
-        if ($executionReviewFailure !== null && $this->executionStageInProgress($contract, $run)) {
+        if ($executionReviewFailure !== null && $executionStageInProgress) {
             // Resume the current execution stage (or its pending Attention),
-            // recovered or not, before acting on older close-out evidence: the pipeline is what
-            // produces fresh validation and review evidence, so the integrity
-            // failures stay listed but do not hide the actionable stage.
+            // recovered or not, before acting on older close-out evidence. The
+            // integrity failures stay listed but do not hide the actionable
+            // stage: the pipeline records its own ExecutionEvidenceStore
+            // evidence, and finish refreshes session validation and the
+            // blind-spot report once the pipeline is complete.
             array_unshift($nonWaivable, ['gate' => 'execution_review', 'detail' => $executionReviewFailure]);
         } elseif ($executionReviewFailure !== null) {
             // A pipeline that has not started or has no pending stage keeps
@@ -155,30 +159,18 @@ final readonly class WorkflowCloseReadinessInspector
 
     private function recoveredExecutionPending(TaskContract $contract, GovernedRun $run): bool
     {
-        $plan = (new ExecutionPlanStore($this->rootPath))->find($contract->taskId);
-        if ($plan === null
-            || $plan->runId !== $run->runId
-            || $plan->contractRevision !== $contract->revision
-            || $plan->contractSource !== $run->contractSource) {
-            return false;
-        }
-
-        $state = (new ExecutionStateStore($this->rootPath))->find($contract->taskId);
-
-        return $state !== null
-            && $state->taskId === $contract->taskId
-            && $state->runId === $run->runId
-            && $state->contractRevision === $contract->revision
-            && hash_equals($state->executionPlanDigest, $plan->digest())
-            && $state->recoveryHistory !== []
-            && ($state->currentStageId !== null || $state->attention !== null);
+        return $this->pendingExecution($contract, $run) === 'recovered';
     }
 
     /**
-     * An ordinary (non-manual) pipeline bound to this Run that still has a
-     * current stage or pending Attention to act on.
+     * Whether a non-manual pipeline bound to this Run, Contract revision and
+     * plan still has a current stage or pending Attention to act on:
+     * 'recovered' after a pipeline recovery, 'ordinary' otherwise, null when
+     * nothing is pending. Plan and state are loaded once.
+     *
+     * @return 'ordinary'|'recovered'|null
      */
-    private function executionStageInProgress(TaskContract $contract, GovernedRun $run): bool
+    private function pendingExecution(TaskContract $contract, GovernedRun $run): ?string
     {
         $plan = (new ExecutionPlanStore($this->rootPath))->find($contract->taskId);
         if ($plan === null
@@ -186,17 +178,20 @@ final readonly class WorkflowCloseReadinessInspector
             || $plan->runId !== $run->runId
             || $plan->contractRevision !== $contract->revision
             || $plan->contractSource !== $run->contractSource) {
-            return false;
+            return null;
         }
 
         $state = (new ExecutionStateStore($this->rootPath))->find($contract->taskId);
+        if ($state === null
+            || $state->taskId !== $contract->taskId
+            || $state->runId !== $run->runId
+            || $state->contractRevision !== $contract->revision
+            || !hash_equals($state->executionPlanDigest, $plan->digest())
+            || ($state->currentStageId === null && $state->attention === null)) {
+            return null;
+        }
 
-        return $state !== null
-            && $state->taskId === $contract->taskId
-            && $state->runId === $run->runId
-            && $state->contractRevision === $contract->revision
-            && hash_equals($state->executionPlanDigest, $plan->digest())
-            && ($state->currentStageId !== null || $state->attention !== null);
+        return $state->recoveryHistory !== [] ? 'recovered' : 'ordinary';
     }
 
     private function completedCandidateDriftFailure(TaskContract $contract, GovernedRun $run): ?string
