@@ -173,6 +173,22 @@ final class ProjectLayoutOwnershipTest extends TestCase
         }
     }
 
+    public function testMapPathsPreserveLiteralBackslashesInPosixProjectRoots(): void
+    {
+        if (PHP_OS_FAMILY === 'Windows') {
+            self::markTestSkipped('Backslashes are path separators on Windows.');
+        }
+
+        $root = $this->root . '/literal\\backslash';
+        mkdir($root . '/.agent-loop', 0o775, true);
+        mkdir($root . '/src', 0o775, true);
+        file_put_contents($root . '/.agent-loop/init.json', json_encode([
+            'map' => ['paths' => ['src']],
+        ], JSON_THROW_ON_ERROR));
+
+        self::assertSame(['src'], (new ProjectLayout($root))->mapPaths());
+    }
+
     public function testMapRootRejectsSymlinkedArtifacts(): void
     {
         $outside = $this->root . '-outside-map.sqlite';

@@ -338,7 +338,9 @@ final readonly class WorkflowRunPreparer
     private function mapScopeCovers(AgentMapIndex $map, ProjectMapBuilder $maps, string $path): bool
     {
         $scope = $map->fingerprint?->semanticScope;
-        if ($scope === null || $maps->isExcludedBy($scope->excludes, $path)) {
+        if ($scope === null
+            || !$maps->isRecordedBackendCompatible($map)
+            || $maps->isExcludedBy($scope->excludes, $path)) {
             return false;
         }
 
