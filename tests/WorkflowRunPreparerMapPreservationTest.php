@@ -249,7 +249,7 @@ final class WorkflowRunPreparerMapPreservationTest extends TestCase
         self::assertNotNull($map->file('src/Indexed.php'));
         self::assertNotNull($map->file('scripts/Scoped.php'));
         self::assertNull($map->file('src/Generated.php'));
-        self::assertContains($exclude, $map->fingerprint?->semanticScope?->excludes ?? []);
+        self::assertContains($exclude, $map->fingerprint?->semanticScope->excludes ?? []);
     }
 
     private function buildStructuralIndexOfSrc(): void
