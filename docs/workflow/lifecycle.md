@@ -153,11 +153,33 @@ rules. Constructing that project-specific L1 from approved intent/evidence is a
 `command_template` unless the lifecycle explicitly reports a human authority
 boundary.
 
-## Recovering a Completed Execution
+## Recovering a Changed Candidate
 
-If implementation changes after an execution pipeline completes, recovery keeps
-the same Run, approved Contract revision and execution plan. The owner supplies a
-content-addressed candidate to:
+If implementation changes after the fresh-context reviews passed, either after
+the execution pipeline completed or while it waits at the deterministic `verify`
+stage, recovery keeps the same Run, approved Contract revision and execution
+plan. Loop never carries the earlier reviews over to the changed content:
+`pipeline status` and `pipeline run` report `candidate_changed` with the observed
+`workspace_candidate`, and the close gate (`finish`, `workflow status`) blocks at
+the execution review gate with a reason naming both candidates and the exact
+recovery command. A Run waiting at `verify` is compared only when `--workspace`
+names where the candidate lives; a completed Run is compared in the owner
+checkout, where it closes. Recovery is never named when it would reopen build on
+the wrong content; these cases get host work instead:
+
+- The compared workspace still holds the base (the owner checkout on its approved
+  scope, any other worktree on its whole tree): the reviewed candidate is waiting
+  to be adopted from its worktree.
+- The workspace holds base content again on a path the reviewed candidate changed,
+  for example an unadopted candidate next to an unrelated owner-checkout edit:
+  adopt the reviewed candidate, or restore those paths, first.
+- An in-scope change in an owner checkout that also holds unrelated files outside
+  the scope: recovery would refuse those files, so set them aside or recover from
+  a clean candidate worktree with `--workspace`.
+- The Run already recorded its Learning decision: start a new Contract revision.
+
+Loop does not recover on its own; the owner supplies the content-addressed
+candidate to:
 
 ```bash
 agent-loop pipeline recover <task-id> --candidate <git-tree-v1-revision>

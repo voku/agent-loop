@@ -330,7 +330,9 @@ final class InitWizardCommandTest extends TestCase
         self::assertSame("vendor/bin/agent-loop map build --paths='src' --languages='php'", $answered['next_actions'][0]['command'], 'map build refuses an invalid declaration unless --languages is explicit.');
 
         $unanswered = (new InitWizardCommand($this->root))->inspect(['map.paths' => ['src']]);
-        self::assertSame("vendor/bin/agent-loop map build --paths='src' --languages='php'", $unanswered['next_actions'][0]['command']);
+        self::assertSame('prerequisite_required', $unanswered['next_actions'][0]['status']);
+        self::assertStringContainsString('map.languages', $unanswered['next_actions'][0]['prerequisite']);
+        self::assertArrayNotHasKey('command', $unanswered['next_actions'][0]);
         self::assertSame('map.languages', (new InitWizardCommand($this->root))->next(['map.paths' => ['src']])['step']['id']);
 
         $withLanguage = (new InitWizardCommand($this->root))->inspect(['map.languages' => ['php'], 'prompting.language' => 'de']);
