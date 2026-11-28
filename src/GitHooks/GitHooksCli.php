@@ -154,7 +154,8 @@ final readonly class GitHooksCli
             echo '  - ' . $violation . "\n";
         }
         echo "Describe the actual staged change and its grounded reason.\n";
-        echo "If the reason or intended outcome is unclear after investigation, stop and ask the developer; do not invent it.\n";
+        echo "If the reason or intended outcome is unclear, ask whoever requested the change; do not invent it.\n";
+        echo "A coding agent must stop and ask the developer instead of bypassing this hook.\n";
 
         return 1;
     }

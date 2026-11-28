@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="UTF-8"?>
-<phpunit bootstrap="vendor/autoload.php" colors="true">
+<phpunit bootstrap="vendor/autoload.php" colors="true" defaultTestSuite="agent-loop">
   <php>
     <!-- Never read the developer's host session or stored preferences in tests. -->
     <env name="CLAUDE_CODE_SESSION_ID" value="" force="true"/>
@@ -10,6 +10,13 @@
   <testsuites>
     <testsuite name="agent-loop">
       <directory>tests</directory>
+      <exclude>tests/PHPStan</exclude>
+    </testsuite>
+    <!-- Own process: loading PHPStan's RuleTestCase registers the PHAR's Composer metadata, after which
+         InstalledVersions::getInstallPath('phpstan/phpstan') is null for every later test (agent-map's
+         PhpStanSemanticAnalyzer). Run with `composer test:project-phpstan-rules`. -->
+    <testsuite name="phpstan-rules">
+      <directory>tests/PHPStan</directory>
     </testsuite>
   </testsuites>
 </phpunit>
