@@ -1,5 +1,9 @@
 ## [Unreleased]
 
+### Added
+
+- `ExecutionGateway::observeProjection(string $taskId): ?ExecutionProjection` is the read-only counterpart of `projection()`, for hosts that render on GET. It returns null when nothing is prepared to project (no approved Contract, no current or a retired Run, no plan, or a plan without state) and never writes the ExecutionPlan or ExecutionState. Drifted or corrupt artifacts throw. `ExecutionStateStore::observeProjection(ExecutionPlan)` is the same for a known plan. Before, a dashboard that needed the current stage, attempt or Attention could only call `projection()`, which prepares and persists missing artifacts (voku/agent-ui#189).
+
 ### Changed
 
 - The synced router block and the `agent-loop-surgical-edit` skill now send PHP renames, moves and removals to the plan route: `map plan-capabilities`, the matching `map <kind>-plan`, then `edit refactor` (dry-run, apply, `edit refactor verify`). Before, no instruction an agent loads named this route, so agents hand-edited refactors that agent-edit could apply and verify. Hand-editing stays the fallback when no executable plan type fits; `blocked` and `review_required` plans are never overridden.

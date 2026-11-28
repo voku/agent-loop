@@ -44,6 +44,21 @@ final readonly class ExecutionStateStore
         return $this->projectionFromState($plan, $this->loadForPlan($plan));
     }
 
+    /**
+     * Project persisted state without preparing it: null when no state exists
+     * yet; state bound to another plan throws, as projection() would refuse it.
+     */
+    public function observeProjection(ExecutionPlan $plan): ?ExecutionProjection
+    {
+        $state = $this->find($plan->taskId);
+        if ($state === null) {
+            return null;
+        }
+        $this->assertBinding($state, $plan);
+
+        return $this->projectionFromState($plan, $state);
+    }
+
     public function assertEvidenceClaim(ExecutionPlan $plan, ExecutionEvidenceClaim $claim): void
     {
         $lock = $this->acquireLock($plan->taskId);
