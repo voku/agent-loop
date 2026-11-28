@@ -30,12 +30,30 @@ jobs:
           status=$?
           set -e
           cat build/remote-bootstrap/enter.json
-          exit "$status"
+          test "$status" -eq 1
+          jq -e '.mutation_ready == false and .next_action_kind == "command_template" and .next_action_invocation.arguments[0:3] == ["workflow","plan","GH-1141"]' build/remote-bootstrap/enter.json
+      - name: Generate candidate Contract (no approval)
+        run: |
+          bin/agent-loop workflow plan GH-1141 \
+            --by chatgpt-github \
+            --file phpstan/Rules/NoOwnerArtifactFilenameLiteralRule.php \
+            --file tests/PHPStan/data/failure-derived-rules.php \
+            --file tools/Dogfood/ProjectRuleFixtureCheck.php \
+            --goal 'Close GH-1141 Recall owner artifact detection gaps using PHPStan inference, with positive and negative regression fixtures and exact diagnostic counts.' \
+            --non-goal 'No custom expression evaluator, Recall API change, or governance change.' \
+            --validation 'composer test:project-phpstan-rules' \
+            --validation 'composer ci' \
+            --base-commit 74e676e639e10dc1c9b3b87eaf35e2426f278cee \
+            --format=json | tee build/remote-bootstrap/plan.json
+          contract=$(jq -er '.path' build/remote-bootstrap/plan.json)
+          cp -- "$contract" build/remote-bootstrap/contract.json
+          sha256sum build/remote-bootstrap/contract.json
+          jq -e '.next_action_kind == "decision_required"' build/remote-bootstrap/plan.json
       - name: Upload entry response
         if: always()
         uses: actions/upload-artifact@v7
         with:
           name: gh-1141-entry-response
-          path: build/remote-bootstrap/enter.json
+          path: build/remote-bootstrap/
           if-no-files-found: warn
           retention-days: 3
