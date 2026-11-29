@@ -5,7 +5,6 @@ declare(strict_types=1);
 namespace voku\AgentLoop\Workflow;
 
 use RuntimeException;
-use voku\AgentLoop\Execution\ExecutionGateway;
 use voku\AgentLoop\Run\GovernedRun;
 use voku\AgentSession\Session;
 use voku\AgentSession\ValidationEvidenceStore;
@@ -15,10 +14,7 @@ use voku\AgentSession\ValidationStatus;
  * Executes only the validation obligations already authorized by the approved Contract.
  *
  * The runner observes exit codes and binds them to the exact implementation snapshot.
- * It never upgrades a failed command, invents a command, or accepts risk. A PHP command the
- * governed pipeline already passed in place on the identical candidate, Contract, plan and
- * environment is not executed again: the Execution owner records the reuse, and the Session
- * evidence names the reused source claim.
+ * It never upgrades a failed command, invents a command, or accepts risk.
  */
 final readonly class WorkflowValidationRunner
 {
@@ -49,28 +45,9 @@ final readonly class WorkflowValidationRunner
         }
 
         $diagStore = new ValidationDiagnosticStore($this->rootPath);
-        $execution = new ExecutionGateway($this->rootPath);
 
         foreach ($contract->validation as $command) {
             if ($currentPasses[$command] ?? false) {
-                continue;
-            }
-
-            $reuse = $execution->reuseFinishValidation($contract, $command);
-            if ($reuse['source'] !== null) {
-                $store->record(
-                    $session,
-                    $contract->revision,
-                    $command,
-                    ValidationStatus::PASSED,
-                    0,
-                    0,
-                    self::RECORDED_BY,
-                    'Reused passing pipeline validation ' . $reuse['source'] . '; not executed again.',
-                    implementationSnapshot: $snapshot->digest,
-                );
-                $currentPasses[$command] = true;
-
                 continue;
             }
 
@@ -96,7 +73,6 @@ final readonly class WorkflowValidationRunner
                 $exitCode,
                 $durationMs,
                 self::RECORDED_BY,
-                'Executed; pipeline validation not reused: ' . $reuse['reason'] . '.',
                 implementationSnapshot: $snapshot->digest,
             );
 

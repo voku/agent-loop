@@ -147,7 +147,6 @@ final readonly class WorkflowPipelineCommand
         $run = (new GovernedRunStore($this->rootPath))->find($taskId);
         $observations = $state !== null && ($run === null || $run->runId === $state->runId) ? $state->reviewObservations() : [];
         $repairFeedback = ValidationRepairFeedback::forRepairStage($plan, $state, $currentStage);
-        $validationCounts = $gateway->validationCounts($taskId);
 
         $statusStr = "in_progress";
         $nextActionKind = RunPolicyEvaluation::KIND_HOST_WORK;
@@ -202,7 +201,6 @@ final readonly class WorkflowPipelineCommand
             "candidate_revision" => $projection->candidateRevision,
             "workspace_candidate" => $recoveryCandidate,
             "validation_failure" => $repairFeedback,
-            "validation_counts" => $validationCounts,
             "attention" => $projection->attention?->toArray(),
             "handoffs_count" => count($projection->handoffs),
             "handoffs" => $handoffs,
@@ -227,9 +225,6 @@ final readonly class WorkflowPipelineCommand
             }
             if ($contextGuidance !== null) {
                 echo "Context guidance: " . $contextGuidance . "\n";
-            }
-            if ($validationCounts !== null) {
-                echo "Validation: " . $validationCounts['executed'] . " executed, " . $validationCounts['reused'] . " reused\n";
             }
             if ($repairFeedback !== null) {
                 echo "Validation failure (JSON-escaped untrusted data):\n" . $this->jsonEncodedValidationFeedback($repairFeedback) . "\n";

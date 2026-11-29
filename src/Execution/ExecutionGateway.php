@@ -4,7 +4,6 @@ declare(strict_types=1);
 
 namespace voku\AgentLoop\Execution;
 
-use InvalidArgumentException;
 use RuntimeException;
 use Throwable;
 use voku\AgentLoop\AgentLoopVerifier;
@@ -15,7 +14,6 @@ use voku\AgentLoop\Run\GovernedRunStore;
 use voku\AgentLoop\Run\RunRetirementStore;
 use voku\AgentLoop\Workflow\DeclaredValidationShell;
 use voku\AgentLoop\Workflow\ExecutionContractStore;
-use voku\AgentLoop\Workflow\TaskAutonomyGrant;
 use voku\AgentLoop\Workflow\TaskContract;
 use voku\AgentLoop\Workflow\TaskContractStore;
 use voku\AgentLoop\Workflow\WorkflowLearningRoot;
@@ -616,21 +614,11 @@ final readonly class ExecutionGateway
                     }
                     $identity->assertHolds($workspace, $bundle->baseCommit, $bundle->candidateRevision, $statePath, $scope);
                 };
-                // Reuse is offered only in place: an export has no installed dependencies and is never the workspace
-                // a later stage or finish validates, so it records no environment or tree observation.
-                $contractDigest = TaskAutonomyGrant::contractDigest((new TaskContractStore($this->rootPath))->load($taskId));
-                $environmentDigest = $exported === null ? ValidationEnvironmentIdentity::observe($workspace)?->digest() : null;
-                $treeUnchanged = $exported === null
-                    ? fn (): bool => hash_equals($treeBeforeValidation, $identity->observe($workspace, $bundle->baseCommit, $statePath))
-                    : null;
                 $contract = $this->runContractValidation(
                     $bundle,
                     $exported ?? $workspace,
                     $exported !== null,
                     ExecutionProfile::isCandidateValidationStage($stageId) ? $assertCandidate : null,
-                    $contractDigest,
-                    $environmentDigest,
-                    $treeUnchanged,
                 );
             } finally {
                 if ($exported !== null) {
@@ -709,58 +697,22 @@ final readonly class ExecutionGateway
     /**
      * Executes the approved Contract's validation commands in the candidate workspace, stopping at the first failure.
      *
-     * A PHP command is not executed again when an earlier passing validation of this Run proves every identity equal
-     * (see {@see ExecutionEvidenceStore::findReusableValidation()}); a VALIDATION_REUSED claim naming that source is
-     * recorded instead. Without a contract digest, an environment digest or a tree observation the command executes.
-     *
      * @param null|callable(): void $assertCandidate
-     * @param null|callable(): bool $treeUnchanged whether the whole workspace tree still equals its pre-validation tree
      * @return array{passed: bool, references: list<non-empty-string>, summary: list<string>}
      */
-    private function runContractValidation(
-        StageExecutionBundle $bundle,
-        string $workspace,
-        bool $exported,
-        ?callable $assertCandidate,
-        ?string $contractDigest = null,
-        ?string $environmentDigest = null,
-        ?callable $treeUnchanged = null,
-    ): array {
+    private function runContractValidation(StageExecutionBundle $bundle, string $workspace, bool $exported, ?callable $assertCandidate): array
+    {
         $shell = new DeclaredValidationShell();
         $references = [];
-        $executed = 0;
-        $reused = 0;
-        $reuseSkipped = [];
         $summary = $exported
             ? ['[export] Validation ran against an exported copy of the accepted candidate (tracked files only) because the shared checkout holds files outside the approved scope. Ignored files such as vendor/ are absent; declare their preparation in the Contract.']
             : [];
         $isPreReviewValidation = ExecutionProfile::isCandidateValidationStage($bundle->stageId);
         foreach ($bundle->requiredValidation as $commandOffset => $command) {
             $commandNumber = $commandOffset + 1;
-            $reuse = $exported || $treeUnchanged === null
-                ? 'the command runs in an exported copy, which is never reused'
-                : $this->reuseValidation(
-                    $bundle->taskId,
-                    new ExecutionBinding($bundle->runId, $bundle->contractRevision, $bundle->executionPlanDigest),
-                    $bundle->candidateRevision,
-                    $bundle->stageId,
-                    $bundle->attempt,
-                    $command,
-                    $contractDigest,
-                    $environmentDigest,
-                );
-            if (is_array($reuse)) {
-                $references[] = $reuse['reference'];
-                $summary[] = sprintf('[REUSED] %s (passing evidence %s)', $command, $reuse['source']);
-                ++$reused;
-
-                continue;
-            }
-            $reuseSkipped[] = sprintf('[validation] reuse skipped for %s: %s', $command, $reuse);
             $result = $isPreReviewValidation
                 ? $this->executeCandidateValidationCommand($shell, $command, $workspace, $commandNumber, count($bundle->requiredValidation))
                 : $shell->executeDeclaredValidationShell($command, $workspace);
-            ++$executed;
             if ($assertCandidate !== null) {
                 try {
                     $assertCandidate();
@@ -775,17 +727,7 @@ final readonly class ExecutionGateway
                     ), previous: $exception);
                 }
             }
-            $references[] = $this->recordVerifyEvidence(
-                $bundle,
-                ExecutionEvidenceKind::VALIDATION,
-                $command,
-                $result['exitCode'],
-                $result['output'],
-                $contractDigest,
-                $exported ? ExecutionEvidenceClaim::WORKSPACE_EXPORT : ExecutionEvidenceClaim::WORKSPACE_IN_PLACE,
-                $environmentDigest,
-                $treeUnchanged !== null ? $treeUnchanged() : null,
-            );
+            $references[] = $this->recordVerifyEvidence($bundle, ExecutionEvidenceKind::VALIDATION, $command, $result['exitCode'], $result['output']);
             if ($result['exitCode'] !== 0) {
                 $output = mb_scrub($result['output'], 'UTF-8');
                 $tail = mb_strcut($output, max(0, strlen($output) - 2000), null, 'UTF-8');
@@ -807,150 +749,8 @@ final readonly class ExecutionGateway
             }
             $summary[] = '[OK] ' . $command;
         }
-        $summary = [...$summary, ...$reuseSkipped];
-        $summary[] = sprintf('[validation] %d executed, %d reused', $executed, $reused);
 
         return ['passed' => true, 'references' => $references, 'summary' => $summary];
-    }
-
-    /**
-     * Records a VALIDATION_REUSED claim for `$command` when an earlier passing validation of the same Run proves every
-     * identity equal. A string is the reason the command must execute instead: a lookup or persistence problem never
-     * refuses validation, it is reported as the reason and the command executes.
-     *
-     * The caller must already have proved that the workspace holds the governed candidate in place.
-     *
-     * @return array{reference: non-empty-string, source: string}|non-empty-string
-     */
-    private function reuseValidation(
-        string $taskId,
-        ExecutionBinding $binding,
-        string $candidateRevision,
-        string $stageId,
-        int $attempt,
-        string $command,
-        ?string $contractDigest,
-        ?string $environmentDigest,
-    ): array|string {
-        if (!ValidationEnvironmentIdentity::isPhpCommand($command)) {
-            return 'not a plain php, composer or vendor/bin command';
-        }
-        if ($contractDigest === null) {
-            return 'the Contract content digest is unknown';
-        }
-        if ($environmentDigest === null) {
-            return 'the PHP environment identity is unavailable (PHP binary or vendor/composer/installed.json unreadable)';
-        }
-        $store = new ExecutionEvidenceStore($this->rootPath);
-        try {
-            $source = $store->findReusableValidation(
-                $taskId,
-                $binding->runId,
-                $binding->contractRevision,
-                $binding->executionPlanDigest,
-                $candidateRevision,
-                $command,
-                $contractDigest,
-                $environmentDigest,
-            );
-            if ($source === null) {
-                return 'no earlier passing in-place validation of this Run has an equal identity';
-            }
-
-            $reference = $store->record(new ExecutionEvidenceClaim(
-                $taskId,
-                $binding->runId,
-                $binding->contractRevision,
-                $binding->executionPlanDigest,
-                $stageId,
-                $attempt,
-                $candidateRevision,
-                ExecutionEvidenceKind::VALIDATION_REUSED,
-                $command,
-                $source->claim->sourceDigest,
-                $contractDigest,
-                0,
-                ExecutionEvidenceClaim::WORKSPACE_IN_PLACE,
-                $environmentDigest,
-                reusedFrom: $source->reference,
-            ));
-        } catch (RuntimeException|InvalidArgumentException $exception) {
-            return 'reuse evidence could not be read or recorded: ' . mb_strcut(mb_scrub($exception->getMessage(), 'UTF-8'), 0, 512, 'UTF-8');
-        }
-
-        return ['reference' => $reference, 'source' => $source->reference];
-    }
-
-    /**
-     * Finish-side reuse of a passing in-place pipeline validation of `$command` for the current Run.
-     *
-     * The project root must hold the Run's current candidate in place right now (no files outside the approved scope
-     * differ from it), and every identity the pipeline recorded must still be equal. On success a VALIDATION_REUSED
-     * claim for stage `finish` is recorded and `source` names the reused claim. Otherwise `source` is null, `reason`
-     * says why, and finish executes the command as before: a missing, unreadable or differing identity never refuses.
-     *
-     * @return array{source: non-empty-string|null, reason: non-empty-string}
-     */
-    public function reuseFinishValidation(TaskContract $contract, string $command): array
-    {
-        $skip = static fn (string $reason): array => ['source' => null, 'reason' => $reason === '' ? 'unknown' : $reason];
-        try {
-            if (!ValidationEnvironmentIdentity::isPhpCommand($command)) {
-                return $skip('not a plain php, composer or vendor/bin command');
-            }
-            $binding = $this->observeCurrentExecutionBinding($contract->taskId);
-            if ($binding === null || $binding->contractRevision !== $contract->revision) {
-                return $skip('no current execution binding for this Contract revision');
-            }
-            $plan = (new ExecutionPlanStore($this->rootPath))->load($contract->taskId);
-            $projection = (new ExecutionStateStore($this->rootPath))->observeProjection($plan);
-            $workspace = realpath($this->rootPath);
-            if ($projection === null || !hash_equals($binding->executionPlanDigest, $projection->executionPlanDigest) || !is_string($workspace)) {
-                return $skip('no execution projection bound to the current plan');
-            }
-            $identity = new CandidateWorkspaceIdentity();
-            $statePath = $this->relativeStateRoot();
-            $scope = CandidateWorkspaceIdentity::normalizeScope($contract->scope);
-            $identity->assertHolds($workspace, $plan->baseCommit, $projection->candidateRevision, $statePath, $scope);
-            if ($scope !== [] && !hash_equals(
-                $identity->observe($workspace, $plan->baseCommit, $statePath),
-                $identity->observe($workspace, $plan->baseCommit, $statePath, $scope),
-            )) {
-                return $skip('the project root holds changes outside the approved scope');
-            }
-
-            $reuse = $this->reuseValidation(
-                $contract->taskId,
-                $binding,
-                $projection->candidateRevision,
-                'finish',
-                1,
-                $command,
-                TaskAutonomyGrant::contractDigest($contract),
-                ValidationEnvironmentIdentity::observe($workspace)?->digest(),
-            );
-        } catch (RuntimeException|InvalidArgumentException $exception) {
-            return $skip('the current candidate could not be proved in place: ' . mb_strcut(mb_scrub($exception->getMessage(), 'UTF-8'), 0, 512, 'UTF-8'));
-        }
-
-        return is_array($reuse) && $reuse['source'] !== ''
-            ? ['source' => $reuse['source'], 'reason' => 'reused']
-            : $skip(is_string($reuse) ? $reuse : 'the reused claim names no source');
-    }
-
-    /**
-     * Executed and reused validation claims of the current Run, for status reporting.
-     *
-     * @return array{executed: int, reused: int}|null null when there is no current execution binding
-     */
-    public function validationCounts(string $taskId): ?array
-    {
-        $binding = $this->observeCurrentExecutionBinding($taskId);
-        if ($binding === null) {
-            return null;
-        }
-
-        return (new ExecutionEvidenceStore($this->rootPath))->validationCounts($taskId, $binding->runId, $binding->executionPlanDigest);
     }
 
     private function validationCommandFailureLabel(
@@ -1042,19 +842,8 @@ final readonly class ExecutionGateway
     }
 
     /** @return non-empty-string */
-    private function recordVerifyEvidence(
-        StageExecutionBundle $bundle,
-        ExecutionEvidenceKind $kind,
-        string $command,
-        int $exit,
-        string $output,
-        ?string $contractDigest = null,
-        ?string $workspaceMode = null,
-        ?string $environmentDigest = null,
-        ?bool $treeUnchanged = null,
-    ): string {
-        $validation = $kind === ExecutionEvidenceKind::VALIDATION;
-
+    private function recordVerifyEvidence(StageExecutionBundle $bundle, ExecutionEvidenceKind $kind, string $command, int $exit, string $output): string
+    {
         return (new ExecutionEvidenceStore($this->rootPath))->record(new ExecutionEvidenceClaim(
             $bundle->taskId,
             $bundle->runId,
@@ -1066,11 +855,6 @@ final readonly class ExecutionGateway
             $kind,
             $command,
             'sha256:' . hash('sha256', $command . "\0" . $exit . "\0" . $output),
-            $contractDigest,
-            $validation && $exit >= 0 ? $exit : null,
-            $workspaceMode,
-            $environmentDigest,
-            $treeUnchanged,
         ));
     }
 
