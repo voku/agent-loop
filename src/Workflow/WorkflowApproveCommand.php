@@ -40,7 +40,8 @@ final readonly class WorkflowApproveCommand
             $notes = [];
             $profileChoice = null;
             $wasAlreadyApproved = $contract->status === TaskContract::APPROVED;
-            $contract = $contracts->approve($taskId->value, $options['by'], $options['revision'], $options['head'], $options['recordedBy']);
+            $contract = (new WorkflowHumanDecisionService($this->rootPath))
+                ->approveContract($taskId->value, $options['by'], $options['revision'], $options['head'], $options['recordedBy']);
             if (!$wasAlreadyApproved) {
                 // Approval records authority and nothing else. Map discovery is
                 // deterministic preparation, so `enter` reconciles it rather

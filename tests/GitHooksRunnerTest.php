@@ -311,6 +311,37 @@ final class GitHooksRunnerTest extends TestCase
         self::assertFileDoesNotExist($marker);
     }
 
+    public function testTrustWithAnExpectedDigestRecordsOnlyTheReviewedBytes(): void
+    {
+        mkdir($this->root . '/.agent-loop');
+        $content = json_encode(['pre_commit' => ['checks' => [['name' => 'noop', 'command' => 'true {files}']]]], JSON_THROW_ON_ERROR);
+        file_put_contents($this->root . '/.agent-loop/githooks.json', $content);
+        $storePath = $this->root . '-trust/hook-trust.json';
+        $cli = new GitHooksCli($this->root, new HookConfigTrustStore($storePath));
+
+        ob_start();
+        try {
+            $refused = $cli->run(['trust', '--expect-sha256=sha256:' . hash('sha256', 'reviewed elsewhere')]);
+            $empty = $cli->run(['trust', '--expect-sha256=']);
+            $bare = $cli->run(['trust', '--expect-sha256']);
+            $repeated = $cli->run(['trust', '--expect-sha256=' . hash('sha256', $content), '--expect-sha256=' . hash('sha256', 'other')]);
+            $untrustedAfterRefusals = !is_file($storePath);
+            $trusted = $cli->run(['trust', '--expect-sha256=' . hash('sha256', $content)]);
+            $output = (string) ob_get_contents();
+        } finally {
+            ob_end_clean();
+        }
+
+        self::assertSame(1, $refused);
+        self::assertSame(1, $empty, 'An empty --expect-sha256 must not fall back to an unchecked trust.');
+        self::assertSame(1, $bare, 'A bare --expect-sha256 must not fall back to an unchecked trust.');
+        self::assertSame(1, $repeated, 'A repeated --expect-sha256 must not silently use one of the values.');
+        self::assertTrue($untrustedAfterRefusals, 'Refused trust attempts must record nothing.');
+        self::assertSame(0, $trusted);
+        self::assertStringContainsString('(sha256:' . hash('sha256', $content) . ')', $output);
+        self::assertFileExists($storePath);
+    }
+
     public function testMergeCommitSkipsEveryCheck(): void
     {
         $runner = new PreCommitRunner($this->root, GitHookConfig::fromArray([
