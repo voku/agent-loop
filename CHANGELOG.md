@@ -1,5 +1,9 @@
 ## [Unreleased]
 
+### Changed
+
+- `docs/quick-start.md` now takes one task from `composer require` to a complete governed Run using only `vendor/bin/agent-loop`. It covers setup, `board card create`, `workflow plan`, the one human approval, the `pipeline stage`/`submit`/`run` loop and the `finish` rounds. Before, the Composer section stopped after `workflow plan` and left every later step to the `./docker/agent-loop` examples. The walkthrough is one observed run, `EMAIL-1` in a clean `voku/email-check` checkout on 0.20.112, with its exit codes; `next_action` stays the authority (#1156).
+
 ## [0.21.1] - 2026-11-29
 
 ### Added
