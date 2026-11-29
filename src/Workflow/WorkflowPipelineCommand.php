@@ -19,6 +19,7 @@ use voku\AgentLoop\Execution\StageExecutionBundle;
 use voku\AgentLoop\Execution\StageOutcome;
 use voku\AgentLoop\Execution\StageResult;
 use voku\AgentLoop\Execution\ValidationRepairFeedback;
+use voku\AgentLoop\Run\ClosedRunRecord;
 use voku\AgentLoop\Run\GovernedRun;
 use voku\AgentLoop\Run\GovernedRunStore;
 use voku\AgentLoop\Run\RunPolicyEvaluation;
@@ -163,8 +164,7 @@ final readonly class WorkflowPipelineCommand
             $nextAction = $driftHostWork;
         } elseif ($isComplete) {
             $statusStr = "complete";
-            $nextActionKind = RunPolicyEvaluation::KIND_COMMAND;
-            $nextAction = "agent-loop finish " . $taskId;
+            [$nextAction, $nextActionKind] = $this->completeStep($taskId);
         } elseif ($projection->attention !== null) {
             $statusStr = "waiting_for_attention";
             $nextActionKind = RunPolicyEvaluation::KIND_DECISION_REQUIRED;
@@ -869,8 +869,7 @@ final readonly class WorkflowPipelineCommand
             $nextAction = $driftHostWork;
             $nextActionKind = RunPolicyEvaluation::KIND_HOST_WORK;
         } elseif ($isComplete) {
-            $nextAction = "agent-loop finish " . $taskId;
-            $nextActionKind = RunPolicyEvaluation::KIND_COMMAND;
+            [$nextAction, $nextActionKind] = $this->completeStep($taskId);
         } elseif ($projection->attention !== null) {
             $nextAction = sprintf(
                 "agent-loop workflow attention %s --resolve %s --by <actor>",
@@ -935,6 +934,21 @@ final readonly class WorkflowPipelineCommand
         }
 
         return $projection->attention !== null || $repairFeedback !== null ? 1 : 0;
+    }
+
+    /**
+     * A complete pipeline is finished through `finish`, unless finish already closed the Run:
+     * a closed Run is frozen (#1237), so nothing is left to do for it.
+     *
+     * @return array{0: string, 1: string}
+     */
+    private function completeStep(string $taskId): array
+    {
+        if (ClosedRunRecord::find($this->rootPath, $taskId) !== null) {
+            return ['none', RunPolicyEvaluation::KIND_NONE];
+        }
+
+        return ['agent-loop finish ' . $taskId, RunPolicyEvaluation::KIND_COMMAND];
     }
 
     /** The same status words `pipeline status` reports, so a JSON consumer of `pipeline run` sees drift without the text output. */

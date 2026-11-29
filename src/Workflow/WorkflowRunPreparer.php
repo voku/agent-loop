@@ -10,6 +10,7 @@ use voku\AgentLoop\Map\ProjectMapBuilder;
 use voku\AgentLoop\PathResolver;
 use voku\AgentLoop\ProjectLayout;
 use voku\AgentLoop\Run\CanonicalJson;
+use voku\AgentLoop\Run\ClosedRunRecord;
 use voku\AgentLoop\Run\GovernedRun;
 use voku\AgentLoop\Run\GovernedRunStore;
 use voku\AgentLoop\Run\RunManifestTransitionWriter;
@@ -409,6 +410,16 @@ final readonly class WorkflowRunPreparer
         $boundRun = $runs->findForContract($contract);
 
         if ($boundRun !== null) {
+            if ($active === null && ClosedRunRecord::find($this->rootPath, $contract->taskId)?->run->runId === $boundRun->runId) {
+                // A closed Run is frozen (#1237): reopening its Session would let new evidence
+                // land under a receipt and Learning decision that already concluded the Run.
+                throw new RuntimeException(sprintf(
+                    'Governed Run %s is closed: its verification receipt and Learning decision are final, so it is not reopened. '
+                    . 'Amend it through a new Contract revision: `%s`, then approve that revision.',
+                    $boundRun->runId,
+                    ClosedRunRecord::amendmentAction($contract->taskId),
+                ));
+            }
             if ($active !== null) {
                 if ($active->id !== $boundRun->sessionId) {
                     throw new RuntimeException(sprintf(

@@ -9,6 +9,7 @@ use Throwable;
 use voku\AgentLoop\AgentLoopVerifier;
 use voku\AgentLoop\PathResolver;
 use voku\AgentLoop\ProjectLayout;
+use voku\AgentLoop\Run\ClosedRunRecord;
 use voku\AgentLoop\Run\GovernedRun;
 use voku\AgentLoop\Run\GovernedRunStore;
 use voku\AgentLoop\Run\RunRetirementStore;
@@ -221,7 +222,7 @@ final readonly class ExecutionGateway
 
     /**
      * How the workspace relates to the accepted candidate, for the close gate:
-     * 'none' (nothing to compare), 'unchanged', 'awaiting_adoption', 'changed'
+     * 'none' (nothing to compare, or the Run is closed and therefore frozen), 'unchanged', 'awaiting_adoption', 'changed'
      * (recoverable with the returned candidate), 'changed_with_foreign_files'
      * (an in-scope change in an owner checkout that also holds unrelated files
      * outside the scope, which recovery would refuse; no candidate is named) or
@@ -243,6 +244,11 @@ final readonly class ExecutionGateway
     public function observeCandidateDrift(string $taskId, ?string $candidateWorkspace = null): array
     {
         [$contract, $run, $plan] = $this->current($taskId);
+        if (ClosedRunRecord::find($this->rootPath, $taskId)?->run->runId === $run->runId) {
+            // A closed Run is frozen (#1237): a later workspace change is neither
+            // a recovery of its reviewed candidate nor drift it has to answer for.
+            return ['none', null];
+        }
         $state = (new ExecutionStateStore($this->rootPath))->find($taskId);
         if (!$state instanceof ExecutionState || $plan->baseCommit === null || !$this->hasMutatingAgentStage($plan)) {
             // A plan without a mutating agent stage (the manual profile) never

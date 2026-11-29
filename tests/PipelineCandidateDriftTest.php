@@ -531,17 +531,37 @@ final class PipelineCandidateDriftTest extends TestCase
         self::assertIsString($review['sha256']);
         $this->finish(['--reviewed-report-sha256', $review['sha256'], '--by', 'fixture-reviewer']);
         self::assertSame(0, $this->finish(['--learning', 'no_durable_learning', '--by', 'fixture-reviewer']));
+        $receipt = (new \voku\AgentLoop\Run\RunVerificationReceiptStore($this->run->root))->find('VER-1');
+        self::assertNotNull($receipt);
+        $receiptBytes = file_get_contents($receipt->path);
+        $stateBytes = file_get_contents((new ExecutionStateStore($this->run->root))->path('VER-1'));
 
         file_put_contents($this->run->root . '/src/Foo.php', "<?php\nfinal class Foo { public const int VALUE = 9; }\n");
 
-        self::assertSame(['changed_after_learning', null], $gateway->observeCandidateDrift('VER-1'));
+        // finish closed the Run, so it is frozen (#1237): the edit is neither a
+        // recovery of the reviewed candidate nor a reason to reopen the closed Run.
+        self::assertSame(['none', null], $gateway->observeCandidateDrift('VER-1'));
         self::assertNull($gateway->candidateDrift('VER-1'));
-        [, $status] = $this->pipeline(['status', 'VER-1']);
-        self::assertStringNotContainsString('pipeline recover', $status['next_action']);
-        self::assertSame('host_work', $status['next_action_kind']);
-        self::assertStringContainsString('--supersede', $status['next_action']);
-        // The closed Run's session is gone; pipeline status carries the close-gate reason.
-        self::assertStringContainsString('already recorded its Learning decision', $status['next_action']);
+        foreach (['status', 'run'] as $command) {
+            [$exit, $payload] = $this->pipeline([$command, 'VER-1']);
+            self::assertSame(0, $exit, $command . ': ' . json_encode($payload, JSON_THROW_ON_ERROR));
+            self::assertSame('complete', $payload['status'], $command);
+            self::assertTrue($payload['complete'], $command);
+            self::assertSame('none', $payload['next_action'], $command);
+            self::assertSame('none', $payload['next_action_kind'], $command);
+        }
+        $manifest = (new \voku\AgentLoop\Run\RunManifestProjector($this->run->root))->project('VER-1');
+        self::assertSame('complete', $manifest->state);
+        self::assertSame('none', $manifest->nextAction);
+        // The amendment route is a new Contract revision, never the old evidence.
+        $amendment = (string) ($manifest->references['closure']['amendment_action'] ?? '');
+        self::assertStringContainsString('agent-loop workflow plan VER-1', $amendment);
+        self::assertStringContainsString('--supersede', $amendment);
+        self::assertSame($receiptBytes, file_get_contents($receipt->path), 'the closed receipt stays untouched');
+        self::assertSame($stateBytes, file_get_contents((new ExecutionStateStore($this->run->root))->path('VER-1')), 'no recovery reopened the pipeline');
+        [$exit, $recovered] = $this->pipeline(['recover', 'VER-1', '--candidate', $this->candidate($this->run->root)]);
+        self::assertSame(1, $exit);
+        self::assertStringContainsString('--supersede', (string) $recovered['message']);
     }
 
     public function testAModeOnlyChangeAfterCloseDoesNotRetractTheRecordedCompletion(): void

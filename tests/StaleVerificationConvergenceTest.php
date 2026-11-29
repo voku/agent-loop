@@ -8,6 +8,7 @@ use PHPUnit\Framework\TestCase;
 use RecursiveDirectoryIterator;
 use RecursiveIteratorIterator;
 use voku\AgentLoop\Dispatcher;
+use voku\AgentLoop\ProjectLayout;
 use voku\AgentLoop\Run\RunVerificationReceiptStore;
 use voku\AgentLoop\Workflow\HostFrontDoorCommand;
 use PHPUnit\Framework\Attributes\Group;
@@ -54,62 +55,58 @@ final class StaleVerificationConvergenceTest extends TestCase
         $receiptA = (new RunVerificationReceiptStore($this->root))->find(self::TASK);
         self::assertNotNull($receiptA);
         self::assertNotNull($receiptA->implementationSnapshot);
+        $receiptABytes = file_get_contents($receiptA->path);
 
-        // Implementation A -> B. The persisted receipt is now history.
+        // Implementation A -> B after finish closed the Run. A closed Run is
+        // frozen (#1237): its receipt keeps describing A as recorded history,
+        // and the lifecycle does not reopen it for B.
         $this->writeImplementation('Hello, ');
 
-        // The closed Session cannot record replacement evidence, so the stale
-        // receipt stays the projected answer and policy routes through `enter`.
-        $superseded = $this->reference('verification');
-        self::assertNotSame('passed', $superseded['state'] ?? null, 'stale evidence must never read as passed');
+        self::assertSame('complete', $this->statusPayload()['manifest']['state'] ?? null);
+        self::assertSame('none', $this->nextAction(), 'a closed Run is final; it is not reopened by a later edit');
         self::assertSame(
             $receiptA->implementationSnapshot,
-            $superseded['superseded_receipt']['implementation_snapshot'] ?? null,
+            $this->reference('verification')['implementation_snapshot'] ?? null,
+            'the closed Run reports the implementation it attested, never B',
         );
-        self::assertSame('agent-loop enter ' . self::TASK, $this->nextAction());
 
-        self::assertSame(0, $this->frontDoor('enter'), 'enter must reopen a Session for the amended implementation');
-        $this->frontDoor('finish');
-        $this->frontDoor('finish', ['--reviewed-report-sha256', $this->reviewSha256(), '--by', 'lars']);
+        // enter neither reopens the closed Session nor starts a superseding receipt.
+        self::assertSame(0, $this->frontDoor('enter'));
+        self::assertSame($receiptABytes, file_get_contents($receiptA->path), 'the closed receipt must stay untouched');
+        $amendment = (string) ($this->reference('closure')['amendment_action'] ?? '');
+        self::assertStringContainsString('agent-loop workflow plan ' . self::TASK, $amendment);
+        self::assertStringContainsString('--supersede', $amendment);
 
-        // The exact state agent-loop#399 reported: review and Learning are
-        // current for B while the verification receipt still describes A.
-        $verification = $this->reference('verification');
-        self::assertNotSame(
-            'agent-loop workflow status ' . self::TASK . ' --format=json',
-            $this->nextAction(),
-            'a stale receipt must not route back to a read-only inspection command',
-        );
-        self::assertNotSame('passed', $verification['state'] ?? null, 'stale evidence must never read as passed');
-        self::assertSame(
-            $receiptA->implementationSnapshot,
-            $verification['superseded_receipt']['implementation_snapshot'] ?? null,
-            'the superseded receipt must remain visible as evidence',
-        );
-        self::assertStringContainsString(
-            'different implementation snapshot',
-            (string) ($verification['superseded_receipt']['reason'] ?? ''),
-        );
+        // The amendment is a new approved Contract revision, which gets a new Run.
+        self::assertSame(0, $this->dispatch([
+            'agent-loop', 'workflow', 'plan', self::TASK, '--supersede',
+            '--by', 'lars',
+            '--file', 'src/Greeter.php',
+            '--goal', 'Keep verification evidence convergent after the implementation changes.',
+            '--validation', 'php -l src/Greeter.php',
+        ]), 'supersede plan');
+        self::assertSame(0, $this->dispatch(['agent-loop', 'workflow', 'approve', self::TASK, '--revision', '2', '--by', 'lars']), 'approve revision 2');
 
         // Obeying the canonical action must reach a fresh exact-head receipt.
         self::assertSame(0, $this->obeyUntilComplete(), 'the canonical action must converge');
 
         $receiptB = (new RunVerificationReceiptStore($this->root))->find(self::TASK);
         self::assertNotNull($receiptB);
+        self::assertNotSame($receiptA->runId, $receiptB->runId, 'an amendment gets a new Run');
+        self::assertSame(2, $receiptB->contractRevision);
         self::assertNotSame(
             $receiptA->implementationSnapshot,
             $receiptB->implementationSnapshot,
             'a fresh receipt must describe the amended implementation',
         );
+        self::assertSame([], $receiptB->supersedes, 'the new Run never reuses the old Run\'s evidence');
         self::assertSame('passed', $this->reference('verification')['state'] ?? null);
         self::assertSame('none', $this->nextAction());
 
-        // Supersession history is preserved rather than rewritten.
-        self::assertNotSame([], $receiptB->supersedes);
-        self::assertSame(
-            $receiptA->implementationSnapshot,
-            $receiptB->supersedes[0]['implementation_snapshot'] ?? null,
-        );
+        // The closed Run's receipt is preserved as history rather than rewritten.
+        $archived = glob((new ProjectLayout($this->root))->runHistoryRoot(self::TASK) . '/*/verification.json') ?: [];
+        self::assertCount(1, $archived);
+        self::assertSame($receiptABytes, file_get_contents($archived[0]));
     }
 
     private function obeyUntilComplete(): int
@@ -138,6 +135,12 @@ final class StaleVerificationConvergenceTest extends TestCase
             }
             if (str_contains($action, '--reviewed-report-sha256 ')) {
                 $this->frontDoor('finish', ['--reviewed-report-sha256', $this->reviewSha256(), '--by', 'lars']);
+                continue;
+            }
+            if (str_starts_with($action, 'perform the approved host-native implementation for ')) {
+                // Implementation B is already in the workspace; the amendment only
+                // had to approve it as a new revision.
+                $this->frontDoor('finish');
                 continue;
             }
             if (str_starts_with($action, 'agent-loop finish ')) {
