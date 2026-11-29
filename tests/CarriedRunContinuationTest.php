@@ -199,6 +199,38 @@ final class CarriedRunContinuationTest extends TestCase
     }
 
     /**
+     * The anchor revision no longer pins the Contract scope once a carried revision continues the Run, so an
+     * Attention card a human reviewed before the carry is stale; the refreshed card resolves.
+     */
+    public function testAnAttentionCardReviewedBeforeTheCarryIsStaleAfterTheContinuation(): void
+    {
+        $this->enteredAtBuild();
+        $gateway = new ExecutionGateway($this->root);
+        $build = $gateway->prepareStage(self::TASK, 'build');
+        $this->submit($gateway, $build, StageOutcome::NEEDS_CLARIFICATION, $build->candidateRevision);
+        $service = new WorkflowHumanDecisionService($this->root);
+        $reviewed = $service->pendingAttention(self::TASK);
+        self::assertNotNull($reviewed);
+        self::assertNotContains('tests/FooTest.php', $reviewed->scope);
+
+        $this->planJson('--add-scope', 'tests/FooTest.php');
+        self::assertSame('continued', $this->enterJson()['run_transition']);
+
+        try {
+            $service->resolveAttention(self::TASK, $reviewed->attention->id, 'lars', 'Proceed.', $reviewed);
+            self::fail('A card reviewed against the narrower scope must not resolve the continued Run.');
+        } catch (\RuntimeException $exception) {
+            self::assertStringContainsString('ATTENTION_RESOLUTION_STALE', $exception->getMessage());
+        }
+        self::assertNotNull($gateway->projection(self::TASK)->attention, 'the stale card resolved the Attention');
+
+        $current = $service->pendingAttention(self::TASK);
+        self::assertNotNull($current);
+        self::assertContains('tests/FooTest.php', $current->scope);
+        self::assertNull($service->resolveAttention(self::TASK, $current->attention->id, 'lars', 'Proceed.', $current)->attention);
+    }
+
+    /**
      * The motivating case: a completed pipeline whose candidate gained a test file outside the approved scope.
      * Carrying the approval for that file continues the Run, and recovery reopens build with its history kept.
      */

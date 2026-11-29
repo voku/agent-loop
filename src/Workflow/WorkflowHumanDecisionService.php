@@ -172,6 +172,11 @@ final readonly class WorkflowHumanDecisionService
             $revision,
             function () use ($task, $attentionId, $actor, $response, $reviewed): ExecutionProjection {
                 (new ExecutionGateway($this->rootPath))->projection($task->value);
+                // A continued Run keeps its execution (anchor) revision while the carried Contract revision adds
+                // scope, so the revision alone no longer pins what the human reviewed: compare the scope too.
+                if ($reviewed !== null && !self::sameScope($reviewed->scope, (new TaskContractStore($this->rootPath))->load($task->value)->scope)) {
+                    throw new RuntimeException('ATTENTION_RESOLUTION_STALE: the reviewed Attention scope is no longer the current Contract scope.');
+                }
                 $plan = (new ExecutionPlanStore($this->rootPath))->load($task->value);
 
                 return (new ExecutionStateStore($this->rootPath))->resolveAttention($plan, $attentionId, $actor, $response, $reviewed);
@@ -285,5 +290,17 @@ final readonly class WorkflowHumanDecisionService
         }
 
         return $session;
+    }
+
+    /**
+     * @param list<string> $reviewed
+     * @param list<string> $current
+     */
+    private static function sameScope(array $reviewed, array $current): bool
+    {
+        sort($reviewed);
+        sort($current);
+
+        return $reviewed === $current;
     }
 }
