@@ -20,6 +20,10 @@
 
 - The Docker image smoke workflow now runs `docker/test-dotfiles-profile.sh` inside the agent-loop image through the entrypoint (`--exec`), and the script checks that the bundled agent-dotfiles helpers survive an `sh -c 'exec bash …'` hop, where a POSIX shell drops exported Bash functions. Before, the script was never run in CI and crossed only Bash-to-Bash boundaries, so it could not detect a lost restore loop. On every run a negative control mounts a copy of `docker/container-bash-env.sh` without that restore loop and requires the check to fail at the `sh` boundary (#1305).
 
+### Fixed
+
+- `init sync-policy` now says when `.agent-loop/init.json` cannot be read (`[WARN] setup config: invalid JSON`: a JSON syntax error, or a top-level value that is not an object). It still projects the default publication deny rules, but before, it did so silently, so a project whose `host_policy.publication: host_managed` waiver sat in a broken file was never told why the deny rules came back. `HostPolicyProjector::publicationWaiverWarnings()` passes on that loader warning next to the `host_policy` ones. `InitConfigLoader` now also rejects a top-level JSON list such as `[]` or `[{...}]` with that warning; before, it read a list as an empty config without a warning, which silently ignored a waiver wrapped in a list. `{}` still reads as an empty config.
+
 ## [0.21.0] - 2026-11-29
 
 This release has a breaking change: the decision-advice integration is removed (see Removed). `human_decision.recommendation` and `agent-loop decision route` no longer exist.
