@@ -392,6 +392,25 @@ final class InitWizardCommandTest extends TestCase
         self::assertStringContainsString('init.json warnings', $withLanguage['changes'][1]['apply']['prerequisite']);
     }
 
+    public function testAnInvalidPromptingLanguageIsOfferedAsARepairEvenForTheDefault(): void
+    {
+        $this->writePhpProject();
+        mkdir($this->root . '/.agent-loop', 0o775, true);
+        file_put_contents($this->root . '/.agent-loop/init.json', '{"prompting": {"language": "de_DE"}}');
+
+        foreach (['en', ['action' => 'keep'], ['action' => 'recommended'], 'de'] as $answer) {
+            $changes = (new InitWizardCommand($this->root))->inspect(['prompting.language' => $answer])['changes'];
+            self::assertSame(['prompting.language'], array_column($changes, 'id'), 'Before #1217 an answer equal to the built-in default proposed nothing and the bad tag stayed.');
+            self::assertSame('de_DE', $changes[0]['before'], 'The repair names what the file stores, not the built-in default.');
+            self::assertSame('invalid_config', $changes[0]['before_source']);
+            self::assertSame('manual_review', $changes[0]['apply']['status']);
+            self::assertSame(['prompting' => ['language' => $changes[0]['after']]], $changes[0]['apply']['fragment']);
+        }
+
+        file_put_contents($this->root . '/.agent-loop/init.json', '{"prompting": {"language": "en"}}');
+        self::assertSame([], (new InitWizardCommand($this->root))->inspect(['prompting.language' => 'en'])['changes'], 'A valid tag that matches still proposes nothing.');
+    }
+
     public function testAnUnreadableInitJsonIsReportedAsInvalidNotAsUnconfiguredOrAsItsOwnSource(): void
     {
         $this->writePhpProject();
@@ -444,7 +463,8 @@ final class InitWizardCommandTest extends TestCase
         self::assertSame(0, $exit);
         self::assertStringContainsString($warning, implode("\n", json_decode($stdout, true, 512, JSON_THROW_ON_ERROR)['warnings']));
 
-        foreach ([[['personal.language' => 'de'], 2], [['prompting.language' => 'de'], 1]] as [$answers, $version]) {
+        // A skipped answer sets nothing, so it needs no warning (#1217).
+        foreach ([[['personal.language' => 'de'], 2], [['prompting.language' => 'de'], 1], [['personal.language' => ['action' => 'skip']], 1]] as [$answers, $version]) {
             [, $stdout] = $this->runWizard(['--answers=' . $this->answersFile($answers, $version)]);
             self::assertStringNotContainsString($warning, $stdout);
         }
