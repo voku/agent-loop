@@ -171,7 +171,8 @@ list globs in `.agent-loop/init.json`:
 ```
 
 `*` matches within one path segment and a whole `**` segment matches any
-number of directories; every other character is literal. Patterns that name
+number of directories; neither ever stands for an empty, `.` or `..` segment,
+and every other character is literal. Patterns that name
 every file (`**`, `tests/*`, `src/**`, `**/*.*`) are warned about and ignored; a file name
 that is only a wildcard and an extension (`**/*.php`) is kept with a warning,
 because it admits every PHP file, not only tests. When every
@@ -197,8 +198,13 @@ again through `workflow approve` instead of the replacement Run silently using
 that was closed: a successor needs a human approval, and a carried one must not
 reopen the task. The same holds when the retirement comes after the carry: `enter`
 refuses to prepare a successor Run for a carried revision once the Run it would
-replace was retired or closed. A carried revision also runs no `approve` workflow hook,
-because no approval was recorded.
+replace was retired or closed, before it starts a Session, so retrying `enter`
+repeats that refusal. When the Run, retirement, verification receipt or
+execution-profile file cannot be read, the approval is not carried: `workflow plan`
+writes an ordinary candidate revision that needs `workflow approve` and prints a
+warning naming the unreadable file. A carried revision also runs no `approve` workflow hook,
+because no approval was recorded; `workflow approve` on it reports status
+`approval_carried`, says no approval was recorded and writes nothing.
 The working Session is still retired and `enter` prepares a replacement Run, as
 for any approved revision.
 

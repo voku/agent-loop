@@ -246,6 +246,11 @@ final readonly class WorkflowHumanDecisionTextRenderer
         if ($delta['previous_goal'] !== null) {
             $lines[] = '  ' . ($german ? 'Vorheriges Ziel: ' : 'Previous goal: ') . $delta['previous_goal'];
         }
+        if ($delta['base_commit_change'] !== null) {
+            $none = $german ? 'keiner' : 'none';
+            $lines[] = '  ' . ($german ? 'Basis-Commit: ' : 'Base commit: ')
+                . ($delta['base_commit_change']['from'] ?? $none) . ' -> ' . ($delta['base_commit_change']['to'] ?? $none);
+        }
 
         foreach ($delta['lists'] as $label => $changes) {
             $lines[] = '  ' . $this->revisionLabel($label, $german) . ':';
@@ -259,8 +264,8 @@ final readonly class WorkflowHumanDecisionTextRenderer
 
         if ($delta['empty']) {
             $lines[] = '  ' . ($german
-                ? 'Ziel, Scope, Validierung, Ausschlüsse, Abnahmekriterien, Verhaltensanker und Operating-Prompts sind unverändert.'
-                : 'Goal, scope, validation, non-goals, acceptance criteria, behavior anchors, and operating prompts are unchanged.');
+                ? 'Ziel, Basis-Commit, Scope, Validierung, Ausschlüsse, Abnahmekriterien, Verhaltensanker und Operating-Prompts sind unverändert.'
+                : 'Goal, base commit, scope, validation, non-goals, acceptance criteria, behavior anchors, and operating prompts are unchanged.');
         }
     }
 

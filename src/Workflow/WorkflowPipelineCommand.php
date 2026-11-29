@@ -152,8 +152,7 @@ final readonly class WorkflowPipelineCommand
         $nextActionKind = RunPolicyEvaluation::KIND_HOST_WORK;
         $nextAction = "agent-loop pipeline stage " . $taskId;
 
-        $recoveryCandidate = $this->recoveryCandidate($gateway, $taskId, $projection, OptionTokens::value($tokens, 'workspace'));
-        $driftHostWork = $recoveryCandidate === null ? $this->driftHostWork($gateway, $taskId, $projection, OptionTokens::value($tokens, 'workspace')) : null;
+        [$recoveryCandidate, $driftHostWork] = $this->driftRoute($gateway, $taskId, $projection, OptionTokens::value($tokens, 'workspace'));
         if ($recoveryCandidate !== null) {
             $statusStr = "candidate_changed";
             $nextActionKind = RunPolicyEvaluation::KIND_COMMAND;
@@ -643,11 +642,12 @@ final readonly class WorkflowPipelineCommand
      * recovery command instead of reporting completion or dead-ending at verify.
      * Observation only.
      *
+     * @param array{0: string, 1: non-empty-string|null} $observation
      * @return non-empty-string|null
      */
-    private function recoveryCandidate(ExecutionGateway $gateway, string $taskId, ExecutionProjection $projection, ?string $candidateWorkspace): ?string
+    private function recoveryCandidate(array $observation): ?string
     {
-        [$kind, $observed] = $this->driftObservation($gateway, $taskId, $projection, $candidateWorkspace);
+        [$kind, $observed] = $observation;
 
         return $kind === 'changed' ? $observed : null;
     }
@@ -657,10 +657,12 @@ final readonly class WorkflowPipelineCommand
      * foreign owner-checkout files, after the Learning decision, reverted reviewed
      * paths), the same host work
      * the close gate names, so pipeline status and finish do not point at each other.
+     *
+     * @param array{0: string, 1: non-empty-string|null} $observation
      */
-    private function driftHostWork(ExecutionGateway $gateway, string $taskId, ExecutionProjection $projection, ?string $candidateWorkspace): ?string
+    private function driftHostWork(array $observation, string $taskId, ExecutionProjection $projection, ?string $candidateWorkspace): ?string
     {
-        [$kind, $observed] = $this->driftObservation($gateway, $taskId, $projection, $candidateWorkspace);
+        [$kind, $observed] = $observation;
         if (!$projection->complete() && $kind === 'awaiting_adoption') {
             // At verify, a workspace that still holds the base is not where the
             // reviewed candidate lives; name the worktree, never a recovery.
@@ -672,6 +674,20 @@ final readonly class WorkflowPipelineCommand
         }
 
         return WorkflowCloseReadinessInspector::driftGuidance($kind, $observed, $taskId, $projection->candidateRevision);
+    }
+
+    /**
+     * Observes candidate drift once and derives both routes from that one observation: the
+     * recovery candidate, or else the host work for drift that cannot be recovered.
+     *
+     * @return array{0: non-empty-string|null, 1: string|null}
+     */
+    private function driftRoute(ExecutionGateway $gateway, string $taskId, ExecutionProjection $projection, ?string $candidateWorkspace): array
+    {
+        $observation = $this->driftObservation($gateway, $taskId, $projection, $candidateWorkspace);
+        $recoveryCandidate = $this->recoveryCandidate($observation);
+
+        return [$recoveryCandidate, $recoveryCandidate === null ? $this->driftHostWork($observation, $taskId, $projection, $candidateWorkspace) : null];
     }
 
     /** @return array{0: string, 1: non-empty-string|null} */
@@ -754,11 +770,10 @@ final readonly class WorkflowPipelineCommand
         $projection = $gateway->projection($taskId);
         $planStore = new ExecutionPlanStore($this->rootPath);
 
-        $recoveryCandidate = $this->recoveryCandidate($gateway, $taskId, $projection, $candidateWorkspace);
+        [$recoveryCandidate, $driftHostWork] = $this->driftRoute($gateway, $taskId, $projection, $candidateWorkspace);
         if ($recoveryCandidate !== null) {
             return $this->renderTransition($taskId, $projection, $format, candidateWorkspace: $candidateWorkspace, recoveryCandidate: $recoveryCandidate);
         }
-        $driftHostWork = $this->driftHostWork($gateway, $taskId, $projection, $candidateWorkspace);
         if ($driftHostWork !== null) {
             return $this->renderTransition($taskId, $projection, $format, candidateWorkspace: $candidateWorkspace, driftHostWork: $driftHostWork);
         }
@@ -775,7 +790,7 @@ final readonly class WorkflowPipelineCommand
 
             if ($stage->kind === ExecutionStageKind::DETERMINISTIC) {
                 if ($autoVerify) {
-                    $projection = $gateway->runDeterministicStage($taskId, $stageId, $candidateWorkspace);
+                    $projection = $this->runDeterministicStage($gateway, $taskId, $stageId, $candidateWorkspace);
                 } else {
                     break;
                 }
@@ -786,6 +801,30 @@ final readonly class WorkflowPipelineCommand
         }
 
         return $this->renderTransition($taskId, $projection, $format, candidateWorkspace: $candidateWorkspace);
+    }
+
+    /**
+     * A bare `pipeline run` at verify compares the owner checkout, and a candidate that lives elsewhere or
+     * changed there failed with only CANDIDATE_MISMATCH. The failure stays a failure; it now names the routes.
+     */
+    private function runDeterministicStage(ExecutionGateway $gateway, string $taskId, string $stageId, ?string $candidateWorkspace): ExecutionProjection
+    {
+        try {
+            return $gateway->runDeterministicStage($taskId, $stageId, $candidateWorkspace);
+        } catch (RuntimeException $exception) {
+            if ($candidateWorkspace !== null || $stageId !== 'verify' || !str_starts_with($exception->getMessage(), 'CANDIDATE_MISMATCH:')) {
+                throw $exception;
+            }
+
+            throw new RuntimeException(
+                $exception->getMessage()
+                . ' No --workspace was given, so the owner checkout was compared. If the reviewed candidate lives in another worktree, run agent-loop pipeline run '
+                . $taskId . ' --workspace <that worktree>; if the candidate changed in this checkout, run agent-loop pipeline status '
+                . $taskId . ' --workspace . for the recovery route.',
+                0,
+                $exception,
+            );
+        }
     }
 
     /**
@@ -861,6 +900,7 @@ final readonly class WorkflowPipelineCommand
             "command" => "pipeline",
             "task_id" => $taskId,
             "profile" => $projection->profile->value,
+            "status" => $this->transitionStatus($projection, $recoveryCandidate !== null || $driftHostWork !== null),
             "complete" => $isComplete,
             "current_stage" => $currentStage,
             "attempt" => $projection->currentAttempt,
@@ -895,6 +935,17 @@ final readonly class WorkflowPipelineCommand
         }
 
         return $projection->attention !== null || $repairFeedback !== null ? 1 : 0;
+    }
+
+    /** The same status words `pipeline status` reports, so a JSON consumer of `pipeline run` sees drift without the text output. */
+    private function transitionStatus(ExecutionProjection $projection, bool $candidateChanged): string
+    {
+        return match (true) {
+            $candidateChanged => 'candidate_changed',
+            $projection->complete() => 'complete',
+            $projection->attention !== null => 'waiting_for_attention',
+            default => 'in_progress',
+        };
     }
 
     /** @param list<string>|null $candidateFiles */
