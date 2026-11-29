@@ -656,11 +656,18 @@ final readonly class ExecutionGateway
                     }
                     $identity->assertHolds($workspace, $bundle->baseCommit, $bundle->candidateRevision, $statePath, $scope);
                 };
+                // Reuse between stages is only ever considered in place, in the owner checkout: an export or a
+                // separate candidate worktree has no whole-tree identity in common with the earlier run.
+                $ownerRoot = realpath($this->rootPath);
+                $inPlaceTree = $exported === null && $ownerRoot !== false && realpath($workspace) === $ownerRoot
+                    ? $treeBeforeValidation
+                    : null;
                 $contract = $this->runContractValidation(
                     $bundle,
                     $exported ?? $workspace,
                     $exported !== null,
                     ExecutionProfile::isCandidateValidationStage($stageId) ? $assertCandidate : null,
+                    $inPlaceTree,
                 );
             } finally {
                 if ($exported !== null) {
@@ -742,9 +749,13 @@ final readonly class ExecutionGateway
      * @param null|callable(): void $assertCandidate
      * @return array{passed: bool, references: list<non-empty-string>, summary: list<string>}
      */
-    private function runContractValidation(StageExecutionBundle $bundle, string $workspace, bool $exported, ?callable $assertCandidate): array
+    private function runContractValidation(StageExecutionBundle $bundle, string $workspace, bool $exported, ?callable $assertCandidate, ?string $inPlaceTree = null): array
     {
         $shell = new DeclaredValidationShell();
+        $reuseIdentity = new ValidationReuseIdentity($this->relativeStateRoot());
+        // verify may reuse a command only while every command before it was reused too: once one executes, it may
+        // change ignored state that the identity does not cover, so the rest execute as well.
+        $reuseTree = $bundle->stageId === 'verify' ? $inPlaceTree : null;
         $references = [];
         $summary = $exported
             ? ['[export] Validation ran against an exported copy of the accepted candidate (tracked files only) because the shared checkout holds files outside the approved scope. Ignored files such as vendor/ are absent; declare their preparation in the Contract.']
@@ -752,6 +763,26 @@ final readonly class ExecutionGateway
         $isPreReviewValidation = ExecutionProfile::isCandidateValidationStage($bundle->stageId);
         foreach ($bundle->requiredValidation as $commandOffset => $command) {
             $commandNumber = $commandOffset + 1;
+            $reused = $reuseTree !== null ? $this->reusableValidation($bundle, $reuseIdentity, $workspace, $reuseTree, $command) : null;
+            if (is_array($reused)) {
+                $references[] = (new ExecutionEvidenceStore($this->rootPath))->record(new ExecutionEvidenceClaim(
+                    $bundle->taskId,
+                    $bundle->runId,
+                    $bundle->contractRevision,
+                    $bundle->executionPlanDigest,
+                    $bundle->stageId,
+                    $bundle->attempt,
+                    $bundle->candidateRevision,
+                    ExecutionEvidenceKind::REUSED_VALIDATION,
+                    'reused:' . $reused['reference'],
+                    'sha256:' . hash('sha256', $command . "\0" . $reused['reference']),
+                ));
+                $summary[] = sprintf('[REUSED] %s (%s attempt %d passed it on this candidate; %s)', $command, $reused['stage_id'], $reused['attempt'], $reused['reference']);
+                continue;
+            }
+            // Once considered, verify states why it executes instead of reusing; after one execution the rest execute.
+            $notReused = is_string($reused) ? $reused : ($bundle->stageId === 'verify' && $inPlaceTree !== null ? 'an earlier command executed' : null);
+            $reuseTree = null;
             $result = $isPreReviewValidation
                 ? $this->executeCandidateValidationCommand($shell, $command, $workspace, $commandNumber, count($bundle->requiredValidation))
                 : $shell->executeDeclaredValidationShell($command, $workspace);
@@ -789,10 +820,96 @@ final readonly class ExecutionGateway
 
                 return ['passed' => false, 'references' => $references, 'summary' => $failureSummary];
             }
-            $summary[] = '[OK] ' . $command;
+            if ($isPreReviewValidation && !$exported && $inPlaceTree !== null) {
+                $this->recordValidationIdentity($bundle, $reuseIdentity, $workspace, $inPlaceTree, $command);
+            }
+            $summary[] = '[OK] ' . $command . ($notReused === null ? '' : ' (executed; not reused: ' . $notReused . ')');
         }
 
         return ['passed' => true, 'references' => $references, 'summary' => $summary];
+    }
+
+    /**
+     * Records, after a candidate-validation command passed in place, the identity under which verify may reuse it.
+     * An environment that cannot be observed records nothing, so verify executes the command.
+     */
+    private function recordValidationIdentity(StageExecutionBundle $bundle, ValidationReuseIdentity $identity, string $workspace, string $wholeTree, string $command): void
+    {
+        $digest = $identity->digest($workspace, $wholeTree, $command);
+        if ($digest === null) {
+            return;
+        }
+        (new ExecutionEvidenceStore($this->rootPath))->record(new ExecutionEvidenceClaim(
+            $bundle->taskId,
+            $bundle->runId,
+            $bundle->contractRevision,
+            $bundle->executionPlanDigest,
+            $bundle->stageId,
+            $bundle->attempt,
+            $bundle->candidateRevision,
+            ExecutionEvidenceKind::VALIDATION_IDENTITY,
+            $command,
+            $digest,
+        ));
+    }
+
+    /**
+     * The identity receipt that lets verify reuse `$command`, or the reason it must execute.
+     *
+     * Reuse needs the latest accepted candidate-validation result of this Run to be a pass on this exact candidate,
+     * under the same Contract revision and plan, and a receipt for this command whose identity (whole tree,
+     * environment, command) equals the one observed now. The receipt is content-addressed, so recomputing its
+     * reference proves the match; a missing, unreadable or different receipt means "execute", and the reason is
+     * reported in the stage summary.
+     *
+     * @return array{reference: non-empty-string, stage_id: string, attempt: int}|non-empty-string
+     */
+    private function reusableValidation(StageExecutionBundle $bundle, ValidationReuseIdentity $identity, string $workspace, string $wholeTree, string $command): array|string
+    {
+        $state = (new ExecutionStateStore($this->rootPath))->find($bundle->taskId);
+        $latest = null;
+        foreach (array_reverse($state === null ? [] : $state->history) as $accepted) {
+            if (ExecutionProfile::isCandidateValidationStage($accepted->result->stageId)) {
+                $latest = $accepted->result;
+                break;
+            }
+        }
+        if ($latest === null
+            || $latest->outcome !== StageOutcome::PASS
+            || $latest->runId !== $bundle->runId
+            || $latest->contractRevision !== $bundle->contractRevision
+            || !hash_equals($latest->executionPlanDigest, $bundle->executionPlanDigest)
+            || $latest->candidateRevision !== $bundle->candidateRevision) {
+            return 'no passing candidate validation of this candidate in this Run';
+        }
+        $digest = $identity->digest($workspace, $wholeTree, $command);
+        if ($digest === null) {
+            return 'the environment identity cannot be observed';
+        }
+        $store = new ExecutionEvidenceStore($this->rootPath);
+        $reference = $store->referenceFor(new ExecutionEvidenceClaim(
+            $bundle->taskId,
+            $bundle->runId,
+            $bundle->contractRevision,
+            $bundle->executionPlanDigest,
+            $latest->stageId,
+            $latest->attempt,
+            $bundle->candidateRevision,
+            ExecutionEvidenceKind::VALIDATION_IDENTITY,
+            $command,
+            $digest,
+        ));
+        [, , $plan] = $this->current($bundle->taskId);
+        try {
+            $store->assertCurrent($reference, ExecutionEvidenceKind::VALIDATION_IDENTITY, $plan, $latest->stageId, $latest->attempt, $bundle->candidateRevision);
+            $outcome = ['reference' => $reference, 'stage_id' => $latest->stageId, 'attempt' => $latest->attempt];
+        } catch (RuntimeException $receipt) {
+            // MISSING_EVIDENCE: the tree or environment differs from the pass, or it recorded no receipt;
+            // STALE_EVIDENCE: the receipt is unreadable or does not match. Either way the command executes.
+            $outcome = 'no matching identity receipt (' . strtok($receipt->getMessage(), ':') . ')';
+        }
+
+        return $outcome;
     }
 
     private function validationCommandFailureLabel(

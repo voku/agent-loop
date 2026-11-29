@@ -97,7 +97,8 @@ final readonly class InitWizardCommand
                 }))->run();
             }
             $result = $next ? $this->next($answers ?? []) : $this->inspect($answers);
-            if ($answersVersion === 1 && array_key_exists('personal.language', $answers ?? [])) {
+            // A skipped answer sets nothing, so it does not need the changed meaning confirmed.
+            if ($answersVersion === 1 && array_key_exists('personal.language', $answers ?? []) && $answers['personal.language'] !== self::SKIP) {
                 $result['warnings'][] = '[WARN] setup wizard: this version 1 answers file sets personal.language, which now means your default language for every host session (version 1: this host session only). Write version 2 to confirm.';
             }
             echo self::encode($result) . "\n";
@@ -294,7 +295,8 @@ final readonly class InitWizardCommand
         $consequence = self::CONSEQUENCES[$question['id']];
         $actions = [];
         if ($question['current'] !== null) {
-            $actions[] = ['action' => 'keep', 'value' => $question['current'], 'effect' => 'No change.'];
+            // An invalid stored value reads as the built-in default; keeping that default repairs the file.
+            $actions[] = ['action' => 'keep', 'value' => $question['current'], 'effect' => $question['current_source'] === 'invalid_config' ? $consequence : 'No change.'];
         }
         if ($question['default'] !== [] || !$question['required']) {
             $actions[] = ['action' => 'recommended', 'value' => $question['default'], 'effect' => $recommendedProposes ? $consequence : 'No change.'];
@@ -512,15 +514,22 @@ final readonly class InitWizardCommand
                 $candidates[] = ['id' => $id, 'owner' => $owner, 'script' => $script, 'execution' => 'not_authorized', 'prerequisite' => 'Inspect the script body before naming it as Contract validation.'];
             }
         }
-        if (isset($answers['prompting.language']) && $answers['prompting.language'] !== $byId['prompting.language']['current']) {
+        // An invalid stored tag is replaced by the built-in default, so even an answer equal to
+        // that default is a repair of init.json, as for an invalid map.languages declaration.
+        $languageInvalid = $byId['prompting.language']['current_source'] === 'invalid_config';
+        if (isset($answers['prompting.language']) && ($languageInvalid || $answers['prompting.language'] !== $byId['prompting.language']['current'])) {
             $changes[] = [
                 'id' => 'prompting.language',
                 'target' => '.agent-loop/init.json',
                 'pointer' => '/prompting/language',
-                'before' => $byId['prompting.language']['current'],
+                'before' => $languageInvalid ? $this->storedPromptingLanguage() : $byId['prompting.language']['current'],
                 'before_source' => $byId['prompting.language']['current_source'],
                 'after' => $answers['prompting.language'],
-                'apply' => $this->projectLanguageApply($answers['prompting.language'], $configWarnings),
+                // setup apply refuses a language change while init.json has warnings, and the
+                // invalid tag is one of them: the host edits the file after review instead.
+                'apply' => $languageInvalid
+                    ? ['status' => 'manual_review', 'fragment' => ['prompting' => ['language' => $answers['prompting.language']]]]
+                    : $this->projectLanguageApply($answers['prompting.language'], $configWarnings),
             ];
         }
         if (isset($answers['personal.language']) && $answers['personal.language'] !== $byId['personal.language']['current']) {
@@ -615,6 +624,24 @@ final readonly class InitWizardCommand
         $decoded = is_string($contents) ? json_decode($contents, true) : null;
 
         return ['value' => is_array($decoded) && is_array($decoded['map'] ?? null) ? $decoded['map']['languages'] ?? null : null];
+    }
+
+    /**
+     * The prompting.language value init.json stores, for the repair's `before`: a string as stored,
+     * any other value as its JSON, and null when it is absent or the file cannot be read.
+     */
+    private function storedPromptingLanguage(): ?string
+    {
+        $path = (new ProjectLayout($this->rootPath))->configPath();
+        $contents = is_file($path) ? file_get_contents($path) : false;
+        $decoded = is_string($contents) ? json_decode($contents, true) : null;
+        $stored = is_array($decoded) && is_array($decoded['prompting'] ?? null) ? $decoded['prompting']['language'] ?? null : null;
+        if ($stored === null || is_string($stored)) {
+            return $stored;
+        }
+        $encoded = json_encode($stored);
+
+        return $encoded === false ? null : $encoded;
     }
 
     /** @return array{0: int, 1: array<string, mixed>} the file's version and its answers */
