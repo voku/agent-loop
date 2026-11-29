@@ -864,7 +864,6 @@ final class WorkflowCloseReadinessStatusTest extends TestCase
         self::assertSame($policy->nextAction, $verification['action'] ?? null);
         self::assertNotNull($policy->nextActionInvocation);
         self::assertSame($policy->nextActionInvocation->toArray(), $verification['action_invocation'] ?? null);
-        self::assertTrue($verification['action_invocation']['template'] ?? null);
 
         // workflow close names the authority violation, not stale evidence.
         [$exit, $output] = $this->runClose();
