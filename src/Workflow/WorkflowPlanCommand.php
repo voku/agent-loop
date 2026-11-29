@@ -11,6 +11,7 @@ use Throwable;
 use voku\AgentLoop\GitWorkTree;
 use voku\AgentLoop\PathResolver;
 use voku\AgentLoop\ProjectLayout;
+use voku\AgentLoop\Run\RunPolicyEvaluation;
 use voku\AgentLoop\Workflow\Transparency\ApprovedScope;
 use voku\AgentSession\Session;
 use voku\AgentSession\SessionStatus;
@@ -60,6 +61,9 @@ final readonly class WorkflowPlanCommand
             if ($existing === null) {
                 if ($options['supersede']) {
                     throw new RuntimeException('--supersede requires an existing Contract revision.');
+                }
+                if ($options['replanRejected'] !== null) {
+                    throw new RuntimeException('--replan-rejected requires an existing rejected Contract revision.');
                 }
                 $contract = $contracts->create(
                     $taskId->value,
@@ -115,6 +119,7 @@ final readonly class WorkflowPlanCommand
                     $preserveOperatingPrompts ? $existing->operatingPrompts : $options['operatingPrompts'],
                     $preserveAcceptance ? $existing->acceptanceCriteria : $options['acceptanceCriteria'],
                     $preserveAcceptance && $options['acceptanceObservations'] === [] ? $existing->acceptanceObservations : $options['acceptanceObservations'],
+                    $options['replanRejected'],
                 );
                 if ($activeSession !== null) {
                     // Persist the replacement intent first. If retiring working
@@ -136,7 +141,11 @@ final readonly class WorkflowPlanCommand
                     'task_id' => $taskIdVal,
                     'status' => 'error',
                     'error' => $exception->getMessage(),
-                    'next_action_kind' => 'host_work',
+                    // A refused re-plan after a rejection is a human-only gate, as in status
+                    // and enter; it is never host work an agent may complete (GH-1241).
+                    'next_action_kind' => $exception->getCode() === TaskContractStore::REPLANNING_REQUIRES_HUMAN_DECISION
+                        ? RunPolicyEvaluation::KIND_DECISION_REQUIRED
+                        : 'host_work',
                 ], JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE | JSON_THROW_ON_ERROR) . "\n";
 
                 return 1;
@@ -359,7 +368,7 @@ final readonly class WorkflowPlanCommand
 
     /**
      * @param list<string> $tokens
-     * @return array{by: string, files: list<string>, goal: string, scope: list<string>, scopeOnly: bool, nonGoals: list<string>, validation: list<string>, acceptanceCriteria: list<string>, acceptanceObservations: list<array{acceptance: string, validations: list<string>}>, tags: list<string>, behaviorAnchors: list<string>, operatingPromptManifest: string|null, operatingPrompts: list<array{id: string, arguments: array<string, bool|int|string>}>, baseCommit: string|null, supersede: bool, format: string}
+     * @return array{by: string, files: list<string>, goal: string, scope: list<string>, scopeOnly: bool, nonGoals: list<string>, validation: list<string>, acceptanceCriteria: list<string>, acceptanceObservations: list<array{acceptance: string, validations: list<string>}>, tags: list<string>, behaviorAnchors: list<string>, operatingPromptManifest: string|null, operatingPrompts: list<array{id: string, arguments: array<string, bool|int|string>}>, baseCommit: string|null, supersede: bool, replanRejected: int|null, format: string}
      */
     private function parse(array $tokens): array
     {
@@ -379,6 +388,7 @@ final readonly class WorkflowPlanCommand
         $operatingPromptIds = [];
         $baseCommit = null;
         $supersede = false;
+        $replanRejected = null;
         $format = 'text';
 
         for ($i = 0, $count = count($tokens); $i < $count; ++$i) {
@@ -388,6 +398,18 @@ final readonly class WorkflowPlanCommand
                     throw new InvalidArgumentException('--supersede may be provided only once.');
                 }
                 $supersede = true;
+                continue;
+            }
+            if ($token === '--replan-rejected') {
+                if ($replanRejected !== null) {
+                    throw new InvalidArgumentException('--replan-rejected may be provided only once.');
+                }
+                $value = $tokens[$i + 1] ?? '';
+                if (preg_match('/^[1-9][0-9]*$/', $value) !== 1) {
+                    throw new InvalidArgumentException('--replan-rejected requires the positive rejected Contract revision.');
+                }
+                $replanRejected = (int) $value;
+                ++$i;
                 continue;
             }
             if ($token === '--json') {
@@ -535,6 +557,7 @@ final readonly class WorkflowPlanCommand
             'operatingPrompts' => $operatingPrompts,
             'baseCommit' => $baseCommit,
             'supersede' => $supersede,
+            'replanRejected' => $replanRejected,
             'format' => $format,
         ];
     }

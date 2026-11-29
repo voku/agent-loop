@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace voku\AgentLoop\Run;
 
+use voku\AgentLoop\Workflow\TaskContract;
+
 /**
  * Pure lifecycle policy over already-observed owner facts.
  *
@@ -270,6 +272,18 @@ final readonly class RunPolicyEvaluator
         return $step;
     }
 
+    /** @param array<string, array<string, mixed>> $references */
+    private function rejectedContractDecision(string $taskId, array $references): string
+    {
+        $revision = $references['contract']['revision'] ?? null;
+        $revisionText = is_int($revision) ? sprintf('%d', $revision) : '<rejected-revision>';
+        $rejectedBy = $references['contract']['rejected_by'] ?? null;
+
+        return 'a human (' . (is_string($rejectedBy) && $rejectedBy !== '' ? $rejectedBy : 'unknown') . ') rejected Contract revision '
+            . $revisionText . ' of ' . $taskId . '; the task stays blocked until a human decides to re-plan it with agent-loop workflow plan '
+            . $taskId . ' --supersede --replan-rejected ' . $revisionText . ' --by <named-human> ... (the new revision still needs its own approval)';
+    }
+
     /**
      * @param non-empty-string $executable
      * @param list<string> $arguments
@@ -383,11 +397,22 @@ final readonly class RunPolicyEvaluator
             );
         }
         if ($this->referenceState($references, 'contract') === 'rejected') {
-            return $this->command(
-                'agent-loop',
-                ['workflow', 'plan', $taskId, '--supersede', '--by', '<actor>', '--file', '<path>', '--goal', '<goal>', '--validation', '<validation>'],
-                true,
-            );
+            // A change request asks for a revised candidate, which an agent may prepare (it
+            // still needs its own approval). A rejection declines the work: only a human may
+            // decide to re-plan it, so no agent-fillable invocation is offered (GH-1241).
+            if (($references['contract']['rejection_kind'] ?? null) === TaskContract::CHANGE_REQUEST) {
+                return $this->command(
+                    'agent-loop',
+                    ['workflow', 'plan', $taskId, '--supersede', '--by', '<actor>', '--file', '<path>', '--goal', '<goal>', '--validation', '<validation>'],
+                    true,
+                );
+            }
+
+            return [
+                'action' => $this->rejectedContractDecision($taskId, $references),
+                'kind' => RunPolicyEvaluation::KIND_DECISION_REQUIRED,
+                'invocation' => null,
+            ];
         }
         if ($this->referenceState($references, 'contract') !== 'approved') {
             $repair = $references['approval']['repair_action'] ?? null;
