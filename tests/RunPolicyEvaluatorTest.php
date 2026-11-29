@@ -206,6 +206,7 @@ final class RunPolicyEvaluatorTest extends TestCase
             'source' => 'execution_plan',
             'profile' => 'standard',
             'stages' => ['investigate', 'build', 'pre-review-validation', 'correctness-review', 'blindspot-review', 'verify'],
+            'pipeline' => ['state' => 'in_progress', 'current_stage' => 'investigate'],
         ];
 
         $policy = (new RunPolicyEvaluator())->evaluate('ABC-123', 'governed', $references, []);
@@ -213,7 +214,7 @@ final class RunPolicyEvaluatorTest extends TestCase
         self::assertSame('host_work', $policy->nextActionKind);
         self::assertSame(
             'perform the approved host-native implementation for ABC-123 through the standard execution pipeline, '
-            . 'which finish requires in order: investigate, build, pre-review-validation, correctness-review, blindspot-review, verify '
+            . 'whose stages finish requires to complete: investigate, build, pre-review-validation, correctness-review, blindspot-review, verify '
             . '(agent-loop pipeline status ABC-123 --format=json names the current stage) before calling agent-loop finish ABC-123',
             $policy->nextAction,
         );
@@ -238,13 +239,35 @@ final class RunPolicyEvaluatorTest extends TestCase
         );
     }
 
+    public function testHostWorkSaysACompletedPipelineIsCompleteInsteadOfNamingItsStages(): void
+    {
+        $references = $this->hostWorkReferences();
+        $references['execution_plan'] = [
+            'owner' => 'agent-loop',
+            'state' => 'prepared',
+            'profile' => 'standard',
+            'stages' => ['investigate', 'build', 'verify'],
+            'pipeline' => ['state' => 'complete'],
+        ];
+
+        $policy = (new RunPolicyEvaluator())->evaluate('ABC-123', 'governed', $references, []);
+
+        self::assertSame(
+            'perform the approved host-native implementation for ABC-123 before calling agent-loop finish ABC-123; the standard execution pipeline of this Run is already complete',
+            $policy->nextAction,
+        );
+    }
+
     /** @return iterable<string, array{array<string, mixed>}> */
     public static function unusableExecutionPlanReferences(): iterable
     {
         yield 'stale plan' => [['owner' => 'agent-loop', 'state' => 'stale', 'profile' => 'standard', 'stages' => ['investigate']]];
         yield 'invalid plan' => [['owner' => 'agent-loop', 'state' => 'invalid', 'reason' => 'broken']];
         yield 'no plan' => [['owner' => 'agent-loop', 'state' => 'none']];
-        yield 'malformed stages' => [['owner' => 'agent-loop', 'state' => 'prepared', 'profile' => 'standard', 'stages' => ['investigate', 7]]];
+        yield 'malformed stages' => [['owner' => 'agent-loop', 'state' => 'prepared', 'profile' => 'standard', 'stages' => ['investigate', 7], 'pipeline' => ['state' => 'in_progress']]];
+        yield 'stale execution state' => [['owner' => 'agent-loop', 'state' => 'prepared', 'profile' => 'standard', 'stages' => ['investigate'], 'pipeline' => ['state' => 'stale']]];
+        yield 'no pipeline progress' => [['owner' => 'agent-loop', 'state' => 'prepared', 'profile' => 'standard', 'stages' => ['investigate']]];
+        yield 'selected profile without a Run' => [['owner' => 'agent-loop', 'state' => 'selected', 'profile' => 'standard', 'stages' => ['investigate']]];
     }
 
     /** @param array<string, mixed> $plan */

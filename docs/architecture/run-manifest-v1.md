@@ -76,12 +76,12 @@ Top-level fields:
 
 The `execution_plan` reference names the pipeline stages that `finish` will require:
 
-- `prepared`: a plan bound to the current Run, with `profile`, `stages`, `digest` and `path`;
-- `selected`: no Run exists yet, so it reports the selected profile's first-party stages;
-- `legacy_run`: the Run has no plan;
+- `prepared`: a plan bound to the current Run. It has `profile`, `stages`, `path` and `digest`, the plan's own canonical digest that the execution state binds to. Its `pipeline` gives the bound state's progress: `not_started`; `in_progress` or `waiting_for_attention`, each with `current_stage`; `complete`; or `stale`.
+- `selected`: no Run exists yet, so it reports the selected profile's first-party stages.
+- `legacy_run`: the Run has no plan.
 - `stale`, `invalid` or `none`: otherwise.
 
-The post-approval host work names those stages, or for the `manual` profile says that none are required, only when the reference is `prepared` or `selected`.
+The post-approval host work reads only `prepared`. While that pipeline is not started or still pending, the host work names its stages. Once the pipeline is complete, it says so. For the `manual` profile it says that no stages are required. Otherwise the host work is the plain sentence. `selected` is informational for hosts before `enter`.
 
 Every reference identifies its owner and observation mode. File-backed evidence
 uses project-relative paths and SHA-256 digests. Mutable state is not copied merely

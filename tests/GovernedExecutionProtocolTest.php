@@ -104,6 +104,7 @@ final class GovernedExecutionProtocolTest extends TestCase
         self::assertSame('surgical', $prepared['profile'] ?? null);
         self::assertSame($plan->digest(), $prepared['digest'] ?? null);
         self::assertSame(array_map(static fn ($stage): string => $stage->id, $plan->stages), $prepared['stages'] ?? null);
+        self::assertSame(['state' => 'in_progress', 'current_stage' => 'investigate'], $prepared['pipeline'] ?? null);
     }
 
     /**

@@ -273,9 +273,9 @@ final readonly class RunPolicyEvaluator
 
     /**
      * The post-approval host work, naming the pipeline stages finish will
-     * require. They come from the execution_plan reference (the prepared plan,
-     * or the selected profile before the plan exists); without a usable
-     * projection no requirement is invented.
+     * require. They come from the execution_plan reference of the prepared
+     * plan bound to this Run; a completed pipeline is said to be complete, and
+     * without a usable projection no requirement is invented.
      *
      * @param array<string, array<string, mixed>> $references
      */
@@ -284,7 +284,7 @@ final readonly class RunPolicyEvaluator
         $work = 'perform the approved host-native implementation for ' . $taskId;
         $finish = ' before calling agent-loop finish ' . $taskId;
         $plan = $references['execution_plan'] ?? null;
-        if (!is_array($plan) || !in_array($plan['state'] ?? null, ['prepared', 'selected'], true)) {
+        if (!is_array($plan) || ($plan['state'] ?? null) !== 'prepared') {
             return $work . $finish;
         }
         $profile = $plan['profile'] ?? null;
@@ -300,8 +300,16 @@ final readonly class RunPolicyEvaluator
                 return $work . $finish;
             }
         }
+        $pipeline = $plan['pipeline'] ?? null;
+        $progress = is_array($pipeline) ? ($pipeline['state'] ?? null) : null;
+        if ($progress === 'complete') {
+            return $work . $finish . '; the ' . $profile . ' execution pipeline of this Run is already complete';
+        }
+        if (!in_array($progress, ['not_started', 'in_progress', 'waiting_for_attention'], true)) {
+            return $work . $finish;
+        }
 
-        return $work . ' through the ' . $profile . ' execution pipeline, which finish requires in order: '
+        return $work . ' through the ' . $profile . ' execution pipeline, whose stages finish requires to complete: '
             . implode(', ', $stages)
             . ' (agent-loop pipeline status ' . $taskId . ' --format=json names the current stage)'
             . $finish;

@@ -709,8 +709,9 @@ final class RunManifestProjector
 
     /**
      * The pipeline topology the approved Contract will be held to. A prepared
-     * execution plan bound to the current Run is authoritative; before a Run
-     * exists, the selected profile's own first-party projection is reported.
+     * execution plan bound to the current Run is authoritative, with the
+     * progress of its execution state; before a Run exists, the selected
+     * profile's own first-party projection is reported.
      *
      * @return array<string, mixed>
      */
@@ -735,7 +736,7 @@ final class RunManifestProjector
                     'digest' => $plan->digest(),
                     'profile' => $plan->profile->value,
                     'stages' => self::stageIds($plan->stages),
-                ];
+                ] + ($bound ? ['pipeline' => $this->pipelineProgress($taskId, $plan)] : []);
             }
             if ($run !== null) {
                 // A Run without a plan predates execution plans; finish holds it
@@ -763,6 +764,35 @@ final class RunManifestProjector
                 'reason' => $exception->getMessage(),
             ];
         }
+    }
+
+    /**
+     * Progress of the execution state bound to this plan: not_started,
+     * in_progress or waiting_for_attention (with current_stage), complete, or
+     * stale when the state belongs to another Run, revision or plan digest.
+     *
+     * @return array{state: string, current_stage?: string}
+     */
+    private function pipelineProgress(string $taskId, ExecutionPlan $plan): array
+    {
+        $state = (new ExecutionStateStore($this->rootPath))->find($taskId);
+        if ($state === null) {
+            return ['state' => 'not_started'];
+        }
+        if ($state->taskId !== $plan->taskId
+            || $state->runId !== $plan->runId
+            || $state->contractRevision !== $plan->contractRevision
+            || !hash_equals($state->executionPlanDigest, $plan->digest())) {
+            return ['state' => 'stale'];
+        }
+        if ($state->attention !== null) {
+            return ['state' => 'waiting_for_attention'] + ($state->currentStageId !== null ? ['current_stage' => $state->currentStageId] : []);
+        }
+        if ($state->currentStageId !== null) {
+            return ['state' => 'in_progress', 'current_stage' => $state->currentStageId];
+        }
+
+        return ['state' => 'complete'];
     }
 
     /**
