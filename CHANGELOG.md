@@ -22,9 +22,6 @@
 ### Fixed
 
 - `TaskContractStore` also refuses `<cmd>` as a validation command. The agent-loop-l2-context skill's plan template (`--validation '<cmd>'`) emits that placeholder, and the #1265 guard accepted it (#1082 post-closure correction).
-
-### Fixed
-
 - The approval card's text now prints each committed `contract.focused_test_paths` glob on one line with control and format characters escaped, so a glob holding a line break or an ESC byte can no longer add lines to the card or reach the approver's terminal; JSON keeps the glob as committed. The task-start skill and `docs/workflow/humans.md` now say that a matching focused-test addition carries the approval only when the Run lifecycle allows it (`standard` profile, Run neither retired nor closed) and that the agent decides from the `workflow plan` result (`approval.state: "carried"` routes to `enter`, any other result to `decision_required`), instead of promising the carry from matching file names alone (#1263).
 
 ## [0.20.113] - 2026-11-29
