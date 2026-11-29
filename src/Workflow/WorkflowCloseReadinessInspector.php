@@ -174,12 +174,19 @@ final readonly class WorkflowCloseReadinessInspector
         );
     }
 
-    public function pendingRecoveredExecutionFailure(TaskContract $contract, GovernedRun $run): ?string
-    {
+    /**
+     * @param (Closure(): ?RunLearningDecision)|null $learningDecisionReader reads the Run's Learning decision;
+     *        a projection passes its own so it reads the decision once (#1350)
+     */
+    public function pendingRecoveredExecutionFailure(
+        TaskContract $contract,
+        GovernedRun $run,
+        ?Closure $learningDecisionReader = null,
+    ): ?string {
         if (!$this->recoveredExecutionPending($contract, $run)) {
             // A completed pipeline whose workspace candidate changed afterwards
             // has no fresh reviews of the content that would be closed.
-            return $this->completedCandidateDriftFailure($contract, $run);
+            return $this->completedCandidateDriftFailure($contract, $run, $learningDecisionReader);
         }
         $failure = $this->independentReviewPipelineFailure($contract, $run);
 
@@ -221,8 +228,12 @@ final readonly class WorkflowCloseReadinessInspector
         return $state->recoveryHistory !== [] ? 'recovered' : 'ordinary';
     }
 
-    private function completedCandidateDriftFailure(TaskContract $contract, GovernedRun $run): ?string
-    {
+    /** @param (Closure(): ?RunLearningDecision)|null $learningDecisionReader */
+    private function completedCandidateDriftFailure(
+        TaskContract $contract,
+        GovernedRun $run,
+        ?Closure $learningDecisionReader,
+    ): ?string {
         $plan = (new ExecutionPlanStore($this->rootPath))->find($contract->taskId);
         if ($plan === null
             || $plan->profile === ExecutionProfileName::MANUAL
@@ -243,7 +254,10 @@ final readonly class WorkflowCloseReadinessInspector
         // content snapshot, so only a mode-only change remains. After the Learning
         // decision such a change must not retract the Run's recorded completion;
         // content changes are superseded through the receipt check instead.
-        if ((new RunLearningDecisionStore(WorkflowLearningRoot::forRun($this->rootPath, $run)))->find($run->runId) !== null) {
+        $learningDecision = $learningDecisionReader !== null
+            ? $learningDecisionReader()
+            : (new RunLearningDecisionStore(WorkflowLearningRoot::forRun($this->rootPath, $run)))->find($run->runId);
+        if ($learningDecision !== null) {
             return null;
         }
 

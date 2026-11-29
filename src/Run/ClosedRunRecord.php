@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace voku\AgentLoop\Run;
 
+use Closure;
 use RuntimeException;
 use voku\AgentLearning\RunLearningDecision;
 use voku\AgentLearning\RunLearningDecisionStore;
@@ -61,8 +62,17 @@ final readonly class ClosedRunRecord
      * The same answer as find() for a Run, Contract and Run-bound Session the caller already read.
      * A null Session means the Run's Session was pruned.
      */
-    public static function forRun(string $rootPath, GovernedRun $run, ?TaskContract $contract, ?Session $session): ?self
-    {
+    /**
+     * @param (Closure(): ?RunLearningDecision)|null $learningDecisionReader the caller's read of the Run's
+     *        Learning decision, so one projection reads it once (#1350); null reads it here
+     */
+    public static function forRun(
+        string $rootPath,
+        GovernedRun $run,
+        ?TaskContract $contract,
+        ?Session $session,
+        ?Closure $learningDecisionReader = null,
+    ): ?self {
         if ((new RunRetirementStore($rootPath))->findForRun($run) !== null) {
             return null;
         }
@@ -83,7 +93,9 @@ final readonly class ClosedRunRecord
             return null;
         }
 
-        $decision = (new RunLearningDecisionStore(WorkflowLearningRoot::forRun($rootPath, $run)))->find($run->runId);
+        $decision = $learningDecisionReader !== null
+            ? $learningDecisionReader()
+            : (new RunLearningDecisionStore(WorkflowLearningRoot::forRun($rootPath, $run)))->find($run->runId);
         if ($decision === null || !self::learningDecisionBinds($run, $receipt->contractRevision, $snapshot, $decision)) {
             return null;
         }

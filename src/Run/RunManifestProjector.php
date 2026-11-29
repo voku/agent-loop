@@ -71,8 +71,14 @@ final class RunManifestProjector
 
     private ?MapReadiness $batchMapReadiness = null;
 
-    public function __construct(private readonly string $rootPath)
-    {
+    /**
+     * @param (Closure(GovernedRun): ?RunLearningDecision)|null $learningDecisionFinder reads the Run's
+     *        Learning decision from its store; a test passes its own to count the reads (#1350)
+     */
+    public function __construct(
+        private readonly string $rootPath,
+        private readonly ?Closure $learningDecisionFinder = null,
+    ) {
     }
 
     /**
@@ -144,21 +150,22 @@ final class RunManifestProjector
             }
         }
 
+        // One read of the Run's Learning decision per projection (#1340, #1350):
+        // the closed-Run check, the completed-candidate drift check, close
+        // readiness and the Learning reference share it, and a read failure
+        // is rethrown to each so each reports it as before.
+        $learningDecisionReader = $this->learningDecisionReader($run);
         // A closed Run is frozen (#1237): its references come from the persisted
         // close records, never from the workspace. Only a Run whose Contract
         // binding and Session were read without disagreement can be closed.
         $closedRun = $run !== null && $disagreements === []
-            ? ClosedRunRecord::forRun($this->rootPath, $run, $contract, $session)
+            ? ClosedRunRecord::forRun($this->rootPath, $run, $contract, $session, $learningDecisionReader)
             : null;
 
         $mapReadiness = $this->mapReadiness();
         // One read of the blind-spot report per projection: the review
         // reference and the verification alignment guard must agree.
         $reviewDetail = (new WorkflowReviewReportReader($this->rootPath))->detail($taskId);
-        // One read of the Run's Learning decision per projection (#1340):
-        // close readiness and the Learning reference share it, and a read
-        // failure is rethrown to each so both report it as before.
-        $learningDecisionReader = $this->learningDecisionReader($run);
         $references = [
             'board' => $this->boardReference($taskId, $contract, $run, $session, $disagreements),
             'session' => $this->sessionReference($session, $run),
@@ -1034,7 +1041,7 @@ final class RunManifestProjector
                 // Git candidate identity includes modes; the content snapshot does not.
                 // A historical receipt cannot hide an active recovered execution.
                 $recoveryFailure = $contract !== null && $run !== null
-                    ? (new WorkflowCloseReadinessInspector($this->rootPath))->pendingRecoveredExecutionFailure($contract, $run)
+                    ? (new WorkflowCloseReadinessInspector($this->rootPath))->pendingRecoveredExecutionFailure($contract, $run, $learningDecisionReader)
                     : null;
                 if ($recoveryFailure !== null) {
                     $invocation = new RunCommandInvocation('agent-loop', ['pipeline', 'status', $taskId, '--format=json']);
@@ -1551,7 +1558,9 @@ final class RunManifestProjector
             if (!$read) {
                 $read = true;
                 try {
-                    $decision = (new RunLearningDecisionStore(WorkflowLearningRoot::forRun($this->rootPath, $run)))->find($run->runId);
+                    $decision = $this->learningDecisionFinder !== null
+                        ? ($this->learningDecisionFinder)($run)
+                        : (new RunLearningDecisionStore(WorkflowLearningRoot::forRun($this->rootPath, $run)))->find($run->runId);
                 } catch (Throwable $exception) {
                     $failure = $exception;
                 }
