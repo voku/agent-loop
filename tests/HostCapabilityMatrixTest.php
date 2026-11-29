@@ -253,12 +253,12 @@ final class HostCapabilityMatrixTest extends TestCase
             HostCapability::SessionBootstrap->value => [
                 'projection: adapter-declared; host consumption: Claude 2.1.287 runtime proof observed the projected additionalContext exactly once in a fresh non-interactive claude -p startup request',
                 'runtime enforcement: none claimed',
-                'unverified: resume, clear, compact, fork, interactive sessions and workspace trust, MCP authority',
+                'unverified: SessionStart and SubagentStart registered together (the proof registered each alone), resume, clear, compact, fork, interactive sessions and workspace trust, MCP authority',
             ],
             HostCapability::SubagentBootstrap->value => [
                 'projection: adapter-declared; host consumption: Claude 2.1.287 runtime proof observed the projected additionalContext exactly once in a native foreground Agent child request of a fresh non-interactive claude -p session',
                 'runtime enforcement: none claimed, subagent read-only enforcement remains unsupported',
-                'unverified: children of resumed, cleared or compacted sessions, interactive sessions and workspace trust, MCP authority',
+                'unverified: SessionStart and SubagentStart registered together (the proof registered each alone), children of resumed, cleared or compacted sessions, interactive sessions and workspace trust, MCP authority',
             ],
         ];
 
