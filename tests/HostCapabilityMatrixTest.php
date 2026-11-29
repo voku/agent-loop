@@ -151,17 +151,37 @@ final class HostCapabilityMatrixTest extends TestCase
             HostCapabilityMatrix::describe('claude', HostCapability::PreToolGuardrail, '2.1.287')['mechanism'],
         );
 
-        foreach ([
-            HostCapability::SessionBootstrap,
-            HostCapability::SubagentBootstrap,
-            HostCapability::RepositoryHooks,
-        ] as $capability) {
-            self::assertSame(HostCapabilityStatus::Degraded, HostCapabilityMatrix::status('claude', $capability));
+        foreach ([HostCapability::SessionBootstrap, HostCapability::SubagentBootstrap] as $capability) {
+            self::assertSame(
+                HostCapabilityStatus::Supported,
+                HostCapabilityMatrix::status('claude', $capability, '2.1.287'),
+            );
+            self::assertSame(
+                'adapter-declared;live-runtime-verified',
+                HostCapabilityMatrix::describe('claude', $capability, '2.1.287')['evidence'],
+            );
+            foreach ([null, '2.1.288'] as $otherVersion) {
+                self::assertSame(HostCapabilityStatus::Degraded, HostCapabilityMatrix::status('claude', $capability, $otherVersion));
+                self::assertSame(
+                    'adapter-declared;live-runtime-unverified',
+                    HostCapabilityMatrix::describe('claude', $capability, $otherVersion)['evidence'],
+                );
+            }
+        }
+
+        // The maintainer approval promotes only session/subagent bootstrap; aggregate hook coverage stays degraded.
+        foreach ([null, '2.1.287'] as $version) {
+            self::assertSame(HostCapabilityStatus::Degraded, HostCapabilityMatrix::status('claude', HostCapability::RepositoryHooks, $version));
             self::assertSame(
                 'adapter-declared;live-runtime-unverified',
-                HostCapabilityMatrix::describe('claude', $capability)['evidence'],
+                HostCapabilityMatrix::describe('claude', HostCapability::RepositoryHooks, $version)['evidence'],
             );
+            self::assertArrayNotHasKey('runtime_evidence', HostCapabilityMatrix::describe('claude', HostCapability::RepositoryHooks, $version));
         }
+        self::assertSame(
+            HostCapabilityStatus::Unsupported,
+            HostCapabilityMatrix::status('claude', HostCapability::SubagentReadOnlyEnforcement, '2.1.287'),
+        );
 
         foreach ([HostCapability::PreToolGuardrail, HostCapability::RepositoryHooks] as $capability) {
             self::assertSame(HostCapabilityStatus::Degraded, HostCapabilityMatrix::status('cursor', $capability));
@@ -227,6 +247,64 @@ final class HostCapabilityMatrixTest extends TestCase
         }
     }
 
+    public function testClaudeBootstrapClaimsPointAtTheExactContextHookProofAndStayBounded(): void
+    {
+        $expected = [
+            HostCapability::SessionBootstrap->value => [
+                'Claude project settings SessionStart command hook; Claude 2.1.287 runtime proof observed the projected additionalContext exactly once in a fresh non-interactive claude -p startup request',
+                'resume, clear, compact, fork, and interactive workspace trust remain unclaimed',
+            ],
+            HostCapability::SubagentBootstrap->value => [
+                'Claude project settings SubagentStart command hook; Claude 2.1.287 runtime proof observed the projected additionalContext exactly once in a native foreground Agent child request of a non-interactive claude -p session',
+                'subagent read-only enforcement remains unsupported',
+            ],
+        ];
+
+        foreach ([HostCapability::SessionBootstrap, HostCapability::SubagentBootstrap] as $capability) {
+            $row = HostCapabilityMatrix::describe('claude', $capability, '2.1.287');
+            foreach ($expected[$capability->value] as $fragment) {
+                self::assertStringContainsString($fragment, $row['mechanism']);
+            }
+
+            $evidence = $row['runtime_evidence'] ?? null;
+            self::assertInstanceOf(HostRuntimeEvidence::class, $evidence);
+            self::assertSame('claude', $evidence->host);
+            self::assertSame($capability, $evidence->capability);
+            self::assertSame('2.1.287', $evidence->hostVersion);
+            self::assertSame('2026-11-29T07:36:35+00:00', $evidence->verifiedAt->format(DATE_ATOM));
+            self::assertSame('https://github.com/voku/agent-loop/actions/runs/46238739502', $evidence->evidenceRef);
+            self::assertSame(
+                'GitHub Actions pinned claude runtime proof step "Prove Claude SessionStart and SubagentStart hook context" at 8d24d31643faca752f71559acc25597365884141, gated by tools/Dogfood/claude-runtime-proof-analyze.py',
+                $evidence->verifiedBy,
+            );
+
+            $drifted = HostCapabilityMatrix::describe('claude', $capability, '2.1.288');
+            self::assertStringContainsString('live-runtime evidence unverified (tested=2.1.287, current=2.1.288)', $drifted['mechanism']);
+        }
+
+        // The PreToolUse claim keeps its own, older proof run.
+        $preTool = HostCapabilityMatrix::describe('claude', HostCapability::PreToolGuardrail, '2.1.287')['runtime_evidence'] ?? null;
+        self::assertInstanceOf(HostRuntimeEvidence::class, $preTool);
+        self::assertSame('https://github.com/voku/agent-loop/actions/runs/39291414596', $preTool->evidenceRef);
+    }
+
+    public function testClaudeContextHookEvidenceStepStillExistsInThePinnedWorkflow(): void
+    {
+        $workflow = file_get_contents(dirname(__DIR__) . '/.github/workflows/claude-runtime-proof.yml');
+        self::assertIsString($workflow);
+        self::assertStringContainsString("CLAUDE_VERSION: '2.1.287'", $workflow);
+        self::assertStringContainsString('- name: Prove Claude SessionStart and SubagentStart hook context', $workflow);
+        self::assertStringContainsString('only_hook_event SessionStart', $workflow);
+        self::assertStringContainsString('only_hook_event SubagentStart', $workflow);
+        self::assertStringContainsString('resume_exact_once_context: true', $workflow);
+        self::assertStringContainsString('interactive_workspace_trust: true', $workflow);
+
+        $analyzer = file_get_contents(dirname(__DIR__) . '/tools/Dogfood/claude-runtime-proof-analyze.py');
+        self::assertIsString($analyzer);
+        self::assertStringContainsString('SessionStart: expected exactly one projected hook context', $analyzer);
+        self::assertStringContainsString('SubagentStart: expected exactly one projected hook context', $analyzer);
+    }
+
     public function testHistoricalRefutationDoesNotBecomeEvidenceForADifferentRuntime(): void
     {
         foreach ([null, '0.158.0'] as $version) {
@@ -265,7 +343,7 @@ final class HostCapabilityMatrixTest extends TestCase
         );
         self::assertSame(
             'Claude project settings granular hook registrations + repository-local command hooks',
-            HostCapabilityMatrix::describe('claude', HostCapability::SessionBootstrap)['mechanism'],
+            HostCapabilityMatrix::describe('claude', HostCapability::RepositoryHooks)['mechanism'],
         );
         self::assertSame(
             'Claude project settings PreToolUse ^Bash$ command hook; Claude 2.1.287 runtime proof observed bounded alternate-publication deny enforcement under bypassPermissions',

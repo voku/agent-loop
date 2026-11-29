@@ -55,7 +55,7 @@ final class InitDoctorHostCapabilityTest extends TestCase
                 $output,
             );
             self::assertStringContainsString(
-                'Host capability evidence [claude/session-bootstrap]: mechanism=Claude project settings granular hook registrations + repository-local command hooks; evidence=adapter-declared;live-runtime-unverified',
+                'Host capability evidence [claude/session-bootstrap]: mechanism=Claude project settings SessionStart command hook; Claude 2.1.287 runtime proof observed the projected additionalContext exactly once in a fresh non-interactive claude -p startup request; resume, clear, compact, fork, and interactive workspace trust remain unclaimed; live-runtime evidence unverified (tested=2.1.287, current=unknown); evidence=adapter-declared;live-runtime-unverified',
                 $output,
             );
             self::assertStringContainsString(
@@ -102,6 +102,14 @@ final class InitDoctorHostCapabilityTest extends TestCase
             self::assertStringContainsString('; evidence=adapter-declared;live-runtime-verified', $output);
             self::assertStringContainsString('Host runtime [claude]: available;', $output);
             self::assertStringContainsString('version=2.1.287', $output);
+            self::assertMatchesRegularExpression('/Host capabilities \\[claude\\]: [^\\n]*session-bootstrap=supported/', $output);
+            self::assertMatchesRegularExpression('/Host capabilities \\[claude\\]: [^\\n]*subagent-bootstrap=supported/', $output);
+            self::assertMatchesRegularExpression('/Host capabilities \\[claude\\]: [^\\n]*repository-hooks=degraded/', $output);
+            self::assertStringContainsString(
+                'Host capability evidence [claude/session-bootstrap]: mechanism=Claude project settings SessionStart command hook; Claude 2.1.287 runtime proof observed the projected additionalContext exactly once in a fresh non-interactive claude -p startup request; resume, clear, compact, fork, and interactive workspace trust remain unclaimed; evidence=adapter-declared;live-runtime-verified',
+                $output,
+            );
+            self::assertStringContainsString('evidence_ref=https://github.com/voku/agent-loop/actions/runs/46238739502', $output);
 
             $this->writeExecutable($codex, "#!/bin/sh\nprintf '%s\\n' 'codex-cli 0.158.0'\n");
             $drifted = $this->doctorOutput($root, $binRoot);
