@@ -10,8 +10,10 @@ use Throwable;
 
 /**
  * `workflow reject` and `workflow request-changes`: both end the current
- * candidate revision without approval and require a new revision; the recorded
- * rejection_kind keeps a change request distinct from a refusal.
+ * candidate revision without approval, and the recorded rejection_kind keeps
+ * them apart. After a change request the next revision may be planned; after a
+ * rejection the task stays blocked until a named human decides to re-plan it
+ * (`workflow plan --supersede --replan-rejected <revision>`) (GH-1241).
  */
 final readonly class WorkflowRejectCommand
 {
@@ -46,7 +48,7 @@ final readonly class WorkflowRejectCommand
                 : $decisions->rejectContract(...);
             $record($taskId, $options['--by'], $revision, $options['--reason'], $options['--head'] ?? null, $options['--recorded-by'] ?? null);
             if ($this->kind === TaskContract::REJECTION) {
-                echo sprintf("[OK] workflow reject: Contract revision %d rejected for %s; revise the Contract before continuing.\n", $revision, $taskId);
+                echo sprintf("[OK] workflow reject: Contract revision %1\$d rejected for %2\$s; the task stays blocked until a named human decides to re-plan it (workflow plan %2\$s --supersede --replan-rejected %1\$d --by <named-human> ...).\n", $revision, $taskId);
 
                 return 0;
             }
