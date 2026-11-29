@@ -396,6 +396,32 @@ final class InitSyncCommandTest extends TestCase
         self::assertDirectoryDoesNotExist($this->root . '/.codex/hooks');
     }
 
+    public function testSyncHooksPrintsConfiguredHookRootsOnOneLine(): void
+    {
+        file_put_contents($this->root . '/init.json', json_encode(['paths' => [
+            'codex_hooks_root' => "c\n[OK] forged \u{202E}root",
+            'claude_hooks_root' => "h\n[OK] forged \u{202E}root",
+        ]], JSON_THROW_ON_ERROR));
+
+        $codex = $this->runSyncHooks(['--agent=codex', '--config=init.json', '--dry-run']);
+        $claude = $this->runSyncHooks(['--agent=claude', '--config=init.json', '--dry-run']);
+
+        self::assertSame('[WARN] sync hooks: no hooks found under c\n[OK] forged \u202eroot' . "\n", $codex['output']);
+        self::assertSame('[WARN] sync hooks: no hooks found under h\n[OK] forged \u202eroot' . "\n", $claude['output']);
+    }
+
+    public function testSyncSubagentsPrintsConfiguredSubagentsRootOnOneLine(): void
+    {
+        file_put_contents($this->root . '/init.json', json_encode(['paths' => [
+            'subagents_root' => "a\n[OK] forged \u{202E}root",
+        ]], JSON_THROW_ON_ERROR));
+
+        $result = $this->runSyncSubagents(['--agent=claude', '--config=init.json', '--dry-run']);
+
+        self::assertSame(0, $result['exit']);
+        self::assertSame('[WARN] sync subagents: no subagents found under a\n[OK] forged \u202eroot' . "\n", $result['output']);
+    }
+
     /**
      * @param list<string> $tokens
      *
