@@ -265,6 +265,25 @@ The exact gate set and ordering are executable policy and may evolve. Keeping
 that list in prose previously drifted, so this document intentionally does not
 enumerate it.
 
+### A closed Run is final
+
+Once `finish` closed a Run (its verification receipt and durable Learning
+decision record one implementation snapshot of that Run), the Run is frozen. A
+later edit in the owner checkout leaves `workflow status`, `pipeline status` and
+`pipeline run` complete with next action `none`: no recovery, no supersede
+route, no stale receipt. `enter` does not reopen the closed Session or start a
+superseding receipt, and `workflow close` answers `already_closed` without
+inspecting the workspace again. The manifest's `references.closure` names the
+closed Run and, as `amendment_action`, the way to change it: a new Contract
+revision with `workflow plan <task> ... --supersede`, approved like any other
+revision, which gets a new Run and new evidence.
+
+The freeze is a comparison of persisted records only. It no longer applies, and
+the ordinary currentness checks run again, when the Contract revision or digest
+changed after close, a newer Run exists, the Run was retired, its Session is no
+longer done, or the receipt or Learning decision does not bind to the Run id,
+revision, Contract digest and implementation snapshot.
+
 ## Validation Evidence
 
 Validation evidence is owned by Session and bound to the current Contract

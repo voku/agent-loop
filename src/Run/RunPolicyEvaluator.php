@@ -61,6 +61,10 @@ final readonly class RunPolicyEvaluator
         if ($blockingDisagreements !== []) {
             return 'blocked';
         }
+        if ($mode === 'governed' && $this->isClosedRun($references)) {
+            // A closed Run is frozen (#1237): its receipt and Learning decision are final.
+            return 'complete';
+        }
         if ($mode === 'ephemeral') {
             return 'experiment';
         }
@@ -145,6 +149,11 @@ final readonly class RunPolicyEvaluator
     ): array {
         if ($state === 'retired') {
             return ['action' => 'none', 'kind' => RunPolicyEvaluation::KIND_NONE, 'invocation' => null];
+        }
+        if ($state === 'complete' && $this->isClosedRun($references)) {
+            // Nothing reopens a closed Run; an amendment is a new approved Contract
+            // revision, which references.closure.amendment_action names.
+            return $this->completedRunStep($disagreements);
         }
         // A disagreement is an unexpected state, and naming the inspection
         // command for it was non-convergent by construction: `workflow manifest
@@ -623,21 +632,36 @@ final readonly class RunPolicyEvaluator
                 return $this->command('agent-loop', ['finish', $taskId]);
             }
 
-            foreach ($disagreements as $disagreement) {
-                if ($disagreement['code'] === 'board.active_after_run_complete') {
-                    return [
-                        'action' => 'reconcile the ' . $disagreement['owner'] . ' task card this completed Run depends on ('
-                            . $disagreement['code'] . '): ' . $disagreement['message'],
-                        'kind' => RunPolicyEvaluation::KIND_HOST_WORK,
-                        'invocation' => null,
-                    ];
-                }
-            }
-
-            return ['action' => 'none', 'kind' => RunPolicyEvaluation::KIND_NONE, 'invocation' => null];
+            return $this->completedRunStep($disagreements);
         }
 
         return $this->command('agent-loop', ['workflow', 'status', $taskId, '--format=json']);
+    }
+
+    /**
+     * @param list<array{code: string, owner: string, message: string, repair_action?: string, repair_invocation?: array{executable: non-empty-string, arguments: list<string>, template: bool}}> $disagreements
+     * @return array{action: string, kind: string, invocation: null}
+     */
+    private function completedRunStep(array $disagreements): array
+    {
+        foreach ($disagreements as $disagreement) {
+            if ($disagreement['code'] === 'board.active_after_run_complete') {
+                return [
+                    'action' => 'reconcile the ' . $disagreement['owner'] . ' task card this completed Run depends on ('
+                        . $disagreement['code'] . '): ' . $disagreement['message'],
+                    'kind' => RunPolicyEvaluation::KIND_HOST_WORK,
+                    'invocation' => null,
+                ];
+            }
+        }
+
+        return ['action' => 'none', 'kind' => RunPolicyEvaluation::KIND_NONE, 'invocation' => null];
+    }
+
+    /** @param array<string, array<string, mixed>> $references */
+    private function isClosedRun(array $references): bool
+    {
+        return $this->referenceState($references, 'closure') === 'closed';
     }
 
     /** @param array<string, array<string, mixed>> $references */

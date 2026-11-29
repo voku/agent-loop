@@ -402,6 +402,59 @@ final class RunPolicyEvaluatorTest extends TestCase
         self::assertSame('none', $policy->nextAction);
     }
 
+    /**
+     * #1237: a closed Run is frozen. Whatever the other references would say about
+     * a later workspace, its policy is complete with nothing left to do.
+     */
+    public function testAClosedRunIsCompleteWithoutReopeningMutation(): void
+    {
+        $references = $this->references(
+            contract: 'approved',
+            approval: 'current',
+            session: 'done',
+            recall: 'stale',
+            executionContract: 'not_required',
+            verification: 'stale',
+            review: 'stale',
+            learning: 'stale',
+        );
+        $references['closure'] = ['owner' => 'agent-loop', 'state' => 'closed'];
+
+        $policy = (new RunPolicyEvaluator())->evaluate('ABC-123', 'governed', $references, []);
+
+        self::assertSame('complete', $policy->state);
+        self::assertFalse($policy->mutationAllowed);
+        self::assertSame('none', $policy->nextAction);
+        self::assertSame('none', $policy->nextActionKind);
+        self::assertSame([], $policy->blockers);
+    }
+
+    public function testAClosedRunStillNamesTheBoardReconciliationAndFailsClosedOnDisagreements(): void
+    {
+        $references = $this->references(
+            contract: 'approved',
+            approval: 'current',
+            session: 'done',
+            recall: 'compiled',
+            executionContract: 'not_required',
+            verification: 'passed',
+            review: 'ok',
+            learning: 'decided',
+        );
+        $references['closure'] = ['owner' => 'agent-loop', 'state' => 'closed'];
+        $board = ['code' => 'board.active_after_run_complete', 'owner' => 'agent-kanban', 'message' => 'Card is still in DOING.'];
+
+        $reconcile = (new RunPolicyEvaluator())->evaluate('ABC-123', 'governed', $references, [$board]);
+        self::assertSame('complete', $reconcile->state);
+        self::assertSame('host_work', $reconcile->nextActionKind);
+        self::assertStringContainsString('board.active_after_run_complete', $reconcile->nextAction);
+
+        $digest = ['code' => 'run.contract_digest_mismatch', 'owner' => 'agent-loop', 'message' => 'Digest drift.'];
+        $blocked = (new RunPolicyEvaluator())->evaluate('ABC-123', 'governed', $references, [$digest]);
+        self::assertSame('blocked', $blocked->state);
+        self::assertSame([$digest], $blocked->blockers);
+    }
+
     public function testDisagreementFailsClosedWithTheSameObservableBlocker(): void
     {
         $disagreement = [

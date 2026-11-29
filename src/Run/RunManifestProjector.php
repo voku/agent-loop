@@ -26,6 +26,7 @@ use voku\AgentLoop\RecallOutputRoot;
 use voku\AgentLoop\Workflow\ExecutionContractStore;
 use voku\AgentLoop\Workflow\ImplementationSnapshot;
 use voku\AgentLoop\Workflow\PostExecutionEvidenceBoundary;
+use voku\AgentLoop\Workflow\ReviewAcknowledgementStore;
 use voku\AgentLoop\Workflow\TaskContract;
 use voku\AgentLoop\Workflow\WorkflowActorAttribution;
 use voku\AgentLoop\Workflow\TaskContractStore;
@@ -41,6 +42,7 @@ use voku\AgentMap\MapArtifactPaths;
 use voku\AgentRecallCompiler\Output\CompiledRecallOutput;
 use voku\AgentRecallCompiler\Output\CompiledRecallOutputPaths;
 use voku\AgentRecallCompiler\Output\CompiledRecallOutputReader;
+use voku\AgentRecallCompiler\Review\ReviewReportReader;
 use voku\AgentSession\AmbiguousActiveSession;
 use voku\AgentSession\Session;
 use voku\AgentSession\SessionStore;
@@ -134,6 +136,13 @@ final class RunManifestProjector
             }
         }
 
+        // A closed Run is frozen (#1237): its references come from the persisted
+        // close records, never from the workspace. Only a Run whose Contract
+        // binding and Session were read without disagreement can be closed.
+        $closedRun = $run !== null && $disagreements === []
+            ? ClosedRunRecord::forRun($this->rootPath, $run, $contract, $session)
+            : null;
+
         $mapReadiness = $this->mapReadiness();
         $references = [
             'board' => $this->boardReference($taskId, $contract, $run, $session, $disagreements),
@@ -146,9 +155,15 @@ final class RunManifestProjector
             'execution_contract' => $this->executionContractReference($taskId),
             'execution_plan' => $this->executionPlanReference($taskId, $contract, $run),
             'edit' => $this->editReference($taskId),
-            'verification' => $this->verificationReference($taskId, $run, $contract, $session, $disagreements),
-            'review' => $this->reviewReference($taskId, $disagreements),
-            'learning' => $this->learningReference($run, $contract, $session, $disagreements),
+            'verification' => $closedRun !== null
+                ? $this->closedVerificationReference($closedRun)
+                : $this->verificationReference($taskId, $run, $contract, $session, $disagreements),
+            'review' => $closedRun !== null
+                ? $this->closedReviewReference($closedRun, $disagreements)
+                : $this->reviewReference($taskId, $disagreements),
+            'learning' => $closedRun !== null
+                ? $this->closedLearningReference($closedRun)
+                : $this->learningReference($run, $contract, $session, $disagreements),
             'outcome_lineage' => [
                 'owner' => 'agent-learning',
                 'state' => $run === null ? 'run_missing' : 'run_bound',
@@ -156,6 +171,19 @@ final class RunManifestProjector
                 'run_id' => $run?->runId,
             ],
         ];
+
+        if ($closedRun !== null) {
+            $references['closure'] = [
+                'owner' => 'agent-loop',
+                'state' => 'closed',
+                'observation_mode' => 'checked',
+                'run_id' => $closedRun->run->runId,
+                'contract_revision' => $closedRun->receipt->contractRevision,
+                'implementation_snapshot' => $closedRun->implementationSnapshot,
+                'amendment_action' => ClosedRunRecord::amendmentAction($taskId),
+                'source' => $this->artifact($closedRun->receipt->path),
+            ];
+        }
 
         $retirement = $run === null ? null : (new RunRetirementStore($this->rootPath))->findForRun($run);
         if ($retirement !== null) {
@@ -1060,6 +1088,106 @@ final class RunManifestProjector
             'state' => 'pending_close',
             'observation_mode' => 'checked',
             'path' => PathResolver::relativeTo($this->rootPath, $store->path($taskId)),
+        ];
+    }
+
+    /** @return array<string, mixed> */
+    private function closedVerificationReference(ClosedRunRecord $closedRun): array
+    {
+        $receipt = $closedRun->receipt;
+
+        return [
+            'owner' => 'agent-loop',
+            'state' => $receipt->verdict === 'satisfied' ? 'passed' : 'accepted_risk',
+            'observation_mode' => 'checked',
+            'run_id' => $receipt->runId,
+            'contract_revision' => $receipt->contractRevision,
+            'implementation_snapshot' => $receipt->implementationSnapshot,
+            'source_session_id' => $receipt->sourceSessionId,
+            'source' => $this->artifact($receipt->path),
+        ];
+    }
+
+    /**
+     * The blind-spot review measured against the implementation the closed Run
+     * attested, not against the workspace, with the same lifecycle words as
+     * WorkflowReviewReportReader.
+     *
+     * @param list<array{code: string, owner: string, message: string, repair_action?: string, repair_invocation?: array{executable: non-empty-string, arguments: list<string>, template: bool}}> $disagreements
+     * @return array<string, mixed>
+     */
+    private function closedReviewReference(ClosedRunRecord $closedRun, array &$disagreements): array
+    {
+        $taskId = $closedRun->run->taskId;
+        $receipt = $closedRun->receipt;
+        try {
+            $artifact = (new ReviewReportReader($this->rootPath))->read(
+                $taskId,
+                (new ProjectLayout($this->rootPath))->recallTaskDirectory($taskId),
+            );
+            $acknowledgement = (new ReviewAcknowledgementStore($this->rootPath))->find($taskId);
+        } catch (Throwable $exception) {
+            $disagreements[] = [
+                'code' => 'review.report_invalid',
+                'owner' => 'agent-recall-compiler',
+                'message' => $exception->getMessage(),
+            ];
+
+            return ['owner' => 'agent-recall-compiler', 'state' => 'invalid', 'observation_mode' => 'checked'];
+        }
+        if ($artifact === null) {
+            return [
+                'owner' => 'agent-recall-compiler',
+                'state' => 'missing',
+                'observation_mode' => 'checked',
+                'path' => (new WorkflowReviewReportReader($this->rootPath))->relativePath($taskId),
+            ];
+        }
+
+        $attested = $closedRun->implementationSnapshot;
+        $reportStatus = $artifact->report->status();
+        $state = $reportStatus;
+        if (
+            $artifact->report->contractRevision !== $receipt->contractRevision
+            || $artifact->report->implementationSnapshot === null
+            || !hash_equals($artifact->report->implementationSnapshot, $attested)
+        ) {
+            $state = 'stale';
+        } elseif (
+            in_array($reportStatus, ['ok', 'warn'], true)
+            && (
+                $acknowledgement === null
+                || $acknowledgement->runId !== $receipt->runId
+                || $acknowledgement->contractRevision !== $receipt->contractRevision
+                || !hash_equals($acknowledgement->implementationSnapshot, $attested)
+                || !hash_equals($acknowledgement->reportSha256, $artifact->sha256)
+            )
+        ) {
+            $state = 'unacknowledged';
+        }
+
+        return [
+            'owner' => 'agent-recall-compiler',
+            'state' => $state,
+            'observation_mode' => 'checked',
+            'source' => $this->artifact($artifact->jsonPath),
+        ];
+    }
+
+    /** @return array<string, mixed> */
+    private function closedLearningReference(ClosedRunRecord $closedRun): array
+    {
+        $decision = $closedRun->learningDecision;
+
+        return [
+            'owner' => 'agent-learning',
+            'state' => 'decided',
+            'decision' => $decision->decision->value,
+            'observation_mode' => 'checked',
+            'run_id' => $decision->runId,
+            'decided_by' => $decision->decidedBy,
+            'decided_at' => $decision->decidedAt,
+            'source' => $this->artifact($decision->path),
         ];
     }
 

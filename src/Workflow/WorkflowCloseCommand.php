@@ -9,6 +9,7 @@ use RuntimeException;
 use Throwable;
 use voku\AgentLoop\PathResolver;
 use voku\AgentLoop\ProjectLayout;
+use voku\AgentLoop\Run\ClosedRunRecord;
 use voku\AgentLoop\Run\GovernedRun;
 use voku\AgentLoop\Run\GovernedRunStore;
 use voku\AgentLoop\Run\RunManifestProjector;
@@ -61,8 +62,10 @@ final readonly class WorkflowCloseCommand
                 throw new RuntimeException('Successful close refused: governed Run is retired.');
             }
             $session = $this->sessionForRun($run);
-            if ($session === null) {
-                $receipt = (new RunVerificationReceiptStore($this->rootPath))->find($taskId->value);
+            // A closed Run is frozen (#1237): closing it again re-inspects nothing.
+            $closedReceipt = ClosedRunRecord::forRun($this->rootPath, $run, $contract, $session)?->receipt;
+            if ($session === null || $closedReceipt !== null) {
+                $receipt = $closedReceipt ?? (new RunVerificationReceiptStore($this->rootPath))->find($taskId->value);
                 if ($receipt !== null) {
                     $manifestPath = $this->refreshCompleteManifest($taskId->value);
                     if ($options['format'] === 'json') {
@@ -80,7 +83,9 @@ final readonly class WorkflowCloseCommand
                         return 0;
                     }
 
-                    echo "[OK] workflow close: Session already pruned; durable close evidence remains at {$manifestPath}\n";
+                    echo $closedReceipt !== null
+                        ? "[OK] workflow close: governed Run is already closed; durable close evidence remains at {$manifestPath}\n"
+                        : "[OK] workflow close: Session already pruned; durable close evidence remains at {$manifestPath}\n";
 
                     return 0;
                 }
