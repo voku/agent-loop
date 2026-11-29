@@ -152,7 +152,9 @@ observed now. The Session validation evidence then says
 `reused, not executed: <stage> attempt <n> passed it on the accepted candidate
 and the identity is unchanged (<receipt>)`. A Run without a `verify` result
 (for example the manual profile) is never reused, and once one command
-executes, the rest execute. When `finish` already recorded a result other than a
+executes, the rest execute. This holds across `finish` calls too: a current pass
+that `finish` itself executed on the snapshot, for example before an
+interrupted `finish`, disables reuse for the commands after it. When `finish` already recorded a result other than a
 pass on the current snapshot, such as a failure before `finish --revalidate`,
 nothing is reused in that run: the commands execute again and their real
 results are recorded.

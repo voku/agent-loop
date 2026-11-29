@@ -20,6 +20,9 @@
     "validated_conclusion": "Architectural deficiency: the documented semantics of a human rejection and the executable continuation diverge. A host that obeys next_action re-plans immediately after a human declined, so the only difference the recorded rejection_kind makes is in the next card's why_now. No test pins the continuation per kind, so the divergence was invisible.",
     "confidence": "high",
     "validation_status": "validated",
-    "status": "validated",
-    "sensitivity": "public"
+    "status": "archived",
+    "sensitivity": "public",
+    "status_reason": "Resolved in code: a Contract rejection now routes to decision_required and TaskContractStore::revise() refuses re-planning without the exact rejected revision (#1269 GH-1241, #1288). Dream review 2026-11-29.",
+    "status_changed_by": "Lars Moelleken",
+    "status_changed_at": "2026-11-29T10:44:39+00:00"
 }

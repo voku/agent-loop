@@ -24,6 +24,9 @@
     "validated_conclusion": "Export profile bookkeeping and include the activation marker in the profile-owned variables removed by deactivation. When the trusted marker survives but helper functions do not, reload only the pinned helper definitions after validating the profile path and state.",
     "confidence": "high",
     "validation_status": "validated",
-    "status": "validated",
-    "sensitivity": "public"
+    "status": "archived",
+    "sensitivity": "public",
+    "status_reason": "Resolved in tooling: .github/workflows/docker-smoke.yml runs docker/test-dotfiles-profile.sh inside the image with a negative control (#1310 GH-1305). Dream review 2026-11-29.",
+    "status_changed_by": "Lars Moelleken",
+    "status_changed_at": "2026-11-29T10:44:39+00:00"
 }
