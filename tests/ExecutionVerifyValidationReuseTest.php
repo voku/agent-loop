@@ -214,6 +214,97 @@ final class ExecutionVerifyValidationReuseTest extends TestCase
         }
     }
 
+    /** @return iterable<string, array{\Closure(VerifyStageRunFixture): void}> */
+    public static function gitMetadataChanges(): iterable
+    {
+        yield 'a commit moves HEAD' => [static function (VerifyStageRunFixture $fixture): void {
+            $fixture->git($fixture->root, 'commit', '-q', '--allow-empty', '-m', 'host commits between the stages');
+        }];
+        yield 'an index-only change' => [static function (VerifyStageRunFixture $fixture): void {
+            $fixture->git($fixture->root, 'update-index', '--chmod=+x', 'prepare.php');
+        }];
+        yield 'a new ref' => [static function (VerifyStageRunFixture $fixture): void {
+            $fixture->git($fixture->root, 'update-ref', 'refs/heads/elsewhere', 'HEAD');
+        }];
+    }
+
+    /** @param \Closure(VerifyStageRunFixture): void $change */
+    #[\PHPUnit\Framework\Attributes\DataProvider('gitMetadataChanges')]
+    public function testChangedGitMetadataMakesVerifyExecute(\Closure $change): void
+    {
+        $fixture = new VerifyStageRunFixture(inPlace: true);
+        try {
+            $counter = $this->counter();
+            $this->reachVerify($fixture, [$this->countingCommand($counter)]);
+            // The whole-tree observation does not depend on Git metadata, but `git diff --exit-code` and similar do.
+            $change($fixture);
+
+            self::assertTrue((new ExecutionGateway($fixture->root))->runDeterministicStage('VER-1', 'verify', $fixture->root)->complete());
+
+            self::assertSame(2, $this->executions($counter));
+            $verify = $this->verifyResult($fixture);
+            self::assertSame([ExecutionEvidenceKind::VALIDATION->value], $this->kinds($fixture, $verify->validationReferences));
+            self::assertStringContainsString('not reused: no matching identity receipt', $verify->summary);
+        } finally {
+            $fixture->remove();
+        }
+    }
+
+    public function testStateChangedDuringThePreReviewCommandRecordsNoReceipt(): void
+    {
+        $fixture = new VerifyStageRunFixture(inPlace: true);
+        try {
+            $counter = $this->counter();
+            $card = '.agent-loop/todo/cards/VER-2.md';
+            // The command itself changes a tracked board card while it runs, as a concurrent task could.
+            $command = 'php -r ' . escapeshellarg(
+                'file_put_contents(' . var_export($counter, true) . ', "x", FILE_APPEND);'
+                . ' file_put_contents(' . var_export($card, true) . ', "- **Validation:** changed " . microtime(true) . "\\n");',
+            );
+            $fixture->reachPreReviewWith(self::VALID, [$command]);
+            mkdir($fixture->root . '/.agent-loop/todo/cards', 0o775, true);
+            file_put_contents($fixture->root . '/' . $card, "- **Validation:** php -l src/Foo.php\n");
+            $fixture->git($fixture->root, 'add', '-f', $card);
+            $gateway = new ExecutionGateway($fixture->root);
+            self::assertSame('review', $gateway->runDeterministicStage('VER-1', 'pre-review-validation', $fixture->root)->currentStageId);
+            foreach (glob($fixture->root . '/.agent-loop/runs/VER-1/execution-evidence/*.json') ?: [] as $path) {
+                $data = json_decode((string) file_get_contents($path), true, 64, JSON_THROW_ON_ERROR);
+                self::assertNotSame(ExecutionEvidenceKind::VALIDATION_IDENTITY->value, is_array($data) ? ($data['evidence_kind'] ?? null) : null, 'no receipt for an identity that changed during the command');
+            }
+            $this->passReview($fixture);
+
+            self::assertTrue($gateway->runDeterministicStage('VER-1', 'verify', $fixture->root)->complete());
+
+            self::assertSame(2, $this->executions($counter));
+            self::assertSame([ExecutionEvidenceKind::VALIDATION->value], $this->kinds($fixture, $this->verifyResult($fixture)->validationReferences));
+        } finally {
+            $fixture->remove();
+        }
+    }
+
+    public function testToolsAreResolvedFromTheWorkspace(): void
+    {
+        $workspace = sys_get_temp_dir() . '/agent-loop-reuse-resolve-' . bin2hex(random_bytes(4));
+        mkdir($workspace, 0o775, true);
+        try {
+            $probes = [];
+            $identity = new ValidationReuseIdentity('.agent-loop', static function (string $probe) use (&$probes): string {
+                $probes[] = $probe;
+
+                return str_contains($probe, 'command -v ') || str_contains($probe, ' ls-files ') ? '' : 'v0';
+            });
+            self::assertNotNull($identity->digest($workspace, 'git-tree-v1:a:b', 'composer ci'));
+
+            $resolutions = array_values(array_filter($probes, static fn (string $probe): bool => str_contains($probe, 'command -v ')));
+            self::assertCount(4, $resolutions, 'php, node, composer and npm');
+            foreach ($resolutions as $probe) {
+                self::assertStringStartsWith('cd ' . escapeshellarg($workspace) . ' && command -v ', $probe);
+            }
+        } finally {
+            exec('rm -rf ' . escapeshellarg($workspace));
+        }
+    }
+
     public function testOnceOneCommandExecutesEveryLaterCommandExecutesToo(): void
     {
         $fixture = new VerifyStageRunFixture(inPlace: true);
@@ -347,7 +438,7 @@ final class ExecutionVerifyValidationReuseTest extends TestCase
         $workspace = sys_get_temp_dir() . '/agent-loop-reuse-identity-' . bin2hex(random_bytes(4));
         mkdir($workspace . '/vendor/composer', 0o775, true);
         try {
-            $identity = new ValidationReuseIdentity('.agent-loop', static fn (string $probe): string => str_starts_with($probe, 'command -v ') || str_contains($probe, ' ls-files ') ? '' : 'v0');
+            $identity = new ValidationReuseIdentity('.agent-loop', static fn (string $probe): string => str_contains($probe, 'command -v ') || str_contains($probe, ' ls-files ') ? '' : 'v0');
             $base = $identity->digest($workspace, 'git-tree-v1:a:b', 'composer ci');
             self::assertNotNull($base);
             self::assertSame($base, $identity->digest($workspace, 'git-tree-v1:a:b', 'composer ci'), 'the identity is deterministic');
@@ -356,9 +447,9 @@ final class ExecutionVerifyValidationReuseTest extends TestCase
             file_put_contents($workspace . '/vendor/composer/installed.json', '{}');
             self::assertNotSame($base, $identity->digest($workspace, 'git-tree-v1:a:b', 'composer ci'), 'present differs from absent');
 
-            $unknownToolchain = new ValidationReuseIdentity('.agent-loop', static fn (string $probe): string => str_starts_with($probe, 'command -v ') ? '/no/such/php' : '');
+            $unknownToolchain = new ValidationReuseIdentity('.agent-loop', static fn (string $probe): string => str_contains($probe, 'command -v ') ? '/no/such/php' : '');
             self::assertNull($unknownToolchain->digest($workspace, 'git-tree-v1:a:b', 'composer ci'), 'an unresolvable toolchain is never reused');
-            $noStateRoot = new ValidationReuseIdentity(null, static fn (string $probe): string => str_starts_with($probe, 'command -v ') ? '' : 'v0');
+            $noStateRoot = new ValidationReuseIdentity(null, static fn (string $probe): string => str_contains($probe, 'command -v ') ? '' : 'v0');
             self::assertNull($noStateRoot->digest($workspace, 'git-tree-v1:a:b', 'composer ci'), 'a state root outside the workspace leaves the identity unknown');
         } finally {
             exec('rm -rf ' . escapeshellarg($workspace));
