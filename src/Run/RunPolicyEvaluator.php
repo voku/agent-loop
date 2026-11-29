@@ -456,6 +456,14 @@ final readonly class RunPolicyEvaluator
                 ? $this->command('agent-loop', ['session', 'close', $sessionId, '--status', 'dropped'])
                 : $this->command('agent-loop', ['workflow', 'status', $taskId, '--format=json']);
         }
+        if (
+            $this->referenceState($references, 'contract') === 'missing'
+            && $this->referenceState($references, 'board') === RunManifestProjector::ARCHIVED_COMPLETED
+        ) {
+            // A human archived the card as completed work: nothing is left to do, and no
+            // completion is claimed for Loop either (GH-1325). Restoring the card reopens it.
+            return ['action' => 'none', 'kind' => RunPolicyEvaluation::KIND_NONE, 'invocation' => null];
+        }
         if ($this->referenceState($references, 'contract') === 'missing') {
             return $this->command(
                 'agent-loop',

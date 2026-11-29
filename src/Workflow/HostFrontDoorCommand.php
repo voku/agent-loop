@@ -284,6 +284,9 @@ final readonly class HostFrontDoorCommand
                 'owner' => 'agent-loop',
                 'message' => $preparationFailure->getMessage(),
             ]];
+        } elseif ($policy->blockers !== []) {
+            // Same blockers as finish, so both build the same decision card (GH-1325).
+            $payload['blockers'] = $policy->blockers;
         }
 
         if ($format === 'json') {
