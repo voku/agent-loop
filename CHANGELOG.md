@@ -1,5 +1,9 @@
 ## [Unreleased]
 
+### Added
+
+- A focused-test addition can name the acceptance criterion it claims to cover (#1263). `workflow plan <task> --supersede --add-scope <test> --add-scope-covers <test>=<n>` (a 1-based criterion number, or `sha256:<digest>` of the criterion text) records the claim on the carried revision as `scope_extension.coverage_claims` (`path`, `criterion_sha256`); chained carries keep earlier claims, and the Contract decoder refuses a claim whose path is not a carried focused test, whose digest matches no acceptance criterion, or that repeats. `workflow plan` refuses such a claim, or a malformed one, without writing a revision, and warns when the revision does not carry an approval and the claims were therefore not recorded. `WorkflowReviewPreparer` passes the claims to agent-recall-compiler as `ReviewCoverageClaim`, so the blind-spot review prompt lists them under "Focused-test coverage claims (unverified)", and the correctness and blind-spot review stage prompts list each claim as quoted JSON data with the instruction to verify it and report criteria without a claim. Claims are unverified assertions, never evidence or approval; without claims every prompt is unchanged. Loop requires `voku/agent-recall-compiler` `^0.29.16`.
+
 ### Changed
 
 - New `TaskContract::isRetirableRejection()` (rejected, not a change request, not retired) is the one rule behind the projected `retire_rejected_contract` action and the Contract-rejection card's `contract_retirable` subject, with no behaviour change. A test checks for every Contract state that the projection offers retire exactly when `retireRejectedContract()` accepts it, and `docs/workflow/humans.md` now names the service method and the projected action for embedding hosts (#1362).
@@ -26,6 +30,7 @@
 
 ### Tests
 
+- `FocusedTestCoverageClaimTest` covers recording a claim by number and digest, a chained carry, the unchanged extension without claims, every refusal without a written revision, the warning without a carry, a hand-edited claim that fails to decode, the blind-spot review prompt with and without claims, and the correctness-review stage prompt (#1263).
 - `UnreadableSessionRecoveryTest` covers `workflow plan`, `enter` (with and without a Run), the `finish` closeout and `finish --finding` failing on an unreadable Session of the task or of another task, the text output, text-mode `enter` with HTML decision presentation, shell quoting of the rerun command, the close verify gate, that `quick` names no rerun of itself, and that a healthy `enter` and a `finish` before the close with another task's unreadable Session are unchanged (#1263).
 - Projector-level tests pin the single Learning decision read (#1350). A test fails when the projection's reader stops memoizing or stops reaching close readiness, the closed-Run check or the completed-candidate drift check. `RunManifestProjector` takes an optional Learning decision finder for this.
 - `WorkflowDecisionCardServiceMapTest` classifies every choice id `WorkflowDecisionCardFactory` can project: the `WorkflowHumanDecisionService` method that records it, a choice that records nothing, another owner's command, or a named CLI-only gap (`accept_risk`, `replan`, `retire`, `supersede`). A new choice fails the test until it is classified, so it cannot ship CLI-only unnoticed (#1355).

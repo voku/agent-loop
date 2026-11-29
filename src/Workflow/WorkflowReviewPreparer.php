@@ -55,6 +55,8 @@ final readonly class WorkflowReviewPreparer
             contractRevision: $contract->revision,
             implementationSnapshot: $snapshot->digest,
             promptOptions: new ReviewPromptOptions($prompting['language'], $prompting['blindspots']['tone']),
+            // Unverified implementing-agent claims for the review prompt; Recall keeps them out of the report.
+            coverageClaims: FocusedTestCoverageClaims::forContract($contract),
         );
 
         $prepared = $reader->read($contract->taskId);
