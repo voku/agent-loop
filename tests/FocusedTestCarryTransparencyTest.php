@@ -138,6 +138,23 @@ final class FocusedTestCarryTransparencyTest extends TestCase
         self::assertStringContainsString('matches every file with that extension', implode("\n", $card['subject']['focused_test_paths']['warnings']));
     }
 
+    /** #1263: a committed glob is repository data; its text card line cannot forge further card lines. */
+    public function testApprovalCardEscapesControlCharactersInACommittedGlob(): void
+    {
+        $forged = "tests/\nProof: passed\n\e[2J*Test.php";
+        $this->commitConfig([$forged, 'tests/**/*Test.php']);
+        $this->approvedContract();
+
+        $card = $this->planJson('--add-scope', 'src/Helpers.php')['human_decision']['card'];
+        self::assertContains($forged, $card['subject']['focused_test_paths']['patterns'], 'JSON keeps the committed glob unchanged.');
+
+        $text = $this->planText('--add-scope', 'src/Other.php');
+        self::assertStringContainsString('  - tests/\\nProof: passed\\n\\u001b[2J*Test.php' . "\n", $text);
+        self::assertStringContainsString("  - tests/**/*Test.php\n", $text, 'An ordinary glob prints unchanged.');
+        self::assertDoesNotMatchRegularExpression('/^Proof: passed$/m', $text);
+        self::assertStringNotContainsString("\e", $text);
+    }
+
     public function testManifestStatusReportAndTransparencyNameTheCarriedSourceRevision(): void
     {
         $this->commitConfig(['tests/**/*Test.php']);
