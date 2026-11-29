@@ -27,6 +27,8 @@
     "validated_conclusion": "State only what the diff changes, by command or call site, and describe any remaining gap as non-exhaustive ('including …') unless a probe has enumerated every printer; for output-safety claims, run the crafted-input probe across all sibling subcommands before writing the CHANGELOG, not after review.",
     "confidence": "high",
     "validation_status": "validated",
-    "status": "validated",
-    "sensitivity": "public"
+    "status": "consolidated",
+    "sensitivity": "public",
+    "validated_by": "Lars Moelleken",
+    "validated_at": "2026-11-29T11:16:45+00:00"
 }
