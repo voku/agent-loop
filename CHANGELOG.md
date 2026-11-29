@@ -1,5 +1,9 @@
 ## [Unreleased]
 
+### Tests
+
+- The Docker image smoke workflow now runs `docker/test-dotfiles-profile.sh` inside the agent-loop image through the entrypoint (`--exec`), and the script checks that the bundled agent-dotfiles helpers survive an `sh -c 'exec bash …'` hop, where a POSIX shell drops exported Bash functions. Before, the script was never run in CI and crossed only Bash-to-Bash boundaries, so it could not detect a lost restore loop. On every run a negative control mounts a copy of `docker/container-bash-env.sh` without that restore loop and requires the check to fail at the `sh` boundary (#1305).
+
 ## [0.20.113] - 2026-11-29
 
 ### Added
