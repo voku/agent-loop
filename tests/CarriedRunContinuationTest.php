@@ -9,6 +9,8 @@ use PHPUnit\Framework\TestCase;
 use RuntimeException;
 use voku\AgentLearning\RunLearningDecisionStatus;
 use voku\AgentLearning\RunLearningDecisionStore;
+use voku\AgentLoop\Execution\ExecutionProfileSelectionStore;
+use voku\AgentLoop\Execution\ExecutionProfileName;
 use voku\AgentLoop\Execution\ExecutionGateway;
 use voku\AgentLoop\Execution\ExecutionPlanStore;
 use voku\AgentLoop\Execution\ExecutionStateStore;
@@ -228,6 +230,16 @@ final class CarriedRunContinuationTest extends TestCase
         self::assertNotNull($current);
         self::assertContains('tests/FooTest.php', $current->scope);
         self::assertNull($service->resolveAttention(self::TASK, $current->attention->id, 'lars', 'Proceed.', $current)->attention);
+    }
+
+    /** A human's execution-profile selection for the carried revision is never silently replaced by the kept plan. */
+    public function testAProfileSelectedForTheCarriedRevisionRefusesTheContinuation(): void
+    {
+        $this->enteredAtBuild();
+        $this->planJson('--add-scope', 'tests/FooTest.php');
+        (new ExecutionProfileSelectionStore($this->root))->select(self::TASK, ExecutionProfileName::HARDENED, 'lars');
+
+        $this->assertRefusedWithoutChangingTheRun('execution profile hardened is selected for revision 2');
     }
 
     /**

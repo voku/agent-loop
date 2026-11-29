@@ -11,6 +11,7 @@ use RuntimeException;
 use voku\AgentLearning\RunLearningDecisionStore;
 use voku\AgentLoop\Execution\AttentionResolutionStore;
 use voku\AgentLoop\Execution\ExecutionPlanStore;
+use voku\AgentLoop\Execution\ExecutionProfileSelectionStore;
 use voku\AgentLoop\Execution\ExecutionStateStore;
 use voku\AgentLoop\Init\InitContractSettings;
 use voku\AgentLoop\PathResolver;
@@ -258,6 +259,19 @@ final class GovernedRunStore
         $plan = (new ExecutionPlanStore($this->rootPath))->find($run->taskId);
         if ($plan !== null && !$plan->isBoundToRun($run)) {
             throw $refuse('its execution plan is not bound to the Run');
+        }
+        // The kept plan fixes the execution profile; a human who selected another one for the carried
+        // revision must get it through a new, human-approved revision, never a silently kept plan.
+        if ($plan !== null) {
+            $selected = (new ExecutionProfileSelectionStore($this->rootPath))->resolve($contract);
+            if ($selected !== $plan->profile) {
+                throw $refuse(sprintf(
+                    'execution profile %s is selected for revision %d, but the Run\'s execution plan uses %s',
+                    $selected->value,
+                    $contract->revision,
+                    $plan->profile->value,
+                ));
+            }
         }
         $state = (new ExecutionStateStore($this->rootPath))->find($run->taskId);
         $attention = $state !== null && $state->runId === $run->runId ? $state->attention : null;
