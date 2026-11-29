@@ -77,7 +77,7 @@ final readonly class HookConfigTrustStore
                 $relativeConfig,
                 $currentDigest,
                 self::origin($root, $relativeConfig, $content),
-                $relativeConfig,
+                self::shellWord($relativeConfig),
                 $currentDigest,
             ));
         }
@@ -89,7 +89,7 @@ final readonly class HookConfigTrustStore
                 $trustedDigest,
                 $currentDigest,
                 self::origin($root, $relativeConfig, $content),
-                $relativeConfig,
+                self::shellWord($relativeConfig),
                 $currentDigest,
             ));
         }
@@ -97,15 +97,22 @@ final readonly class HookConfigTrustStore
 
     /**
      * Where the checked bytes came from, so a reviewer can inspect exactly them: the last commit
-     * that changed the file when they equal its HEAD blob, otherwise an explicit "not from a commit".
+     * that changed the file when they equal its HEAD blob. Otherwise Git did not attribute them,
+     * whether they differ, the path is not in HEAD or Git could not answer.
      */
     private static function origin(string $root, string $relativeConfig, string $content): string
     {
         $commit = GitWorkTree::lastCommitOfFileWithBytes($root, str_replace(DIRECTORY_SEPARATOR, '/', $relativeConfig), $content);
 
         return $commit === null
-            ? '; the current bytes are not from a commit'
+            ? '; Git did not attribute the current bytes to a commit'
             : '; the current bytes are from commit ' . $commit;
+    }
+
+    /** A path as one shell word, quoted only when it needs it, so the suggested command can be pasted. */
+    private static function shellWord(string $path): string
+    {
+        return preg_match('#^[A-Za-z0-9._/@%+=:,-]+$#D', $path) === 1 ? $path : "'" . str_replace("'", "'\\''", $path) . "'";
     }
 
     private static function defaultStorePath(): string

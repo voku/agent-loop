@@ -74,21 +74,53 @@ final readonly class GitHooksCli
      */
     private function runTrust(array $tokens): int
     {
+        $this->assertOnlyTrustOptions($tokens);
+        if (count(preg_grep('/^--config(?:=|$)/D', $tokens) ?: []) > 1) {
+            throw new InvalidArgumentException('--config may be given once; trust was not recorded.');
+        }
         $configPath = $this->resolveConfigPath(OptionTokens::value($tokens, 'config'));
-        $expectedValues = OptionTokens::values($tokens, 'expect-sha256');
-        if (count($expectedValues) > 1) {
+        // Count every occurrence, not only non-empty values: OptionTokens drops an empty value, so
+        // `--expect-sha256= --expect-sha256=<hex>` or a bare option would otherwise slip through.
+        $mentions = count(preg_grep('/^--expect-sha256(?:=|$)/D', $tokens) ?: []);
+        if ($mentions > 1) {
             throw new InvalidArgumentException('--expect-sha256 may be given once; trust was not recorded.');
         }
-        $expected = $expectedValues[0] ?? null;
-        // OptionTokens drops an empty value, so a bare or empty option (an unset shell variable)
-        // would otherwise reach trust() as "no expectation" and record unreviewed bytes.
-        if ($expected === null && preg_grep('/^--expect-sha256(?:=|$)/D', $tokens) !== []) {
+        $expected = OptionTokens::value($tokens, 'expect-sha256');
+        if ($expected === null && $mentions === 1) {
             throw new InvalidArgumentException('--expect-sha256 needs the reviewed digest; trust was not recorded.');
         }
         $digest = $this->trustStore->trust($this->rootPath, $configPath, $expected);
         echo 'Hook configuration trusted: ' . $configPath . ' (sha256:' . $digest . ")\n";
 
         return 0;
+    }
+
+    /**
+     * Trust records shell-command authority, so an option it does not know (a misspelled
+     * `--expected-sha256`) must not be ignored and leave the check silently off.
+     *
+     * @param list<string> $tokens
+     */
+    private function assertOnlyTrustOptions(array $tokens): void
+    {
+        $count = count($tokens);
+        for ($i = 0; $i < $count; ++$i) {
+            $token = $tokens[$i];
+            if (preg_match('/^--(?:config|expect-sha256)=/', $token) === 1) {
+                continue;
+            }
+            if ($token === '--config' || $token === '--expect-sha256') {
+                // The space-separated form consumes the next token when it is a value.
+                if (isset($tokens[$i + 1]) && !str_starts_with($tokens[$i + 1], '--')) {
+                    ++$i;
+                }
+                continue;
+            }
+            throw new InvalidArgumentException(sprintf(
+                'Unknown githooks trust argument: %s (known: --config, --expect-sha256); trust was not recorded.',
+                $token,
+            ));
+        }
     }
 
     private function loadTrustedConfig(string $configPath, bool $postCommit): GitHookConfig
