@@ -1,5 +1,7 @@
 ## [Unreleased]
 
+## [0.21.2] - 2026-11-29
+
 ### Added
 
 - The completion-protocol template of a review stage (role capability `review` or `architecture-review`, the same predicate `ExecutionStageResultAuthority` uses to accept observations) now shows an `observations` list, and the review instruction names it next to `--observation` (#1120). A marker-driven reviewer, as under agent-loop-runner, therefore gets one instruction for recording non-blocking findings so that finish can route them to Learning. Before, the instruction named only `--observation` on `pipeline submit` while the marker template had no place for them. Other stages keep the four-field template. A Runner-driven review needs agent-loop-runner 0.1.14 or later; earlier Runner versions refuse the extra key.
