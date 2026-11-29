@@ -146,10 +146,11 @@ final class WorkflowHumanDecisionProjectorTest extends TestCase
     }
 
     /**
-     * GH-1241: the rejection card offers workflow retire only for a Run the owner
-     * would still retire. A retired Run's retirement command would always fail.
+     * GH-1241: the rejection card offers retiring the exact rejected revision until it is
+     * retired, whether or not an older Run is still open; once retired, the task is terminal
+     * and no decision is projected at all.
      */
-    public function testARejectionOffersRetireOnlyForAStillOpenRun(): void
+    public function testARejectionOffersRetiringTheExactRevisionUntilItIsRetired(): void
     {
         $store = new TaskContractStore($this->root);
         $sessions = new \voku\AgentSession\SessionStore();
@@ -159,15 +160,21 @@ final class WorkflowHumanDecisionProjectorTest extends TestCase
         $store->revise('DECISION-3', 'Keep it explicit, v2.', ['src/Workflow'], [], ['composer ci'], 'codex');
         $store->reject('DECISION-3', 'Lars', 2, 'Not this way.');
 
+        $retire = 'agent-loop workflow retire DECISION-3 --revision 2 --status abandoned --reason <reason> --by <named-human>';
         $choices = $this->rejectionChoices();
-        self::assertArrayHasKey('retire', $choices, 'The open Run can still be retired.');
-        self::assertSame('agent-loop workflow retire DECISION-3 --status abandoned --reason <reason> --by <actor>', $choices['retire']);
+        self::assertSame($retire, $choices['retire'] ?? null, 'The open Run is retired with the revision.');
 
+        // A plain Run retirement leaves the rejected revision itself still retirable.
         (new \voku\AgentLoop\Run\RunRetirementStore($this->root))->record($run, 'abandoned', 'Human stopped it.', 'lars');
         $choices = $this->rejectionChoices();
-        self::assertArrayNotHasKey('retire', $choices, 'A retired Run cannot be retired again.');
+        self::assertSame($retire, $choices['retire'] ?? null);
         self::assertArrayHasKey('replan', $choices);
         self::assertArrayHasKey('keep_blocked', $choices);
+
+        $store->retireRejected('DECISION-3', 2, 'abandoned', 'Ends here.', 'Lars');
+        $manifest = (new \voku\AgentLoop\Run\RunManifestProjector($this->root))->project('DECISION-3');
+        self::assertSame('retired', $manifest->state);
+        self::assertNull((new WorkflowHumanDecisionProjector($this->root))->projectManifest($manifest));
     }
 
     /** @return array<string, string|null> */

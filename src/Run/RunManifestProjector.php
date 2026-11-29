@@ -161,7 +161,23 @@ final class RunManifestProjector
         ];
 
         $retirement = $run === null ? null : (new RunRetirementStore($this->rootPath))->findForRun($run);
-        if ($retirement !== null) {
+        if ($contract !== null && $contract->isRetired()) {
+            // A human retired the current rejected revision: that Contract-level decision is the
+            // task's terminal state, with or without a Run, and outranks a Run-level retirement.
+            $references['retirement'] = [
+                'owner' => 'agent-loop',
+                'state' => 'retired',
+                'observation_mode' => 'checked',
+                'scope' => 'contract',
+                'contract_revision' => $contract->revision,
+                'status' => 'abandoned',
+                'reason' => $contract->retirementReason,
+                'retired_by' => $contract->retiredBy,
+                'retired_at' => $contract->retiredAt,
+                'recorded_by' => $contract->retirementRecordedBy,
+                'run_id' => $retirement?->runId,
+            ];
+        } elseif ($retirement !== null) {
             $references['retirement'] = [
                 'owner' => 'agent-loop',
                 'state' => 'retired',
