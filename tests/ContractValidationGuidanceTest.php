@@ -89,6 +89,8 @@ final class ContractValidationGuidanceTest extends TestCase
 
         mkdir($this->root . '/vendor/bin', 0o775, true);
         file_put_contents($this->root . '/vendor/bin/phpunit', "#!/bin/sh\n");
+        self::assertSame(['not_runnable'], array_column($this->guidance()->evaluate(['vendor/bin/phpunit'], $base)['findings'], 'code'), 'A file without the execute bit cannot be started.');
+        chmod($this->root . '/vendor/bin/phpunit', 0o755);
         self::assertSame([], $this->guidance()->evaluate(['vendor/bin/phpunit', './vendor/bin/phpunit'], $base)['findings']);
     }
 
@@ -136,7 +138,9 @@ final class ContractValidationGuidanceTest extends TestCase
             '[WARN] init config: contract.validation.prepare entries must be non-empty one-line commands; one ignored',
             '[WARN] init config: contract.validation.checks must be a list of commands; ignored',
         ], $result['warnings']);
-        self::assertSame(['prepare' => ['composer install'], 'checks' => []], (new InitConfigLoader($this->root))->load($this->root . '/.agent-loop/init.json')['contract']['validation']);
+        $loaded = (new InitConfigLoader($this->root))->load($this->root . '/.agent-loop/init.json');
+        self::assertSame(['prepare' => ['composer install'], 'checks' => []], $loaded['contract']['validation']);
+        self::assertSame([], $loaded['warnings'], 'Advisory guidance problems must not become config warnings, which make ProjectLayout refuse a Run.');
     }
 
     public function testPlanWarnsAndTheApprovalCardShowsTheGuidance(): void
@@ -164,16 +168,15 @@ final class ContractValidationGuidanceTest extends TestCase
         self::assertStringContainsString('[WARN] workflow plan: init config: contract.validation.checks must be a list of commands; ignored (in .agent-loop/init.json as committed at the Contract base commit)', $plan);
         self::assertStringNotContainsString('[WARN] workflow plan: [WARN]', $plan);
 
-        // quick itself refuses an invalid init config before it gets here (ProjectLayout fails closed on any
-        // config warning), so its text output is checked with valid guidance and a finding instead.
-        $this->commit(self::GUIDANCE);
+        // Invalid guidance is advisory: quick still prepares its Run and reports the problem once.
         ob_start();
         try {
-            (new HostFrontDoorCommand($this->root))->run('quick', ['QUICK-TEXT', 'Fix Foo', '--file=src/Foo.php']);
+            $exit = (new HostFrontDoorCommand($this->root))->run('quick', ['QUICK-TEXT', 'Fix Foo', '--file=src/Foo.php']);
         } finally {
             $quick = (string) ob_get_clean();
         }
-        self::assertStringContainsString("\n[WARN] validation omits the project check declared in contract.validation.checks: composer ci\n", $quick);
+        self::assertSame(0, $exit, $quick);
+        self::assertStringContainsString('[WARN] init config: contract.validation.checks must be a list of commands; ignored (in .agent-loop/init.json as committed at the Contract base commit)', $quick);
         self::assertStringNotContainsString('[WARN] [WARN]', $quick);
     }
 

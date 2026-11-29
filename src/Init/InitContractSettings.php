@@ -42,12 +42,16 @@ final readonly class InitContractSettings
      */
     public function read(mixed $shape, array &$warnings): array
     {
+        $advisoryWarnings = [];
+
         return [
             'focused_test_paths' => array_map(
                 static fn (FocusedTestPathPattern $pattern): string => $pattern->pattern,
                 $this->patterns($shape, $warnings),
             ),
-            'validation' => $shape instanceof stdClass ? self::validation($shape, $warnings) : ['prepare' => [], 'checks' => []],
+            // Advisory guidance: its own problems are reported where it is compared (ContractValidationGuidance, from the
+            // committed file), never added to the config warnings that make ProjectLayout refuse a Run.
+            'validation' => $shape instanceof stdClass ? self::validation($shape, $advisoryWarnings) : ['prepare' => [], 'checks' => []],
         ];
     }
 

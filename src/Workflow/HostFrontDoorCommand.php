@@ -1538,10 +1538,10 @@ final readonly class HostFrontDoorCommand
      *
      * - A PHP file gets `php -l`.
      * - Other files get the project's declared `contract.validation.checks`, as committed at HEAD.
-     * - Without declared checks, they get a check of their own: a JSON parse for `.json`, and
-     *   `git diff --check` against the base commit for the rest, with git's whitespace rules switched
-     *   off, so it fails only on left-over conflict markers. It sees tracked files only: a file that
-     *   was never added passes until it is.
+     * - Without declared checks, they get a check of their own: a JSON parse for `.json` (a deleted file
+     *   passes), `git diff --check` against the base commit for a file that commit tracks, with git's
+     *   whitespace rules switched off so it fails only on left-over conflict markers, and for a file it
+     *   does not track a scan for an opening or closing conflict marker line.
      *
      * Before this, every non-PHP file got `git status --porcelain`, which proves nothing about the change.
      *
@@ -1573,10 +1573,17 @@ final readonly class HostFrontDoorCommand
             return [...$validations, 'git status --porcelain'];
         }
         foreach ($other as $file) {
-            $validations[] = str_ends_with(strtolower($file), '.json')
-                ? 'php -r ' . escapeshellarg('json_decode((string) file_get_contents($argv[1]), flags: JSON_THROW_ON_ERROR);') . ' -- ' . escapeshellarg($file)
+            if (str_ends_with(strtolower($file), '.json')) {
+                // A file deleted by the change has nothing left to parse; that deletion is a valid change.
+                $validations[] = 'php -r ' . escapeshellarg('if (is_file($argv[1])) { json_decode((string) file_get_contents($argv[1]), flags: JSON_THROW_ON_ERROR); }') . ' -- ' . escapeshellarg($file);
+            } elseif (GitWorkTree::tracksPathAt($this->rootPath, $baseCommit, $file)) {
                 // Whitespace rules are switched off: a Markdown hard line break or a CRLF file is a valid change.
-                : 'git -c core.whitespace=-trailing-space,-space-before-tab,cr-at-eol diff --check ' . escapeshellarg($baseCommit) . ' -- ' . escapeshellarg($file);
+                $validations[] = 'git -c core.whitespace=-trailing-space,-space-before-tab,cr-at-eol diff --check ' . escapeshellarg($baseCommit) . ' -- ' . escapeshellarg($file);
+            } else {
+                // git diff never sees a file the base commit does not track, so scan it for an opening or closing
+                // conflict marker. `=======` alone is left out: it is also a Markdown heading underline.
+                $validations[] = 'php -r ' . escapeshellarg('exit(is_file($argv[1]) && preg_match(\'/^(<{7}|>{7})( |$)/m\', (string) file_get_contents($argv[1])) === 1 ? 1 : 0);') . ' -- ' . escapeshellarg($file);
+            }
         }
 
         return $validations;

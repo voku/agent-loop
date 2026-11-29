@@ -55,6 +55,30 @@ final class QuickDefaultValidationTest extends TestCase
         self::assertNotSame(0, $this->exitCode($validation[0]), 'Invalid JSON must fail the check.');
     }
 
+    public function testAnUntrackedFileGetsAConflictMarkerScan(): void
+    {
+        $this->commit('{}');
+        file_put_contents($this->root . '/src/new.md', "Title\n=======\n\ntext  \n");
+
+        $validation = $this->quick('QUICK-NEW', 'src/new.md')['validation'];
+
+        self::assertCount(1, $validation);
+        self::assertStringStartsWith('php -r ', $validation[0]);
+        self::assertSame(0, $this->exitCode($validation[0]), 'A Markdown heading underline and a hard line break are not conflict markers.');
+        file_put_contents($this->root . '/src/new.md', "<<<<<<< ours\na\n=======\nb\n>>>>>>> theirs\n");
+        self::assertNotSame(0, $this->exitCode($validation[0]), 'git diff never sees an untracked file, so the scan must catch the marker.');
+    }
+
+    public function testADeletedJsonFilePassesItsParseCheck(): void
+    {
+        $this->commit('{}');
+
+        $validation = $this->quick('QUICK-DEL', 'src/config.json')['validation'];
+        unlink($this->root . '/src/config.json');
+
+        self::assertSame(0, $this->exitCode($validation[0]), 'Deleting the file is a valid change.');
+    }
+
     public function testDeclaredProjectChecksReplaceTheFallbackForNonPhpFilesAndPhpKeepsLint(): void
     {
         $this->commit('{"contract": {"validation": {"checks": ["npm test"]}}}');

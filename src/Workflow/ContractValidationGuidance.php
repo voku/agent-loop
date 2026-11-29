@@ -144,8 +144,12 @@ final readonly class ContractValidationGuidance
 
     private function executableFinding(string $executable, bool $prepareDeclared, bool $preparedSoFar): ?string
     {
-        if (str_starts_with($executable, '/') || preg_match('#^[A-Za-z]:[\\\\/]#', $executable) === 1) {
-            return is_file($executable) ? null : self::NOT_RUNNABLE;
+        if (DIRECTORY_SEPARATOR === '\\') {
+            // A native Windows path such as `.\vendor\bin\phpunit.bat` is a path, not a bare name.
+            $executable = str_replace('\\', '/', $executable);
+        }
+        if (str_starts_with($executable, '/') || preg_match('#^[A-Za-z]:/#', $executable) === 1) {
+            return self::runnableFile($executable) ? null : self::NOT_RUNNABLE;
         }
         if (!str_contains($executable, '/')) {
             return in_array($executable, self::SHELL_WORDS, true) || $this->onSearchPath($executable) ? null : self::NOT_RUNNABLE;
@@ -156,11 +160,17 @@ final readonly class ContractValidationGuidance
         if ($ignored && $prepareDeclared && !$preparedSoFar) {
             return self::PREPARATION_MISSING;
         }
-        if (is_file(PathResolver::join($this->rootPath, $relative)) || ($ignored && $preparedSoFar)) {
+        if (self::runnableFile(PathResolver::join($this->rootPath, $relative)) || ($ignored && $preparedSoFar)) {
             return null;
         }
 
         return self::NOT_RUNNABLE;
+    }
+
+    /** A file the shell can start: Unix needs the execute bit, Windows has none. */
+    private static function runnableFile(string $path): bool
+    {
+        return is_file($path) && (DIRECTORY_SEPARATOR === '\\' || is_executable($path));
     }
 
     /** Resolved like `HostRuntimeProbe`: with `PATHEXT` extensions on Windows, where the executable bit does not exist. */
