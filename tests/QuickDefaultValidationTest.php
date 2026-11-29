@@ -65,8 +65,37 @@ final class QuickDefaultValidationTest extends TestCase
         self::assertCount(1, $validation);
         self::assertStringStartsWith('php -r ', $validation[0]);
         self::assertSame(0, $this->exitCode($validation[0]), 'A Markdown heading underline and a hard line break are not conflict markers.');
+        file_put_contents($this->root . '/src/new.md', "<<<<<<<\r\na\n");
+        self::assertNotSame(0, $this->exitCode($validation[0]), 'A bare marker with a CRLF line end is still a marker.');
         file_put_contents($this->root . '/src/new.md', "<<<<<<< ours\na\n=======\nb\n>>>>>>> theirs\n");
         self::assertNotSame(0, $this->exitCode($validation[0]), 'git diff never sees an untracked file, so the scan must catch the marker.');
+    }
+
+    public function testATrackedFileInASubdirectoryProjectGetsTheDiffCheck(): void
+    {
+        $repository = $this->root . '-repo';
+        mkdir($repository, 0o775, true);
+        rename($this->root, $repository . '/sub');
+        mkdir($this->root, 0o775, true);
+        try {
+            $project = $repository . '/sub';
+            mkdir($project . '/.agent-loop', 0o775, true);
+            file_put_contents($project . '/.agent-loop/init.json', '{}');
+            $git = 'git -C ' . escapeshellarg($repository) . ' -c user.email=x@y.test -c user.name=X ';
+            exec('git init -q ' . escapeshellarg($repository) . ' && ' . $git . 'add -A && ' . $git . 'commit -qm base 2>&1', $output, $exit);
+            self::assertSame(0, $exit, implode("\n", $output));
+
+            ob_start();
+            try {
+                (new HostFrontDoorCommand($project))->run('quick', ['QUICK-SUB', 'Change it', '--file=src/app.ts', '--format=json']);
+            } finally {
+                $payload = json_decode((string) ob_get_clean(), true, 512, JSON_THROW_ON_ERROR);
+            }
+
+            self::assertStringStartsWith('git -c core.whitespace=', $payload['validation'][0], 'A file tracked under the project subdirectory is tracked, not scanned as untracked.');
+        } finally {
+            exec('rm -rf ' . escapeshellarg($repository));
+        }
     }
 
     public function testADeletedJsonFilePassesItsParseCheck(): void

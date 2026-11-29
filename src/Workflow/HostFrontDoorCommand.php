@@ -1576,13 +1576,14 @@ final readonly class HostFrontDoorCommand
             if (str_ends_with(strtolower($file), '.json')) {
                 // A file deleted by the change has nothing left to parse; that deletion is a valid change.
                 $validations[] = 'php -r ' . escapeshellarg('if (is_file($argv[1])) { json_decode((string) file_get_contents($argv[1]), flags: JSON_THROW_ON_ERROR); }') . ' -- ' . escapeshellarg($file);
-            } elseif (GitWorkTree::tracksPathAt($this->rootPath, $baseCommit, $file)) {
+            } elseif (GitWorkTree::tracksPathAt($this->rootPath, $baseCommit, './' . $file)) {
+                // `./` resolves the path from the project root, which can be a repository subdirectory.
                 // Whitespace rules are switched off: a Markdown hard line break or a CRLF file is a valid change.
                 $validations[] = 'git -c core.whitespace=-trailing-space,-space-before-tab,cr-at-eol diff --check ' . escapeshellarg($baseCommit) . ' -- ' . escapeshellarg($file);
             } else {
                 // git diff never sees a file the base commit does not track, so scan it for an opening or closing
                 // conflict marker. `=======` alone is left out: it is also a Markdown heading underline.
-                $validations[] = 'php -r ' . escapeshellarg('exit(is_file($argv[1]) && preg_match(\'/^(<{7}|>{7})( |$)/m\', (string) file_get_contents($argv[1])) === 1 ? 1 : 0);') . ' -- ' . escapeshellarg($file);
+                $validations[] = 'php -r ' . escapeshellarg('exit(is_file($argv[1]) && preg_match(\'/^(<{7}|>{7})( |\\r?$)/m\', (string) file_get_contents($argv[1])) === 1 ? 1 : 0);') . ' -- ' . escapeshellarg($file);
             }
         }
 
