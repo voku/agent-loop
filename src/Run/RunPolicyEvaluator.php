@@ -601,24 +601,9 @@ final readonly class RunPolicyEvaluator
             // Recorded review observations make no_durable_learning a refused
             // choice, so the template does not offer it.
             $observed = ($references['learning']['review_observations'] ?? $references['verification']['learning_disposition']['review_observations'] ?? []) !== [];
+            $invocation = RunLearningDispositionTemplate::invocation($taskId, $observed);
 
-            return $this->command(
-                'agent-loop',
-                [
-                    'finish',
-                    $taskId,
-                    '--learning',
-                    $observed ? '<findings_recorded|follow_up_required>' : '<no_durable_learning|findings_recorded|follow_up_required>',
-                    '--by',
-                    '<actor>',
-                    '[--finding',
-                    '<finding-id>',
-                    '...]',
-                    '[--follow-up-ref',
-                    '<follow-up-ref>]',
-                ],
-                true,
-            );
+            return $this->command($invocation->executable, $invocation->arguments, $invocation->template);
         }
         if ($this->referenceState($references, 'verification') === 'blocked') {
             $action = $this->referenceAction($references, 'verification');
