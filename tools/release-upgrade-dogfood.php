@@ -184,15 +184,23 @@ final class ReleaseUpgradeDogfood
         }
         $this->assertSameIdentity($revisionOne, $this->identityFromStatus($afterUpgrade), 'completed Run after upgrade');
 
+        // A closed Run is final (#1237 D4): implementation B does not reopen it or borrow its authority.
+        // The Run keeps reporting the recorded completion of implementation A, names the supersede route,
+        // and grants no mutation; B needs a new approved Contract revision and a new Run.
         file_put_contents($scenario->projectRoot . '/README.md', "implementation B\n");
         $stale = $this->status($scenario, 'UPGRADE-AUTH-1', [0, 2]);
-        if (($stale['manifest']['state'] ?? null) === 'complete') {
-            throw new RuntimeException('Implementation drift incorrectly preserved complete authority.');
+        if (($stale['manifest']['state'] ?? null) !== 'complete') {
+            throw new RuntimeException('A closed Run did not keep its recorded completion after implementation drift.');
+        }
+        $closure = $stale['manifest']['references']['closure'] ?? null;
+        if (!is_array($closure) || ($closure['state'] ?? null) !== 'closed'
+            || !str_contains((string) ($closure['amendment_action'] ?? ''), '--supersede')) {
+            throw new RuntimeException('A closed Run did not name the supersede route for implementation B.');
+        }
+        if (($stale['manifest']['next_action_kind'] ?? null) !== 'none') {
+            throw new RuntimeException('A closed Run offered a next action for implementation B instead of a new revision.');
         }
         $verificationState = $stale['manifest']['references']['verification']['state'] ?? null;
-        if ($verificationState === 'passed') {
-            throw new RuntimeException('Verification for implementation A became current for implementation B.');
-        }
 
         $this->agentLoop($scenario, [
             'workflow', 'plan', 'UPGRADE-AUTH-1', '--supersede',
