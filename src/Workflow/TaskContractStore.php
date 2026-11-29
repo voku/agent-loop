@@ -25,6 +25,12 @@ use voku\AgentLoop\ProjectLayout;
 
 final class TaskContractStore
 {
+    /**
+     * Whole validation values that only ever come from an unfilled command template: `workflow plan` placeholders
+     * and the legacy `...` ellipsis. A command that merely contains one of them stays legitimate.
+     */
+    private const array VALIDATION_PLACEHOLDERS = ['<goal>', '<validation>', '...'];
+
     public function __construct(private readonly string $rootPath)
     {
     }
@@ -630,6 +636,14 @@ final class TaskContractStore
         }
         if ($validation === []) {
             throw new RuntimeException('A Contract requires at least one validation command.');
+        }
+        foreach ($validation as $command) {
+            if (in_array($command, self::VALIDATION_PLACEHOLDERS, true)) {
+                throw new RuntimeException(sprintf(
+                    'A Contract validation command must be a real command, not the template placeholder %s; replace it with the command that proves the change, for example composer ci.',
+                    $command,
+                ));
+            }
         }
 
         $acceptanceObservations = $this->normalizedAcceptanceObservations(

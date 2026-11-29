@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace voku\AgentLoop\Tests;
 
 use PDO;
+use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 use RuntimeException;
 use voku\AgentLoop\Workflow\ImplementationSnapshot;
@@ -116,6 +117,85 @@ final class WorkflowPlanCommandTest extends TestCase
             self::assertSame(1, $exit);
             self::assertNull((new TaskContractStore($root))->find('ABC-123'));
             self::assertSame([], (new SessionStore())->all($root . '/.agent-loop/sessions'));
+        } finally {
+            $this->removeDirectory($root);
+        }
+    }
+
+    /** @return iterable<string, array{list<string>}> */
+    public static function placeholderValidations(): iterable
+    {
+        yield 'goal placeholder' => [['<goal>']];
+        yield 'validation placeholder after trimming' => [[' <validation> ']];
+        yield 'legacy ellipsis' => [['...']];
+        yield 'placeholder in a mixed list' => [['composer ci', '<validation>']];
+    }
+
+    /** @param list<string> $validation */
+    #[DataProvider('placeholderValidations')]
+    public function testPlanRejectsAPlaceholderValidationWithoutWritingANewContract(array $validation): void
+    {
+        $root = $this->root('placeholder-new');
+        $arguments = ['ABC-123', '--by', 'lars', '--file', 'src/Foo.php', '--goal', 'Goal'];
+        foreach ($validation as $command) {
+            $arguments[] = '--validation';
+            $arguments[] = $command;
+        }
+
+        try {
+            ob_start();
+            $exit = (new WorkflowPlanCommand($root))->run($arguments);
+            ob_end_clean();
+
+            self::assertSame(1, $exit);
+            self::assertNull((new TaskContractStore($root))->find('ABC-123'));
+
+            $this->expectException(RuntimeException::class);
+            $this->expectExceptionMessage('not the template placeholder');
+            (new TaskContractStore($root))->create('ABC-123', 'Goal', ['src/Foo.php'], [], $validation, 'lars');
+        } finally {
+            $this->removeDirectory($root);
+        }
+    }
+
+    public function testPlanRejectsAPlaceholderRevisionAndKeepsTheApprovedRevision(): void
+    {
+        $root = $this->root('placeholder-revise');
+        $contracts = new TaskContractStore($root);
+        $contracts->create('ABC-123', 'Initial scope.', ['src/Foo.php'], [], ['vendor/bin/phpunit'], 'lars');
+        $contracts->approve('ABC-123', 'lars', $contracts->load('ABC-123')->revision);
+        $approved = (string) file_get_contents($root . '/.agent-loop/contracts/ABC-123/contract.json');
+
+        try {
+            ob_start();
+            $exit = (new WorkflowPlanCommand($root))->run([
+                'ABC-123', '--by', 'lars', '--file', 'src/Foo.php',
+                '--goal', 'Expanded scope.', '--validation', '<validation>',
+            ]);
+            ob_end_clean();
+
+            self::assertSame(1, $exit);
+            self::assertSame($approved, file_get_contents($root . '/.agent-loop/contracts/ABC-123/contract.json'));
+            self::assertSame(TaskContract::APPROVED, $contracts->load('ABC-123')->status);
+        } finally {
+            $this->removeDirectory($root);
+        }
+    }
+
+    public function testPlanKeepsACommandThatOnlyContainsAPlaceholder(): void
+    {
+        $root = $this->root('placeholder-literal');
+
+        try {
+            ob_start();
+            $exit = (new WorkflowPlanCommand($root))->run([
+                'ABC-123', '--by', 'lars', '--file', 'src/Foo.php', '--goal', 'Goal',
+                '--validation', 'echo "<validation>"', '--validation', 'vendor/bin/phpunit --filter ...Test',
+            ]);
+            ob_end_clean();
+
+            self::assertSame(0, $exit);
+            self::assertSame(['echo "<validation>"', 'vendor/bin/phpunit --filter ...Test'], (new TaskContractStore($root))->load('ABC-123')->validation);
         } finally {
             $this->removeDirectory($root);
         }
