@@ -470,15 +470,17 @@ final readonly class HostFrontDoorCommand
                             // and auto-close safe; unverifiable evidence must not
                             // pass as a clean micro-task.
                             throw new RuntimeException(sprintf(
-                                'Fast-path auto-close requires diff evidence: %s Escalate to standard contract.',
+                                'Fast-path auto-close requires diff evidence: %s %s',
                                 $diff->unavailableReason ?? 'Git diff is unavailable.',
+                                $this->fastPathEscalation($contract),
                             ));
                         }
                         $unexpected = $this->unexpectedFastPathTouchedFiles($contract, $diff);
                         if ($unexpected !== []) {
                             throw new RuntimeException(sprintf(
-                                'Fast-path scope violated: modified undeclared file(s): %s. Escalate to standard contract.',
+                                'Fast-path scope violated: modified undeclared file(s): %s. %s',
                                 implode(', ', $unexpected),
+                                $this->fastPathEscalation($contract),
                             ));
                         }
                         $lineCount = 0;
@@ -492,8 +494,9 @@ final readonly class HostFrontDoorCommand
                         }
                         if ($lineCount > 60) {
                             throw new RuntimeException(sprintf(
-                                'Fast-path line limit exceeded: %d modified lines (limit: 60). Escalate to standard contract.',
+                                'Fast-path line limit exceeded: %d modified lines (limit: 60). %s',
                                 $lineCount,
+                                $this->fastPathEscalation($contract),
                             ));
                         }
 
@@ -860,6 +863,15 @@ final readonly class HostFrontDoorCommand
     }
 
     /** @return list<string> */
+    /** The route that leaves the fast path: a superseding revision that does not restate the fast-path tags (#1296). */
+    private function fastPathEscalation(TaskContract $contract): string
+    {
+        return sprintf(
+            'Escalate to standard contract: agent-loop workflow plan %s --supersede --by <named-actor> --goal <goal> --file <path> --validation <command> drops the fast-path tags; then approve the new revision.',
+            $contract->taskId,
+        );
+    }
+
     private function unexpectedFastPathTouchedFiles(TaskContract $contract, HumanReviewDiff $diff): array
     {
         $allTouched = array_values(array_unique([...$diff->changedFiles, ...$diff->untrackedFiles]));
@@ -1447,7 +1459,7 @@ final readonly class HostFrontDoorCommand
             validation: $validations,
             plannedBy: $actor,
             baseCommit: $baseCommit,
-            tags: ['fast_path', 'micro_task', 'surgical'],
+            tags: TaskContract::FAST_PATH_TAGS,
             acceptanceCriteria: [
                 'Surgical change applied within declared fast-path scope',
                 'Required verification passes',
