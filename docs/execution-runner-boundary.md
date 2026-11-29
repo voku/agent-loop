@@ -117,10 +117,18 @@ before otherwise:
   - every tracked file under the state root except `runs/` (board cards,
     Learning records), which the whole-tree observation resets to the base;
   - `vendor/composer/installed.json` and `node_modules/.package-lock.json`, each
-    by digest or as absent, as they are after the command ran;
-  - the `php` that a command resolves on `PATH` with its version and loaded
-    extensions, the `node` it resolves with its version, and the resolved
-    `composer` and `npm` files by digest, each or its absence.
+    by digest or as absent;
+  - the Git metadata that the whole-tree observation does not depend on: HEAD,
+    the index entries, the refs and the local configuration, so a commit, a
+    `git add`, a fetch or a branch update between the stages executes commands
+    such as `git diff --exit-code` again;
+  - the `php` that a command resolves on `PATH` from the workspace with its
+    version and loaded extensions, the `node` it resolves with its version, and
+    the resolved `composer` and `npm` files by digest, each or its absence.
+
+  The pass records the receipt only when this identity is the same before and
+  after the command, so a change during the command, for example another task
+  editing a tracked board card, records nothing and `verify` executes.
 
   A part that cannot be observed makes the identity unknown, and an unknown
   identity is never reused;
@@ -147,7 +155,9 @@ directories), untracked files under the state root, files outside the checkout
 symlinked path repositories), environment variables, `php.ini` beyond the
 loaded extensions, other executables a command starts, system packages, network
 services and time. A receipt is written when its command passes, before the
-stage result is accepted; it always records a real pass on the same tree.
+stage result is accepted; it always records a real pass on the same tree and
+identity. `npm` and `composer` are bound by the file they resolve to, not by a
+version probe.
 
 ### Verify in a shared checkout
 
