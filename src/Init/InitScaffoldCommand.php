@@ -146,8 +146,6 @@ GITIGNORE;
             echo "Next:\n";
             echo '  ' . $hostStatusCommand . "\n";
             echo "  Follow its next_action until next_action_kind=none, then start a fresh agent session so projected assets can be consumed.\n";
-            echo '  ' . $cliPath . " map build --paths=src,tests\n";
-            echo '  ' . $cliPath . " map search-index build\n";
             $this->printBoardNext($hasBoardIdentity, $demo);
 
             return 0;
@@ -159,7 +157,6 @@ GITIGNORE;
         echo '  ' . $cliPath . " setup host-status --format=json\n";
         echo "  Follow its decision_required/next_action result to select and converge the detected coding host.\n";
         $this->printBoardNext($hasBoardIdentity, $demo);
-        echo "  Build or refresh agent-map before workflow approve when governed Recall depends on repository discovery.\n";
 
         return 0;
     }

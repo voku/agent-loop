@@ -320,6 +320,7 @@ final class InitCliTest extends TestCase
         $again = $this->dispatch(['agent-loop', 'init', 'scaffold']);
         self::assertSame(0, $again['exit'], $again['output']);
         self::assertStringContainsString('[SKIP] .agent-loop/learning/findings/ already exists', $again['output']);
+        self::assertStringNotContainsString('agent-map before workflow approve', $again['output']);
         self::assertFileExists($findingsRoot . '/candidate/' . $findingId . '.json');
     }
 
@@ -335,8 +336,9 @@ final class InitCliTest extends TestCase
         self::assertStringContainsString('local workflow structure and host assets are ready for repository convergence', $scaffold['output']);
         self::assertStringContainsString('setup host-status --agent=codex --format=json', $scaffold['output']);
         self::assertStringContainsString('next_action_kind=none', $scaffold['output']);
-        self::assertStringContainsString('agent-loop map build --paths=src,tests', $scaffold['output']);
-        self::assertStringContainsString('agent-loop map search-index build', $scaffold['output']);
+        // Governed preparation names a missing map as its own repair action; scaffold must not pre-empt it.
+        self::assertStringNotContainsString('map build', $scaffold['output']);
+        self::assertStringNotContainsString('map search-index build', $scaffold['output']);
     }
 
     public function testScaffoldDryRunDoesNotWriteAndExistingFilesAreNotOverwritten(): void
