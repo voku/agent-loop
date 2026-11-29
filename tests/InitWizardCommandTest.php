@@ -435,6 +435,36 @@ final class InitWizardCommandTest extends TestCase
         self::assertSame('invalid_config', $change['before_source']);
     }
 
+    public function testAnInvalidProjectLanguageIsRepairedEvenWhenTheAnswerKeepsTheDefault(): void
+    {
+        $this->writePhpProject();
+        mkdir($this->root . '/.agent-loop', 0o775, true);
+        file_put_contents($this->root . '/.agent-loop/init.json', '{"prompting": {"language": "not a tag"}}');
+        $command = new InitWizardCommand($this->root);
+        $current = array_column($command->inspect()['questions'], null, 'id')['prompting.language']['current'];
+
+        foreach ([['action' => 'keep'], ['action' => 'recommended'], $current, 'de'] as $answer) {
+            $changes = array_column($command->inspect(['prompting.language' => $answer])['changes'], null, 'id');
+
+            self::assertArrayHasKey('prompting.language', $changes, json_encode($answer, JSON_THROW_ON_ERROR));
+            self::assertSame('not a tag', $changes['prompting.language']['before']);
+            self::assertSame('invalid_config', $changes['prompting.language']['before_source']);
+        }
+
+        file_put_contents($this->root . '/.agent-loop/init.json', '{"prompting": {"language": "de"}}');
+        self::assertSame([], (new InitWizardCommand($this->root))->inspect(['prompting.language' => ['action' => 'keep']])['changes'], 'A valid stored language that is kept proposes nothing.');
+    }
+
+    public function testAVersionOneAnswersFileThatSkipsThePersonalLanguageIsNotWarnedAbout(): void
+    {
+        $this->writePhpProject();
+
+        [$exit, $stdout, $stderr] = $this->runWizard(['--answers=' . $this->answersFile(['personal.language' => InitWizardCommand::SKIP], 1)]);
+
+        self::assertSame(0, $exit, $stderr);
+        self::assertStringNotContainsString('this version 1 answers file sets personal.language', $stdout);
+    }
+
     public function testAVersionOneAnswersFileThatSetsAPersonalLanguageIsWarnedAbout(): void
     {
         $this->writePhpProject();

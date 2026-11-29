@@ -97,7 +97,7 @@ final readonly class InitWizardCommand
                 }))->run();
             }
             $result = $next ? $this->next($answers ?? []) : $this->inspect($answers);
-            if ($answersVersion === 1 && array_key_exists('personal.language', $answers ?? [])) {
+            if ($answersVersion === 1 && array_key_exists('personal.language', $answers ?? []) && $answers['personal.language'] !== self::SKIP) {
                 $result['warnings'][] = '[WARN] setup wizard: this version 1 answers file sets personal.language, which now means your default language for every host session (version 1: this host session only). Write version 2 to confirm.';
             }
             echo self::encode($result) . "\n";
@@ -192,7 +192,7 @@ final readonly class InitWizardCommand
         ];
         if ($answers !== null) {
             $configWarnings = array_values(array_filter($evidence['warnings'], static fn (string $warning): bool => str_contains($warning, 'setup config:')));
-            $result += $this->evaluate($this->validate($answers, $questions, $skipped), $questions, $session, $store !== null && $hasSharedDefault, $configWarnings, $this->storedLanguages($config));
+            $result += $this->evaluate($this->validate($answers, $questions, $skipped), $questions, $session, $store !== null && $hasSharedDefault, $configWarnings, $this->storedLanguages($config), $this->storedProjectLanguage());
         }
 
         return $result + [
@@ -449,9 +449,10 @@ final readonly class InitWizardCommand
      * @param list<array<string, mixed>> $questions
      * @param list<string> $configWarnings
      * @param array{value: mixed}|null $storedLanguages an invalid map.languages declaration, as stored
+     * @param array{value: mixed} $storedProjectLanguage prompting.language as stored in init.json (null when absent or unreadable)
      * @return array{answers: array<string, mixed>|stdClass, changes: list<array<string, mixed>>, validation_candidates: list<array<string, string>>, next_actions: list<array<string, mixed>>}
      */
-    private function evaluate(array $answers, array $questions, HostSessionBinding $session, bool $hasSharedDefault, array $configWarnings, ?array $storedLanguages): array
+    private function evaluate(array $answers, array $questions, HostSessionBinding $session, bool $hasSharedDefault, array $configWarnings, ?array $storedLanguages, array $storedProjectLanguage): array
     {
         $byId = array_column($questions, null, 'id');
         $changes = [];
@@ -512,12 +513,15 @@ final readonly class InitWizardCommand
                 $candidates[] = ['id' => $id, 'owner' => $owner, 'script' => $script, 'execution' => 'not_authorized', 'prerequisite' => 'Inspect the script body before naming it as Contract validation.'];
             }
         }
-        if (isset($answers['prompting.language']) && $answers['prompting.language'] !== $byId['prompting.language']['current']) {
+        // An invalid stored language reads as the built-in default; any answer then repairs the file.
+        $invalidProjectLanguage = $byId['prompting.language']['current_source'] === 'invalid_config';
+        if (isset($answers['prompting.language']) && ($invalidProjectLanguage || $answers['prompting.language'] !== $byId['prompting.language']['current'])) {
             $changes[] = [
                 'id' => 'prompting.language',
                 'target' => '.agent-loop/init.json',
                 'pointer' => '/prompting/language',
-                'before' => $byId['prompting.language']['current'],
+                // As with map.languages, show what the file says, not the default that replaced it.
+                'before' => $invalidProjectLanguage ? $storedProjectLanguage['value'] : $byId['prompting.language']['current'],
                 'before_source' => $byId['prompting.language']['current_source'],
                 'after' => $answers['prompting.language'],
                 'apply' => $this->projectLanguageApply($answers['prompting.language'], $configWarnings),
@@ -615,6 +619,21 @@ final readonly class InitWizardCommand
         $decoded = is_string($contents) ? json_decode($contents, true) : null;
 
         return ['value' => is_array($decoded) && is_array($decoded['map'] ?? null) ? $decoded['map']['languages'] ?? null : null];
+    }
+
+    /**
+     * The raw prompting.language value as stored in init.json, or null when the file is
+     * absent, unreadable or has no such key. Only meaningful when the loader rejected it.
+     *
+     * @return array{value: mixed}
+     */
+    private function storedProjectLanguage(): array
+    {
+        $path = (new ProjectLayout($this->rootPath))->configPath();
+        $contents = is_file($path) ? file_get_contents($path) : false;
+        $decoded = is_string($contents) ? json_decode($contents, true) : null;
+
+        return ['value' => is_array($decoded) && is_array($decoded['prompting'] ?? null) ? $decoded['prompting']['language'] ?? null : null];
     }
 
     /** @return array{0: int, 1: array<string, mixed>} the file's version and its answers */
