@@ -11,6 +11,7 @@
 
 ### Tests
 
+- `WorkflowDecisionCardServiceMapTest` classifies every choice id `WorkflowDecisionCardFactory` can project: the `WorkflowHumanDecisionService` method that records it, a choice that records nothing, another owner's command, or a named CLI-only gap (`accept_risk`, `replan`, `retire`, `supersede`). A new choice fails the test until it is classified, so it cannot ship CLI-only unnoticed (#1355).
 - `CarriedRunContinuationTest` covers the continuation, the gateway bundle and recovery under the plan revision, invalidation, chained carries, the Session cases, crash retries, the refusals with `run.json` byte-identical and no new Session, newer human approvals, the Learning decision, a stale Attention card, a dropped Session replacing the Run despite a selected profile, and a re-bound fast-path baseline that drops the carried paths. `FocusedTestScopeExtensionTest` now expects a carried revision to continue an open Run, and a dropped Session to replace it (#1263).
 
 ## [0.21.3] - 2026-11-29
