@@ -238,6 +238,7 @@ final class ReleaseUpgradeDogfood
             'scenario' => 'stale_authority_and_contract_supersession',
             'revision_one' => $revisionOne,
             'drift_state' => $stale['manifest']['state'] ?? null,
+            'drift_closure_state' => $closure['state'] ?? null,
             'drift_verification_state' => $verificationState,
             'revision_two' => $revisionTwo,
             'result' => 'passed',

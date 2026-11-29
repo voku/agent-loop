@@ -59,7 +59,8 @@ jobs:
             and (.scenarios[0].from == .scenarios[0].after_resume)
             and (.scenarios[1].before_prune == .scenarios[1].after_rehydrate)
             and (.scenarios[1].steal_refused == true)
-            and (.scenarios[2].drift_verification_state != "passed")
+            and (.scenarios[2].drift_state == "complete")
+            and (.scenarios[2].drift_closure_state == "closed")
             and (.scenarios[2].revision_two.contract_revision > .scenarios[2].revision_one.contract_revision)
             and (.scenarios[2].revision_two.run_id != .scenarios[2].revision_one.run_id)
           ' build/release-upgrade-report.json >/dev/null
