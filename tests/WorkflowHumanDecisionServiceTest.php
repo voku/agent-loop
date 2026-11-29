@@ -6,6 +6,7 @@ namespace voku\AgentLoop\Tests;
 
 use PHPUnit\Framework\TestCase;
 use RuntimeException;
+use voku\AgentLoop\Run\RunManifestStore;
 use voku\AgentLoop\Workflow\TaskContract;
 use voku\AgentLoop\Workflow\TaskContractStore;
 use voku\AgentLoop\Workflow\WorkflowHumanDecisionProjection;
@@ -42,6 +43,108 @@ final class WorkflowHumanDecisionServiceTest extends TestCase
         }
     }
 
+    /**
+     * GH-1362: `workflow approve` is a thin adapter over approveContract(), so the
+     * service carries the recorder and answers a repeated approval like the CLI did.
+     */
+    public function testApprovalRecordsItsRecorderAndARepeatKeepsTheRecordedApproval(): void
+    {
+        $root = $this->root('approve-repeat');
+        try {
+            $contracts = new TaskContractStore($root);
+            $contracts->create('UI-30', 'Approve through the service.', ['src/Foo.php'], [], ['php -l src/Foo.php'], 'planner');
+            $service = new WorkflowHumanDecisionService($root);
+
+            $approved = $service->approveContract('UI-30', 'lars', 1, recordedBy: 'agent-ui');
+            self::assertSame('agent-ui', $approved->recordedBy);
+            $bytes = file_get_contents($approved->path);
+
+            $repeated = $service->approveContract('UI-30', 'lars', 1, recordedBy: 'agent-ui');
+            self::assertSame(TaskContract::APPROVED, $repeated->status);
+            self::assertSame($approved->approvedAt, $repeated->approvedAt);
+            self::assertSame($bytes, file_get_contents($approved->path), 'A repeated approval records nothing.');
+
+            foreach ([
+                'already approved with a different recorder' => static fn (): TaskContract => $service->approveContract('UI-30', 'lars', 1, recordedBy: 'other-host'),
+                'revision changed' => static fn (): TaskContract => $service->approveContract('UI-30', 'lars', 2),
+            ] as $expected => $repeat) {
+                try {
+                    $repeat();
+                    self::fail('A repeated approval must still fail closed: ' . $expected);
+                } catch (RuntimeException $exception) {
+                    self::assertStringContainsString($expected, $exception->getMessage());
+                }
+            }
+            self::assertSame($bytes, file_get_contents($approved->path));
+
+            $contracts->create('UI-31', 'A rejected revision.', ['src/Foo.php'], [], ['php -l src/Foo.php'], 'planner');
+            $service->rejectContract('UI-31', 'lars', 1, 'Wrong scope');
+            try {
+                $service->approveContract('UI-31', 'lars', 1);
+                self::fail('A rejected revision cannot be approved.');
+            } catch (RuntimeException $exception) {
+                self::assertSame('Contract approval is not a currently available human action: revision 1 is rejected, not awaiting approval.', $exception->getMessage());
+            }
+        } finally {
+            $this->removeDirectory($root);
+        }
+    }
+
+    /**
+     * GH-1362: `workflow retire --revision` is a thin adapter over retireRejectedContract().
+     */
+    public function testARejectedRevisionIsRetiredThroughTheServiceAndItsManifestIsProjected(): void
+    {
+        $root = $this->root('retire');
+        try {
+            $contracts = new TaskContractStore($root);
+            $contracts->create('UI-40', 'A rejected revision.', ['src/Foo.php'], [], ['php -l src/Foo.php'], 'planner');
+            $contracts->create('UI-41', 'Changes requested.', ['src/Foo.php'], [], ['php -l src/Foo.php'], 'planner');
+            $service = new WorkflowHumanDecisionService($root);
+            $service->rejectContract('UI-40', 'lars', 1, 'Wrong scope');
+            $service->requestContractChanges('UI-41', 'lars', 1, 'Narrow the scope');
+            $manifests = new RunManifestStore($root);
+            self::assertSame([WorkflowHumanDecisionProjection::RETIRE_REJECTED_CONTRACT], $service->availableActions('UI-40')->actions);
+            self::assertSame([], $service->availableActions('UI-41')->actions, 'A change request is re-planned, not retired.');
+
+            $refusedBytes = file_get_contents($contracts->load('UI-41')->path);
+            foreach ([
+                'was returned with a change request, not rejected' => static fn (): array => $service->retireRejectedContract('UI-41', 1, 'abandoned', 'Stop', 'lars'),
+                'does not name the current Contract revision 1' => static fn (): array => $service->retireRejectedContract('UI-40', 2, 'abandoned', 'Stop', 'lars'),
+                'can only be retired as abandoned' => static fn (): array => $service->retireRejectedContract('UI-40', 1, 'superseded', 'Stop', 'lars'),
+            ] as $expected => $retire) {
+                try {
+                    $retire();
+                    self::fail('The retirement must be refused: ' . $expected);
+                } catch (RuntimeException $exception) {
+                    self::assertStringContainsString($expected, $exception->getMessage());
+                }
+            }
+            self::assertSame($refusedBytes, file_get_contents($contracts->load('UI-41')->path));
+            self::assertFalse($contracts->load('UI-40')->isRetired());
+            self::assertNull($manifests->read('UI-40'), 'A refused retirement projects nothing.');
+
+            $result = $service->retireRejectedContract('UI-40', 1, 'abandoned', 'Declined for good', 'lars', 'agent-ui');
+            self::assertNull($result['run_retirement']);
+            $retired = $contracts->load('UI-40');
+            self::assertTrue($retired->isRetired());
+            self::assertSame('lars', $retired->retiredBy);
+            self::assertSame('agent-ui', $retired->retirementRecordedBy);
+            self::assertSame('Declined for good', $retired->retirementReason);
+            self::assertNotNull($manifests->read('UI-40'), 'The retirement projects the Run manifest, as workflow retire did.');
+            self::assertSame([], $service->availableActions('UI-40')->actions, 'A retired revision offers no further decision.');
+
+            try {
+                $service->retireRejectedContract('UI-40', 1, 'abandoned', 'Again', 'lars');
+                self::fail('A retired revision cannot be retired again.');
+            } catch (RuntimeException $exception) {
+                self::assertStringContainsString('is already retired by lars', $exception->getMessage());
+            }
+        } finally {
+            $this->removeDirectory($root);
+        }
+    }
+
     public function testRejectionPreservesReasonAndRequiresNewRevision(): void
     {
         $root = $this->root('reject');
@@ -71,7 +174,8 @@ final class WorkflowHumanDecisionServiceTest extends TestCase
             self::assertSame(TaskContract::REJECTED, $rejected->status);
             self::assertSame('lars', $contracts->load('UI-9')->rejectedBy);
             self::assertSame('Wrong scope', $contracts->load('UI-9')->rejectionReason);
-            self::assertSame([], $service->availableActions('UI-9')->actions);
+            // GH-1362: the only decision a rejected revision still offers is its retirement.
+            self::assertSame([WorkflowHumanDecisionProjection::RETIRE_REJECTED_CONTRACT], $service->availableActions('UI-9')->actions);
             foreach (['approve', 'reject'] as $action) {
                 try {
                     if ($action === 'approve') {

@@ -74,3 +74,27 @@ Normalize those through bounded slices with real consumer evidence, in the same
 shape as this repository's move: give the owner one path projection, move the
 files, update every first-party caller in the same slice, and delete the old
 location rather than leaving a forwarding copy.
+
+## Find the right file
+
+This table moved here from the Development section of the top-level
+[README](../../README.md#development).
+
+The workflow command is the public entry point; the implementation is divided by
+ownership. Start at the narrowest relevant file or directory rather than
+reconstructing lifecycle policy from package internals.
+
+| When you need to... | Start here |
+| --- | --- |
+| Understand what `enter` and `finish` may request | [Lifecycle contract](../workflow/lifecycle.md) and [`src/Workflow/`](../../src/Workflow/) |
+| Trace CLI dispatch and host-facing responses | [`src/Cli/`](../../src/Cli/) and [`src/Workflow/`](../../src/Workflow/) |
+| Inspect execution/candidate evidence boundaries | [`src/Execution/`](../../src/Execution/) and [Runner boundary](../execution-runner-boundary.md) |
+| Change host asset setup and projection | [`src/Init/`](../../src/Init/), [`resources/`](../../resources/) and [Agent assets](../reference/agent-assets.md) |
+| Check what belongs to Recall, Session and Learning | [Learning boundary](../workflow/learning-boundary.md) and the [toolchain table](../../README.md#part-of-the-agent-loop-toolchain) |
+| Verify a proposed change | [`tests/`](../../tests/), [`composer.json`](../../composer.json) and the commands in the README's [Development](../../README.md#development) section |
+
+The source files are implementation detail, not an alternative workflow API.
+For a governed task, follow the current `next_action_kind` and `next_action`
+returned by `enter` or `finish`; do not infer approval from a passing test.
+
+Repository-specific rules for contributors and agents live in [AGENTS.md](../../AGENTS.md).

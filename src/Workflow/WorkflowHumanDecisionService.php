@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace voku\AgentLoop\Workflow;
 
 use RuntimeException;
+use Throwable;
 use voku\AgentLearning\RunLearningDecision;
 use voku\AgentLoop\Execution\ExecutionGateway;
 use voku\AgentLoop\Execution\ExecutionPlanStore;
@@ -17,6 +18,8 @@ use voku\AgentLoop\ProjectLayout;
 use voku\AgentLoop\Run\GovernedRun;
 use voku\AgentLoop\Run\GovernedRunStore;
 use voku\AgentLoop\Run\RunManifestProjector;
+use voku\AgentLoop\Run\RunManifestTransitionWriter;
+use voku\AgentLoop\Run\RunRetirement;
 use voku\AgentSession\Session;
 use voku\AgentSession\SessionStore;
 
@@ -46,6 +49,14 @@ final readonly class WorkflowHumanDecisionService
                 [WorkflowHumanDecisionProjection::APPROVE_CONTRACT, WorkflowHumanDecisionProjection::REJECT_CONTRACT],
                 null,
             );
+        }
+        if (
+            $contract->status === TaskContract::REJECTED
+            && $contract->rejectionKind !== TaskContract::CHANGE_REQUEST
+            && !$contract->isRetired()
+        ) {
+            // The same conditions TaskContractStore::retireRejected() checks; it still decides.
+            return new WorkflowHumanDecisionProjection($task->value, [WorkflowHumanDecisionProjection::RETIRE_REJECTED_CONTRACT], null);
         }
         if (!$contract->hasNonReservedApproval()) {
             return new WorkflowHumanDecisionProjection($task->value, [], null);
@@ -77,14 +88,29 @@ final readonly class WorkflowHumanDecisionService
         return new WorkflowHumanDecisionProjection($task->value, [], null);
     }
 
-    public function approveContract(string $taskId, string $approvedBy, int $expectedRevision, ?string $expectedHead = null): TaskContract
+    /**
+     * Approve the exact candidate revision.
+     *
+     * Approving a revision that is already approved repeats a recorded decision:
+     * the store returns that approval unchanged, and still refuses a stale
+     * revision or HEAD and a different recorder. `workflow approve` is a thin
+     * adapter over this method.
+     */
+    public function approveContract(string $taskId, string $approvedBy, int $expectedRevision, ?string $expectedHead = null, ?string $recordedBy = null): TaskContract
     {
         $task = new WorkflowTaskId($taskId);
-        if (!$this->availableActions($task->value)->allows(WorkflowHumanDecisionProjection::APPROVE_CONTRACT)) {
-            throw new RuntimeException('Contract approval is not a currently available human action.');
+        $contracts = new TaskContractStore($this->rootPath);
+        $current = $contracts->find($task->value);
+        if (
+            $current?->status !== TaskContract::APPROVED
+            && !$this->availableActions($task->value)->allows(WorkflowHumanDecisionProjection::APPROVE_CONTRACT)
+        ) {
+            throw new RuntimeException($current === null
+                ? 'Contract approval is not a currently available human action.'
+                : sprintf('Contract approval is not a currently available human action: revision %d is %s, not awaiting approval.', $current->revision, $current->status));
         }
 
-        return (new TaskContractStore($this->rootPath))->approve($task->value, $approvedBy, $expectedRevision, $expectedHead);
+        return $contracts->approve($task->value, $approvedBy, $expectedRevision, $expectedHead, $recordedBy);
     }
 
     public function rejectContract(string $taskId, string $rejectedBy, int $expectedRevision, string $reason, ?string $expectedHead = null, ?string $recordedBy = null): TaskContract
@@ -114,6 +140,34 @@ final readonly class WorkflowHumanDecisionService
         }
 
         return (new TaskContractStore($this->rootPath))->reject($task->value, $actor, $expectedRevision, $reason, $expectedHead, $kind, $recordedBy);
+    }
+
+    /**
+     * Retire the current, rejected Contract revision: the task ends here and cannot be
+     * re-planned (GH-1241). TaskContractStore::retireRejected() decides under its mutation
+     * lock and writes nothing on a refusal; an open Run for an older revision is retired with
+     * it. The Run manifest is projected again afterwards, as `workflow retire --revision`,
+     * a thin adapter over this method, always did.
+     *
+     * @return array{contract: TaskContract, run_retirement: ?RunRetirement}
+     */
+    public function retireRejectedContract(
+        string $taskId,
+        int $expectedRevision,
+        string $status,
+        string $reason,
+        string $retiredBy,
+        ?string $recordedBy = null,
+    ): array {
+        $task = new WorkflowTaskId($taskId);
+        $result = (new TaskContractStore($this->rootPath))->retireRejected($task->value, $expectedRevision, $status, $reason, $retiredBy, $recordedBy);
+        try {
+            (new RunManifestTransitionWriter($this->rootPath))->writeRecoveryProjection($task->value);
+        } catch (Throwable $exception) {
+            throw new RuntimeException('Retirement recorded, but manifest refresh failed: ' . $exception->getMessage(), 0, $exception);
+        }
+
+        return $result;
     }
 
     public function pendingAttention(string $taskId): ?WorkflowAttentionProjection
