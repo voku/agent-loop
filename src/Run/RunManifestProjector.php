@@ -46,6 +46,9 @@ use voku\AgentSession\SessionStore;
  */
 final class RunManifestProjector
 {
+    /** Disagreement code for a card past DOING that has no Contract, governed Run or receipt (GH-1156). */
+    public const string COMPLETED_WITHOUT_GOVERNANCE_EVIDENCE = 'board.completed_without_governance_evidence';
+
     private bool $batchProjectionActive = false;
 
     /** @var array<string, array{path: string, sha256: string}>|null */
@@ -388,6 +391,32 @@ final class RunManifestProjector
                         'Default Kanban card %s is in DOING while agent-loop has no Contract or governed Run. '
                         . 'Create and approve a Contract and enter a governed Run before keeping the card in DOING, '
                         . 'or move the card to a non-active lane.',
+                        $taskId,
+                    ),
+                ];
+            } elseif (
+                $contract === null
+                && $run === null
+                && $usesDefaultTopology
+                && $card->lane->toString() === 'VERIFY'
+            ) {
+                // A VERIFY card names work that was done before, not new work (GH-1156).
+                // Loop holds no Contract, Run or verification receipt for it, and none
+                // is reconstructed: the gap is reported, and whether the work stays
+                // finished or is reopened is a human decision, never a fresh PLAN.
+                $disagreements[] = [
+                    'code' => self::COMPLETED_WITHOUT_GOVERNANCE_EVIDENCE,
+                    'owner' => 'agent-loop',
+                    'message' => sprintf(
+                        'Default Kanban card %s is in VERIFY (status: %s), but agent-loop has no Contract, governed Run '
+                        . 'or verification receipt for it. That historical governance evidence is unavailable and is '
+                        . 'not reconstructed. A human decides: keep the card as completed work (no lifecycle action), '
+                        . 'or reopen it explicitly by moving the card back to DOING (agent-loop board card move %s '
+                        . '--to=DOING) and planning a new Contract with agent-loop workflow plan %s, which needs its '
+                        . 'own approval.',
+                        $taskId,
+                        $card->status->toString(),
+                        $taskId,
                         $taskId,
                     ),
                 ];

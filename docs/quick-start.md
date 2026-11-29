@@ -103,6 +103,18 @@ Treat `next_action_kind` as follows:
   a command;
 - `none` — the lifecycle has no further action.
 
+A task whose default-topology board card is already in `VERIFY` while this
+checkout has no Contract or Run for it (the work was done before, for example
+from an install that left no governance trace) is not offered a fresh PLAN.
+`enter` exits 2 with the `board.completed_without_governance_evidence`
+disagreement and `decision_required`: the missing Contract, Run and verification
+receipt are reported as missing and are never reconstructed. A human either
+keeps the card as completed work, or reopens it explicitly
+(`vendor/bin/agent-loop board card move DEMO-1 --to=DOING`, then
+`workflow plan`, which needs its own approval). Keeping it records nothing, so
+`enter` keeps reporting the same decision; a host stops there and does not
+treat it as an action to run.
+
 Do not infer a different sequence from this tutorial. If the kernel says a map
 repair, approval, execution contract, review acknowledgement, Learning decision,
 or another action is next, follow that exact result.
