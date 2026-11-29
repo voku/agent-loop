@@ -128,6 +128,7 @@ final class WorkflowPlanCommandTest extends TestCase
         yield 'goal placeholder' => [['<goal>']];
         yield 'validation placeholder after trimming' => [[' <validation> ']];
         yield 'legacy ellipsis' => [['...']];
+        yield 'l2-context skill placeholder' => [['<cmd>']];
         yield 'placeholder in a mixed list' => [['composer ci', '<validation>']];
     }
 

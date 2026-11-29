@@ -27,7 +27,7 @@ consumption, behavioral compliance, or engineering benefit.
 
 ## Current declared boundary
 
-`agent-loop` `dev-main` (`0.20.x-dev`) declares:
+`agent-loop` `dev-main` (`0.21.x-dev`) declares:
 
 ```json
 {

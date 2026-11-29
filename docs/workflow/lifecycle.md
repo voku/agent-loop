@@ -178,10 +178,19 @@ the wrong content; these cases get host work instead:
   to be adopted from its worktree.
 - The workspace holds base content again on a path the reviewed candidate changed,
   for example an unadopted candidate next to an unrelated owner-checkout edit:
-  adopt the reviewed candidate, or restore those paths, first.
+  adopt the reviewed candidate, or restore those paths, first. The host work
+  still names the observed candidate: when the revert is intended, run the
+  `agent-loop pipeline recover <task-id> --candidate <observed>` command it
+  shows (with `--workspace` when one was compared), which reopens build for
+  fresh reviews of the reverted content.
 - An in-scope change in an owner checkout that also holds unrelated files outside
   the scope: recovery would refuse those files, so set them aside or recover from
   a clean candidate worktree with `--workspace`.
+- A separate candidate worktree changed paths outside the approved scope, next to
+  or instead of an in-scope change (`changed_outside_scope`): the host work lists
+  those paths and names no recovery, which would refuse them. Revert those paths
+  in that worktree, or supersede the Contract with
+  `agent-loop workflow plan <task-id> --by <actor> --supersede --add-scope <path>`.
 - The Run already recorded its Learning decision: start a new Contract revision.
 
 One case is not a changed candidate at all. After a squash merge, the owner
@@ -213,7 +222,11 @@ agent-loop pipeline recover <task-id> --candidate <git-tree-v1-revision>
 
 Loop verifies that claim against the current workspace, compares it with the
 accepted candidate and checks every changed path against the approved Contract
-scope. An unchanged candidate leaves the pipeline complete. A changed,
+scope. When the comparison itself cannot run, close stays blocked. If the
+governed base commit is no longer in the repository (for example after a
+shallow clone or rewritten history), the close-readiness detail names that
+commit and how to restore it (`git fetch origin <base-commit>`), then run
+`finish` again. An unchanged candidate leaves the pipeline complete. A changed,
 in-scope candidate appends a recovery record and reopens at a new `build`
 attempt. Historical results remain available for audit, but results accepted
 before recovery cannot satisfy the reopened attempt.
