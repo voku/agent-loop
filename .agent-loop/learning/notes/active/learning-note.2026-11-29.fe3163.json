@@ -1,0 +1,46 @@
+{
+    "schema_version": "1.0",
+    "id": "learning-note.2026-11-29.fe3163",
+    "pattern_key": "workflow.contract.base-commit.match-merged-main",
+    "status": "active",
+    "scope": [
+        "src/Execution/",
+        "src/Workflow/WorkflowPlanCommand.php"
+    ],
+    "tags": [
+        "contract",
+        "validation",
+        "workflow"
+    ],
+    "source_findings": [
+        "finding.2026-11-29.f8fae5"
+    ],
+    "source_proposals": [],
+    "validation_case": {
+        "given": "A governed PR branch has merged a newer main than the Contract's --base-commit",
+        "when": "pre-review-validation runs for that Contract revision",
+        "then": "the checkout holds out-of-scope changes, validation runs in an export without vendor/, and a base-commit-only revision with a new approval is needed; plan the base equal to the merged main before enter"
+    },
+    "repository_evidence": [
+        {
+            "source_ref": "src/Execution/ExecutionGateway.php",
+            "sha256": "9ef62874f8135047e7b7182ee98b22f548031c12af9f538a0744d96a78e1d615"
+        }
+    ],
+    "content": {
+        "title": "Keep the Contract base commit on the main the PR branch has merged",
+        "context": "A governed Run validates the candidate in the owner checkout only when that checkout holds no changes outside the approved scope relative to the Contract's base commit. Otherwise ExecutionGateway validates an exported copy of tracked files only (verified current fact: src/Execution/ExecutionGateway.php, the '[export] Validation ran against an exported copy' message), and ignored files such as vendor/ are absent.",
+        "guidance": "Before enter, plan or supersede the Contract with --base-commit equal to the exact main commit the PR branch has merged (here rev 3 changed only the base and needed a new named approval). If main moves after a Run completed and merging it changes scoped files, the merge supersedes the Run evidence; re-basing per main move is a treadmill. In GH-1252 the maintainer kept the completed Run on the pre-merge head and covered the merge with a fresh-context review of the merge commit plus exact-head CI, and the status said so explicitly.",
+        "why_it_works": "With the base equal to the merged main, the only differences in the checkout are the approved scoped files, so validation runs in place with installed dependencies and proves the actual candidate.",
+        "when_to_apply": "A governed task whose PR branch merges main between planning and pre-review-validation, or whose Run must be re-entered after a main merge.",
+        "when_not_to_apply": "When the Contract declares the preparation export validation needs (for example dependency installation) and an export is acceptable; or when main has not moved since the base commit.",
+        "verification": "Run git merge-base HEAD origin/main and compare it with the Contract's base_commit before enter; after pipeline run, the validation output must not start with '[export]'.",
+        "symptoms": "Validated historical finding (GH-1252-AUTH rev 2, base 8d24d31, PR branch with newer main merged): pre-review-validation failed with exit 127, 'php-cs-fixer: not found', although local composer ci and exact-head CI on the same head were green.",
+        "failed_approaches": [],
+        "root_cause": "The Contract base predated the main that had been merged into the PR branch, so main's own changes counted as out-of-scope workspace changes and forced export validation without vendor/.",
+        "examples": []
+    },
+    "created_at": "2026-11-29T10:05:03+00:00",
+    "updated_at": "2026-11-29T11:15:29+00:00",
+    "retired_reason": null
+}

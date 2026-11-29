@@ -10,10 +10,10 @@
     "remaining_uncertainty": [
         "Two Runs on one day; the rows are worded as rules, not yet backed by a test or static rule."
     ],
-    "status": "candidate",
+    "status": "applied",
     "proposed_by": "consolidation",
-    "approved_by": null,
-    "approved_at": null,
+    "approved_by": "Lars Moelleken",
+    "approved_at": "2026-11-29T11:15:28+00:00",
     "target_type": "memory",
     "target": "Claim and check exactly what the code proves",
     "scope": [
@@ -33,5 +33,20 @@
         "given": "a change description or JSON reader in agent-loop",
         "when": "it claims full coverage without an enumerating probe, or checks object shape through an associative decode",
         "then": "the claim overstates what was proved, or a top-level JSON list passes as an object"
+    },
+    "applied_by": "Lars Moelleken",
+    "applied_at": "2026-11-29T11:16:45+00:00",
+    "commit": "fcc56948b00d565054177124f7795cd2eed75ed2",
+    "applied_validation": {
+        "command": "grep -F <proposal new> MEMORY.md",
+        "status": "passed",
+        "exit_code": 0,
+        "commit": "fcc56948b00d565054177124f7795cd2eed75ed2",
+        "target_source_ref": "MEMORY.md",
+        "target_content_hash": "0ba29a35fba8f91f4ba2dd0e1cfea088aedb375a5ed7fd4922d996c0e97d8f2d",
+        "summary": "Exact approved wording of proposal.2026-11-29.723d60 is present in MEMORY.md as of fcc56948b00d565054177124f7795cd2eed75ed2 (Dream follow-up 2026-11-29, maintainer-approved).",
+        "evidence": [
+            "vendor/bin/agent-loop learn validate"
+        ]
     }
 }
