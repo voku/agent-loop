@@ -77,9 +77,17 @@ final readonly class HostFrontDoorCommand
      * @param list<string> $args
      * @param list<string>|null $rerunCommand the invocation an unreadable-Session repair names for the rerun;
      *        defaults to `agent-loop <command> <args>` (a wrapping adapter passes the command it was given)
+     * @param null|Closure(Throwable): void $unreadableSessionFailureHandler in text mode, receives an
+     *        unreadable-Session failure instead of it being printed (the command then returns 1); a wrapping
+     *        adapter that reports that failure itself passes one
      */
-    public function run(string $command, array $args, bool $showDecisionPresentation = true, ?array $rerunCommand = null): int
-    {
+    public function run(
+        string $command,
+        array $args,
+        bool $showDecisionPresentation = true,
+        ?array $rerunCommand = null,
+        ?Closure $unreadableSessionFailureHandler = null,
+    ): int {
         try {
             return match ($command) {
                 'enter' => $this->enter($args, $showDecisionPresentation),
@@ -140,6 +148,11 @@ final readonly class HostFrontDoorCommand
                 return 1;
             }
 
+            if ($unreadableSessionFailureHandler !== null && UnreadableSessionRecovery::fromThrowable($exception, []) !== null) {
+                $unreadableSessionFailureHandler($exception);
+
+                return 1;
+            }
             fwrite(STDERR, '[FAIL] ' . $command . ': ' . $exception->getMessage() . "\n");
             $recovery = self::rerunnable($command)
                 ? UnreadableSessionRecovery::fromThrowable($exception, $rerunCommand ?? ['agent-loop', $command, ...$args])

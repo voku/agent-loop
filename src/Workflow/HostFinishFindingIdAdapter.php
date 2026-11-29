@@ -66,6 +66,11 @@ final readonly class HostFinishFindingIdAdapter
             $command = new HostFrontDoorCommand($this->rootPath);
             // The preparing finish runs without the learning input, but a Session repair must name the full rerun.
             $preparation = $this->runQuietly($command, $this->withoutLearningInput($args), ['agent-loop', 'finish', ...$args]);
+            if ($preparation['unreadableSessionFailure'] !== null) {
+                // The preparing finish ended on an unreadable Session and printed nothing for it; report it
+                // here, once, with the full rerun, whatever the following projection would make of it.
+                throw $preparation['unreadableSessionFailure'];
+            }
             $manifest = (new RunManifestProjector($this->rootPath))->project($taskId->value);
             if (!in_array($manifest->references['review']['state'] ?? null, ['ok', 'warn'], true)) {
                 echo $preparation['stdout'];
@@ -110,14 +115,19 @@ final readonly class HostFinishFindingIdAdapter
     /**
      * @param list<string> $args
      * @param list<string> $rerunCommand
-     * @return array{exit: int, stdout: string}
+     * @return array{exit: int, stdout: string, unreadableSessionFailure: Throwable|null}
      */
     private function runQuietly(HostFrontDoorCommand $command, array $args, array $rerunCommand): array
     {
+        $unreadableSessionFailure = null;
         $level = ob_get_level();
         ob_start();
         try {
-            $exit = $command->run('finish', $args, true, $rerunCommand);
+            // Its STDERR cannot be captured here, so take an unreadable-Session failure back instead of
+            // letting it print: this adapter's refusal reports it once.
+            $exit = $command->run('finish', $args, true, $rerunCommand, static function (Throwable $failure) use (&$unreadableSessionFailure): void {
+                $unreadableSessionFailure = $failure;
+            });
             $stdout = (string) ob_get_contents();
         } finally {
             while (ob_get_level() > $level) {
@@ -125,7 +135,7 @@ final readonly class HostFinishFindingIdAdapter
             }
         }
 
-        return ['exit' => $exit, 'stdout' => $stdout];
+        return ['exit' => $exit, 'stdout' => $stdout, 'unreadableSessionFailure' => $unreadableSessionFailure];
     }
 
     /**

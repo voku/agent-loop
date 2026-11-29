@@ -145,6 +145,8 @@ final class UnreadableSessionRecoveryTest extends TestCase
         self::assertSame(1, $textExit);
         self::assertStringContainsString("Unreadable Session metadata (session.unreadable), repair or remove it:\n  " . $metadata . ': Syntax error', $stderr);
         self::assertStringContainsString('rerun agent-loop finish ' . self::TASK . ' --finding finding.x --by lars once', $stderr);
+        self::assertSame(1, substr_count($stderr, '[FAIL] finish'), 'The failure must be reported once: ' . $stderr);
+        self::assertSame(1, substr_count($stderr, 'Unreadable Session metadata (session.unreadable)'), 'The repair must be listed once: ' . $stderr);
     }
 
     /** Without a Run, a Finding-ID finish reports the repair instead of crashing in the JSON post-processing. */
@@ -163,6 +165,30 @@ final class UnreadableSessionRecoveryTest extends TestCase
         self::assertStringContainsString($metadata, $result['next_action']);
         self::assertStringContainsString('Then rerun: agent-loop finish ' . self::TASK . ' --finding finding.x --by lars --format=json', $result['next_action']);
         self::assertSame([$foreign->id], array_column($result['unreadable_sessions'], 'id'));
+
+        [$textExit, $textStdout, $textStderr] = $this->cli('finish', self::TASK, '--finding', 'finding.x', '--by', 'lars');
+        self::assertSame(1, $textExit, $textStderr);
+        self::assertSame(1, substr_count($textStderr, '[FAIL] finish'), 'The failure must be reported once: ' . $textStderr);
+        self::assertSame(1, substr_count($textStderr, 'Unreadable Session metadata (session.unreadable)'), 'The repair must be listed once: ' . $textStderr);
+        self::assertStringContainsString('rerun agent-loop finish ' . self::TASK . ' --finding finding.x --by lars once', $textStderr);
+        self::assertSame('', trim($textStdout));
+    }
+
+    /** A preparing finish that fails for another reason still shows that error, and the Session repair follows once. */
+    public function testFindingIdFinishWhosePreparingFinishFailsForAnotherReasonStillNamesTheRepair(): void
+    {
+        $this->approved();
+        $foreign = (new SessionStore())->create($this->sessionsRoot(), 'OTHER-1', by: 'agent');
+        $metadata = $this->corrupt($foreign->id);
+
+        foreach ([['--bogus', 'x'], ['--recorded-by', 'x']] as $extra) {
+            [$exit, , $stderr] = $this->cli('finish', self::TASK, '--finding', 'finding.x', '--by', 'lars', ...$extra);
+
+            self::assertSame(1, $exit, $stderr);
+            self::assertStringContainsString($extra[0], $stderr, 'The preparing finish must still report its own error: ' . $stderr);
+            self::assertSame(1, substr_count($stderr, 'Unreadable Session metadata (session.unreadable)'), 'The repair must follow once: ' . $stderr);
+            self::assertStringContainsString($metadata . ': Syntax error', $stderr);
+        }
     }
 
     /** When the preparing finish fails, its repair names the Finding-ID rerun the human typed, not the stripped one. */
@@ -181,6 +207,14 @@ final class UnreadableSessionRecoveryTest extends TestCase
         self::assertSame(1, $exit);
         self::assertSame('session.unreadable', $result['error']['code'], $stdout);
         self::assertStringEndsWith('Then rerun: agent-loop finish ' . self::TASK . ' --finding finding.x --by lars --format=json', $result['next_action']);
+
+        // Text mode: the adapter's own projection turns the Run's unreadable Session into a disagreement and
+        // succeeds, so the preparing finish's failure is the only report and must still be printed, once.
+        [$textExit, $textStdout, $textStderr] = $this->cli('finish', self::TASK, '--finding', 'finding.x', '--by', 'lars');
+        self::assertSame(1, $textExit, $textStderr);
+        self::assertSame(1, substr_count($textStderr, '[FAIL] finish'), 'The failure must be reported once: ' . $textStdout . $textStderr);
+        self::assertSame(1, substr_count($textStderr, 'Unreadable Session metadata (session.unreadable)'), 'The repair must be listed once: ' . $textStderr);
+        self::assertStringContainsString('rerun agent-loop finish ' . self::TASK . ' --finding finding.x --by lars once', $textStderr);
     }
 
     /** With HTML decision presentation, the presentation probe no longer crashes before enter can name the repair. */
