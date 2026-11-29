@@ -70,20 +70,23 @@ final class CursorAuthorityHookTest extends TestCase
                 foreach ($commands as $operation => $command) {
                     $result = $this->runHook(['command' => $command, 'cwd' => $root, 'sandbox' => false], $root);
                     self::assertSame(0, $result['exit'], $result['stderr']);
-                    self::assertSame($modes[$operation] === 'deny' ? 'deny' : 'allow', $result['json']['permission'] ?? null, $operation . ' mask=' . $mask);
+                    self::assertSame($modes[$operation] === 'deny' ? 'deny' : 'ask', $result['json']['permission'] ?? null, $operation . ' mask=' . $mask);
                 }
             }
+
+            $ordinaryWithHostManagedPolicy = $this->runHook(['command' => 'composer test', 'cwd' => $root, 'sandbox' => false], $root);
+            self::assertSame('allow', $ordinaryWithHostManagedPolicy['json']['permission'] ?? null);
 
             $nested = $root . '/src/nested';
             mkdir($nested, 0o775, true);
             $nestedWithAutoload = $this->runHook(['command' => 'git push origin topic', 'cwd' => $nested], $nested);
-            self::assertSame('allow', $nestedWithAutoload['json']['permission'] ?? null, 'The hook resolves project policy above a nested command directory.');
+            self::assertSame('ask', $nestedWithAutoload['json']['permission'] ?? null, 'The hook resolves project policy above a nested command directory.');
 
             unlink($root . '/vendor');
             $withoutAutoload = $this->runHook(['command' => 'git push origin topic', 'cwd' => $root, 'sandbox' => false], $root);
-            self::assertSame('allow', $withoutAutoload['json']['permission'] ?? null, 'The standalone installed hook still reads the project policy.');
+            self::assertSame('ask', $withoutAutoload['json']['permission'] ?? null, 'The standalone installed hook still reads the project policy.');
             $nestedWithoutAutoload = $this->runHook(['command' => 'git push origin topic', 'cwd' => $nested], $nested);
-            self::assertSame('allow', $nestedWithoutAutoload['json']['permission'] ?? null, 'The standalone hook resolves project policy above a nested command directory.');
+            self::assertSame('ask', $nestedWithoutAutoload['json']['permission'] ?? null, 'The standalone hook resolves project policy above a nested command directory.');
 
             file_put_contents($root . '/.agent-loop/init.json', '{"host_policy":{"publication":{"git_push":"allow"}}}');
             $invalidPayload = json_encode(['command' => 'git push origin topic', 'cwd' => $root]);
@@ -126,7 +129,7 @@ PHP);
             ], JSON_THROW_ON_ERROR));
             $managed = $this->runHook(['command' => 'git push origin topic', 'cwd' => $root], $root);
             self::assertSame(0, $managed['exit'], $managed['stderr']);
-            self::assertSame('allow', $managed['json']['permission'] ?? null);
+            self::assertSame('ask', $managed['json']['permission'] ?? null);
             self::assertFileDoesNotExist($autoloadSideEffect, 'The hook must not execute project autoload files.');
 
             file_put_contents($root . '/.agent-loop/init.json', "{\"unrelated\":true}\n");

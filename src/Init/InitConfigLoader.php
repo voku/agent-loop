@@ -621,6 +621,6 @@ final readonly class InitConfigLoader
 
     private static function quotedConfigKey(string|int $key): string
     {
-        return json_encode($key, JSON_THROW_ON_ERROR | JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE);
+        return json_encode($key, JSON_THROW_ON_ERROR | JSON_UNESCAPED_SLASHES);
     }
 }

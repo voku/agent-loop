@@ -114,9 +114,6 @@ $blockedCommands = [
 ];
 
 foreach ($blockedCommands as $operation => [$pattern, $label]) {
-    if ($publicationModes[$operation] !== 'deny') {
-        continue;
-    }
     $matched = preg_match($pattern, $command);
     if ($matched === false) {
         fwrite(STDERR, "Cursor authority policy regex failed.\n");
@@ -124,6 +121,15 @@ foreach ($blockedCommands as $operation => [$pattern, $label]) {
     }
     if ($matched !== 1) {
         continue;
+    }
+
+    if ($publicationModes[$operation] === 'host_managed') {
+        echo json_encode([
+            'permission' => 'ask',
+            'user_message' => 'Cursor must approve this host-managed publication command: ' . $label . '.',
+            'agent_message' => 'This publication operation is host-managed; follow Cursor permission controls.',
+        ], JSON_THROW_ON_ERROR | JSON_UNESCAPED_SLASHES) . "\n";
+        exit(0);
     }
 
     echo json_encode([
