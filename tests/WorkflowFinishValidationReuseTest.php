@@ -254,6 +254,47 @@ final class WorkflowFinishValidationReuseTest extends TestCase
         }
     }
 
+    /** @return iterable<string, array{string, bool}> */
+    public static function earlierFinishPasses(): iterable
+    {
+        yield 'an interrupted finish executed the first command' => ['agent-loop.finish', false];
+        yield 'an earlier finish reused the first command' => [WorkflowValidationRunner::RECORDED_BY_REUSED, true];
+        yield 'someone else recorded the first command' => ['voku', true];
+    }
+
+    #[DataProvider('earlierFinishPasses')]
+    public function testAnEarlierFinishExecutionCarriesTheExecuteTheRestRuleAcrossCalls(string $recordedBy, bool $secondIsReused): void
+    {
+        $fixture = new VerifyStageRunFixture(inPlace: true);
+        try {
+            [$first, $second] = [$this->counter(), $this->counter()];
+            [$firstCommand, $secondCommand] = [$this->countingCommand($first), $this->countingCommand($second)];
+            $this->completePipeline($fixture, [$firstCommand, $secondCommand]);
+            // The state an earlier finish left: the first command has a current pass on this snapshot, the second none.
+            $contract = (new TaskContractStore($fixture->root))->load('VER-1');
+            (new ValidationEvidenceStore())->record(
+                $this->session($fixture),
+                $contract->revision,
+                $firstCommand,
+                ValidationStatus::PASSED,
+                0,
+                5,
+                $recordedBy,
+                implementationSnapshot: ImplementationSnapshot::capture($fixture->root, $contract)->digest,
+            );
+
+            $this->runFinishValidation($fixture);
+
+            self::assertSame(1, $this->executions($first), 'the current pass of the first command is kept');
+            self::assertSame($secondIsReused ? 1 : 2, $this->executions($second));
+            $evidence = $this->selection($fixture)->currentFor($secondCommand);
+            self::assertNotNull($evidence);
+            self::assertSame($secondIsReused ? WorkflowValidationRunner::RECORDED_BY_REUSED : 'agent-loop.finish', $evidence->recordedBy);
+        } finally {
+            $fixture->remove();
+        }
+    }
+
     public function testOnceOneCommandExecutesEveryLaterCommandExecutesToo(): void
     {
         $fixture = new VerifyStageRunFixture(inPlace: true);
