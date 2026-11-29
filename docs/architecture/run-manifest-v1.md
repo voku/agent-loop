@@ -74,6 +74,15 @@ Top-level fields:
 | `disagreements` | Deterministically ordered contradictions or invalid authoritative artifacts. |
 | `next_action` | One evidence-backed next or recovery command. |
 
+The `execution_plan` reference names the pipeline stages that `finish` will require:
+
+- `prepared`: a plan bound to the current Run, with `profile`, `stages`, `digest` and `path`;
+- `selected`: no Run exists yet, so it reports the selected profile's first-party stages;
+- `legacy_run`: the Run has no plan;
+- `stale`, `invalid` or `none`: otherwise.
+
+The post-approval host work names those stages, or for the `manual` profile says that none are required, only when the reference is `prepared` or `selected`.
+
 Every reference identifies its owner and observation mode. File-backed evidence
 uses project-relative paths and SHA-256 digests. Mutable state is not copied merely
 for convenience when the owning package can expose a stable reference.
