@@ -1,4 +1,4 @@
-name: GH-1082-A governed candidate
+name: GH-1082-A governed build
 on:
   pull_request:
     paths:
@@ -10,7 +10,9 @@ jobs:
   candidate:
     if: github.head_ref == 'chatgpt/gh1082-docker-profile-ci'
     runs-on: ubuntu-latest
-    timeout-minutes: 40
+    timeout-minutes: 45
+    env:
+      AGENT_MAP_REQUIRE_TYPESCRIPT: '1'
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
@@ -22,30 +24,89 @@ jobs:
           coverage: none
           tools: composer:v2
       - run: composer install --no-interaction --prefer-dist --no-progress
-      - name: Restore exact approved Contract
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '26'
+          package-manager-cache: false
+      - run: npm ci --ignore-scripts
+      - name: Restore approved owner Contract
         env:
           GH_TOKEN: ${{ github.token }}
+        shell: bash
         run: |
           set -euo pipefail
-          mkdir -p build/gh1082-governed
-          gh api repos/voku/agent-loop/actions/artifacts/15272908037/zip > build/gh1082-governed/original.zip
-          unzip -o build/gh1082-governed/original.zip -d build/gh1082-governed/original
-          contract=build/gh1082-governed/original/contract.json
-          echo "fa895ded10d6d9f0c20e9e690e91d7f064ca4874d337864fc9b88bb96da212bb  $contract" | sha256sum -c -
+          mkdir -p build/gh1082-build
+          gh api repos/voku/agent-loop/actions/artifacts/15273288725/zip > build/gh1082-build/approved.zip
+          unzip -q build/gh1082-build/approved.zip -d build/gh1082-build/restored
+          original=build/gh1082-build/restored/build/gh1082-governed/original/contract.json
+          echo "fa895ded10d6d9f0c20e9e690e91d7f064ca4874d337864fc9b88bb96da212bb  $original" | sha256sum -c -
           mkdir -p .agent-loop/contracts/GH-1082-A
-          cp "$contract" .agent-loop/contracts/GH-1082-A/contract.json
-          php bin/agent-loop workflow approve GH-1082-A --revision 1 --by 'Lars Moelleken' --format=json | tee build/gh1082-governed/approval.json
-          php bin/agent-loop enter GH-1082-A --format=json | tee build/gh1082-governed/enter.json
-      - name: Inspect owner action before mutation
+          cp build/gh1082-build/restored/.agent-loop/contracts/GH-1082-A/contract.json .agent-loop/contracts/GH-1082-A/contract.json
+          # The previous artifact did not include the execution state. Start from the
+          # already approved Contract via the owner CLI; never synthesize a Run.
+          php bin/agent-loop enter GH-1082-A --format=json | tee build/gh1082-build/enter.json
+          php bin/agent-loop pipeline status GH-1082-A --format=json | tee build/gh1082-build/status.json
+          jq -e '.current_stage == "investigate"' build/gh1082-build/status.json
+          php bin/agent-loop pipeline stage GH-1082-A --format=json | tee build/gh1082-build/investigate.json
+      - name: Submit actual investigation and build scoped candidate
+        shell: bash
         run: |
           set -euo pipefail
-          jq '{next_action_kind,next_action}' build/gh1082-governed/enter.json
-      - name: Upload exact restored state and owner action
+          php bin/agent-loop pipeline submit GH-1082-A --outcome completed --context-id "github-actions:${GITHUB_RUN_ID}:investigate" --summary 'Pinned source shows Docker smoke builds and checks the CLI image but never runs the existing profile script. The script passes in both positive and mutated images before the added POSIX boundary; the strengthened test passed on the original and failed with exit 1 after removing function restoration (Actions 46170267908). Reuse the existing CLI matrix and entrypoint; change only the two approved files.' --format=json | tee build/gh1082-build/investigate-submit.json
+          jq -e '.current_stage == "build"' build/gh1082-build/investigate-submit.json
+          php bin/agent-loop pipeline stage GH-1082-A --format=json | tee build/gh1082-build/build-stage.json
+          python3 - <<'PY'
+          from pathlib import Path
+          p = Path('docker/test-dotfiles-profile.sh')
+          s = p.read_text()
+          anchor = "printf '%s\\n' 'dotfiles profile activated, deactivated, and reactivated across nested Bash shells'\n"
+          assert s.count(anchor) == 1
+          addition = """# POSIX sh can discard exported Bash functions while preserving profile markers.
+          if ! sh -c 'exec bash -c "declare -F agent_git >/dev/null && declare -F agent_rg >/dev/null && declare -F agent_deactivate >/dev/null"'; then
+              printf '%s\\n' 'dotfiles helpers were not restored across POSIX sh' >&2
+              exit 1
+          fi
+
+          """
+          p.write_text(s.replace(anchor, addition + anchor))
+          p = Path('.github/workflows/docker-smoke.yml')
+          s = p.read_text()
+          anchor = '      - name: Verify Composer is executable inside image\n'
+          assert s.count(anchor) == 1
+          step = '''      - name: Verify CLI dotfiles profile across nested shells
+                  if: matrix.dockerfile == 'Dockerfile'
+                  run: |
+                    docker run --rm \\
+                      --mount "type=bind,source=$GITHUB_WORKSPACE/docker/test-dotfiles-profile.sh,target=/tmp/test-dotfiles-profile.sh,readonly" \\
+                      "MATRIX_IMAGE_SENTINEL" --exec bash /tmp/test-dotfiles-profile.sh
+
+          '''
+          # The workflow expression must stay literal for the product workflow.
+          p.write_text(s.replace(anchor, step.replace("MATRIX_IMAGE_SENTINEL", "$" + "{{ matrix.image }}") + anchor))
+          PY
+          bash -n docker/test-dotfiles-profile.sh
+          git diff --check
+          git diff --binary | tee build/gh1082-build/candidate.patch
+          test "$(git diff --name-only | sort)" = "$(printf '%s\n' .github/workflows/docker-smoke.yml docker/test-dotfiles-profile.sh)"
+          sha256sum build/gh1082-build/candidate.patch
+          php bin/agent-loop pipeline submit GH-1082-A --outcome completed --context-id "github-actions:${GITHUB_RUN_ID}:build" --summary 'Wired the existing profile test into the CLI Docker smoke matrix and added the proven POSIX shell function restoration regression. Only the two Contract paths changed; bash syntax and diff checks passed.' --format=json | tee build/gh1082-build/build-submit.json
+          php bin/agent-loop pipeline stage GH-1082-A --format=json | tee build/gh1082-build/next-stage.json
+      - name: Execute owner deterministic pre-review gate
+        shell: bash
+        run: |
+          set -euo pipefail
+          jq -e '.current_stage == "pre-review-validation"' build/gh1082-build/build-submit.json
+          php bin/agent-loop pipeline run GH-1082-A --format=json | tee build/gh1082-build/pre-review.json
+          git diff --binary > build/gh1082-build/after-validation.patch
+          cmp build/gh1082-build/candidate.patch build/gh1082-build/after-validation.patch
+          php bin/agent-loop pipeline status GH-1082-A --format=json | tee build/gh1082-build/final-status.json
+      - name: Preserve candidate and owner state
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
-          name: gh1082-governed
+          name: gh1082-build
           path: |
-            build/gh1082-governed/
+            build/gh1082-build/
             .agent-loop/contracts/GH-1082-A/
+            .agent-loop/runs/GH-1082-A/
           include-hidden-files: true
