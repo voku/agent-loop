@@ -62,14 +62,14 @@ final readonly class InitSyncToolsCommand
             $sourceRoot = PackageResources::toolsRoot();
         }
         if (!is_dir($sourceRoot)) {
-            fwrite(\STDERR, 'Tool project root is missing: ' . $paths->toolsRoot() . "\n");
+            fwrite(\STDERR, 'Tool project root is missing: ' . InitConfigLoader::oneLine($paths->toolsRoot()) . "\n");
 
             return 1;
         }
 
         $entries = $this->collectEntries($sourceRoot);
         if ($entries === []) {
-            echo '[WARN] sync tools: no tool projects found under ' . $paths->toolsRoot() . "\n";
+            echo '[WARN] sync tools: no tool projects found under ' . InitConfigLoader::oneLine($paths->toolsRoot()) . "\n";
 
             return 0;
         }

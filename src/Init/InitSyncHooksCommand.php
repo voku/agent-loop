@@ -78,7 +78,7 @@ final readonly class InitSyncHooksCommand
         $hooksRoot = $paths->absoluteClaudeHooksRoot();
         $errors = ClaudeHooksDefinition::validationErrors($hooksRoot);
         if ($errors === [] && !is_file($hooksRoot . '/hooks.json') && !is_dir($hooksRoot . '/hooks')) {
-            echo '[WARN] sync hooks: no hooks found under ' . $paths->claudeHooksRoot() . "\n";
+            echo '[WARN] sync hooks: no hooks found under ' . InitConfigLoader::oneLine($paths->claudeHooksRoot()) . "\n";
 
             return 0;
         }
@@ -261,7 +261,7 @@ final readonly class InitSyncHooksCommand
         $hooksRoot = $paths->absoluteHooksRoot();
         $errors = CodexHooksDefinition::validationErrors($hooksRoot);
         if ($errors === [] && !is_file($hooksRoot . '/hooks.json') && !is_dir($hooksRoot . '/hooks')) {
-            echo '[WARN] sync hooks: no hooks found under ' . $paths->hooksRoot() . "\n";
+            echo '[WARN] sync hooks: no hooks found under ' . InitConfigLoader::oneLine($paths->hooksRoot()) . "\n";
 
             return 0;
         }
