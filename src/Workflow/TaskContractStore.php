@@ -238,7 +238,8 @@ final class TaskContractStore
             foreach ($previous->scopeExtension['patterns'] ?? [] as $pattern) {
                 $matchedPatterns[$pattern] = true;
             }
-            $patternList = array_keys($matchedPatterns);
+            // A numeric pattern such as "123" becomes an integer array key; persist every pattern as the string it was.
+            $patternList = array_map(strval(...), array_keys($matchedPatterns));
             sort($patternList, SORT_STRING);
             $focusedPaths = array_values(array_unique([...$previous->focusedTestFilePaths(), ...$additions]));
             $scope = [...$previous->scope, ...$additions];
@@ -957,10 +958,12 @@ final class TaskContractStore
             $matched = false;
             foreach ($patterns as $pattern) {
                 try {
-                    $matched = $matched || FocusedTestPathPattern::fromString($pattern)->matches($extendedPath);
+                    // Parse every recorded pattern, so an unusable one fails wherever it sits in the list.
+                    $patternMatches = FocusedTestPathPattern::fromString($pattern)->matches($extendedPath);
                 } catch (InvalidArgumentException) {
                     throw $invalid('scope_extension.patterns contains an unusable glob: ' . $pattern);
                 }
+                $matched = $matched || $patternMatches;
             }
             if (!$matched) {
                 throw $invalid('scope_extension path ' . $extendedPath . ' matches none of its recorded patterns');

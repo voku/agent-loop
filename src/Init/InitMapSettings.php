@@ -114,7 +114,7 @@ final readonly class InitMapSettings
             try {
                 $languages = SourceLanguage::normalize($languages);
             } catch (InvalidArgumentException $exception) {
-                $languagesError = 'map.languages is invalid. ' . $exception->getMessage();
+                $languagesError = 'map.languages is invalid. ' . InitConfigLoader::oneLine($exception->getMessage());
             }
         }
 

@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace voku\AgentLoop\Tests;
 
 use PHPUnit\Framework\Attributes\After;
+use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 use voku\AgentLoop\Init\InitConfigLoader;
 use voku\AgentLoop\Init\InitMapSettings;
@@ -54,6 +55,32 @@ final class InitConfigLoaderTest extends TestCase
             'one warning line, the untrusted value escaped (#1225)',
         );
         self::assertStringNotContainsString("\n", implode('', $warnings));
+    }
+
+    /** @return iterable<string, array{array<string, mixed>}> */
+    public static function forgingConfigValues(): iterable
+    {
+        $forged = "x\n[OK] forged\r[WARN] forged\u{202E}";
+        yield 'map.languages name' => [['map' => ['languages' => [$forged]]]];
+        yield 'unusable focused-test glob' => [['contract' => ['focused_test_paths' => ['/' . $forged]]]];
+        yield 'extension-only focused-test glob' => [['contract' => ['focused_test_paths' => ["tests/{$forged}/*.php"]]]];
+    }
+
+    /** @param array<string, mixed> $config */
+    #[DataProvider('forgingConfigValues')]
+    public function testEveryConfigWarningStaysOneLine(array $config): void
+    {
+        $root = $this->tempDir();
+        mkdir($root . '/.agent-loop', 0o775, true);
+        file_put_contents($root . '/.agent-loop/init.json', json_encode($config, JSON_THROW_ON_ERROR));
+
+        $warnings = (new InitConfigLoader($root))->load('.agent-loop/init.json')['warnings'];
+
+        self::assertNotSame([], $warnings, 'the forged value must still be reported');
+        foreach ($warnings as $warning) {
+            self::assertMatchesRegularExpression('/^\[WARN\] [^\p{Cc}\p{Cf}\x{2028}\x{2029}]*$/u', $warning, 'one warning is one line (#1225)');
+        }
+        self::assertStringContainsString('x\\n[OK] forged\\r[WARN] forged\\u202e', implode('', $warnings));
     }
 
     public function testAnUnsupportedRuntimeContainerKeyCannotForgeAWarningLine(): void

@@ -9,6 +9,38 @@ use voku\AgentLoop\FutureWorkMode;
 use voku\AgentLoop\HumanExplanationPolicy;
 use voku\AgentLoop\PathResolver;
 
+/**
+ * @phpstan-type InitConfig array{
+ *     warnings: list<string>,
+ *     paths: array<string, string>,
+ *     agents: array<string, array<string, string>>,
+ *     package_skills: bool,
+ *     package_subagents: bool,
+ *     extra_skills_roots: list<string>,
+ *     recall: array{document_manifests: list<string>},
+ *     map: array{languages: list<string>|null, languages_error: string|null, paths: list<string>|null, paths_error: string|null},
+ *     contract: array{focused_test_paths: list<string>},
+ *     prompting: array{language: string, blindspots: array{tone: 'measured'|'direct'|'unflinching'}},
+ *     interaction: array{
+ *         human_explanations: 'ask'|'always'|'never',
+ *         decision_presentation: 'cli'|'html',
+ *         decision_advice: array{
+ *             mode: 'off'|'rules'|'shadow'|'assist',
+ *             provider: 'system_one',
+ *             endpoint: string|null,
+ *             model: string|null,
+ *             token_env: string|null,
+ *             data_classification: 'unclassified'|'public_metadata',
+ *             timeout_ms: int<100, 10000>,
+ *             allow_loopback: bool
+ *         },
+ *         control_plane: array{enabled: bool, host: string, port: int}
+ *     },
+ *     workflow: array{future_work: array{mode: 'focus'|'discover'|'invest', max_follow_up_slices: int}},
+ *     runtime: array{container: array<'service'|'image'|'workdir'|'user', non-empty-string>},
+ *     host_policy: array{publication: 'projected'|'host_managed', reason: non-empty-string|null}
+ * }
+ */
 final readonly class InitConfigLoader
 {
     /** The longest host_policy.reason kept; longer reasons are cut with a marker. */
@@ -29,6 +61,18 @@ final readonly class InitConfigLoader
         if ($capped) {
             $value = mb_substr($value, 0, self::MAX_UNTRUSTED_VALUE_LENGTH, 'UTF-8');
         }
+        $escaped = self::oneLine($value);
+
+        return $capped ? $escaped . '…' : $escaped;
+    }
+
+    /**
+     * Escapes control, line-separator and format characters visibly without capping, so a message that interpolates
+     * a configured value stays exactly one line. Literal text is returned unchanged and escaping is idempotent.
+     */
+    public static function oneLine(string $value): string
+    {
+        $value = mb_scrub($value, 'UTF-8');
         $escaped = preg_replace_callback(
             '/[\p{Cc}\p{Cf}\x{2028}\x{2029}]/u',
             static fn (array $match): string => match ($match[0]) {
@@ -39,12 +83,8 @@ final readonly class InitConfigLoader
             },
             $value,
         );
-        if ($escaped === null) {
-            // Unreachable after mb_scrub(); never echo the raw value if PCRE still refuses it.
-            return '[unprintable value]';
-        }
-
-        return $capped ? $escaped . '…' : $escaped;
+        // Unreachable after mb_scrub(); never echo the raw value if PCRE still refuses it.
+        return $escaped ?? '[unprintable value]';
     }
 
     public const string PUBLICATION_PROJECTED = 'projected';
@@ -57,41 +97,25 @@ final readonly class InitConfigLoader
     }
 
     /**
-     * @return array{
-     *     warnings: list<string>,
-     *     paths: array<string, string>,
-     *     agents: array<string, array<string, string>>,
-     *     package_skills: bool,
-     *     package_subagents: bool,
-     *     extra_skills_roots: list<string>,
-     *     recall: array{document_manifests: list<string>},
-     *     map: array{languages: list<string>|null, languages_error: string|null, paths: list<string>|null, paths_error: string|null},
-     *     contract: array{focused_test_paths: list<string>},
-     *     prompting: array{language: string, blindspots: array{tone: 'measured'|'direct'|'unflinching'}},
-     *     interaction: array{
-     *         human_explanations: 'ask'|'always'|'never',
-     *         decision_presentation: 'cli'|'html',
-     *         decision_advice: array{
-     *             mode: 'off'|'rules'|'shadow'|'assist',
-     *             provider: 'system_one',
-     *             endpoint: string|null,
-     *             model: string|null,
-     *             token_env: string|null,
-     *             data_classification: 'unclassified'|'public_metadata',
-     *             timeout_ms: int<100, 10000>,
-     *             allow_loopback: bool
-     *         },
-     *         control_plane: array{enabled: bool, host: string, port: int}
-     *     },
-     *     workflow: array{future_work: array{mode: 'focus'|'discover'|'invest', max_follow_up_slices: int}},
-     *     runtime: array{container: array<'service'|'image'|'workdir'|'user', non-empty-string>},
-     *     host_policy: array{publication: 'projected'|'host_managed', reason: non-empty-string|null}
-     * }
+     * @return InitConfig
      *
      * Optional already-read content lets security-conscious callers inspect a
      * bounded repository file once, without a second unbounded filesystem read.
      */
     public function load(?string $configPath, ?string $contentOverride = null): array
+    {
+        $result = $this->read($configPath, $contentOverride);
+        // Every config sub-reader interpolates configured values into its warnings; escaping them here keeps one
+        // warning one line for every current and future reader, so no configured value can forge an [OK]/[WARN] line.
+        $result['warnings'] = array_map(self::oneLine(...), $result['warnings']);
+
+        return $result;
+    }
+
+    /**
+     * @return InitConfig
+     */
+    private function read(?string $configPath, ?string $contentOverride): array
     {
         $result = [
             'warnings' => [],
