@@ -8,6 +8,7 @@ use Closure;
 use InvalidArgumentException;
 use RuntimeException;
 use Throwable;
+use voku\AgentLoop\AgentLoopVerifier;
 use voku\AgentLoop\Execution\ExecutionProfileName;
 use voku\AgentLoop\Execution\ExecutionProfileSelectionStore;
 use voku\AgentLearning\RunLearningDecisionStore;
@@ -823,6 +824,22 @@ final readonly class HostFrontDoorCommand
         $contract = (new TaskContractStore($this->rootPath))->load($taskId);
         if ($contract->status !== TaskContract::APPROVED) {
             throw new RuntimeException('agent-loop enter cannot prepare a Contract that is not approved.');
+        }
+
+        // A board card that verify rejects (#1233: a READY card without its Agent Task Brief) cannot be
+        // repaired by the candidate: board state is not in its scope. Refuse before the Run exists, so
+        // a human fixes the card before build and both reviews are spent on a Run verify will stop.
+        ob_start();
+        try {
+            $boardHolds = (new AgentLoopVerifier($this->rootPath))->verifyTaskBoard($taskId);
+        } finally {
+            $boardReport = trim((string) ob_get_clean());
+        }
+        if (!$boardHolds) {
+            throw new RuntimeException(
+                'agent-loop enter refused: the board fails the check verify runs for this task. Fix the board, then run enter again.'
+                . "\n" . $boardReport,
+            );
         }
 
         $preparer = new WorkflowRunPreparer($this->rootPath, $this->recallCompiler);

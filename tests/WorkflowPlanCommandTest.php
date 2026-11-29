@@ -307,6 +307,10 @@ final class WorkflowPlanCommandTest extends TestCase
 - **Validation:** vendor/bin/phpunit tests/FooTest.php
 - **Priority:** 1
 
+## Agent Task Brief
+
+Keep the view reviewable through the existing view factory seam.
+
 ## Handoff / Context
 Use the existing view factory seam.
 CARD,
