@@ -276,6 +276,58 @@ final class InitValidateCommandTest extends TestCase
         self::assertStringContainsString('[OK] validate hooks: hooks.json and 3 hook file(s) valid', $result['output']);
     }
 
+    public function testValidatePrintsConfiguredRootsOnOneLine(): void
+    {
+        $this->writeConfigPaths([
+            'skills_root' => "sk\n[OK] forged skills",
+            'subagents_root' => "sub\r\n[OK] forged subagents",
+            'codex_hooks_root' => "ho\u{202E}\n[OK] forged hooks",
+        ]);
+
+        $result = $this->runValidate(['--kind=all', '--config=.agent-loop.init.json']);
+
+        self::assertSame(0, $result['exit']);
+        self::assertStringNotContainsString("\n[OK] forged", $result['output']);
+        self::assertStringNotContainsString("\u{202E}", $result['output']);
+        self::assertStringContainsString('[WARN] validate skills: no skills found under sk\\n[OK] forged skills/*/SKILL.md', $result['output']);
+        self::assertStringContainsString('[WARN] validate subagents: no subagents found under sub\\r\\n[OK] forged subagents/*.md', $result['output']);
+        self::assertStringContainsString('[WARN] validate hooks: no hooks found under ho\\u202e\\n[OK] forged hooks', $result['output']);
+    }
+
+    public function testValidateClaudeHooksPrintsConfiguredRootOnOneLine(): void
+    {
+        $this->writeConfigPaths(['claude_hooks_root' => "cl\n[OK] forged claude hooks"]);
+
+        $result = $this->runValidate(['--kind=hooks', '--agent=claude', '--config=.agent-loop.init.json']);
+
+        self::assertSame(0, $result['exit']);
+        self::assertStringNotContainsString("\n[OK] forged", $result['output']);
+        self::assertStringContainsString('[WARN] validate hooks: no hooks found under cl\\n[OK] forged claude hooks', $result['output']);
+    }
+
+    public function testValidateSkillsPrintsSkillsRootOnOneLineForADirectoryWithoutSkillFile(): void
+    {
+        $skillsRoot = "sk\n[OK] forged skills";
+        mkdir($this->root . '/' . $skillsRoot . '/notes', 0o775, true);
+        $this->writeConfigPaths(['skills_root' => $skillsRoot]);
+
+        $result = $this->runValidate(['--kind=skills', '--config=.agent-loop.init.json']);
+
+        self::assertStringNotContainsString("\n[OK] forged", $result['output']);
+        self::assertStringContainsString('[WARN] validate skills: sk\\n[OK] forged skills/notes has no SKILL.md and is never loaded', $result['output']);
+    }
+
+    /**
+     * @param array<string, string> $paths
+     */
+    private function writeConfigPaths(array $paths): void
+    {
+        file_put_contents($this->root . '/.agent-loop.init.json', json_encode([
+            'version' => 1,
+            'paths' => $paths,
+        ], \JSON_PRETTY_PRINT | \JSON_UNESCAPED_SLASHES | \JSON_UNESCAPED_UNICODE));
+    }
+
     /**
      * @param list<string> $tokens
      *

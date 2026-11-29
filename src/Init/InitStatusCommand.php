@@ -188,10 +188,10 @@ final readonly class InitStatusCommand
         $hookScriptsCount = count($catalog->hookScriptFiles($hooksRoot));
 
         return [
-            InitCheckResult::ok('skills-root: ' . $paths->skillsRoot() . ' (' . count($catalog->skillSourceEntries($paths)) . ' skill(s))'),
-            InitCheckResult::ok('subagents-root: ' . $paths->subagentsRoot() . ' (' . count($catalog->subagentSourceFiles($paths)) . ' file(s))'),
-            InitCheckResult::ok('hooks-root: ' . $paths->hooksRoot() . ' (hooks.json: ' . ($hooksJsonExists ? 'yes' : 'no') . ', scripts: ' . $hookScriptsCount . ')'),
-            InitCheckResult::info('tools-root: ' . $paths->toolsRoot() . ' (' . (is_dir($paths->absoluteToolsRoot()) ? 'found' : 'missing') . ')'),
+            InitCheckResult::ok('skills-root: ' . InitConfigLoader::oneLine($paths->skillsRoot()) . ' (' . count($catalog->skillSourceEntries($paths)) . ' skill(s))'),
+            InitCheckResult::ok('subagents-root: ' . InitConfigLoader::oneLine($paths->subagentsRoot()) . ' (' . count($catalog->subagentSourceFiles($paths)) . ' file(s))'),
+            InitCheckResult::ok('hooks-root: ' . InitConfigLoader::oneLine($paths->hooksRoot()) . ' (hooks.json: ' . ($hooksJsonExists ? 'yes' : 'no') . ', scripts: ' . $hookScriptsCount . ')'),
+            InitCheckResult::info('tools-root: ' . InitConfigLoader::oneLine($paths->toolsRoot()) . ' (' . (is_dir($paths->absoluteToolsRoot()) ? 'found' : 'missing') . ')'),
         ];
     }
 

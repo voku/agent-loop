@@ -76,10 +76,10 @@ final readonly class InitValidateCommand
     {
         $skillFiles = $this->findSkillFiles($paths->absoluteSkillsRoot());
         foreach ($this->findDirectoriesWithoutSkillFile($paths->absoluteSkillsRoot()) as $directoryName) {
-            echo '[WARN] validate skills: ' . $paths->skillsRoot() . '/' . $directoryName . ' has no SKILL.md and is never loaded' . "\n";
+            echo '[WARN] validate skills: ' . InitConfigLoader::oneLine($paths->skillsRoot()) . '/' . $directoryName . ' has no SKILL.md and is never loaded' . "\n";
         }
         if ($skillFiles === []) {
-            echo '[WARN] validate skills: no skills found under ' . $paths->skillsRoot() . '/*/SKILL.md' . "\n";
+            echo '[WARN] validate skills: no skills found under ' . InitConfigLoader::oneLine($paths->skillsRoot()) . '/*/SKILL.md' . "\n";
 
             return 0;
         }
@@ -121,7 +121,7 @@ final readonly class InitValidateCommand
     {
         $subagentFiles = $this->findSubagentFiles($paths->absoluteSubagentsRoot());
         if ($subagentFiles === []) {
-            echo '[WARN] validate subagents: no subagents found under ' . $paths->subagentsRoot() . '/*.md' . "\n";
+            echo '[WARN] validate subagents: no subagents found under ' . InitConfigLoader::oneLine($paths->subagentsRoot()) . '/*.md' . "\n";
 
             return 0;
         }
@@ -150,7 +150,7 @@ final readonly class InitValidateCommand
     {
         $hooksRoot = $paths->absoluteHooksRoot();
         if (!is_file($hooksRoot . '/hooks.json') && !is_dir($hooksRoot . '/hooks')) {
-            echo '[WARN] validate hooks: no hooks found under ' . $paths->hooksRoot() . "\n";
+            echo '[WARN] validate hooks: no hooks found under ' . InitConfigLoader::oneLine($paths->hooksRoot()) . "\n";
 
             return 0;
         }
@@ -174,7 +174,7 @@ final readonly class InitValidateCommand
     {
         $hooksRoot = $paths->absoluteClaudeHooksRoot();
         if (!is_file($hooksRoot . '/hooks.json') && !is_dir($hooksRoot . '/hooks')) {
-            echo '[WARN] validate hooks: no hooks found under ' . $paths->claudeHooksRoot() . "\n";
+            echo '[WARN] validate hooks: no hooks found under ' . InitConfigLoader::oneLine($paths->claudeHooksRoot()) . "\n";
 
             return 0;
         }
