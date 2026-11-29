@@ -55,3 +55,7 @@ services:
     class: voku\AgentLoop\PHPStan\Rules\NoOwnerArtifactFilenameLiteralRule
     tags:
       - phpstan.rules.rule
+  -
+    class: voku\AgentLoop\PHPStan\Rules\NoGitDirectoryShapeAliasRule
+    tags:
+      - phpstan.rules.rule

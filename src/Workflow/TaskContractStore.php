@@ -28,6 +28,12 @@ final class TaskContractStore
     /** Exception code of a refused re-planning after a rejection: only a human may decide it (GH-1241). */
     public const int REPLANNING_REQUIRES_HUMAN_DECISION = 1241;
 
+    /**
+     * Whole validation values that only ever come from an unfilled command template: `workflow plan` placeholders
+     * and the legacy `...` ellipsis. A command that merely contains one of them stays legitimate.
+     */
+    private const array VALIDATION_PLACEHOLDERS = ['<goal>', '<validation>', '...'];
+
     public function __construct(private readonly string $rootPath)
     {
     }
@@ -282,7 +288,8 @@ final class TaskContractStore
             foreach ($previous->scopeExtension['patterns'] ?? [] as $pattern) {
                 $matchedPatterns[$pattern] = true;
             }
-            $patternList = array_keys($matchedPatterns);
+            // A numeric pattern such as "123" becomes an integer array key; persist every pattern as the string it was.
+            $patternList = array_map(strval(...), array_keys($matchedPatterns));
             sort($patternList, SORT_STRING);
             $focusedPaths = array_values(array_unique([...$previous->focusedTestFilePaths(), ...$additions]));
             $scope = [...$previous->scope, ...$additions];
@@ -681,6 +688,14 @@ final class TaskContractStore
         if ($validation === []) {
             throw new RuntimeException('A Contract requires at least one validation command.');
         }
+        foreach ($validation as $command) {
+            if (in_array($command, self::VALIDATION_PLACEHOLDERS, true)) {
+                throw new RuntimeException(sprintf(
+                    'A Contract validation command must be a real command, not the template placeholder %s; replace it with the command that proves the change, for example composer ci.',
+                    $command,
+                ));
+            }
+        }
 
         $acceptanceObservations = $this->normalizedAcceptanceObservations(
             $acceptanceObservations,
@@ -993,10 +1008,12 @@ final class TaskContractStore
             $matched = false;
             foreach ($patterns as $pattern) {
                 try {
-                    $matched = $matched || FocusedTestPathPattern::fromString($pattern)->matches($extendedPath);
+                    // Parse every recorded pattern, so an unusable one fails wherever it sits in the list.
+                    $patternMatches = FocusedTestPathPattern::fromString($pattern)->matches($extendedPath);
                 } catch (InvalidArgumentException) {
                     throw $invalid('scope_extension.patterns contains an unusable glob: ' . $pattern);
                 }
+                $matched = $matched || $patternMatches;
             }
             if (!$matched) {
                 throw $invalid('scope_extension path ' . $extendedPath . ' matches none of its recorded patterns');
