@@ -106,13 +106,13 @@ final readonly class InitSyncGitHooksCommand
 
         try {
             $manifest = InitSyncManifest::load($targetRoot, 'githooks', 'git');
+            $hookEntries = $this->hookEntries();
         } catch (InvalidArgumentException $exception) {
             fwrite(\STDERR, $exception->getMessage() . "\n");
 
             return 1;
         }
 
-        $hookEntries = $this->hookEntries();
         $desiredEntries = array_merge($hookEntries, [self::ENV_ENTRY]);
         sort($desiredEntries);
 

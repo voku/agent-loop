@@ -103,16 +103,14 @@ final readonly class GitHookConfig
 
     /**
      * Whether the configuration at the default path declares post-commit checks, which is when the setup commands
-     * install the managed `post-commit` wrapper. An unreadable or invalid configuration declares none: installing
-     * fewer hooks is the safe direction, and the pre-commit and commit-msg hooks still report the broken file.
+     * install the managed `post-commit` wrapper. An unreadable or invalid configuration throws: which hooks to install
+     * is then unknown, so the sync refuses with the configuration error instead of guessing.
+     *
+     * @throws InvalidArgumentException when the configuration cannot be read or is not valid JSON
      */
     public static function declaresPostCommitChecks(string $rootPath): bool
     {
-        try {
-            return self::load($rootPath)->postCommitChecks !== [];
-        } catch (InvalidArgumentException) {
-            return false;
-        }
+        return self::load($rootPath)->postCommitChecks !== [];
     }
 
     /**

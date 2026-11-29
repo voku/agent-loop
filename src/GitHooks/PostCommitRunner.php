@@ -25,6 +25,17 @@ final readonly class PostCommitRunner
     ) {
     }
 
+    /**
+     * The checks could not run at all (for example an untrusted configuration). The commit already exists, so this is
+     * reported on stderr and exits 0 like every other post-commit outcome.
+     */
+    public static function reportNotRun(string $reason): int
+    {
+        fwrite(\STDERR, 'post-commit checks not run: ' . $reason . "\n");
+
+        return 0;
+    }
+
     public function run(): int
     {
         $runner = $this->commandRunner ?? $this->defaultRunner();

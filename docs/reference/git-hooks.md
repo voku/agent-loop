@@ -51,7 +51,9 @@ need the same `githooks trust`; untrusted checks are reported as not run.
 `init sync-githooks` (and the declared repository sync) installs the managed
 `post-commit` wrapper only while `post_commit.checks` is non-empty, and removes
 it again once the checks are gone. Without them an existing, unmanaged
-`post-commit` hook in the hooks directory is left alone.
+`post-commit` hook in the hooks directory is left alone. An unreadable or invalid
+`githooks.json` makes the sync fail with that error, because which hooks to
+install is then unknown.
 
 ## `commit_msg` keys
 

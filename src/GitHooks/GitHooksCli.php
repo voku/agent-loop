@@ -68,9 +68,7 @@ final readonly class GitHooksCli
         try {
             $config = $this->loadTrustedPreCommitConfig($configPath);
         } catch (InvalidArgumentException | RuntimeException $exception) {
-            fwrite(\STDERR, 'post-commit checks not run: ' . $exception->getMessage() . "\n");
-
-            return 0;
+            return PostCommitRunner::reportNotRun($exception->getMessage());
         }
 
         return (new PostCommitRunner($this->rootPath, $config))->run();

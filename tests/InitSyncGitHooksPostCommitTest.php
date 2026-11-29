@@ -54,6 +54,17 @@ final class InitSyncGitHooksPostCommitTest extends TestCase
         self::assertSame("#!/bin/sh\necho local\n", (string) file_get_contents($this->root . '/.githooks/post-commit'));
     }
 
+    public function testAnInvalidHookConfigurationFailsTheSyncInsteadOfGuessingTheHooks(): void
+    {
+        file_put_contents($this->root . '/.agent-loop/githooks.json', '{not json');
+
+        self::assertSame(1, $this->sync());
+        self::assertFileDoesNotExist($this->root . '/.githooks/post-commit');
+
+        $this->expectException(\InvalidArgumentException::class);
+        (new RepositoryGitIntegrationSynchronizer($this->root))->syncDeclared();
+    }
+
     public function testDeclaredRepositorySyncInstallsAndRemovesTheWrapper(): void
     {
         $this->declarePostCommitChecks(true);
