@@ -135,7 +135,7 @@ final readonly class WorkflowCloseReadinessInspector
             'validation' => ['detail' => $validation['detail'], 'message' => null],
             'review' => $this->checkReviewGate($contract->taskId),
             'recall_outcomes' => $this->checkRecallOutcomeGate($contract, $learningRoot),
-            'learning_decision' => $this->checkLearningDecisionGate($run, $learningRoot),
+            'learning_decision' => $this->checkLearningDecisionGate($learningDecision),
             'edit_verification' => $this->checkEditVerificationGate($contract->taskId),
             'verify' => $this->checkVerifyGate($contract->taskId),
         ] as $gate => $result) {
@@ -540,9 +540,8 @@ final readonly class WorkflowCloseReadinessInspector
     }
 
     /** @return array{detail: string|null, message: string|null} */
-    private function checkLearningDecisionGate(GovernedRun $run, string $learningRoot): array
+    private function checkLearningDecisionGate(?RunLearningDecision $decision): array
     {
-        $decision = (new RunLearningDecisionStore($learningRoot))->find($run->runId);
         if ($decision === null) {
             return ['detail' => 'missing durable Run learning conclusion', 'message' => null];
         }
