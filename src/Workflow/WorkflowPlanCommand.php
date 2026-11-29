@@ -13,6 +13,8 @@ use voku\AgentLoop\PathResolver;
 use voku\AgentLoop\ProjectLayout;
 use voku\AgentLoop\Run\RunPolicyEvaluation;
 use voku\AgentLoop\Workflow\Transparency\ApprovedScope;
+use voku\AgentRecallCompiler\OperatingPromptCatalog;
+use voku\AgentRecallCompiler\OperatingPromptRequest;
 use voku\AgentSession\Session;
 use voku\AgentSession\SessionStatus;
 use voku\AgentSession\SessionStore;
@@ -57,6 +59,9 @@ final readonly class WorkflowPlanCommand
                 );
             }
 
+            if ($options['operatingPrompts'] !== [] && $options['operatingPromptManifest'] !== null) {
+                $this->assertOperatingPromptsResolve($options['operatingPromptManifest'], $options['operatingPrompts']);
+            }
             $defaultBaseCommit = GitWorkTree::headCommit($this->rootPath);
 
             if ($existing === null) {
@@ -365,6 +370,35 @@ final readonly class WorkflowPlanCommand
         }
 
         return (new SessionStore())->activeForTask($root, $taskId);
+    }
+
+    /**
+     * Refuse a selection the declared manifest cannot resolve before any Contract is written.
+     *
+     * Recall owns the catalog, the arguments and their validation; `enter` asks Recall the same
+     * question against the same manifest and would refuse only after approval (#1082).
+     *
+     * @param list<array{id: string, arguments: array<string, bool|int|string>}> $operatingPrompts
+     */
+    private function assertOperatingPromptsResolve(string $manifest, array $operatingPrompts): void
+    {
+        // The store keeps the trimmed path, so check that same location.
+        $manifest = trim($manifest);
+        try {
+            $catalog = new OperatingPromptCatalog([PathResolver::join($this->rootPath, $manifest)]);
+        } catch (RuntimeException $exception) {
+            throw new InvalidArgumentException($exception->getMessage() . '. No Contract was written.', 0, $exception);
+        }
+        $errors = [];
+        foreach ($operatingPrompts as $selection) {
+            $result = $catalog->validate(new OperatingPromptRequest($selection['id'], $selection['arguments']));
+            if (!$result->valid) {
+                array_push($errors, ...$result->errors);
+            }
+        }
+        if ($errors !== []) {
+            throw new InvalidArgumentException('Operating prompt selection does not resolve against ' . $manifest . ': ' . implode('; ', $errors) . '. No Contract was written.');
+        }
     }
 
     /**

@@ -411,6 +411,32 @@ final class InitWizardCommandTest extends TestCase
         self::assertSame([], (new InitWizardCommand($this->root))->inspect(['prompting.language' => 'en'])['changes'], 'A valid tag that matches still proposes nothing.');
     }
 
+    public function testTheNextStepDoesNotCallKeepingAnInvalidPromptingLanguageANoOp(): void
+    {
+        $this->writePhpProject();
+        mkdir($this->root . '/.agent-loop', 0o775, true);
+        file_put_contents($this->root . '/.agent-loop/init.json', '{"prompting": {"language": "de_DE"}}');
+
+        // Answer every earlier question, then read the step a host relays for prompting.language.
+        $answered = [];
+        do {
+            $step = (new InitWizardCommand($this->root))->next($answered)['step'];
+            self::assertIsArray($step);
+            if ($step['id'] !== 'prompting.language') {
+                $answered[$step['id']] = $step['required'] ? ['action' => 'recommended'] : InitWizardCommand::SKIP;
+            }
+        } while ($step['id'] !== 'prompting.language');
+        $effects = array_column($step['actions'], 'effect', 'action');
+
+        self::assertSame($step['consequence'], $effects['keep'], 'Keeping the built-in default repairs init.json, as the answers result proposes.');
+        self::assertSame($step['consequence'], $effects['recommended']);
+
+        file_put_contents($this->root . '/.agent-loop/init.json', '{"prompting": {"language": "en"}}');
+        $valid = (new InitWizardCommand($this->root))->next($answered)['step'];
+        self::assertIsArray($valid);
+        self::assertSame('No change.', array_column($valid['actions'], 'effect', 'action')['keep'], 'A valid stored language that is kept still changes nothing.');
+    }
+
     public function testAnUnreadableInitJsonIsReportedAsInvalidNotAsUnconfiguredOrAsItsOwnSource(): void
     {
         $this->writePhpProject();
