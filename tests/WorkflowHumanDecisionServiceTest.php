@@ -42,6 +42,53 @@ final class WorkflowHumanDecisionServiceTest extends TestCase
         }
     }
 
+    /**
+     * GH-1362: `workflow approve` is a thin adapter over approveContract(), so the
+     * service carries the recorder and answers a repeated approval like the CLI did.
+     */
+    public function testApprovalRecordsItsRecorderAndARepeatKeepsTheRecordedApproval(): void
+    {
+        $root = $this->root('approve-repeat');
+        try {
+            $contracts = new TaskContractStore($root);
+            $contracts->create('UI-30', 'Approve through the service.', ['src/Foo.php'], [], ['php -l src/Foo.php'], 'planner');
+            $service = new WorkflowHumanDecisionService($root);
+
+            $approved = $service->approveContract('UI-30', 'lars', 1, recordedBy: 'agent-ui');
+            self::assertSame('agent-ui', $approved->recordedBy);
+            $bytes = file_get_contents($approved->path);
+
+            $repeated = $service->approveContract('UI-30', 'lars', 1, recordedBy: 'agent-ui');
+            self::assertSame(TaskContract::APPROVED, $repeated->status);
+            self::assertSame($approved->approvedAt, $repeated->approvedAt);
+            self::assertSame($bytes, file_get_contents($approved->path), 'A repeated approval records nothing.');
+
+            foreach ([
+                'already approved with a different recorder' => static fn (): TaskContract => $service->approveContract('UI-30', 'lars', 1, recordedBy: 'other-host'),
+                'revision changed' => static fn (): TaskContract => $service->approveContract('UI-30', 'lars', 2),
+            ] as $expected => $repeat) {
+                try {
+                    $repeat();
+                    self::fail('A repeated approval must still fail closed: ' . $expected);
+                } catch (RuntimeException $exception) {
+                    self::assertStringContainsString($expected, $exception->getMessage());
+                }
+            }
+            self::assertSame($bytes, file_get_contents($approved->path));
+
+            $contracts->create('UI-31', 'A rejected revision.', ['src/Foo.php'], [], ['php -l src/Foo.php'], 'planner');
+            $service->rejectContract('UI-31', 'lars', 1, 'Wrong scope');
+            try {
+                $service->approveContract('UI-31', 'lars', 1);
+                self::fail('A rejected revision cannot be approved.');
+            } catch (RuntimeException $exception) {
+                self::assertSame('Contract approval is not a currently available human action: revision 1 is rejected, not awaiting approval.', $exception->getMessage());
+            }
+        } finally {
+            $this->removeDirectory($root);
+        }
+    }
+
     public function testRejectionPreservesReasonAndRequiresNewRevision(): void
     {
         $root = $this->root('reject');

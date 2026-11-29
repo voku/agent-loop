@@ -77,14 +77,29 @@ final readonly class WorkflowHumanDecisionService
         return new WorkflowHumanDecisionProjection($task->value, [], null);
     }
 
-    public function approveContract(string $taskId, string $approvedBy, int $expectedRevision, ?string $expectedHead = null): TaskContract
+    /**
+     * Approve the exact candidate revision.
+     *
+     * Approving a revision that is already approved repeats a recorded decision:
+     * the store returns that approval unchanged, and still refuses a stale
+     * revision or HEAD and a different recorder. `workflow approve` is a thin
+     * adapter over this method.
+     */
+    public function approveContract(string $taskId, string $approvedBy, int $expectedRevision, ?string $expectedHead = null, ?string $recordedBy = null): TaskContract
     {
         $task = new WorkflowTaskId($taskId);
-        if (!$this->availableActions($task->value)->allows(WorkflowHumanDecisionProjection::APPROVE_CONTRACT)) {
-            throw new RuntimeException('Contract approval is not a currently available human action.');
+        $contracts = new TaskContractStore($this->rootPath);
+        $current = $contracts->find($task->value);
+        if (
+            $current?->status !== TaskContract::APPROVED
+            && !$this->availableActions($task->value)->allows(WorkflowHumanDecisionProjection::APPROVE_CONTRACT)
+        ) {
+            throw new RuntimeException($current === null
+                ? 'Contract approval is not a currently available human action.'
+                : sprintf('Contract approval is not a currently available human action: revision %d is %s, not awaiting approval.', $current->revision, $current->status));
         }
 
-        return (new TaskContractStore($this->rootPath))->approve($task->value, $approvedBy, $expectedRevision, $expectedHead);
+        return $contracts->approve($task->value, $approvedBy, $expectedRevision, $expectedHead, $recordedBy);
     }
 
     public function rejectContract(string $taskId, string $rejectedBy, int $expectedRevision, string $reason, ?string $expectedHead = null, ?string $recordedBy = null): TaskContract
