@@ -394,10 +394,21 @@ approval or carried-from revision is not the one the Run works under, when its
 intent differs, when it adds a path no committed focused-test glob admits, when
 an intermediate revision does not carry the same approval, when the Run already
 recorded its Learning decision (`workflow plan` then writes an ordinary candidate
-instead), or when a human resolution of its pending Attention is recorded but
-not yet applied. A revision that carries a newer human approval than the Run's,
-a revision with its own approval, and a Run whose Session was dropped are
-replaced as before.
+instead). While the Run keeps its Session, `enter` also refuses when the kept
+execution plan no longer fits the carried revision: the plan is not bound to the
+Run, an execution profile other than the plan's is selected for the carried
+revision, or a human resolution of its pending Attention is recorded but not yet
+applied. A revision that carries a newer human approval than the Run's, a
+revision with its own approval, and a Run whose Session was dropped are replaced
+as before; a replacement gets a new plan, so the kept-plan refusals never stop it.
+
+An Attention card reviewed before the carry pins the scope it showed: resolving
+it after the continuation fails with `ATTENTION_RESOLUTION_STALE` until the card
+is read again for the grown scope.
+
+A fast-path scope baseline is re-bound to the carried revision without the paths
+the carry added to the scope, so editing a carried test file is not reported as
+an undeclared fast-path change.
 
 ## Core Invariants
 

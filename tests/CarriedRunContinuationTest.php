@@ -26,6 +26,7 @@ use voku\AgentLoop\Run\GovernedRunStore;
 use voku\AgentLoop\Run\RunRetentionInventory;
 use voku\AgentLoop\Run\RunVerificationReceiptStore;
 use voku\AgentLoop\Workflow\HostFrontDoorCommand;
+use voku\AgentLoop\Workflow\HumanReviewDiffCollector;
 use voku\AgentLoop\Workflow\ImplementationSnapshot;
 use voku\AgentLoop\Workflow\ReviewAcknowledgementStore;
 use voku\AgentLoop\Workflow\TaskContract;
@@ -425,6 +426,19 @@ final class CarriedRunContinuationTest extends TestCase
         self::assertSame(1, $this->supersession($before)['approval_carried_from_revision']);
     }
 
+    /** The kept-plan refusals only guard a continued Run: a dropped Session still means a replacement Run with a new plan. */
+    public function testADroppedSessionReplacesTheRunDespiteAProfileSelectedForTheCarriedRevision(): void
+    {
+        $before = $this->enteredAtBuild();
+        $this->planJson('--add-scope', 'tests/FooTest.php');
+        $sessions = new SessionStore();
+        $sessions->setStatus($sessions->load($this->sessionsRoot(), $before->sessionId), SessionStatus::DROPPED);
+        (new ExecutionProfileSelectionStore($this->root))->select(self::TASK, ExecutionProfileName::HARDENED, 'lars');
+
+        self::assertSame('replaced', $this->enterJson()['run_transition']);
+        self::assertNotSame($before->runId, $this->governedRun()->runId);
+    }
+
     public function testADifferentActiveSessionRefusesTheContinuation(): void
     {
         $before = $this->enteredAtBuild();
@@ -691,6 +705,35 @@ final class CarriedRunContinuationTest extends TestCase
         $rebound = json_decode((string) file_get_contents($baselinePath), true, 512, JSON_THROW_ON_ERROR);
         self::assertSame(2, $rebound['contract_revision']);
         self::assertSame($baseline['entries'], $rebound['entries']);
+    }
+
+    /** A path the carry added to the scope leaves the re-bound baseline, so editing it after the carry is no fast-path violation. */
+    public function testTheReboundFastPathBaselineDropsThePathsTheCarryAddedToTheScope(): void
+    {
+        $this->fixture(['--tag', 'fast_path'], static function (string $root): void {
+            mkdir($root . '/tests', 0o775, true);
+            file_put_contents($root . '/tests/FooTest.php', "<?php // dirty before the Run\n");
+            file_put_contents($root . '/notes.txt', "outside scope before the Run\n");
+        });
+        $baselinePath = $this->runFile('fast-path-scope-baseline.json');
+        $baseline = json_decode((string) file_get_contents($baselinePath), true, 512, JSON_THROW_ON_ERROR);
+        self::assertArrayHasKey('tests/FooTest.php', $baseline['entries']);
+        self::assertArrayHasKey('notes.txt', $baseline['entries']);
+
+        $this->planJson('--add-scope', 'tests/FooTest.php');
+        self::assertSame('continued', $this->enterJson()['run_transition']);
+        file_put_contents($this->root . '/tests/FooTest.php', "<?php // edited after the carry, now in scope\n");
+
+        $rebound = json_decode((string) file_get_contents($baselinePath), true, 512, JSON_THROW_ON_ERROR);
+        self::assertSame(2, $rebound['contract_revision']);
+        self::assertArrayNotHasKey('tests/FooTest.php', $rebound['entries']);
+        self::assertSame($baseline['entries']['notes.txt'], $rebound['entries']['notes.txt']);
+
+        $contract = (new TaskContractStore($this->root))->load(self::TASK);
+        $command = new HostFrontDoorCommand($this->root);
+        $unexpected = (new \ReflectionMethod($command, 'unexpectedFastPathTouchedFiles'))
+            ->invoke($command, $contract, (new HumanReviewDiffCollector($this->root))->collect($contract));
+        self::assertSame([], $unexpected);
     }
 
     private function assertRefusedWithoutChangingTheRun(string $reason): void

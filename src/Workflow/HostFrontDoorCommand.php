@@ -979,7 +979,8 @@ final readonly class HostFrontDoorCommand
     /**
      * A Run that continued under a carried approval (#1263) keeps the baseline captured when its work began:
      * capturing it again would accept every out-of-scope edit made since. Its entries are re-bound to the
-     * carried revision instead; a baseline of any other revision is left alone and stops being usable.
+     * carried revision instead, without the paths the carry added to the scope; a baseline of any other
+     * revision is left alone and stops being usable.
      */
     private function rebindContinuedFastPathScopeBaseline(TaskContract $contract, GovernedRun $run, string $path): void
     {
@@ -993,6 +994,11 @@ final readonly class HostFrontDoorCommand
             return;
         }
         $data['contract_revision'] = $contract->revision;
+        // A path the carry added to the scope is no longer out of scope, so its pre-carry fingerprint must not
+        // make a later edit of it look like an undeclared change.
+        if (is_array($data['entries'] ?? null)) {
+            $data['entries'] = array_diff_key($data['entries'], array_flip($contract->scope));
+        }
         $tmp = $path . '.tmp.' . bin2hex(random_bytes(6));
         if (file_put_contents($tmp, CanonicalJson::pretty($data)) === false || !rename($tmp, $path)) {
             @unlink($tmp);

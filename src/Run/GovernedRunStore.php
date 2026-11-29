@@ -117,8 +117,11 @@ final class GovernedRunStore
     public function assertMayPrepare(TaskContract $contract): void
     {
         $existing = $this->find($contract->taskId);
-        if ($existing !== null && $contract->revision > $existing->contractRevision) {
-            $this->continuation($existing, $contract);
+        if ($existing !== null
+            && $contract->revision > $existing->contractRevision
+            && $this->continuation($existing, $contract) !== null
+            && $this->keepsSession($existing)) {
+            $this->assertKeptPlanMayContinue($existing, $contract);
         }
     }
 
@@ -148,7 +151,10 @@ final class GovernedRunStore
      * closed, whose approval tuple or carried-from revision is not the Run's human-approved revision, whose
      * intent differs from the Run's revision, that adds a path no focused-test glob committed at its base
      * commit admits, that skips a revision not carried from the same approval, or whose Run already recorded
-     * its Learning decision (it stays bound to the Run's revision) or a resolution of its pending Attention.
+     * its Learning decision (it stays bound to the Run's revision). While the Run keeps its Session, a carried
+     * revision is also refused when the kept execution plan no longer fits it: a plan not bound to the Run, an
+     * execution profile selected for the carried revision other than the plan's, or a recorded but unapplied
+     * resolution of its pending Attention. A Run whose Session was dropped is replaced instead.
      *
      * @param list<TaskContract> $revisions the task's earlier revisions, from the Run's human-approved one on
      *
@@ -156,7 +162,78 @@ final class GovernedRunStore
      */
     public function carriedContinuation(GovernedRun $run, TaskContract $contract, array $revisions): bool
     {
-        return $this->continuationFrom($run, $contract, $revisions) !== null;
+        if ($this->continuationFrom($run, $contract, $revisions) === null) {
+            return false;
+        }
+        if ($this->keepsSession($run)) {
+            $this->assertKeptPlanMayContinue($run, $contract);
+        }
+
+        return true;
+    }
+
+    /**
+     * Whether preparing a successor keeps the Run's Session (open, or pruned and rehydrated) and so continues
+     * the Run with its execution plan, instead of replacing the Run in a new Session (a closed Session).
+     */
+    private function keepsSession(GovernedRun $run): bool
+    {
+        $sessions = new SessionStore();
+        $root = (new ProjectLayout($this->rootPath))->sessionsRoot();
+
+        return !is_dir($root)
+            || !$sessions->exists($root, $run->sessionId)
+            || !$sessions->load($root, $run->sessionId)->status->isClosed();
+    }
+
+    /**
+     * Refuse a continuation that would keep an execution plan the carried revision no longer matches. Only a
+     * continued Run keeps its plan; a Run replaced because its Session was dropped gets a new plan, so these
+     * checks never stop that replacement.
+     *
+     * @throws RuntimeException
+     */
+    private function assertKeptPlanMayContinue(GovernedRun $run, TaskContract $contract): void
+    {
+        $plan = (new ExecutionPlanStore($this->rootPath))->find($run->taskId);
+        if ($plan !== null && !$plan->isBoundToRun($run)) {
+            throw $this->refusal($run, $contract, 'its execution plan is not bound to the Run');
+        }
+        // The kept plan fixes the execution profile; a human who selected another one for the carried
+        // revision must get it through a new, human-approved revision, never a silently kept plan.
+        if ($plan !== null) {
+            $selected = (new ExecutionProfileSelectionStore($this->rootPath))->resolve($contract);
+            if ($selected !== $plan->profile) {
+                throw $this->refusal($run, $contract, sprintf(
+                    'execution profile %s is selected for revision %d, but the Run\'s execution plan uses %s',
+                    $selected->value,
+                    $contract->revision,
+                    $plan->profile->value,
+                ));
+            }
+        }
+        $state = (new ExecutionStateStore($this->rootPath))->find($run->taskId);
+        $attention = $state !== null && $state->runId === $run->runId ? $state->attention : null;
+        if ($attention !== null) {
+            foreach ((new AttentionResolutionStore($this->rootPath))->listForTask($run->taskId) as $resolution) {
+                if ($resolution->attentionId === $attention->id) {
+                    throw $this->refusal($run, $contract, sprintf('a human resolution of Attention %s is recorded but not yet applied', $attention->id));
+                }
+            }
+        }
+    }
+
+    private function refusal(GovernedRun $run, TaskContract $contract, string $why): RuntimeException
+    {
+        return new RuntimeException(sprintf(
+            'Contract revision %d for %s only carries an earlier approval, but it cannot continue governed Run %s: %s. '
+            . 'A successor needs a human approval: rerun `agent-loop workflow plan %s ... --supersede` and approve the new revision.',
+            $contract->revision,
+            $contract->taskId,
+            $run->runId,
+            $why,
+            $contract->taskId,
+        ));
     }
 
     /**
@@ -184,15 +261,7 @@ final class GovernedRunStore
         if ($carriedFrom === null || $contract->revision <= $run->contractRevision) {
             return null;
         }
-        $refuse = fn (string $why): RuntimeException => new RuntimeException(sprintf(
-            'Contract revision %d for %s only carries an earlier approval, but it cannot continue governed Run %s: %s. '
-            . 'A successor needs a human approval: rerun `agent-loop workflow plan %s ... --supersede` and approve the new revision.',
-            $contract->revision,
-            $contract->taskId,
-            $run->runId,
-            $why,
-            $contract->taskId,
-        ));
+        $refuse = fn (string $why): RuntimeException => $this->refusal($run, $contract, $why);
 
         $byRevision = [];
         foreach ($revisions as $revision) {
@@ -256,33 +325,6 @@ final class GovernedRunStore
         if ((new RunLearningDecisionStore(WorkflowLearningRoot::forRun($this->rootPath, $run)))->find($run->runId) !== null) {
             throw $refuse(sprintf('the Run recorded its Learning decision, which stays bound to revision %d', $run->contractRevision));
         }
-        $plan = (new ExecutionPlanStore($this->rootPath))->find($run->taskId);
-        if ($plan !== null && !$plan->isBoundToRun($run)) {
-            throw $refuse('its execution plan is not bound to the Run');
-        }
-        // The kept plan fixes the execution profile; a human who selected another one for the carried
-        // revision must get it through a new, human-approved revision, never a silently kept plan.
-        if ($plan !== null) {
-            $selected = (new ExecutionProfileSelectionStore($this->rootPath))->resolve($contract);
-            if ($selected !== $plan->profile) {
-                throw $refuse(sprintf(
-                    'execution profile %s is selected for revision %d, but the Run\'s execution plan uses %s',
-                    $selected->value,
-                    $contract->revision,
-                    $plan->profile->value,
-                ));
-            }
-        }
-        $state = (new ExecutionStateStore($this->rootPath))->find($run->taskId);
-        $attention = $state !== null && $state->runId === $run->runId ? $state->attention : null;
-        if ($attention !== null) {
-            foreach ((new AttentionResolutionStore($this->rootPath))->listForTask($run->taskId) as $resolution) {
-                if ($resolution->attentionId === $attention->id) {
-                    throw $refuse(sprintf('a human resolution of Attention %s is recorded but not yet applied', $attention->id));
-                }
-            }
-        }
-
         return [
             'approval' => [
                 'revision' => $approvedRevision,
@@ -512,6 +554,7 @@ final class GovernedRunStore
                 }
                 $continuation = $this->continuation($current, $locked)
                     ?? throw new RuntimeException('Governed Run ' . $current->runId . ' no longer continues under revision ' . $locked->revision . '.');
+                $this->assertKeptPlanMayContinue($current, $locked);
                 $extension = $locked->scopeExtension
                     ?? throw new RuntimeException('A carried Contract revision requires its scope extension.');
                 $this->archiveContinuedSnapshot($current);
