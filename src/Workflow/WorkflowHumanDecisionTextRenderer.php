@@ -172,7 +172,8 @@ final readonly class WorkflowHumanDecisionTextRenderer
                 : '(none configured; every file added later needs a new approval)');
         }
         foreach ($patterns as $pattern) {
-            $lines[] = '  - ' . $pattern;
+            // A committed glob is repository data: one line per glob, control characters escaped. JSON keeps it as is.
+            $lines[] = '  - ' . \voku\AgentLoop\Init\InitConfigLoader::oneLine($pattern);
         }
         foreach (is_array($focused['warnings'] ?? null) ? $focused['warnings'] : [] as $warning) {
             if (is_string($warning)) {

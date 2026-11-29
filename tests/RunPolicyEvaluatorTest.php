@@ -196,6 +196,114 @@ final class RunPolicyEvaluatorTest extends TestCase
         self::assertStringContainsString('approved host-native implementation', $policy->nextAction);
     }
 
+    public function testHostWorkNamesThePipelineStagesOfThePreparedExecutionPlan(): void
+    {
+        $references = $this->hostWorkReferences();
+        $references['execution_plan'] = [
+            'owner' => 'agent-loop',
+            'state' => 'prepared',
+            'observation_mode' => 'checked',
+            'source' => 'execution_plan',
+            'profile' => 'standard',
+            'stages' => ['investigate', 'build', 'pre-review-validation', 'correctness-review', 'blindspot-review', 'verify'],
+            'pipeline' => ['state' => 'in_progress', 'current_stage' => 'investigate'],
+        ];
+
+        $policy = (new RunPolicyEvaluator())->evaluate('ABC-123', 'governed', $references, []);
+
+        self::assertSame('host_work', $policy->nextActionKind);
+        self::assertSame(
+            'perform the approved host-native implementation for ABC-123 through the standard execution pipeline, '
+            . 'whose stages finish requires to complete: investigate, build, pre-review-validation, correctness-review, blindspot-review, verify '
+            . '(agent-loop pipeline status ABC-123 --format=json names the current stage) before calling agent-loop finish ABC-123',
+            $policy->nextAction,
+        );
+    }
+
+    public function testHostWorkSaysAManualProfileRequiresNoPipelineStages(): void
+    {
+        $references = $this->hostWorkReferences();
+        $references['execution_plan'] = [
+            'owner' => 'agent-loop',
+            'state' => 'prepared',
+            'observation_mode' => 'checked',
+            'profile' => 'manual',
+            'stages' => [],
+        ];
+
+        $policy = (new RunPolicyEvaluator())->evaluate('ABC-123', 'governed', $references, []);
+
+        self::assertSame(
+            'perform the approved host-native implementation for ABC-123 before calling agent-loop finish ABC-123; the approved manual execution profile requires no independent pipeline stages',
+            $policy->nextAction,
+        );
+    }
+
+    public function testHostWorkSaysACompletedPipelineIsCompleteInsteadOfNamingItsStages(): void
+    {
+        $references = $this->hostWorkReferences();
+        $references['execution_plan'] = [
+            'owner' => 'agent-loop',
+            'state' => 'prepared',
+            'profile' => 'standard',
+            'stages' => ['investigate', 'build', 'verify'],
+            'pipeline' => ['state' => 'complete'],
+        ];
+
+        $policy = (new RunPolicyEvaluator())->evaluate('ABC-123', 'governed', $references, []);
+
+        self::assertSame(
+            'perform the approved host-native implementation for ABC-123 before calling agent-loop finish ABC-123; the standard execution pipeline of this Run is already complete',
+            $policy->nextAction,
+        );
+    }
+
+    /** @return iterable<string, array{array<string, mixed>}> */
+    public static function unusableExecutionPlanReferences(): iterable
+    {
+        yield 'stale plan' => [['owner' => 'agent-loop', 'state' => 'stale', 'profile' => 'standard', 'stages' => ['investigate']]];
+        yield 'invalid plan' => [['owner' => 'agent-loop', 'state' => 'invalid', 'reason' => 'broken']];
+        yield 'no plan' => [['owner' => 'agent-loop', 'state' => 'none']];
+        yield 'malformed stages' => [['owner' => 'agent-loop', 'state' => 'prepared', 'profile' => 'standard', 'stages' => ['investigate', 7], 'pipeline' => ['state' => 'in_progress']]];
+        yield 'stale execution state' => [['owner' => 'agent-loop', 'state' => 'prepared', 'profile' => 'standard', 'stages' => ['investigate'], 'pipeline' => ['state' => 'stale']]];
+        yield 'no pipeline progress' => [['owner' => 'agent-loop', 'state' => 'prepared', 'profile' => 'standard', 'stages' => ['investigate']]];
+        yield 'selected profile without a Run' => [['owner' => 'agent-loop', 'state' => 'selected', 'profile' => 'standard', 'stages' => ['investigate']]];
+    }
+
+    /** @param array<string, mixed> $plan */
+    #[\PHPUnit\Framework\Attributes\DataProvider('unusableExecutionPlanReferences')]
+    public function testHostWorkInventsNoStagesWithoutAUsableExecutionPlanProjection(array $plan): void
+    {
+        $references = $this->hostWorkReferences();
+        $references['execution_plan'] = $plan;
+
+        $policy = (new RunPolicyEvaluator())->evaluate('ABC-123', 'governed', $references, []);
+
+        self::assertSame(
+            'perform the approved host-native implementation for ABC-123 before calling agent-loop finish ABC-123',
+            $policy->nextAction,
+        );
+    }
+
+    /** @return array<string, array<string, mixed>> */
+    private function hostWorkReferences(): array
+    {
+        $references = $this->references(
+            contract: 'approved',
+            approval: 'current',
+            session: 'active',
+            recall: 'compiled',
+            executionContract: 'not_required',
+            verification: 'blocked',
+            review: 'missing',
+            learning: 'missing',
+        );
+        $references['verification']['gate'] = 'validation';
+        $references['verification']['action'] = 'composer test';
+
+        return $references;
+    }
+
     public function testRecallOutcomesGateEmitsOutcomeTemplateBeforeLearningDecision(): void
     {
         $references = $this->references(

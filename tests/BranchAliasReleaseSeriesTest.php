@@ -22,7 +22,8 @@ final class BranchAliasReleaseSeriesTest extends TestCase
 
         $changelog = (string) file_get_contents($root . '/CHANGELOG.md');
         $matches = [];
-        if (preg_match('/^## (\d+)\.(\d+)\.\d+ - \d{4}-\d{2}-\d{2}$/m', $changelog, $matches) !== 1) {
+        // Release headings are bracketed since 0.20.65 (`## [0.21.0] - …`); older ones are not.
+        if (preg_match('/^## \[?(\d+)\.(\d+)\.\d+\]? - \d{4}-\d{2}-\d{2}$/m', $changelog, $matches) !== 1) {
             self::fail('CHANGELOG.md must expose at least one dated release section.');
         }
 
