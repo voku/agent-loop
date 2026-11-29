@@ -127,6 +127,21 @@ one it was (`rejection_kind`), and the next revision's card names the kind, the
 actor and the reason. Record a response only when that human gave it. A
 recommendation is not approval and must never be recorded as the human's choice.
 
+The two kinds continue differently. After a change request, an agent may prepare
+the revised candidate: the next action is the `workflow plan --supersede`
+template, and that candidate still needs its own approval. After a rejection
+(including older records that carry no `rejection_kind`), the task stays
+blocked: the next action is `decision_required` with no invocation, and the
+`contract_rejection` decision card names the rejected revision, who rejected it
+and why. Only a human may decide to re-plan it, by passing that exact revision:
+`workflow plan <task-id> --supersede --replan-rejected <revision> --by <human> ...`.
+The Contract store refuses any revision of a rejected Contract without that
+revision (also for direct API callers), refuses a stale or mismatched one, and
+writes nothing when it refuses. The new revision is an unapproved candidate. If a
+governed Run exists that was neither retired nor closed, the card also offers `workflow retire`; a rejected
+first revision has no Run, so it simply stays blocked. `--by` remains
+self-asserted attribution, not authentication.
+
 Projects may set `interaction.decision_presentation` to `cli` (the default) or
 `html` in `.agent-loop/init.json`. It prefers the existing agent-ui view for
 Contract approval when the control plane is enabled and reports ready. The

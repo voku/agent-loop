@@ -7,7 +7,7 @@ namespace voku\AgentLoop\GitHooks;
 use InvalidArgumentException;
 
 /**
- * Configuration for the package-owned `pre-commit` and `commit-msg` runners.
+ * Configuration for the package-owned `pre-commit`, `commit-msg` and `post-commit` runners.
  *
  * The mechanics - which files Git staged, how to batch them, when to skip a merge
  * commit, how a commit header is shaped - are the same in every repository and live
@@ -27,6 +27,7 @@ final readonly class GitHookConfig
      * @param list<string>                                                 $sectionHeaders
      * @param array{pass: list<string>, fail: list<string>}                $commitMessageExamples
      * @param int<1, max>                                                  $batchSize
+     * @param list<array{name: string, command: string, optional: bool, per_file: bool}> $postCommitChecks
      */
     private function __construct(
         public bool $skipMergeCommits,
@@ -43,6 +44,8 @@ final readonly class GitHookConfig
         public int $vagueWordThreshold,
         public array $commitMessageExamples,
         public array $sectionHeaders,
+        public array $postCommitChecks = [],
+        public ?string $postCommitError = null,
     ) {
     }
 
@@ -75,6 +78,16 @@ final readonly class GitHookConfig
     {
         $preCommit = is_array($data['pre_commit'] ?? null) ? $data['pre_commit'] : [];
         $commitMessage = is_array($data['commit_msg'] ?? null) ? $data['commit_msg'] : [];
+        $postCommit = is_array($data['post_commit'] ?? null) ? $data['post_commit'] : [];
+        // post_commit is informational: a mistake in it must not stop pre-commit or commit-msg.
+        // It is reported by the post-commit runner instead.
+        $postCommitChecks = [];
+        $postCommitError = null;
+        try {
+            $postCommitChecks = self::postCommitChecks($postCommit['checks'] ?? []);
+        } catch (InvalidArgumentException $exception) {
+            $postCommitError = $exception->getMessage();
+        }
 
         return new self(
             (bool) ($preCommit['skip_merge_commits'] ?? true),
@@ -93,6 +106,8 @@ final readonly class GitHookConfig
             // The other headers of the commit template: one of them ends the required section even when
             // it carries text on the same line. Unset means the shipped template's `EVIDENCE`.
             self::stringList($commitMessage['section_headers'] ?? ['EVIDENCE']),
+            $postCommitChecks,
+            $postCommitError,
         );
     }
 
@@ -140,6 +155,24 @@ final readonly class GitHookConfig
                 'optional' => (bool) ($entry['optional'] ?? false),
                 'per_file' => $resolved['per_file'],
             ];
+        }
+
+        return $checks;
+    }
+
+    /**
+     * A post-commit check runs once against the commit just recorded; there is no staged file list
+     * to hand it, so a per-file check (`php-lint`, `per_file: true`) is a configuration error.
+     *
+     * @return list<array{name: string, command: string, optional: bool, per_file: bool}>
+     */
+    private static function postCommitChecks(mixed $value): array
+    {
+        $checks = self::checks($value);
+        foreach ($checks as $check) {
+            if ($check['per_file']) {
+                throw new InvalidArgumentException('post_commit check "' . $check['name'] . '" is per-file; post-commit checks run once per commit and receive no file list.');
+            }
         }
 
         return $checks;

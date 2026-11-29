@@ -293,6 +293,11 @@ final readonly class RepositoryActivation
             if ($examplesCheck !== null) {
                 $results[] = $examplesCheck;
             }
+
+            $postCommitCheck = $this->postCommitCheck();
+            if ($postCommitCheck !== null) {
+                $results[] = $postCommitCheck;
+            }
         }
 
         if ($this->declaresCommitTemplate()) {
@@ -342,6 +347,49 @@ final readonly class RepositoryActivation
         return InitCheckResult::warn(
             'Git hook rules: ' . count($problems) . ' example(s) do not behave as declared (first: ' . $problems[0]
             . '); run ' . $this->cliPath() . ' githooks verify',
+        );
+    }
+
+    /**
+     * Declared post_commit checks run only through the managed post-commit wrapper. Without it (an
+     * install from before the wrapper existed, or a project's own kept hook) they silently never
+     * run. Nothing is reported for a project that declares none.
+     */
+    private function postCommitCheck(): ?InitCheckResult
+    {
+        $config = null;
+        try {
+            $config = GitHookConfig::load($this->absolute(''));
+        } catch (InvalidArgumentException) {
+            // commitMessageExamplesCheck() already reports an unreadable hook config.
+        }
+        if ($config === null) {
+            return null;
+        }
+        if ($config->postCommitError !== null) {
+            return InitCheckResult::warn('Git hooks: post_commit is invalid, so no post_commit check runs: ' . $config->postCommitError);
+        }
+        if ($config->postCommitChecks === []) {
+            return null;
+        }
+
+        $hooksDirectory = $this->gitHooksDirectory();
+        $installed = $this->absolute($hooksDirectory . '/post-commit');
+        $bundled = PackageResources::gitHooksRoot() . '/post-commit';
+        if (is_file($installed) && is_file($bundled) && file_get_contents($installed) === file_get_contents($bundled)) {
+            return InitCheckResult::ok('Git hooks: post-commit runs ' . count($config->postCommitChecks) . ' post_commit check(s)');
+        }
+        if (!is_file($installed)) {
+            return InitCheckResult::warn(
+                'Git hooks: post_commit checks are declared but ' . $hooksDirectory . '/post-commit is not installed, so they never run; run '
+                . $this->syncGitHooksCommand(),
+            );
+        }
+
+        // Sync deliberately keeps a project's own post-commit, so repeating it alone never converges.
+        return InitCheckResult::warn(
+            'Git hooks: post_commit checks are declared but ' . $hooksDirectory . '/post-commit is not the managed hook, so they never run;'
+            . ' move its commands to post_commit.checks, delete it, then run ' . $this->syncGitHooksCommand(),
         );
     }
 

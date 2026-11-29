@@ -1,0 +1,22 @@
+#!/usr/bin/env bash
+
+# Runs the configured post_commit checks after a commit was recorded.
+#
+# The hook holds no policy: the checks come from .agent-loop/githooks.json, read by
+# `agent-loop githooks post-commit`. A post-commit hook cannot undo the commit, so a
+# failing check is only reported and this hook always exits 0.
+
+set -uo pipefail
+
+hooks_dir="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
+# shellcheck source=lib/agent-loop-hooks.sh
+. "$hooks_dir/lib/agent-loop-hooks.sh"
+
+repo_root="$(agent_loop_hooks_repo_root)" || exit 0
+cd "$repo_root" || exit 0
+
+# Most projects declare no post_commit checks; skip starting agent-loop (or its container) for them.
+grep -q '"post_commit"' .agent-loop/githooks.json 2>/dev/null || exit 0
+
+agent_loop_hooks_run "${AGENT_LOOP_BIN:-vendor/bin/agent-loop} githooks post-commit" || true
+exit 0
