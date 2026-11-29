@@ -7,6 +7,7 @@ namespace voku\AgentLoop\GitHooks;
 use JsonException;
 use RuntimeException;
 use Throwable;
+use voku\AgentLoop\GitWorkTree;
 
 /** Stores explicit, user-scoped trust for repository shell-hook configuration. */
 final readonly class HookConfigTrustStore
@@ -18,8 +19,13 @@ final readonly class HookConfigTrustStore
         $this->storePath = $storePath;
     }
 
-    /** Record the current bytes of one repository-local hook config after explicit invocation. */
-    public function trust(string $repositoryRoot, string $configPath): string
+    /**
+     * Record the current bytes of one repository-local hook config after explicit invocation.
+     *
+     * With $expectedDigest (hex, optionally `sha256:`-prefixed) the bytes are trusted only when they
+     * hash to it, so a re-trust binds to the exact bytes that were reviewed elsewhere.
+     */
+    public function trust(string $repositoryRoot, string $configPath, ?string $expectedDigest = null): string
     {
         $root = self::canonicalRoot($repositoryRoot);
         [$canonicalConfig, $relativeConfig] = $this->resolveConfig($root, $configPath);
@@ -29,6 +35,25 @@ final readonly class HookConfigTrustStore
         }
 
         $digest = hash('sha256', $content);
+        if ($expectedDigest !== null) {
+            $expected = strtolower(trim($expectedDigest));
+            $expected = str_starts_with($expected, 'sha256:') ? substr($expected, 7) : $expected;
+            if (preg_match('/^[0-9a-f]{64}$/D', $expected) !== 1) {
+                throw new RuntimeException(sprintf(
+                    'Expected hook configuration digest must be 64 hex characters, optionally prefixed with sha256: (current sha256:%s for %s); trust was not recorded.',
+                    $digest,
+                    $relativeConfig,
+                ));
+            }
+            if (!hash_equals($expected, $digest)) {
+                throw new RuntimeException(sprintf(
+                    'Hook configuration %s does not have the expected bytes (expected sha256:%s, current sha256:%s); trust was not recorded.',
+                    $relativeConfig,
+                    $expected,
+                    $digest,
+                ));
+            }
+        }
         $storePath = $this->resolvedStorePath($root, createDirectory: true);
         $store = $this->readStore($storePath);
         $store['repositories'][$root][$relativeConfig] = $digest;
@@ -45,22 +70,42 @@ final readonly class HookConfigTrustStore
         $storePath = $this->resolvedStorePath($root, createDirectory: false);
         $store = $this->readStore($storePath);
         $trustedDigest = $store['repositories'][$root][$relativeConfig] ?? null;
+        $currentDigest = hash('sha256', $content);
         if (!is_string($trustedDigest)) {
             throw new RuntimeException(sprintf(
-                'Hook configuration is not trusted: %s. Review it, then run `agent-loop githooks trust --config=%s`.',
+                'Hook configuration is not trusted: %s (current sha256:%s%s). Review it, then run `agent-loop githooks trust --config=%s --expect-sha256=%s`.',
                 $relativeConfig,
+                $currentDigest,
+                self::origin($root, $relativeConfig, $content),
                 $relativeConfig,
+                $currentDigest,
             ));
         }
 
-        $currentDigest = hash('sha256', $content);
         if (!hash_equals($trustedDigest, $currentDigest)) {
             throw new RuntimeException(sprintf(
-                'Hook configuration changed since it was trusted: %s. Review it, then run `agent-loop githooks trust --config=%s` again.',
+                'Hook configuration changed since it was trusted: %s (trusted sha256:%s, current sha256:%s%s). Review it, then run `agent-loop githooks trust --config=%s --expect-sha256=%s` again.',
                 $relativeConfig,
+                $trustedDigest,
+                $currentDigest,
+                self::origin($root, $relativeConfig, $content),
                 $relativeConfig,
+                $currentDigest,
             ));
         }
+    }
+
+    /**
+     * Where the checked bytes came from, so a reviewer can inspect exactly them: the last commit
+     * that changed the file when they equal its HEAD blob, otherwise an explicit "not from a commit".
+     */
+    private static function origin(string $root, string $relativeConfig, string $content): string
+    {
+        $commit = GitWorkTree::lastCommitOfFileWithBytes($root, str_replace(DIRECTORY_SEPARATOR, '/', $relativeConfig), $content);
+
+        return $commit === null
+            ? '; the current bytes are not from a commit'
+            : '; the current bytes are from commit ' . $commit;
     }
 
     private static function defaultStorePath(): string
