@@ -1,5 +1,9 @@
 ## [Unreleased]
 
+### Added
+
+- The Run manifest has an `execution_plan` reference that names the pipeline stages `finish` will require. A plan bound to the current Run gives `state: prepared`, with its `profile`, `stages` and `digest`. It also has `pipeline`, the progress of its bound execution state: `not_started`; `in_progress` or `waiting_for_attention`, each with `current_stage`; `complete`; or `stale`. Before a Run exists, `selected` reports the selected profile's first-party stages. A Run without a plan gives `legacy_run`, and other cases give `stale`, `invalid` or `none`. While that pipeline has not started or is still pending, the post-approval host work in `enter`, `workflow status` and the manifest names the stages, for example `… through the standard execution pipeline, whose stages finish requires to complete: investigate, build, pre-review-validation, correctness-review, blindspot-review, verify (agent-loop pipeline status <task> --format=json names the current stage) before calling agent-loop finish <task>`. Once the pipeline is complete, the host work says so instead. For the `manual` profile it says that no independent pipeline stages are required. In every other case the sentence is unchanged. Text and JSON carry the same sentence. A pending stage still routes to `pipeline status` first, as before (#1142 item 3).
+
 ### Tests
 
 - The Docker image smoke workflow now runs `docker/test-dotfiles-profile.sh` inside the agent-loop image through the entrypoint (`--exec`), and the script checks that the bundled agent-dotfiles helpers survive an `sh -c 'exec bash …'` hop, where a POSIX shell drops exported Bash functions. Before, the script was never run in CI and crossed only Bash-to-Bash boundaries, so it could not detect a lost restore loop. On every run a negative control mounts a copy of `docker/container-bash-env.sh` without that restore loop and requires the check to fail at the `sh` boundary (#1305).
