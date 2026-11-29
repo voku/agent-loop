@@ -25,6 +25,7 @@ final readonly class WorkflowContractApprovalPresentation
     {
         return [
             'contract_revision' => $this->contract->revision,
+            'base_commit' => $this->contract->baseCommit,
             'head_commit' => $this->headCommit,
             'goal' => $this->contract->goal,
             'scope' => $this->contract->scope,

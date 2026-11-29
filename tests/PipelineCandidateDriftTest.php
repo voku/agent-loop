@@ -6,6 +6,8 @@ namespace voku\AgentLoop\Tests;
 
 use PHPUnit\Framework\TestCase;
 use RuntimeException;
+use voku\AgentLearning\RunLearningDecision;
+use voku\AgentLearning\RunLearningDecisionStore;
 use voku\AgentLoop\Execution\ExecutionGateway;
 use voku\AgentLoop\Execution\ExecutionProfileName;
 use voku\AgentLoop\Execution\ExecutionPlanStore;
@@ -18,6 +20,7 @@ use voku\AgentLoop\Run\GovernedRunStore;
 use voku\AgentLoop\Tests\Support\VerifyStageRunFixture;
 use voku\AgentLoop\Workflow\TaskContractStore;
 use voku\AgentLoop\Workflow\WorkflowHumanDecisionService;
+use voku\AgentLoop\Workflow\WorkflowLearningRoot;
 use voku\AgentLoop\Workflow\WorkflowCloseReadinessInspector;
 use voku\AgentLoop\Workflow\WorkflowPipelineCommand;
 use voku\AgentSession\SessionStore;
@@ -579,6 +582,35 @@ final class PipelineCandidateDriftTest extends TestCase
         self::assertTrue(chmod($this->run->root . '/src/Foo.php', 0o755));
 
         self::assertNull($this->pendingFailure(), 'The receipt path must not block a closed Run for a mode-only change.');
+    }
+
+    /** #1350: the completed-candidate drift check reads the Learning decision through the caller's reader. */
+    public function testTheModeOnlyDriftCheckUsesTheCallersLearningDecisionReader(): void
+    {
+        $gateway = new ExecutionGateway($this->run->root);
+        self::assertTrue($gateway->runDeterministicStage('VER-1', 'verify', $this->run->workspace)->complete());
+        $this->copyWorkspaceSourceIntoRoot();
+        $this->finish([]);
+        $review = (new \voku\AgentLoop\Workflow\WorkflowReviewReportReader($this->run->root))->read('VER-1');
+        self::assertIsString($review['sha256']);
+        $this->finish(['--reviewed-report-sha256', $review['sha256'], '--by', 'fixture-reviewer']);
+        self::assertSame(0, $this->finish(['--learning', 'no_durable_learning', '--by', 'fixture-reviewer']));
+        self::assertTrue(chmod($this->run->root . '/src/Foo.php', 0o755));
+        $contract = (new TaskContractStore($this->run->root))->load('VER-1');
+        $run = (new GovernedRunStore($this->run->root))->findForContract($contract);
+        self::assertNotNull($run);
+        $store = new RunLearningDecisionStore(WorkflowLearningRoot::forRun($this->run->root, $run));
+        $calls = 0;
+        $reader = static function () use (&$calls, $store, $run): ?RunLearningDecision {
+            ++$calls;
+
+            return $store->find($run->runId);
+        };
+
+        $failure = (new WorkflowCloseReadinessInspector($this->run->root))->pendingRecoveredExecutionFailure($contract, $run, $reader);
+
+        self::assertSame(1, $calls, 'the drift check reads the decision through the caller\'s reader');
+        self::assertNull($failure, 'the recorded completion is kept, as with its own read');
     }
 
     public function testRecoveryAtVerifyStaysFailClosedForOutOfScopeChanges(): void

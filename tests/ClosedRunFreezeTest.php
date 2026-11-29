@@ -10,12 +10,14 @@ use PHPUnit\Framework\TestCase;
 use RecursiveDirectoryIterator;
 use RecursiveIteratorIterator;
 use RuntimeException;
+use voku\AgentLearning\RunLearningDecision;
 use voku\AgentLearning\RunLearningDecisionStore;
 use voku\AgentLoop\Dispatcher;
 use voku\AgentLoop\ProjectLayout;
 use voku\AgentLoop\Run\ClosedRunRecord;
 use voku\AgentLoop\Run\GovernedRun;
 use voku\AgentLoop\Run\GovernedRunStore;
+use voku\AgentLoop\Run\RunManifestProjector;
 use voku\AgentLoop\Run\RunRetirementStore;
 use voku\AgentLoop\Run\RunVerificationReceiptStore;
 use voku\AgentLoop\Workflow\HostFrontDoorCommand;
@@ -150,6 +152,46 @@ final class ClosedRunFreezeTest extends TestCase
         self::assertIsArray($payload);
         self::assertSame('already_closed', $payload['status']);
         self::assertSame('none', $payload['next_action']);
+    }
+
+    /**
+     * #1350 item 2: when the receipt still binds but the Learning decision no
+     * longer does, the closed-Run check uses the projection's one read of the
+     * decision. The persisted decision still binds, so a second read from the
+     * store would project the Run as closed.
+     */
+    public function testTheClosedRunCheckUsesTheProjectionsLearningDecisionRead(): void
+    {
+        $run = $this->governedRun();
+        $persisted = (new RunLearningDecisionStore(WorkflowLearningRoot::forRun($this->root, $run)))->find($run->runId);
+        self::assertNotNull($persisted);
+        $unbound = new RunLearningDecision(
+            $persisted->runId,
+            $persisted->decision,
+            $persisted->decidedBy,
+            $persisted->decidedAt,
+            $persisted->reason,
+            $persisted->findingIds,
+            $persisted->followUpRef,
+            $persisted->path,
+            $persisted->contractRevision,
+            'sha256:' . str_repeat('a', 64),
+            $persisted->validationEvidenceSha256,
+            $persisted->reviewEvidenceSha256,
+        );
+        $calls = 0;
+        $finder = static function () use (&$calls, $unbound): RunLearningDecision {
+            ++$calls;
+
+            return $unbound;
+        };
+
+        $manifest = (new RunManifestProjector($this->root, $finder))->project(self::TASK);
+
+        self::assertSame(1, $calls, 'the closed-Run check and the Learning reference share one read');
+        self::assertArrayNotHasKey('closure', $manifest->references);
+        self::assertNotSame('complete', $manifest->state);
+        self::assertSame('stale', $manifest->references['learning']['state'] ?? null);
     }
 
     /** @return iterable<string, array{string}> */

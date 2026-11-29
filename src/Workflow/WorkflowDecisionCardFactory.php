@@ -108,6 +108,8 @@ final readonly class WorkflowDecisionCardFactory
                 'task_id' => $contract->taskId,
                 'contract_revision' => $contract->revision,
                 'goal' => $contract->goal,
+                // The commit exported validation starts from; a supersede inherits it unchanged.
+                'base_commit' => $contract->baseCommit,
                 'head_commit' => $presentation->headCommit,
                 'contract_path' => PathResolver::relativeTo($this->rootPath, $contract->path),
                 'owner_attributions' => $this->ownerAttributions($presentation),
