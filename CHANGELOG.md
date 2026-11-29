@@ -1,5 +1,7 @@
 ## [Unreleased]
 
+## [0.21.3] - 2026-11-29
+
 ### Changed
 
 - A Run that `finish` closed is now frozen: a later edit in the owner checkout leaves `workflow status` complete with next action `none`, and `pipeline status` and `pipeline run` report `complete` with next action `none` instead of naming `pipeline recover` or a supersede route. `enter` on a closed Run no longer reopens its Session or starts a superseding receipt, and `workflow close` on it answers `already_closed` with exit 0 without inspecting the workspace again. The Run manifest's new `references.closure` names the closed Run and, as `amendment_action`, the amendment route: a new Contract revision with `workflow plan <task> ... --supersede`, approved like any other, which gets a new Run. The freeze compares persisted records only (`ClosedRunRecord`) and does not apply when the Contract revision or digest changed after close, a newer Run exists, the Run was retired, its Session is no longer done, or the receipt or Learning decision does not bind to the Run id, revision, Contract digest and implementation snapshot; those Runs keep today's checks (#1237).
