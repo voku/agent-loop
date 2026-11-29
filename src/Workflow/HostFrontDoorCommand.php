@@ -32,6 +32,7 @@ use voku\AgentRecallCompiler\OutcomeLoggingConfig;
 use voku\AgentRecallCompiler\RecallRootResolver;
 use voku\AgentSession\Session;
 use voku\AgentSession\SessionStore;
+use voku\AgentSession\UnreadableSessionMetadata;
 use voku\AgentSession\ValidationStatus;
 
 /**
@@ -72,8 +73,12 @@ final readonly class HostFrontDoorCommand
             : Closure::fromCallable($recallOutcomeCloser);
     }
 
-    /** @param list<string> $args */
-    public function run(string $command, array $args, bool $showDecisionPresentation = true): int
+    /**
+     * @param list<string> $args
+     * @param list<string>|null $rerunCommand the invocation an unreadable-Session repair names for the rerun;
+     *        defaults to `agent-loop <command> <args>` (a wrapping adapter passes the command it was given)
+     */
+    public function run(string $command, array $args, bool $showDecisionPresentation = true, ?array $rerunCommand = null): int
     {
         try {
             return match ($command) {
@@ -116,15 +121,72 @@ final readonly class HostFrontDoorCommand
                         // Projecting manifest failed, keep minimal payload
                     }
                 }
+                // An unreadable Session blocks every task-scoped Session lookup, even when the task's own
+                // manifest looks healthy (the Session may belong to another task), so its repair outranks
+                // the manifest's next action: rerunning the command or a pipeline step cannot clear it.
+                $recovery = self::rerunnable($command)
+                    ? UnreadableSessionRecovery::fromThrowable($exception, $rerunCommand ?? ['agent-loop', $command, ...$args])
+                    : null;
+                if ($recovery !== null) {
+                    $payload['error'] = $recovery->error();
+                    $payload['blockers'] = [$recovery->error()];
+                    $payload['next_action'] = $recovery->nextAction();
+                    $payload['next_action_kind'] = $recovery->nextActionKind();
+                    $payload['next_action_invocation'] = null;
+                    $payload['unreadable_sessions'] = $recovery->unreadableSessions();
+                }
                 echo json_encode($payload, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE | JSON_THROW_ON_ERROR) . "\n";
 
                 return 1;
             }
 
             fwrite(STDERR, '[FAIL] ' . $command . ': ' . $exception->getMessage() . "\n");
+            $recovery = self::rerunnable($command)
+                ? UnreadableSessionRecovery::fromThrowable($exception, $rerunCommand ?? ['agent-loop', $command, ...$args])
+                : null;
+            if ($recovery !== null) {
+                fwrite(STDERR, implode("\n", $recovery->textLines()) . "\n");
+            }
 
             return 1;
         }
+    }
+
+    /**
+     * The Session repair when the close is blocked by the verify gate while Session metadata is unreadable.
+     * The rerun is a plain `finish`: decisions recorded by this call (acknowledgement, Learning) stay recorded.
+     */
+    private function unreadableSessionsBlockingVerify(RunPolicyEvaluation $policy, string $taskId, string $format): ?UnreadableSessionRecovery
+    {
+        if (!in_array('verification.verify', array_column($policy->blockers, 'code'), true)) {
+            return null;
+        }
+        $root = (new ProjectLayout($this->rootPath))->sessionsRoot();
+        $unreadable = is_dir($root) ? (new SessionStore())->unreadable($root) : [];
+        if ($unreadable === []) {
+            return null;
+        }
+
+        return UnreadableSessionRecovery::fromThrowable(
+            new UnreadableSessionMetadata($unreadable),
+            $format === 'json' ? ['agent-loop', 'finish', $taskId, '--format=json'] : ['agent-loop', 'finish', $taskId],
+        );
+    }
+
+    /**
+     * Whether rerunning `$command` unchanged is the right step after a Session repair. `quick` is not: it has
+     * already created and approved its Contract when Run preparation fails, so its rerun would be refused or
+     * create a second Contract. `pipeline` and `repair` report their own failures.
+     */
+    private static function rerunnable(string $command): bool
+    {
+        return in_array($command, ['enter', 'finish'], true);
+    }
+
+    /** Whether `$exception` is agent-session's unreadable-metadata refusal, which run() turns into its repair. */
+    private static function isUnreadableSession(Throwable $exception): bool
+    {
+        return UnreadableSessionRecovery::fromThrowable($exception, []) !== null;
     }
 
     /** @param list<string> $args */
@@ -189,7 +251,7 @@ final readonly class HostFrontDoorCommand
             try {
                 $preparationResult = $this->prepareApprovedRun($taskId->value);
             } catch (Throwable $exception) {
-                if ($format !== 'json') {
+                if ($format !== 'json' || self::isUnreadableSession($exception)) {
                     throw $exception;
                 }
                 $preparationFailure = $exception;
@@ -241,7 +303,7 @@ final readonly class HostFrontDoorCommand
             try {
                 $hookResults = (new WorkflowHookRunner($this->rootPath))->run('enter', $taskId->value);
             } catch (Throwable $exception) {
-                if ($format !== 'json') {
+                if ($format !== 'json' || self::isUnreadableSession($exception)) {
                     throw $exception;
                 }
                 $preparationFailure = $exception;
@@ -631,7 +693,8 @@ final readonly class HostFrontDoorCommand
                     $policy = (new RunPolicyEvaluator())->evaluateManifest($manifest);
                 }
             } catch (Throwable $exception) {
-                if ($format !== 'json') {
+                // An unreadable Session is no closeout failure the manifest can route: run() names its repair.
+                if ($format !== 'json' || self::isUnreadableSession($exception)) {
                     throw $exception;
                 }
                 $closeoutFailure = $exception;
@@ -653,7 +716,8 @@ final readonly class HostFrontDoorCommand
             try {
                 $hookResults = (new WorkflowHookRunner($this->rootPath))->run('finish', $taskId->value);
             } catch (Throwable $exception) {
-                if ($format !== 'json') {
+                // An unreadable Session is no closeout failure the manifest can route: run() names its repair.
+                if ($format !== 'json' || self::isUnreadableSession($exception)) {
                     throw $exception;
                 }
                 $closeoutFailure = $exception;
@@ -687,6 +751,18 @@ final readonly class HostFrontDoorCommand
         } elseif ($policy->blockers !== []) {
             $payload['blockers'] = $policy->blockers;
         }
+        // The close verify gate lists every Session, so any unreadable one (another task's too) fails it, and
+        // `agent-loop verify` would only fail again: name the Session repair instead.
+        $verifyRecovery = $closeoutFailure === null
+            ? $this->unreadableSessionsBlockingVerify($policy, $taskId->value, $format)
+            : null;
+        if ($verifyRecovery !== null) {
+            $payload['next_action'] = $verifyRecovery->nextAction();
+            $payload['next_action_kind'] = $verifyRecovery->nextActionKind();
+            $payload['next_action_invocation'] = null;
+            $payload['blockers'] = [$verifyRecovery->error(), ...$policy->blockers];
+            $payload['unreadable_sessions'] = $verifyRecovery->unreadableSessions();
+        }
 
         if ($format === 'json') {
             echo json_encode($payload, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE | JSON_THROW_ON_ERROR) . "\n";
@@ -696,8 +772,12 @@ final readonly class HostFrontDoorCommand
             echo 'State: ' . $policy->state . "\n";
             echo 'Complete: ' . ($complete ? 'yes' : 'no') . "\n";
             $this->printHumanDecision($taskId->value, $policy, $showDecisionPresentation);
-            echo ($policy->nextActionKind === RunPolicyEvaluation::KIND_HOST_WORK ? 'Next (your change): ' : 'Next: ')
-                . $policy->nextAction . "\n";
+            if ($verifyRecovery !== null) {
+                echo implode("\n", $verifyRecovery->textLines()) . "\n";
+            } else {
+                echo ($policy->nextActionKind === RunPolicyEvaluation::KIND_HOST_WORK ? 'Next (your change): ' : 'Next: ')
+                    . $policy->nextAction . "\n";
+            }
             foreach ($hookResults as $hookResult) {
                 echo '[HOOK] ' . $hookResult['hook'] . ': exit ' . $hookResult['exit_code'] . "\n";
             }

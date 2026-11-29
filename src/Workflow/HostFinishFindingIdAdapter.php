@@ -64,7 +64,8 @@ final readonly class HostFinishFindingIdAdapter
             }
 
             $command = new HostFrontDoorCommand($this->rootPath);
-            $preparation = $this->runQuietly($command, $this->withoutLearningInput($args));
+            // The preparing finish runs without the learning input, but a Session repair must name the full rerun.
+            $preparation = $this->runQuietly($command, $this->withoutLearningInput($args), ['agent-loop', 'finish', ...$args]);
             $manifest = (new RunManifestProjector($this->rootPath))->project($taskId->value);
             if (!in_array($manifest->references['review']['state'] ?? null, ['ok', 'warn'], true)) {
                 echo $preparation['stdout'];
@@ -97,20 +98,26 @@ final readonly class HostFinishFindingIdAdapter
 
             return $command->run('finish', $this->finalArgs($taskId->value, $format));
         } catch (Throwable $exception) {
-            return $this->refuse($taskId->value, $format, $exception->getMessage());
+            return $this->refuse(
+                $taskId->value,
+                $format,
+                $exception->getMessage(),
+                UnreadableSessionRecovery::fromThrowable($exception, ['agent-loop', 'finish', ...$args]),
+            );
         }
     }
 
     /**
      * @param list<string> $args
+     * @param list<string> $rerunCommand
      * @return array{exit: int, stdout: string}
      */
-    private function runQuietly(HostFrontDoorCommand $command, array $args): array
+    private function runQuietly(HostFrontDoorCommand $command, array $args, array $rerunCommand): array
     {
         $level = ob_get_level();
         ob_start();
         try {
-            $exit = $command->run('finish', $args);
+            $exit = $command->run('finish', $args, true, $rerunCommand);
             $stdout = (string) ob_get_contents();
         } finally {
             while (ob_get_level() > $level) {
@@ -155,10 +162,40 @@ final readonly class HostFinishFindingIdAdapter
         return $format === 'json' ? [$taskId, '--format', 'json'] : [$taskId];
     }
 
-    private function refuse(string $taskId, string $format, string $message): int
+    private function refuse(string $taskId, string $format, string $message, ?UnreadableSessionRecovery $recovery = null): int
     {
         if ($format !== 'json') {
             fwrite(STDERR, '[FAIL] finish: ' . $message . "\n");
+            if ($recovery !== null) {
+                fwrite(STDERR, implode("\n", $recovery->textLines()) . "\n");
+            }
+
+            return 1;
+        }
+
+        if ($recovery !== null) {
+            // An unreadable Session is no closeout failure the manifest can route: name its repair and the rerun.
+            $payload = [
+                'schema_version' => '1.0',
+                'command' => 'finish',
+                'task_id' => $taskId,
+                // Marks a failed command, as HostFrontDoorCommand does, so no post-processing reads Sessions again.
+                'status' => 'error',
+                'complete' => false,
+                'mutation_status' => 'refused',
+                'error' => $recovery->error(),
+                'blockers' => [$recovery->error()],
+                'next_action' => $recovery->nextAction(),
+                'next_action_kind' => $recovery->nextActionKind(),
+                'next_action_invocation' => null,
+                'unreadable_sessions' => $recovery->unreadableSessions(),
+            ];
+            try {
+                $payload['manifest'] = (new RunManifestProjector($this->rootPath))->project($taskId)->toArray();
+            } catch (Throwable) {
+                // The manifest may need the same unreadable Session; the recovery above stands without it.
+            }
+            echo json_encode($payload, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE | JSON_THROW_ON_ERROR) . "\n";
 
             return 1;
         }

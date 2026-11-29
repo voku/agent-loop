@@ -357,6 +357,28 @@ Do not build a parallel recovery state machine beside the lifecycle kernel.
 Phase F of the roadmap evaluates these specialist/recovery surfaces separately;
 the ordinary-path ownership contract above is the Slice E boundary.
 
+### Unreadable Session metadata
+
+agent-session refuses every task-scoped Session lookup while any `session.json`
+under the Sessions root is unreadable, because that Session might belong to the
+task. Running the command again does not clear this, and the Session may belong
+to another task whose manifest looks healthy. When `workflow plan`, `enter` or
+`finish` (also `finish --finding`) fails this way, it reports
+`next_action_kind: host_work` with a
+`next_action` that names each unreadable metadata file (`session.unreadable`)
+and the exact command to rerun. JSON output adds `unreadable_sessions` (`id`,
+`path`, `metadata_path`, `reason`). Repair the file, or remove a Session only
+when its work is no longer needed; Loop never repairs or deletes Session files
+itself. Where `finish` reads the Run's own unreadable Session through the
+manifest rather than failing, it keeps the manifest's `session.unreadable`
+repair route. `finish` loads the Run-bound Session by id, so another task's
+unreadable Session does not stop it before the close; building the human review
+page, which lists every Session, still fails until the file is repaired. The
+close verify gate also lists every Session: when it fails while Session
+metadata is unreadable, `finish` names the same repair instead of
+`agent-loop verify`, and its rerun is a plain `agent-loop finish <task>`, because
+the acknowledgement and Learning decision it recorded stay recorded.
+
 ## Supersession And Resumability
 
 Durable Contract and Run evidence outlive chat sessions. Session working memory
