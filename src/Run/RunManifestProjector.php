@@ -35,6 +35,7 @@ use voku\AgentLoop\Workflow\EditResidueWork;
 use voku\AgentLoop\Workflow\WorkflowCloseReadiness;
 use voku\AgentLoop\Workflow\WorkflowCloseReadinessInspector;
 use voku\AgentLoop\Workflow\WorkflowLearningRoot;
+use voku\AgentLoop\Workflow\Transparency\ReviewDetail;
 use voku\AgentLoop\Workflow\WorkflowReviewReportReader;
 use voku\AgentMap\Inspect\MapReadiness;
 use voku\AgentMap\Inspect\MapReadinessInspector;
@@ -141,6 +142,9 @@ final class RunManifestProjector
         }
 
         $mapReadiness = $this->mapReadiness();
+        // One read of the blind-spot report per projection: the review
+        // reference and the verification alignment guard must agree.
+        $reviewDetail = (new WorkflowReviewReportReader($this->rootPath))->detail($taskId);
         $references = [
             'board' => $this->boardReference($taskId, $contract, $run, $session, $disagreements),
             'session' => $this->sessionReference($session, $run),
@@ -152,8 +156,8 @@ final class RunManifestProjector
             'execution_contract' => $this->executionContractReference($taskId),
             'execution_plan' => $this->executionPlanReference($taskId, $contract, $run),
             'edit' => $this->editReference($taskId),
-            'verification' => $this->verificationReference($taskId, $run, $contract, $session, $disagreements),
-            'review' => $this->reviewReference($taskId, $disagreements),
+            'verification' => $this->verificationReference($taskId, $run, $contract, $session, $reviewDetail, $disagreements),
+            'review' => $this->reviewReference($taskId, $reviewDetail, $disagreements),
             'learning' => $this->learningReference($run, $contract, $session, $disagreements),
             'outcome_lineage' => [
                 'owner' => 'agent-learning',
@@ -924,6 +928,7 @@ final class RunManifestProjector
         ?GovernedRun $run,
         ?TaskContract $contract,
         ?Session $session,
+        ReviewDetail $reviewDetail,
         array &$disagreements,
     ): array {
         $store = new RunVerificationReceiptStore($this->rootPath);
@@ -1067,15 +1072,17 @@ final class RunManifestProjector
             $action = $this->closeReadinessAction($taskId, $readiness, $recallOutcomeDraft);
             $actionInvocation = $this->closeReadinessInvocation($taskId, $readiness);
             if (
-                ($failure['gate'] ?? null) === 'learning_authority'
-                && in_array((new WorkflowReviewReportReader($this->rootPath))->detail($taskId)->lifecycleStatus, ['ok', 'warn'], true)
+                (($failure['gate'] ?? null) === 'learning_authority' || $readiness->firstFailureIsStaleLearningBinding())
+                && in_array($reviewDetail->lifecycleStatus, ['ok', 'warn'], true)
             ) {
-                // A reserved standing: actor carries no authority, so a named
-                // actor records the decision again. finish --learning needs the
-                // exact current review acknowledged first (ok/warn), which is
-                // also when the policy reaches its Learning template; the
-                // Learning reference carries the same observations, so both
-                // name one command (#1252). Before that the review route leads.
+                // A named actor records the Learning decision again: after a
+                // reserved standing: actor (no authority) or for a decision
+                // bound to an older evidence boundary (stale evidence, still
+                // reported as integrity). finish --learning needs the exact
+                // current review acknowledged first (ok/warn), which is also
+                // when the policy reaches its Learning template; the Learning
+                // reference carries the same observations, so both name one
+                // command (#1252). Before that the review route leads.
                 $template = RunLearningDispositionTemplate::invocation($taskId, $this->reviewObservations($taskId, $run) !== []);
                 $action = RunLearningDispositionTemplate::action($template);
                 $actionInvocation = $template->toArray();
@@ -1282,10 +1289,8 @@ final class RunManifestProjector
      * @param list<array{code: string, owner: string, message: string, repair_action?: string, repair_invocation?: array{executable: non-empty-string, arguments: list<string>, template: bool}}> $disagreements
      * @return array<string, mixed>
      */
-    private function reviewReference(string $taskId, array &$disagreements): array
+    private function reviewReference(string $taskId, ReviewDetail $report, array &$disagreements): array
     {
-        $reader = new WorkflowReviewReportReader($this->rootPath);
-        $report = $reader->detail($taskId);
         if (!$report->exists) {
             return [
                 'owner' => 'agent-recall-compiler',

@@ -102,12 +102,15 @@ final readonly class WorkflowCloseCommand
                     'contract_binding' => 'accepted risk cannot waive Contract binding; session was not closed.',
                     'execution_contract' => "Run agent-loop workflow status {$taskId->value} --format=json and satisfy or revise the execution contract. Accepted risk does not bypass this contract gate.",
                     'execution_review' => 'independent review must complete before successful close; session was not closed.',
-                    'learning_authority' => 'a Learning decision signed by the reserved standing: actor carries no authority and cannot be accepted as risk; a named actor must record the Learning decision through agent-loop finish ' . $taskId->value . ' --learning; session was not closed.',
+                    'learning_authority' => "a Learning decision signed by the reserved standing: actor carries no authority and cannot be accepted as risk; a named actor must record the Learning decision again (agent-loop workflow status {$taskId->value} --format=json names the next step); session was not closed.",
                     default => 'stale post-execution evidence cannot be accepted as risk; session was not closed.',
                 };
                 $nextAction = match ($gate) {
                     'execution_contract' => "agent-loop workflow status {$taskId->value} --format=json",
                     'execution_review' => "agent-loop pipeline status {$taskId->value} --format=json",
+                    // The Learning template needs an acknowledged review first;
+                    // workflow status names whichever step comes next.
+                    'learning_authority' => "agent-loop workflow status {$taskId->value} --format=json",
                     default => 'none',
                 };
 
@@ -120,7 +123,7 @@ final readonly class WorkflowCloseCommand
                         'error' => $msg,
                         'non_waivable_failures' => $readiness->nonWaivableFailures,
                         'next_action' => $nextAction,
-                        'next_action_kind' => $gate === 'execution_review' ? 'command' : 'host_work',
+                        'next_action_kind' => in_array($gate, ['execution_review', 'learning_authority'], true) ? 'command' : 'host_work',
                     ], JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE | JSON_THROW_ON_ERROR) . "\n";
 
                     return 1;
