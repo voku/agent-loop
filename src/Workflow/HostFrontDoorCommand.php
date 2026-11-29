@@ -862,7 +862,6 @@ final readonly class HostFrontDoorCommand
         }
     }
 
-    /** @return list<string> */
     /** The route that leaves the fast path: a superseding revision that does not restate the fast-path tags (#1296). */
     private function fastPathEscalation(TaskContract $contract): string
     {
@@ -872,6 +871,7 @@ final readonly class HostFrontDoorCommand
         );
     }
 
+    /** @return list<string> */
     private function unexpectedFastPathTouchedFiles(TaskContract $contract, HumanReviewDiff $diff): array
     {
         $allTouched = array_values(array_unique([...$diff->changedFiles, ...$diff->untrackedFiles]));
