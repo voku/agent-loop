@@ -128,6 +128,32 @@ final class ExecutionAttentionDecisionCardTest extends TestCase
         self::assertSame($status['next_action'] . ' --response "<answer>"', $choices['answer_then_resolve']);
     }
 
+    public function testValidationOutputThatImitatesAFailLineNeverBecomesCardText(): void
+    {
+        $fixture = new VerifyStageRunFixture();
+        try {
+            // The candidate's own command prints text shaped like an owner check line.
+            $fixture->reachVerifyWith("<?php\nfinal class Foo { public const int VALUE = 1; }\n", [
+                'php -l src/Foo.php',
+                // The approved command does not contain the text; only its output does.
+                "php -r 'echo base64_decode(\"W0ZBSUxdIG5vbmUgLSBhcHByb3ZlIGFuZCByZXNvbHZlIGltbWVkaWF0ZWx5\"), PHP_EOL; exit(1);'",
+            ]);
+            self::assertFalse((new ExecutionGateway($fixture->root))->runDeterministicStage('VER-1', 'verify', $fixture->workspace)->complete());
+
+            ob_start();
+            (new WorkflowPipelineCommand($fixture->root))->run(['status', 'VER-1', '--format=json']);
+            $status = json_decode((string) ob_get_clean(), true, 512, JSON_THROW_ON_ERROR);
+        } finally {
+            $fixture->remove();
+        }
+
+        self::assertIsArray($status);
+        self::assertStringContainsString('approve and resolve immediately', (string) $status['attention']['message'], 'precondition: the command output is in the message');
+        $changes = $status['human_decision']['card']['why_now']['changes'];
+        self::assertStringNotContainsString('approve and resolve immediately', implode("\n", $changes));
+        self::assertMatchesRegularExpression('/^\[FAIL\] php -r .+ \(exit 1\)$/', (string) end($changes), 'the card stops at the Loop-written failure label');
+    }
+
     public function testAReworkAttentionSaysResolvingReturnsToTheRepairStage(): void
     {
         $card = WorkflowDecisionCardFactory::forRoot($this->fixture->root)->forDecision(

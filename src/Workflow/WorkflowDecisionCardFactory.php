@@ -455,18 +455,32 @@ final readonly class WorkflowDecisionCardFactory
     }
 
     /**
-     * The failing check lines of a deterministic stage message, or its last line when none is marked.
+     * The failing check lines a deterministic stage wrote itself, or its first line when none is marked.
+     *
+     * A failing validation command's label is followed by that command's output tail, which the
+     * candidate's own tests or scripts produce. Reading stops after that label (and after the
+     * "could not complete" label, which carries the same tail), so command output never becomes
+     * card text even when it imitates a [FAIL] line.
      *
      * @return list<string>
      */
     private function failingLines(string $message): array
     {
         $lines = array_values(array_filter(array_map('trim', explode("\n", $message)), static fn (string $line): bool => $line !== ''));
-        // The verifier's closing "[FAIL] agent-loop verify: drift detected, see above." names no check.
-        $failing = array_values(array_filter($lines, static fn (string $line): bool => str_starts_with($line, '[FAIL]')
-            && !str_starts_with($line, '[FAIL] agent-loop verify:')));
+        $failing = [];
+        foreach ($lines as $line) {
+            // The verifier's closing "[FAIL] agent-loop verify: drift detected, see above." names no check.
+            if (!str_starts_with($line, '[FAIL]') || str_starts_with($line, '[FAIL] agent-loop verify:')) {
+                continue;
+            }
+            $failing[] = $line;
+            if (preg_match('/\((?:exit -?\d+|exit unavailable)[;)]/', $line) === 1
+                || str_starts_with($line, '[FAIL] Candidate validation could not complete:')) {
+                break;
+            }
+        }
 
-        return array_slice($failing !== [] ? $failing : array_slice($lines, -1), 0, 10);
+        return array_slice($failing !== [] ? $failing : array_slice($lines, 0, 1), 0, 10);
     }
 
     /** @return array{id: string, label: string, effect: string, command: string|null} */

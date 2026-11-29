@@ -74,12 +74,16 @@ final readonly class WorkflowHumanDecisionProjector
         // A stopped pipeline is the current gate even when a review acknowledgement or a
         // Learning disposition is also pending: present the Attention itself, never a later decision.
         if (preg_match('/\bworkflow attention \S+ --resolve /', $nextAction) === 1) {
-            $attention = $this->pendingAttention($taskId);
+            ['attention' => $attention, 'unreadable' => $unreadable] = $this->pendingAttention($taskId);
+            if ($attention !== null && str_contains($nextAction, ' --resolve ' . $attention->id . ' ')) {
+                return $this->executionAttention($taskId, $nextAction, $attention);
+            }
 
-            return $attention !== null && str_contains($nextAction, ' --resolve ' . $attention->id . ' ')
-                ? $this->executionAttention($taskId, $nextAction, $attention)
-                // Unreadable or different Attention state: show the gate as reported, not a guessed subject.
-                : $this->genericDecision($taskId, $nextAction, $blockers);
+            // Unreadable or different Attention state: show the gate as reported, not a guessed subject.
+            return $this->genericDecision($taskId, $nextAction, $unreadable === null ? $blockers : [
+                ...$blockers,
+                ['code' => 'execution_state_unreadable', 'owner' => 'agent-loop', 'message' => $unreadable],
+            ]);
         }
 
         $available = (new WorkflowHumanDecisionService($this->rootPath))->availableActions($taskId);
@@ -196,14 +200,22 @@ final readonly class WorkflowHumanDecisionProjector
         );
     }
 
-    private function pendingAttention(string $taskId): ?AttentionRequest
+    /**
+     * The pending execution Attention and, when its state cannot be read, the owner's reason.
+     *
+     * @return array{attention: ?AttentionRequest, unreadable: ?string}
+     */
+    private function pendingAttention(string $taskId): array
     {
+        $attention = null;
+        $unreadable = null;
         try {
-            return (new ExecutionGateway($this->rootPath))->observePendingAttention($taskId);
-        } catch (Throwable) {
-            // Unreadable execution state is reported by its owner; the card must not hide the gate.
-            return null;
+            $attention = (new ExecutionGateway($this->rootPath))->observePendingAttention($taskId);
+        } catch (Throwable $exception) {
+            $unreadable = $exception->getMessage();
         }
+
+        return ['attention' => $attention, 'unreadable' => $unreadable];
     }
 
     /** @return array<string, mixed> */
