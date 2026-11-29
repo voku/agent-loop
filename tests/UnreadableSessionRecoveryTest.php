@@ -267,6 +267,20 @@ final class UnreadableSessionRecoveryTest extends TestCase
         self::assertStringContainsString('rerun agent-loop workflow plan ' . self::TASK . ' --by claude --supersede --add-scope tests/FooTest.php once', $stderr);
     }
 
+    /** quick has already created and approved its Contract when it fails here, so it names no rerun of itself. */
+    public function testQuickDoesNotNameARerunOfItself(): void
+    {
+        $this->approved();
+        $foreign = (new SessionStore())->create($this->sessionsRoot(), 'OTHER-1', by: 'agent');
+        $this->corrupt($foreign->id);
+
+        [$exit, $result] = $this->json(fn (): int => (new HostFrontDoorCommand($this->root))->run('quick', ['QK-1', 'Tweak Foo.', '--file=src/Foo.php', '--format=json']));
+
+        self::assertSame(1, $exit);
+        self::assertArrayNotHasKey('unreadable_sessions', $result);
+        self::assertStringNotContainsString('rerun: agent-loop quick', $result['next_action']);
+    }
+
     public function testAHealthyEnterHasNoRecovery(): void
     {
         $this->entered();

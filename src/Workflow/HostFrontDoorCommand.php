@@ -124,7 +124,9 @@ final readonly class HostFrontDoorCommand
                 // An unreadable Session blocks every task-scoped Session lookup, even when the task's own
                 // manifest looks healthy (the Session may belong to another task), so its repair outranks
                 // the manifest's next action: rerunning the command or a pipeline step cannot clear it.
-                $recovery = UnreadableSessionRecovery::fromThrowable($exception, $rerunCommand ?? ['agent-loop', $command, ...$args]);
+                $recovery = self::rerunnable($command)
+                    ? UnreadableSessionRecovery::fromThrowable($exception, $rerunCommand ?? ['agent-loop', $command, ...$args])
+                    : null;
                 if ($recovery !== null) {
                     $payload['error'] = $recovery->error();
                     $payload['blockers'] = [$recovery->error()];
@@ -139,7 +141,9 @@ final readonly class HostFrontDoorCommand
             }
 
             fwrite(STDERR, '[FAIL] ' . $command . ': ' . $exception->getMessage() . "\n");
-            $recovery = UnreadableSessionRecovery::fromThrowable($exception, $rerunCommand ?? ['agent-loop', $command, ...$args]);
+            $recovery = self::rerunnable($command)
+                ? UnreadableSessionRecovery::fromThrowable($exception, $rerunCommand ?? ['agent-loop', $command, ...$args])
+                : null;
             if ($recovery !== null) {
                 fwrite(STDERR, implode("\n", $recovery->textLines()) . "\n");
             }
@@ -167,6 +171,16 @@ final readonly class HostFrontDoorCommand
             new UnreadableSessionMetadata($unreadable),
             $format === 'json' ? ['agent-loop', 'finish', $taskId, '--format=json'] : ['agent-loop', 'finish', $taskId],
         );
+    }
+
+    /**
+     * Whether rerunning `$command` unchanged is the right step after a Session repair. `quick` is not: it has
+     * already created and approved its Contract when Run preparation fails, so its rerun would be refused or
+     * create a second Contract. `pipeline` and `repair` report their own failures.
+     */
+    private static function rerunnable(string $command): bool
+    {
+        return in_array($command, ['enter', 'finish'], true);
     }
 
     /** Whether `$exception` is agent-session's unreadable-metadata refusal, which run() turns into its repair. */
