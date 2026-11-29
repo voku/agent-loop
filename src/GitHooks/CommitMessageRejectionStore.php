@@ -69,7 +69,9 @@ final readonly class CommitMessageRejectionStore
             }
 
             $staging = @tempnam(dirname($path), basename($path) . '.');
-            if (is_string($staging) && @file_put_contents($staging, $json . "\n") !== false && @rename($staging, $path)) {
+            // tempnam() creates 0600; the record gets the mode an ordinary file would, so a consumer can read it.
+            if (is_string($staging) && @file_put_contents($staging, $json . "\n") !== false
+                && @chmod($staging, 0o666 & ~umask()) && @rename($staging, $path)) {
                 $staging = null;
             }
         } catch (Throwable) {
@@ -199,7 +201,8 @@ final readonly class CommitMessageRejectionStore
                 }
             }
 
-            $copy = tempnam(sys_get_temp_dir(), 'agent-loop-index-');
+            // Beside the index, so no system temp directory is needed and no notice can reach the hook output.
+            $copy = @tempnam(dirname($index), basename($index) . '.agent-loop.');
             if ($copy === false) {
                 $copy = null;
 

@@ -21,7 +21,7 @@ use voku\AgentLoop\GitHooks\UnreadableCommitMessageRejection;
  */
 final class CommitMessageRejectionRecordTest extends TestCase
 {
-    private const array GIT_ENVIRONMENT = ['GIT_DIR', 'GIT_WORK_TREE', 'GIT_INDEX_FILE', 'GIT_COMMON_DIR', 'GIT_CEILING_DIRECTORIES'];
+    private const array GIT_ENVIRONMENT = ['GIT_DIR', 'GIT_WORK_TREE', 'GIT_INDEX_FILE', 'GIT_COMMON_DIR', 'GIT_CEILING_DIRECTORIES', 'TMPDIR'];
 
     private string $root;
 
@@ -390,6 +390,15 @@ final class CommitMessageRejectionRecordTest extends TestCase
         self::assertInstanceOf(CommitMessageRejection::class, CommitMessageRejectionStore::latest($repo));
         self::assertNotSame(0, $withRecord[0]);
         self::assertSame($withRecord, $withDirectory);
+
+        // An unusable system temp directory changes nothing either: no notice, the same record.
+        putenv('TMPDIR=' . $this->root . '/missing-tmp');
+        $withoutTemp = $this->gitCommit($repo, $refused);
+        self::assertSame($withRecord, $withoutTemp);
+        $record = CommitMessageRejectionStore::latest($repo);
+        self::assertInstanceOf(CommitMessageRejection::class, $record);
+        self::assertNotNull($record->stagedTree);
+        self::assertSame(0o666 & ~umask(), fileperms($path) & 0o777, 'the record is as readable as an ordinary file');
 
         $this->writeFile($message, "fix(parser): reject empty input\n\nWHY: Empty input crashed the tokenizer.\n");
         self::assertSame([0, ''], $this->runHook($repo, $message));
