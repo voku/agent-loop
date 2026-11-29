@@ -67,6 +67,11 @@ final readonly class WorkflowHumanDecisionTextRenderer
         if (is_string($goal)) {
             $this->appendText($lines, $german ? 'Ziel' : 'Goal', $goal);
         }
+        if ($card->type === 'contract_approval') {
+            $base = $card->subject['base_commit'] ?? null;
+            $head = $card->subject['head_commit'] ?? null;
+            $lines[] = $this->baseCommitLine(is_string($base) ? $base : null, is_string($head) ? $head : null, $german);
+        }
         $lines[] = ($german ? 'Warum jetzt: ' : 'Why now: ') . $card->whyNow['summary'];
         foreach ($card->whyNow['changes'] as $change) {
             $lines[] = '  - ' . $change;
@@ -228,6 +233,27 @@ final readonly class WorkflowHumanDecisionTextRenderer
         foreach ($warnings as $warning) {
             $lines[] = '  ' . $warning;
         }
+    }
+
+    /**
+     * The commit exported validation starts from, and HEAD only when it differs: a fact, not a judgment
+     * about whether the base is stale. A Contract without a base commit says so instead of guessing one.
+     */
+    private function baseCommitLine(?string $base, ?string $head, bool $german): string
+    {
+        $label = $german ? 'Basis-Commit: ' : 'Base commit: ';
+        if ($base === null) {
+            return $label . ($german ? 'keiner erfasst' : 'none recorded');
+        }
+        if ($head === null || $head === $base) {
+            return $label . $base;
+        }
+
+        return $label . sprintf(
+            $german ? '%s (HEAD ist %s; die exportierte Validierung geht vom Basis-Commit aus)' : '%s (HEAD is %s; exported validation starts from the base commit)',
+            $base,
+            $head,
+        );
     }
 
     /** @param list<string> $lines */

@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace voku\AgentLoop\Execution;
 
 use RuntimeException;
+use voku\AgentLoop\Run\GovernedRunStore;
 use voku\AgentLoop\Workflow\TaskContract;
 use voku\AgentLoop\Workflow\Transparency\ApprovedScope;
 
@@ -17,9 +18,7 @@ final readonly class CompletedPipelineRecovery
 
     public function recover(ExecutionPlan $plan, TaskContract $contract, string $observedCandidateRevision, ?string $candidateWorkspace = null): ExecutionProjection
     {
-        if ($contract->status !== TaskContract::APPROVED
-            || $contract->taskId !== $plan->taskId
-            || $contract->revision !== $plan->contractRevision) {
+        if (!$this->bindsPlan($contract, $plan)) {
             throw new RuntimeException('RECOVERY_BLOCKED: recovery requires the exact currently approved Contract bound to this execution plan.');
         }
         $root = realpath($this->rootPath);
@@ -72,6 +71,21 @@ final readonly class CompletedPipelineRecovery
         );
     }
 
+    /**
+     * Whether `$contract` is the approved revision of the governed Run that `$plan` belongs to. After the Run
+     * continued under a carried approval (#1263) the plan keeps its anchor revision while the Contract, and
+     * with it the approved scope, moved on.
+     */
+    private function bindsPlan(TaskContract $contract, ExecutionPlan $plan): bool
+    {
+        if ($contract->status !== TaskContract::APPROVED || $contract->taskId !== $plan->taskId) {
+            return false;
+        }
+        $run = (new GovernedRunStore($this->rootPath))->findForContract($contract);
+
+        return $run !== null && $plan->isBoundToRun($run);
+    }
+
     /** @return list<string> */
     public function candidateChangedFilesWithinApprovedScope(
         ExecutionPlan $plan,
@@ -80,9 +94,7 @@ final readonly class CompletedPipelineRecovery
         string $candidateRevision,
         string $errorPrefix = 'CANDIDATE_SCOPE_MISMATCH',
     ): array {
-        if ($contract->status !== TaskContract::APPROVED
-            || $contract->taskId !== $plan->taskId
-            || $contract->revision !== $plan->contractRevision
+        if (!$this->bindsPlan($contract, $plan)
             || ($contract->baseCommit !== null && $contract->baseCommit !== $plan->baseCommit)) {
             throw new RuntimeException($errorPrefix . ': scope check requires the exact approved Contract bound to this execution plan.');
         }

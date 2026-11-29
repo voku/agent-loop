@@ -1,0 +1,31 @@
+{
+    "id": "finding.2026-11-29.cb1562",
+    "task_id": "GH-1352",
+    "session": "2026-11-29-d7d793-path-fix",
+    "created_at": "2026-11-29T15:01:20+00:00",
+    "created_by": "claude",
+    "scope": [
+        ".agent-loop/learning/proposals/applied/proposal.2026-08-14.d7d793.json",
+        "MEMORY.md",
+        "tools/Dogfood"
+    ],
+    "observation": "proposal.2026-08-14.d7d793 stayed approved for 107 days because its scope and wording named src/Dogfood/, a directory that does not exist; the dogfood decision classes live in tools/Dogfood/ under the voku\\AgentLoop\\Dogfood autoload-dev path. proposal-queue reported scope_path_missing:src/Dogfood and allowed only proposal-mark-applied, which requires the exact new text in the target, and approved-proposal retirement requires an applied constraint superseder, so a memory proposal with a wrong path had no exit until its text was corrected.",
+    "evidence": [
+        {
+            "type": "manual_verification",
+            "summary": "proposal-queue on f672c509: proposal.2026-08-14.d7d793 [approved ADD] allowed: proposal-mark-applied, signals: scope_path_missing:src/Dogfood. composer.json autoload-dev maps voku\\AgentLoop\\Dogfood\\ to tools/Dogfood/; src/Dogfood does not exist."
+        },
+        {
+            "type": "file_reference",
+            "path": "vendor/voku/agent-learning/src/ProposalTransitionManager.php",
+            "line": 439,
+            "summary": "approved proposal retirement requires an explicit applied constraint superseder, so a memory proposal can leave approved only through mark-applied."
+        }
+    ],
+    "hypothesis": "Approved memory wording that names a path is checked only by the scope_path_missing queue signal, not when the proposal is approved.",
+    "validated_conclusion": "When an approved memory proposal names a path that does not exist, correct the path in the proposal with maintainer approval and then apply its exact wording; do not write the wrong path into MEMORY.md to satisfy mark-applied.",
+    "confidence": "high",
+    "validation_status": "validated",
+    "status": "validated",
+    "sensitivity": "public"
+}

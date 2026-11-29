@@ -10,6 +10,7 @@ use voku\AgentLoop\Map\ProjectMapBuilder;
 use voku\AgentLoop\PathResolver;
 use voku\AgentLoop\ProjectLayout;
 use voku\AgentLoop\Run\CanonicalJson;
+use voku\AgentLoop\Run\ClosedRunRecord;
 use voku\AgentLoop\Run\GovernedRun;
 use voku\AgentLoop\Run\GovernedRunStore;
 use voku\AgentLoop\Run\RunManifestTransitionWriter;
@@ -177,11 +178,19 @@ final readonly class WorkflowRunPreparer
 
         $learningRoot = (new ProjectLayout($this->rootPath))->learningRoot();
         $runs = new GovernedRunStore($this->rootPath);
-        // Refuse a carried successor of a retired or closed Run before a Session exists for it, so a
-        // retried enter repeats the same refusal instead of finding a Session the refusal left behind.
+        // Refuse a carried successor that may not succeed the Run (a retired or closed Run, or one that does
+        // not carry the Run's approval unchanged) before a Session exists for it, so a retried enter repeats
+        // the same refusal instead of finding a Session the refusal left behind.
         $runs->assertMayPrepare($contract);
+        $previous = $runs->find($contract->taskId);
         $session = $this->prepareSession($contract);
         $run = $runs->prepare($contract, $session, $learningRoot);
+        $transition = match (true) {
+            $previous === null => WorkflowRunPreparationResult::PREPARED,
+            $previous->runId !== $run->runId => WorkflowRunPreparationResult::REPLACED,
+            $previous->contractRevision !== $run->contractRevision => WorkflowRunPreparationResult::CONTINUED,
+            default => WorkflowRunPreparationResult::REUSED,
+        };
         $recallOutputDir = (new ProjectLayout($this->rootPath))->recallTaskDirectory($contract->taskId);
 
         // Recall is derived state. Supersede any previous/partial task-local
@@ -245,6 +254,7 @@ final readonly class WorkflowRunPreparer
             $compiledManifestPath,
             $searchWarning,
             $kanbanWarning,
+            $transition,
         );
     }
 
@@ -409,6 +419,16 @@ final readonly class WorkflowRunPreparer
         $boundRun = $runs->findForContract($contract);
 
         if ($boundRun !== null) {
+            if ($active === null && ClosedRunRecord::find($this->rootPath, $contract->taskId)?->run->runId === $boundRun->runId) {
+                // A closed Run is frozen (#1237): reopening its Session would let new evidence
+                // land under a receipt and Learning decision that already concluded the Run.
+                throw new RuntimeException(sprintf(
+                    'Governed Run %s is closed: its verification receipt and Learning decision are final, so it is not reopened. '
+                    . 'Amend it through a new Contract revision: `%s`, then approve that revision.',
+                    $boundRun->runId,
+                    ClosedRunRecord::amendmentAction($contract->taskId),
+                ));
+            }
             if ($active !== null) {
                 if ($active->id !== $boundRun->sessionId) {
                     throw new RuntimeException(sprintf(
@@ -447,6 +467,33 @@ final readonly class WorkflowRunPreparer
         }
 
         $currentRun = $runs->find($contract->taskId);
+        if ($currentRun !== null && $currentRun->contractRevision < $contract->revision && $runs->continuesCarriedRun($contract)) {
+            // #1263: a revision that only carries the Run's approval continues the Run in its own Session.
+            if ($active !== null) {
+                if ($active->id !== $currentRun->sessionId) {
+                    throw new RuntimeException(sprintf(
+                        'Governed Run %s is bound to Session %s, but a different active Session %s exists for task %s.',
+                        $currentRun->runId,
+                        $currentRun->sessionId,
+                        $active->id,
+                        $contract->taskId,
+                    ));
+                }
+
+                return $active;
+            }
+            if (!$sessions->exists($sessionsRoot, $currentRun->sessionId)) {
+                return $sessions->rehydrate(
+                    $sessionsRoot,
+                    $currentRun->sessionId,
+                    $contract->taskId,
+                    $contract->plannedBy,
+                    $contract->baseCommit,
+                );
+            }
+            // A closed Session (dropped by an earlier plan command, or done) is not reopened for the
+            // continuation: the Run is replaced in a new Session, as before #1263.
+        }
         if ($currentRun !== null) {
             if ($currentRun->contractRevision >= $contract->revision) {
                 throw new RuntimeException(sprintf(
@@ -540,11 +587,12 @@ final readonly class WorkflowRunPreparer
             if (!is_string($existing)) {
                 throw new RuntimeException('Unable to read governed Run Contract snapshot: ' . $path);
             }
-            if (!hash_equals($contents, $existing)) {
+            if (hash_equals($contents, $existing)) {
+                return;
+            }
+            if (!$this->snapshotIsArchivedContinuationSource($run, $existing)) {
                 throw new RuntimeException('Governed Run Contract snapshot does not match the approved Contract source: ' . $path);
             }
-
-            return;
         }
 
         $tmp = $path . '.tmp.' . bin2hex(random_bytes(6));
@@ -555,6 +603,27 @@ final readonly class WorkflowRunPreparer
                 . ($cleanupFailed ? ' (temporary file left behind: ' . $tmp . ')' : ''),
             );
         }
+    }
+
+    /**
+     * Whether `$snapshot` is the Run's snapshot of the revision it continued from, already kept in the
+     * continuation archive, so the snapshot of the carried revision may replace it.
+     */
+    private function snapshotIsArchivedContinuationSource(GovernedRun $run, string $snapshot): bool
+    {
+        $continuation = $run->currentContinuation();
+        if ($continuation === null
+            || !hash_equals($continuation['from_contract_source']['sha256'], 'sha256:' . hash('sha256', $snapshot))) {
+            return false;
+        }
+        $layout = new ProjectLayout($this->rootPath);
+        $archived = $layout->runDirectory(
+            $run->taskId,
+            GovernedRunStore::continuedSnapshotDirectory($continuation['from_contract_revision']),
+        ) . '/contract.json';
+        $kept = is_file($archived) ? file_get_contents($archived) : false;
+
+        return is_string($kept) && hash_equals($kept, $snapshot);
     }
 
     private function operatingPromptManifest(TaskContract $contract): ?string

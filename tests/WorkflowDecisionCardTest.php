@@ -11,6 +11,7 @@ use voku\AgentLoop\Workflow\HostFrontDoorApplication;
 use voku\AgentLoop\Workflow\HostFrontDoorCommand;
 use voku\AgentLoop\Workflow\TaskContractStore;
 use voku\AgentLoop\Workflow\WorkflowDecisionCardFactory;
+use voku\AgentLoop\Workflow\WorkflowHumanDecisionTextRenderer;
 use voku\AgentLoop\Workflow\WorkflowInteractionCommand;
 use voku\AgentLoop\Workflow\WorkflowPlanCommand;
 
@@ -136,6 +137,48 @@ final class WorkflowDecisionCardTest extends TestCase
         self::assertSame(2, $card['subject']['contract_revision']);
     }
 
+    public function testInheritedBaseCommitIsShownNextToHeadInBothLanguages(): void
+    {
+        $git = 'git -C ' . escapeshellarg($this->root);
+        $base = trim((string) shell_exec("$git rev-parse HEAD"));
+        $first = $this->plan(['--file', 'src/Foo.php']);
+        self::assertStringContainsString("\nBase commit: $base\nWhy now: ", $first);
+        self::assertStringNotContainsString('HEAD is', $first);
+
+        file_put_contents($this->root . '/README.md', "later\n");
+        exec("$git add README.md && $git commit -qm later", $output, $exit);
+        self::assertSame(0, $exit, implode("\n", $output));
+        $head = trim((string) shell_exec("$git rev-parse HEAD"));
+        self::assertNotSame($base, $head);
+
+        $this->plan(['--supersede', '--file', 'src/Foo.php', '--file', 'src/Bar.php']);
+        $decision = $this->enterJson()['human_decision'];
+        $card = $decision['card'];
+        self::assertSame($base, $card['subject']['base_commit']);
+        self::assertSame($head, $card['subject']['head_commit']);
+        self::assertSame($base, $decision['subject']['base_commit']);
+        // The inherited base is no revision change (#1279), so only the base line names it.
+        self::assertSame(['Scope: + src/Bar.php'], $card['why_now']['changes']);
+        self::assertSame('agent-loop workflow approve DEMO-1 --revision 2 --by <named-actor>', $card['choices'][0]['command']);
+        self::assertSame('What approval authorizes: work only within the Contract scope. It does not approve the implementation, validation results, or Learning.', $card['authorizes']);
+
+        ob_start();
+        (new HostFrontDoorCommand($this->root))->run('enter', ['DEMO-1']);
+        $text = (string) ob_get_clean();
+        self::assertStringContainsString("\nBase commit: $base (HEAD is $head; exported validation starts from the base commit)\nWhy now: ", $text);
+        self::assertSame(1, substr_count($text, 'Base commit: ' . $base . ' ('));
+
+        putenv('AGENT_LOOP_INTERACTION_DIR=' . $this->root . '/interaction');
+        putenv('AGENT_LOOP_HOST_SESSION_ID=sess-de');
+        ob_start();
+        (new WorkflowInteractionCommand())->run(['sess-de', 'collaborative']);
+        (new WorkflowInteractionCommand())->run(['sess-de', '--language=de-DE']);
+        (new HostFrontDoorCommand($this->root))->run('enter', ['DEMO-1']);
+        $german = (string) ob_get_clean();
+        self::assertStringContainsString("\nBasis-Commit: $base (HEAD ist $head; die exportierte Validierung geht vom Basis-Commit aus)\nWarum jetzt: ", $german);
+        self::assertStringContainsString('agent-loop workflow approve DEMO-1 --revision 2 --by <named-actor>', $german);
+    }
+
     public function testRevisedCardShowsExactDeclarationsAndSelfAssertedAttributionForHumanClarification(): void
     {
         // Frozen voku/AmysEcho NG-55 at 88a1b280: the note and criterion are
@@ -232,6 +275,9 @@ final class WorkflowDecisionCardTest extends TestCase
             self::assertNotSame('', $card['why_now']['summary'], $type);
             self::assertNotSame([], $card['choices'], $type);
             self::assertNotSame('passed', $card['proof']['validation']['state'], $type);
+            // Only a Contract approval names the Contract base commit.
+            $text = (new WorkflowHumanDecisionTextRenderer($this->root))->renderCard($factory->forDecision($type, 'DEMO-1', 'agent-loop do-something DEMO-1', $subject), false);
+            self::assertStringNotContainsString('Base commit:', $text, $type);
         }
 
         // The gate action here is prose from another owner; it is never offered as a command.

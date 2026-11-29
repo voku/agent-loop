@@ -6,6 +6,8 @@ namespace voku\AgentLoop\Tests;
 
 use PHPUnit\Framework\TestCase;
 use RuntimeException;
+use voku\AgentLearning\RunLearningDecision;
+use voku\AgentLearning\RunLearningDecisionStore;
 use voku\AgentLoop\Execution\ExecutionGateway;
 use voku\AgentLoop\Execution\ExecutionProfileName;
 use voku\AgentLoop\Execution\ExecutionPlanStore;
@@ -18,6 +20,7 @@ use voku\AgentLoop\Run\GovernedRunStore;
 use voku\AgentLoop\Tests\Support\VerifyStageRunFixture;
 use voku\AgentLoop\Workflow\TaskContractStore;
 use voku\AgentLoop\Workflow\WorkflowHumanDecisionService;
+use voku\AgentLoop\Workflow\WorkflowLearningRoot;
 use voku\AgentLoop\Workflow\WorkflowCloseReadinessInspector;
 use voku\AgentLoop\Workflow\WorkflowPipelineCommand;
 use voku\AgentSession\SessionStore;
@@ -531,17 +534,37 @@ final class PipelineCandidateDriftTest extends TestCase
         self::assertIsString($review['sha256']);
         $this->finish(['--reviewed-report-sha256', $review['sha256'], '--by', 'fixture-reviewer']);
         self::assertSame(0, $this->finish(['--learning', 'no_durable_learning', '--by', 'fixture-reviewer']));
+        $receipt = (new \voku\AgentLoop\Run\RunVerificationReceiptStore($this->run->root))->find('VER-1');
+        self::assertNotNull($receipt);
+        $receiptBytes = file_get_contents($receipt->path);
+        $stateBytes = file_get_contents((new ExecutionStateStore($this->run->root))->path('VER-1'));
 
         file_put_contents($this->run->root . '/src/Foo.php', "<?php\nfinal class Foo { public const int VALUE = 9; }\n");
 
-        self::assertSame(['changed_after_learning', null], $gateway->observeCandidateDrift('VER-1'));
+        // finish closed the Run, so it is frozen (#1237): the edit is neither a
+        // recovery of the reviewed candidate nor a reason to reopen the closed Run.
+        self::assertSame(['none', null], $gateway->observeCandidateDrift('VER-1'));
         self::assertNull($gateway->candidateDrift('VER-1'));
-        [, $status] = $this->pipeline(['status', 'VER-1']);
-        self::assertStringNotContainsString('pipeline recover', $status['next_action']);
-        self::assertSame('host_work', $status['next_action_kind']);
-        self::assertStringContainsString('--supersede', $status['next_action']);
-        // The closed Run's session is gone; pipeline status carries the close-gate reason.
-        self::assertStringContainsString('already recorded its Learning decision', $status['next_action']);
+        foreach (['status', 'run'] as $command) {
+            [$exit, $payload] = $this->pipeline([$command, 'VER-1']);
+            self::assertSame(0, $exit, $command . ': ' . json_encode($payload, JSON_THROW_ON_ERROR));
+            self::assertSame('complete', $payload['status'], $command);
+            self::assertTrue($payload['complete'], $command);
+            self::assertSame('none', $payload['next_action'], $command);
+            self::assertSame('none', $payload['next_action_kind'], $command);
+        }
+        $manifest = (new \voku\AgentLoop\Run\RunManifestProjector($this->run->root))->project('VER-1');
+        self::assertSame('complete', $manifest->state);
+        self::assertSame('none', $manifest->nextAction);
+        // The amendment route is a new Contract revision, never the old evidence.
+        $amendment = (string) ($manifest->references['closure']['amendment_action'] ?? '');
+        self::assertStringContainsString('agent-loop workflow plan VER-1', $amendment);
+        self::assertStringContainsString('--supersede', $amendment);
+        self::assertSame($receiptBytes, file_get_contents($receipt->path), 'the closed receipt stays untouched');
+        self::assertSame($stateBytes, file_get_contents((new ExecutionStateStore($this->run->root))->path('VER-1')), 'no recovery reopened the pipeline');
+        [$exit, $recovered] = $this->pipeline(['recover', 'VER-1', '--candidate', $this->candidate($this->run->root)]);
+        self::assertSame(1, $exit);
+        self::assertStringContainsString('--supersede', (string) $recovered['message']);
     }
 
     public function testAModeOnlyChangeAfterCloseDoesNotRetractTheRecordedCompletion(): void
@@ -559,6 +582,35 @@ final class PipelineCandidateDriftTest extends TestCase
         self::assertTrue(chmod($this->run->root . '/src/Foo.php', 0o755));
 
         self::assertNull($this->pendingFailure(), 'The receipt path must not block a closed Run for a mode-only change.');
+    }
+
+    /** #1350: the completed-candidate drift check reads the Learning decision through the caller's reader. */
+    public function testTheModeOnlyDriftCheckUsesTheCallersLearningDecisionReader(): void
+    {
+        $gateway = new ExecutionGateway($this->run->root);
+        self::assertTrue($gateway->runDeterministicStage('VER-1', 'verify', $this->run->workspace)->complete());
+        $this->copyWorkspaceSourceIntoRoot();
+        $this->finish([]);
+        $review = (new \voku\AgentLoop\Workflow\WorkflowReviewReportReader($this->run->root))->read('VER-1');
+        self::assertIsString($review['sha256']);
+        $this->finish(['--reviewed-report-sha256', $review['sha256'], '--by', 'fixture-reviewer']);
+        self::assertSame(0, $this->finish(['--learning', 'no_durable_learning', '--by', 'fixture-reviewer']));
+        self::assertTrue(chmod($this->run->root . '/src/Foo.php', 0o755));
+        $contract = (new TaskContractStore($this->run->root))->load('VER-1');
+        $run = (new GovernedRunStore($this->run->root))->findForContract($contract);
+        self::assertNotNull($run);
+        $store = new RunLearningDecisionStore(WorkflowLearningRoot::forRun($this->run->root, $run));
+        $calls = 0;
+        $reader = static function () use (&$calls, $store, $run): ?RunLearningDecision {
+            ++$calls;
+
+            return $store->find($run->runId);
+        };
+
+        $failure = (new WorkflowCloseReadinessInspector($this->run->root))->pendingRecoveredExecutionFailure($contract, $run, $reader);
+
+        self::assertSame(1, $calls, 'the drift check reads the decision through the caller\'s reader');
+        self::assertNull($failure, 'the recorded completion is kept, as with its own read');
     }
 
     public function testRecoveryAtVerifyStaysFailClosedForOutOfScopeChanges(): void

@@ -13,19 +13,24 @@ agent-loop-runner
   agent-loop
 ```
 
-`agent-loop` does not require or invoke the runner. Existing installations keep
-`manual` execution as the default profile.
+`agent-loop` does not require or invoke the runner.
 
 ## Execution profiles
 
 An approved Contract may select `manual`, `surgical`, `standard`, or `hardened`
-before its governed Run exists. No selection means `manual`.
+before its governed Run exists. No selection means `standard`.
 
 When the Run is prepared, `agent-loop` resolves the selected first-party profile
 into a versioned `ExecutionPlan` bound to the exact Run id, Contract revision and
 Contract source digest. The resolved plan is persisted with the Run and is never
 regenerated from a later package version. A stale profile selection or plan
-binding fails closed.
+binding fails closed. When the Run continues under a Contract revision that only
+carries its approval (a focused-test scope extension, #1263), the plan, state,
+StageResults and Attention resolutions stay bound to the revision the plan was
+prepared for, recorded as the Run's `execution_anchor`. Stage bundles then carry
+that revision as `contract_revision` with the carried revision's scope, and
+`ExecutionBinding::$currentContractRevision` names the revision the Run is bound
+to.
 
 The first-party profiles are intentionally small:
 
@@ -54,8 +59,14 @@ makes and restores before it exits. They do not provide an execution sandbox.
 Final `verify` retains its existing post-sequence candidate check, including for
 persisted plans; it does not inherit the new per-command gate. A failed pre-review
 validation returns to its mutation stage with the command and bounded output in
-the repair briefing, except that every 3rd consecutive failure of the same stage
-creates `validation_conflict` Attention instead. `pipeline stage --format=json` reports a `pipeline run`
+the repair briefing, except at the repair cap: every `MAX_VALIDATION_FAILURES`-th
+(3rd) consecutive failure of the same validation stage stops with
+`validation_conflict` Attention instead (see [Attention](#attention)). The human
+response to that Attention reaches every later prompt of the mutation stage,
+including after a clarification or a further failure, until that validation
+stage passes; it never crosses into another Run or Contract revision. The
+bounded command output is untrusted evidence, not instructions.
+`pipeline stage --format=json` reports a `pipeline run`
 command template for deterministic stages; use it with the workspace that holds
 the accepted candidate.
 

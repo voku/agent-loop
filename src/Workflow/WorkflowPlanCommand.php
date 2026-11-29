@@ -11,6 +11,7 @@ use Throwable;
 use voku\AgentLoop\GitWorkTree;
 use voku\AgentLoop\PathResolver;
 use voku\AgentLoop\ProjectLayout;
+use voku\AgentLoop\Run\GovernedRunStore;
 use voku\AgentLoop\Run\RunPolicyEvaluation;
 use voku\AgentLoop\Workflow\Transparency\ApprovedScope;
 use voku\AgentRecallCompiler\OperatingPromptCatalog;
@@ -127,7 +128,7 @@ final readonly class WorkflowPlanCommand
                     $preserveAcceptance && $options['acceptanceObservations'] === [] ? $existing->acceptanceObservations : $options['acceptanceObservations'],
                     $options['replanRejected'],
                 );
-                if ($activeSession !== null) {
+                if ($activeSession !== null && !$this->continuesInSession($carried, $activeSession)) {
                     // Persist the replacement intent first. If retiring working
                     // memory then fails, lifecycle policy sees a candidate revision
                     // and remains fail-closed; for a carried, already approved
@@ -238,6 +239,21 @@ final readonly class WorkflowPlanCommand
         echo "Next:\n  " . $nextAction . "\n";
 
         return 0;
+    }
+
+    /**
+     * Whether enter will continue the governed Run in `$session` under the carried revision (#1263), so
+     * its working memory stays open. A replacing successor drops it as before. The carry already passed
+     * the same check, so a refusal here means the Run changed meanwhile; it is reported as enter would.
+     */
+    private function continuesInSession(?TaskContract $carried, Session $session): bool
+    {
+        if ($carried === null) {
+            return false;
+        }
+        $runs = new GovernedRunStore($this->rootPath);
+
+        return $runs->find($carried->taskId)?->sessionId === $session->id && $runs->continuesCarriedRun($carried);
     }
 
     /**

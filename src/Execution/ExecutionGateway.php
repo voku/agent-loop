@@ -9,6 +9,7 @@ use Throwable;
 use voku\AgentLoop\AgentLoopVerifier;
 use voku\AgentLoop\PathResolver;
 use voku\AgentLoop\ProjectLayout;
+use voku\AgentLoop\Run\ClosedRunRecord;
 use voku\AgentLoop\Run\GovernedRun;
 use voku\AgentLoop\Run\GovernedRunStore;
 use voku\AgentLoop\Run\RunRetirementStore;
@@ -77,11 +78,11 @@ final readonly class ExecutionGateway
         if ($plan === null) {
             return null;
         }
-        if (!$this->planIsBoundTo($plan, $taskId, $run, $contract)) {
+        if (!$this->planIsBoundTo($plan, $taskId, $run)) {
             throw new RuntimeException('Execution plan is not bound to the current governed Run.');
         }
 
-        return new ExecutionBinding($run->runId, $contract->revision, $plan->digest());
+        return new ExecutionBinding($run->runId, $plan->contractRevision, $plan->digest(), $contract->revision);
     }
 
     /**
@@ -155,10 +156,10 @@ final readonly class ExecutionGateway
         }
 
         $plan = (new ExecutionPlanStore($this->rootPath))->load($taskId);
-        if (!$this->planIsBoundTo($plan, $taskId, $run, $contract)
+        if (!$this->planIsBoundTo($plan, $taskId, $run)
             || $state->taskId !== $taskId
             || $state->runId !== $run->runId
-            || $state->contractRevision !== $contract->revision
+            || $state->contractRevision !== $plan->contractRevision
             || !hash_equals($state->executionPlanDigest, $plan->digest())) {
             throw new RuntimeException('Pending Attention state is stale for the current governed execution plan.');
         }
@@ -221,7 +222,7 @@ final readonly class ExecutionGateway
 
     /**
      * How the workspace relates to the accepted candidate, for the close gate:
-     * 'none' (nothing to compare), 'unchanged', 'awaiting_adoption', 'changed'
+     * 'none' (nothing to compare, or the Run is closed and therefore frozen), 'unchanged', 'awaiting_adoption', 'changed'
      * (recoverable with the returned candidate), 'changed_with_foreign_files'
      * (an in-scope change in an owner checkout that also holds unrelated files
      * outside the scope, which recovery would refuse; no candidate is named) or
@@ -243,6 +244,11 @@ final readonly class ExecutionGateway
     public function observeCandidateDrift(string $taskId, ?string $candidateWorkspace = null): array
     {
         [$contract, $run, $plan] = $this->current($taskId);
+        if (ClosedRunRecord::find($this->rootPath, $taskId)?->run->runId === $run->runId) {
+            // A closed Run is frozen (#1237): a later workspace change is neither
+            // a recovery of its reviewed candidate nor drift it has to answer for.
+            return ['none', null];
+        }
         $state = (new ExecutionStateStore($this->rootPath))->find($taskId);
         if (!$state instanceof ExecutionState || $plan->baseCommit === null || !$this->hasMutatingAgentStage($plan)) {
             // A plan without a mutating agent stage (the manual profile) never
@@ -1249,7 +1255,7 @@ final readonly class ExecutionGateway
         if ($resolution !== null && ($resolution->attentionId !== $state->lastAttentionId
             || $resolution->taskId !== $taskId
             || $resolution->runId !== $run->runId
-            || $resolution->contractRevision !== $contract->revision
+            || $resolution->contractRevision !== $plan->contractRevision
             || !hash_equals($resolution->executionPlanDigest, $plan->digest())
             // The resolution resumes its own stage, its review's rework route,
             // or a later stage on the graph path from that route to the review's
@@ -1269,7 +1275,7 @@ final readonly class ExecutionGateway
                 $routedResolution = $resolutionStore->load($taskId, $routedAttentionId);
                 if ($routedResolution->taskId !== $taskId
                     || $routedResolution->runId !== $run->runId
-                    || $routedResolution->contractRevision !== $contract->revision
+                    || $routedResolution->contractRevision !== $plan->contractRevision
                     || !hash_equals($routedResolution->executionPlanDigest, $plan->digest())) {
                     throw new RuntimeException('ATTENTION_RESOLUTION_STALE: routed review response does not match the current execution attempt.');
                 }
@@ -1294,7 +1300,7 @@ final readonly class ExecutionGateway
                 $routedResolution = $resolutionStore->load($taskId, $routedAttentionId);
                 if ($routedResolution->taskId !== $taskId
                     || $routedResolution->runId !== $run->runId
-                    || $routedResolution->contractRevision !== $contract->revision
+                    || $routedResolution->contractRevision !== $plan->contractRevision
                     || !hash_equals($routedResolution->executionPlanDigest, $plan->digest())) {
                     throw new RuntimeException('ATTENTION_RESOLUTION_STALE: routed validation response does not match the current execution attempt.');
                 }
@@ -1327,7 +1333,8 @@ final readonly class ExecutionGateway
         return new StageExecutionBundle(
             $taskId,
             $run->runId,
-            $contract->revision,
+            // Execution stays bound to the plan's revision; the scope and validation are the current Contract's.
+            $plan->contractRevision,
             $plan->digest(),
             $stage->id,
             $projection->currentAttempt,
@@ -1465,7 +1472,7 @@ final readonly class ExecutionGateway
     ): void {
         $matches = $observation->taskId === $contract->taskId
             && $observation->runId === $run->runId
-            && $observation->contractRevision === $contract->revision
+            && $observation->contractRevision === $plan->contractRevision
             && $observation->executionPlanDigest === $plan->digest()
             && $observation->stageId === $stage->id
             && $observation->attempt === $projection->currentAttempt
@@ -1554,12 +1561,10 @@ final readonly class ExecutionGateway
         return 'sha256:' . hash_final($hash);
     }
 
-    private function planIsBoundTo(ExecutionPlan $plan, string $taskId, GovernedRun $run, TaskContract $contract): bool
+    /** `$run` is the Run bound to the current approved Contract; the plan must be bound to its execution anchor. */
+    private function planIsBoundTo(ExecutionPlan $plan, string $taskId, GovernedRun $run): bool
     {
-        return $plan->taskId === $taskId
-            && $plan->runId === $run->runId
-            && $plan->contractRevision === $contract->revision
-            && $plan->contractSource === $run->contractSource;
+        return $plan->taskId === $taskId && $plan->isBoundToRun($run);
     }
 
     /** @return array{TaskContract, GovernedRun, ExecutionPlan} */

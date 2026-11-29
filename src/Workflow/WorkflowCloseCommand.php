@@ -9,6 +9,7 @@ use RuntimeException;
 use Throwable;
 use voku\AgentLoop\PathResolver;
 use voku\AgentLoop\ProjectLayout;
+use voku\AgentLoop\Run\ClosedRunRecord;
 use voku\AgentLoop\Run\GovernedRun;
 use voku\AgentLoop\Run\GovernedRunStore;
 use voku\AgentLoop\Run\RunManifestProjector;
@@ -61,8 +62,10 @@ final readonly class WorkflowCloseCommand
                 throw new RuntimeException('Successful close refused: governed Run is retired.');
             }
             $session = $this->sessionForRun($run);
-            if ($session === null) {
-                $receipt = (new RunVerificationReceiptStore($this->rootPath))->find($taskId->value);
+            // A closed Run is frozen (#1237): closing it again re-inspects nothing.
+            $closedReceipt = ClosedRunRecord::forRun($this->rootPath, $run, $contract, $session)?->receipt;
+            if ($session === null || $closedReceipt !== null) {
+                $receipt = $closedReceipt ?? (new RunVerificationReceiptStore($this->rootPath))->find($taskId->value);
                 if ($receipt !== null) {
                     $manifestPath = $this->refreshCompleteManifest($taskId->value);
                     if ($options['format'] === 'json') {
@@ -80,7 +83,9 @@ final readonly class WorkflowCloseCommand
                         return 0;
                     }
 
-                    echo "[OK] workflow close: Session already pruned; durable close evidence remains at {$manifestPath}\n";
+                    echo $closedReceipt !== null
+                        ? "[OK] workflow close: governed Run is already closed; durable close evidence remains at {$manifestPath}\n"
+                        : "[OK] workflow close: Session already pruned; durable close evidence remains at {$manifestPath}\n";
 
                     return 0;
                 }
@@ -98,16 +103,24 @@ final readonly class WorkflowCloseCommand
             }
             if ($readiness->nonWaivableFailures !== []) {
                 $gate = $readiness->nonWaivableFailures[0]['gate'];
-                $msg = match ($gate) {
+                // The stale Learning binding is reported as an integrity entry
+                // but, unlike other stale evidence, a named actor clears it by
+                // recording the Learning decision again (#1340).
+                $route = $readiness->firstFailureIsStaleLearningBinding() ? 'stale_learning_binding' : $gate;
+                $msg = match ($route) {
                     'contract_binding' => 'accepted risk cannot waive Contract binding; session was not closed.',
                     'execution_contract' => "Run agent-loop workflow status {$taskId->value} --format=json and satisfy or revise the execution contract. Accepted risk does not bypass this contract gate.",
                     'execution_review' => 'independent review must complete before successful close; session was not closed.',
-                    'learning_authority' => 'a Learning decision signed by the reserved standing: actor carries no authority and cannot be accepted as risk; a named actor must record the Learning decision through agent-loop finish ' . $taskId->value . ' --learning; session was not closed.',
+                    'learning_authority' => "a Learning decision signed by the reserved standing: actor carries no authority and cannot be accepted as risk; a named actor must record the Learning decision again (agent-loop workflow status {$taskId->value} --format=json names the next step); session was not closed.",
+                    'stale_learning_binding' => "the Learning decision was recorded on an older evidence boundary (stale Learning decision) and cannot be accepted as risk; a named actor must record the Learning decision again (agent-loop workflow status {$taskId->value} --format=json names the next step); session was not closed.",
                     default => 'stale post-execution evidence cannot be accepted as risk; session was not closed.',
                 };
-                $nextAction = match ($gate) {
+                $nextAction = match ($route) {
                     'execution_contract' => "agent-loop workflow status {$taskId->value} --format=json",
                     'execution_review' => "agent-loop pipeline status {$taskId->value} --format=json",
+                    // The Learning template needs an acknowledged review first;
+                    // workflow status names whichever step comes next.
+                    'learning_authority', 'stale_learning_binding' => "agent-loop workflow status {$taskId->value} --format=json",
                     default => 'none',
                 };
 
@@ -120,7 +133,7 @@ final readonly class WorkflowCloseCommand
                         'error' => $msg,
                         'non_waivable_failures' => $readiness->nonWaivableFailures,
                         'next_action' => $nextAction,
-                        'next_action_kind' => $gate === 'execution_review' ? 'command' : 'host_work',
+                        'next_action_kind' => in_array($route, ['execution_review', 'learning_authority', 'stale_learning_binding'], true) ? 'command' : 'host_work',
                     ], JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE | JSON_THROW_ON_ERROR) . "\n";
 
                     return 1;
@@ -132,7 +145,7 @@ final readonly class WorkflowCloseCommand
                     echo "[ACTION REQUIRED] Run agent-loop workflow status {$taskId->value} --format=json and satisfy or revise the execution contract. Accepted risk does not bypass this contract gate.\n";
                 } elseif ($gate === 'execution_review') {
                     echo "[ACTION REQUIRED] Run agent-loop pipeline status {$taskId->value} --format=json, complete the independent review stages, then close again.\n";
-                } elseif ($gate === 'learning_authority') {
+                } elseif ($route === 'learning_authority' || $route === 'stale_learning_binding') {
                     echo "[FAIL] workflow close: {$msg}\n";
                 } else {
                     echo "[FAIL] workflow close: stale post-execution evidence cannot be accepted as risk; session was not closed.\n";

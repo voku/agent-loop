@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace voku\AgentLoop\Workflow;
 
+use Closure;
 use RuntimeException;
 use voku\AgentLoop\Execution\ExecutionContextPolicy;
 use voku\AgentLoop\Execution\ExecutionEvidenceKind;
@@ -17,6 +18,7 @@ use voku\AgentLoop\Execution\StageResult;
 use voku\AgentLoop\Execution\StageOutcome;
 use voku\AgentLearning\GuidanceOutcomeEventRepository;
 use voku\AgentLearning\RecallSelectionEventRepository;
+use voku\AgentLearning\RunLearningDecision;
 use voku\AgentLearning\RunLearningDecisionStore;
 use voku\AgentLoop\AgentLoopVerifier;
 use voku\AgentLoop\GitWorkTree;
@@ -37,8 +39,17 @@ final readonly class WorkflowCloseReadinessInspector
     {
     }
 
-    public function inspect(TaskContract $contract, GovernedRun $run, Session $session): WorkflowCloseReadiness
-    {
+    /**
+     * @param (Closure(): ?RunLearningDecision)|null $learningDecisionReader reads the Run's Learning decision;
+     *        a caller that also projects the decision passes its own reader so
+     *        both use one read (#1340). Without one the decision is read here.
+     */
+    public function inspect(
+        TaskContract $contract,
+        GovernedRun $run,
+        Session $session,
+        ?Closure $learningDecisionReader = null,
+    ): WorkflowCloseReadiness {
         $nonWaivable = [];
 
         $bindingFailure = $this->runContractBindingFailure($run, $contract);
@@ -83,7 +94,10 @@ final readonly class WorkflowCloseReadinessInspector
         foreach ($boundary->integrityFailures() as $detail) {
             $nonWaivable[] = ['gate' => 'integrity', 'detail' => $detail];
         }
-        $learningAuthorityFailure = self::learningAuthorityFailure($run, $learningRoot);
+        $learningDecision = $learningDecisionReader !== null
+            ? $learningDecisionReader()
+            : (new RunLearningDecisionStore($learningRoot))->find($run->runId);
+        $learningAuthorityFailure = self::learningAuthorityFailure($learningDecision);
         if ($learningAuthorityFailure !== null) {
             // An authority violation, not stale evidence: no refresh can make
             // this decision current. It keeps the position the integrity entry
@@ -91,8 +105,12 @@ final readonly class WorkflowCloseReadinessInspector
             // is unchanged.
             $nonWaivable[] = ['gate' => 'learning_authority', 'detail' => $learningAuthorityFailure];
         }
-        $learningBindingFailure = self::learningBindingFailure($run, $learningRoot, $boundary);
+        $learningBindingFailure = self::bindingFailure($learningDecision, $boundary);
+        // The stale binding is identified by its position, never by its text
+        // (#1340); every array_unshift() below moves it one place back.
+        $staleLearningBindingPosition = null;
         if ($learningBindingFailure !== null) {
+            $staleLearningBindingPosition = count($nonWaivable);
             $nonWaivable[] = ['gate' => 'integrity', 'detail' => $learningBindingFailure];
         }
         if ($executionReviewFailure !== null && $executionStageInProgress) {
@@ -103,6 +121,7 @@ final readonly class WorkflowCloseReadinessInspector
             // evidence, and finish refreshes session validation and the
             // blind-spot report once the pipeline is complete.
             array_unshift($nonWaivable, ['gate' => 'execution_review', 'detail' => $executionReviewFailure]);
+            $staleLearningBindingPosition = $staleLearningBindingPosition === null ? null : $staleLearningBindingPosition + 1;
         } elseif ($executionReviewFailure !== null) {
             // A pipeline that has not started or has no pending stage keeps
             // the established close ordering behind integrity failures.
@@ -117,11 +136,12 @@ final readonly class WorkflowCloseReadinessInspector
                         'gate' => 'validation',
                         'detail' => $validation['detail'] ?? 'current validation failed',
                     ]);
+                    $staleLearningBindingPosition = $staleLearningBindingPosition === null ? null : $staleLearningBindingPosition + 1;
                     break;
                 }
             }
 
-            return new WorkflowCloseReadiness($boundary, $nonWaivable, [], $validation['obligations'], $validation['passed_messages']);
+            return new WorkflowCloseReadiness($boundary, $nonWaivable, [], $validation['obligations'], $validation['passed_messages'], $staleLearningBindingPosition);
         }
 
         $failures = [];
@@ -132,7 +152,7 @@ final readonly class WorkflowCloseReadinessInspector
             'validation' => ['detail' => $validation['detail'], 'message' => null],
             'review' => $this->checkReviewGate($contract->taskId),
             'recall_outcomes' => $this->checkRecallOutcomeGate($contract, $learningRoot),
-            'learning_decision' => $this->checkLearningDecisionGate($run, $learningRoot),
+            'learning_decision' => $this->checkLearningDecisionGate($learningDecision),
             'edit_verification' => $this->checkEditVerificationGate($contract->taskId),
             'verify' => $this->checkVerifyGate($contract->taskId),
         ] as $gate => $result) {
@@ -154,12 +174,19 @@ final readonly class WorkflowCloseReadinessInspector
         );
     }
 
-    public function pendingRecoveredExecutionFailure(TaskContract $contract, GovernedRun $run): ?string
-    {
+    /**
+     * @param (Closure(): ?RunLearningDecision)|null $learningDecisionReader reads the Run's Learning decision;
+     *        a projection passes its own so it reads the decision once (#1350)
+     */
+    public function pendingRecoveredExecutionFailure(
+        TaskContract $contract,
+        GovernedRun $run,
+        ?Closure $learningDecisionReader = null,
+    ): ?string {
         if (!$this->recoveredExecutionPending($contract, $run)) {
             // A completed pipeline whose workspace candidate changed afterwards
             // has no fresh reviews of the content that would be closed.
-            return $this->completedCandidateDriftFailure($contract, $run);
+            return $this->completedCandidateDriftFailure($contract, $run, $learningDecisionReader);
         }
         $failure = $this->independentReviewPipelineFailure($contract, $run);
 
@@ -184,9 +211,7 @@ final readonly class WorkflowCloseReadinessInspector
         $plan = (new ExecutionPlanStore($this->rootPath))->find($contract->taskId);
         if ($plan === null
             || $plan->profile === ExecutionProfileName::MANUAL
-            || $plan->runId !== $run->runId
-            || $plan->contractRevision !== $contract->revision
-            || $plan->contractSource !== $run->contractSource) {
+            || !$plan->isBoundToRun($run)) {
             return null;
         }
 
@@ -194,7 +219,7 @@ final readonly class WorkflowCloseReadinessInspector
         if ($state === null
             || $state->taskId !== $contract->taskId
             || $state->runId !== $run->runId
-            || $state->contractRevision !== $contract->revision
+            || $state->contractRevision !== $plan->contractRevision
             || !hash_equals($state->executionPlanDigest, $plan->digest())
             || ($state->currentStageId === null && $state->attention === null)) {
             return null;
@@ -203,20 +228,22 @@ final readonly class WorkflowCloseReadinessInspector
         return $state->recoveryHistory !== [] ? 'recovered' : 'ordinary';
     }
 
-    private function completedCandidateDriftFailure(TaskContract $contract, GovernedRun $run): ?string
-    {
+    /** @param (Closure(): ?RunLearningDecision)|null $learningDecisionReader */
+    private function completedCandidateDriftFailure(
+        TaskContract $contract,
+        GovernedRun $run,
+        ?Closure $learningDecisionReader,
+    ): ?string {
         $plan = (new ExecutionPlanStore($this->rootPath))->find($contract->taskId);
         if ($plan === null
             || $plan->profile === ExecutionProfileName::MANUAL
-            || $plan->runId !== $run->runId
-            || $plan->contractRevision !== $contract->revision
-            || $plan->contractSource !== $run->contractSource) {
+            || !$plan->isBoundToRun($run)) {
             return null;
         }
         $state = (new ExecutionStateStore($this->rootPath))->find($contract->taskId);
         if ($state === null
             || $state->runId !== $run->runId
-            || $state->contractRevision !== $contract->revision
+            || $state->contractRevision !== $plan->contractRevision
             || !hash_equals($state->executionPlanDigest, $plan->digest())
             || $state->currentStageId !== null
             || $state->attention !== null) {
@@ -227,7 +254,10 @@ final readonly class WorkflowCloseReadinessInspector
         // content snapshot, so only a mode-only change remains. After the Learning
         // decision such a change must not retract the Run's recorded completion;
         // content changes are superseded through the receipt check instead.
-        if ((new RunLearningDecisionStore(WorkflowLearningRoot::forRun($this->rootPath, $run)))->find($run->runId) !== null) {
+        $learningDecision = $learningDecisionReader !== null
+            ? $learningDecisionReader()
+            : (new RunLearningDecisionStore(WorkflowLearningRoot::forRun($this->rootPath, $run)))->find($run->runId);
+        if ($learningDecision !== null) {
             return null;
         }
 
@@ -322,11 +352,7 @@ final readonly class WorkflowCloseReadinessInspector
             // path remain on the legacy/manual close contract.
             return null;
         }
-        if (
-            $plan->runId !== $run->runId
-            || $plan->contractRevision !== $contract->revision
-            || $plan->contractSource !== $run->contractSource
-        ) {
+        if (!$plan->isBoundToRun($run)) {
             return 'execution plan is stale for the current Run and Contract';
         }
         if ($plan->profile === ExecutionProfileName::MANUAL) {
@@ -340,7 +366,7 @@ final readonly class WorkflowCloseReadinessInspector
         if (
             $state->taskId !== $contract->taskId
             || $state->runId !== $run->runId
-            || $state->contractRevision !== $contract->revision
+            || $state->contractRevision !== $plan->contractRevision
             || !hash_equals($state->executionPlanDigest, $plan->digest())
         ) {
             return 'execution state is stale for the current Run and execution plan';
@@ -537,9 +563,8 @@ final readonly class WorkflowCloseReadinessInspector
     }
 
     /** @return array{detail: string|null, message: string|null} */
-    private function checkLearningDecisionGate(GovernedRun $run, string $learningRoot): array
+    private function checkLearningDecisionGate(?RunLearningDecision $decision): array
     {
-        $decision = (new RunLearningDecisionStore($learningRoot))->find($run->runId);
         if ($decision === null) {
             return ['detail' => 'missing durable Run learning conclusion', 'message' => null];
         }
@@ -556,9 +581,8 @@ final readonly class WorkflowCloseReadinessInspector
      * legacy or hand-written artifact. A named actor records the decision again
      * (the owner archives the reserved one at the same evidence boundary).
      */
-    public static function learningAuthorityFailure(GovernedRun $run, string $learningRoot): ?string
+    private static function learningAuthorityFailure(?RunLearningDecision $decision): ?string
     {
-        $decision = (new RunLearningDecisionStore($learningRoot))->find($run->runId);
         if ($decision === null || !str_starts_with($decision->decidedBy, 'standing:')) {
             return null;
         }
@@ -572,14 +596,18 @@ final readonly class WorkflowCloseReadinessInspector
      * The Run manifest projects the same currentness so a decision bound to a
      * previous implementation is never projected as a current one; keeping a
      * single implementation keeps close readiness and the projection from
-     * drifting apart.
+     * drifting apart. The caller passes the decision it already read, so one
+     * projection reads it once.
      */
     public static function learningBindingFailure(
-        GovernedRun $run,
-        string $learningRoot,
+        RunLearningDecision $decision,
         PostExecutionEvidenceBoundary $boundary,
     ): ?string {
-        $decision = (new RunLearningDecisionStore($learningRoot))->find($run->runId);
+        return self::bindingFailure($decision, $boundary);
+    }
+
+    private static function bindingFailure(?RunLearningDecision $decision, PostExecutionEvidenceBoundary $boundary): ?string
+    {
         if ($decision === null) {
             return null;
         }

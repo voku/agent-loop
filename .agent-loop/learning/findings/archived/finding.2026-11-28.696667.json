@@ -20,6 +20,9 @@
     "validated_conclusion": "Architectural deficiency: a new human decision kind (#1126) shipped through the CLI, which duplicated the service's availability check, instead of through the embedding API. Card, CLI and embedding API then offered different decision sets, and consumers that must not parse CLI output fell behind.",
     "confidence": "high",
     "validation_status": "validated",
-    "status": "validated",
-    "sensitivity": "public"
+    "status": "archived",
+    "sensitivity": "public",
+    "status_reason": "Defect fixed in 6779aed9 (requestContractChanges, CLI routed through the service); the proposed structural test is tracked as voku/agent-loop#1355.",
+    "status_changed_by": "Lars Moelleken",
+    "status_changed_at": "2026-11-29T15:29:32+00:00"
 }
