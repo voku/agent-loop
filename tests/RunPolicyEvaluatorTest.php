@@ -9,12 +9,15 @@ use voku\AgentLoop\Run\RunPolicyEvaluator;
 
 final class RunPolicyEvaluatorTest extends TestCase
 {
-    public function testRejectedContractRoutesToRevisionWithoutMutationAuthority(): void
+    /**
+     * GH-1241: a rejection declines the work. The next step is a human decision with
+     * no agent-fillable invocation; legacy records without rejection_kind decode to
+     * a rejection and route the same way.
+     */
+    public function testRejectedContractRoutesToAHumanDecisionWithoutAnInvocation(): void
     {
-        $policy = (new RunPolicyEvaluator())->evaluate(
-            'ABC-123',
-            'planned',
-            $this->references(
+        foreach (['rejection', null] as $kind) {
+            $references = $this->references(
                 contract: 'rejected',
                 approval: 'missing',
                 session: 'missing',
@@ -23,11 +26,36 @@ final class RunPolicyEvaluatorTest extends TestCase
                 verification: 'pending_close',
                 review: 'missing',
                 learning: 'unavailable',
-            ),
-            [],
+            );
+            $references['contract'] += ['revision' => 3, 'rejected_by' => 'lars', 'rejection_kind' => $kind];
+            $policy = (new RunPolicyEvaluator())->evaluate('ABC-123', 'planned', $references, []);
+
+            self::assertFalse($policy->mutationAllowed);
+            self::assertSame('decision_required', $policy->nextActionKind);
+            self::assertNull($policy->nextActionInvocation);
+            self::assertStringContainsString('lars', $policy->nextAction);
+            self::assertStringContainsString('--replan-rejected 3', $policy->nextAction);
+        }
+    }
+
+    public function testChangeRequestStillRoutesToAnAgentFillableRevision(): void
+    {
+        $references = $this->references(
+            contract: 'rejected',
+            approval: 'missing',
+            session: 'missing',
+            recall: 'missing',
+            executionContract: 'not_required',
+            verification: 'pending_close',
+            review: 'missing',
+            learning: 'unavailable',
         );
+        $references['contract'] += ['revision' => 1, 'rejection_kind' => 'change_request'];
+        $policy = (new RunPolicyEvaluator())->evaluate('ABC-123', 'planned', $references, []);
+
         self::assertFalse($policy->mutationAllowed);
         self::assertStringContainsString('workflow plan ABC-123 --supersede', $policy->nextAction);
+        self::assertStringNotContainsString('--replan-rejected', $policy->nextAction);
         self::assertSame('command_template', $policy->nextActionKind);
     }
 

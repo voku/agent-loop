@@ -22,5 +22,6 @@ final class WorkflowPlanHelpTest extends TestCase
         self::assertStringContainsString('--acceptance <text>', $output);
         self::assertStringContainsString('--acceptance-observation <json>', $output);
         self::assertStringContainsString('[--supersede]', $output);
+        self::assertStringContainsString('[--replan-rejected <rejected-revision>]', $output);
     }
 }

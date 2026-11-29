@@ -110,6 +110,9 @@ final class TaskContractStore
      * @param list<array{id: string, arguments: array<string, bool|int|string>}> $operatingPrompts
      * @param list<string> $acceptanceCriteria
      * @param list<array{acceptance: string, validations: list<string>}> $acceptanceObservations
+     * @param ?int $replanRejectedRevision the exact revision a human rejected, passed as the explicit
+     *        decision to re-plan after that rejection; required when the current revision was
+     *        rejected (not a change request), refused otherwise (GH-1241)
      */
     public function revise(
         string $taskId,
@@ -125,6 +128,7 @@ final class TaskContractStore
         array $operatingPrompts = [],
         array $acceptanceCriteria = [],
         array $acceptanceObservations = [],
+        ?int $replanRejectedRevision = null,
     ): TaskContract {
         return $this->withMutationLock($taskId, function () use (
             $taskId,
@@ -140,10 +144,12 @@ final class TaskContractStore
             $operatingPrompts,
             $acceptanceCriteria,
             $acceptanceObservations,
+            $replanRejectedRevision,
         ): TaskContract {
             $plannedBy = WorkflowActorAttribution::normalize($plannedBy, 'revise a Task Contract');
             $this->assertClosableScope($scope);
             $previous = $this->load($taskId);
+            $this->assertReplanningAuthority($previous, $replanRejectedRevision);
             $now = $this->now();
             $contract = $this->newContract(
                 $taskId,
@@ -169,6 +175,47 @@ final class TaskContractStore
 
             return $contract;
         });
+    }
+
+    /**
+     * A rejection (unlike a change request) declines the work, so the next revision may
+     * only be planned when the caller passes the exact rejected revision as the explicit
+     * re-planning decision. Checked under the mutation lock; a stale or mismatched
+     * revision, or the authorization without a rejection, writes nothing (GH-1241).
+     */
+    private function assertReplanningAuthority(TaskContract $previous, ?int $replanRejectedRevision): void
+    {
+        $rejected = $previous->status === TaskContract::REJECTED
+            && $previous->rejectionKind !== TaskContract::CHANGE_REQUEST;
+        if ($rejected && $replanRejectedRevision === null) {
+            throw new RuntimeException(sprintf(
+                'Contract revision %d of %s was rejected, not returned with a change request; only a human may decide to re-plan it. '
+                . 'Pass that decision explicitly: agent-loop workflow plan %s --supersede --replan-rejected %d --by <named-human> ...',
+                $previous->revision,
+                $previous->taskId,
+                $previous->taskId,
+                $previous->revision,
+            ));
+        }
+        if ($replanRejectedRevision === null) {
+            return;
+        }
+        if (!$rejected) {
+            throw new RuntimeException(sprintf(
+                '--replan-rejected applies only to a rejected Contract; revision %d of %s is %s.',
+                $previous->revision,
+                $previous->taskId,
+                $previous->status === TaskContract::REJECTED ? 'a change request' : $previous->status,
+            ));
+        }
+        if ($replanRejectedRevision !== $previous->revision) {
+            throw new RuntimeException(sprintf(
+                '--replan-rejected %d does not name the current rejected revision %d of %s; re-read the Contract and decide again.',
+                $replanRejectedRevision,
+                $previous->revision,
+                $previous->taskId,
+            ));
+        }
     }
 
     /**

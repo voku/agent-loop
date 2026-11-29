@@ -66,6 +66,11 @@ final readonly class WorkflowHumanDecisionProjector
             );
         }
 
+        $rejection = $this->contractRejection($taskId, $nextAction);
+        if ($rejection !== null) {
+            return $rejection;
+        }
+
         $available = (new WorkflowHumanDecisionService($this->rootPath))->availableActions($taskId);
         if ($available->allows(WorkflowHumanDecisionProjection::ACKNOWLEDGE_REVIEW)) {
             return $this->reviewAcknowledgement($taskId, $nextAction);
@@ -196,6 +201,37 @@ final readonly class WorkflowHumanDecisionProjector
                 'contract_revision' => $contract?->revision,
                 'goal' => $contract?->goal,
                 'blockers' => $blockers,
+            ],
+        );
+    }
+
+    /**
+     * A human rejected the current Contract revision (not a change request): the
+     * decision subject is that exact revision, who rejected it and why (GH-1241).
+     *
+     * @return array<string, mixed>|null
+     */
+    private function contractRejection(string $taskId, string $nextAction): ?array
+    {
+        $contract = (new TaskContractStore($this->rootPath))->find($taskId);
+        if ($contract === null || $contract->status !== TaskContract::REJECTED || $contract->rejectionKind === TaskContract::CHANGE_REQUEST) {
+            return null;
+        }
+        $runExists = (new GovernedRunStore($this->rootPath))->find($taskId) !== null;
+
+        return $this->decision(
+            'contract_rejection',
+            $taskId,
+            $nextAction,
+            [
+                'rejected_revision' => $contract->revision,
+                'rejection_kind' => $contract->rejectionKind ?? TaskContract::REJECTION,
+                'rejected_by' => $contract->rejectedBy,
+                'rejected_at' => $contract->rejectedAt,
+                'rejection_reason' => $contract->rejectionReason,
+                'goal' => $contract->goal,
+                'scope' => $contract->scope,
+                'governed_run_exists' => $runExists,
             ],
         );
     }
