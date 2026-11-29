@@ -1,5 +1,9 @@
 ## [Unreleased]
 
+### Changed
+
+- `enter --target` classifies an ambiguous target by agent-map's typed `AmbiguousTargetException` instead of matching the message prefix "… target is ambiguous: ". Loop's own function, type and property lookups now throw the same exception. The `target_ambiguous` and `target_unresolved` reasons and their `detail` text are unchanged (#1212 item 5).
+
 ### Fixed
 
 - `pipeline run --format=json` now carries the same `status` field as `pipeline status` (`candidate_changed`, `complete`, `waiting_for_attention`, `in_progress`). Before, a changed candidate was visible in its JSON only through `workspace_candidate`, and only when the change could be recovered; drift that cannot be recovered (awaiting adoption, foreign files, after Learning, reverted paths) showed only in the text output. A bare `pipeline run` at `verify` without `--workspace` still fails with `CANDIDATE_MISMATCH` when the owner checkout does not hold the reviewed candidate, but the message now names `--workspace <that worktree>` and `pipeline status <task> --workspace .`. Candidate drift is observed once per `pipeline status` or `pipeline run` call instead of twice. The 0.20.110 entry and `docs/workflow/lifecycle.md` said `pipeline run` reports `candidate_changed`, which its JSON did not (#1237).

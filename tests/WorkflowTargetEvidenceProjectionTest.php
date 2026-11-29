@@ -211,6 +211,9 @@ PHP;
         $reasons = array_map(static fn (array $row): string => $row['reason'] ?? $row['status'], $evidence['targets']);
         self::assertSame(['target_unresolved', 'target_ambiguous', 'target_unresolved', 'resolved', 'target_ambiguous'], $reasons);
 
+        $property = $this->enter('TARGET-UNRESOLVED', ['--target', 'Store::$anything'])['payload']['references']['target_evidence']['targets'][0];
+        self::assertSame('target_ambiguous', $property['reason'], 'A property target whose short class name matches two classes is ambiguous.');
+
         $tooMany = $this->enter('TARGET-UNRESOLVED', array_merge(...array_map(
             static fn (int $index): array => ['--target', 'Fixture\Store::create' . $index],
             range(1, WorkflowTargetEvidenceProjector::MAX_TARGETS + 1),
