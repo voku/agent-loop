@@ -783,6 +783,10 @@ final readonly class ExecutionGateway
             // Once considered, verify states why it executes instead of reusing; after one execution the rest execute.
             $notReused = is_string($reused) ? $reused : ($bundle->stageId === 'verify' && $inPlaceTree !== null ? 'an earlier command executed' : null);
             $reuseTree = null;
+            // The identity the command starts from; a receipt is recorded only if the command leaves it unchanged.
+            $identityBefore = $isPreReviewValidation && !$exported && $inPlaceTree !== null
+                ? $reuseIdentity->digest($workspace, $inPlaceTree, $command)
+                : null;
             $result = $isPreReviewValidation
                 ? $this->executeCandidateValidationCommand($shell, $command, $workspace, $commandNumber, count($bundle->requiredValidation))
                 : $shell->executeDeclaredValidationShell($command, $workspace);
@@ -820,8 +824,8 @@ final readonly class ExecutionGateway
 
                 return ['passed' => false, 'references' => $references, 'summary' => $failureSummary];
             }
-            if ($isPreReviewValidation && !$exported && $inPlaceTree !== null) {
-                $this->recordValidationIdentity($bundle, $reuseIdentity, $workspace, $inPlaceTree, $command);
+            if ($identityBefore !== null) {
+                $this->recordValidationIdentity($bundle, $reuseIdentity, $workspace, $inPlaceTree, $command, $identityBefore);
             }
             $summary[] = '[OK] ' . $command . ($notReused === null ? '' : ' (executed; not reused: ' . $notReused . ')');
         }
@@ -831,12 +835,14 @@ final readonly class ExecutionGateway
 
     /**
      * Records, after a candidate-validation command passed in place, the identity under which verify may reuse it.
-     * An environment that cannot be observed records nothing, so verify executes the command.
+     * Only an identity that was the same before and after the command is recorded: a change during the command
+     * (another task editing a tracked board card, a reinstalled dependency, a commit) means the command may not have
+     * read what the receipt would claim, so nothing is recorded and verify executes the command.
      */
-    private function recordValidationIdentity(StageExecutionBundle $bundle, ValidationReuseIdentity $identity, string $workspace, string $wholeTree, string $command): void
+    private function recordValidationIdentity(StageExecutionBundle $bundle, ValidationReuseIdentity $identity, string $workspace, string $wholeTree, string $command, string $identityBefore): void
     {
         $digest = $identity->digest($workspace, $wholeTree, $command);
-        if ($digest === null) {
+        if ($digest === null || !hash_equals($identityBefore, $digest)) {
             return;
         }
         (new ExecutionEvidenceStore($this->rootPath))->record(new ExecutionEvidenceClaim(

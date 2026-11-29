@@ -2,6 +2,7 @@
 
 ### Changed
 
+- `verify` reuse of a pre-review pass (#1135) now also falls back to executing a command when Git metadata changed between the stages: the identity binds HEAD, the index entries, the refs and the local Git configuration, so `git diff --exit-code` or a changelog check against a ref runs again after a commit, `git add`, fetch or branch update. A pre-review command records its identity receipt only when the identity is the same before and after it ran, so a tracked board card or dependency manifest that changed during the command is not recorded as read. `php`, `composer`, `node` and `npm` are resolved from the workspace, the way the declared command resolves them, instead of from Loop's working directory (#1135).
 - The Composer package description says which problem agent-loop solves (each task held to an approved Contract, deterministic validation and independent review) instead of listing its internal subsystems (#1155).
 
 ## [0.20.113] - 2026-11-29
