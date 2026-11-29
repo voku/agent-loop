@@ -9,6 +9,23 @@
 - **Looking for a particular journey or recovery path:** use the [Workflow index](workflow/README.md).
 - **Contributing to this repository:** read [`AGENTS.md`](../AGENTS.md) for package ownership and implementation rules, then the focused architecture/contributor documents relevant to the change.
 
+## Reference moved out of the README
+
+The README is a short front door. Its longer reference sections live here:
+
+- [Concepts](concepts.md): why Agent Loop exists, how it works, the convenience front doors and what it deliberately does not do.
+- [CLI overview](cli.md): useful commands, the stable CLI namespaces and how to capture a human Finding.
+- [Agent assets: coding-host integration at a glance](reference/agent-assets.md#coding-host-integration-at-a-glance): projecting skills and roles into Codex, Claude Code, OpenCode, Copilot, Gemini CLI, Antigravity and Cursor.
+- [Repository layout: find the right file](contributing/repository-layout.md#find-the-right-file): where a change to this repository belongs.
+
+## Other documents
+
+- [Human authority: what needs your decision](workflow/humans.md) and the [Coding-agent field guide](workflow/ai.md)
+- [Cross-package lifecycle and ownership](workflow/lifecycle.md) and the [Learning and durable-memory boundary](workflow/learning-boundary.md)
+- [Git hooks: where the commit rules live](reference/git-hooks.md) and [TypeScript/JavaScript (non-PHP) projects](reference/non-php-projects.md)
+- [Docker setup](docker.md) and [Pre-1.0 compatibility and durable-state contract](compatibility.md)
+- [Real-issue acceptance model](dogfood/real-issue-acceptance.md), [First-party discipline dogfood](dogfood/2026-08-07-first-party-discipline.md) and [Third-party mechanism mapping and notices](reference/third-party-notices.md)
+
 ## Choose the smallest host front door
 
 The canonical durable lifecycle remains `enter -> work -> finish`. The newer host commands are convenience surfaces around that authority, not alternate lifecycle specifications:
@@ -39,7 +56,7 @@ For the concrete command walkthrough, use [quick-start.md](quick-start.md). For 
 
 - `docs/` explains the product, workflows, architecture, policies, contributor concerns, and dogfood evidence.
 - `resources/` contains package-shipped skills, subagents, prompts, hooks, and other static product assets.
-- `README.md` stays the public product/install overview instead of becoming an operations manual.
+- `README.md` stays the short public product/install front door instead of becoming an operations manual; reference material it links lives in `docs/`.
 - `AGENTS.md` stays repository-specific instead of becoming generic consumer documentation.
 
 See [Repository layout](contributing/repository-layout.md) for the full path convention.

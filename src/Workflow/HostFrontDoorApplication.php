@@ -49,12 +49,22 @@ final readonly class HostFrontDoorApplication
             $config = (new InitConfigLoader($this->rootPath))->load((new ProjectLayout($this->rootPath))->configPath());
             $presentationMode = $config['interaction']['decision_presentation'];
             $htmlPresentation = null;
-            $htmlDecisionAvailable = $taskId !== null
-                && $command === 'enter'
-                && $presentationMode === 'html'
-                && $this->htmlContractApprovalAvailable($taskId);
-            if ($taskId !== null) {
-                $htmlPresentation = $this->controlPlane->project($taskId);
+            try {
+                $htmlDecisionAvailable = $taskId !== null
+                    && $command === 'enter'
+                    && $presentationMode === 'html'
+                    && $this->htmlContractApprovalAvailable($taskId);
+                if ($taskId !== null) {
+                    $htmlPresentation = $this->controlPlane->project($taskId);
+                }
+            } catch (Throwable $exception) {
+                // An unreadable Session blocks these presentation probes as well; the front door itself
+                // then fails on it and names its repair, so the probes report no HTML presentation.
+                if (UnreadableSessionRecovery::fromThrowable($exception, []) === null) {
+                    throw $exception;
+                }
+                $htmlDecisionAvailable = false;
+                $htmlPresentation = null;
             }
             $htmlReady = ($htmlPresentation['status'] ?? null) === 'ready'
                 && is_string($htmlPresentation['url'] ?? null);

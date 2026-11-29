@@ -90,6 +90,18 @@ final readonly class TaskContract
     }
 
     /**
+     * Whether a human may still retire this revision (GH-1241): it was rejected, not returned
+     * with a change request, and is not retired yet. TaskContractStore::retireRejected() checks
+     * the same conditions under its lock, each with its own refusal message.
+     */
+    public function isRetirableRejection(): bool
+    {
+        return $this->status === self::REJECTED
+            && $this->rejectionKind !== self::CHANGE_REQUEST
+            && !$this->isRetired();
+    }
+
+    /**
      * Scope entries that are approved as single files only: the focused test files added since the
      * human approval this revision carries. A directory at one of them is never approved content.
      *

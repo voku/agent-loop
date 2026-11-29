@@ -342,6 +342,37 @@ final class GitHooksRunnerTest extends TestCase
         self::assertFileExists($storePath);
     }
 
+    public function testTrustRefusesUnknownArgumentsAndAnyRepeatedOption(): void
+    {
+        mkdir($this->root . '/.agent-loop');
+        $content = json_encode(['pre_commit' => ['checks' => [['name' => 'noop', 'command' => 'true {files}']]]], JSON_THROW_ON_ERROR);
+        file_put_contents($this->root . '/.agent-loop/githooks.json', $content);
+        $storePath = $this->root . '-trust/hook-trust.json';
+        $cli = new GitHooksCli($this->root, new HookConfigTrustStore($storePath));
+        $digest = hash('sha256', $content);
+
+        ob_start();
+        try {
+            $refusals = [
+                'misspelled option' => $cli->run(['trust', '--expected-sha256=' . $digest]),
+                'positional argument' => $cli->run(['trust', $digest]),
+                'empty then real' => $cli->run(['trust', '--expect-sha256=', '--expect-sha256=' . $digest]),
+                'real then bare' => $cli->run(['trust', '--expect-sha256=' . $digest, '--expect-sha256']),
+                'second config' => $cli->run(['trust', '--config=other.json', '--config=.agent-loop/githooks.json']),
+            ];
+            $untrustedAfterRefusals = !is_file($storePath);
+            $spaceSeparated = $cli->run(['trust', '--config', '.agent-loop/githooks.json', '--expect-sha256', $digest]);
+        } finally {
+            ob_end_clean();
+        }
+
+        foreach ($refusals as $case => $exit) {
+            self::assertSame(1, $exit, $case . ' must be refused.');
+        }
+        self::assertTrue($untrustedAfterRefusals, 'Refused trust attempts must record nothing.');
+        self::assertSame(0, $spaceSeparated, 'The space-separated --config and --expect-sha256 forms still work.');
+    }
+
     public function testMergeCommitSkipsEveryCheck(): void
     {
         $runner = new PreCommitRunner($this->root, GitHookConfig::fromArray([
