@@ -67,8 +67,10 @@ final class FocusedTestCoverageClaimTest extends TestCase
         $this->plan('--add-scope', 'tests/FooTest.php', '--add-scope-covers', 'tests/FooTest.php=1');
 
         [$exit, $result] = $this->plan(
-            '--add-scope', 'tests/BarTest.php',
-            '--add-scope-covers', 'tests/BarTest.php=' . FocusedTestCoverageClaims::criterionDigest(self::SECOND),
+            '--add-scope',
+            'tests/BarTest.php',
+            '--add-scope-covers',
+            'tests/BarTest.php=' . FocusedTestCoverageClaims::criterionDigest(self::SECOND),
         );
 
         self::assertSame(0, $exit, json_encode($result, JSON_THROW_ON_ERROR));
@@ -115,9 +117,12 @@ final class FocusedTestCoverageClaimTest extends TestCase
         $this->approved();
 
         [$exit, $result] = $this->plan(
-            '--add-scope', 'tests/FooTest.php',
-            '--add-scope-covers', 'tests/FooTest.php=1',
-            '--add-scope-covers', 'tests/FooTest.php=' . FocusedTestCoverageClaims::criterionDigest(self::FIRST),
+            '--add-scope',
+            'tests/FooTest.php',
+            '--add-scope-covers',
+            'tests/FooTest.php=1',
+            '--add-scope-covers',
+            'tests/FooTest.php=' . FocusedTestCoverageClaims::criterionDigest(self::FIRST),
         );
 
         self::assertSame(1, $exit);
