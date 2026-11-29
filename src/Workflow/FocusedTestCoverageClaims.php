@@ -17,6 +17,9 @@ use voku\AgentRecallCompiler\Review\ReviewCoverageClaim;
  */
 final class FocusedTestCoverageClaims
 {
+    /** agent-recall-compiler 0.29.16 refuses more claims than this for one review (documented in its CHANGELOG). */
+    public const int MAX_CLAIMS = 256;
+
     /** The digest a claim stores for an acceptance criterion: `sha256:` and the hex SHA-256 of its exact text. */
     public static function criterionDigest(string $criterion): string
     {
@@ -59,7 +62,8 @@ final class FocusedTestCoverageClaims
 
     /**
      * Refuse claims that name a path outside the carried focused tests, a digest no acceptance criterion has, a
-     * criterion the review prompt cannot quote, or the same (path, digest) pair twice.
+     * criterion the review prompt cannot quote, or the same (path, digest) pair twice, and more claims in total
+     * than one review accepts.
      *
      * @param list<array{path: string, criterion_sha256: string}> $claims
      * @param list<string> $focusedPaths
@@ -69,6 +73,9 @@ final class FocusedTestCoverageClaims
      */
     public static function assertValid(array $claims, array $focusedPaths, array $acceptanceCriteria): void
     {
+        if (count($claims) > self::MAX_CLAIMS) {
+            throw new InvalidArgumentException(sprintf('A Contract can hold at most %d coverage claims, the most one review accepts; this one would hold %d.', self::MAX_CLAIMS, count($claims)));
+        }
         $seen = [];
         foreach ($claims as $claim) {
             if (!in_array($claim['path'], $focusedPaths, true)) {

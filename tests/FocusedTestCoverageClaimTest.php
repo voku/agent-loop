@@ -124,6 +124,23 @@ final class FocusedTestCoverageClaimTest extends TestCase
         self::assertSame(1, (new TaskContractStore($this->root))->load(self::TASK)->revision);
     }
 
+    /** One review accepts at most 256 claims; a revision that would hold more is refused, earlier claims included. */
+    public function testMoreClaimsThanOneReviewAcceptsFailThePlan(): void
+    {
+        $this->approved();
+        $this->plan('--add-scope', 'tests/FooTest.php', '--add-scope-covers', 'tests/FooTest.php=1');
+        $arguments = [];
+        for ($i = 0; $i < 128; ++$i) {
+            array_push($arguments, '--add-scope', 'tests/T' . $i . 'Test.php', '--add-scope-covers', 'tests/T' . $i . 'Test.php=1', '--add-scope-covers', 'tests/T' . $i . 'Test.php=2');
+        }
+
+        [$exit, $result] = $this->plan(...$arguments);
+
+        self::assertSame(1, $exit);
+        self::assertStringContainsString('at most 256 coverage claims, the most one review accepts; this one would hold 257', $result['error']);
+        self::assertSame(2, (new TaskContractStore($this->root))->load(self::TASK)->revision);
+    }
+
     public function testCoverageClaimsNeedAScopeAddition(): void
     {
         $this->approved();
