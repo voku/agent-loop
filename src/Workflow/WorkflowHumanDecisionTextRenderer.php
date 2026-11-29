@@ -299,8 +299,8 @@ final readonly class WorkflowHumanDecisionTextRenderer
 
         if ($delta['empty']) {
             $lines[] = '  ' . ($german
-                ? 'Ziel, Basis-Commit, Scope, Validierung, Ausschlüsse, Abnahmekriterien, Verhaltensanker und Operating-Prompts sind unverändert.'
-                : 'Goal, base commit, scope, validation, non-goals, acceptance criteria, behavior anchors, and operating prompts are unchanged.');
+                ? 'Ziel, Basis-Commit, Scope, Validierung, Ausschlüsse, Abnahmekriterien, Verhaltensanker, Tags und Operating-Prompts sind unverändert.'
+                : 'Goal, base commit, scope, validation, non-goals, acceptance criteria, behavior anchors, tags, and operating prompts are unchanged.');
         }
     }
 
