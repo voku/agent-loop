@@ -11,6 +11,7 @@
 
 ### Fixed
 
+- `workflow plan` refuses an operating prompt selection that its declared manifest cannot resolve, such as an unknown id or a missing required argument, before it writes the Contract. The refusal carries Recall's own reason (`OperatingPromptCatalog::validate()`) and says that no Contract was written; a missing or malformed manifest is refused the same way. Before, the Contract was written and could be approved, and only `enter` refused it afterwards. Plan checks the same trimmed, root-joined manifest path that `enter` resolves. Prompts carried unchanged by `--supersede` are not re-checked, and `enter` still reports a selection that a later manifest change broke (#1082).
 - A configured `paths.*` root can no longer forge a line in `setup status` or `setup validate`. `setup status` printed the skills, subagents, hooks and tools roots raw, and `setup validate` the skills, subagents, Codex hooks and Claude hooks roots, so a `paths.skills_root` of `sk\n[OK] forged skills` printed its own `[OK]` line. Each printed root now goes through `InitConfigLoader::oneLine()`, which escapes newlines, carriage returns and format characters such as U+202E visibly. The path values and their resolution are unchanged, and ordinary roots print as before (#1225).
 - Loop requires agent-map `^0.25.4`, so `agent-map changed` works in a linked Git worktree or submodule checkout instead of refusing it because `.git` is a file there (voku/agent-map#223). The installed-consumer workflows check out and assert the 0.25.4 tag.
 

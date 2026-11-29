@@ -702,15 +702,37 @@ final class ReleaseSetDogfood
     {
         $scenario = 'recovery.preparation-refusal';
         $root = $this->recoveryConsumer('preparation-refusal');
-        $this->recoveryApproved($root, 'REC-6', [
-            '--operating-prompt-manifest', $this->recoveryL2PromptManifest($root),
-            '--operating-prompt', '{"id":"release-set-gate-no-such-capability","arguments":{}}',
+        // workflow plan refuses a selection its manifest cannot resolve (#1082), so plan and
+        // approve one that resolves against a project-local copy, then drop it from the copy:
+        // a manifest changed after approval is what only enter can still find out.
+        $manifest = 'release-set-gate-prompts.json';
+        if (!copy($root . '/' . $this->recoveryL2PromptManifest($root), $root . '/' . $manifest)) {
+            throw new ReleaseSetFailure('Could not copy the operating prompt manifest for ' . $scenario . '.');
+        }
+        $this->recoveryPlan($root, 'REC-6', [
+            '--operating-prompt-manifest', $manifest,
+            '--operating-prompt', '{"id":"adversarial-review","arguments":{"minimum_failure_modes":3}}',
         ]);
+        $this->mustRun([
+            'vendor/bin/agent-loop', 'workflow', 'approve', 'REC-6',
+            '--revision', (string) $this->contractRevision($root, 'REC-6'),
+            '--by', 'release-set-gate',
+        ], [0], $root);
+        $this->mustRun([
+            'vendor/bin/agent-loop', 'workflow', 'execution-profile', 'REC-6',
+            '--profile', 'manual', '--by', 'release-set-gate',
+        ], [0], $root);
+        $prompts = $this->json((string) file_get_contents($root . '/' . $manifest), 'operating prompt manifest copy');
+        $prompts['prompts'] = array_values(array_filter(
+            is_array($prompts['prompts'] ?? null) ? $prompts['prompts'] : [],
+            static fn (mixed $prompt): bool => !is_array($prompt) || ($prompt['id'] ?? null) !== 'adversarial-review',
+        ));
+        $this->writeJson($root . '/' . $manifest, $prompts);
 
         $step = $this->recoveryStep($this->recoveryManifest($root, ['enter', 'REC-6']));
         $this->expectKind($scenario, 'host_work', $step['kind']);
         // The owning package's own cause must survive into the lifecycle result.
-        $this->expectContains($scenario, 'release-set-gate-no-such-capability', $step['action']);
+        $this->expectContains($scenario, 'unknown operating prompt id: adversarial-review', $step['action']);
         $this->expectNotContains($scenario, 'agent-loop enter REC-6', $step['action']);
         $this->recordRecovery($scenario, ['kind' => $step['kind'], 'action' => $step['action'], 'obeyed' => false]);
     }
