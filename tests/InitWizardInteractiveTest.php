@@ -21,7 +21,7 @@ final class InitWizardInteractiveTest extends TestCase
     private const array ENVIRONMENT = ['AGENT_LOOP_HOST_SESSION_ID', 'CLAUDE_CODE_SESSION_ID', 'AGENT_LOOP_INTERACTION_DIR'];
 
     /** Line answers for the polyglot fixture, in contract order. */
-    private const string SCRIPT = "php,typescript\n\ns\ntest\nde\n\n";
+    private const string SCRIPT = "php,typescript\n\ns\ntest\nde\n\n\n\n\n\n";
 
     /** The same answers as an answers document. */
     private const array EQUIVALENT = [
@@ -31,6 +31,10 @@ final class InitWizardInteractiveTest extends TestCase
         'checks.package_scripts' => ['test'],
         'prompting.language' => 'de',
         'personal.language' => ['action' => 'keep'],
+        'host_policy.publication.git_push' => ['action' => 'recommended'],
+        'host_policy.publication.pr_create' => ['action' => 'recommended'],
+        'host_policy.publication.pr_merge' => ['action' => 'recommended'],
+        'host_policy.reason' => ['action' => 'skip'],
     ];
 
     private string $root;
@@ -76,7 +80,7 @@ final class InitWizardInteractiveTest extends TestCase
         [$exit, $stdout, $stderr] = $this->wizard(['--interactive'], self::SCRIPT);
 
         self::assertSame(0, $exit, $stderr);
-        preg_match_all('/^\[\d\/\d\] (\S+)$/m', $stderr, $asked);
+        preg_match_all('/^\[\d+\/\d+\] (\S+)$/m', $stderr, $asked);
         self::assertSame(InitWizardCommand::QUESTION_IDS, $asked[1], 'One question at a time, in the fixed contract order.');
         self::assertStringContainsString('current:     (none) (not_configured)', $stderr);
         self::assertStringContainsString('recommended: php, typescript', $stderr);
@@ -99,6 +103,37 @@ final class InitWizardInteractiveTest extends TestCase
         unlink($document);
         self::assertSame($interactive['changes'], $reused['changes'], 'The answers document reproduces the run.');
         self::assertFileDoesNotExist($this->root . '/.agent-loop/init.json', 'The wizard itself writes nothing.');
+    }
+
+    public function testInteractiveReasonOnlyAnswerProposesAnAttributionUpdate(): void
+    {
+        $current = [
+            'host_policy' => [
+                'publication' => ['git_push' => 'host_managed', 'pr_create' => 'deny', 'pr_merge' => 'deny'],
+                'reason' => 'The host manages branch publication.',
+            ],
+        ];
+        $configPath = $this->root . '/.agent-loop/init.json';
+        $configContent = json_encode($current, JSON_PRETTY_PRINT | JSON_THROW_ON_ERROR) . "\n";
+        file_put_contents($configPath, $configContent);
+
+        $answers = "php,typescript\nr\ns\ns\nk\nk\nk\nk\nk\nThe host now manages all branch publication.\n";
+        [$exit, $stdout, $stderr] = $this->wizard(['--interactive'], $answers);
+
+        self::assertSame(0, $exit, $stderr);
+        $result = json_decode($stdout, true, 512, JSON_THROW_ON_ERROR);
+        $policyChange = array_values(array_filter(
+            $result['changes'],
+            static fn (array $change): bool => $change['id'] === 'host_policy.publication',
+        ))[0] ?? null;
+        self::assertIsArray($policyChange);
+        self::assertSame([
+            'host_policy' => [
+                'publication' => ['git_push' => 'host_managed', 'pr_create' => 'deny', 'pr_merge' => 'deny'],
+                'reason' => 'The host now manages all branch publication.',
+            ],
+        ], $policyChange['apply']['fragment']);
+        self::assertSame($configContent, file_get_contents($configPath), 'The interactive wizard proposes the reason update without writing it.');
     }
 
     public function testInvalidInputIsAskedAgainAndEndOfInputFailsWithoutBlocking(): void
@@ -134,13 +169,13 @@ final class InitWizardInteractiveTest extends TestCase
         $stdout = '';
         $stderr = '';
         try {
-            self::assertTrue($this->waitFor($pipes[2], $stderr, '[1/6] map.languages'));
+            self::assertTrue($this->waitFor($pipes[2], $stderr, '[1/10] map.languages'));
             foreach (explode("\n", substr(self::SCRIPT, 0, -1)) as $index => $line) {
                 // stdin stays open: the wizard must not need the next line to show the next question.
                 fwrite($pipes[0], $line . "\n");
                 fflush($pipes[0]);
-                if ($index < 5) {
-                    self::assertTrue($this->waitFor($pipes[2], $stderr, sprintf('[%d/6] %s', $index + 2, InitWizardCommand::QUESTION_IDS[$index + 1])), 'Prompt ' . ($index + 2) . ' did not appear: ' . $stderr);
+                if ($index < 9) {
+                    self::assertTrue($this->waitFor($pipes[2], $stderr, sprintf('[%d/10] %s', $index + 2, InitWizardCommand::QUESTION_IDS[$index + 1])), 'Prompt ' . ($index + 2) . ' did not appear: ' . $stderr);
                 }
             }
             self::assertTrue($this->waitFor($pipes[1], $stdout, '"answers_document"'), 'The result must not wait for the end of input.');
@@ -158,7 +193,7 @@ final class InitWizardInteractiveTest extends TestCase
 
         $first = $wizard->next([]);
         self::assertSame('map.languages', $first['step']['id']);
-        self::assertSame(['position' => 1, 'total' => 6, 'answered' => []], $first['progress']);
+        self::assertSame(['position' => 1, 'total' => 10, 'answered' => []], $first['progress']);
         self::assertSame(['recommended', 'change'], array_column($first['step']['actions'], 'action'), 'Nothing to keep yet, and a required question cannot be skipped.');
 
         $partial = ['map.languages' => ['php'], 'map.paths' => ['src']];

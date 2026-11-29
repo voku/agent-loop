@@ -67,7 +67,7 @@ final readonly class InitHostStatusCommand
         if ($status->runtime !== null) {
             echo 'Runtime: ' . $status->runtime->status->value;
             if ($status->runtime->path !== null) {
-                echo ' (' . $status->runtime->path . ')';
+                echo ' (' . self::escapeTerminalControls($status->runtime->path) . ')';
             }
             echo "\n";
         }
@@ -78,17 +78,58 @@ final readonly class InitHostStatusCommand
                 . ', policy=' . $status->integration->policy->value
                 . ', git_integration=' . $status->integration->gitIntegration->value . "\n";
         }
+        echo 'Publication policy: ' . implode(', ', array_map(
+            static fn (string $operation, string $mode): string => $operation . '=' . $mode,
+            array_keys($status->publicationPolicy),
+            array_values($status->publicationPolicy),
+        )) . "\n";
+        if ($status->publicationReason !== null) {
+            echo 'Publication reason: ' . self::escapeTerminalControls($status->publicationReason) . "\n";
+        }
+        if ($status->policyDetail !== null) {
+            echo 'Policy detail: ' . self::escapeTerminalControls($status->policyDetail) . "\n";
+        }
+        foreach ($status->residualRestrictions as $restriction) {
+            $operation = self::escapeTerminalControls($restriction['operation']);
+            $path = self::escapeTerminalControls($restriction['path']);
+            $rule = self::escapeTerminalControls($restriction['rule']);
+            echo 'Residual publication restriction: ' . $operation . ' (' . $rule . ') at ' . $path . "\n";
+            if ($restriction['proposed_action'] === 'review_manually') {
+                echo 'Manual review required: the retained broader rule overlaps ' . $operation
+                    . ' and cannot be removed safely without risking unrelated permissions; rule=' . $rule . ' at ' . $path . "; no host rule was changed.\n";
+                continue;
+            }
+
+            echo 'Proposed removal after separate owner confirmation: ' . self::escapeTerminalControls($restriction['proposed_action']) . ' at ' . $path
+                . ' for exact rule ' . $rule . "; no host rule was changed.\n";
+        }
+        foreach ($status->policyWarnings as $warning) {
+            echo self::escapeTerminalControls($warning) . "\n";
+        }
         if ($status->runtimeBoundary !== null) {
-            echo 'Runtime boundary: ' . $status->runtimeBoundary . "\n";
+            echo 'Runtime boundary: ' . self::escapeTerminalControls($status->runtimeBoundary) . "\n";
         }
         if ($status->contributors !== []) {
             echo 'Contributors: ' . implode(', ', array_map(
-                static fn (RepositorySetupContributor $c): string => $c->owner . ' [' . $c->scope . '] (skills=' . $c->skillCount . ', subagents=' . $c->subagentCount . ', instructions=' . $c->instructionCount . ')',
+                static fn (RepositorySetupContributor $c): string => self::escapeTerminalControls($c->owner) . ' [' . self::escapeTerminalControls($c->scope) . '] (skills=' . $c->skillCount . ', subagents=' . $c->subagentCount . ', instructions=' . $c->instructionCount . ')',
                 $status->contributors,
             )) . "\n";
         }
         echo 'next_action_kind=' . $status->nextActionKind->value . "\n";
-        echo 'next_action=' . ($status->nextAction ?? 'none') . "\n";
+        echo 'next_action=' . ($status->nextAction === null ? 'none' : self::escapeTerminalControls($status->nextAction)) . "\n";
+    }
+
+    private static function escapeTerminalControls(string $value): string
+    {
+        return preg_replace_callback(
+            '/[\p{Cc}\p{Cf}]/u',
+            static function (array $matches): string {
+                $encoded = json_encode($matches[0], JSON_THROW_ON_ERROR);
+
+                return substr($encoded, 1, -1);
+            },
+            $value,
+        ) ?? json_encode($value, JSON_THROW_ON_ERROR);
     }
 
     /** @param list<string> $tokens */

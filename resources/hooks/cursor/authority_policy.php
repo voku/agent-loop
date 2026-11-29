@@ -32,13 +32,91 @@ if (!is_string($command) || trim($command) === '') {
     exit(1);
 }
 
+$projectRoot = getcwd();
+if (!is_string($projectRoot) || $projectRoot === '') {
+    fwrite(STDERR, "Unable to resolve Cursor project directory.\n");
+    exit(1);
+}
+$payloadRoot = $payload->cwd ?? null;
+if (is_string($payloadRoot) && $payloadRoot !== '' && is_dir($payloadRoot)) {
+    $projectRoot = realpath($payloadRoot) ?: $payloadRoot;
+}
+$searchRoot = $projectRoot;
+while (true) {
+    if (is_file($searchRoot . '/.agent-loop/init.json') || file_exists($searchRoot . '/.git')) {
+        $projectRoot = $searchRoot;
+        break;
+    }
+
+    $parent = dirname($searchRoot);
+    if ($parent === $searchRoot) {
+        break;
+    }
+    $searchRoot = $parent;
+}
+
+$publicationModes = ['git_push' => 'deny', 'pr_create' => 'deny', 'pr_merge' => 'deny'];
+$configPath = rtrim($projectRoot, '/') . '/.agent-loop/init.json';
+if (is_file($configPath)) {
+    $configContent = file_get_contents($configPath);
+    $configShape = is_string($configContent) ? json_decode($configContent, false) : null;
+    if (!$configShape instanceof stdClass) {
+        fwrite(STDERR, "Project init config is not a readable JSON object.\n");
+        exit(1);
+    }
+    if (property_exists($configShape, 'host_policy')) {
+        $hostPolicy = $configShape->host_policy;
+        if (!$hostPolicy instanceof stdClass || !(($hostPolicy->publication ?? null) instanceof stdClass)) {
+            fwrite(STDERR, "host_policy.publication must be an object.\n");
+            exit(1);
+        }
+        foreach (array_keys(get_object_vars($hostPolicy)) as $key) {
+            if (!in_array($key, ['publication', 'reason'], true)) {
+                fwrite(STDERR, 'host_policy contains an unknown setting: ' . $key . "\n");
+                exit(1);
+            }
+        }
+        foreach (array_keys(get_object_vars($hostPolicy->publication)) as $operation) {
+            if (!in_array($operation, ['git_push', 'pr_create', 'pr_merge'], true)) {
+                fwrite(STDERR, 'host_policy.publication contains an unknown operation: ' . $operation . "\n");
+                exit(1);
+            }
+        }
+        foreach (['git_push', 'pr_create', 'pr_merge'] as $operation) {
+            if (!property_exists($hostPolicy->publication, $operation)) {
+                continue;
+            }
+            $mode = $hostPolicy->publication->{$operation};
+            if (!is_string($mode) || !in_array($mode, ['deny', 'host_managed'], true)) {
+                fwrite(STDERR, 'host_policy.publication.' . $operation . " must be deny or host_managed.\n");
+                exit(1);
+            }
+            $publicationModes[$operation] = $mode;
+        }
+        if (property_exists($hostPolicy, 'reason')
+            && (!is_string($hostPolicy->reason) || trim($hostPolicy->reason) === '')) {
+            fwrite(STDERR, "host_policy.reason must be a non-empty string.\n");
+            exit(1);
+        }
+        if (in_array('host_managed', $publicationModes, true)) {
+            if (!isset($hostPolicy->reason) || !is_string($hostPolicy->reason) || trim($hostPolicy->reason) === '') {
+                fwrite(STDERR, "host_policy.reason is required when a publication operation is host_managed.\n");
+                exit(1);
+            }
+        }
+    }
+}
+
 $blockedCommands = [
-    '~(?<![A-Za-z0-9_-])git(?![A-Za-z0-9_-])[\\s\\S]*?(?<![A-Za-z0-9_-])push(?![A-Za-z0-9_-])~i' => 'git push',
-    '~(?<![A-Za-z0-9_-])gh(?![A-Za-z0-9_-])[\\s\\S]*?(?<![A-Za-z0-9_-])pr(?![A-Za-z0-9_-])[\\s\\S]*?(?<![A-Za-z0-9_-])create(?![A-Za-z0-9_-])~i' => 'gh pr create',
-    '~(?<![A-Za-z0-9_-])gh(?![A-Za-z0-9_-])[\\s\\S]*?(?<![A-Za-z0-9_-])pr(?![A-Za-z0-9_-])[\\s\\S]*?(?<![A-Za-z0-9_-])merge(?![A-Za-z0-9_-])~i' => 'gh pr merge',
+    'git_push' => ['~(?<![A-Za-z0-9_-])git(?![A-Za-z0-9_-])[\\s\\S]*?(?<![A-Za-z0-9_-])push(?![A-Za-z0-9_-])~i', 'git push'],
+    'pr_create' => ['~(?<![A-Za-z0-9_-])gh(?![A-Za-z0-9_-])[\\s\\S]*?(?<![A-Za-z0-9_-])pr(?![A-Za-z0-9_-])[\\s\\S]*?(?<![A-Za-z0-9_-])create(?![A-Za-z0-9_-])~i', 'gh pr create'],
+    'pr_merge' => ['~(?<![A-Za-z0-9_-])gh(?![A-Za-z0-9_-])[\\s\\S]*?(?<![A-Za-z0-9_-])pr(?![A-Za-z0-9_-])[\\s\\S]*?(?<![A-Za-z0-9_-])merge(?![A-Za-z0-9_-])~i', 'gh pr merge'],
 ];
 
-foreach ($blockedCommands as $pattern => $label) {
+foreach ($blockedCommands as $operation => [$pattern, $label]) {
+    if ($publicationModes[$operation] !== 'deny') {
+        continue;
+    }
     $matched = preg_match($pattern, $command);
     if ($matched === false) {
         fwrite(STDERR, "Cursor authority policy regex failed.\n");
@@ -51,7 +129,7 @@ foreach ($blockedCommands as $pattern => $label) {
     echo json_encode([
         'permission' => 'deny',
         'user_message' => 'agent-loop blocks authority-bearing remote mutation: ' . $label . '.',
-        'agent_message' => 'Remote mutation requires explicit human authority outside the autonomous Cursor path.',
+        'agent_message' => 'Remote mutation is denied by project publication policy.',
     ], JSON_THROW_ON_ERROR | JSON_UNESCAPED_SLASHES) . "\n";
     exit(0);
 }

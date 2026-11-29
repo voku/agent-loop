@@ -8,6 +8,7 @@ use InvalidArgumentException;
 use JsonException;
 use stdClass;
 use voku\AgentLoop\PackageResources;
+use voku\AgentLoop\ProjectLayout;
 
 /**
  * Projects the small repository-level authority policy that agent-loop needs
@@ -25,27 +26,10 @@ final readonly class HostPolicyProjector
         'failClosed' => true,
     ];
 
-    /**
-     * These direct publication command forms are authority-bearing. Claude Auto
-     * Mode can route ask rules through its classifier instead of a human prompt,
-     * so shared project policy uses deny for the command text that actually
-     * matches. Alternate executable, git option/config, quoted-subcommand, shell
-     * wrapper, MCP, and other authority routes remain outside this claim.
-     *
-     * @var non-empty-list<string>
-     */
-    private const array CLAUDE_DENY_RULES = [
-        'Bash(git push *)',
-        'Bash(gh pr create *)',
-        'Bash(gh pr merge *)',
-    ];
+    private const string LEGACY_CURSOR_AUTHORITY_HOOK_SHA256 = 'd5cd57eb40f6862ead96503070f9025948de2d204c1e5251c0618bb52ef1b91f';
 
-    /** @var array<non-empty-string, 'deny'> */
-    private const array OPENCODE_BASH_RULES = [
-        'git push *' => 'deny',
-        'gh pr create *' => 'deny',
-        'gh pr merge *' => 'deny',
-    ];
+    /** @var list<'git_push'|'pr_create'|'pr_merge'> */
+    private const array PUBLICATION_OPERATIONS = ['git_push', 'pr_create', 'pr_merge'];
 
     public function __construct(private string $rootPath)
     {
@@ -59,20 +43,54 @@ final readonly class HostPolicyProjector
 
     /**
      * @return array{
-     *     status: 'ready'|'missing'|'conflict'|'manual',
+     *     status: 'ready'|'missing'|'conflict'|'manual'|'waived',
      *     path: non-empty-string,
-     *     detail: non-empty-string
+     *     detail: non-empty-string,
+     *     publication: array{git_push: 'deny'|'host_managed', pr_create: 'deny'|'host_managed', pr_merge: 'deny'|'host_managed'},
+     *     reason: string|null,
+     *     residual_restrictions: list<array{operation: string, path: non-empty-string, rule: string, proposed_action: 'remove_exact_rule'|'review_manually'}>,
+     *     config_warnings: list<string>
      * }
      */
     public function inspect(string $agent): array
     {
-        return match ($agent) {
-            'codex' => $this->inspectCodex(),
-            'claude' => $this->inspectClaude(),
-            'opencode' => $this->inspectOpenCode(),
-            'cursor' => $this->inspectCursor(),
+        $config = $this->policyConfig();
+        $inspection = match ($agent) {
+            'codex' => $this->inspectCodex($config),
+            'claude' => $this->inspectClaude($config),
+            'opencode' => $this->inspectOpenCode($config),
+            'cursor' => $this->inspectCursor($config),
             default => throw new InvalidArgumentException('Host policy projection is not supported for agent: ' . $agent),
         };
+        $inspection['publication'] = $config['host_policy']['publication'];
+        $inspection['reason'] = $config['host_policy']['reason'];
+        $residualInspection = $this->residualRestrictions($agent, $config);
+        $inspection['residual_restrictions'] = $residualInspection['restrictions'];
+        if ($residualInspection['warning'] !== null) {
+            $inspection['detail'] .= '; ' . $residualInspection['warning'];
+        }
+        $inspection['config_warnings'] = array_values(array_filter(
+            $config['warnings'],
+            static fn (string $warning): bool => str_contains($warning, 'host_policy'),
+        ));
+        if (!$config['host_policy']['valid']) {
+            $inspection['status'] = 'conflict';
+            $inspection['detail'] = 'Configuration warning: ' . implode('; ', $inspection['config_warnings'])
+                . '; publication policy fails closed to deny. ' . $inspection['detail'];
+        }
+        foreach ($inspection['residual_restrictions'] as $restriction) {
+            if ($restriction['proposed_action'] === 'review_manually') {
+                $inspection['status'] = 'conflict';
+                $inspection['detail'] .= '; broader residual ' . $restriction['operation'] . ' denial at ' . $restriction['path']
+                    . ' (' . $restriction['rule'] . ') overlaps the publication command; Manual review required because a safe exact removal cannot be established';
+                continue;
+            }
+
+            $inspection['detail'] .= '; residual ' . $restriction['operation'] . ' denial at ' . $restriction['path']
+                . ' (' . $restriction['rule'] . ') remains; proposed_action=remove_exact_rule after separate owner confirmation';
+        }
+
+        return $inspection;
     }
 
     /**
@@ -80,13 +98,73 @@ final readonly class HostPolicyProjector
      */
     public function sync(string $agent, bool $dryRun = false, bool $force = false): array
     {
-        return match ($agent) {
-            'codex' => $this->syncCodex($dryRun, $force),
-            'claude' => $this->syncClaude($dryRun, $force),
-            'opencode' => $this->syncOpenCode($dryRun, $force),
-            'cursor' => $this->syncCursor($dryRun, $force),
+        return $this->syncWithPolicyConfig($agent, $dryRun, $force, $this->validatedPolicyConfig());
+    }
+
+    /**
+     * @param non-empty-list<non-empty-string> $agents
+     *
+     * @return array<non-empty-string, array{changed: bool, path: non-empty-string, detail: non-empty-string}>
+     */
+    public function syncAll(array $agents, bool $dryRun = false, bool $force = false): array
+    {
+        $config = $this->validatedPolicyConfig();
+        $results = [];
+        foreach ($agents as $agent) {
+            try {
+                $results[$agent] = $this->syncWithPolicyConfig($agent, $dryRun, $force, $config);
+            } catch (InvalidArgumentException $exception) {
+                throw new InvalidArgumentException('[' . $agent . '] ' . $exception->getMessage(), 0, $exception);
+            }
+        }
+
+        return $results;
+    }
+
+    /**
+     * @param array<string, mixed> $config
+     *
+     * @return array{changed: bool, path: non-empty-string, detail: non-empty-string}
+     */
+    private function syncWithPolicyConfig(string $agent, bool $dryRun, bool $force, array $config): array
+    {
+        $result = match ($agent) {
+            'codex' => $this->syncCodex($dryRun, $force, $config),
+            'claude' => $this->syncClaude($dryRun, $force, $config),
+            'opencode' => $this->syncOpenCode($dryRun, $force, $config),
+            'cursor' => $this->syncCursor($dryRun, $force, $config),
             default => throw new InvalidArgumentException('Host policy projection is not supported for agent: ' . $agent),
         };
+        $residualInspection = $this->residualRestrictions($agent, $config);
+        if ($residualInspection['warning'] !== null) {
+            $result['detail'] .= '; ' . $residualInspection['warning'];
+        }
+        foreach ($residualInspection['restrictions'] as $restriction) {
+            if ($restriction['proposed_action'] === 'review_manually') {
+                $result['detail'] .= '; broader residual ' . $restriction['operation'] . ' denial at ' . $restriction['path']
+                    . ' (' . $restriction['rule'] . ') overlaps the publication command; Manual review required because a safe exact removal cannot be established';
+                continue;
+            }
+
+            $result['detail'] .= '; residual ' . $restriction['operation'] . ' denial at ' . $restriction['path']
+                . ' (' . $restriction['rule'] . ') remains; proposed_action=remove_exact_rule after separate owner confirmation';
+        }
+
+        return $result;
+    }
+
+    /** @return array<string, mixed> */
+    private function validatedPolicyConfig(): array
+    {
+        $config = $this->policyConfig();
+        if (!$config['host_policy']['valid']) {
+            throw new InvalidArgumentException(implode('; ', array_filter(
+                $config['warnings'],
+                static fn (string $warning): bool => str_contains($warning, 'host_policy'),
+            )));
+        }
+
+        return $config;
     }
 
     /**
@@ -98,17 +176,22 @@ final readonly class HostPolicyProjector
      */
     public static function claudeUserScopeAction(): string
     {
-        return 'Claude Auto Mode classifier configuration is user/local/managed scoped, not shared-project scoped. Repository deny rules are hard for the direct command forms they match; alternate executable, git option/config, quoted-subcommand, shell-wrapper, MCP, and other authority routes remain separate and unclaimed.';
+        return 'Claude Auto Mode classifier configuration is user/local/managed scoped, not shared-project scoped. Agent-loop project deny rules for direct command forms configured as deny are hard; alternate executable, git option/config, quoted-subcommand, shell-wrapper, MCP, and other authority routes remain separate and unclaimed.';
     }
 
     /**
-     * @return array{status: 'ready'|'missing'|'conflict'|'manual', path: non-empty-string, detail: non-empty-string}
+     * @param array<string, mixed> $policyConfig
+     *
+     * @return array{status: 'ready'|'missing'|'conflict'|'manual'|'waived', path: non-empty-string, detail: non-empty-string}
      */
-    private function inspectCodex(): array
+    private function inspectCodex(array $policyConfig): array
     {
         $path = $this->codexPath();
+        $required = $this->deniedOperations($policyConfig);
         if (!is_file($path)) {
-            return ['status' => 'missing', 'path' => $path, 'detail' => 'agent-loop Codex policy file is missing'];
+            return $required === []
+                ? ['status' => 'waived', 'path' => $path, 'detail' => 'Codex publication policy is waived by project configuration']
+                : ['status' => 'missing', 'path' => $path, 'detail' => 'agent-loop Codex policy file is missing'];
         }
 
         $content = file_get_contents($path);
@@ -116,25 +199,48 @@ final readonly class HostPolicyProjector
             return ['status' => 'conflict', 'path' => $path, 'detail' => 'agent-loop Codex policy file is unreadable'];
         }
 
-        if ($this->normalizeText($content) !== $this->normalizeText($this->codexRules())) {
+        $canonical = $this->canonicalCodexOperations($content, $policyConfig);
+        if ($canonical === null && $this->hasHostManagedOperation($policyConfig)) {
+            $present = $this->codexDeniedOperations($content);
+            if (array_diff($required, $present) !== []) {
+                return ['status' => 'conflict', 'path' => $path, 'detail' => 'Existing Codex rules are project-owned and preserved; required agent-loop policy cannot be safely reconciled automatically'];
+            }
+
+            return [
+                'status' => $required === [] ? 'waived' : 'ready',
+                'path' => $path,
+                'detail' => $required === []
+                    ? 'Codex publication policy is waived by project configuration; existing project rules are preserved'
+                    : 'Required Codex publication denials are present; additional project-owned rules are preserved',
+            ];
+        }
+        if ($canonical === null && $this->normalizeText($content) !== $this->normalizeText($this->codexRules($policyConfig))) {
             return ['status' => 'conflict', 'path' => $path, 'detail' => 'agent-loop Codex policy file differs from the managed policy'];
+        }
+        if ($canonical !== null && array_diff($required, $canonical) !== []) {
+            return ['status' => 'missing', 'path' => $path, 'detail' => 'Codex forbidden publication-prefix policy is missing required operations: ' . implode(', ', array_diff($required, $canonical))];
         }
 
         return [
-            'status' => 'ready',
+            'status' => $required === [] ? 'waived' : 'ready',
             'path' => $path,
-            'detail' => 'repository Codex forbidden publication-prefix policy is current; project trust remains host-owned; agent-loop does not project mcp_servers or MCP-specific policy, and its managed PreToolUse matcher covers Bash only',
+            'detail' => ($required === [] ? 'Codex publication policy is waived by project configuration' : 'repository Codex forbidden publication-prefix policy is current')
+                . '; project trust remains host-owned; agent-loop does not project mcp_servers or MCP-specific policy, and its managed PreToolUse matcher covers Bash only',
         ];
     }
 
     /**
-     * @return array{status: 'ready'|'missing'|'conflict'|'manual', path: non-empty-string, detail: non-empty-string}
+     * @param array<string, mixed> $policyConfig
+     *
+     * @return array{status: 'ready'|'missing'|'conflict'|'manual'|'waived', path: non-empty-string, detail: non-empty-string}
      */
-    private function inspectClaude(): array
+    private function inspectClaude(array $policyConfig): array
     {
         $path = $this->claudePath();
         if (!is_file($path)) {
-            return ['status' => 'missing', 'path' => $path, 'detail' => 'Claude project settings are missing the agent-loop permission policy'];
+            return $this->deniedOperations($policyConfig) === []
+                ? ['status' => 'waived', 'path' => $path, 'detail' => 'Claude publication policy is waived by project configuration']
+                : ['status' => 'missing', 'path' => $path, 'detail' => 'Claude project settings are missing the agent-loop permission policy'];
         }
 
         try {
@@ -148,7 +254,8 @@ final readonly class HostPolicyProjector
             ];
         }
 
-        foreach (self::CLAUDE_DENY_RULES as $rule) {
+        foreach ($this->deniedOperations($policyConfig) as $operation) {
+            $rule = self::claudeRule($operation);
             // A permissive entry is reported even when deny also lists the rule.
             // Claude resolves that contradiction in favour of deny, so this is a
             // policy-hygiene conflict rather than an open boundary, but reporting
@@ -167,17 +274,23 @@ final readonly class HostPolicyProjector
             return ['status' => 'missing', 'path' => $path, 'detail' => 'Claude project deny permission is missing: ' . $rule];
         }
 
-        return ['status' => 'ready', 'path' => $path, 'detail' => 'Claude direct-form project deny policy is current; alternate invocation and non-Bash authority routes remain separate and unclaimed'];
+        return $this->deniedOperations($policyConfig) === []
+            ? ['status' => 'waived', 'path' => $path, 'detail' => 'Claude publication policy is waived by project configuration; existing project rules are preserved']
+            : ['status' => 'ready', 'path' => $path, 'detail' => 'Claude direct-form project deny policy is current; alternate invocation and non-Bash authority routes remain separate and unclaimed'];
     }
 
     /**
-     * @return array{status: 'ready'|'missing'|'conflict'|'manual', path: non-empty-string, detail: non-empty-string}
+     * @param array<string, mixed> $policyConfig
+     *
+     * @return array{status: 'ready'|'missing'|'conflict'|'manual'|'waived', path: non-empty-string, detail: non-empty-string}
      */
-    private function inspectCursor(): array
+    private function inspectCursor(array $policyConfig): array
     {
         $path = $this->cursorHooksPath();
         if (!is_file($path)) {
-            return ['status' => 'missing', 'path' => $path, 'detail' => 'Cursor project hooks are missing the agent-loop authority guard'];
+            return $this->deniedOperations($policyConfig) === []
+                ? ['status' => 'waived', 'path' => $path, 'detail' => 'Cursor publication policy is waived by project configuration']
+                : ['status' => 'missing', 'path' => $path, 'detail' => 'Cursor project hooks are missing the agent-loop authority guard'];
         }
 
         try {
@@ -192,7 +305,9 @@ final readonly class HostPolicyProjector
         }
 
         if ($state['index'] === null) {
-            return ['status' => 'missing', 'path' => $path, 'detail' => 'Cursor beforeShellExecution is missing the agent-loop authority guard'];
+            return $this->deniedOperations($policyConfig) === []
+                ? ['status' => 'waived', 'path' => $path, 'detail' => 'Cursor publication policy is waived by project configuration; no publication guard is projected']
+                : ['status' => 'missing', 'path' => $path, 'detail' => 'Cursor beforeShellExecution is missing the agent-loop authority guard'];
         }
         if ($state['managed'] !== self::CURSOR_AUTHORITY_HOOK) {
             return ['status' => 'conflict', 'path' => $path, 'detail' => 'Cursor agent-loop authority hook differs from the fail-closed managed definition'];
@@ -208,32 +323,45 @@ final readonly class HostPolicyProjector
             return ['status' => 'missing', 'path' => $path, 'detail' => 'Cursor authority hook script is missing: ' . $target];
         }
         $installed = file_get_contents($target);
+        if (is_string($installed) && $this->hasHostManagedOperation($policyConfig) && $this->isLegacyCursorHook($installed)) {
+            return [
+                'status' => $this->deniedOperations($policyConfig) === [] ? 'waived' : 'ready',
+                'path' => $path,
+                'detail' => 'Existing Cursor hook still denies all three publication operations; it is preserved pending a separately reviewed owner edit',
+            ];
+        }
         if (!is_string($installed) || !hash_equals(hash('sha256', $source), hash('sha256', $installed))) {
             return ['status' => 'conflict', 'path' => $path, 'detail' => 'Cursor authority hook script differs from the packaged guard'];
         }
 
         return [
-            'status' => 'ready',
+            'status' => $this->deniedOperations($policyConfig) === [] ? 'waived' : 'ready',
             'path' => $path,
-            'detail' => 'Cursor beforeShellExecution shell authority guard is projected with failClosed=true; live Cursor execution remains unverified',
+            'detail' => ($this->deniedOperations($policyConfig) === [] ? 'Cursor publication policy is waived by project configuration' : 'Cursor beforeShellExecution shell authority guard is projected with failClosed=true')
+                . '; live Cursor execution remains unverified',
         ];
     }
 
     /**
-     * @return array{status: 'ready'|'missing'|'conflict'|'manual', path: non-empty-string, detail: non-empty-string}
+     * @param array<string, mixed> $policyConfig
+     *
+     * @return array{status: 'ready'|'missing'|'conflict'|'manual'|'waived', path: non-empty-string, detail: non-empty-string}
      */
-    private function inspectOpenCode(): array
+    private function inspectOpenCode(array $policyConfig): array
     {
         $path = $this->openCodePath();
+        $required = $this->deniedOperations($policyConfig);
         if (!is_file($path) && is_file($this->openCodeJsoncPath())) {
             return [
                 'status' => 'manual',
                 'path' => $this->openCodeJsoncPath(),
-                'detail' => 'opencode.jsonc exists; agent-loop refuses to rewrite comment-bearing JSONC automatically',
+                'detail' => 'opencode.jsonc exists; agent-loop cannot safely inspect retained publication restrictions or rewrite comment-bearing JSONC automatically; review it manually',
             ];
         }
         if (!is_file($path)) {
-            return ['status' => 'missing', 'path' => $path, 'detail' => 'OpenCode project permission policy is missing'];
+            return $required === []
+                ? ['status' => 'waived', 'path' => $path, 'detail' => 'OpenCode publication policy is waived by project configuration']
+                : ['status' => 'missing', 'path' => $path, 'detail' => 'OpenCode project permission policy is missing'];
         }
 
         try {
@@ -250,18 +378,28 @@ final readonly class HostPolicyProjector
         if ($permission === null) {
             // A JSON array is not a repairable absence: sync refuses it, so
             // reporting missing would advertise a repair that cannot succeed.
-            return array_key_exists('permission', $config)
-                ? ['status' => 'conflict', 'path' => $path, 'detail' => 'OpenCode permission is not a JSON object; agent-loop merges granular rules only into an object']
+            if (array_key_exists('permission', $config)) {
+                return ['status' => 'conflict', 'path' => $path, 'detail' => 'OpenCode permission is not a JSON object; agent-loop merges granular rules only into an object'];
+            }
+
+            return $required === []
+                ? ['status' => 'waived', 'path' => $path, 'detail' => 'OpenCode publication policy is waived by project configuration; existing project settings are preserved']
                 : ['status' => 'missing', 'path' => $path, 'detail' => 'OpenCode permission object is missing'];
         }
 
-        $bash = self::jsonObjectOrNull($permission['bash'] ?? null);
+        $bash = self::openCodeBashRulesOrNull($permission['bash'] ?? null);
         if ($bash === null) {
-            return array_key_exists('bash', $permission)
-                ? ['status' => 'conflict', 'path' => $path, 'detail' => 'OpenCode permission.bash is not a JSON object; agent-loop merges granular rules only into an object']
+            if (array_key_exists('bash', $permission)) {
+                return ['status' => 'conflict', 'path' => $path, 'detail' => 'OpenCode permission.bash is not a JSON object; agent-loop merges granular rules only into an object'];
+            }
+
+            return $required === []
+                ? ['status' => 'waived', 'path' => $path, 'detail' => 'OpenCode publication policy is waived by project configuration; existing project settings are preserved']
                 : ['status' => 'missing', 'path' => $path, 'detail' => 'OpenCode permission.bash object is missing'];
         }
-        foreach (self::OPENCODE_BASH_RULES as $pattern => $decision) {
+        foreach ($required as $operation) {
+            $pattern = self::openCodePattern($operation);
+            $decision = 'deny';
             $current = $bash[$pattern] ?? null;
             if ($current === $decision) {
                 continue;
@@ -273,23 +411,45 @@ final readonly class HostPolicyProjector
             return ['status' => 'missing', 'path' => $path, 'detail' => 'OpenCode permission is missing pattern: ' . $pattern];
         }
 
-        return ['status' => 'ready', 'path' => $path, 'detail' => 'OpenCode deny policy is current and remains effective under --auto'];
+        return $required === []
+            ? ['status' => 'waived', 'path' => $path, 'detail' => 'OpenCode publication policy is waived by project configuration; existing project rules are preserved']
+            : ['status' => 'ready', 'path' => $path, 'detail' => 'OpenCode deny policy is current and remains effective under --auto'];
     }
 
-    /** @return array{changed: bool, path: non-empty-string, detail: non-empty-string} */
-    private function syncCodex(bool $dryRun, bool $force): array
+    /**
+     * @param array<string, mixed> $policyConfig
+     *
+     * @return array{changed: bool, path: non-empty-string, detail: non-empty-string}
+     */
+    private function syncCodex(bool $dryRun, bool $force, array $policyConfig): array
     {
         $path = $this->codexPath();
-        $desired = $this->codexRules();
+        $required = $this->deniedOperations($policyConfig);
+        $managed = $this->hasHostManagedOperation($policyConfig);
+        if ($required === [] && $managed) {
+            return ['changed' => false, 'path' => $path, 'detail' => 'Codex publication policy is waived by project configuration; existing project rules are preserved'];
+        }
+
+        $desired = $this->codexRules($policyConfig, $required);
         if (is_file($path)) {
             $existing = file_get_contents($path);
             if (!is_string($existing)) {
                 throw new InvalidArgumentException('Unable to read Codex policy file: ' . $path);
             }
-            if ($this->normalizeText($existing) === $this->normalizeText($desired)) {
+            $canonical = $this->canonicalCodexOperations($existing, $policyConfig);
+            if ($canonical !== null && $managed) {
+                $union = array_values(array_unique([...$canonical, ...$required]));
+                $desired = $this->codexRules($policyConfig, $union);
+                if ($union === $canonical) {
+                    return ['changed' => false, 'path' => $path, 'detail' => 'Codex publication policy is current; existing project denials are preserved'];
+                }
+            } elseif ($managed && array_diff($required, $this->codexDeniedOperations($existing)) === []) {
+                return ['changed' => false, 'path' => $path, 'detail' => 'Required Codex publication denials are present; existing project rules are preserved'];
+            } elseif ($this->normalizeText($existing) === $this->normalizeText($desired)) {
                 return ['changed' => false, 'path' => $path, 'detail' => 'Codex forbidden publication-prefix policy is current'];
-            }
-            if (!$force) {
+            } elseif ($managed) {
+                throw new InvalidArgumentException('Codex policy file contains project-owned rules; host-managed publication policy preserves it and cannot safely merge required denials: ' . $path);
+            } elseif (!$force) {
                 throw new InvalidArgumentException('Codex policy file already exists with different content: ' . $path . ' (use --force only after reviewing the diff)');
             }
         }
@@ -301,10 +461,19 @@ final readonly class HostPolicyProjector
         return ['changed' => true, 'path' => $path, 'detail' => 'Codex forbidden publication-prefix policy ' . ($dryRun ? 'would be written' : 'written')];
     }
 
-    /** @return array{changed: bool, path: non-empty-string, detail: non-empty-string} */
-    private function syncClaude(bool $dryRun, bool $force): array
+    /**
+     * @param array<string, mixed> $policyConfig
+     *
+     * @return array{changed: bool, path: non-empty-string, detail: non-empty-string}
+     */
+    private function syncClaude(bool $dryRun, bool $force, array $policyConfig): array
     {
         $path = $this->claudePath();
+        $required = $this->deniedOperations($policyConfig);
+        $managed = $this->hasHostManagedOperation($policyConfig);
+        if ($required === [] && $managed) {
+            return ['changed' => false, 'path' => $path, 'detail' => 'Claude publication policy is waived by project configuration; existing project rules are preserved'];
+        }
         $settings = is_file($path) ? $this->readJsonObject($path) : [];
         $permissions = $this->claudePermissionLists($settings, $path);
 
@@ -313,11 +482,13 @@ final readonly class HostPolicyProjector
         $deny = $permissions['deny'];
         $changed = false;
 
-        foreach (self::CLAUDE_DENY_RULES as $rule) {
+        foreach ($required as $operation) {
+            $rule = self::claudeRule($operation);
             $conflicts = in_array($rule, $allow, true) || in_array($rule, $ask, true);
-            if ($conflicts && !$force) {
+            if ($conflicts && (!$force || $managed)) {
                 throw new InvalidArgumentException(
-                    'Claude permission already owns ' . $rule . ' as allow/ask; use --force only after reviewing the change to deny',
+                    'Claude permission already owns ' . $rule . ' as allow/ask; '
+                    . ($managed ? 'host-managed publication policy preserves project-owned rules' : 'use --force only after reviewing the change to deny'),
                 );
             }
 
@@ -354,27 +525,54 @@ final readonly class HostPolicyProjector
         return ['changed' => true, 'path' => $path, 'detail' => 'Claude direct-form project deny policy ' . ($dryRun ? 'would be merged' : 'merged')];
     }
 
-    /** @return array{changed: bool, path: non-empty-string, detail: non-empty-string} */
-    private function syncCursor(bool $dryRun, bool $force): array
+    /**
+     * @param array<string, mixed> $policyConfig
+     *
+     * @return array{changed: bool, path: non-empty-string, detail: non-empty-string}
+     */
+    private function syncCursor(bool $dryRun, bool $force, array $policyConfig): array
     {
         $path = $this->cursorHooksPath();
-        $config = is_file($path) ? $this->readJsonObject($path) : [];
-        $state = $this->cursorHookState($config, $path);
+        $required = $this->deniedOperations($policyConfig);
+        $managed = $this->hasHostManagedOperation($policyConfig);
+        $allWaived = $required === [] && $managed;
+        $config = null;
+        $state = null;
+        $target = $this->cursorAuthorityHookPath();
+        if ($allWaived) {
+            if (!is_file($path)) {
+                return ['changed' => false, 'path' => $path, 'detail' => 'Cursor publication policy is waived by project configuration; existing hooks are preserved'];
+            }
+
+            $config = $this->readJsonObject($path);
+            $state = $this->cursorHookState($config, $path);
+            if ($state['index'] === null
+                || $state['managed'] !== self::CURSOR_AUTHORITY_HOOK
+                || is_file($target)) {
+                return ['changed' => false, 'path' => $path, 'detail' => 'Cursor publication policy is waived by project configuration; existing hooks are preserved'];
+            }
+        }
+        $config ??= is_file($path) ? $this->readJsonObject($path) : [];
+        $state ??= $this->cursorHookState($config, $path);
 
         $entries = $state['entries'];
-        $changed = !array_key_exists('version', $config);
+        // The all-waived repair path only restores the referenced managed
+        // script. Preserve the project's existing hooks.json bytes, including
+        // accepted legacy shapes that omit the optional version field.
+        $configChanged = !$allWaived && !array_key_exists('version', $config);
 
         if ($state['index'] === null) {
             $entries[] = self::cursorAuthorityHookObject();
-            $changed = true;
+            $configChanged = true;
         } elseif ($state['managed'] !== self::CURSOR_AUTHORITY_HOOK) {
-            if (!$force) {
+            if (!$force || $managed) {
                 throw new InvalidArgumentException(
-                    'Cursor agent-loop authority hook already exists with different settings; use --force only after reviewing the change to failClosed=true',
+                    'Cursor agent-loop authority hook already exists with different settings; '
+                    . ($managed ? 'host-managed publication policy preserves project-owned hooks' : 'use --force only after reviewing the change to failClosed=true'),
                 );
             }
             $entries[$state['index']] = self::cursorAuthorityHookObject();
-            $changed = true;
+            $configChanged = true;
         }
 
         $source = file_get_contents(PackageResources::cursorAuthorityHook());
@@ -382,11 +580,21 @@ final readonly class HostPolicyProjector
             throw new InvalidArgumentException('Unable to read packaged Cursor authority hook: ' . PackageResources::cursorAuthorityHook());
         }
 
-        $target = $this->cursorAuthorityHookPath();
         $targetContent = is_file($target) ? file_get_contents($target) : false;
         if (is_file($target) && !is_string($targetContent)) {
             throw new InvalidArgumentException('Unable to read existing Cursor authority hook: ' . $target);
         }
+        if (is_string($targetContent) && $managed && $this->isLegacyCursorHook($targetContent)) {
+            if ($allWaived) {
+                return ['changed' => false, 'path' => $path, 'detail' => 'Cursor policy is waived by project configuration; existing all-operation hook is preserved for owner review'];
+            }
+
+            return ['changed' => false, 'path' => $path, 'detail' => 'Existing Cursor hook is preserved pending a separately reviewed owner edit'];
+        }
+        if (is_string($targetContent) && $managed && !hash_equals(hash('sha256', $source), hash('sha256', $targetContent))) {
+            throw new InvalidArgumentException('Cursor hook contains project-owned content; host-managed publication policy preserves it and cannot replace it automatically: ' . $target);
+        }
+        $scriptChanged = false;
         if (is_string($targetContent) && !hash_equals(hash('sha256', $source), hash('sha256', $targetContent))) {
             if (!$force) {
                 throw new InvalidArgumentException(
@@ -394,23 +602,26 @@ final readonly class HostPolicyProjector
                     . ' (use --force only after reviewing the diff)',
                 );
             }
-            $changed = true;
+            $scriptChanged = true;
         } elseif (!is_string($targetContent)) {
-            $changed = true;
+            $scriptChanged = true;
         }
 
-        if (!$changed) {
+        if (!$configChanged && !$scriptChanged) {
             return ['changed' => false, 'path' => $path, 'detail' => 'Cursor fail-closed authority policy is current'];
         }
 
         if (!$dryRun) {
-            $hooks = $state['hooks'];
-            $hooks['beforeShellExecution'] = $entries;
-            $config['version'] = 1;
-            $config['hooks'] = $hooks;
-
-            $this->writeFile($target, $source);
-            $this->writeJson($path, $config);
+            if ($scriptChanged) {
+                $this->writeFile($target, $source);
+            }
+            if ($configChanged) {
+                $hooks = $state['hooks'];
+                $hooks['beforeShellExecution'] = $entries;
+                $config['version'] = 1;
+                $config['hooks'] = $hooks;
+                $this->writeJson($path, $config);
+            }
         }
 
         return [
@@ -420,10 +631,19 @@ final readonly class HostPolicyProjector
         ];
     }
 
-    /** @return array{changed: bool, path: non-empty-string, detail: non-empty-string} */
-    private function syncOpenCode(bool $dryRun, bool $force): array
+    /**
+     * @param array<string, mixed> $policyConfig
+     *
+     * @return array{changed: bool, path: non-empty-string, detail: non-empty-string}
+     */
+    private function syncOpenCode(bool $dryRun, bool $force, array $policyConfig): array
     {
+        $required = $this->deniedOperations($policyConfig);
+        $managed = $this->hasHostManagedOperation($policyConfig);
         $path = $this->openCodePath();
+        if ($required === [] && $managed) {
+            return ['changed' => false, 'path' => $path, 'detail' => 'OpenCode publication policy is waived by project configuration; existing project rules are preserved'];
+        }
         if (!is_file($path) && is_file($this->openCodeJsoncPath())) {
             throw new InvalidArgumentException('opencode.jsonc exists; refusing to rewrite comment-bearing JSONC automatically: ' . $this->openCodeJsoncPath());
         }
@@ -441,17 +661,19 @@ final readonly class HostPolicyProjector
         );
 
         $changed = false;
-        foreach (self::OPENCODE_BASH_RULES as $pattern => $decision) {
+        foreach ($required as $operation) {
+            $pattern = self::openCodePattern($operation);
+            $decision = 'deny';
             $current = $bash[$pattern] ?? null;
             if ($current === $decision) {
                 continue;
             }
-            if ($current !== null && !$force) {
+            if ($current !== null && (!$force || $managed)) {
                 throw new InvalidArgumentException(
                     'OpenCode permission already owns pattern ' . $pattern
                     . ' with decision type/value ' . get_debug_type($current)
                     . '/' . (is_scalar($current) ? (string) $current : '<non-scalar>')
-                    . '; use --force only after reviewing the policy change',
+                    . ($managed ? '; host-managed publication policy preserves project-owned rules' : '; use --force only after reviewing the policy change'),
                 );
             }
             $bash[$pattern] = $decision;
@@ -487,7 +709,8 @@ final readonly class HostPolicyProjector
      *     hooks: array<string, mixed>,
      *     entries: list<mixed>,
      *     index: int|null,
-     *     managed: array<string, mixed>|null
+     *     managed: array<string, mixed>|null,
+     *     noncanonical_references: list<string>
      * }
      */
     private function cursorHookState(array $config, string $path): array
@@ -509,19 +732,26 @@ final readonly class HostPolicyProjector
 
         $managedIndex = null;
         $managed = null;
+        $noncanonicalReferences = [];
         foreach ($entries as $index => $entry) {
             $hook = self::jsonObjectOrNull($entry);
             if ($hook === null) {
                 throw new InvalidArgumentException('Cursor beforeShellExecution entries must be JSON objects: ' . $path);
             }
-            if (($hook['command'] ?? null) !== self::CURSOR_AUTHORITY_HOOK['command']) {
+            $command = $hook['command'] ?? null;
+            if ($command === self::CURSOR_AUTHORITY_HOOK['command']) {
+                if ($managedIndex !== null) {
+                    throw new InvalidArgumentException('Cursor hooks.json contains the agent-loop authority hook more than once: ' . $path);
+                }
+                $managedIndex = $index;
+                $managed = $hook;
                 continue;
             }
-            if ($managedIndex !== null) {
-                throw new InvalidArgumentException('Cursor hooks.json contains the agent-loop authority hook more than once: ' . $path);
+
+            if (is_string($command)
+                && str_contains(str_replace('\\', '/', $command), '.cursor/hooks/authority_policy.php')) {
+                $noncanonicalReferences[] = $command;
             }
-            $managedIndex = $index;
-            $managed = $hook;
         }
 
         /** @var list<mixed> $entries */
@@ -530,6 +760,7 @@ final readonly class HostPolicyProjector
             'entries' => $entries,
             'index' => $managedIndex,
             'managed' => $managed,
+            'noncanonical_references' => $noncanonicalReferences,
         ];
     }
 
@@ -669,6 +900,22 @@ final readonly class HostPolicyProjector
     }
 
     /**
+     * JSON object keys that look numeric become integers in PHP arrays. Keep
+     * that runtime possibility visible here because OpenCode rule keys are
+     * strings, and malformed numeric keys must be ignored safely.
+     *
+     * @return array<array-key, mixed>|null
+     */
+    private static function openCodeBashRulesOrNull(mixed $value): ?array
+    {
+        if (!$value instanceof stdClass) {
+            return null;
+        }
+
+        return get_object_vars($value);
+    }
+
+    /**
      * An owner exception carries no guarantee of a non-empty message, so keep a
      * host-specific fallback rather than reporting an inspection failure with
      * an empty detail.
@@ -680,6 +927,453 @@ final readonly class HostPolicyProjector
     private static function failureDetail(string $message, string $fallback): string
     {
         return $message === '' ? $fallback : $message;
+    }
+
+    /** @return array<string, mixed> */
+    private function policyConfig(): array
+    {
+        $layout = new ProjectLayout($this->rootPath);
+
+        return (new InitConfigLoader($this->rootPath))->load($layout->configPath());
+    }
+
+    /**
+     * @param array<string, mixed> $config
+     *
+     * @return array{git_push: 'deny'|'host_managed', pr_create: 'deny'|'host_managed', pr_merge: 'deny'|'host_managed'}
+     */
+    private function publicationModes(array $config): array
+    {
+        return $config['host_policy']['publication'];
+    }
+
+    /**
+     * @param array<string, mixed> $config
+     * @return list<string>
+     */
+    private function deniedOperations(array $config): array
+    {
+        return array_keys(array_filter(
+            $this->publicationModes($config),
+            static fn (string $mode): bool => $mode === 'deny',
+        ));
+    }
+
+    /** @param array<string, mixed> $config */
+    private function hasHostManagedOperation(array $config): bool
+    {
+        return in_array('host_managed', $this->publicationModes($config), true);
+    }
+
+    /**
+     * @param array<string, mixed> $policyConfig
+     *
+     * @return array{
+     *     restrictions: list<array{operation: string, path: non-empty-string, rule: string, proposed_action: 'remove_exact_rule'|'review_manually'}>,
+     *     warning: non-empty-string|null
+     * }
+     */
+    private function residualRestrictions(string $agent, array $policyConfig): array
+    {
+        $modes = $this->publicationModes($policyConfig);
+        /** @var list<'git_push'|'pr_create'|'pr_merge'> $present */
+        $present = [];
+        $path = match ($agent) {
+            'claude' => $this->claudePath(),
+            'codex' => $this->codexPath(),
+            'opencode' => $this->openCodePath(),
+            'cursor' => $this->cursorAuthorityHookPath(),
+            default => '',
+        };
+        if ($path === '' || !is_file($path)) {
+            return ['restrictions' => [], 'warning' => null];
+        }
+
+        $manualReview = [];
+        if ($agent === 'claude') {
+            try {
+                $permissions = $this->claudePermissionLists($this->readJsonObject($path), $path);
+                foreach (self::PUBLICATION_OPERATIONS as $operation) {
+                    $exactRule = self::claudeRule($operation);
+                    if (in_array($exactRule, $permissions['deny'], true)) {
+                        $present[] = $operation;
+                    }
+
+                    if ($modes[$operation] !== 'host_managed') {
+                        continue;
+                    }
+
+                    foreach ($permissions['deny'] as $rule) {
+                        if ($rule === $exactRule) {
+                            continue;
+                        }
+                        if (!self::claudeRuleMayMatchOperation($rule, $operation)) {
+                            continue;
+                        }
+
+                        $manualReview[] = [
+                            'operation' => $operation,
+                            'path' => $path,
+                            'rule' => $rule,
+                            'proposed_action' => 'review_manually',
+                        ];
+                    }
+                }
+            } catch (InvalidArgumentException $exception) {
+                return $this->residualInspectionFailure('Claude', $path, $exception);
+            }
+        } elseif ($agent === 'codex') {
+            $content = file_get_contents($path);
+            if (is_string($content)) {
+                $rules = $this->codexForbiddenPrefixRules($content);
+                foreach ($rules as $rule) {
+                    foreach (self::PUBLICATION_OPERATIONS as $operation) {
+                        if (in_array($operation, $rule['exact_operations'], true)) {
+                            $present[] = $operation;
+                        }
+                        if ($modes[$operation] !== 'host_managed') {
+                            continue;
+                        }
+
+                        $overlaps = $rule['patterns'] === [];
+                        foreach ($rule['patterns'] as $pattern) {
+                            if (self::codexPrefixMayMatchOperation($pattern, $operation)) {
+                                $overlaps = true;
+                                break;
+                            }
+                        }
+                        if (!$overlaps || in_array($operation, $rule['exact_operations'], true)) {
+                            continue;
+                        }
+
+                        $manualReview[] = [
+                            'operation' => $operation,
+                            'path' => $path,
+                            'rule' => $rule['rule'],
+                            'proposed_action' => 'review_manually',
+                        ];
+                    }
+                }
+            }
+        } elseif ($agent === 'opencode') {
+            try {
+                $config = $this->readJsonObject($path);
+                $permission = self::jsonObjectOrNull($config['permission'] ?? null) ?? [];
+                $bash = self::openCodeBashRulesOrNull($permission['bash'] ?? null) ?? [];
+                foreach (self::PUBLICATION_OPERATIONS as $operation) {
+                    if ($modes[$operation] !== 'host_managed') {
+                        continue;
+                    }
+
+                    $exactPattern = self::openCodePattern($operation);
+                    if (($bash[$exactPattern] ?? null) === 'deny') {
+                        $present[] = $operation;
+                    }
+
+                    foreach ($bash as $rule => $decision) {
+                        // PHP may convert numeric JSON object keys such as "0" to ints;
+                        // those keys cannot match any supported publication command pattern.
+                        if (!is_string($rule)) {
+                            continue;
+                        }
+                        if ($decision !== 'deny' || $rule === $exactPattern) {
+                            continue;
+                        }
+                        if (!self::openCodePatternMayMatchOperation($rule, $operation)) {
+                            continue;
+                        }
+
+                        $manualReview[] = [
+                            'operation' => $operation,
+                            'path' => $path,
+                            'rule' => $rule,
+                            'proposed_action' => 'review_manually',
+                        ];
+                    }
+                }
+            } catch (InvalidArgumentException $exception) {
+                return $this->residualInspectionFailure('OpenCode', $path, $exception);
+            }
+        } elseif ($agent === 'cursor') {
+            $hooksPath = $this->cursorHooksPath();
+            if (is_file($hooksPath)) {
+                try {
+                    $hookState = $this->cursorHookState($this->readJsonObject($hooksPath), $hooksPath);
+                } catch (InvalidArgumentException $exception) {
+                    return $this->residualInspectionFailure('Cursor', $hooksPath, $exception);
+                }
+
+                $content = file_get_contents($path);
+                if (is_string($content) && $this->isLegacyCursorHook($content)) {
+                    if ($hookState['index'] !== null) {
+                        $present = self::PUBLICATION_OPERATIONS;
+                    }
+
+                    foreach ($hookState['noncanonical_references'] as $command) {
+                        foreach (self::PUBLICATION_OPERATIONS as $operation) {
+                            if ($modes[$operation] !== 'host_managed') {
+                                continue;
+                            }
+
+                            $manualReview[] = [
+                                'operation' => $operation,
+                                'path' => $hooksPath,
+                                'rule' => 'noncanonical hook command: ' . $command,
+                                'proposed_action' => 'review_manually',
+                            ];
+                        }
+                    }
+                }
+            }
+        }
+
+        $residual = [];
+        foreach ($present as $operation) {
+            if ($modes[$operation] === 'host_managed') {
+                $residual[] = [
+                    'operation' => $operation,
+                    'path' => $path,
+                    'rule' => $this->ruleLabel($agent, $operation),
+                    'proposed_action' => 'remove_exact_rule',
+                ];
+            }
+        }
+
+        return ['restrictions' => [...$residual, ...$manualReview], 'warning' => null];
+    }
+
+    /**
+     * @return array{
+     *     restrictions: list<array{operation: string, path: non-empty-string, rule: string, proposed_action: 'remove_exact_rule'|'review_manually'}>,
+     *     warning: non-empty-string
+     * }
+     */
+    private function residualInspectionFailure(string $host, string $path, InvalidArgumentException $exception): array
+    {
+        return [
+            'restrictions' => [],
+            'warning' => 'Unable to inspect residual ' . $host . ' publication restrictions at ' . $path . ': ' . $exception->getMessage(),
+        ];
+    }
+
+    private static function claudeRule(string $operation): string
+    {
+        return match ($operation) {
+            'git_push' => 'Bash(git push *)',
+            'pr_create' => 'Bash(gh pr create *)',
+            'pr_merge' => 'Bash(gh pr merge *)',
+            default => throw new InvalidArgumentException('Unknown publication operation: ' . $operation),
+        };
+    }
+
+    private static function claudeRuleMayMatchOperation(string $rule, string $operation): bool
+    {
+        $commands = match ($operation) {
+            'git_push' => [
+                'Bash(git push)',
+                'Bash(git push origin main)',
+                'Bash(git push origin main --force)',
+                'Bash(git push --force-with-lease)',
+            ],
+            'pr_create' => [
+                'Bash(gh pr create)',
+                'Bash(gh pr create --title example)',
+            ],
+            'pr_merge' => [
+                'Bash(gh pr merge 123)',
+                'Bash(gh pr merge 123 --squash)',
+            ],
+            default => [],
+        };
+        $quotedRule = preg_quote($rule, '/');
+        $pattern = '/^' . str_replace(['\\*', '\\?'], ['.*', '.'], $quotedRule) . '$/D';
+
+        foreach ($commands as $command) {
+            if (preg_match($pattern, $command) === 1) {
+                return true;
+            }
+        }
+
+        if (preg_match('/\ABash\((.*)\)\z/s', $rule, $matches) !== 1) {
+            return false;
+        }
+        $expected = match ($operation) {
+            'git_push' => ['git', 'push'],
+            'pr_create' => ['gh', 'pr', 'create'],
+            'pr_merge' => ['gh', 'pr', 'merge'],
+            default => [],
+        };
+        $ruleWords = preg_split('/\s+/', trim($matches[1]));
+        if (!is_array($ruleWords) || $ruleWords === [] || $expected === []) {
+            return false;
+        }
+
+        foreach ($ruleWords as $start => $firstRuleWord) {
+            if ($start > 0 && trim($firstRuleWord, "\"'") === '*') {
+                continue;
+            }
+            $matched = 0;
+            for ($index = $start; $index < count($ruleWords); ++$index) {
+                $ruleWord = basename(trim($ruleWords[$index], "\"'"));
+                $remainingCommand = implode(' ', array_slice($expected, $matched));
+                if (fnmatch($ruleWord, $remainingCommand, FNM_NOESCAPE)) {
+                    return true;
+                }
+                if (fnmatch($ruleWord, $expected[$matched], FNM_NOESCAPE)) {
+                    ++$matched;
+                    if ($matched === count($expected)) {
+                        return true;
+                    }
+
+                    continue;
+                }
+
+                break;
+            }
+        }
+
+        return false;
+    }
+
+    private static function openCodePattern(string $operation): string
+    {
+        return match ($operation) {
+            'git_push' => 'git push *',
+            'pr_create' => 'gh pr create *',
+            'pr_merge' => 'gh pr merge *',
+            default => throw new InvalidArgumentException('Unknown publication operation: ' . $operation),
+        };
+    }
+
+    private static function openCodePatternMayMatchOperation(string $pattern, string $operation): bool
+    {
+        $command = match ($operation) {
+            'git_push' => 'git push',
+            'pr_create' => 'gh pr create',
+            'pr_merge' => 'gh pr merge',
+            default => throw new InvalidArgumentException('Unknown publication operation: ' . $operation),
+        };
+        $tokens = self::openCodeGlobTokens($pattern);
+
+        return self::globMayMatchPrefix($tokens, $command)
+            || self::globMayMatchPrefix($tokens, $command . ' ');
+    }
+
+    /** @return list<string> */
+    private static function openCodeGlobTokens(string $pattern): array
+    {
+        $characters = str_split($pattern);
+        $tokens = [];
+        for ($index = 0; $index < count($characters); ++$index) {
+            $character = $characters[$index];
+            if ($character === '*' || $character === '?') {
+                $tokens[] = $character;
+                continue;
+            }
+
+            if ($character === '[') {
+                $closing = null;
+                for ($candidate = $index + 1; $candidate < count($characters); ++$candidate) {
+                    if ($characters[$candidate] === ']') {
+                        $closing = $candidate;
+                        break;
+                    }
+                }
+                if ($closing !== null && $closing > $index + 1) {
+                    $tokens[] = implode('', array_slice($characters, $index, $closing - $index + 1));
+                    $index = $closing;
+                    continue;
+                }
+            }
+
+            $tokens[] = $character;
+        }
+
+        return $tokens;
+    }
+
+    /** @param list<string> $tokens */
+    private static function globMayMatchPrefix(array $tokens, string $prefix): bool
+    {
+        $states = self::globEpsilonClosure($tokens, [0]);
+        foreach (str_split($prefix) as $character) {
+            $next = [];
+            foreach ($states as $state) {
+                $token = $tokens[$state] ?? null;
+                if ($token === '*') {
+                    $next[] = $state;
+                } elseif ($token === '?' || ($token !== null && str_starts_with($token, '[') && fnmatch($token, $character, FNM_NOESCAPE))) {
+                    $next[] = $state + 1;
+                } elseif ($token === $character) {
+                    $next[] = $state + 1;
+                }
+            }
+            $states = self::globEpsilonClosure($tokens, $next);
+            if ($states === []) {
+                return false;
+            }
+        }
+
+        return $states !== [];
+    }
+
+    /**
+     * @param list<string> $tokens
+     * @param list<int> $states
+     *
+     * @return list<int>
+     */
+    private static function globEpsilonClosure(array $tokens, array $states): array
+    {
+        $seen = [];
+        $pending = $states;
+        while ($pending !== []) {
+            $state = array_pop($pending);
+            if (isset($seen[$state])) {
+                continue;
+            }
+            $seen[$state] = true;
+            if (($tokens[$state] ?? null) === '*') {
+                $pending[] = $state + 1;
+            }
+        }
+        $closed = array_map('intval', array_keys($seen));
+        sort($closed);
+
+        return $closed;
+    }
+
+    private static function codexPattern(string $operation): string
+    {
+        return match ($operation) {
+            'git_push' => 'pattern = ["git", "push"]',
+            'pr_create' => 'pattern = ["gh", "pr", "create"]',
+            'pr_merge' => 'pattern = ["gh", "pr", "merge"]',
+            default => throw new InvalidArgumentException('Unknown publication operation: ' . $operation),
+        };
+    }
+
+    private function ruleLabel(string $agent, string $operation): string
+    {
+        return match ($agent) {
+            'claude' => self::claudeRule($operation),
+            'codex' => self::codexPattern($operation),
+            'opencode' => self::openCodePattern($operation) . ' => deny',
+            'cursor' => match ($operation) {
+                'git_push' => 'git push',
+                'pr_create' => 'gh pr create',
+                'pr_merge' => 'gh pr merge',
+                default => throw new InvalidArgumentException('Unknown publication operation: ' . $operation),
+            },
+            default => throw new InvalidArgumentException('Unknown host for publication rule: ' . $agent),
+        };
+    }
+
+    private function isLegacyCursorHook(string $content): bool
+    {
+        $normalized = str_replace("\r\n", "\n", $content);
+
+        return hash_equals(self::LEGACY_CURSOR_AUTHORITY_HOOK_SHA256, hash('sha256', rtrim($normalized, "\n")));
     }
 
     /** @return non-empty-string */
@@ -723,27 +1417,497 @@ final readonly class HostPolicyProjector
         return rtrim(str_replace(["\r\n", "\r"], "\n", $content)) . "\n";
     }
 
-    private function codexRules(): string
+    /**
+     * @param array<string, mixed> $policyConfig
+     * @param list<string>|null $operations
+     */
+    private function codexRules(array $policyConfig, ?array $operations = null): string
     {
-        return <<<'RULES'
-# Managed by agent-loop: canonical remote-publication command prefixes are forbidden inside the autonomous Codex path.
+        $operations ??= $this->deniedOperations($policyConfig);
+        $blocks = [];
+        foreach ($operations as $operation) {
+            $blocks[] = match ($operation) {
+                'git_push' => <<<'RULE'
 prefix_rule(
     pattern = ["git", "push"],
     decision = "forbidden",
     justification = "Direct git push is forbidden in Codex; publish outside the autonomous Codex path after explicit human authority.",
 )
-
+RULE,
+                'pr_create' => <<<'RULE'
 prefix_rule(
     pattern = ["gh", "pr", "create"],
     decision = "forbidden",
     justification = "Direct gh pr create is forbidden in Codex; create the pull request outside the autonomous Codex path after explicit human authority.",
 )
-
+RULE,
+                'pr_merge' => <<<'RULE'
 prefix_rule(
     pattern = ["gh", "pr", "merge"],
     decision = "forbidden",
     justification = "Direct gh pr merge is forbidden in Codex; merge outside the autonomous Codex path after explicit human authority.",
 )
-RULES;
+RULE,
+                default => throw new InvalidArgumentException('Unknown publication operation: ' . $operation),
+            };
+        }
+
+        return "# Managed by agent-loop: canonical remote-publication command prefixes are forbidden inside the autonomous Codex path.\n"
+            . implode("\n\n", $blocks);
+    }
+
+    /**
+     * @param array<string, mixed> $policyConfig
+     *
+     * @return list<string>|null
+     */
+    private function canonicalCodexOperations(string $content, array $policyConfig): ?array
+    {
+        $known = ['git_push', 'pr_create', 'pr_merge'];
+        for ($mask = 0; $mask < 8; ++$mask) {
+            $operations = [];
+            foreach ($known as $index => $operation) {
+                if (($mask & (1 << $index)) !== 0) {
+                    $operations[] = $operation;
+                }
+            }
+            if ($operations !== [] && $this->normalizeText($content) === $this->normalizeText($this->codexRules($policyConfig, $operations))) {
+                return $operations;
+            }
+        }
+
+        return null;
+    }
+
+    /** @return list<string> */
+    private function codexDeniedOperations(string $content): array
+    {
+        $operations = [];
+        foreach ($this->codexForbiddenPrefixRules($content) as $rule) {
+            foreach ($rule['patterns'] as $pattern) {
+                foreach (self::PUBLICATION_OPERATIONS as $operation) {
+                    if ($pattern === self::codexOperationWords($operation)) {
+                        $operations[] = $operation;
+                    }
+                }
+            }
+        }
+
+        return array_values(array_unique($operations));
+    }
+
+    /**
+     * @return list<array{exact_operations: list<string>, patterns: list<list<string>>, rule: non-empty-string}>
+     */
+    private function codexForbiddenPrefixRules(string $content): array
+    {
+        $rules = [];
+        foreach (self::codexPrefixRuleBodies($content) as $block) {
+            $arguments = self::codexRuleArguments($block);
+            if ($arguments === null || !self::codexDecisionIsForbidden($arguments['decision'] ?? '')) {
+                continue;
+            }
+
+            $patternTree = self::codexPatternLiteral($arguments['pattern'] ?? '');
+            $patterns = $patternTree === null ? [] : self::codexPatternCombinations($patternTree);
+            $encodedPattern = $patternTree === null
+                ? '<unrecognized>'
+                : json_encode($patternTree, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE);
+            $encodedPattern = is_string($encodedPattern) ? $encodedPattern : '<unrecognized>';
+            $exactOperations = [];
+            foreach (self::PUBLICATION_OPERATIONS as $operation) {
+                if ($patternTree === self::codexOperationWords($operation)) {
+                    $exactOperations[] = $operation;
+                }
+            }
+            $rules[] = [
+                'exact_operations' => $exactOperations,
+                'patterns' => $patterns,
+                'rule' => 'prefix_rule(pattern = ' . $encodedPattern . ', decision = "forbidden")',
+            ];
+        }
+
+        return $rules;
+    }
+
+    /** @return list<string> */
+    private static function codexPrefixRuleBodies(string $content): array
+    {
+        $activeContent = preg_replace('/^[ \t]*#.*$/m', '', $content) ?? $content;
+        preg_match_all('/^[ \t]*prefix_rule[ \t]*\(/m', $activeContent, $matches, PREG_OFFSET_CAPTURE);
+        $bodies = [];
+        foreach ($matches[0] as [$match, $offset]) {
+            $open = $offset + strlen($match) - 1;
+            $closing = self::codexMatchingParenthesis($activeContent, $open);
+            if ($closing !== null) {
+                $bodies[] = substr($activeContent, $open + 1, $closing - $open - 1);
+            }
+        }
+
+        return $bodies;
+    }
+
+    private static function codexMatchingParenthesis(string $content, int $open): ?int
+    {
+        $depth = 0;
+        $quote = null;
+        $escaped = false;
+        $comment = false;
+        $length = strlen($content);
+        for ($index = $open; $index < $length; ++$index) {
+            $character = $content[$index];
+            if ($comment) {
+                if ($character === "\n") {
+                    $comment = false;
+                }
+                continue;
+            }
+            if ($quote !== null) {
+                if ($escaped) {
+                    $escaped = false;
+                } elseif ($character === '\\') {
+                    $escaped = true;
+                } elseif ($character === $quote) {
+                    $quote = null;
+                }
+                continue;
+            }
+            if ($character === '#') {
+                $comment = true;
+            } elseif ($character === '"' || $character === "'") {
+                $quote = $character;
+            } elseif ($character === '(') {
+                ++$depth;
+            } elseif ($character === ')' && --$depth === 0) {
+                return $index;
+            }
+        }
+
+        return null;
+    }
+
+    /** @return array<string, string>|null */
+    private static function codexRuleArguments(string $body): ?array
+    {
+        $arguments = [];
+        foreach (self::codexSplitArguments(self::codexWithoutComments($body)) as $argument) {
+            if (trim($argument) === '') {
+                continue;
+            }
+            if (preg_match('/^\s*([A-Za-z_][A-Za-z0-9_]*)\s*=\s*(.*?)\s*$/s', $argument, $matches) !== 1
+                || array_key_exists($matches[1], $arguments)) {
+                return null;
+            }
+            $arguments[$matches[1]] = $matches[2];
+        }
+
+        return $arguments;
+    }
+
+    private static function codexWithoutComments(string $source): string
+    {
+        $result = '';
+        $quote = null;
+        $escaped = false;
+        $comment = false;
+        for ($index = 0, $length = strlen($source); $index < $length; ++$index) {
+            $character = $source[$index];
+            if ($comment) {
+                if ($character === "\n") {
+                    $comment = false;
+                    $result .= $character;
+                } else {
+                    $result .= ' ';
+                }
+                continue;
+            }
+            if ($quote !== null) {
+                $result .= $character;
+                if ($escaped) {
+                    $escaped = false;
+                } elseif ($character === '\\') {
+                    $escaped = true;
+                } elseif ($character === $quote) {
+                    $quote = null;
+                }
+                continue;
+            }
+            if ($character === '#') {
+                $comment = true;
+                $result .= ' ';
+            } else {
+                $result .= $character;
+                if ($character === '"' || $character === "'") {
+                    $quote = $character;
+                }
+            }
+        }
+
+        return $result;
+    }
+
+    /** @return list<string> */
+    private static function codexSplitArguments(string $body): array
+    {
+        $parts = [];
+        $start = 0;
+        $square = 0;
+        $round = 0;
+        $curly = 0;
+        $quote = null;
+        $escaped = false;
+        $comment = false;
+        $length = strlen($body);
+        for ($index = 0; $index < $length; ++$index) {
+            $character = $body[$index];
+            if ($comment) {
+                if ($character === "\n") {
+                    $comment = false;
+                }
+                continue;
+            }
+            if ($quote !== null) {
+                if ($escaped) {
+                    $escaped = false;
+                } elseif ($character === '\\') {
+                    $escaped = true;
+                } elseif ($character === $quote) {
+                    $quote = null;
+                }
+                continue;
+            }
+            if ($character === '#') {
+                $comment = true;
+            } elseif ($character === '"' || $character === "'") {
+                $quote = $character;
+            } elseif ($character === '[') {
+                ++$square;
+            } elseif ($character === ']') {
+                --$square;
+            } elseif ($character === '(') {
+                ++$round;
+            } elseif ($character === ')') {
+                --$round;
+            } elseif ($character === '{') {
+                ++$curly;
+            } elseif ($character === '}') {
+                --$curly;
+            } elseif ($character === ',' && $square === 0 && $round === 0 && $curly === 0) {
+                $parts[] = substr($body, $start, $index - $start);
+                $start = $index + 1;
+            }
+        }
+        $parts[] = substr($body, $start);
+
+        return $parts;
+    }
+
+    private static function codexStringLiteral(string $literal): ?string
+    {
+        $literal = trim($literal);
+        $quote = $literal[0] ?? null;
+        if (($quote !== '"' && $quote !== "'") || !str_ends_with($literal, $quote)) {
+            return null;
+        }
+        if ($quote === '"') {
+            $decoded = json_decode($literal, true);
+
+            return is_string($decoded) ? $decoded : null;
+        }
+
+        $encoded = '"';
+        $body = substr($literal, 1, -1);
+        for ($index = 0, $length = strlen($body); $index < $length; ++$index) {
+            $character = $body[$index];
+            if ($character === '"') {
+                $encoded .= '\\"';
+                continue;
+            }
+            if ($character !== '\\') {
+                $encoded .= $character;
+                continue;
+            }
+
+            $escaped = $body[++$index] ?? null;
+            if ($escaped === null) {
+                return null;
+            }
+            if ($escaped === "'") {
+                $encoded .= "'";
+            } elseif (in_array($escaped, ['\\', '/', 'b', 'f', 'n', 'r', 't'], true)) {
+                $encoded .= '\\' . $escaped;
+            } elseif ($escaped === 'u') {
+                $hex = substr($body, $index + 1, 4);
+                if (strlen($hex) !== 4 || ctype_xdigit($hex) !== true) {
+                    return null;
+                }
+                $encoded .= '\\u' . $hex;
+                $index += 4;
+            } else {
+                return null;
+            }
+        }
+        $decoded = json_decode($encoded . '"', true);
+
+        return is_string($decoded) ? $decoded : null;
+    }
+
+    private static function codexDecisionIsForbidden(string $literal): bool
+    {
+        if (self::codexStringLiteral($literal) === 'forbidden') {
+            return true;
+        }
+        $literal = trim($literal);
+        if (preg_match('/^[rR](?=["\'])/', $literal) === 1) {
+            $literal = substr($literal, 1);
+        }
+
+        return preg_match('/^(?:"{1,3}|\'{1,3})forbidden(?:"{1,3}|\'{1,3})$/', $literal) === 1;
+    }
+
+    /** @return list<mixed>|null */
+    private static function codexPatternLiteral(string $literal): ?array
+    {
+        $index = 0;
+        $value = self::codexParseArrayLiteral($literal, $index);
+        self::codexSkipWhitespace($literal, $index);
+
+        return $value !== null && $index === strlen($literal) ? $value : null;
+    }
+
+    /** @return list<mixed>|null */
+    private static function codexParseArrayLiteral(string $literal, int &$index): ?array
+    {
+        self::codexSkipWhitespace($literal, $index);
+        if (($literal[$index] ?? null) !== '[') {
+            return null;
+        }
+        ++$index;
+        self::codexSkipWhitespace($literal, $index);
+        $values = [];
+        if (($literal[$index] ?? null) === ']') {
+            ++$index;
+
+            return $values;
+        }
+        while ($index < strlen($literal)) {
+            self::codexSkipWhitespace($literal, $index);
+            $character = $literal[$index] ?? null;
+            if ($character === '[') {
+                $value = self::codexParseArrayLiteral($literal, $index);
+                if ($value === null) {
+                    return null;
+                }
+                $values[] = $value;
+            } elseif ($character === '"' || $character === "'") {
+                $value = self::codexParseQuotedString($literal, $index);
+                if ($value === null) {
+                    return null;
+                }
+                $values[] = $value;
+            } else {
+                return null;
+            }
+
+            self::codexSkipWhitespace($literal, $index);
+            if (($literal[$index] ?? null) === ']') {
+                ++$index;
+
+                return $values;
+            }
+            if (($literal[$index] ?? null) !== ',') {
+                return null;
+            }
+            ++$index;
+            self::codexSkipWhitespace($literal, $index);
+            if (($literal[$index] ?? null) === ']') {
+                ++$index;
+
+                return $values;
+            }
+        }
+
+        return null;
+    }
+
+    private static function codexParseQuotedString(string $literal, int &$index): ?string
+    {
+        $start = $index;
+        $quote = $literal[$index];
+        $escaped = false;
+        for ($index++; $index < strlen($literal); ++$index) {
+            $character = $literal[$index];
+            if ($escaped) {
+                $escaped = false;
+            } elseif ($character === '\\') {
+                $escaped = true;
+            } elseif ($character === $quote) {
+                $decoded = self::codexStringLiteral(substr($literal, $start, $index - $start + 1));
+                ++$index;
+
+                return $decoded;
+            }
+        }
+
+        return null;
+    }
+
+    private static function codexSkipWhitespace(string $literal, int &$index): void
+    {
+        while (isset($literal[$index]) && ctype_space($literal[$index])) {
+            ++$index;
+        }
+    }
+
+    /** @param list<mixed> $patternTree
+     *  @return list<list<string>>
+     */
+    private static function codexPatternCombinations(array $patternTree): array
+    {
+        if ($patternTree === []) {
+            return [];
+        }
+        $combinations = [[]];
+        foreach ($patternTree as $part) {
+            if (is_string($part)) {
+                $choices = [$part];
+            } elseif (is_array($part) && array_is_list($part) && $part !== [] && count(array_filter($part, 'is_string')) === count($part)) {
+                $choices = $part;
+            } else {
+                return [];
+            }
+            if (count($combinations) * count($choices) > 256) {
+                return [];
+            }
+            $expanded = [];
+            foreach ($combinations as $prefix) {
+                foreach ($choices as $choice) {
+                    $expanded[] = [...$prefix, $choice];
+                }
+            }
+            $combinations = $expanded;
+        }
+
+        return $combinations;
+    }
+
+    /** @return non-empty-list<string> */
+    private static function codexOperationWords(string $operation): array
+    {
+        return match ($operation) {
+            'git_push' => ['git', 'push'],
+            'pr_create' => ['gh', 'pr', 'create'],
+            'pr_merge' => ['gh', 'pr', 'merge'],
+            default => throw new InvalidArgumentException('Unknown publication operation: ' . $operation),
+        };
+    }
+
+    /** @param list<string> $pattern */
+    private static function codexPrefixMayMatchOperation(array $pattern, string $operation): bool
+    {
+        $operationWords = self::codexOperationWords($operation);
+        $overlapLength = min(count($pattern), count($operationWords));
+
+        return array_slice($pattern, 0, $overlapLength) === array_slice($operationWords, 0, $overlapLength);
     }
 }

@@ -58,15 +58,15 @@ final readonly class InitSyncPolicyCommand
         $agents = $agent->isAll() ? HostPolicyProjector::supportedAgents() : [$agent->canonicalName()];
         $projector = new HostPolicyProjector($this->rootPath);
 
-        foreach ($agents as $canonicalAgent) {
-            try {
-                $result = $projector->sync($canonicalAgent, $dryRun, $force);
-            } catch (InvalidArgumentException $exception) {
-                fwrite(\STDERR, '[FAIL] sync policy [' . $canonicalAgent . ']: ' . $exception->getMessage() . "\n");
+        try {
+            $results = $projector->syncAll($agents, $dryRun, $force);
+        } catch (InvalidArgumentException $exception) {
+            fwrite(\STDERR, '[FAIL] sync policy: ' . $exception->getMessage() . "\n");
 
-                return 1;
-            }
+            return 1;
+        }
 
+        foreach ($results as $canonicalAgent => $result) {
             $prefix = $dryRun && $result['changed'] ? '[DRY-RUN]' : '[OK]';
             echo $prefix . ' sync policy [' . $canonicalAgent . ']: ' . $result['detail'] . '; path=' . $result['path'] . "\n";
             echo $this->boundaryHint($canonicalAgent) . "\n";
@@ -79,9 +79,9 @@ final readonly class InitSyncPolicyCommand
     {
         return match ($agent) {
             'claude' => '[IMPORTANT] sync policy [claude]: ' . HostPolicyProjector::claudeUserScopeAction(),
-            'codex' => '[IMPORTANT] sync policy [codex]: project rules load only after Codex trusts this repository. Agent-loop uses forbidden rules for the direct git push / gh pr create / gh pr merge prefixes, so Auto-review is not an approval path for matched commands; wrapper forms, MCP, and other authority routes remain separate.',
-            'opencode' => '[IMPORTANT] sync policy [opencode]: OpenCode --auto bypasses ask decisions, so authority-bearing remote mutations are projected as deny and must be performed outside that auto-approved path.',
-            'cursor' => '[IMPORTANT] sync policy [cursor]: .cursor/hooks.json projects shell authority policy only. The beforeShellExecution guard is fail-closed; Cursor CLI/MCP authority coverage and live execution are not claimed until their runtime evidence exists.',
+            'codex' => '[IMPORTANT] sync policy [codex]: project rules load only after Codex trusts this repository. Agent-loop projects forbidden publication rules only for operations configured as deny; host_managed operations have no agent-loop publication rule. Auto-review is not an approval path for matched commands; wrapper forms, MCP, and other authority routes remain separate.',
+            'opencode' => '[IMPORTANT] sync policy [opencode]: OpenCode --auto bypasses ask decisions, so agent-loop uses deny only for publication operations configured as deny; host_managed operations have no agent-loop publication rule.',
+            'cursor' => '[IMPORTANT] sync policy [cursor]: .cursor/hooks.json projects shell authority policy only. The beforeShellExecution guard fails closed on invalid input and enforces only publication operations configured as deny; host_managed operations have no agent-loop publication rule. Cursor CLI/MCP authority coverage and live execution are not claimed until their runtime evidence exists.',
             default => throw new InvalidArgumentException('Unsupported host policy boundary: ' . $agent),
         };
     }

@@ -59,7 +59,7 @@ final class InitWizardCommandTest extends TestCase
         self::assertSame($first, $second);
         $payload = json_decode($first, true, 512, JSON_THROW_ON_ERROR);
         self::assertSame(InitWizardCommand::SCHEMA, $payload['schema']);
-        self::assertSame(2, $payload['version']);
+        self::assertSame(3, $payload['version']);
         $order = array_merge(array_column($payload['questions'], 'order', 'id'), array_column($payload['skipped'], 'order', 'id'));
         asort($order);
         self::assertSame(InitWizardCommand::QUESTION_IDS, array_keys($order), 'Asked and skipped questions keep their fixed positions.');
@@ -72,7 +72,7 @@ final class InitWizardCommandTest extends TestCase
 
         $wizard = (new InitWizardCommand($this->root))->inspect();
 
-        self::assertSame(['map.languages', 'map.paths', 'checks.composer_scripts', 'prompting.language', 'personal.language'], array_column($wizard['questions'], 'id'));
+        self::assertSame(['map.languages', 'map.paths', 'checks.composer_scripts', 'prompting.language', 'personal.language', 'host_policy.publication.git_push', 'host_policy.publication.pr_create', 'host_policy.publication.pr_merge', 'host_policy.reason'], array_column($wizard['questions'], 'id'));
         self::assertSame([['id' => 'checks.package_scripts', 'order' => 4, 'reason' => 'no package.json']], $wizard['skipped']);
         $questions = array_column($wizard['questions'], null, 'id');
         self::assertSame(['php'], $questions['map.languages']['default']);
@@ -117,7 +117,7 @@ final class InitWizardCommandTest extends TestCase
     {
         $wizard = (new InitWizardCommand($this->root))->inspect();
 
-        self::assertSame(['map.languages', 'map.paths', 'prompting.language', 'personal.language'], array_column($wizard['questions'], 'id'));
+        self::assertSame(['map.languages', 'map.paths', 'prompting.language', 'personal.language', 'host_policy.publication.git_push', 'host_policy.publication.pr_create', 'host_policy.publication.pr_merge', 'host_policy.reason'], array_column($wizard['questions'], 'id'));
         self::assertSame(['no composer.json', 'no package.json'], array_column($wizard['skipped'], 'reason'));
         $questions = array_column($wizard['questions'], null, 'id');
         self::assertSame([], $questions['map.paths']['default']);
@@ -136,6 +136,93 @@ final class InitWizardCommandTest extends TestCase
 
         self::assertSame([], $wizard['changes']);
         self::assertSame([], $wizard['file_changes']);
+    }
+
+    public function testHostManagedWizardChoiceRequiresReasonAndReturnsOnlyAReadOnlyConfigFragment(): void
+    {
+        $wizard = new InitWizardCommand($this->root);
+        $modes = [
+            'host_policy.publication.git_push' => 'host_managed',
+            'host_policy.publication.pr_create' => 'host_managed',
+            'host_policy.publication.pr_merge' => 'deny',
+        ];
+        $incomplete = $wizard->inspect($modes);
+        $reasonQuestion = array_column($incomplete['questions'], null, 'id')['host_policy.reason'];
+        self::assertTrue($reasonQuestion['required']);
+
+        $answers = [...$modes, 'host_policy.reason' => 'The host manages publication after review.'];
+        $result = $wizard->inspect($answers);
+        $change = array_values(array_filter($result['changes'], static fn (array $change): bool => $change['id'] === 'host_policy.publication'))[0] ?? null;
+        self::assertIsArray($change);
+        self::assertSame([
+            'host_policy' => [
+                'publication' => ['git_push' => 'host_managed', 'pr_create' => 'host_managed', 'pr_merge' => 'deny'],
+                'reason' => 'The host manages publication after review.',
+            ],
+        ], $change['apply']['fragment']);
+        self::assertTrue($change['apply']['preserve_unrelated_keys']);
+        self::assertSame('not_authorized', $change['apply']['execution']);
+        self::assertFileDoesNotExist($this->root . '/.agent-loop/init.json');
+
+        [$exit, , $stderr] = $this->runWizard(['--answers=' . $this->answersFile($modes)]);
+        self::assertSame(1, $exit);
+        self::assertStringContainsString('host_policy.reason is required', $stderr);
+    }
+
+    public function testReasonOnlyBatchAnswerProposesAnAttributionUpdateForExistingHostManagedPolicy(): void
+    {
+        mkdir($this->root . '/.agent-loop', 0o775, true);
+        $current = [
+            'unrelated' => ['keep' => true],
+            'host_policy' => [
+                'publication' => ['git_push' => 'host_managed', 'pr_create' => 'deny', 'pr_merge' => 'deny'],
+                'reason' => 'The host manages branch publication.',
+            ],
+        ];
+        $configPath = $this->root . '/.agent-loop/init.json';
+        $configContent = json_encode($current, JSON_PRETTY_PRINT | JSON_THROW_ON_ERROR) . "\n";
+        file_put_contents($configPath, $configContent);
+        $answers = ['host_policy.reason' => 'The host now manages all branch publication.'];
+
+        $change = array_values(array_filter(
+            (new InitWizardCommand($this->root))->inspect($answers)['changes'],
+            static fn (array $change): bool => $change['id'] === 'host_policy.publication',
+        ))[0] ?? null;
+        self::assertIsArray($change);
+        self::assertSame([
+            'host_policy' => [
+                'publication' => ['git_push' => 'host_managed', 'pr_create' => 'deny', 'pr_merge' => 'deny'],
+                'reason' => 'The host now manages all branch publication.',
+            ],
+        ], $change['apply']['fragment']);
+        self::assertSame($configContent, file_get_contents($configPath), 'The wizard proposes the reason update without writing it.');
+
+        [$exit, $stdout, $stderr] = $this->runWizard(['--answers=' . $this->answersFile($answers)]);
+        self::assertSame(0, $exit, $stderr);
+        $result = json_decode($stdout, true, 512, JSON_THROW_ON_ERROR);
+        $batchChange = array_values(array_filter(
+            $result['changes'],
+            static fn (array $candidate): bool => $candidate['id'] === 'host_policy.publication',
+        ))[0] ?? null;
+        self::assertIsArray($batchChange);
+        self::assertSame($change['apply']['fragment'], $batchChange['apply']['fragment']);
+        self::assertSame($configContent, file_get_contents($configPath));
+    }
+
+    public function testVersionTwoAnswersPreserveAnExistingHostManagedChoice(): void
+    {
+        mkdir($this->root . '/.agent-loop', 0o775, true);
+        file_put_contents($this->root . '/.agent-loop/init.json', json_encode([
+            'host_policy' => [
+                'publication' => ['git_push' => 'host_managed', 'pr_create' => 'deny', 'pr_merge' => 'deny'],
+                'reason' => 'The host manages branch publication.',
+            ],
+        ], JSON_THROW_ON_ERROR));
+
+        [$exit, $stdout, $stderr] = $this->runWizard(['--answers=' . $this->answersFile(['prompting.language' => 'en'], 2)]);
+        self::assertSame(0, $exit, $stderr);
+        $result = json_decode($stdout, true, 512, JSON_THROW_ON_ERROR);
+        self::assertSame([], array_values(array_filter($result['changes'], static fn (array $change): bool => str_starts_with($change['id'], 'host_policy.'))));
     }
 
     public function testProjectLanguageChangeRoutesToTheEvidenceGuardedApplyCommand(): void
@@ -232,6 +319,7 @@ final class InitWizardCommandTest extends TestCase
             ['map.paths' => ['missing']],
             ['prompting.language' => 'DE_de'],
             ['checks.composer_scripts' => ['ci']],
+            ['host_policy.publication.git_push' => 'allow'],
         ];
         foreach ($cases as $answers) {
             [$exit, $stdout, $stderr] = $this->runWizard(['--answers=' . $this->answersFile($answers)]);
@@ -340,6 +428,8 @@ final class InitWizardCommandTest extends TestCase
         [$exit, $stdout] = $this->runWizard(['--answers=' . $this->answersFile(['personal.language' => 'de'], 1)]);
         self::assertSame(0, $exit);
         self::assertStringContainsString($warning, implode("\n", json_decode($stdout, true, 512, JSON_THROW_ON_ERROR)['warnings']));
+        self::assertStringContainsString('Write version 3 to confirm.', $stdout);
+        self::assertStringNotContainsString('Write version 2 to confirm.', $stdout);
 
         foreach ([[['personal.language' => 'de'], 2], [['prompting.language' => 'de'], 1]] as [$answers, $version]) {
             [, $stdout] = $this->runWizard(['--answers=' . $this->answersFile($answers, $version)]);

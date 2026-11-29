@@ -605,10 +605,14 @@ final readonly class RepositorySetupService
             integration: $integration,
             policyDetail: $policy['detail'],
             policyPath: $policy['path'],
-            runtimeBoundary: $this->runtimeBoundary($host),
+            runtimeBoundary: $this->runtimeBoundary($host, $policy['publication']),
             nextActionKind: $next['kind'],
             nextAction: $next['action'],
             contributors: $contributors,
+            publicationPolicy: $policy['publication'],
+            publicationReason: $policy['reason'],
+            residualRestrictions: $policy['residual_restrictions'],
+            policyWarnings: $policy['config_warnings'],
         );
     }
 
@@ -671,15 +675,24 @@ final readonly class RepositorySetupService
     }
 
     /**
-     * @return array{status:'ready'|'missing'|'conflict'|'manual'|'unsupported',path:non-empty-string|null,detail:non-empty-string}
+     * @return array{status:'ready'|'missing'|'conflict'|'manual'|'unsupported'|'waived',path:non-empty-string|null,detail:non-empty-string,publication:array{git_push:'deny'|'host_managed',pr_create:'deny'|'host_managed',pr_merge:'deny'|'host_managed'},reason:string|null,residual_restrictions:list<array{operation:string,path:non-empty-string,rule:string,proposed_action:'remove_exact_rule'|'review_manually'}>,config_warnings:list<string>}
      */
     private function policyStatus(string $host): array
     {
         if (!in_array($host, HostPolicyProjector::supportedAgents(), true)) {
+            $config = (new InitConfigLoader($this->rootPath))->load((new ProjectLayout($this->rootPath))->configPath());
+
             return [
                 'status' => 'unsupported',
                 'path' => null,
                 'detail' => 'agent-loop has no repository policy projector for ' . $host . '; authority controls remain host/user owned',
+                'publication' => $config['host_policy']['publication'],
+                'reason' => $config['host_policy']['reason'],
+                'residual_restrictions' => [],
+                'config_warnings' => array_values(array_filter(
+                    $config['warnings'],
+                    static fn (string $warning): bool => str_contains($warning, 'host_policy'),
+                )),
             ];
         }
 
@@ -751,7 +764,7 @@ final readonly class RepositorySetupService
     }
 
     /**
-     * @param array{status:'ready'|'missing'|'conflict'|'manual'|'unsupported',path:non-empty-string|null,detail:non-empty-string} $policy
+     * @param array{status:'ready'|'missing'|'conflict'|'manual'|'unsupported'|'waived',path:non-empty-string|null,detail:non-empty-string,publication:array{git_push:'deny'|'host_managed',pr_create:'deny'|'host_managed',pr_merge:'deny'|'host_managed'},reason:string|null,residual_restrictions:list<array{operation:string,path:non-empty-string,rule:string,proposed_action:'remove_exact_rule'|'review_manually'}>,config_warnings:list<string>} $policy
      * @param non-empty-string|null $gitIntegrationAction
      * @return array{kind:RepositorySetupNextActionKind,action:non-empty-string|null}
      */
@@ -793,6 +806,34 @@ final readonly class RepositorySetupService
             ];
         }
 
+        if ($policy['residual_restrictions'] !== []) {
+            $manualReview = array_values(array_filter(
+                $policy['residual_restrictions'],
+                static fn (array $item): bool => $item['proposed_action'] === 'review_manually',
+            ));
+            if ($manualReview !== []) {
+                $residual = implode('; ', array_map(
+                    static fn (array $item): string => $item['rule'] . ' at ' . $item['path'] . ' overlaps ' . $item['operation'],
+                    $manualReview,
+                ));
+
+                return [
+                    'kind' => RepositorySetupNextActionKind::HOST_WORK,
+                    'action' => 'Manual review required for retained broader publication restrictions. Agent-loop cannot safely remove the listed rule without risking unrelated owner permissions. Preserve the rule, review its scope, and rerun host-status: ' . $residual,
+                ];
+            }
+
+            $residual = implode('; ', array_map(
+                static fn (array $item): string => $item['proposed_action'] . ': ' . $item['rule'] . ' at ' . $item['path'] . ' for ' . $item['operation'],
+                $policy['residual_restrictions'],
+            ));
+
+            return [
+                'kind' => RepositorySetupNextActionKind::HOST_WORK,
+                'action' => 'Review this read-only migration proposal. Agent-loop preserves the restrictions. Only after separate owner confirmation, remove exactly the listed rule from its listed path, then rerun host-status: ' . $residual,
+            ];
+        }
+
         if ($integration->gitIntegration === RepositorySetupIntegrationState::MISSING && $gitIntegrationAction !== null) {
             $activation = new RepositoryActivation($this->rootPath);
             if ($activation->declaresGitHookPolicy() && $activation->hooksPathRunsOtherHooks($activation->gitHooksDirectory())) {
@@ -823,19 +864,44 @@ final readonly class RepositorySetupService
         return ['status' => 'ready', 'action' => null];
     }
 
-    /** @return non-empty-string */
-    private function runtimeBoundary(string $host): string
+    /**
+     * @param array{git_push: 'deny'|'host_managed', pr_create: 'deny'|'host_managed', pr_merge: 'deny'|'host_managed'} $publication
+     * @return non-empty-string
+     */
+    private function runtimeBoundary(string $host, array $publication): string
     {
-        return match ($host) {
+        $boundary = match ($host) {
             'claude' => HostPolicyProjector::claudeUserScopeAction(),
-            'codex' => 'Codex loads project rules only from a trusted project config layer. Agent-loop projects forbidden rules for the direct git push / gh pr create / gh pr merge command prefixes, so Auto-review cannot turn matched commands into an approval path. Project trust remains host/user owned; wrapper forms, MCP, and other authority routes remain separate and unclaimed.',
-            'opencode' => 'OpenCode --auto automatically approves ask decisions. The projected agent-loop remote-mutation rules use deny because deny remains effective under --auto.',
+            'codex' => 'Codex loads project rules only from a trusted project config layer. Project trust remains host/user owned; Auto-review cannot turn matched forbidden commands into an approval path. Wrapper forms, MCP, and other authority routes remain separate and unclaimed.',
+            'opencode' => 'OpenCode --auto automatically approves ask decisions; deny remains effective under --auto.',
             'copilot' => 'agent-loop projects portable instructions, skills, and agents for Copilot, but does not claim a repository-native authority policy projector for this host.',
             'gemini' => 'agent-loop projects portable instructions, skills, and agents for Gemini CLI, but does not claim a repository-native authority policy projector for this host.',
             'antigravity' => 'agent-loop projects portable instructions, skills, and agents for Antigravity. Runtime auto-detection is unavailable, and authority controls remain host/user owned.',
             'cursor' => 'agent-loop projects AGENTS.md, native Cursor skills and agents, read-only role metadata, and a fail-closed beforeShellExecution shell authority guard in .cursor/hooks.json. Cursor CLI policy and MCP authority coverage are separate and unclaimed. Runtime auto-detection and live hook/read-only enforcement remain unverified; select Cursor explicitly until Slice 3 supplies runtime evidence.',
             default => throw new InvalidArgumentException('Unsupported self-discovery host: ' . $host),
         };
+
+        if (!in_array($host, HostPolicyProjector::supportedAgents(), true)) {
+            return $boundary;
+        }
+
+        $labels = [
+            'git_push' => 'git push',
+            'pr_create' => 'gh pr create',
+            'pr_merge' => 'gh pr merge',
+        ];
+        $denied = [];
+        foreach ($publication as $operation => $mode) {
+            if ($mode === 'deny') {
+                $denied[] = $labels[$operation];
+            }
+        }
+
+        $publicationBoundary = $denied === []
+            ? 'No agent-loop publication deny rules are projected; host_managed operations remain under project/host control.'
+            : 'Agent-loop publication denials cover only ' . implode(', ', $denied) . '; host_managed operations remain under project/host control.';
+
+        return $boundary . ' ' . $publicationBoundary;
     }
 
     private function skillsRoot(string $host): string

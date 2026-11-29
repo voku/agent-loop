@@ -44,7 +44,8 @@ final readonly class InitConfigLoader
      *         control_plane: array{enabled: bool, host: string, port: int}
      *     },
      *     workflow: array{future_work: array{mode: 'focus'|'discover'|'invest', max_follow_up_slices: int}},
-     *     runtime: array{container: array<'service'|'image'|'workdir'|'user', non-empty-string>}
+     *     runtime: array{container: array<'service'|'image'|'workdir'|'user', non-empty-string>},
+     *     host_policy: array{present: bool, valid: bool, publication: array{git_push: 'deny'|'host_managed', pr_create: 'deny'|'host_managed', pr_merge: 'deny'|'host_managed'}, reason: string|null}
      * }
      *
      * Optional already-read content lets security-conscious callers inspect a
@@ -91,6 +92,12 @@ final readonly class InitConfigLoader
                 ],
             ],
             'runtime' => ['container' => []],
+            'host_policy' => [
+                'present' => false,
+                'valid' => true,
+                'publication' => ['git_push' => 'deny', 'pr_create' => 'deny', 'pr_merge' => 'deny'],
+                'reason' => null,
+            ],
         ];
 
         if ($configPath === null || trim($configPath) === '') {
@@ -98,20 +105,41 @@ final readonly class InitConfigLoader
         }
 
         $absoluteConfigPath = $this->resolvePath($configPath);
-        if ($contentOverride === null && !is_file($absoluteConfigPath)) {
+        if ($contentOverride === null && !file_exists($absoluteConfigPath) && !is_link($absoluteConfigPath)) {
             return $result;
         }
 
-        $content = $contentOverride ?? file_get_contents($absoluteConfigPath);
+        if ($contentOverride === null && (!is_file($absoluteConfigPath) || !is_readable($absoluteConfigPath))) {
+            $result['host_policy'] = $this->invalidHostPolicy(
+                $result['warnings'],
+                '[WARN] init config: init.json is not a readable file',
+            );
+
+            return $result;
+        }
+
+        $content = $contentOverride ?? @file_get_contents($absoluteConfigPath);
         if (!is_string($content)) {
-            $result['warnings'][] = '[WARN] init config: invalid JSON';
+            $result['host_policy'] = $this->invalidHostPolicy($result['warnings'], '[WARN] init config: invalid JSON');
+
+            return $result;
+        }
+
+        $decodedShape = json_decode($content);
+        if (json_last_error() !== JSON_ERROR_NONE) {
+            $result['host_policy'] = $this->invalidHostPolicy($result['warnings'], '[WARN] init config: invalid JSON');
+
+            return $result;
+        }
+        if (!$decodedShape instanceof stdClass) {
+            $result['host_policy'] = $this->invalidHostPolicy($result['warnings'], '[WARN] init config: root must be a JSON object');
 
             return $result;
         }
 
         $decoded = json_decode($content, true);
         if (!is_array($decoded)) {
-            $result['warnings'][] = '[WARN] init config: invalid JSON';
+            $result['host_policy'] = $this->invalidHostPolicy($result['warnings'], '[WARN] init config: invalid JSON');
 
             return $result;
         }
@@ -232,13 +260,13 @@ final readonly class InitConfigLoader
             }
         }
 
-        $decodedShape = json_decode($content);
-        if ($decodedShape instanceof stdClass && property_exists($decodedShape, 'map')) {
+        $result['host_policy'] = $this->readHostPolicy($decodedShape, $result['warnings']);
+        if (property_exists($decodedShape, 'map')) {
             $result['map'] = (new InitMapSettings())->read($decodedShape->map, $result['warnings']);
         }
 
-        $promptingShape = $decodedShape instanceof stdClass ? ($decodedShape->prompting ?? null) : null;
-        if ($decodedShape instanceof stdClass && property_exists($decodedShape, 'prompting')) {
+        $promptingShape = $decodedShape->prompting ?? null;
+        if (property_exists($decodedShape, 'prompting')) {
             if (!$promptingShape instanceof stdClass) {
                 $result['warnings'][] = '[WARN] init config: prompting must be an object';
             } else {
@@ -272,7 +300,7 @@ final readonly class InitConfigLoader
                 }
             }
         }
-        $hasInteraction = $decodedShape instanceof stdClass && property_exists($decodedShape, 'interaction');
+        $hasInteraction = property_exists($decodedShape, 'interaction');
         $interactionShape = $hasInteraction ? $decodedShape->interaction : null;
         $interaction = $decoded['interaction'] ?? null;
         if ($hasInteraction && !$interactionShape instanceof stdClass) {
@@ -387,7 +415,7 @@ final readonly class InitConfigLoader
             }
         }
 
-        $hasWorkflow = $decodedShape instanceof stdClass && property_exists($decodedShape, 'workflow');
+        $hasWorkflow = property_exists($decodedShape, 'workflow');
         $workflowShape = $hasWorkflow ? $decodedShape->workflow : null;
         $workflow = $decoded['workflow'] ?? null;
         if ($hasWorkflow && !$workflowShape instanceof stdClass) {
@@ -421,7 +449,7 @@ final readonly class InitConfigLoader
             }
         }
 
-        $hasRuntime = $decodedShape instanceof stdClass && property_exists($decodedShape, 'runtime');
+        $hasRuntime = property_exists($decodedShape, 'runtime');
         $runtimeShape = $hasRuntime ? $decodedShape->runtime : null;
         $runtime = $decoded['runtime'] ?? null;
         if ($hasRuntime && !$runtimeShape instanceof stdClass) {
@@ -502,5 +530,92 @@ final readonly class InitConfigLoader
         }
 
         return rtrim($this->rootPath, '/') . '/' . ltrim($path, '/');
+    }
+
+    /**
+     * @param list<string> $warnings
+     *
+     * @return array{present: true, valid: false, publication: array{git_push: 'deny', pr_create: 'deny', pr_merge: 'deny'}, reason: null}
+     */
+    private function invalidHostPolicy(array &$warnings, string $warning): array
+    {
+        $warnings[] = $warning;
+        $warnings[] = '[WARN] init config: host_policy cannot be safely projected from an invalid config';
+
+        return [
+            'present' => true,
+            'valid' => false,
+            'publication' => ['git_push' => 'deny', 'pr_create' => 'deny', 'pr_merge' => 'deny'],
+            'reason' => null,
+        ];
+    }
+
+    /** @param list<string> $warnings
+     *  @return array{present: bool, valid: bool, publication: array{git_push: 'deny'|'host_managed', pr_create: 'deny'|'host_managed', pr_merge: 'deny'|'host_managed'}, reason: string|null}
+     */
+    private function readHostPolicy(?stdClass $root, array &$warnings): array
+    {
+        $defaults = [
+            'present' => false,
+            'valid' => true,
+            'publication' => ['git_push' => 'deny', 'pr_create' => 'deny', 'pr_merge' => 'deny'],
+            'reason' => null,
+        ];
+        if ($root === null || !property_exists($root, 'host_policy')) {
+            return $defaults;
+        }
+
+        $defaults['present'] = true;
+        $invalid = static function (string $message) use (&$warnings, &$defaults): array {
+            $warnings[] = '[WARN] init config: ' . $message;
+            $defaults['valid'] = false;
+            $defaults['publication'] = ['git_push' => 'deny', 'pr_create' => 'deny', 'pr_merge' => 'deny'];
+            $defaults['reason'] = null;
+
+            return $defaults;
+        };
+
+        $policy = $root->host_policy;
+        if (!$policy instanceof stdClass) {
+            return $invalid('host_policy must be an object');
+        }
+        foreach (array_keys(get_object_vars($policy)) as $key) {
+            if (!in_array($key, ['publication', 'reason'], true)) {
+                return $invalid('host_policy contains an unknown setting: ' . $key);
+            }
+        }
+        if (!property_exists($policy, 'publication') || !$policy->publication instanceof stdClass) {
+            return $invalid('host_policy.publication must be an object');
+        }
+
+        $publication = $policy->publication;
+        foreach (array_keys(get_object_vars($publication)) as $key) {
+            if (!in_array($key, ['git_push', 'pr_create', 'pr_merge'], true)) {
+                return $invalid('host_policy.publication contains an unknown operation: ' . $key);
+            }
+        }
+        foreach (['git_push', 'pr_create', 'pr_merge'] as $operation) {
+            if (!property_exists($publication, $operation)) {
+                continue;
+            }
+            $value = $publication->{$operation};
+            if (!is_string($value) || !in_array($value, ['deny', 'host_managed'], true)) {
+                return $invalid('host_policy.publication.' . $operation . ' must be deny or host_managed');
+            }
+            $defaults['publication'][$operation] = $value;
+        }
+
+        $hasWaiver = in_array('host_managed', $defaults['publication'], true);
+        if (property_exists($policy, 'reason')) {
+            if (!is_string($policy->reason) || trim($policy->reason) === '') {
+                return $invalid('host_policy.reason must be a non-empty string');
+            }
+            $defaults['reason'] = trim($policy->reason);
+        }
+        if ($hasWaiver && $defaults['reason'] === null) {
+            return $invalid('host_policy.reason is required when a publication operation is host_managed');
+        }
+
+        return $defaults;
     }
 }

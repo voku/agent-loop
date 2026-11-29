@@ -104,6 +104,42 @@ hash.
 This is **not** a generic arbitrary-field JSON patch API, a way to execute
 Composer scripts, or authority to change tool exclusions and approval limits.
 
+## Project publication policy
+
+Projects default to denying direct `git push`, `gh pr create` and `gh pr merge`
+for the supported Codex, Claude Code, OpenCode and Cursor project integrations.
+Each operation can instead be declared `host_managed` in `.agent-loop/init.json`:
+
+```json
+{
+  "host_policy": {
+    "publication": {
+      "git_push": "host_managed",
+      "pr_create": "host_managed",
+      "pr_merge": "deny"
+    },
+    "reason": "The host manages branch publication and pull request creation after review."
+  }
+}
+```
+
+Any omitted operation remains `deny`. A non-empty reason is required when one
+or more operations are `host_managed`. This is a project-recorded decision, not
+an authenticated permission: agents may publish directly under the host's own
+rules. It does not change Loop approval, merge or exact-head CI gates.
+
+`init host-status` reports each configured operation, the reason, and any
+existing host rule that still denies a host-managed operation. `init
+sync-policy` does not add rules for host-managed operations and never removes
+existing project rules or hooks. A residual denial is a read-only migration
+preview: JSON reports `proposed_action: remove_exact_rule` with the exact path
+and rule, and text plus `next_action` show the same target. The setup route
+returns `host_work`; after separate owner confirmation, edit only that rule
+through the owning host configuration, then rerun `init host-status`.
+`sync-policy --force` never applies the migration. Invalid policy
+configuration emits a warning and is treated as the default deny policy; sync
+stops before writing.
+
 ## Deliberate boundaries
 
 This command **never writes**, runs Composer, executes PHP-CS-Fixer configs, calls a model, changes host policy, alters the review Attention safeguard, or installs tooling. It can safely inspect a Finder configuration's *presence*, not its effective execution-dependent scope.

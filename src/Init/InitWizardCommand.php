@@ -31,11 +31,11 @@ use voku\AgentMap\IO\SourceLanguage;
 final readonly class InitWizardCommand
 {
     public const string SCHEMA = 'agent-loop.setup-wizard';
-    /** Version 2: personal.language is the user's default language (version 1: the host session's). */
-    public const int VERSION = 2;
+    /** Version 3 adds explicit per-operation host publication policy questions. */
+    public const int VERSION = 3;
 
     /** Answers files of both versions share one shape. */
-    private const array ANSWERS_VERSIONS = [1, 2];
+    private const array ANSWERS_VERSIONS = [1, 2, 3];
 
     /** What answering a question touches; nothing runs without confirmation. */
     private const array CONSEQUENCES = [
@@ -45,6 +45,10 @@ final readonly class InitWizardCommand
         'checks.package_scripts' => 'Lists the scripts as Contract validation candidates; nothing is executed.',
         'prompting.language' => 'Changes prompting.language in .agent-loop/init.json through setup apply after confirmation; it applies to everyone working on this project.',
         'personal.language' => 'Changes only your own default language in your user state directory through workflow interaction --default-language after confirmation; never tracked project config.',
+        'host_policy.publication.git_push' => 'Sets whether agent-loop projects a deny rule for direct git push; host_managed lets the host decide and agents may publish directly.',
+        'host_policy.publication.pr_create' => 'Sets whether agent-loop projects a deny rule for gh pr create; host_managed lets the host decide and agents may publish directly.',
+        'host_policy.publication.pr_merge' => 'Sets whether agent-loop projects a deny rule for gh pr merge; host_managed lets the host decide and agents may merge directly.',
+        'host_policy.reason' => 'Records why this project manages publication permissions; it is attribution, not authenticated permission.',
     ];
 
     /** Stable IDs in their fixed order. A new question gets a new ID and a new schema version. */
@@ -55,6 +59,10 @@ final readonly class InitWizardCommand
         'checks.package_scripts',
         'prompting.language',
         'personal.language',
+        'host_policy.publication.git_push',
+        'host_policy.publication.pr_create',
+        'host_policy.publication.pr_merge',
+        'host_policy.reason',
     ];
 
     /** How a skipped optional question is recorded in the normalized answers. */
@@ -97,8 +105,22 @@ final readonly class InitWizardCommand
                 }))->run();
             }
             $result = $next ? $this->next($answers ?? []) : $this->inspect($answers);
+            if (!$next && $answers !== null) {
+                $reasonRequired = false;
+                $currentReason = null;
+                foreach ($result['questions'] as $question) {
+                    if ($question['id'] === 'host_policy.reason') {
+                        $reasonRequired = $question['required'];
+                        $currentReason = $question['current'];
+                        break;
+                    }
+                }
+                if ($reasonRequired && $currentReason === null && !array_key_exists('host_policy.reason', $answers)) {
+                    throw new InvalidArgumentException('host_policy.reason is required when a publication operation is host_managed.');
+                }
+            }
             if ($answersVersion === 1 && array_key_exists('personal.language', $answers ?? [])) {
-                $result['warnings'][] = '[WARN] setup wizard: this version 1 answers file sets personal.language, which now means your default language for every host session (version 1: this host session only). Write version 2 to confirm.';
+                $result['warnings'][] = '[WARN] setup wizard: this version 1 answers file sets personal.language, which now means your default language for every host session (version 1: this host session only). Write version 3 to confirm.';
             }
             echo self::encode($result) . "\n";
 
@@ -173,7 +195,7 @@ final readonly class InitWizardCommand
         $skipped = [];
         // An init.json that is not valid JSON is ignored by every reader; its values are defaults, not configuration.
         $configUnreadable = in_array('[WARN] init config: invalid JSON', $config['warnings'], true);
-        foreach ($this->questions($evidence, $config, $configUnreadable, $preference, $defaultLanguage) as $order => $question) {
+        foreach ($this->questions($evidence, $config, $configUnreadable, $preference, $defaultLanguage, $answers ?? []) as $order => $question) {
             $question = ['order' => $order + 1, ...$question];
             if (isset($question['skipped_because'])) {
                 $skipped[] = ['id' => $question['id'], 'order' => $question['order'], 'reason' => $question['skipped_because']];
@@ -205,9 +227,10 @@ final readonly class InitWizardCommand
     /**
      * @param array<string, mixed> $evidence
      * @param array<string, mixed> $config
+     * @param array<string, mixed> $answers
      * @return list<array<string, mixed>>
      */
-    private function questions(array $evidence, array $config, bool $configUnreadable, ?InteractionPreference $preference, ?string $defaultLanguage): array
+    private function questions(array $evidence, array $config, bool $configUnreadable, ?InteractionPreference $preference, ?string $defaultLanguage, array $answers = []): array
     {
         $languageWarning = array_intersect(['[WARN] init config: prompting.language must be a BCP 47 language tag', '[WARN] init config: prompting must be an object'], $config['warnings']) !== [];
         $map = $evidence['map'];
@@ -215,6 +238,15 @@ final readonly class InitWizardCommand
         $mapPaths = array_values(array_unique([...$map['paths'], ...($map['typescript_paths'] ?? [])]));
         $composerScripts = $evidence['quality']['composer_scripts'];
         $packageScripts = $evidence['quality']['package_scripts'] ?? [];
+
+        $policyModes = $config['host_policy']['publication'];
+        $answerModes = [];
+        foreach (['git_push', 'pr_create', 'pr_merge'] as $operation) {
+            $id = 'host_policy.publication.' . $operation;
+            $answerModes[$operation] = $this->selectedTextAnswer($answers, $id, $policyModes[$operation]) ?? $policyModes[$operation];
+        }
+        $reasonRequired = in_array('host_managed', $answerModes, true);
+        $reason = $this->selectedTextAnswer($answers, 'host_policy.reason', $config['host_policy']['reason']);
 
         return [
             $this->question('map.languages', 'project', 'multi_choice', true, 'Which languages should agent-map index?', [
@@ -247,6 +279,29 @@ final readonly class InitWizardCommand
                 // A language set for this session only still wins over the default while it lasts.
                 'session_override' => $preference?->language,
                 'storage' => 'your default language in the user state directory; never tracked project config',
+            ]),
+            ...array_map(function (string $operation) use ($policyModes, $config): array {
+                $id = 'host_policy.publication.' . $operation;
+                $human = match ($operation) {
+                    'git_push' => 'direct git push',
+                    'pr_create' => 'gh pr create',
+                    'pr_merge' => 'gh pr merge',
+                };
+
+                return $this->question($id, 'project', 'enum', true, 'How should project setup handle ' . $human . '?', [
+                    'options' => ['deny', 'host_managed'],
+                    'default' => $policyModes[$operation],
+                    'default_source' => $config['host_policy']['present'] ? '.agent-loop/init.json' : 'agent-loop default',
+                    'current' => $policyModes[$operation],
+                    'current_source' => $config['host_policy']['present'] ? '.agent-loop/init.json' : 'default_deny',
+                ]);
+            }, ['git_push', 'pr_create', 'pr_merge']),
+            $this->question('host_policy.reason', 'project', 'text', $reasonRequired, 'Why does this project manage its host publication permissions?', [
+                'default' => $config['host_policy']['reason'],
+                'default_source' => $config['host_policy']['reason'] === null ? 'no_recorded_reason' : '.agent-loop/init.json',
+                'current' => $config['host_policy']['reason'],
+                'current_source' => $config['host_policy']['reason'] === null ? 'not_recorded' : '.agent-loop/init.json',
+                'note' => 'This reason records attribution. It is not an authenticated permission or an agent-loop approval.',
             ]),
         ];
     }
@@ -293,7 +348,10 @@ final readonly class InitWizardCommand
         if ($question['current'] !== null) {
             $actions[] = ['action' => 'keep', 'value' => $question['current'], 'effect' => 'No change.'];
         }
-        if ($question['default'] !== [] || !$question['required']) {
+        $hasDefault = $question['default'] !== null
+            && ($question['default'] !== [] || !$question['required'])
+            && !($question['kind'] === 'text' && $question['default'] === '');
+        if ($hasDefault) {
             $actions[] = ['action' => 'recommended', 'value' => $question['default'], 'effect' => $recommendedProposes ? $consequence : 'No change.'];
         }
         $actions[] = ['action' => 'change', 'effect' => $consequence];
@@ -397,6 +455,20 @@ final readonly class InitWizardCommand
         }
 
         $isLanguage = in_array($question['kind'], ['bcp47', 'bcp47_or_inherit'], true);
+        if ($question['kind'] === 'enum') {
+            if (!is_string($value) || !in_array($value, $question['options'], true)) {
+                throw new InvalidArgumentException($id . ' accepts only: ' . implode(', ', $question['options']) . '.');
+            }
+
+            return $value;
+        }
+        if ($question['kind'] === 'text') {
+            if (!is_string($value) || trim($value) === '') {
+                throw new InvalidArgumentException($id . ' must be a non-empty string.');
+            }
+
+            return trim($value);
+        }
         if ($isLanguage ? !is_string($value) : !is_array($value) || !array_is_list($value)) {
             throw new InvalidArgumentException($id . ($isLanguage ? ' must be a BCP 47 language tag such as de-DE or en.' : ' must be a list.'));
         }
@@ -425,6 +497,29 @@ final readonly class InitWizardCommand
         }
 
         return array_values(array_intersect($options, $value));
+    }
+
+    /** @param array<string, mixed> $answers */
+    private function selectedTextAnswer(array $answers, string $id, ?string $fallback): ?string
+    {
+        if (!array_key_exists($id, $answers)) {
+            return $fallback;
+        }
+
+        $answer = $answers[$id];
+        if (is_string($answer)) {
+            return $answer;
+        }
+        if (!is_array($answer) || array_is_list($answer)) {
+            return $fallback;
+        }
+
+        return match ($answer['action'] ?? null) {
+            'keep', 'recommended' => $fallback,
+            'change' => is_string($answer['value'] ?? null) ? $answer['value'] : null,
+            'skip' => null,
+            default => $fallback,
+        };
     }
 
     /**
@@ -530,6 +625,46 @@ final readonly class InitWizardCommand
                 'after' => $answers['personal.language'],
                 'apply' => $this->personalLanguageApply($session, $hasSharedDefault, $answers['personal.language']),
             ];
+        }
+
+        $publicationOperations = ['git_push', 'pr_create', 'pr_merge'];
+        $publicationAnswers = [];
+        $currentModes = [];
+        $hasPublicationAnswer = false;
+        foreach ($publicationOperations as $operation) {
+            $id = 'host_policy.publication.' . $operation;
+            $currentModes[$operation] = $byId[$id]['current'];
+            if (isset($answers[$id]) && is_string($answers[$id])) {
+                $hasPublicationAnswer = true;
+                $publicationAnswers[$operation] = $answers[$id];
+            } else {
+                $publicationAnswers[$operation] = $currentModes[$operation];
+            }
+        }
+        $hasReasonAnswer = array_key_exists('host_policy.reason', $answers);
+        if ($hasPublicationAnswer || $hasReasonAnswer) {
+            $reason = $answers['host_policy.reason'] ?? $byId['host_policy.reason']['current'];
+            $hasHostManaged = in_array('host_managed', $publicationAnswers, true);
+            if ((!$hasHostManaged || (is_string($reason) && trim($reason) !== ''))
+                && ($publicationAnswers !== $currentModes || ($hasHostManaged && $reason !== $byId['host_policy.reason']['current']))) {
+                $fragment = ['publication' => $publicationAnswers];
+                if (is_string($reason) && trim($reason) !== '') {
+                    $fragment['reason'] = trim($reason);
+                }
+                $changes[] = [
+                    'id' => 'host_policy.publication',
+                    'target' => '.agent-loop/init.json',
+                    'pointer' => '/host_policy',
+                    'before' => ['publication' => $currentModes, 'reason' => $byId['host_policy.reason']['current']],
+                    'after' => $fragment,
+                    'apply' => [
+                        'status' => 'manual_review',
+                        'fragment' => ['host_policy' => $fragment],
+                        'preserve_unrelated_keys' => true,
+                        'execution' => 'not_authorized',
+                    ],
+                ];
+            }
         }
 
         foreach ($changes as $index => $change) {

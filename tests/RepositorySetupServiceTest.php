@@ -13,6 +13,7 @@ use voku\AgentLoop\Init\HostRuntimeProbe;
 use voku\AgentLoop\Init\InitHostStatusCommand;
 use voku\AgentLoop\Init\RepositorySetupIntegrationState;
 use voku\AgentLoop\Init\RepositorySetupNextActionKind;
+use voku\AgentLoop\Init\RepositorySetupOperation;
 use voku\AgentLoop\Init\RepositorySetupRuntimeState;
 use voku\AgentLoop\Init\RepositorySetupSelection;
 use voku\AgentLoop\Init\RepositorySetupService;
@@ -72,6 +73,65 @@ final class RepositorySetupServiceTest extends TestCase
         }
         self::assertIsArray($cli);
         self::assertSame($projection->toArray(), $cli);
+    }
+
+    public function testFullyWaivedPolicyIsAConvergedSetupStateWithoutSyncOperation(): void
+    {
+        mkdir($this->root . '/.agent-loop', 0o775, true);
+        file_put_contents($this->root . '/.agent-loop/init.json', json_encode([
+            'host_policy' => [
+                'publication' => ['git_push' => 'host_managed', 'pr_create' => 'host_managed', 'pr_merge' => 'host_managed'],
+                'reason' => 'The host owns all publication decisions.',
+            ],
+        ], JSON_THROW_ON_ERROR));
+        $service = new RepositorySetupService($this->root, new HostRuntimeProbe($this->binRoot, self::pathExt()));
+
+        $projection = $service->overview('opencode');
+        self::assertNotNull($projection->integration);
+        self::assertSame(RepositorySetupIntegrationState::WAIVED, $projection->integration->policy);
+        self::assertSame(['git_push' => 'host_managed', 'pr_create' => 'host_managed', 'pr_merge' => 'host_managed'], $projection->publicationPolicy);
+        self::assertSame('The host owns all publication decisions.', $projection->publicationReason);
+        self::assertStringNotContainsString('sync-policy', (string) $projection->nextAction);
+        self::assertNotContains(RepositorySetupOperation::SYNC_POLICY, $service->legalOperations('opencode'));
+    }
+
+    public function testCursorMissingReferencedScriptConvergesUnderAllWaivedPolicy(): void
+    {
+        $this->createExecutable('cursor');
+        mkdir($this->root . '/.agent-loop', 0o775, true);
+        file_put_contents($this->root . '/.agent-loop/init.json', json_encode([
+            'host_policy' => [
+                'publication' => ['git_push' => 'host_managed', 'pr_create' => 'host_managed', 'pr_merge' => 'host_managed'],
+                'reason' => 'The host owns all publication decisions.',
+            ],
+        ], JSON_THROW_ON_ERROR));
+        mkdir($this->root . '/.cursor/hooks', 0o775, true);
+        $hooksPath = $this->root . '/.cursor/hooks.json';
+        $originalHooks = json_encode([
+            'version' => 1,
+            'hooks' => ['beforeShellExecution' => [[
+                'command' => 'php .cursor/hooks/authority_policy.php',
+                'timeout' => 10,
+                'failClosed' => true,
+            ]]],
+        ], JSON_PRETTY_PRINT | JSON_THROW_ON_ERROR) . "\n";
+        file_put_contents($hooksPath, $originalHooks);
+
+        $service = new RepositorySetupService($this->root, new HostRuntimeProbe($this->binRoot, self::pathExt()));
+        $before = $service->overview('cursor');
+
+        self::assertNotNull($before->integration);
+        self::assertSame(RepositorySetupIntegrationState::MISSING, $before->integration->policy);
+        self::assertContains(RepositorySetupOperation::SYNC_POLICY, $service->legalOperations('cursor'));
+
+        $service->syncPolicy('cursor');
+        $after = $service->overview('cursor');
+
+        self::assertNotNull($after->integration);
+        self::assertSame(RepositorySetupIntegrationState::WAIVED, $after->integration->policy);
+        self::assertNotContains(RepositorySetupOperation::SYNC_POLICY, $service->legalOperations('cursor'));
+        self::assertFileExists($this->root . '/.cursor/hooks/authority_policy.php');
+        self::assertSame($originalHooks, file_get_contents($hooksPath));
     }
 
     public function testAmbiguousRuntimeSelectionRemainsAnExplicitDecision(): void

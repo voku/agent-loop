@@ -96,7 +96,9 @@ final readonly class InitWizardInteractive
     {
         $actions = array_column($question['actions'], 'action');
         if ($line === '') {
-            $line = in_array('keep', $actions, true) ? 'k' : 'r';
+            $line = in_array('keep', $actions, true)
+                ? 'k'
+                : (in_array('recommended', $actions, true) ? 'r' : (in_array('skip', $actions, true) ? 's' : ''));
         }
 
         return match ($line) {

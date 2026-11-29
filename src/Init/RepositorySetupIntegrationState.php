@@ -7,6 +7,7 @@ namespace voku\AgentLoop\Init;
 enum RepositorySetupIntegrationState: string
 {
     case READY = 'ready';
+    case WAIVED = 'waived';
     case MISSING = 'missing';
     case CONFLICT = 'conflict';
     case MANUAL = 'manual';

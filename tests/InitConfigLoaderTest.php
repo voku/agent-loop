@@ -149,6 +149,87 @@ final class InitConfigLoaderTest extends TestCase
         ], $config['warnings']);
     }
 
+    public function testPublicationPolicyDefaultsPerOperationAndRequiresAReasonForHostManagedModes(): void
+    {
+        $root = $this->tempDir();
+        $loader = new InitConfigLoader($root);
+
+        $default = $loader->load(null);
+        self::assertSame([
+            'present' => false,
+            'valid' => true,
+            'publication' => ['git_push' => 'deny', 'pr_create' => 'deny', 'pr_merge' => 'deny'],
+            'reason' => null,
+        ], $default['host_policy']);
+        self::assertSame([], $default['warnings']);
+
+        $configured = $loader->load('.agent-loop/init.json', json_encode([
+            'host_policy' => [
+                'publication' => ['git_push' => 'host_managed'],
+                'reason' => 'The host controls publication after review.',
+            ],
+        ], JSON_THROW_ON_ERROR));
+        self::assertSame([
+            'present' => true,
+            'valid' => true,
+            'publication' => ['git_push' => 'host_managed', 'pr_create' => 'deny', 'pr_merge' => 'deny'],
+            'reason' => 'The host controls publication after review.',
+        ], $configured['host_policy']);
+        self::assertSame([], $configured['warnings']);
+    }
+
+    public function testInvalidPublicationPolicyWarnsAndFailsClosedToDeny(): void
+    {
+        $loader = new InitConfigLoader($this->tempDir());
+        $invalid = [
+            ['host_policy' => []],
+            ['host_policy' => ['publication' => []]],
+            ['host_policy' => ['publication' => ['git_push' => 'allow'], 'reason' => 'user opted in']],
+            ['host_policy' => ['publication' => ['git_push' => 'host_managed']]],
+            ['host_policy' => ['publication' => ['git_push' => 'host_managed'], 'reason' => '  ']],
+            ['host_policy' => ['publication' => ['git_push' => 'deny', 'publish' => 'host_managed']]],
+            ['host_policy' => ['publication' => ['git_push' => 'host_managed'], 'reason' => 'ok', 'other' => true]],
+        ];
+
+        foreach ($invalid as $document) {
+            $config = $loader->load('.agent-loop/init.json', json_encode($document, JSON_THROW_ON_ERROR));
+            self::assertTrue($config['host_policy']['present']);
+            self::assertFalse($config['host_policy']['valid'], json_encode($document, JSON_THROW_ON_ERROR));
+            self::assertSame(['git_push' => 'deny', 'pr_create' => 'deny', 'pr_merge' => 'deny'], $config['host_policy']['publication']);
+            self::assertNull($config['host_policy']['reason']);
+            self::assertNotSame([], array_filter($config['warnings'], static fn (string $warning): bool => str_contains($warning, 'host_policy')));
+        }
+    }
+
+    public function testOnlyAnAbsentConfigUsesTheValidDefaultPublicationPolicy(): void
+    {
+        $root = $this->tempDir();
+        $loader = new InitConfigLoader($root);
+        $missing = $loader->load('.agent-loop/init.json');
+        self::assertFalse($missing['host_policy']['present']);
+        self::assertTrue($missing['host_policy']['valid']);
+
+        mkdir($root . '/.agent-loop', 0o775, true);
+        $path = $root . '/.agent-loop/init.json';
+        foreach (['{invalid', '[]', 'null'] as $invalidContent) {
+            file_put_contents($path, $invalidContent);
+            $config = $loader->load('.agent-loop/init.json');
+
+            self::assertTrue($config['host_policy']['present'], $invalidContent);
+            self::assertFalse($config['host_policy']['valid'], $invalidContent);
+            self::assertSame(['git_push' => 'deny', 'pr_create' => 'deny', 'pr_merge' => 'deny'], $config['host_policy']['publication']);
+            self::assertNull($config['host_policy']['reason']);
+            self::assertNotSame([], array_filter($config['warnings'], static fn (string $warning): bool => str_contains($warning, 'host_policy')));
+        }
+
+        unlink($path);
+        mkdir($path, 0o775, true);
+        $unreadable = $loader->load('.agent-loop/init.json');
+        self::assertTrue($unreadable['host_policy']['present']);
+        self::assertFalse($unreadable['host_policy']['valid']);
+        self::assertContains('[WARN] init config: init.json is not a readable file', $unreadable['warnings']);
+    }
+
     #[After]
     public function cleanupTempDirs(): void
     {

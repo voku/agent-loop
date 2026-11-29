@@ -8,6 +8,9 @@ final readonly class RepositorySetupProjection
 {
     /**
      * @param list<RepositorySetupContributor> $contributors
+     * @param array{git_push: 'deny'|'host_managed', pr_create: 'deny'|'host_managed', pr_merge: 'deny'|'host_managed'} $publicationPolicy
+     * @param list<array{operation: string, path: non-empty-string, rule: string, proposed_action: 'remove_exact_rule'|'review_manually'}> $residualRestrictions
+     * @param list<string> $policyWarnings
      */
     public function __construct(
         public ?string $host,
@@ -20,6 +23,10 @@ final readonly class RepositorySetupProjection
         public RepositorySetupNextActionKind $nextActionKind,
         public ?string $nextAction,
         public array $contributors = [],
+        public array $publicationPolicy = ['git_push' => 'deny', 'pr_create' => 'deny', 'pr_merge' => 'deny'],
+        public ?string $publicationReason = null,
+        public array $residualRestrictions = [],
+        public array $policyWarnings = [],
     ) {
     }
 
@@ -32,6 +39,10 @@ final readonly class RepositorySetupProjection
      *     integration: array{instructions: string, skills: string, subagents: string, policy: string, git_integration: string}|null,
      *     policy_detail: string|null,
      *     policy_path: string|null,
+     *     publication_policy: array{git_push: 'deny'|'host_managed', pr_create: 'deny'|'host_managed', pr_merge: 'deny'|'host_managed'},
+     *     publication_reason: string|null,
+     *     residual_restrictions: list<array{operation: string, path: non-empty-string, rule: string, proposed_action: 'remove_exact_rule'|'review_manually'}>,
+     *     policy_warnings: list<string>,
      *     runtime_boundary: string|null,
      *     next_action_kind: string,
      *     next_action: string|null,
@@ -54,6 +65,10 @@ final readonly class RepositorySetupProjection
             'integration' => $this->integration?->toArray(),
             'policy_detail' => $this->policyDetail,
             'policy_path' => $this->policyPath,
+            'publication_policy' => $this->publicationPolicy,
+            'publication_reason' => $this->publicationReason,
+            'residual_restrictions' => $this->residualRestrictions,
+            'policy_warnings' => $this->policyWarnings,
             'runtime_boundary' => $this->runtimeBoundary,
             'next_action_kind' => $this->nextActionKind->value,
             'next_action' => $this->nextAction,
