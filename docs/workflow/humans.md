@@ -18,6 +18,8 @@ Typical human-owned subjects include:
 
 The examples are not a second gate list. The current lifecycle result decides whether human authority is required.
 
+A project can opt in to one exception for scope: files matching the focused-test globs in `.agent-loop/init.json` `contract.focused_test_paths`, as committed at the Contract's base commit. A `workflow plan --supersede --add-scope` that adds only such files carries the current revision's approval forward. The new revision repeats the earlier `approved_by`/`approved_at` and records `approval_carried_from_revision` and `scope_extension` with the added paths, matching globs and the agent that added them. It is not a new human approval, and it is never used for any other path. See [quick-start](../quick-start.md) for the syntax.
+
 ## Agent-owned work inside approved authority
 
 Once current authority permits the work, the agent should normally handle model and implementation mechanics itself: repository navigation, filling model-owned command templates from current evidence, implementation choices inside scope, validation repair, and other delegated actions returned by the lifecycle.

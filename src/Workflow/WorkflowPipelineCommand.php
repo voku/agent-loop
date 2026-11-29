@@ -666,7 +666,7 @@ final readonly class WorkflowPipelineCommand
             return 'the workspace ' . escapeshellarg((string) $candidateWorkspace) . ' still holds the base on the approved scope, not the reviewed candidate ' . $projection->candidateRevision
                 . '; run agent-loop pipeline run ' . $taskId . ' --workspace <the worktree that holds the reviewed candidate>';
         }
-        if (!in_array($kind, ['awaiting_adoption', 'changed_with_foreign_files', 'changed_after_learning', 'reverts_reviewed_paths'], true)) {
+        if (!in_array($kind, ['awaiting_adoption', 'changed_with_foreign_files', 'changed_after_learning', 'reverts_reviewed_paths', 'merged_with_other_work'], true)) {
             return null;
         }
 

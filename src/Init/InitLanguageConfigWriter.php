@@ -98,19 +98,19 @@ final readonly class InitLanguageConfigWriter
     {
         $temporary = tempnam($directory, '.init-language-');
         if ($temporary === false) {
-            throw new RuntimeException('Unable to create temporary init config.');
+            throw new RuntimeException('Unable to create temporary setup config.');
         }
 
         try {
             if (dirname($temporary) !== $directory) {
-                throw new RuntimeException('Temporary init config escaped the project directory.');
+                throw new RuntimeException('Temporary setup config escaped the project directory.');
             }
             if (file_put_contents($temporary, $updated, LOCK_EX) !== strlen($updated)) {
-                throw new RuntimeException('Unable to write complete temporary init config.');
+                throw new RuntimeException('Unable to write complete temporary setup config.');
             }
             $permissions = $original === null ? 0o600 : fileperms($target);
             if ($permissions === false || !chmod($temporary, $permissions & 0o777)) {
-                throw new RuntimeException('Unable to preserve init config permissions.');
+                throw new RuntimeException('Unable to preserve setup config permissions.');
             }
 
             $this->assertSafeDirectory($directory);
@@ -118,11 +118,11 @@ final readonly class InitLanguageConfigWriter
                 throw new RuntimeException('Init config changed during write; refusing to overwrite it.');
             }
             if (!rename($temporary, $target)) {
-                throw new RuntimeException('Unable to atomically replace init config.');
+                throw new RuntimeException('Unable to atomically replace setup config.');
             }
         } finally {
             if (is_file($temporary) && !unlink($temporary)) {
-                throw new RuntimeException('Unable to remove abandoned temporary init config.');
+                throw new RuntimeException('Unable to remove abandoned temporary setup config.');
             }
         }
     }
@@ -130,7 +130,7 @@ final readonly class InitLanguageConfigWriter
     private function assertSafeDirectory(string $directory): void
     {
         if (is_link($directory) || !is_dir($directory) || realpath($directory) !== $directory) {
-            throw new RuntimeException('Expected an existing, non-symlinked .agent-loop directory; run init scaffold first.');
+            throw new RuntimeException('Expected an existing, non-symlinked .agent-loop directory; run setup scaffold first.');
         }
     }
 
@@ -159,7 +159,7 @@ final readonly class InitLanguageConfigWriter
         }
         $content = file_get_contents($target);
         if (!is_string($content) || strlen($content) > self::MAX_CONFIG_BYTES) {
-            throw new RuntimeException('Unable to read bounded init config.');
+            throw new RuntimeException('Unable to read bounded setup config.');
         }
 
         return $content;
@@ -173,10 +173,10 @@ final readonly class InitLanguageConfigWriter
         try {
             $decoded = json_decode($raw, false, 64, JSON_THROW_ON_ERROR);
         } catch (JsonException $exception) {
-            throw new RuntimeException('Existing init config is malformed JSON.', 0, $exception);
+            throw new RuntimeException('Existing setup config is malformed JSON.', 0, $exception);
         }
         if (!$decoded instanceof stdClass) {
-            throw new RuntimeException('Existing init config must be a JSON object.');
+            throw new RuntimeException('Existing setup config must be a JSON object.');
         }
 
         return $decoded;

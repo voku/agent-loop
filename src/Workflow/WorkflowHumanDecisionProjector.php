@@ -104,8 +104,10 @@ final readonly class WorkflowHumanDecisionProjector
 
         // Intermediate drafts must not hide changes since the last genuine approval.
         // When no approved baseline exists, compare to the latest draft instead.
+        // A carried approval is not a genuine one: the focused test files it added were
+        // never shown to a human, so the next approval must still list them as changes.
         foreach ($history as $revision) {
-            if ($revision->hasRecordedNonReservedApproval()) {
+            if ($revision->hasRecordedNonReservedApproval() && !$revision->hasCarriedApproval()) {
                 $previous = $revision;
             }
         }

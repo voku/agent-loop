@@ -82,6 +82,7 @@ final readonly class WorkflowPlanCommand
                 $goal = $options['goal'];
                 $scope = $options['scope'];
                 $validation = $options['validation'];
+                $carried = null;
                 if ($options['scopeOnly']) {
                     $approvedScope = ApprovedScope::fromContract($existing);
                     $additions = array_values(array_unique(array_filter(
@@ -94,12 +95,13 @@ final readonly class WorkflowPlanCommand
                     $goal = $existing->goal;
                     $scope = [...$existing->scope, ...$additions];
                     $validation = $existing->validation;
+                    $carried = $contracts->carryApprovalForFocusedTests($taskId->value, $existing->revision, $additions, $options['by']);
                 }
                 $preserveOperatingPrompts = $preserve && $options['operatingPrompts'] === [];
                 $preserveAcceptance = $preserve && $options['acceptanceCriteria'] === [];
                 // A plain revision must not lose the original evidence for scoped files deleted since its base.
                 $baseCommit = $options['baseCommit'] ?? $existing->baseCommit ?? $defaultBaseCommit;
-                $contract = $contracts->revise(
+                $contract = $carried ?? $contracts->revise(
                     $taskId->value,
                     $goal,
                     $scope,
@@ -115,9 +117,11 @@ final readonly class WorkflowPlanCommand
                     $preserveAcceptance && $options['acceptanceObservations'] === [] ? $existing->acceptanceObservations : $options['acceptanceObservations'],
                 );
                 if ($activeSession !== null) {
-                    // Persist the unapproved replacement intent first. If
-                    // retiring working memory then fails, lifecycle policy sees
-                    // a candidate Contract revision and remains fail-closed.
+                    // Persist the replacement intent first. If retiring working
+                    // memory then fails, lifecycle policy sees a candidate revision
+                    // and remains fail-closed; for a carried, already approved
+                    // revision the Run binding no longer matches the Session and
+                    // the next enter drops it.
                     (new SessionStore())->setStatus($activeSession, SessionStatus::DROPPED);
                 }
                 $action = $options['supersede'] ? 'superseded' : 'revised';
@@ -144,6 +148,9 @@ final readonly class WorkflowPlanCommand
         }
 
         $warnings = self::chainedValidationWarnings($contract->validation);
+        if ($contract->hasCarriedApproval()) {
+            return $this->renderCarriedApproval($taskId->value, $contract, $action, $warnings, $options['format']);
+        }
         $learningPrecedentProjector = new WorkflowLearningPrecedentProjector($this->rootPath);
         $learningPrecedents = $learningPrecedentProjector->project($taskId->value);
         $nextAction = 'agent-loop workflow approve ' . $taskId->value . ' --revision ' . $contract->revision . ' --by <named-actor>';
@@ -207,6 +214,61 @@ final readonly class WorkflowPlanCommand
         echo (new WorkflowHumanDecisionTextRenderer($this->rootPath))->renderContractApproval($presentation);
         if ($learningPrecedents !== null) {
             echo $learningPrecedentProjector->renderText($learningPrecedents);
+        }
+        echo "Next:\n  " . $nextAction . "\n";
+
+        return 0;
+    }
+
+    /**
+     * A focused-test scope extension needs no approval decision: say plainly whose
+     * earlier approval it carries and which files joined the scope, then route to enter.
+     *
+     * @param list<string> $warnings
+     */
+    private function renderCarriedApproval(string $taskId, TaskContract $contract, string $action, array $warnings, string $format): int
+    {
+        $extension = $contract->scopeExtension ?? ['paths' => [], 'patterns' => [], 'added_by' => ''];
+        $nextAction = 'agent-loop enter ' . $taskId;
+        if ($format === 'json') {
+            echo json_encode([
+                'schema_version' => '1.0',
+                'command' => 'workflow plan',
+                'task_id' => $taskId,
+                'action' => $action,
+                'revision' => $contract->revision,
+                'path' => PathResolver::relativeTo($this->rootPath, $contract->path),
+                'goal' => $contract->goal,
+                'scope' => $contract->scope,
+                'validation' => $contract->validation,
+                'warnings' => $warnings,
+                'approval' => [
+                    'state' => 'carried',
+                    'carried_from_revision' => $contract->approvalCarriedFromRevision,
+                    'approved_by' => $contract->approvedBy,
+                    'approved_at' => $contract->approvedAt,
+                    'scope_extension' => $extension,
+                    'new_human_approval' => false,
+                ],
+                'next_action' => $nextAction,
+                'next_action_kind' => \voku\AgentLoop\Run\RunPolicyEvaluation::KIND_COMMAND,
+            ], JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE | JSON_THROW_ON_ERROR) . "\n";
+
+            return 0;
+        }
+
+        echo "[OK] workflow plan: Contract {$action} for {$taskId} revision {$contract->revision}\n";
+        echo "[OK] workflow plan: durable source {$contract->path}\n";
+        echo sprintf(
+            "[OK] workflow plan: approval carried from revision %d (approved by %s at %s); no new human approval was recorded\n",
+            $contract->approvalCarriedFromRevision ?? 0,
+            $contract->approvedBy ?? 'unknown',
+            $contract->approvedAt ?? 'unknown',
+        );
+        echo '[OK] workflow plan: focused test files added by ' . $extension['added_by'] . ': ' . implode(', ', $extension['paths'])
+            . ' (matching ' . implode(', ', $extension['patterns']) . " from the committed .agent-loop/init.json)\n";
+        foreach ($warnings as $warning) {
+            echo '[WARN] workflow plan: ' . $warning . "\n";
         }
         echo "Next:\n  " . $nextAction . "\n";
 

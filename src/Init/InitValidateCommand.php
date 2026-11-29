@@ -246,18 +246,18 @@ final readonly class InitValidateCommand
         for ($i = 0; $i < $count; ++$i) {
             $token = $tokens[$i];
             if (!str_starts_with($token, '--')) {
-                return 'Unknown init validate argument: ' . $token;
+                return 'Unknown setup validate argument: ' . $token;
             }
 
             $normalized = strtok(substr($token, 2), '=');
             if (!in_array($normalized, $valueOptions, true)) {
-                return 'Unknown init validate option: --' . $normalized;
+                return 'Unknown setup validate option: --' . $normalized;
             }
 
             if (!str_contains($token, '=')) {
                 $candidate = $tokens[$i + 1] ?? null;
                 if (!is_string($candidate) || str_starts_with($candidate, '--')) {
-                    return 'Missing value for init validate option: --' . $normalized;
+                    return 'Missing value for setup validate option: --' . $normalized;
                 }
 
                 ++$i;

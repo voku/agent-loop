@@ -46,11 +46,11 @@ final class InitCliTest extends TestCase
 
         $doctor = $this->dispatch(['agent-loop', 'init', 'doctor']);
         self::assertSame(0, $doctor['exit']);
-        self::assertStringContainsString('agent-loop init doctor', $doctor['output']);
+        self::assertStringContainsString('agent-loop setup doctor', $doctor['output']);
 
         $status = $this->dispatch(['agent-loop', 'init', 'status']);
         self::assertSame(0, $status['exit']);
-        self::assertStringContainsString('agent-loop init status', $status['output']);
+        self::assertStringContainsString('agent-loop setup status', $status['output']);
     }
 
     public function testSetupIsTheCanonicalNameAndInitAnIdenticalAlias(): void
@@ -200,7 +200,7 @@ final class InitCliTest extends TestCase
         $scaffold = $this->dispatch(['agent-loop', 'init', 'scaffold', '--demo']);
         self::assertSame(0, $scaffold['exit'], $scaffold['output']);
         self::assertStringContainsString('[WARN] Host assets were not projected because --agent was not provided.', $scaffold['output']);
-        self::assertStringContainsString('init host-status --format=json', $scaffold['output']);
+        self::assertStringContainsString('setup host-status --format=json', $scaffold['output']);
         self::assertStringContainsString('decision_required/next_action', $scaffold['output']);
         self::assertStringNotContainsString('install-assets --agent=<', $scaffold['output']);
         self::assertFileExists($this->root . '/.agent-loop/init.json');
@@ -333,7 +333,7 @@ final class InitCliTest extends TestCase
         self::assertFileExists($this->root . '/AGENTS.md');
         self::assertFileExists($this->root . '/.codex/skills/.agent-loop-manifest.json');
         self::assertStringContainsString('local workflow structure and host assets are ready for repository convergence', $scaffold['output']);
-        self::assertStringContainsString('init host-status --agent=codex --format=json', $scaffold['output']);
+        self::assertStringContainsString('setup host-status --agent=codex --format=json', $scaffold['output']);
         self::assertStringContainsString('next_action_kind=none', $scaffold['output']);
         self::assertStringContainsString('agent-loop map build --paths=src,tests', $scaffold['output']);
         self::assertStringContainsString('agent-loop map search-index build', $scaffold['output']);

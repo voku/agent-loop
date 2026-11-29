@@ -127,7 +127,7 @@ final readonly class WorkflowTargetEvidenceProjector
                 'status' => 'abstained',
                 'reason' => 'projection_failed',
                 'authority' => 'none',
-                'detail' => strtok($exception->getMessage(), "\n"),
+                'detail' => self::firstLine($exception),
             ];
         }
     }
@@ -189,6 +189,12 @@ final readonly class WorkflowTargetEvidenceProjector
         return $path . ($row['in_contract_scope'] === true ? ' [in scope]' : ' [outside scope]');
     }
 
+    /** The exception's first message line; `''` for an empty message, which `strtok()` would turn into `false`. */
+    private static function firstLine(Throwable $exception): string
+    {
+        return explode("\n", $exception->getMessage(), 2)[0];
+    }
+
     /** @SuppressWarnings("PHPMD.StaticAccess") */
     private function mapArtifacts(): MapArtifactPaths
     {
@@ -210,7 +216,7 @@ final readonly class WorkflowTargetEvidenceProjector
                 'target' => $target,
                 'status' => 'abstained',
                 'reason' => preg_match(self::AMBIGUOUS_PREFIX, $exception->getMessage()) === 1 ? 'target_ambiguous' : 'target_unresolved',
-                'detail' => strtok($exception->getMessage(), "\n"),
+                'detail' => self::firstLine($exception),
             ];
         }
         if ($resolved === null) {

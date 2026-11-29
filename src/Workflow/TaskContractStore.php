@@ -7,11 +7,20 @@ namespace voku\AgentLoop\Workflow;
 use Closure;
 use DateTimeImmutable;
 use DateTimeInterface;
+use InvalidArgumentException;
 use JsonException;
 use RuntimeException;
+use voku\AgentLoop\Execution\ExecutionProfileName;
+use voku\AgentLoop\Execution\ExecutionProfileSelectionStore;
 use voku\AgentLoop\Execution\ExecutionProjection;
 use voku\AgentLoop\GitWorkTree;
+use voku\AgentLoop\Init\InitContractSettings;
 use voku\AgentLoop\Run\CanonicalJson;
+use voku\AgentLoop\Run\GovernedRunStore;
+use voku\AgentLoop\Run\RunRetirementStore;
+use voku\AgentLoop\Run\RunVerificationReceiptStore;
+use voku\AgentSession\SessionStatus;
+use voku\AgentSession\SessionStore;
 use voku\AgentLoop\ProjectLayout;
 
 final class TaskContractStore
@@ -159,6 +168,129 @@ final class TaskContractStore
             $this->write($contract);
 
             return $contract;
+        });
+    }
+
+    /**
+     * Write the next revision with the current revision's human approval carried
+     * over, when the only change is adding focused test files.
+     *
+     * Eligible only when the current revision holds a named, non-reserved human
+     * approval (a carried one counts: it still names that human decision), resolves
+     * to the standard execution profile (another selection binds to that revision and
+     * must be seen again through workflow approve), its Run, if one exists, is neither
+     * retired nor closed, and every
+     * added path is a file path, not an existing directory, matching a focused-test glob
+     * declared in `.agent-loop/init.json` as committed at the Contract's base commit.
+     * Returns null, and writes nothing, when the change is not eligible, so the caller
+     * takes the ordinary candidate path that needs a new approval.
+     *
+     * The approval fields repeat the earlier decision and the extension records who
+     * added which paths under which globs; nothing records a new human approval.
+     *
+     * @param list<string> $additions normalized repository-relative paths not yet in scope
+     */
+    public function carryApprovalForFocusedTests(string $taskId, int $expectedRevision, array $additions, string $addedBy): ?TaskContract
+    {
+        return $this->withOptionalMutation($taskId, function () use ($taskId, $expectedRevision, $additions, $addedBy): ?TaskContract {
+            $addedBy = WorkflowActorAttribution::normalize($addedBy, 'revise a Task Contract');
+            $previous = $this->load($taskId);
+            if ($previous->revision !== $expectedRevision || !$previous->hasNonReservedApproval() || $additions === []) {
+                return null;
+            }
+            if (!$this->runStillOpenFor($previous)) {
+                // A human retired the Run, or it was closed: a successor needs a human approval, and a
+                // carried one must not reopen the task.
+                return null;
+            }
+            if ((new ExecutionProfileSelectionStore($this->rootPath))->resolve($previous) !== ExecutionProfileName::STANDARD) {
+                // A profile selection binds to its exact revision. The replacement Run would silently fall back
+                // to standard, so a human who chose another profile must see it again through workflow approve.
+                return null;
+            }
+            $patterns = (new InitContractSettings($this->rootPath))
+                ->committedFocusedTestPatterns($previous->baseCommit)['patterns'];
+            if ($patterns === []) {
+                return null;
+            }
+            $matchedPatterns = [];
+            foreach ($additions as $addition) {
+                if (is_dir($this->rootPath . '/' . $addition)) {
+                    // A scope entry also covers everything below it; a directory is never one test file.
+                    return null;
+                }
+                $matched = FocusedTestPathPattern::matching($patterns, $addition);
+                if ($matched === []) {
+                    return null;
+                }
+                foreach ($matched as $pattern) {
+                    $matchedPatterns[$pattern] = true;
+                }
+            }
+            // A chained carry keeps listing the files added since the human approval, so each stays a
+            // single-file entry; the patterns that admitted them stay recorded with them.
+            foreach ($previous->scopeExtension['patterns'] ?? [] as $pattern) {
+                $matchedPatterns[$pattern] = true;
+            }
+            $patternList = array_keys($matchedPatterns);
+            sort($patternList, SORT_STRING);
+            $focusedPaths = array_values(array_unique([...$previous->focusedTestFilePaths(), ...$additions]));
+            $scope = [...$previous->scope, ...$additions];
+            $this->assertClosableScope($scope);
+            $now = $this->now();
+            $candidate = $this->newContract(
+                $taskId,
+                $previous->goal,
+                $scope,
+                $previous->nonGoals,
+                $previous->validation,
+                TaskContract::CANDIDATE,
+                $previous->revision + 1,
+                $now,
+                $now,
+                $addedBy,
+                $previous->baseCommit,
+                $previous->tags,
+                $previous->behaviorAnchors,
+                $previous->operatingPromptManifest,
+                $previous->operatingPrompts,
+                $previous->acceptanceCriteria,
+                $previous->acceptanceObservations,
+            );
+            $carried = new TaskContract(
+                $candidate->taskId,
+                $candidate->goal,
+                $candidate->scope,
+                $candidate->nonGoals,
+                $candidate->validation,
+                TaskContract::APPROVED,
+                $candidate->revision,
+                $candidate->createdAt,
+                $candidate->updatedAt,
+                $candidate->path,
+                $candidate->plannedBy,
+                $candidate->baseCommit,
+                $candidate->tags,
+                $candidate->behaviorAnchors,
+                $candidate->operatingPromptManifest,
+                $candidate->operatingPrompts,
+                $previous->approvedBy,
+                $previous->approvedAt,
+                $candidate->acceptanceCriteria,
+                $candidate->acceptanceObservations,
+                recordedBy: $previous->recordedBy,
+                approvalCarriedFromRevision: $previous->approvalCarriedFromRevision ?? $previous->revision,
+                scopeExtension: [
+                    'kind' => TaskContract::SCOPE_EXTENSION_FOCUSED_TESTS,
+                    'paths' => $focusedPaths,
+                    'patterns' => $patternList,
+                    'added_by' => $addedBy,
+                ],
+            );
+            $this->archive($previous);
+            $this->write($carried);
+
+            return $carried;
         });
     }
 
@@ -448,6 +580,8 @@ final class TaskContractStore
             $contract->rejectionReason,
             $contract->rejectionKind,
             $contract->recordedBy,
+            $contract->approvalCarriedFromRevision,
+            $contract->scopeExtension,
         );
         $this->atomicWrite($superseded->path, CanonicalJson::pretty($superseded->toArray()));
     }
@@ -553,6 +687,46 @@ final class TaskContractStore
     {
         $this->makeDirectory(dirname($contract->path));
         $this->atomicWrite($contract->path, CanonicalJson::pretty($contract->toArray()));
+    }
+
+    /**
+     * Whether the task's governed work is still open: no Run yet and none retired, or a Run that was
+     * neither retired by a human nor closed.
+     *
+     * Closed is read from the durable verification receipt that close writes for that Run. The Session
+     * is working memory and may be pruned after close, so its absence proves nothing; a Session marked
+     * done stays an extra signal.
+     */
+    private function runStillOpenFor(TaskContract $contract): bool
+    {
+        $retirements = new RunRetirementStore($this->rootPath);
+        $run = (new GovernedRunStore($this->rootPath))->find($contract->taskId);
+        if ($run === null) {
+            return $retirements->find($contract->taskId) === null;
+        }
+        if ($retirements->findForRun($run) !== null) {
+            return false;
+        }
+        if ((new RunVerificationReceiptStore($this->rootPath))->find($contract->taskId)?->runId === $run->runId) {
+            return false;
+        }
+        $sessions = new SessionStore();
+        $sessionsRoot = (new ProjectLayout($this->rootPath))->sessionsRoot();
+
+        return !$sessions->exists($sessionsRoot, $run->sessionId)
+            || $sessions->load($sessionsRoot, $run->sessionId)->status !== SessionStatus::DONE;
+    }
+
+    /** @param Closure(): ?TaskContract $operation */
+    private function withOptionalMutation(string $taskId, Closure $operation): ?TaskContract
+    {
+        $handle = $this->acquireMutationLock($taskId);
+        try {
+            return $operation();
+        } finally {
+            flock($handle, LOCK_UN);
+            fclose($handle);
+        }
     }
 
     /**
@@ -683,6 +857,7 @@ final class TaskContractStore
             // but expose a non-approved state to all direct status consumers.
             $status = TaskContract::SUPERSEDED;
         }
+        [$carriedFrom, $scopeExtension] = $this->carriedApprovalFields($data, $path, $status, $revision, $scope, $approvedBy, $approvedAt);
 
         return new TaskContract(
             $taskId,
@@ -710,7 +885,80 @@ final class TaskContractStore
             $rejectionReason,
             $rejectionKind,
             $recordedBy,
+            $carriedFrom,
+            $scopeExtension,
         );
+    }
+
+    /**
+     * Read the carried-approval pair and refuse any shape that could make a carried
+     * approval look like more than it is.
+     *
+     * @param array<string, mixed> $data
+     * @param list<string> $scope
+     *
+     * @return array{0: int|null, 1: array{kind: string, paths: list<string>, patterns: list<string>, added_by: string}|null}
+     */
+    private function carriedApprovalFields(array $data, string $path, string $status, int $revision, array $scope, ?string $approvedBy, ?string $approvedAt): array
+    {
+        $hasFrom = array_key_exists('approval_carried_from_revision', $data);
+        $hasExtension = array_key_exists('scope_extension', $data);
+        if (!$hasFrom && !$hasExtension) {
+            return [null, null];
+        }
+        $invalid = static fn (string $why): RuntimeException => new RuntimeException(
+            'Contract has invalid carried-approval metadata (' . $why . ') in ' . $path . '.',
+        );
+        if (!$hasFrom || !$hasExtension) {
+            throw $invalid('approval_carried_from_revision and scope_extension must appear together');
+        }
+        $from = $data['approval_carried_from_revision'];
+        if (!is_int($from) || $from < 1 || $from >= $revision) {
+            throw $invalid('approval_carried_from_revision must name an earlier revision');
+        }
+        if (!in_array($status, [TaskContract::APPROVED, TaskContract::SUPERSEDED], true) || $approvedBy === null || $approvedAt === null) {
+            throw $invalid('only an approved or archived revision can carry an approval');
+        }
+        $extension = $data['scope_extension'];
+        if (!is_array($extension) || ($extension['kind'] ?? null) !== TaskContract::SCOPE_EXTENSION_FOCUSED_TESTS) {
+            throw $invalid('scope_extension.kind must be ' . TaskContract::SCOPE_EXTENSION_FOCUSED_TESTS);
+        }
+        $paths = $extension['paths'] ?? null;
+        $patterns = $extension['patterns'] ?? null;
+        $addedBy = $extension['added_by'] ?? null;
+        $isStringList = static fn (mixed $value): bool => is_array($value) && $value !== [] && array_is_list($value)
+            && array_filter($value, static fn (mixed $item): bool => !is_string($item) || trim($item) === '') === [];
+        if (!$isStringList($paths) || !$isStringList($patterns)) {
+            throw $invalid('scope_extension.paths and scope_extension.patterns must be non-empty string lists');
+        }
+        if (!is_string($addedBy) || trim($addedBy) === '' || str_starts_with(trim($addedBy), 'standing:')) {
+            throw $invalid('scope_extension.added_by must name a non-reserved actor');
+        }
+        /** @var list<string> $paths */
+        /** @var list<string> $patterns */
+        if (array_diff($paths, $scope) !== []) {
+            throw $invalid('every scope_extension path must be an exact scope entry');
+        }
+        foreach ($paths as $extendedPath) {
+            $matched = false;
+            foreach ($patterns as $pattern) {
+                try {
+                    $matched = $matched || FocusedTestPathPattern::fromString($pattern)->matches($extendedPath);
+                } catch (InvalidArgumentException) {
+                    throw $invalid('scope_extension.patterns contains an unusable glob: ' . $pattern);
+                }
+            }
+            if (!$matched) {
+                throw $invalid('scope_extension path ' . $extendedPath . ' matches none of its recorded patterns');
+            }
+        }
+
+        return [$from, [
+            'kind' => TaskContract::SCOPE_EXTENSION_FOCUSED_TESTS,
+            'paths' => $paths,
+            'patterns' => $patterns,
+            'added_by' => $addedBy,
+        ]];
     }
 
     /**
