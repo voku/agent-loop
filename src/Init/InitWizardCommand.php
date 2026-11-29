@@ -294,7 +294,8 @@ final readonly class InitWizardCommand
         $consequence = self::CONSEQUENCES[$question['id']];
         $actions = [];
         if ($question['current'] !== null) {
-            $actions[] = ['action' => 'keep', 'value' => $question['current'], 'effect' => 'No change.'];
+            // An invalid stored value reads as the default; keeping that default repairs the file.
+            $actions[] = ['action' => 'keep', 'value' => $question['current'], 'effect' => $question['current_source'] === 'invalid_config' ? $consequence : 'No change.'];
         }
         if ($question['default'] !== [] || !$question['required']) {
             $actions[] = ['action' => 'recommended', 'value' => $question['default'], 'effect' => $recommendedProposes ? $consequence : 'No change.'];

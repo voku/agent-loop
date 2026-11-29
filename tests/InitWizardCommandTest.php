@@ -451,8 +451,23 @@ final class InitWizardCommandTest extends TestCase
             self::assertSame('invalid_config', $changes['prompting.language']['before_source']);
         }
 
+        // The step a host relays must say the same: keep and recommended repair the file too.
+        $answered = [];
+        do {
+            $step = $command->next($answered)['step'];
+            self::assertIsArray($step);
+            if ($step['id'] !== 'prompting.language') {
+                $answered[$step['id']] = $step['required'] ? ['action' => 'recommended'] : InitWizardCommand::SKIP;
+            }
+        } while ($step['id'] !== 'prompting.language');
+        $effects = array_column($step['actions'], 'effect', 'action');
+        self::assertNotSame('No change.', $effects['keep']);
+        self::assertNotSame('No change.', $effects['recommended']);
+
         file_put_contents($this->root . '/.agent-loop/init.json', '{"prompting": {"language": "de"}}');
-        self::assertSame([], (new InitWizardCommand($this->root))->inspect(['prompting.language' => ['action' => 'keep']])['changes'], 'A valid stored language that is kept proposes nothing.');
+        $valid = new InitWizardCommand($this->root);
+        self::assertSame([], $valid->inspect(['prompting.language' => ['action' => 'keep']])['changes'], 'A valid stored language that is kept proposes nothing.');
+        self::assertSame('No change.', array_column($valid->next($answered)['step']['actions'], 'effect', 'action')['keep']);
     }
 
     public function testAVersionOneAnswersFileThatSkipsThePersonalLanguageIsNotWarnedAbout(): void
