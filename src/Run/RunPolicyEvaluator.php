@@ -168,6 +168,16 @@ final readonly class RunPolicyEvaluator
                 && !($pendingExecutionReview && $disagreement['code'] === 'review.report_invalid'),
         ));
         if ($blockingDisagreements !== []) {
+            if ($blockingDisagreements[0]['code'] === RunManifestProjector::COMPLETED_WITHOUT_GOVERNANCE_EVIDENCE) {
+                // Finished-looking work without a Contract is neither new work (PLAN)
+                // nor an artifact an agent can repair: keeping it closed or reopening
+                // it is a human decision, like a rejected Contract (GH-1156).
+                return [
+                    'action' => $blockingDisagreements[0]['message'],
+                    'kind' => RunPolicyEvaluation::KIND_DECISION_REQUIRED,
+                    'invocation' => null,
+                ];
+            }
             foreach ($blockingDisagreements as $disagreement) {
                 $repair = $disagreement['repair_action'] ?? null;
                 if (is_string($repair) && $repair !== '') {

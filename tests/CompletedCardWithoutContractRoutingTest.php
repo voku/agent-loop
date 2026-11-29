@@ -1,0 +1,173 @@
+<?php
+
+declare(strict_types=1);
+
+namespace voku\AgentLoop\Tests;
+
+use PHPUnit\Framework\TestCase;
+use RecursiveDirectoryIterator;
+use RecursiveIteratorIterator;
+use voku\AgentLoop\Dispatcher;
+use voku\AgentLoop\Run\RunManifestProjector;
+use voku\AgentLoop\Workflow\HostFrontDoorApplication;
+
+/**
+ * GH-1156: a card that already reached VERIFY without any Contract or Run in
+ * this checkout (anti-xss `ANTIXSS-1`) used to route `enter` to a fresh PLAN, so a
+ * host following `next_action` literally re-planned finished work. Routing now
+ * separates new work, completed work whose governance evidence is unavailable,
+ * and work a human reopens explicitly, without manufacturing any evidence.
+ * The VERIFY case is the default topology's only post-DOING lane.
+ */
+final class CompletedCardWithoutContractRoutingTest extends TestCase
+{
+    private string $root;
+
+    protected function setUp(): void
+    {
+        $this->root = sys_get_temp_dir() . '/agent-loop-completed-card-' . bin2hex(random_bytes(4));
+        mkdir($this->root . '/.agent-loop/todo/cards', 0o775, true);
+        mkdir($this->root . '/src', 0o775, true);
+        file_put_contents($this->root . '/src/Foo.php', "<?php\n\nfinal class Foo {}\n");
+        file_put_contents($this->root . '/.agent-loop/todo/kanban.config.json', "{\"projectPrefix\": \"ABC\"}\n");
+    }
+
+    protected function tearDown(): void
+    {
+        $this->rm($this->root);
+    }
+
+    public function testNewWorkWithoutContractStillRoutesToPlan(): void
+    {
+        $this->writeCard('BACKLOG', 'Backlog');
+
+        $manifest = (new RunManifestProjector($this->root))->project('ABC-123');
+
+        self::assertSame([], $manifest->disagreements);
+        self::assertSame('incomplete', $manifest->state);
+        self::assertSame('command_template', $manifest->nextActionKind);
+        self::assertSame(['workflow', 'plan', 'ABC-123'], array_slice($manifest->nextActionInvocation->arguments ?? [], 0, 3));
+    }
+
+    public function testVerifiedCardWithoutGovernanceEvidenceIsReportedMissingInsteadOfPlanned(): void
+    {
+        $this->writeCard('VERIFY', 'Verified');
+
+        $manifest = (new RunManifestProjector($this->root))->project('ABC-123');
+
+        self::assertSame('legacy_inferred', $manifest->mode);
+        self::assertSame('blocked', $manifest->state);
+        self::assertSame('missing', $manifest->references['contract']['state']);
+        self::assertCount(1, $manifest->disagreements);
+        self::assertSame(RunManifestProjector::COMPLETED_WITHOUT_GOVERNANCE_EVIDENCE, $manifest->disagreements[0]['code']);
+        self::assertArrayNotHasKey('repair_action', $manifest->disagreements[0]);
+        self::assertStringContainsString('no Contract, governed Run or verification receipt', $manifest->disagreements[0]['message']);
+        self::assertStringContainsString('not reconstructed', $manifest->disagreements[0]['message']);
+        self::assertSame('decision_required', $manifest->nextActionKind);
+        self::assertNull($manifest->nextActionInvocation);
+        self::assertStringNotContainsString('workflow plan ABC-123 --by', $manifest->nextAction);
+    }
+
+    public function testEnterOnAVerifiedCardWritesNoEvidenceAndPresentsTheHumanDecision(): void
+    {
+        $this->writeCard('VERIFY', 'Verified');
+
+        [$exit, $payload] = $this->enter();
+
+        self::assertSame(2, $exit);
+        self::assertFalse($payload['mutation_ready']);
+        self::assertSame('decision_required', $payload['next_action_kind']);
+        self::assertNull($payload['next_action_invocation']);
+        self::assertSame('human_authority', $payload['human_decision']['type'] ?? null);
+        self::assertSame($payload['next_action'], $payload['human_decision']['card']['subject']['action'] ?? null);
+        self::assertStringContainsString('not reconstructed', $payload['next_action']);
+        self::assertSame(
+            RunManifestProjector::COMPLETED_WITHOUT_GOVERNANCE_EVIDENCE,
+            $payload['manifest']['disagreements'][0]['code'] ?? null,
+        );
+        // Nothing was manufactured: no Contract, Run, Session or receipt.
+        self::assertDirectoryDoesNotExist($this->root . '/.agent-loop/contracts');
+        self::assertDirectoryDoesNotExist($this->root . '/.agent-loop/runs');
+        self::assertDirectoryDoesNotExist($this->root . '/.agent-loop/sessions');
+    }
+
+    public function testExplicitReopeningLeavesTheCompletedRouteAndPlanningClearsIt(): void
+    {
+        $this->writeCard('VERIFY', 'Verified');
+        self::assertSame('decision_required', (new RunManifestProjector($this->root))->project('ABC-123')->nextActionKind);
+
+        // A human reopens the work through the board owner. Default topology only allows VERIFY -> DOING.
+        self::assertSame(0, $this->cli(['agent-loop', 'board', 'card', 'move', 'ABC-123', '--to=DOING']));
+        $reopened = (new RunManifestProjector($this->root))->project('ABC-123');
+        self::assertSame(['board.active_without_governed_lifecycle'], array_column($reopened->disagreements, 'code'));
+
+        // Planning the reopened work writes a candidate Contract; nothing is approved by it.
+        self::assertSame(0, $this->cli([
+            'agent-loop', 'workflow', 'plan', 'ABC-123', '--by', 'test-planner',
+            '--goal', 'Reopen the earlier work.', '--file', 'src/Foo.php', '--validation', 'php -l src/Foo.php',
+        ]));
+        $planned = (new RunManifestProjector($this->root))->project('ABC-123');
+        self::assertSame([], $planned->disagreements);
+        self::assertSame('decision_required', $planned->nextActionKind);
+        self::assertSame(['workflow', 'approve', 'ABC-123'], array_slice($planned->nextActionInvocation->arguments ?? [], 0, 3));
+    }
+
+    /** @param list<string> $argv */
+    private function cli(array $argv): int
+    {
+        $cwd = getcwd();
+        chdir($this->root);
+        ob_start();
+        try {
+            return (new Dispatcher($this->root))->run($argv);
+        } finally {
+            ob_end_clean();
+            if (is_string($cwd)) {
+                chdir($cwd);
+            }
+        }
+    }
+
+    /** @return array{0: int, 1: array<string, mixed>} */
+    private function enter(): array
+    {
+        $cwd = getcwd();
+        chdir($this->root);
+        ob_start();
+        try {
+            $exit = (new HostFrontDoorApplication($this->root))->run('enter', ['ABC-123', '--format=json']);
+        } finally {
+            $output = (string) ob_get_clean();
+            if (is_string($cwd)) {
+                chdir($cwd);
+            }
+        }
+        $payload = json_decode($output, true, 512, JSON_THROW_ON_ERROR);
+        self::assertIsArray($payload);
+
+        return [$exit, $payload];
+    }
+
+    private function writeCard(string $lane, string $status): void
+    {
+        file_put_contents(
+            $this->root . '/.agent-loop/todo/cards/ABC-123.md',
+            "# ABC-123: Earlier work\n\n- **Ticket:** ABC-123\n- **Lane:** {$lane}\n- **Status:** {$status}\n\n## Agent Task Brief\n\nWork recorded on the board only.\n",
+        );
+    }
+
+    private function rm(string $path): void
+    {
+        if (!is_dir($path)) {
+            return;
+        }
+        $items = new RecursiveIteratorIterator(
+            new RecursiveDirectoryIterator($path, RecursiveDirectoryIterator::SKIP_DOTS),
+            RecursiveIteratorIterator::CHILD_FIRST,
+        );
+        foreach ($items as $item) {
+            $item->isDir() ? rmdir($item->getPathname()) : unlink($item->getPathname());
+        }
+        rmdir($path);
+    }
+}

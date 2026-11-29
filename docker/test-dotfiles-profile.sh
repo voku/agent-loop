@@ -7,6 +7,15 @@ if [[ -z "${AGENT_DOTFILES_HOME:-}" ]] || ! declare -F agent_deactivate >/dev/nu
     exit 1
 fi
 
+# A POSIX sh between two Bash processes drops exported Bash functions. The
+# container profile must restore them from the pinned helpers (#1305).
+if ! sh -c 'exec bash -c "set -euo pipefail
+    [[ \${AGENT_LOOP_CONTAINER_PROFILE_ACTIVE:-} == 1 ]]
+    declare -F agent_git agent_rg agent_head agent_deactivate >/dev/null"'; then
+    printf '%s\n' 'dotfiles profile functions did not survive a POSIX sh boundary between Bash processes' >&2
+    exit 1
+fi
+
 child_script=$(mktemp)
 child_stderr=$(mktemp)
 trap 'rm -f "$child_script" "$child_stderr"' EXIT
@@ -47,4 +56,4 @@ if [[ -s "$child_stderr" ]]; then
     exit 1
 fi
 
-printf '%s\n' 'dotfiles profile activated, deactivated, and reactivated across nested Bash shells'
+printf '%s\n' 'dotfiles profile activated, deactivated, and reactivated across nested Bash shells and a POSIX sh boundary'
