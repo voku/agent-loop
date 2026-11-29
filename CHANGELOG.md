@@ -11,7 +11,7 @@
 
 ### Changed
 
-- `quick` without `--verify` no longer validates a non-PHP file with `git status --porcelain`, which proves nothing about the change (#1142 item 14). It uses the project's declared `contract.validation.checks`, as committed at HEAD. When none are declared it uses a JSON parse check for `.json` and `git diff --check <base-commit> -- <file>` for any other file; the latter fails on conflict markers and whitespace errors. PHP files keep `php -l`, and an explicit `--verify` still wins.
+- `quick` without `--verify` no longer validates a non-PHP file with `git status --porcelain`, which proves nothing about the change (#1142 item 14). It uses the project's declared `contract.validation.checks`, as committed at HEAD. When none are declared it uses a JSON parse check for `.json` and `git diff --check <base-commit> -- <file>` for any other file. The latter runs with git's whitespace rules switched off, so it fails only on left-over conflict markers, and it sees tracked files only. PHP files keep `php -l`, and an explicit `--verify` still wins.
 
 ### Fixed
 

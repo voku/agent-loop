@@ -246,8 +246,8 @@ Without `--verify`, `quick` picks its validation from the files it may change:
 `php -l` for each PHP file. For any other file it uses the declared
 `contract.validation.checks`, as committed at HEAD. When none are declared it
 uses a check of the file itself: a JSON parse for `.json`, and otherwise
-`git diff --check <base-commit> -- <file>`, which fails on conflict markers and
-whitespace errors in the change. These are minimal checks; declare the project's
+`git diff --check <base-commit> -- <file>` with git's whitespace rules switched
+off, which fails on left-over conflict markers in a tracked file. These are minimal checks; declare the project's
 real checks, or pass `--verify`, for anything stronger.
 
 After PLAN, call `enter --format=json` again. Do **not** manually insert a map

@@ -33,8 +33,10 @@ final class QuickDefaultValidationTest extends TestCase
 
         $validation = $this->quick('QUICK-TS', 'src/app.ts')['validation'];
 
-        self::assertSame(['git diff --check ' . escapeshellarg($base) . " -- 'src/app.ts'"], $validation);
+        self::assertSame(['git -c core.whitespace=-trailing-space,-space-before-tab,cr-at-eol diff --check ' . escapeshellarg($base) . " -- 'src/app.ts'"], $validation);
         self::assertSame(0, $this->exitCode($validation[0]), 'An unchanged file passes.');
+        file_put_contents($this->root . '/src/app.ts', "export const x = 1;  \r\nexport const y = 2;\r\n");
+        self::assertSame(0, $this->exitCode($validation[0]), 'Trailing spaces (a Markdown hard break) and CRLF line ends are valid changes.');
         file_put_contents($this->root . '/src/app.ts', "<<<<<<< ours\nexport const x = 1;\n=======\nexport const x = 2;\n>>>>>>> theirs\n");
         self::assertNotSame(0, $this->exitCode($validation[0]), 'A left-over conflict marker must fail the check.');
     }
@@ -47,6 +49,7 @@ final class QuickDefaultValidationTest extends TestCase
 
         self::assertCount(1, $validation);
         self::assertStringStartsWith('php -r ', $validation[0]);
+        self::assertStringEndsWith(" -- 'src/config.json'", $validation[0], 'A file name is never read as a PHP option.');
         self::assertSame(0, $this->exitCode($validation[0]));
         file_put_contents($this->root . '/src/config.json', "{\"a\": 1,}\n");
         self::assertNotSame(0, $this->exitCode($validation[0]), 'Invalid JSON must fail the check.');
