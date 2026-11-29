@@ -899,6 +899,50 @@ final class WorkflowCloseReadinessStatusTest extends TestCase
         self::assertNull((new WorkflowCloseReadinessInspector($this->root))->inspect($contract, $run, $session)->staleLearningBinding());
     }
 
+    /**
+     * #1350 item 1: one projection reads the Learning decision once, and close
+     * readiness judges the decision that read returned, not a second read.
+     */
+    public function testOneProjectionReadsTheLearningDecisionOnceForReadinessAndLearning(): void
+    {
+        $this->commitFixtureBase();
+        $this->prepareGovernedRun(ValidationStatus::PASSED, 0);
+        $contract = (new TaskContractStore($this->root))->load('ABC-123');
+        $run = (new GovernedRunStore($this->root))->findForContract($contract);
+        self::assertNotNull($run);
+        $current = (new RunLearningDecisionStore($this->root . '/.agent-loop/learning'))->find($run->runId);
+        self::assertNotNull($current);
+        // The persisted decision stays current; only the finder's read is stale,
+        // so a second read from the store would see a different decision.
+        $stale = new RunLearningDecision(
+            $current->runId,
+            $current->decision,
+            $current->decidedBy,
+            $current->decidedAt,
+            $current->reason,
+            $current->findingIds,
+            $current->followUpRef,
+            $current->path,
+            $current->contractRevision,
+            'sha256:' . str_repeat('3', 64),
+            $current->validationEvidenceSha256,
+            $current->reviewEvidenceSha256,
+        );
+        $calls = 0;
+        $finder = static function () use (&$calls, $stale): RunLearningDecision {
+            ++$calls;
+
+            return $stale;
+        };
+
+        $manifest = (new RunManifestProjector($this->root, $finder))->project('ABC-123');
+
+        self::assertSame(1, $calls, 'close readiness and the Learning reference share one read');
+        self::assertSame('stale', $manifest->references['learning']['state'] ?? null);
+        self::assertSame('integrity', $manifest->references['verification']['gate'] ?? null);
+        self::assertStringContainsString('stale Learning decision', (string) ($manifest->references['verification']['reason'] ?? ''));
+    }
+
     /** #1340 item 2: an unreadable Learning decision, read once, is still reported by both references. */
     public function testUnreadableLearningDecisionIsReportedByVerificationAndLearning(): void
     {

@@ -6,10 +6,12 @@
 
 ### Fixed
 
+- One Run manifest projection now reads the Learning decision once in every case, as the #1340 entry says. The closed-Run check (`ClosedRunRecord::forRun()`) and the completed-candidate drift check (`WorkflowCloseReadinessInspector::pendingRecoveredExecutionFailure()`) take the projection's reader too. Before, a Run whose verification receipt still bound but whose Learning decision no longer did had its decision read again by the Learning reference, and a completed pipeline read it once more for the drift check. Both methods keep reading the decision themselves when no reader is passed (#1350).
 - `docs/execution-runner-boundary.md` said that no execution profile selection means `manual`; `ExecutionProfileSelectionStore::resolve()` returns `standard` (#1263).
 
 ### Tests
 
+- Projector-level tests pin the single Learning decision read (#1350). A test fails when the projection's reader stops memoizing or stops reaching close readiness, the closed-Run check or the completed-candidate drift check. `RunManifestProjector` takes an optional Learning decision finder for this.
 - `CarriedRunContinuationTest` covers the continuation, the gateway bundle and recovery under the plan revision, invalidation, chained carries, the Session cases, crash retries, the refusals with `run.json` byte-identical and no new Session, newer human approvals, the Learning decision, a stale Attention card, a dropped Session replacing the Run despite a selected profile, and a re-bound fast-path baseline that drops the carried paths. `FocusedTestScopeExtensionTest` now expects a carried revision to continue an open Run, and a dropped Session to replace it (#1263).
 
 ## [0.21.3] - 2026-11-29
