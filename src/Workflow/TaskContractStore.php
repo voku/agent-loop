@@ -14,6 +14,7 @@ use voku\AgentLoop\Execution\ExecutionProfileName;
 use voku\AgentLoop\Execution\ExecutionProfileSelectionStore;
 use voku\AgentLoop\Execution\ExecutionProjection;
 use voku\AgentLoop\GitWorkTree;
+use voku\AgentLoop\Init\InitConfigLoader;
 use voku\AgentLoop\Init\InitContractSettings;
 use voku\AgentLoop\Run\CanonicalJson;
 use voku\AgentLoop\Run\GovernedRunStore;
@@ -923,7 +924,7 @@ final class TaskContractStore
         }
         $status = $this->requiredString($data, 'status', $path);
         if (!in_array($status, [TaskContract::CANDIDATE, TaskContract::APPROVED, TaskContract::REJECTED, TaskContract::SUPERSEDED], true)) {
-            throw new RuntimeException('Unsupported Contract status in ' . $path . ': ' . $status);
+            throw new RuntimeException('Unsupported Contract status in ' . $path . ': ' . InitConfigLoader::untrustedValue($status));
         }
         $revision = $data['revision'] ?? null;
         if (!is_int($revision) || $revision < 1) {
@@ -1072,12 +1073,12 @@ final class TaskContractStore
                     // Parse every recorded pattern, so an unusable one fails wherever it sits in the list.
                     $patternMatches = FocusedTestPathPattern::fromString($pattern)->matches($extendedPath);
                 } catch (InvalidArgumentException) {
-                    throw $invalid('scope_extension.patterns contains an unusable glob: ' . $pattern);
+                    throw $invalid('scope_extension.patterns contains an unusable glob: ' . InitConfigLoader::untrustedValue($pattern));
                 }
                 $matched = $matched || $patternMatches;
             }
             if (!$matched) {
-                throw $invalid('scope_extension path ' . $extendedPath . ' matches none of its recorded patterns');
+                throw $invalid('scope_extension path ' . InitConfigLoader::untrustedValue($extendedPath) . ' matches none of its recorded patterns');
             }
         }
 
@@ -1208,18 +1209,18 @@ final class TaskContractStore
             $acceptance = trim($observation['acceptance']);
             $validations = $this->normalizedLines($observation['validations']);
             if ($acceptance === '' || !in_array($acceptance, $acceptanceCriteria, true)) {
-                throw new RuntimeException('Contract acceptance observation references an unknown acceptance criterion: ' . $acceptance);
+                throw new RuntimeException('Contract acceptance observation references an unknown acceptance criterion: ' . InitConfigLoader::untrustedValue($acceptance));
             }
             if ($validations === []) {
                 throw new RuntimeException('Contract acceptance observation requires at least one validation command.');
             }
             foreach ($validations as $command) {
                 if (!in_array($command, $validation, true)) {
-                    throw new RuntimeException('Contract acceptance observation references an unknown validation command: ' . $command);
+                    throw new RuntimeException('Contract acceptance observation references an unknown validation command: ' . InitConfigLoader::untrustedValue($command));
                 }
             }
             if (isset($seen[$acceptance])) {
-                throw new RuntimeException('Contract acceptance observation may declare each acceptance criterion only once: ' . $acceptance);
+                throw new RuntimeException('Contract acceptance observation may declare each acceptance criterion only once: ' . InitConfigLoader::untrustedValue($acceptance));
             }
             $result[] = ['acceptance' => $acceptance, 'validations' => $validations];
             $seen[$acceptance] = true;
