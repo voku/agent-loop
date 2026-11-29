@@ -13,6 +13,7 @@ use voku\AgentLoop\Execution\ExecutionStageKind;
 use voku\AgentLoop\PathResolver;
 use voku\AgentLoop\Run\GovernedRunStore;
 use voku\AgentLoop\Run\RunManifest;
+use voku\AgentLoop\Run\RunManifestProjector;
 use voku\AgentLoop\Run\RunPolicyEvaluation;
 use voku\AgentLoop\Run\RunPolicyEvaluator;
 
@@ -350,7 +351,15 @@ final readonly class WorkflowHumanDecisionProjector
             'human_authority',
             $taskId,
             $nextAction,
-            ['blockers' => $blockers],
+            [
+                'blockers' => $blockers,
+                // The card offers keep and reopen for this gate (GH-1325).
+                'completed_without_governance_evidence' => in_array(
+                    RunManifestProjector::COMPLETED_WITHOUT_GOVERNANCE_EVIDENCE,
+                    array_column($blockers, 'code'),
+                    true,
+                ),
+            ],
         );
     }
 

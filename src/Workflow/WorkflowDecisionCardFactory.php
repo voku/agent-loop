@@ -449,7 +449,7 @@ final readonly class WorkflowDecisionCardFactory
                     ? $this->t('The owner requires a human decision for the next action.', 'Der Owner verlangt für die nächste Aktion eine menschliche Entscheidung.')
                     : $this->t('The owner reports blockers that only a human may resolve.', 'Der Owner meldet Blocker, die nur ein Mensch auflösen darf.'),
                     'changes' => $blockers];
-                if ($this->hasBlockerCode($subject['blockers'] ?? [], RunManifestProjector::COMPLETED_WITHOUT_GOVERNANCE_EVIDENCE)) {
+                if (($subject['completed_without_governance_evidence'] ?? false) === true) {
                     // GH-1325: the two real outcomes, each with its exact command. Neither creates
                     // a Contract, Run or receipt; reopening still needs a new approved Contract.
                     $title = $this->t('Decision required: keep or reopen earlier work', 'Entscheidung erforderlich: frühere Arbeit behalten oder wieder öffnen');
@@ -587,20 +587,6 @@ final readonly class WorkflowDecisionCardFactory
         }
 
         return $lines;
-    }
-
-    private function hasBlockerCode(mixed $blockers, string $code): bool
-    {
-        if (!is_array($blockers)) {
-            return false;
-        }
-        foreach ($blockers as $blocker) {
-            if (is_array($blocker) && ($blocker['code'] ?? null) === $code) {
-                return true;
-            }
-        }
-
-        return false;
     }
 
     /** @return list<string> */
