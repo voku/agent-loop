@@ -145,6 +145,42 @@ final class UnreadableSessionRecoveryTest extends TestCase
         self::assertStringContainsString('rerun agent-loop finish ' . self::TASK . ' --finding finding.x --by lars once', $stderr);
     }
 
+    /** Without a Run, a Finding-ID finish reports the repair instead of crashing in the JSON post-processing. */
+    public function testFindingIdFinishBeforeTheRunExistsNamesTheRepair(): void
+    {
+        $this->approved();
+        $foreign = (new SessionStore())->create($this->sessionsRoot(), 'OTHER-1', by: 'agent');
+        $metadata = $this->corrupt($foreign->id);
+
+        [$exit, $stdout, $stderr] = $this->cli('finish', self::TASK, '--finding', 'finding.x', '--by', 'lars', '--format=json');
+
+        self::assertSame(1, $exit, $stderr);
+        $result = json_decode($stdout, true, 512, JSON_THROW_ON_ERROR);
+        self::assertSame('error', $result['status']);
+        self::assertSame('host_work', $result['next_action_kind']);
+        self::assertStringContainsString($metadata, $result['next_action']);
+        self::assertStringContainsString('Then rerun: agent-loop finish ' . self::TASK . ' --finding finding.x --by lars --format=json', $result['next_action']);
+        self::assertSame([$foreign->id], array_column($result['unreadable_sessions'], 'id'));
+    }
+
+    /** When the preparing finish fails, its repair names the Finding-ID rerun the human typed, not the stripped one. */
+    public function testFindingIdFinishWhosePreparingFinishFailsNamesTheFullRerun(): void
+    {
+        $this->entered();
+        $this->cli('finish', self::TASK, '--format=json');
+        $report = (new ProjectLayout($this->root))->recallTaskDirectory(self::TASK) . '/reviews/' . self::TASK . '.blindspots.json';
+        self::assertFileExists($report);
+        file_put_contents($report, '{bad');
+        $this->corrupt($this->runSessionId());
+
+        [$exit, $stdout] = $this->cli('finish', self::TASK, '--finding', 'finding.x', '--by', 'lars', '--format=json');
+        $result = json_decode($stdout, true, 512, JSON_THROW_ON_ERROR);
+
+        self::assertSame(1, $exit);
+        self::assertSame('session.unreadable', $result['error']['code'], $stdout);
+        self::assertStringEndsWith('Then rerun: agent-loop finish ' . self::TASK . ' --finding finding.x --by lars --format=json', $result['next_action']);
+    }
+
     /** With HTML decision presentation, the presentation probe no longer crashes before enter can name the repair. */
     public function testTextEnterWithHtmlDecisionPresentationNamesTheRepair(): void
     {

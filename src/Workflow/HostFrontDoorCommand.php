@@ -72,8 +72,12 @@ final readonly class HostFrontDoorCommand
             : Closure::fromCallable($recallOutcomeCloser);
     }
 
-    /** @param list<string> $args */
-    public function run(string $command, array $args, bool $showDecisionPresentation = true): int
+    /**
+     * @param list<string> $args
+     * @param list<string>|null $rerunCommand the invocation an unreadable-Session repair names for the rerun;
+     *        defaults to `agent-loop <command> <args>` (a wrapping adapter passes the command it was given)
+     */
+    public function run(string $command, array $args, bool $showDecisionPresentation = true, ?array $rerunCommand = null): int
     {
         try {
             return match ($command) {
@@ -119,7 +123,7 @@ final readonly class HostFrontDoorCommand
                 // An unreadable Session blocks every task-scoped Session lookup, even when the task's own
                 // manifest looks healthy (the Session may belong to another task), so its repair outranks
                 // the manifest's next action: rerunning the command or a pipeline step cannot clear it.
-                $recovery = UnreadableSessionRecovery::fromThrowable($exception, ['agent-loop', $command, ...$args]);
+                $recovery = UnreadableSessionRecovery::fromThrowable($exception, $rerunCommand ?? ['agent-loop', $command, ...$args]);
                 if ($recovery !== null) {
                     $payload['error'] = $recovery->error();
                     $payload['blockers'] = [$recovery->error()];
@@ -134,7 +138,7 @@ final readonly class HostFrontDoorCommand
             }
 
             fwrite(STDERR, '[FAIL] ' . $command . ': ' . $exception->getMessage() . "\n");
-            $recovery = UnreadableSessionRecovery::fromThrowable($exception, ['agent-loop', $command, ...$args]);
+            $recovery = UnreadableSessionRecovery::fromThrowable($exception, $rerunCommand ?? ['agent-loop', $command, ...$args]);
             if ($recovery !== null) {
                 fwrite(STDERR, implode("\n", $recovery->textLines()) . "\n");
             }

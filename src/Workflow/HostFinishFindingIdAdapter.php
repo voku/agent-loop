@@ -64,7 +64,8 @@ final readonly class HostFinishFindingIdAdapter
             }
 
             $command = new HostFrontDoorCommand($this->rootPath);
-            $preparation = $this->runQuietly($command, $this->withoutLearningInput($args));
+            // The preparing finish runs without the learning input, but a Session repair must name the full rerun.
+            $preparation = $this->runQuietly($command, $this->withoutLearningInput($args), ['agent-loop', 'finish', ...$args]);
             $manifest = (new RunManifestProjector($this->rootPath))->project($taskId->value);
             if (!in_array($manifest->references['review']['state'] ?? null, ['ok', 'warn'], true)) {
                 echo $preparation['stdout'];
@@ -108,14 +109,15 @@ final readonly class HostFinishFindingIdAdapter
 
     /**
      * @param list<string> $args
+     * @param list<string> $rerunCommand
      * @return array{exit: int, stdout: string}
      */
-    private function runQuietly(HostFrontDoorCommand $command, array $args): array
+    private function runQuietly(HostFrontDoorCommand $command, array $args, array $rerunCommand): array
     {
         $level = ob_get_level();
         ob_start();
         try {
-            $exit = $command->run('finish', $args);
+            $exit = $command->run('finish', $args, true, $rerunCommand);
             $stdout = (string) ob_get_contents();
         } finally {
             while (ob_get_level() > $level) {
@@ -177,6 +179,8 @@ final readonly class HostFinishFindingIdAdapter
                 'schema_version' => '1.0',
                 'command' => 'finish',
                 'task_id' => $taskId,
+                // Marks a failed command, as HostFrontDoorCommand does, so no post-processing reads Sessions again.
+                'status' => 'error',
                 'complete' => false,
                 'mutation_status' => 'refused',
                 'error' => $recovery->error(),
