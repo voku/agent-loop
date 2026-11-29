@@ -16,6 +16,10 @@
 
 - `enter` no longer offers a fresh PLAN for a default-topology board card in `VERIFY` when the checkout holds no Contract and no governed Run for the task. Before, such a card (anti-xss `ANTIXSS-1`: `Lane: VERIFY`, `Status: Verified`, no tracked Contract or Run) got the ordinary `workflow plan` template, so a host following `next_action` re-planned finished work. The manifest now reports the `board.completed_without_governance_evidence` disagreement, state `blocked` and `decision_required` without an invocation: the missing Contract, Run and verification receipt are reported as missing and nothing is reconstructed. A human keeps the card as completed work, or reopens it by moving the card back to `DOING` and planning a Contract that needs its own approval. New work without a Contract still routes to PLAN (#1156).
 
+### Tests
+
+- The Docker image smoke workflow now runs `docker/test-dotfiles-profile.sh` inside the agent-loop image through the entrypoint (`--exec`), and the script checks that the bundled agent-dotfiles helpers survive an `sh -c 'exec bash …'` hop, where a POSIX shell drops exported Bash functions. Before, the script was never run in CI and crossed only Bash-to-Bash boundaries, so it could not detect a lost restore loop. On every run a negative control mounts a copy of `docker/container-bash-env.sh` without that restore loop and requires the check to fail at the `sh` boundary (#1305).
+
 ## [0.21.0] - 2026-11-29
 
 This release has a breaking change: the decision-advice integration is removed (see Removed). `human_decision.recommendation` and `agent-loop decision route` no longer exist.
