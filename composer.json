@@ -1,6 +1,6 @@
 {
   "name": "voku/agent-loop",
-  "description": "Unified Composer CLI for the governed coding-agent loop: edit orchestration, board, session, recall, review, learning, memory review, and verification.",
+  "description": "Keep coding-agent work moving: a local PHP 8.3+ CLI that holds each task to an approved Contract, deterministic validation and independent review, so 'done' needs evidence.",
   "type": "library",
   "license": "MIT",
   "homepage": "https://github.com/voku/agent-loop",
