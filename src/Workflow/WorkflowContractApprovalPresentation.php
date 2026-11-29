@@ -142,6 +142,7 @@ final readonly class WorkflowContractApprovalPresentation
             'Non-goals' => [$previous->nonGoals, $this->contract->nonGoals],
             'Acceptance criteria' => [$previous->acceptanceCriteria, $this->contract->acceptanceCriteria],
             'Behavior anchors' => [$previous->behaviorAnchors, $this->contract->behaviorAnchors],
+            'Tags' => [$previous->tags, $this->contract->tags],
             'Operating prompt manifest' => [
                 $previous->operatingPromptManifest === null ? [] : [$previous->operatingPromptManifest],
                 $this->contract->operatingPromptManifest === null ? [] : [$this->contract->operatingPromptManifest],

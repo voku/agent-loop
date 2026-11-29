@@ -526,6 +526,58 @@ final class HostFrontDoorCommandTest extends TestCase
         self::assertStringContainsString('Fast-path scope violated: modified undeclared file(s): src/Undeclared.php', $finishResult['stdout']);
     }
 
+    public function testQuickTaskEscalatedThroughSupersedeNoLongerAppliesTheFastPathLineLimit(): void
+    {
+        $sourceDirectory = $this->root . '/src';
+        if (!mkdir($sourceDirectory, 0o775, true) && !is_dir($sourceDirectory)) {
+            throw new RuntimeException('Unable to create source directory.');
+        }
+        file_put_contents($sourceDirectory . '/QuickTarget.php', "<?php\nfinal class QuickTarget {}\n");
+        if (!mkdir($this->root . '/.agent-loop/learning', 0o775, true) && !is_dir($this->root . '/.agent-loop/learning')) {
+            throw new RuntimeException('Unable to create learning directory.');
+        }
+
+        exec('git -C ' . escapeshellarg($this->root) . ' init -b main 2>&1');
+        exec('git -C ' . escapeshellarg($this->root) . ' config user.name "Test" 2>&1');
+        exec('git -C ' . escapeshellarg($this->root) . ' config user.email "test@example.com" 2>&1');
+        exec('git -C ' . escapeshellarg($this->root) . ' add src/QuickTarget.php 2>&1');
+        exec('git -C ' . escapeshellarg($this->root) . ' commit -m "Initial commit" 2>&1');
+
+        $quickResult = $this->runBinary([
+            'quick',
+            'QUICK-ESCALATE-1',
+            'Grow QuickTarget',
+            '--file=src/QuickTarget.php',
+            '--verify=php -r "exit(0);"',
+            '--format=json',
+        ]);
+        self::assertSame(0, $quickResult['exit'], $quickResult['stderr']);
+
+        $lines = '';
+        for ($i = 0; $i < 70; ++$i) {
+            $lines .= "    public const int C{$i} = {$i};\n";
+        }
+        file_put_contents($sourceDirectory . '/QuickTarget.php', "<?php\nfinal class QuickTarget\n{\n{$lines}}\n");
+
+        $refused = $this->runBinary(['finish', 'QUICK-ESCALATE-1', '--format=json']);
+        $refusedOutput = $refused['stdout'] . $refused['stderr'];
+        self::assertStringContainsString('Fast-path line limit exceeded', $refusedOutput);
+        self::assertStringContainsString('agent-loop workflow plan QUICK-ESCALATE-1 --supersede', $refusedOutput);
+
+        $plan = $this->runBinary([
+            'workflow', 'plan', 'QUICK-ESCALATE-1', '--supersede',
+            '--by', 'tester',
+            '--goal', 'Grow QuickTarget as a standard Contract',
+            '--file', 'src/QuickTarget.php',
+            '--validation', 'php -r "exit(0);"',
+        ]);
+        self::assertSame(0, $plan['exit'], $plan['stdout'] . $plan['stderr']);
+        self::assertNotContains('fast_path', (new TaskContractStore($this->root))->load('QUICK-ESCALATE-1')->tags);
+
+        $escalated = $this->runBinary(['finish', 'QUICK-ESCALATE-1', '--format=json']);
+        self::assertStringNotContainsString('Fast-path', $escalated['stdout'] . $escalated['stderr']);
+    }
+
     public function testQuickFinishAllowsUntrackedBaselineFilesThatBecomeIgnoredWhenFingerprintUnchanged(): void
     {
         $sourceDirectory = $this->root . '/src';

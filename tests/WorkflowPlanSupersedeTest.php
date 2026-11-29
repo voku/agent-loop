@@ -202,7 +202,38 @@ final class WorkflowPlanSupersedeTest extends TestCase
         self::assertNull((new TaskContractStore($this->root))->find('SUPERSEDE-1'));
     }
 
-    private function approvedContract(): TaskContractStore
+    public function testSupersedeWithoutTagsLeavesTheFastPathButKeepsOtherTags(): void
+    {
+        $contracts = $this->approvedContract(['fast_path', 'micro_task', 'surgical', 'risk:high']);
+
+        ob_start();
+        try {
+            $exit = (new WorkflowPlanCommand($this->root))->run([...$this->revisionArguments(), '--supersede']);
+        } finally {
+            ob_end_clean();
+        }
+
+        self::assertSame(0, $exit);
+        self::assertSame(['risk:high'], $contracts->load('SUPERSEDE-1')->tags);
+    }
+
+    public function testSupersedeThatRestatesTheFastPathTagKeepsIt(): void
+    {
+        $contracts = $this->approvedContract(['fast_path', 'micro_task', 'surgical']);
+
+        ob_start();
+        try {
+            $exit = (new WorkflowPlanCommand($this->root))->run([...$this->revisionArguments(), '--supersede', '--tag', 'fast_path']);
+        } finally {
+            ob_end_clean();
+        }
+
+        self::assertSame(0, $exit);
+        self::assertSame(['fast_path'], $contracts->load('SUPERSEDE-1')->tags);
+    }
+
+    /** @param list<string> $tags */
+    private function approvedContract(array $tags = ['risk:high']): TaskContractStore
     {
         $contracts = new TaskContractStore($this->root);
         $contracts->create(
@@ -213,7 +244,7 @@ final class WorkflowPlanSupersedeTest extends TestCase
             ['composer ci'],
             'planner',
             baseCommit: 'base-sha',
-            tags: ['risk:high'],
+            tags: $tags,
             behaviorAnchors: ['Parser::parse'],
             operatingPromptManifest: 'skills/operational-prompting/operating-prompts.json',
             operatingPrompts: [[

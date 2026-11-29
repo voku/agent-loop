@@ -17,6 +17,8 @@ final readonly class TaskContract
     public const array REJECTION_KINDS = [self::REJECTION, self::CHANGE_REQUEST];
     /** A scope extension that added only files matching the project's committed focused-test globs. */
     public const string SCOPE_EXTENSION_FOCUSED_TESTS = 'focused_tests';
+    /** Tags `quick` writes; `fast_path` turns on the micro-task ceilings at finish. */
+    public const array FAST_PATH_TAGS = ['fast_path', 'micro_task', 'surgical'];
 
     /**
      * @param list<string> $scope
