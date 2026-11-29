@@ -217,7 +217,10 @@ final readonly class WorkflowHumanDecisionProjector
         if ($contract === null || $contract->status !== TaskContract::REJECTED || $contract->rejectionKind === TaskContract::CHANGE_REQUEST) {
             return null;
         }
-        $runExists = (new GovernedRunStore($this->rootPath))->find($taskId) !== null;
+        // Retirement is a real choice only for a Run the owner would still retire:
+        // one that exists and was neither retired nor closed.
+        $runRetirable = (new GovernedRunStore($this->rootPath))->find($taskId) !== null
+            && (new TaskContractStore($this->rootPath))->runStillOpenFor($contract);
 
         return $this->decision(
             'contract_rejection',
@@ -231,7 +234,7 @@ final readonly class WorkflowHumanDecisionProjector
                 'rejection_reason' => $contract->rejectionReason,
                 'goal' => $contract->goal,
                 'scope' => $contract->scope,
-                'governed_run_exists' => $runExists,
+                'governed_run_retirable' => $runRetirable,
             ],
         );
     }

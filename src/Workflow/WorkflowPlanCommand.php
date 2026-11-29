@@ -11,6 +11,7 @@ use Throwable;
 use voku\AgentLoop\GitWorkTree;
 use voku\AgentLoop\PathResolver;
 use voku\AgentLoop\ProjectLayout;
+use voku\AgentLoop\Run\RunPolicyEvaluation;
 use voku\AgentLoop\Workflow\Transparency\ApprovedScope;
 use voku\AgentSession\Session;
 use voku\AgentSession\SessionStatus;
@@ -140,7 +141,11 @@ final readonly class WorkflowPlanCommand
                     'task_id' => $taskIdVal,
                     'status' => 'error',
                     'error' => $exception->getMessage(),
-                    'next_action_kind' => 'host_work',
+                    // A refused re-plan after a rejection is a human-only gate, as in status
+                    // and enter; it is never host work an agent may complete (GH-1241).
+                    'next_action_kind' => $exception->getCode() === TaskContractStore::REPLANNING_REQUIRES_HUMAN_DECISION
+                        ? RunPolicyEvaluation::KIND_DECISION_REQUIRED
+                        : 'host_work',
                 ], JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE | JSON_THROW_ON_ERROR) . "\n";
 
                 return 1;

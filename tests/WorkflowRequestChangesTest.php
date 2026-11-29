@@ -211,8 +211,10 @@ final class WorkflowRequestChangesTest extends TestCase
         self::assertNull($choices['keep_blocked']);
         self::assertArrayNotHasKey('retire', $choices, 'No Run exists, so no Run retirement is offered.');
         foreach ([[], ['--supersede'], ['--supersede', '--replan-rejected', '2']] as $extra) {
-            [$exit, $output] = $this->cli(['plan', 'T-1', '--by', 'planner', '--file', 'src/Foo.php', '--goal', 'Change Foo anyway.', '--validation', 'php -l src/Foo.php', ...$extra]);
+            [$exit, $output] = $this->cli(['plan', 'T-1', '--by', 'planner', '--file', 'src/Foo.php', '--goal', 'Change Foo anyway.', '--validation', 'php -l src/Foo.php', ...$extra, '--format=json']);
             self::assertSame(1, $exit, $output);
+            // The refusal is the same human-only gate status reports, never host work.
+            self::assertSame('decision_required', json_decode($output, true, 512, JSON_THROW_ON_ERROR)['next_action_kind'], $output);
             self::assertSame(3, $this->contract()->revision, 'A refused re-plan writes nothing.');
         }
 

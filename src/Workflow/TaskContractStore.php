@@ -25,6 +25,9 @@ use voku\AgentLoop\ProjectLayout;
 
 final class TaskContractStore
 {
+    /** Exception code of a refused re-planning after a rejection: only a human may decide it (GH-1241). */
+    public const int REPLANNING_REQUIRES_HUMAN_DECISION = 1241;
+
     public function __construct(private readonly string $rootPath)
     {
     }
@@ -188,7 +191,7 @@ final class TaskContractStore
         $rejected = $previous->status === TaskContract::REJECTED
             && $previous->rejectionKind !== TaskContract::CHANGE_REQUEST;
         if ($rejected && $replanRejectedRevision === null) {
-            throw new RuntimeException(sprintf(
+            throw new RuntimeException(code: self::REPLANNING_REQUIRES_HUMAN_DECISION, message: sprintf(
                 'Contract revision %d of %s was rejected, not returned with a change request; only a human may decide to re-plan it. '
                 . 'Pass that decision explicitly: agent-loop workflow plan %s --supersede --replan-rejected %d --by <named-human> ...',
                 $previous->revision,
@@ -209,7 +212,7 @@ final class TaskContractStore
             ));
         }
         if ($replanRejectedRevision !== $previous->revision) {
-            throw new RuntimeException(sprintf(
+            throw new RuntimeException(code: self::REPLANNING_REQUIRES_HUMAN_DECISION, message: sprintf(
                 '--replan-rejected %d does not name the current rejected revision %d of %s; re-read the Contract and decide again.',
                 $replanRejectedRevision,
                 $previous->revision,
@@ -744,7 +747,7 @@ final class TaskContractStore
      * is working memory and may be pruned after close, so its absence proves nothing; a Session marked
      * done stays an extra signal.
      */
-    private function runStillOpenFor(TaskContract $contract): bool
+    public function runStillOpenFor(TaskContract $contract): bool
     {
         $retirements = new RunRetirementStore($this->rootPath);
         $run = (new GovernedRunStore($this->rootPath))->find($contract->taskId);

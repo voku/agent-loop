@@ -138,7 +138,7 @@ and why. Only a human may decide to re-plan it, by passing that exact revision:
 The Contract store refuses any revision of a rejected Contract without that
 revision (also for direct API callers), refuses a stale or mismatched one, and
 writes nothing when it refuses. The new revision is an unapproved candidate. If a
-governed Run already exists, the card also offers `workflow retire`; a rejected
+governed Run exists that was neither retired nor closed, the card also offers `workflow retire`; a rejected
 first revision has no Run, so it simply stays blocked. `--by` remains
 self-asserted attribution, not authentication.
 

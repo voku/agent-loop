@@ -250,7 +250,7 @@ final readonly class WorkflowDecisionCardFactory
                         'Nichts festhalten; die Aufgabe bleibt blockiert und kein Agent setzt sie fort.',
                     ), null),
                 ];
-                if (($subject['governed_run_exists'] ?? null) === true) {
+                if (($subject['governed_run_retirable'] ?? null) === true) {
                     $choices[] = $this->choice('retire', $this->t('Retire the Run', 'Den Run beenden'), $this->t(
                         'Retire the existing governed Run as abandoned.',
                         'Den bestehenden governed Run als aufgegeben beenden.',
