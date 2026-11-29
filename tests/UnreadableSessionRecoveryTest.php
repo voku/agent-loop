@@ -98,6 +98,26 @@ final class UnreadableSessionRecoveryTest extends TestCase
         self::assertNotSame(0, $exit);
     }
 
+    /** The closeout reads the Run's Session to reconcile an unreadable review report; that failure names the Session repair. */
+    public function testFinishCloseoutNamesTheRepairOfTheRunsUnreadableSession(): void
+    {
+        $this->entered();
+        $this->json(fn (): int => (new HostFrontDoorCommand($this->root))->run('finish', [self::TASK, '--format=json']));
+        $report = (new ProjectLayout($this->root))->recallTaskDirectory(self::TASK) . '/reviews/' . self::TASK . '.blindspots.json';
+        self::assertFileExists($report);
+        file_put_contents($report, '{bad');
+        $metadata = $this->corrupt($this->runSessionId());
+
+        [$exit, $result] = $this->json(fn (): int => (new HostFrontDoorCommand($this->root))->run('finish', [self::TASK, '--format=json']));
+
+        self::assertSame(1, $exit);
+        self::assertSame('session.unreadable', $result['error']['code'], json_encode($result, JSON_THROW_ON_ERROR));
+        self::assertSame('host_work', $result['next_action_kind']);
+        self::assertStringContainsString($metadata, $result['next_action']);
+        self::assertStringContainsString('Then rerun: agent-loop finish ' . self::TASK . ' --format=json', $result['next_action']);
+        self::assertSame([$this->runSessionId()], array_column($result['unreadable_sessions'], 'id'));
+    }
+
     /** finish loads the Run-bound Session by id, so another task's unreadable Session does not block it. */
     public function testFinishIsNotBlockedByAnotherTasksUnreadableSession(): void
     {

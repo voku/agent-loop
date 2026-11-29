@@ -143,6 +143,12 @@ final readonly class HostFrontDoorCommand
         }
     }
 
+    /** Whether `$exception` is agent-session's unreadable-metadata refusal, which run() turns into its repair. */
+    private static function isUnreadableSession(Throwable $exception): bool
+    {
+        return UnreadableSessionRecovery::fromThrowable($exception, []) !== null;
+    }
+
     /** @param list<string> $args */
     private function isJsonFormatRequested(array $args): bool
     {
@@ -205,7 +211,7 @@ final readonly class HostFrontDoorCommand
             try {
                 $preparationResult = $this->prepareApprovedRun($taskId->value);
             } catch (Throwable $exception) {
-                if ($format !== 'json') {
+                if ($format !== 'json' || self::isUnreadableSession($exception)) {
                     throw $exception;
                 }
                 $preparationFailure = $exception;
@@ -257,7 +263,7 @@ final readonly class HostFrontDoorCommand
             try {
                 $hookResults = (new WorkflowHookRunner($this->rootPath))->run('enter', $taskId->value);
             } catch (Throwable $exception) {
-                if ($format !== 'json') {
+                if ($format !== 'json' || self::isUnreadableSession($exception)) {
                     throw $exception;
                 }
                 $preparationFailure = $exception;
@@ -647,7 +653,8 @@ final readonly class HostFrontDoorCommand
                     $policy = (new RunPolicyEvaluator())->evaluateManifest($manifest);
                 }
             } catch (Throwable $exception) {
-                if ($format !== 'json') {
+                // An unreadable Session is no closeout failure the manifest can route: run() names its repair.
+                if ($format !== 'json' || self::isUnreadableSession($exception)) {
                     throw $exception;
                 }
                 $closeoutFailure = $exception;
@@ -669,7 +676,8 @@ final readonly class HostFrontDoorCommand
             try {
                 $hookResults = (new WorkflowHookRunner($this->rootPath))->run('finish', $taskId->value);
             } catch (Throwable $exception) {
-                if ($format !== 'json') {
+                // An unreadable Session is no closeout failure the manifest can route: run() names its repair.
+                if ($format !== 'json' || self::isUnreadableSession($exception)) {
                     throw $exception;
                 }
                 $closeoutFailure = $exception;
