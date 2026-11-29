@@ -44,10 +44,13 @@
         "exit_code": 0,
         "commit": "fcc56948b00d565054177124f7795cd2eed75ed2",
         "target_source_ref": "MEMORY.md",
-        "target_content_hash": "0ba29a35fba8f91f4ba2dd0e1cfea088aedb375a5ed7fd4922d996c0e97d8f2d",
+        "target_content_hash": "b8d503c9fd432588549912ba3af5a09fb6e526bc67584ce371f56b7e124a8231",
         "summary": "Exact approved wording of proposal.2026-08-14.003 is present in MEMORY.md as of fcc56948b00d565054177124f7795cd2eed75ed2 (Dream follow-up 2026-11-29, maintainer-approved).",
         "evidence": [
             "vendor/bin/agent-loop learn validate"
-        ]
+        ],
+        "reanchored_by": "Lars Moelleken",
+        "reanchored_at": "2026-11-29T14:59:02+00:00",
+        "reanchor_reason": "MEMORY.md row for proposal.2026-08-14.d7d793 rewritten to its corrected wording"
     }
 }

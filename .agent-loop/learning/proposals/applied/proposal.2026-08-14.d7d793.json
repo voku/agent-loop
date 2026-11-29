@@ -7,7 +7,7 @@
     ],
     "reason": "Converting both dogfood runners to PHP produced two lessons at once: the reason that actually held (testability, not portability) and a regression caused by applying a static rule outside the scope it was earned in. Scope names the converted runners and the directory their decisions moved into, because that is where the pattern is checkable.",
     "remaining_uncertainty": [],
-    "status": "approved",
+    "status": "applied",
     "proposed_by": "consolidation",
     "approved_by": "voku",
     "approved_at": "2026-08-14T09:58:38+00:00",
@@ -31,5 +31,20 @@
         "given": "a shell runner whose decisions cannot be unit tested",
         "when": "it is converted to PHP and the decisions stay inline in the script",
         "then": "nothing is gained, because the conversion buys testability only if the decisions move into classes a test can call"
+    },
+    "applied_by": "Lars Moelleken",
+    "applied_at": "2026-11-29T14:59:08+00:00",
+    "commit": "1a1747217dfc0d7615afcd25f2dba01fd3a35f07",
+    "applied_validation": {
+        "command": "grep -F <proposal new> MEMORY.md",
+        "status": "passed",
+        "exit_code": 0,
+        "commit": "1a1747217dfc0d7615afcd25f2dba01fd3a35f07",
+        "target_source_ref": "MEMORY.md",
+        "target_content_hash": "b8d503c9fd432588549912ba3af5a09fb6e526bc67584ce371f56b7e124a8231",
+        "summary": "Corrected wording of proposal.2026-08-14.d7d793 (src/Dogfood/ -> tools/Dogfood/) is present verbatim in MEMORY.md as of 1a1747217dfc0d7615afcd25f2dba01fd3a35f07 (maintainer-approved).",
+        "evidence": [
+            "vendor/bin/agent-loop learn validate"
+        ]
     }
 }
