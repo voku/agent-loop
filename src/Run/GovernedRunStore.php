@@ -597,14 +597,14 @@ final class GovernedRunStore
     /**
      * Keep the Run-directory Contract snapshot and Recall input of the revision the Run leaves, so the Run
      * stays explainable once both are rewritten for the carried revision. Idempotent for a retried continuation.
+     *
+     * An artifact that is not of the revision the Run leaves is not archived under that revision: an enter
+     * interrupted after run.json leaves the snapshot of an earlier revision, which its own archive already keeps.
      */
     private function archiveContinuedSnapshot(GovernedRun $run): void
     {
         $layout = new ProjectLayout($this->rootPath);
         $directory = $layout->runDirectory($run->taskId, self::continuedSnapshotDirectory($run->contractRevision));
-        if (!is_dir($directory) && !mkdir($directory, 0o775, true) && !is_dir($directory)) {
-            throw new RuntimeException('Unable to create governed Run continuation archive: ' . $directory);
-        }
         foreach (['contract.json', 'recall-input.json'] as $name) {
             $source = $layout->runFile($run->taskId, $name);
             if (!is_file($source)) {
@@ -613,6 +613,12 @@ final class GovernedRunStore
             $contents = file_get_contents($source);
             if (!is_string($contents)) {
                 throw new RuntimeException('Unable to read governed Run artifact for its continuation archive: ' . $source);
+            }
+            if (!hash_equals($run->contractSource['sha256'], self::artifactContractDigest($name, $contents))) {
+                continue;
+            }
+            if (!is_dir($directory) && !mkdir($directory, 0o775, true) && !is_dir($directory)) {
+                throw new RuntimeException('Unable to create governed Run continuation archive: ' . $directory);
             }
             $target = $directory . '/' . $name;
             if (is_file($target)) {
@@ -629,6 +635,21 @@ final class GovernedRunStore
                 throw new RuntimeException('Unable to write governed Run continuation archive: ' . $target);
             }
         }
+    }
+
+    /**
+     * The Contract source digest a Run artifact belongs to: the snapshot's own digest, or the digest the Recall
+     * input names. An empty string for a Recall input that names none, so it matches no source.
+     */
+    private static function artifactContractDigest(string $name, string $contents): string
+    {
+        if ($name === 'contract.json') {
+            return 'sha256:' . hash('sha256', $contents);
+        }
+        $input = json_decode($contents, true);
+        $digest = is_array($input) && is_array($input['contract'] ?? null) ? ($input['contract']['sha256'] ?? null) : null;
+
+        return is_string($digest) ? $digest : '';
     }
 
     /** Run-relative directory that keeps the Run's snapshot of `$revision` after the Run continued past it. */

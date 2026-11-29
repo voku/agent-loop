@@ -35,6 +35,7 @@ use voku\AgentLoop\Workflow\TaskContractStore;
 use voku\AgentLoop\Workflow\WorkflowApproveCommand;
 use voku\AgentLoop\Workflow\WorkflowHumanDecisionProjector;
 use voku\AgentLoop\Workflow\WorkflowPlanCommand;
+use voku\AgentLoop\Workflow\WorkflowRunPreparationResult;
 use voku\AgentLoop\Workflow\WorkflowRunPreparer;
 use voku\AgentLoop\Workflow\WorkflowStatusCommand;
 use voku\AgentLoop\Run\RunPolicyEvaluation;
@@ -546,6 +547,67 @@ final class CarriedRunContinuationTest extends TestCase
         self::assertSame($snapshot, file_get_contents($this->runFile('carried/rev-001/contract.json')));
     }
 
+    /** An enter interrupted after run.json leaves the snapshot of revision 1; a further carry still converges. */
+    public function testAFurtherCarryAfterAnEnterInterruptedAfterRunJsonRefreshesTheSnapshot(): void
+    {
+        $this->enteredAtBuild();
+        $revisionOne = (string) file_get_contents($this->runFile('contract.json'));
+        $this->planJson('--add-scope', 'tests/FooTest.php');
+        $this->continueWithoutEnter();
+        self::assertSame($revisionOne, file_get_contents($this->runFile('contract.json')));
+
+        $this->planJson('--add-scope', 'tests/BarTest.php');
+        self::assertSame('continued', $this->enterJson()['run_transition']);
+
+        $revisionThree = (string) file_get_contents((new TaskContractStore($this->root))->path(self::TASK));
+        self::assertSame(3, $this->governedRun()->contractRevision);
+        self::assertSame($revisionThree, file_get_contents($this->runFile('contract.json')));
+        self::assertSame($revisionOne, file_get_contents($this->runFile('carried/rev-001/contract.json')));
+        // The Run never held a snapshot of revision 2, so none is archived under it.
+        self::assertFileDoesNotExist($this->runFile('carried/rev-002/contract.json'));
+        self::assertFileDoesNotExist($this->runFile('carried/rev-002/recall-input.json'));
+
+        // A retried preparation reuses the Run and leaves the snapshot and the archive as they are.
+        $retried = (new WorkflowRunPreparer($this->root))->prepare((new TaskContractStore($this->root))->load(self::TASK), $this->missingMapReadiness());
+        self::assertSame(WorkflowRunPreparationResult::REUSED, $retried->transition);
+        self::assertSame($revisionThree, file_get_contents($this->runFile('contract.json')));
+        self::assertSame($revisionOne, file_get_contents($this->runFile('carried/rev-001/contract.json')));
+        self::assertFileDoesNotExist($this->runFile('carried/rev-002/contract.json'));
+    }
+
+    public function testASnapshotOfNoRevisionTheRunContinuedFromIsStillRefused(): void
+    {
+        $this->enteredAtBuild();
+        $this->planJson('--add-scope', 'tests/FooTest.php');
+        $this->continueWithoutEnter();
+        file_put_contents($this->runFile('contract.json'), "{\"foreign\": true}\n");
+        $this->planJson('--add-scope', 'tests/BarTest.php');
+
+        $this->assertPreparationRefused('does not match the approved Contract source');
+        self::assertSame("{\"foreign\": true}\n", file_get_contents($this->runFile('contract.json')));
+        self::assertFileDoesNotExist($this->runFile('carried/rev-002/contract.json'));
+    }
+
+    /** A chain whose sources do not connect does not vouch for an earlier snapshot. */
+    public function testASnapshotIsNotAcceptedAlongACarriedChainWhoseSourcesDoNotConnect(): void
+    {
+        $this->enteredAtBuild();
+        $revisionOne = (string) file_get_contents($this->runFile('contract.json'));
+        $this->planJson('--add-scope', 'tests/FooTest.php');
+        $this->continueWithoutEnter();
+        $this->planJson('--add-scope', 'tests/BarTest.php');
+        $this->continueWithoutEnter();
+        $this->rewriteJson($this->runPath(), static function (array $run): array {
+            $run['carried_revisions'][1]['from_contract_source']['sha256'] = 'sha256:' . str_repeat('0', 64);
+
+            return $run;
+        });
+
+        // Refused either here or, where the Run store checks source continuity itself, when the Run is read.
+        $this->assertPreparationRefused('Governed Run');
+        self::assertSame($revisionOne, file_get_contents($this->runFile('contract.json')));
+    }
+
     public function testALegacyRunDocumentContinuesAndTheRetentionInventoryAcceptsTheResult(): void
     {
         $this->enteredAtBuild();
@@ -796,6 +858,68 @@ final class CarriedRunContinuationTest extends TestCase
         $unexpected = (new \ReflectionMethod($command, 'unexpectedFastPathTouchedFiles'))
             ->invoke($command, $contract, (new HumanReviewDiffCollector($this->root))->collect($contract));
         self::assertSame([], $unexpected);
+    }
+
+    /** Baselines left at revision 1 by an enter interrupted after run.json are re-bound by a later continuation. */
+    public function testAFastPathBaselineOfAnEarlierChainRevisionIsReboundAfterAFurtherCarry(): void
+    {
+        $this->fixture(['--tag', 'fast_path'], static function (string $root): void {
+            mkdir($root . '/tests', 0o775, true);
+            file_put_contents($root . '/tests/FooTest.php', "<?php // dirty before the Run\n");
+            file_put_contents($root . '/notes.txt', "outside scope before the Run\n");
+        });
+        $baselinePath = $this->runFile('fast-path-scope-baseline.json');
+        $baseline = json_decode((string) file_get_contents($baselinePath), true, 512, JSON_THROW_ON_ERROR);
+        self::assertSame(1, $baseline['contract_revision']);
+        self::assertArrayHasKey('tests/FooTest.php', $baseline['entries']);
+
+        $this->planJson('--add-scope', 'tests/FooTest.php');
+        $this->continueWithoutEnter();
+        $this->planJson('--add-scope', 'tests/BarTest.php');
+        self::assertSame('continued', $this->enterJson()['run_transition']);
+
+        $rebound = json_decode((string) file_get_contents($baselinePath), true, 512, JSON_THROW_ON_ERROR);
+        self::assertSame(3, $rebound['contract_revision']);
+        self::assertArrayNotHasKey('tests/FooTest.php', $rebound['entries']);
+        self::assertSame($baseline['entries']['notes.txt'], $rebound['entries']['notes.txt']);
+        self::assertSame([], $this->unexpectedFastPathTouchedFiles());
+    }
+
+    public function testAFastPathBaselineOfARevisionOutsideTheCarriedChainStaysUnusable(): void
+    {
+        $this->fixture(['--tag', 'fast_path'], static function (string $root): void {
+            file_put_contents($root . '/notes.txt', "outside scope before the Run\n");
+        });
+        $baselinePath = $this->runFile('fast-path-scope-baseline.json');
+        $this->planJson('--add-scope', 'tests/FooTest.php');
+        $this->continueWithoutEnter();
+        $this->rewriteJson($baselinePath, static function (array $data): array {
+            $data['contract_revision'] = 99;
+
+            return $data;
+        });
+        $this->planJson('--add-scope', 'tests/BarTest.php');
+        self::assertSame('continued', $this->enterJson()['run_transition']);
+
+        self::assertSame(99, json_decode((string) file_get_contents($baselinePath), true, 512, JSON_THROW_ON_ERROR)['contract_revision']);
+        self::assertSame(['notes.txt'], $this->unexpectedFastPathTouchedFiles());
+    }
+
+    /** @return list<string> */
+    private function unexpectedFastPathTouchedFiles(): array
+    {
+        $contract = (new TaskContractStore($this->root))->load(self::TASK);
+        $command = new HostFrontDoorCommand($this->root);
+
+        return (new \ReflectionMethod($command, 'unexpectedFastPathTouchedFiles'))
+            ->invoke($command, $contract, (new HumanReviewDiffCollector($this->root))->collect($contract));
+    }
+
+    /** The carried revision is committed to run.json, then enter stops before it rewrites the Run directory. */
+    private function continueWithoutEnter(): void
+    {
+        $session = (new SessionStore())->load($this->sessionsRoot(), $this->governedRun()->sessionId);
+        (new GovernedRunStore($this->root))->prepare((new TaskContractStore($this->root))->load(self::TASK), $session, $this->root . '/.agent-loop/learning');
     }
 
     private function assertRefusedWithoutChangingTheRun(string $reason): void

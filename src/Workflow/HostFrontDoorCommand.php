@@ -1072,18 +1072,19 @@ final readonly class HostFrontDoorCommand
     /**
      * A Run that continued under a carried approval (#1263) keeps the baseline captured when its work began:
      * capturing it again would accept every out-of-scope edit made since. Its entries are re-bound to the
-     * carried revision instead, without the paths the carry added to the scope; a baseline of any other
-     * revision is left alone and stops being usable.
+     * carried revision instead, without the paths the carries added to the scope. An enter interrupted after
+     * run.json can leave the baseline of any revision the Run continued from, so each of them is re-bound; a
+     * baseline of any other revision is left alone and stops being usable.
      */
     private function rebindContinuedFastPathScopeBaseline(TaskContract $contract, GovernedRun $run, string $path): void
     {
-        $continuation = $run->currentContinuation();
-        if ($continuation === null) {
+        $continuedFrom = array_column($run->carriedRevisions, 'from_contract_revision');
+        if ($continuedFrom === []) {
             return;
         }
         $contents = file_get_contents($path);
         $data = is_string($contents) ? json_decode($contents, true) : null;
-        if (!is_array($data) || ($data['contract_revision'] ?? null) !== $continuation['from_contract_revision']) {
+        if (!is_array($data) || !in_array($data['contract_revision'] ?? null, $continuedFrom, true)) {
             return;
         }
         $data['contract_revision'] = $contract->revision;
