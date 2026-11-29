@@ -224,7 +224,7 @@ final readonly class WorkflowReportCommand
     }
 
     /**
-     * @return list<array{command: string, contract_revision: int, status: 'passed'|'failed'|'stale'|'missing', exit_code: int|null, duration_ms: int|null, executed_at: string|null, source: 'session'|'verification_receipt'}>
+     * @return list<array{command: string, contract_revision: int, status: 'passed'|'failed'|'stale'|'missing', exit_code: int|null, duration_ms: int|null, executed_at: string|null, source: 'session'|'verification_receipt', reused: bool}>
      */
     private function validationReport(string $taskId, ?TaskContract $contract, ?Session $session): array
     {
@@ -254,6 +254,7 @@ final readonly class WorkflowReportCommand
                     'duration_ms' => $latest->durationMs,
                     'executed_at' => $latest->executedAt,
                     'source' => 'session',
+                    'reused' => WorkflowValidationRunner::isReused($latest->recordedBy),
                 ];
                 continue;
             }
@@ -277,6 +278,7 @@ final readonly class WorkflowReportCommand
                     'duration_ms' => $receiptObligation['duration_ms'],
                     'executed_at' => $receiptObligation['executed_at'],
                     'source' => 'verification_receipt',
+                    'reused' => WorkflowValidationRunner::isReused($receiptObligation['recorded_by']),
                 ];
                 continue;
             }
@@ -289,6 +291,7 @@ final readonly class WorkflowReportCommand
                 'duration_ms' => null,
                 'executed_at' => null,
                 'source' => 'session',
+                'reused' => false,
             ];
         }
 
@@ -529,7 +532,10 @@ final readonly class WorkflowReportCommand
         foreach ($report['validation'] as $validation) {
             echo '  - [' . $validation['status'] . '] ' . $validation['command'] . ' via ' . $validation['source'];
             if ($validation['executed_at'] !== null) {
-                echo ' (exit ' . $validation['exit_code'] . ', executed ' . $validation['executed_at'] . ')';
+                // A reused pass was executed earlier in the pipeline, not by finish; its time is when finish recorded it.
+                echo $validation['reused']
+                    ? ' (exit ' . $validation['exit_code'] . ', reused, not executed; recorded ' . $validation['executed_at'] . ')'
+                    : ' (exit ' . $validation['exit_code'] . ', executed ' . $validation['executed_at'] . ')';
             }
             echo "\n";
         }
