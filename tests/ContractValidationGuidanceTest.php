@@ -85,13 +85,30 @@ final class ContractValidationGuidanceTest extends TestCase
 
         $missing = $this->guidance()->evaluate(['vendor/bin/phpunit'], $base)['findings'];
         self::assertSame(['not_runnable'], array_column($missing, 'code'));
-        self::assertStringContainsString('vendor/bin/phpunit does not exist', ContractValidationGuidance::warningLines($missing)[0]);
+        self::assertStringContainsString('vendor/bin/phpunit does not exist or is not executable', ContractValidationGuidance::warningLines($missing)[0]);
 
         mkdir($this->root . '/vendor/bin', 0o775, true);
         file_put_contents($this->root . '/vendor/bin/phpunit', "#!/bin/sh\n");
-        self::assertSame(['not_runnable'], array_column($this->guidance()->evaluate(['vendor/bin/phpunit'], $base)['findings'], 'code'), 'A file without the execute bit cannot be started.');
+        if (DIRECTORY_SEPARATOR === '/') {
+            self::assertSame(['not_runnable'], array_column($this->guidance()->evaluate(['vendor/bin/phpunit'], $base)['findings'], 'code'), 'A file without the execute bit cannot be started.');
+        }
         chmod($this->root . '/vendor/bin/phpunit', 0o755);
         self::assertSame([], $this->guidance()->evaluate(['vendor/bin/phpunit', './vendor/bin/phpunit'], $base)['findings']);
+    }
+
+    public function testABackslashInAUnixFileNameIsPartOfTheName(): void
+    {
+        if (DIRECTORY_SEPARATOR !== '/') {
+            self::markTestSkipped('On Windows a backslash is a path separator.');
+        }
+        $base = $this->commit('{}');
+        mkdir($this->root . '/tools/a', 0o775, true);
+        file_put_contents($this->root . '/tools/a/b', "#!/bin/sh\n");
+        chmod($this->root . '/tools/a/b', 0o755);
+
+        $findings = $this->guidance()->evaluate(['./tools/a\\\\b'], $base)['findings'];
+
+        self::assertSame(['not_runnable'], array_column($findings, 'code'), 'tools/a\\b is a different file from tools/a/b.');
     }
 
     public function testAssignmentsBuiltinsAndComputedExecutablesAreHandled(): void

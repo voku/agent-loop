@@ -133,7 +133,7 @@ final readonly class ContractValidationGuidance
             ),
             default => sprintf(
                 str_contains($finding['executable'] ?? '', '/')
-                    ? 'validation #%d does not start with a runnable command (%s does not exist; if it is a dependency, prepare it first or declare its preparation in contract.validation.prepare): %s'
+                    ? 'validation #%d does not start with a runnable command (%s does not exist or is not executable; if it is a dependency, prepare it first or declare its preparation in contract.validation.prepare): %s'
                     : 'validation #%d does not start with a runnable command (%s is not on this machine\'s PATH or a shell builtin): %s',
                 $finding['entry'] ?? 0,
                 $finding['executable'] ?? '',
@@ -160,7 +160,9 @@ final readonly class ContractValidationGuidance
         if ($ignored && $prepareDeclared && !$preparedSoFar) {
             return self::PREPARATION_MISSING;
         }
-        if (self::runnableFile(PathResolver::join($this->rootPath, $relative)) || ($ignored && $preparedSoFar)) {
+        // Joined by hand: PathResolver::join() turns every backslash into a separator, but on Unix a backslash is part
+        // of a file name. On Windows, separators were already normalised above.
+        if (self::runnableFile(rtrim($this->rootPath, '/') . '/' . $relative) || ($ignored && $preparedSoFar)) {
             return null;
         }
 
