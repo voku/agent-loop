@@ -1,12 +1,15 @@
 ## [Unreleased]
 
+### Added
+
+- `CONTRIBUTING.md` describes issue-first contributions. You agree on the intent in an issue. A Contract is then published back to that issue, and a named human approves it through `workflow approve`; an issue comment, label or reaction is not approval. The pull request links the evidence. The section also says which `.agent-loop/` evidence is durable and when to commit it. That covers this repository's ignore policy, the narrower default from `init scaffold`, which files are recovery checkpoints, private or local, and how to stage files safely. The feature-request issue template now asks for the problem, the observed and expected behaviour, evidence, non-goals, acceptance evidence and open decisions. `docs/dogfood/2026-11-29-issue-first-pilot-gh-1184.md` reports the GH-1184 pilot: its lineage, its review rework, what it did not show, and how its evidence retention went (#1171, #1142 item 11).
+
 ## [0.21.0] - 2026-11-29
 
 This release has a breaking change: the decision-advice integration is removed (see Removed). `human_decision.recommendation` and `agent-loop decision route` no longer exist.
 
 ### Added
 
-- `CONTRIBUTING.md` describes issue-first contributions. You agree on the intent in an issue. A Contract is then published back to that issue, and a named human approves it through `workflow approve`; an issue comment, label or reaction is not approval. The pull request links the evidence. The section also says which `.agent-loop/` evidence is durable and when to commit it. That covers this repository's ignore policy, the narrower default from `init scaffold`, which files are recovery checkpoints, private or local, and how to stage files safely. The feature-request issue template now asks for the problem, the observed and expected behaviour, evidence, non-goals, acceptance evidence and open decisions. `docs/dogfood/2026-11-29-issue-first-pilot-gh-1184.md` reports the GH-1184 pilot: its lineage, its review rework, what it did not show, and how its evidence retention went (#1171, #1142 item 11).
 - Validation guidance before approval (#1208 slice B, #1142 item 7). `.agent-loop/init.json` `contract.validation` can declare `prepare` (the commands that provide ignored dependencies, such as `composer install`) and `checks` (the project's own checks, such as `composer ci`). `workflow plan`, `quick` and the approval card (`subject.validation_guidance`, read as committed at the Contract's base commit) report:
   - a declared check the Contract omits;
   - an entry that runs an executable from a Git-ignored path with no declared preparation before it, which would exit 127 when a Run validates a tracked-files export (the GH-1208-MAP-SCOPE failure);
