@@ -208,15 +208,9 @@ final readonly class WorkflowPipelineCommand
             "next_action" => $nextAction,
             "next_action_kind" => $nextActionKind,
         ];
-        if ($nextActionKind === RunPolicyEvaluation::KIND_DECISION_REQUIRED) {
-            // Same projection enter/finish attach: the host must show this card before asking.
-            $decision = (new WorkflowHumanDecisionProjector($this->rootPath))->project($taskId, $nextAction, $nextActionKind);
-            if ($decision !== null) {
-                $payload["human_decision"] = $decision;
-            }
-        }
 
         if ($format === "json") {
+            $payload = $this->withHumanDecision($payload, $taskId, $nextAction, $nextActionKind);
             echo json_encode($payload, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES | JSON_THROW_ON_ERROR) . "\n";
         } else {
             echo "agent-loop pipeline status " . $taskId . "\n";
@@ -794,6 +788,31 @@ final readonly class WorkflowPipelineCommand
         return $this->renderTransition($taskId, $projection, $format, candidateWorkspace: $candidateWorkspace);
     }
 
+    /**
+     * Attaches the same human decision projection enter and finish attach, so a host that meets a
+     * stopped pipeline here has the card it must show before asking.
+     *
+     * @param array<string, mixed> $payload
+     * @return array<string, mixed>
+     */
+    private function withHumanDecision(array $payload, string $taskId, string $nextAction, string $nextActionKind): array
+    {
+        if ($nextActionKind !== RunPolicyEvaluation::KIND_DECISION_REQUIRED) {
+            return $payload;
+        }
+        try {
+            $decision = (new WorkflowHumanDecisionProjector($this->rootPath))->project($taskId, $nextAction, $nextActionKind);
+        } catch (Throwable) {
+            // The card is presentation; failing to build it must not hide the gate in next_action.
+            return $payload;
+        }
+        if ($decision !== null) {
+            $payload['human_decision'] = $decision;
+        }
+
+        return $payload;
+    }
+
     /** @param list<string>|null $candidateFiles */
     private function renderTransition(string $taskId, ExecutionProjection $projection, string $format, ?array $candidateFiles = null, ?string $candidateWorkspace = null, ?string $recoveryCandidate = null, ?string $driftHostWork = null): int
     {
@@ -866,6 +885,7 @@ final readonly class WorkflowPipelineCommand
         }
 
         if ($format === "json") {
+            $payload = $this->withHumanDecision($payload, $taskId, $nextAction, $nextActionKind);
             echo json_encode($payload, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES | JSON_THROW_ON_ERROR) . "\n";
         } else {
             if ($repairFeedback !== null) {

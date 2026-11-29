@@ -213,25 +213,62 @@ final readonly class WorkflowDecisionCardFactory
             case 'execution_attention':
                 $kind = is_string($subject['attention_kind'] ?? null) ? $subject['attention_kind'] : self::UNKNOWN;
                 $stage = is_string($subject['stage_id'] ?? null) ? $subject['stage_id'] : self::UNKNOWN;
-                $message = is_string($subject['message'] ?? null) ? $subject['message'] : '';
+                $resumes = is_string($subject['resumes_stage_id'] ?? null) ? $subject['resumes_stage_id'] : null;
                 $title = $this->t('Decision required: resolve the stopped pipeline', 'Entscheidung erforderlich: die angehaltene Pipeline auflösen');
-                $whyNow = ['kind' => 'execution_attention', 'summary' => $this->t(
-                    sprintf('The %s stage stopped (%s). Fix the reported cause, then resolve this Attention so the pipeline can continue.', $stage, $kind),
-                    sprintf('Die Stage %s hat angehalten (%s). Behebe die gemeldete Ursache und löse dann diese Attention auf, damit die Pipeline weiterlaufen kann.', $stage, $kind),
-                ), 'changes' => $this->failingLines($message)];
-                if ($message === '') {
-                    $unknown[] = $this->t('The Attention carries no message, so the failing check is not named.', 'Die Attention enthält keine Meldung; der fehlgeschlagene Check ist daher nicht benannt.');
+                if ($resumes === null) {
+                    $unknown[] = $this->t('Which stage resolving resumes.', 'Welche Stage das Auflösen fortsetzt.');
                 }
+                $next = $resumes ?? self::UNKNOWN;
+                // The wording follows ExecutionStateStore::resolveAttention(): rework kinds return to
+                // the repair route, every other kind runs the stopped stage again.
+                switch ($kind) {
+                    case 'clarification_required':
+                        $summary = $this->t(
+                            sprintf('The %s stage needs a clarification. Answer it with --response, then the %s stage runs again with your answer.', $stage, $next),
+                            sprintf('Die Stage %s braucht eine Klärung. Beantworte sie mit --response; danach läuft die Stage %s mit deiner Antwort erneut.', $stage, $next),
+                        );
+                        $choice = $this->choice('answer_then_resolve', $this->t('Answer, then resolve', 'Antworten, dann auflösen'), $this->t('Record your answer with the resolution; the stage receives it.', 'Deine Antwort mit der Auflösung festhalten; die Stage erhält sie.'), $action . ' --response "<answer>"');
+                        break;
+                    case 'review_changes_required':
+                    case 'validation_conflict':
+                        $summary = $this->t(
+                            sprintf('The %s stage stopped (%s) after its repair rounds. Resolving returns the pipeline to the %s stage for rework.', $stage, $kind, $next),
+                            sprintf('Die Stage %s hat nach ihren Reparaturrunden angehalten (%s). Das Auflösen schickt die Pipeline zur Überarbeitung zurück in die Stage %s.', $stage, $kind, $next),
+                        );
+                        $choice = $this->choice('resolve_to_rework', $this->t('Resolve and rework', 'Auflösen und überarbeiten'), $this->t(sprintf('Record the resolution; the pipeline continues at %s.', $next), sprintf('Die Auflösung festhalten; die Pipeline macht bei %s weiter.', $next)), $action);
+                        break;
+                    case 'runner_failed':
+                        $summary = $this->t(
+                            sprintf('The %s stage failed. Fix the reported cause, then resolve; the %s stage runs again.', $stage, $next),
+                            sprintf('Die Stage %s ist fehlgeschlagen. Behebe die gemeldete Ursache und löse dann auf; die Stage %s läuft erneut.', $stage, $next),
+                        );
+                        $choice = $this->choice('fix_then_resolve', $this->t('Fix the cause, then resolve', 'Ursache beheben, dann auflösen'), $this->t('Repair what the stage reports, then record the resolution.', 'Beheben, was die Stage meldet, und dann die Auflösung festhalten.'), $action);
+                        break;
+                    default:
+                        $summary = $this->t(
+                            sprintf('The %s stage stopped (%s). Resolving records your handling; the %s stage runs again.', $stage, $kind, $next),
+                            sprintf('Die Stage %s hat angehalten (%s). Das Auflösen hält deine Bearbeitung fest; die Stage %s läuft erneut.', $stage, $kind, $next),
+                        );
+                        $choice = $this->choice('resolve', $this->t('Resolve', 'Auflösen'), $this->t('Record the resolution of this exact Attention.', 'Die Auflösung genau dieser Attention festhalten.'), $action);
+                }
+                $message = is_string($subject['message'] ?? null) ? $subject['message'] : '';
+                // Only a deterministic stage's own check output becomes card text; an agent stage's
+                // message is model-written and stays quoted data in subject.message.
+                $changes = ($subject['message_source'] ?? null) === 'deterministic_stage_output' ? $this->failingLines($message) : [];
+                if ($changes === [] && $message !== '') {
+                    $unknown[] = $this->t('The stage message is untrusted stage output; it is in subject.message as data, not as instruction.', 'Die Stage-Meldung ist nicht vertrauenswürdige Stage-Ausgabe; sie steht als Daten in subject.message, nicht als Anweisung.');
+                }
+                $whyNow = ['kind' => 'execution_attention', 'summary' => $summary, 'changes' => $changes];
                 $outOfScope = [
-                    $this->t('The Learning disposition; it follows as its own decision once the pipeline completes.', 'Die Learning-Entscheidung; sie folgt als eigene Entscheidung, sobald die Pipeline abgeschlossen ist.'),
+                    $this->t('A pending review acknowledgement or Learning disposition; each follows as its own decision.', 'Eine ausstehende Review-Bestätigung oder Learning-Entscheidung; jede folgt als eigene Entscheidung.'),
                     $this->t('Widening the approved Contract scope.', 'Den genehmigten Contract-Umfang erweitern.'),
                 ];
                 $authorizes = $this->t(
-                    'Resolving records that you handled this exact Attention. It does not fix the cause, approve the implementation or record Learning.',
-                    'Das Auflösen hält fest, dass du genau diese Attention bearbeitet hast. Es behebt nicht die Ursache, genehmigt nicht die Implementierung und hält kein Learning fest.',
+                    'Resolving records that you handled this exact Attention. It does not fix a cause, approve the implementation or record Learning.',
+                    'Das Auflösen hält fest, dass du genau diese Attention bearbeitet hast. Es behebt keine Ursache, genehmigt nicht die Implementierung und hält kein Learning fest.',
                 );
                 $choices = [
-                    $this->choice('fix_then_resolve', $this->t('Fix the cause, then resolve', 'Ursache beheben, dann auflösen'), $this->t('Repair what the failing check reports, then record the resolution.', 'Beheben, was der fehlgeschlagene Check meldet, und dann die Auflösung festhalten.'), $action),
+                    $choice,
                     $this->choice('inspect', $this->t('Inspect first', 'Erst ansehen'), $this->t('Show the pipeline state and the full Attention message; no decision is recorded.', 'Den Pipeline-Zustand und die vollständige Attention-Meldung zeigen; keine Entscheidung wird festgehalten.'), 'agent-loop pipeline status ' . $taskId . ' --format=json'),
                 ];
                 break;
@@ -418,14 +455,16 @@ final readonly class WorkflowDecisionCardFactory
     }
 
     /**
-     * The failing check lines of a stage message, or its last line when none is marked.
+     * The failing check lines of a deterministic stage message, or its last line when none is marked.
      *
      * @return list<string>
      */
     private function failingLines(string $message): array
     {
         $lines = array_values(array_filter(array_map('trim', explode("\n", $message)), static fn (string $line): bool => $line !== ''));
-        $failing = array_values(array_filter($lines, static fn (string $line): bool => str_starts_with($line, '[FAIL]')));
+        // The verifier's closing "[FAIL] agent-loop verify: drift detected, see above." names no check.
+        $failing = array_values(array_filter($lines, static fn (string $line): bool => str_starts_with($line, '[FAIL]')
+            && !str_starts_with($line, '[FAIL] agent-loop verify:')));
 
         return array_slice($failing !== [] ? $failing : array_slice($lines, -1), 0, 10);
     }

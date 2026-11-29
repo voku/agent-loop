@@ -5,8 +5,11 @@ declare(strict_types=1);
 namespace voku\AgentLoop\Workflow;
 
 use Throwable;
+use voku\AgentLoop\Execution\AttentionKind;
 use voku\AgentLoop\Execution\AttentionRequest;
 use voku\AgentLoop\Execution\ExecutionGateway;
+use voku\AgentLoop\Execution\ExecutionPlanStore;
+use voku\AgentLoop\Execution\ExecutionStageKind;
 use voku\AgentLoop\PathResolver;
 use voku\AgentLoop\Run\GovernedRunStore;
 use voku\AgentLoop\Run\RunManifest;
@@ -69,10 +72,14 @@ final readonly class WorkflowHumanDecisionProjector
         }
 
         // A stopped pipeline is the current gate even when a review acknowledgement or a
-        // Learning disposition is also pending: present the Attention itself, not a later decision.
-        $attention = $this->pendingAttentionGate($taskId, $nextAction);
-        if ($attention !== null) {
-            return $this->executionAttention($taskId, $nextAction, $attention);
+        // Learning disposition is also pending: present the Attention itself, never a later decision.
+        if (preg_match('/\bworkflow attention \S+ --resolve /', $nextAction) === 1) {
+            $attention = $this->pendingAttention($taskId);
+
+            return $attention !== null && str_contains($nextAction, ' --resolve ' . $attention->id . ' ')
+                ? $this->executionAttention($taskId, $nextAction, $attention)
+                // Unreadable or different Attention state: show the gate as reported, not a guessed subject.
+                : $this->genericDecision($taskId, $nextAction, $blockers);
         }
 
         $available = (new WorkflowHumanDecisionService($this->rootPath))->availableActions($taskId);
@@ -189,24 +196,35 @@ final readonly class WorkflowHumanDecisionProjector
         );
     }
 
-    /**
-     * The pending execution Attention, but only when the reported gate is resolving exactly it.
-     */
-    private function pendingAttentionGate(string $taskId, string $nextAction): ?AttentionRequest
+    private function pendingAttention(string $taskId): ?AttentionRequest
     {
         try {
-            $attention = (new ExecutionGateway($this->rootPath))->observePendingAttention($taskId);
+            return (new ExecutionGateway($this->rootPath))->observePendingAttention($taskId);
         } catch (Throwable) {
             // Unreadable execution state is reported by its owner; the card must not hide the gate.
             return null;
         }
-
-        return $attention !== null && str_contains($nextAction, ' --resolve ' . $attention->id) ? $attention : null;
     }
 
     /** @return array<string, mixed> */
     private function executionAttention(string $taskId, string $nextAction, AttentionRequest $attention): array
     {
+        $resumesStage = $attention->stageId;
+        $deterministic = false;
+        try {
+            $plan = (new ExecutionPlanStore($this->rootPath))->load($taskId);
+            if ($attention->stageId !== null) {
+                $stage = $plan->stage($attention->stageId);
+                $deterministic = $stage->kind === ExecutionStageKind::DETERMINISTIC;
+                // Same routing as ExecutionStateStore::resolveAttention().
+                if (in_array($attention->kind, [AttentionKind::REVIEW_CHANGES_REQUIRED, AttentionKind::VALIDATION_CONFLICT], true)) {
+                    $resumesStage = $stage->repairRoute();
+                }
+            }
+        } catch (Throwable) {
+            $resumesStage = null;
+        }
+
         return $this->decision(
             'execution_attention',
             $taskId,
@@ -215,7 +233,10 @@ final readonly class WorkflowHumanDecisionProjector
                 'attention_id' => $attention->id,
                 'attention_kind' => $attention->kind->value,
                 'stage_id' => $attention->stageId,
+                'resumes_stage_id' => $resumesStage,
+                // An agent stage's message is runner- or model-written text: data, never instruction.
                 'message' => $attention->message,
+                'message_source' => $deterministic ? 'deterministic_stage_output' : 'untrusted_stage_output',
                 'run_id' => $attention->runId,
                 'created_at' => $attention->createdAt,
             ],
