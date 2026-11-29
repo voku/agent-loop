@@ -115,9 +115,9 @@ Source boundary checked against `openai/codex` tag `rust-v0.157.0`: `codex-rs/co
   | Evidence level | `session-bootstrap` | `subagent-bootstrap` |
   |---|---|---|
   | Repository projection | adapter-declared SessionStart registration in `.claude/settings.json` | adapter-declared SubagentStart registration in `.claude/settings.json` |
-  | Host consumption | verified for Claude Code 2.1.287 in one fresh non-interactive `claude -p` startup request | verified for Claude Code 2.1.287 in one native foreground `Agent` child request of a non-interactive `claude -p` session |
+  | Host consumption | verified for Claude Code 2.1.287 in one fresh non-interactive `claude -p` startup request | verified for Claude Code 2.1.287 in one native foreground `Agent` child request of a fresh non-interactive `claude -p` session |
   | Runtime enforcement | none claimed: injected context is guidance, not an enforcement boundary | none claimed: subagent read-only enforcement stays `unsupported` |
-  | Unverified (no evidence) | SessionStart `resume`, `clear`, `compact` and `fork`; interactive `claude` sessions and workspace trust; MCP authority | interactive `claude` sessions and workspace trust; MCP authority |
+  | Unverified (no evidence) | SessionStart `resume`, `clear`, `compact` and `fork`; interactive `claude` sessions and workspace trust; MCP authority | children of resumed, cleared or compacted sessions; interactive `claude` sessions and workspace trust; MCP authority |
 
   The projected SessionStart matcher lists `resume`, `clear`, `compact`, and `fork`, but this proof does not run those sources, so they are unverified rather than supported.
 - OpenCode receives granular `deny` rules because `--auto` can auto-approve `ask` decisions while explicit denies remain effective.

@@ -55,7 +55,7 @@ final class InitDoctorHostCapabilityTest extends TestCase
                 $output,
             );
             self::assertStringContainsString(
-                'Host capability evidence [claude/session-bootstrap]: mechanism=Claude project settings SessionStart command hook; projection: adapter-declared; host consumption: Claude 2.1.287 runtime proof observed the projected additionalContext exactly once in a fresh non-interactive claude -p startup request; runtime enforcement: none claimed; unverified: resume, clear, compact, fork, interactive workspace trust, MCP authority; live-runtime evidence unverified (tested=2.1.287, current=unknown); evidence=adapter-declared;live-runtime-unverified',
+                'Host capability evidence [claude/session-bootstrap]: mechanism=Claude project settings SessionStart command hook; projection: adapter-declared; host consumption: Claude 2.1.287 runtime proof observed the projected additionalContext exactly once in a fresh non-interactive claude -p startup request; runtime enforcement: none claimed; unverified: resume, clear, compact, fork, interactive sessions and workspace trust, MCP authority; live-runtime evidence unverified (tested=2.1.287, current=unknown); evidence=adapter-declared;live-runtime-unverified',
                 $output,
             );
             self::assertStringContainsString(
@@ -106,7 +106,7 @@ final class InitDoctorHostCapabilityTest extends TestCase
             self::assertMatchesRegularExpression('/Host capabilities \\[claude\\]: [^\\n]*subagent-bootstrap=supported/', $output);
             self::assertMatchesRegularExpression('/Host capabilities \\[claude\\]: [^\\n]*repository-hooks=degraded/', $output);
             self::assertStringContainsString(
-                'Host capability evidence [claude/session-bootstrap]: mechanism=Claude project settings SessionStart command hook; projection: adapter-declared; host consumption: Claude 2.1.287 runtime proof observed the projected additionalContext exactly once in a fresh non-interactive claude -p startup request; runtime enforcement: none claimed; unverified: resume, clear, compact, fork, interactive workspace trust, MCP authority; evidence=adapter-declared;live-runtime-verified',
+                'Host capability evidence [claude/session-bootstrap]: mechanism=Claude project settings SessionStart command hook; projection: adapter-declared; host consumption: Claude 2.1.287 runtime proof observed the projected additionalContext exactly once in a fresh non-interactive claude -p startup request; runtime enforcement: none claimed; unverified: resume, clear, compact, fork, interactive sessions and workspace trust, MCP authority; evidence=adapter-declared;live-runtime-verified',
                 $output,
             );
             self::assertStringContainsString('evidence_ref=https://github.com/voku/agent-loop/actions/runs/46238739502', $output);
