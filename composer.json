@@ -109,7 +109,9 @@
     "developer-tools",
     "code-quality",
     "ai",
-    "llm"
+    "llm",
+    "deterministic",
+    "ai-agents"
   ],
   "funding": [
     {
