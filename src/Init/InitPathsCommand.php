@@ -27,7 +27,7 @@ final readonly class InitPathsCommand
         try {
             $format = $this->parse($tokens);
         } catch (InvalidArgumentException $exception) {
-            fwrite(\STDERR, '[FAIL] init paths: ' . $exception->getMessage() . "\n");
+            fwrite(\STDERR, '[FAIL] setup paths: ' . $exception->getMessage() . "\n");
 
             return 1;
         }

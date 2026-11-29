@@ -1009,6 +1009,9 @@ final class RunManifestProjector
         ?string $recallOutcomeDraft,
     ): string {
         $failure = $readiness->firstFailure();
+        if (self::isPendingExecutionReview($failure)) {
+            return 'agent-loop pipeline status ' . $taskId . ' --format=json';
+        }
         if (($failure['gate'] ?? null) === 'validation') {
             return $readiness->firstUnsatisfiedValidationCommand()
                 ?? 'agent-loop workflow status ' . $taskId . ' --format=json';
@@ -1042,10 +1045,38 @@ final class RunManifestProjector
         }
     }
 
+    /**
+     * An execution_review blocker that the pipeline can still advance (not
+     * started, a current stage, or pending Attention, recovered or not), as
+     * opposed to a terminal review failure. The same reasons route the policy
+     * next action to `pipeline status` (RunPolicyEvaluator), so the
+     * verification reference names that command too instead of an extra hop
+     * through `workflow status` (#1252).
+     *
+     * @param array{gate: string, detail: string}|null $failure
+     */
+    private static function isPendingExecutionReview(?array $failure): bool
+    {
+        if (($failure['gate'] ?? null) !== 'execution_review') {
+            return false;
+        }
+        $reason = $failure['detail'];
+        if (str_starts_with($reason, 'recovered execution pipeline: ')) {
+            $reason = substr($reason, strlen('recovered execution pipeline: '));
+        }
+
+        return $reason === 'independent review pipeline has not started'
+            || $reason === 'independent review pipeline is waiting for Attention'
+            || str_starts_with($reason, 'independent review pipeline is incomplete at stage ');
+    }
+
     /** @return array{executable: non-empty-string, arguments: list<string>, template: bool}|null */
     private function closeReadinessInvocation(string $taskId, WorkflowCloseReadiness $readiness): ?array
     {
         $failure = $readiness->firstFailure();
+        if (self::isPendingExecutionReview($failure)) {
+            return (new RunCommandInvocation('agent-loop', ['pipeline', 'status', $taskId, '--format=json']))->toArray();
+        }
         if (($failure['gate'] ?? null) === 'verify') {
             return (new RunCommandInvocation('agent-loop', ['verify', '--task-id=' . $taskId]))->toArray();
         }

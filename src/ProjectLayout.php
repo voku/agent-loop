@@ -504,11 +504,11 @@ final readonly class ProjectLayout
             $configured = PathResolver::join($this->projectRoot(), $path);
             $resolved = realpath($configured);
             if ($resolved === false || !is_file($resolved)) {
-                throw new RuntimeException('Configured recall document manifest not found: ' . $this->display($configured));
+                throw new RuntimeException('Configured recall document manifest not found: ' . InitConfigLoader::untrustedValue($this->display($configured)));
             }
             $resolved = str_replace('\\', '/', $resolved);
             if (!str_starts_with($resolved, $projectPrefix)) {
-                throw new RuntimeException('Configured recall document manifest escapes the project: ' . $this->display($configured));
+                throw new RuntimeException('Configured recall document manifest escapes the project: ' . InitConfigLoader::untrustedValue($this->display($configured)));
             }
             $manifests[] = $resolved;
         }

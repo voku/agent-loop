@@ -433,18 +433,18 @@ final readonly class InitSyncSkillsCommand
         for ($i = 0; $i < $count; ++$i) {
             $token = $tokens[$i];
             if (!str_starts_with($token, '--')) {
-                return 'Unknown init sync-skills argument: ' . $token;
+                return 'Unknown setup sync-skills argument: ' . $token;
             }
 
             $normalized = strtok(substr($token, 2), '=');
             if (!is_string($normalized) || !in_array($normalized, array_merge($valueOptions, $flagOptions), true)) {
-                return 'Unknown init sync-skills option: --' . (is_string($normalized) ? $normalized : '');
+                return 'Unknown setup sync-skills option: --' . (is_string($normalized) ? $normalized : '');
             }
 
             if (in_array($normalized, $valueOptions, true) && !str_contains($token, '=')) {
                 $candidate = $tokens[$i + 1] ?? null;
                 if (!is_string($candidate) || str_starts_with($candidate, '--')) {
-                    return 'Missing value for init sync-skills option: --' . $normalized;
+                    return 'Missing value for setup sync-skills option: --' . $normalized;
                 }
 
                 ++$i;

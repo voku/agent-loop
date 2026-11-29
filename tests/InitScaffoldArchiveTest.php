@@ -38,7 +38,7 @@ final class InitScaffoldArchiveTest extends TestCase
         self::assertFileDoesNotExist($this->root . '/.agent-loop/todo/board.md');
         self::assertFileDoesNotExist($this->root . '/.agent-loop/todo/cards/DEMO-1.md');
         self::assertFileDoesNotExist($this->root . '/.agent-loop/tasks/DEMO-1.md');
-        self::assertStringContainsString('init scaffold --prefix=<PROJECT>', $result['output']);
+        self::assertStringContainsString('setup scaffold --prefix=<PROJECT>', $result['output']);
     }
 
     public function testScaffoldCreatesScopedVcsPolicyWithoutTouchingRootIgnore(): void

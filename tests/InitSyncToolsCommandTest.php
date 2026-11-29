@@ -105,7 +105,7 @@ final class InitSyncToolsCommandTest extends TestCase
         self::assertDirectoryDoesNotExist($this->root . '/tools/slop-scan/vendor');
         self::assertStringContainsString('composer install --working-dir=tools/slop-scan', $result['output']);
         self::assertStringContainsString('composer install --working-dir=tools/itp-context', $result['output']);
-        self::assertStringContainsString('agent-loop init tools --refresh', $result['output']);
+        self::assertStringContainsString('agent-loop setup tools --refresh', $result['output']);
     }
 
     public function testDryRunWritesNothing(): void

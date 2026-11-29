@@ -38,7 +38,7 @@ final readonly class InitHostStatusCommand
         try {
             $status = (new RepositorySetupService($this->rootPath, $this->runtimeProbe))->overview($requestedAgent);
         } catch (InvalidArgumentException|RuntimeException $exception) {
-            fwrite(\STDERR, '[FAIL] init host-status: ' . $exception->getMessage() . "\n");
+            fwrite(\STDERR, '[FAIL] setup host-status: ' . $exception->getMessage() . "\n");
 
             return 1;
         }
@@ -62,7 +62,7 @@ final readonly class InitHostStatusCommand
 
     private function renderText(RepositorySetupProjection $status): void
     {
-        echo "agent-loop init host-status\n\n";
+        echo "agent-loop setup host-status\n\n";
         echo 'Host: ' . ($status->host ?? 'unresolved') . ' (' . $status->selection->value . ")\n";
         if ($status->runtime !== null) {
             echo 'Runtime: ' . $status->runtime->status->value;
@@ -100,26 +100,26 @@ final readonly class InitHostStatusCommand
         for ($index = 0; $index < $count; ++$index) {
             $token = $tokens[$index];
             if (!str_starts_with($token, '--')) {
-                return 'Unknown init host-status argument: ' . $token;
+                return 'Unknown setup host-status argument: ' . $token;
             }
 
             $normalized = strtok(substr($token, 2), '=');
             if (!is_string($normalized) || !in_array($normalized, $valueOptions, true)) {
-                return 'Unknown init host-status option: --' . (is_string($normalized) ? $normalized : '');
+                return 'Unknown setup host-status option: --' . (is_string($normalized) ? $normalized : '');
             }
 
             $value = str_contains($token, '=')
                 ? substr($token, strpos($token, '=') + 1)
                 : ($tokens[$index + 1] ?? null);
             if (!is_string($value) || $value === '' || str_starts_with($value, '--')) {
-                return 'Missing value for init host-status option: --' . $normalized;
+                return 'Missing value for setup host-status option: --' . $normalized;
             }
             if (!str_contains($token, '=')) {
                 ++$index;
             }
 
             if ($normalized === 'format' && !in_array($value, ['text', 'json'], true)) {
-                return 'Unknown init host-status format: ' . $value;
+                return 'Unknown setup host-status format: ' . $value;
             }
         }
 

@@ -54,7 +54,7 @@ final class RepositorySetupServiceTest extends TestCase
         self::assertSame(RepositorySetupIntegrationState::MISSING, $projection->integration->policy);
         self::assertSame(RepositorySetupIntegrationState::NOT_DECLARED, $projection->integration->gitIntegration);
         self::assertSame(RepositorySetupNextActionKind::COMMAND, $projection->nextActionKind);
-        self::assertSame('vendor/bin/agent-loop init install-assets --agent=opencode', $projection->nextAction);
+        self::assertSame('vendor/bin/agent-loop setup install-assets --agent=opencode', $projection->nextAction);
 
         ob_start();
         try {

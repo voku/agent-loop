@@ -93,7 +93,7 @@ final readonly class ManagedAssetPlanner
                     ClaudeHookRegistrationProjector::RECEIPT_ENTRY,
                     rtrim($target->targetRoot, '/') . '/' . ClaudeHookRegistrationProjector::RECEIPT_ENTRY,
                     in_array(ClaudeHookRegistrationProjector::LEGACY_WHOLE_KEY_ENTRY, $projection->stale, true)
-                        ? 'Legacy Claude whole-key hook ownership must be migrated with init sync-hooks --agent=claude before uninstall.'
+                        ? 'Legacy Claude whole-key hook ownership must be migrated with setup sync-hooks --agent=claude before uninstall.'
                         : 'Claude agent-loop hook registrations are missing or changed; sync or review them before uninstall.',
                 );
 

@@ -282,7 +282,7 @@ final readonly class InitSyncInstructionsCommand
             if ($token === '--agent') {
                 $candidate = $tokens[$index + 1] ?? null;
                 if (!is_string($candidate) || str_starts_with($candidate, '--')) {
-                    return 'Missing value for init sync-instructions option: --agent';
+                    return 'Missing value for setup sync-instructions option: --agent';
                 }
                 ++$index;
                 continue;
@@ -292,7 +292,7 @@ final readonly class InitSyncInstructionsCommand
                 continue;
             }
 
-            return 'Unknown init sync-instructions argument: ' . $token;
+            return 'Unknown setup sync-instructions argument: ' . $token;
         }
 
         return null;
