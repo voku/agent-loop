@@ -205,8 +205,13 @@ final readonly class HostFrontDoorCommand
         $targets = OptionTokens::values($tokens, 'target');
         $targetEvidence = $targets === []
             ? null
-            : WorkflowTargetEvidenceProjector::abstainOnFailure(fn (): array => (new WorkflowTargetEvidenceProjector($this->rootPath))
-                ->project($targets, (new TaskContractStore($this->rootPath))->find($taskId->value)));
+            : WorkflowTargetEvidenceProjector::abstainOnFailure(function () use ($targets, $taskId): array {
+                $contract = (new TaskContractStore($this->rootPath))->find($taskId->value);
+
+                return WorkflowTargetEvidenceProjector::abstainOnFailure(
+                    fn (): array => (new WorkflowTargetEvidenceProjector($this->rootPath))->project($targets, $contract),
+                );
+            }, 'agent-loop');
         $warnings = [];
         if ($preparationResult?->searchWarning !== null) {
             $warnings[] = [
