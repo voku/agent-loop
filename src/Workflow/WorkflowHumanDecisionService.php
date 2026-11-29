@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace voku\AgentLoop\Workflow;
 
 use RuntimeException;
+use Throwable;
 use voku\AgentLearning\RunLearningDecision;
 use voku\AgentLoop\Execution\ExecutionGateway;
 use voku\AgentLoop\Execution\ExecutionPlanStore;
@@ -17,6 +18,8 @@ use voku\AgentLoop\ProjectLayout;
 use voku\AgentLoop\Run\GovernedRun;
 use voku\AgentLoop\Run\GovernedRunStore;
 use voku\AgentLoop\Run\RunManifestProjector;
+use voku\AgentLoop\Run\RunManifestTransitionWriter;
+use voku\AgentLoop\Run\RunRetirement;
 use voku\AgentSession\Session;
 use voku\AgentSession\SessionStore;
 
@@ -129,6 +132,34 @@ final readonly class WorkflowHumanDecisionService
         }
 
         return (new TaskContractStore($this->rootPath))->reject($task->value, $actor, $expectedRevision, $reason, $expectedHead, $kind, $recordedBy);
+    }
+
+    /**
+     * Retire the current, rejected Contract revision: the task ends here and cannot be
+     * re-planned (GH-1241). TaskContractStore::retireRejected() decides under its mutation
+     * lock and writes nothing on a refusal; an open Run for an older revision is retired with
+     * it. The Run manifest is projected again afterwards, as `workflow retire --revision`,
+     * a thin adapter over this method, always did.
+     *
+     * @return array{contract: TaskContract, run_retirement: ?RunRetirement}
+     */
+    public function retireRejectedContract(
+        string $taskId,
+        int $expectedRevision,
+        string $status,
+        string $reason,
+        string $retiredBy,
+        ?string $recordedBy = null,
+    ): array {
+        $task = new WorkflowTaskId($taskId);
+        $result = (new TaskContractStore($this->rootPath))->retireRejected($task->value, $expectedRevision, $status, $reason, $retiredBy, $recordedBy);
+        try {
+            (new RunManifestTransitionWriter($this->rootPath))->writeRecoveryProjection($task->value);
+        } catch (Throwable $exception) {
+            throw new RuntimeException('Retirement recorded, but manifest refresh failed: ' . $exception->getMessage(), 0, $exception);
+        }
+
+        return $result;
     }
 
     public function pendingAttention(string $taskId): ?WorkflowAttentionProjection
