@@ -17,6 +17,12 @@
 
   `verify` keeps the strict Git binding for every command and never uses a `git-independent:` receipt. An invalid `validation.reuse` never becomes a blocking configuration warning. Accepted risk: a wrong declaration lets `finish` reuse a command that does read Git metadata after a commit changed what it reads, for example a file enumeration based on `git ls-files`, a commit-message or `git log -1` lint, or a changelog check against a tag (`docs/execution-runner-boundary.md`).
 
+
+### Fixed
+
+- `UnreadableSessionRecovery::unreadableSessions()` now uses agent-session's `UnreadableSessionEntry::toArray()` instead of rebuilding the same four keys, so the JSON follows the owner's shape. The `dev-main` constraint block in `docs/architecture/supported-release-set.md` now matches `composer.json` (it still showed the 0.21.0-era constraints, such as `voku/agent-session ^0.7.1`); the historical release evidence is unchanged. `testQuickDoesNotNameARerunOfItself` now also pins the `quick.failed` code and the text-mode output through the real CLI (#1368).
+- `githooks trust` now refuses a `--config` without a value. Before, a bare `--config`, an empty `--config=` or `--config ""` (an unset shell variable) or `--config` followed by another option silently fell back to `.agent-loop/githooks.json` and trusted it, a file the caller did not name. The refusal names `--config` and records nothing; `githooks trust` without `--config` still trusts the default file. An empty space-separated `--expect-sha256 ""` now gets the same "needs the reviewed digest" refusal as `--expect-sha256=`. `githooks help` now lists what `trust` refuses (#1378).
+
 ### Changed
 
 - New `TaskContract::isRetirableRejection()` (rejected, not a change request, not retired) is the one rule behind the projected `retire_rejected_contract` action and the Contract-rejection card's `contract_retirable` subject, with no behaviour change. A test checks for every Contract state that the projection offers retire exactly when `retireRejectedContract()` accepts it, and `docs/workflow/humans.md` now names the service method and the projected action for embedding hosts (#1362).

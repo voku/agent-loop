@@ -256,7 +256,7 @@ those bytes, for example with `git show <commit>:.agent-loop/githooks.json`
 (the whole file as committed) or by reading the file itself. Then
 `agent-loop githooks trust --config=.agent-loop/githooks.json --expect-sha256=<current>`
 records trust only if the file still has those bytes. A mismatch, a malformed
-digest, a bare, empty or repeated `--expect-sha256`, a repeated `--config`, and any other argument
+digest, a bare, empty or repeated `--expect-sha256`, a bare, empty or repeated `--config`, and any other argument
 (such as a misspelled option) are refused and record nothing. A commit is only a pointer for the
 review: trust always binds to the file's bytes, never to a commit or branch.
 
