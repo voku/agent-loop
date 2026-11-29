@@ -35,20 +35,9 @@ final readonly class InitContractSettings
      */
     public function read(mixed $shape, array &$warnings): array
     {
-        if (!$shape instanceof stdClass) {
-            $warnings[] = '[WARN] init config: contract must be an object';
-
-            return ['focused_test_paths' => []];
-        }
-        if (!property_exists($shape, 'focused_test_paths')) {
-            return ['focused_test_paths' => []];
-        }
-
-        // A JSON array decodes to a PHP list even in object mode; a JSON object stays a
-        // stdClass, which listFromConfig() refuses as not a list.
         return ['focused_test_paths' => array_map(
             static fn (FocusedTestPathPattern $pattern): string => $pattern->pattern,
-            FocusedTestPathPattern::listFromConfig($shape->focused_test_paths, $warnings),
+            $this->patterns($shape, $warnings),
         )];
     }
 
@@ -56,7 +45,9 @@ final readonly class InitContractSettings
      * The focused-test globs declared in `.agent-loop/init.json` as committed at $commit.
      *
      * Empty when the commit is unknown, the file is not committed there, or it
-     * declares none. Returns the config warnings for that committed file too.
+     * declares none. The warnings are those about the `contract` section of that
+     * committed file (or its being unreadable), one line each; warnings about other
+     * sections never decide which files may join a Contract, so they are left out.
      *
      * @return array{patterns: list<FocusedTestPathPattern>, warnings: list<string>}
      */
@@ -70,12 +61,40 @@ final readonly class InitContractSettings
             return ['patterns' => [], 'warnings' => []];
         }
 
-        $config = (new InitConfigLoader($this->rootPath))->load(ProjectLayout::CONFIG_RELATIVE, $content);
+        $shape = json_decode($content);
+        if (!$shape instanceof stdClass) {
+            return ['patterns' => [], 'warnings' => ['[WARN] init config: invalid JSON; no contract.focused_test_paths apply']];
+        }
+        if (!property_exists($shape, 'contract')) {
+            return ['patterns' => [], 'warnings' => []];
+        }
         $warnings = [];
+        $patterns = $this->patterns($shape->contract, $warnings);
 
         return [
-            'patterns' => FocusedTestPathPattern::listFromConfig($config['contract']['focused_test_paths'], $warnings),
-            'warnings' => $config['warnings'],
+            'patterns' => $patterns,
+            'warnings' => array_map(InitConfigLoader::oneLine(...), $warnings),
         ];
+    }
+
+    /**
+     * @param list<string> $warnings
+     *
+     * @return list<FocusedTestPathPattern>
+     */
+    private function patterns(mixed $shape, array &$warnings): array
+    {
+        if (!$shape instanceof stdClass) {
+            $warnings[] = '[WARN] init config: contract must be an object';
+
+            return [];
+        }
+        if (!property_exists($shape, 'focused_test_paths')) {
+            return [];
+        }
+
+        // A JSON array decodes to a PHP list even in object mode; a JSON object stays a
+        // stdClass, which listFromConfig() refuses as not a list.
+        return FocusedTestPathPattern::listFromConfig($shape->focused_test_paths, $warnings);
     }
 }

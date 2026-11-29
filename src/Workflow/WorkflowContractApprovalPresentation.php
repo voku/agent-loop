@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace voku\AgentLoop\Workflow;
 
+use voku\AgentLoop\Init\InitContractSettings;
+
 /**
  * Typed host projection of the candidate Contract a human is asked to approve.
  * The revision delta is mechanical evidence, not a judgment about the change.
@@ -34,6 +36,25 @@ final readonly class WorkflowContractApprovalPresentation
             'operating_prompts' => $this->contract->operatingPrompts,
             'revision_delta' => $this->revisionDelta(),
             'contract_path' => $contractPath,
+        ];
+    }
+
+    /**
+     * The `contract.focused_test_paths` globs committed at this revision's base commit:
+     * after approval, files matching one may join through `workflow plan --supersede --add-scope`
+     * without a new approval. The same committed config decides that carry, so the card
+     * shows what the human actually allows, never the working-tree file.
+     *
+     * @return array{base_commit: string|null, patterns: list<string>, warnings: list<string>}
+     */
+    public function committedFocusedTestPaths(string $rootPath): array
+    {
+        $committed = (new InitContractSettings($rootPath))->committedFocusedTestPatterns($this->contract->baseCommit);
+
+        return [
+            'base_commit' => $this->contract->baseCommit,
+            'patterns' => array_map(static fn (FocusedTestPathPattern $pattern): string => $pattern->pattern, $committed['patterns']),
+            'warnings' => $committed['warnings'],
         ];
     }
 
