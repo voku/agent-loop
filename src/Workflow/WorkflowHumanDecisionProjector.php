@@ -376,7 +376,6 @@ final readonly class WorkflowHumanDecisionProjector
             'subject' => $subject,
             // Show this card verbatim before asking; it is presentation, never authority.
             'card' => $card?->toArray(),
-            'recommendation' => (new WorkflowDecisionAdvisor($this->rootPath))->advise($type, $subject),
         ];
     }
 }

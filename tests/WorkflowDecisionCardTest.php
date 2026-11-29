@@ -274,9 +274,6 @@ final class WorkflowDecisionCardTest extends TestCase
 
         $retired = $factory->forDecision('contract_rejection', 'DEMO-1', 'gate', ['contract_retirable' => false] + $subject)->toArray();
         self::assertSame(['replan', 'keep_blocked'], array_column($retired['choices'], 'id'));
-
-        $advice = (new \voku\AgentLoop\Workflow\WorkflowDecisionAdvisor($this->root))->advise('contract_rejection', $subject);
-        self::assertSame(['replan', 'keep_blocked', 'retire'], $advice['available_choices']);
     }
 
     public function testAnUnreadableRunDoesNotBreakPlanningOrTheCard(): void

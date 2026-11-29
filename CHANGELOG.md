@@ -7,6 +7,11 @@
 ### Changed
 
 - `verify` reuse of a pre-review pass (#1135) now also falls back to executing a command when Git metadata changed between the stages: the identity binds HEAD, the index entries, the refs and the local Git configuration, so `git diff --exit-code` or a changelog check against a ref runs again after a commit, `git add`, fetch or branch update. A pre-review command records its identity receipt only when the identity is the same before and after it ran, so a tracked board card or dependency manifest that changed during the command is not recorded as read. `php`, `composer`, `node` and `npm` are resolved from the workspace, the way the declared command resolves them, instead of from Loop's working directory (#1135).
+- The Composer package description says which problem agent-loop solves (each task held to an approved Contract, deterministic validation and independent review) instead of listing its internal subsystems (#1155).
+
+### Removed
+
+- The optional decision-advice integration and the runtime dependency on `voku/agent-decision`. It shipped before any benefit was shown, and the real-provider value experiment it waited for was never run (agent-decision#4, retired as not planned; this is not a finding that it has no value). Removed: `human_decision.recommendation` from every human-decision JSON projection; the "Advisory decision recommendation" block in the Contract approval text and the "Advisory recommendation" lines in the front door and HTML hand-off; the `agent-loop decision route` command; and the experiment's CI workflow (`decision-model-proof.yml`), the routing-0a step of `codex-runtime-proof.yml`, and their tools and tests. Decision cards, their choices, commands and authority are unchanged. A host that read `recommendation` now finds no such key. An `.agent-loop/init.json` that still sets `interaction.decision_advice` keeps loading; the key is ignored. `voku/agent-decision` remains a standalone package (#646).
 
 ## [0.20.113] - 2026-11-29
 
