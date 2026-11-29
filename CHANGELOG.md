@@ -1,5 +1,9 @@
 ## [Unreleased]
 
+### Added
+
+- `CONTRIBUTING.md` describes issue-first contributions. You agree on the intent in an issue. A Contract is then published back to that issue, and a named human approves it through `workflow approve`; an issue comment, label or reaction is not approval. The pull request links the evidence. The section also says which `.agent-loop/` evidence is durable and when to commit it. That covers this repository's ignore policy, the narrower default from `init scaffold`, which files are recovery checkpoints, private or local, and how to stage files safely. The feature-request issue template now asks for the problem, the observed and expected behaviour, evidence, non-goals, acceptance evidence and open decisions. `docs/dogfood/2026-11-29-issue-first-pilot-gh-1184.md` reports the GH-1184 pilot: its lineage, its review rework, what it did not show, and how its evidence retention went (#1171, #1142 item 11).
+
 ## [0.20.113] - 2026-11-29
 
 ### Added
