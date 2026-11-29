@@ -600,6 +600,16 @@ final readonly class ExecutionGateway
                 } finally {
                     $output = (string) ob_get_clean();
                 }
+            } else {
+                // Board drift verify would reject must be repaired before the reviews judge a frozen
+                // candidate (#1233). A passing or absent board adds nothing to this stage's summary.
+                ob_start();
+                try {
+                    $exit = (new AgentLoopVerifier($this->rootPath))->verifyTaskBoard($taskId) ? 0 : 1;
+                } finally {
+                    $boardOutput = (string) ob_get_clean();
+                }
+                $output = $exit === 0 ? '' : $boardOutput;
             }
 
             // Foreign files must not influence validation: with any present, the declared commands run against an

@@ -78,6 +78,17 @@ final class AgentLoopVerifier
     }
 
     /**
+     * The board part of `verify --task-id`: the task's own card and board-wide policy.
+     *
+     * Candidate validation runs it before the reviews, so a card that verify would reject is
+     * fixed while the candidate can still change (#1233). Prints the same board line as verify.
+     */
+    public function verifyTaskBoard(string $taskId): bool
+    {
+        return $this->checkBoard((new ProjectLayout($this->rootPath))->boardRoot(), $taskId);
+    }
+
+    /**
      * @param list<string> $tokens
      * @return array{tasks-root: string, sessions-root: string, recall-root: string, learning-root: ?string, task-id: ?string}
      */
