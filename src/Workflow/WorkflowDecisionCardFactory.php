@@ -420,11 +420,12 @@ final readonly class WorkflowDecisionCardFactory
                         'Nichts festhalten; die Aufgabe bleibt blockiert und kein Agent setzt sie fort.',
                     ), null),
                 ];
-                if (($subject['governed_run_retirable'] ?? null) === true) {
-                    $choices[] = $this->choice('retire', $this->t('Retire the Run', 'Den Run beenden'), $this->t(
-                        'Retire the existing governed Run as abandoned.',
-                        'Den bestehenden governed Run als aufgegeben beenden.',
-                    ), 'agent-loop workflow retire ' . $taskId . ' --status abandoned --reason <reason> --by <actor>');
+                if ($revision !== null && ($subject['contract_retirable'] ?? null) === true) {
+                    $runRetirable = ($subject['governed_run_retirable'] ?? null) === true;
+                    $choices[] = $this->choice('retire', $this->t('Retire the task', 'Die Aufgabe beenden'), $this->t(
+                        'Retire the rejected revision as abandoned; the task ends here and cannot be re-planned.' . ($runRetirable ? ' The open governed Run is retired too.' : ''),
+                        'Die abgelehnte Revision als aufgegeben beenden; die Aufgabe endet hier und kann nicht neu geplant werden.' . ($runRetirable ? ' Der offene governed Run wird mit beendet.' : ''),
+                    ), 'agent-loop workflow retire ' . $taskId . ' --revision ' . $revision . ' --status abandoned --reason <reason> --by <named-human>');
                 }
                 break;
             case 'contract_supersession':
