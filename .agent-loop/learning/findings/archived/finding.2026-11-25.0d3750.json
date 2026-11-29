@@ -27,6 +27,9 @@
     "validated_conclusion": "Fixed the first cause in code: in a Git worktree, plan now resolves --base-commit to the exact commit or refuses it (PR #1178, regression plan->approve->standard->enter fails before and passes after). Outside a Git worktree, --base-commit is stored unchanged. The second cause remains: a pre-approval scope check that runs the existing tests or Map references against the proposed scope (TASK-REFINEMENT) is the next executable improvement; also the approval card reports 'No Contract field changed' when only base_commit changed.",
     "confidence": "high",
     "validation_status": "validated",
-    "status": "validated",
-    "sensitivity": "internal"
+    "status": "archived",
+    "sensitivity": "internal",
+    "status_reason": "Resolved in code: in a Git worktree, workflow plan resolves --base-commit to the exact commit or refuses it (PR #1178, regression plan->approve->standard->enter). Dream review 2026-11-29.",
+    "status_changed_by": "Lars Moelleken",
+    "status_changed_at": "2026-11-29T10:44:39+00:00"
 }

@@ -31,6 +31,9 @@
     "validated_conclusion": "Census by pattern over production source rather than by the issue's own list — owner artifact filenames and owner directory segments are the pattern — and when one call site already routes through an owner accessor, treat every sibling literal as the same defect rather than a separate judgement. Pin the result with a source-boundary test naming each call site, so the literal cannot come back through a copied option default.",
     "confidence": "high",
     "validation_status": "validated",
-    "status": "validated",
-    "sensitivity": "internal"
+    "status": "archived",
+    "sensitivity": "internal",
+    "status_reason": "Resolved in tooling: NoOwnerArtifactFilenameLiteralRule is registered in phpstan.neon.dist; owner artifact paths go through Recall typed readers (#1128); remaining literal-rule gaps owned by #1141. Dream review 2026-11-29.",
+    "status_changed_by": "Lars Moelleken",
+    "status_changed_at": "2026-11-29T10:44:39+00:00"
 }
