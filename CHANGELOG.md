@@ -2,6 +2,7 @@
 
 ### Added
 
+- The completion-protocol template of a review stage (role capability `review` or `architecture-review`, the same predicate `ExecutionStageResultAuthority` uses to accept observations) now shows an `observations` list, and the review instruction names it next to `--observation` (#1120). A marker-driven reviewer, as under agent-loop-runner, therefore gets one instruction for recording non-blocking findings so that finish can route them to Learning. Before, the instruction named only `--observation` on `pipeline submit` while the marker template had no place for them. Other stages keep the four-field template. A Runner-driven review needs agent-loop-runner 0.1.14 or later; earlier Runner versions refuse the extra key.
 - The Contract approval card lists the `contract.focused_test_paths` globs committed at the Contract base commit as `subject.focused_test_paths` (`base_commit`, `patterns`, `warnings`, `summary`), in JSON and text, English and German, or says that none are configured; these are the files that may join later without a new approval. Run manifest, `workflow status`, `workflow report` and `workflow transparency` add `approval_carried_from_revision` (null for a revision approved itself) and print "carried from revision N" next to a carried approval. `workflow plan` now prints the committed `contract.focused_test_paths` warnings (for example `**/*.php` kept or `**/*.*` ignored) on both the carried and the candidate path. The task-start skill no longer says `--add-scope` always creates an unapproved revision (#1263).
 
 ### Changed
