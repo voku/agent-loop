@@ -683,11 +683,23 @@ final class FocusedTestScopeExtensionTest extends TestCase
         self::assertStringContainsString($path, $warnings);
     }
 
-    public function testACorruptOwnerFileWarningAppearsInTextOutput(): void
+    /** #1263: the text output names the refused carry for every corrupt owner file, not only the profile file. */
+    #[\PHPUnit\Framework\Attributes\DataProvider('corruptOwnerFiles')]
+    public function testACorruptOwnerFileWarningAppearsInTextOutput(string $file): void
     {
         $this->commitConfig(['tests/**/*Test.php']);
-        $this->approvedContract();
-        $path = (new ExecutionProfileSelectionStore($this->root))->path(self::TASK);
+        $contracts = $this->approvedContract();
+        $layout = new ProjectLayout($this->root);
+        $path = match ($file) {
+            'run' => (new GovernedRunStore($this->root))->path(self::TASK),
+            'retirement' => $layout->runChildFile(self::TASK, 'retirement.json'),
+            'receipt' => (new RunVerificationReceiptStore($this->root))->path(self::TASK),
+            default => (new ExecutionProfileSelectionStore($this->root))->path(self::TASK),
+        };
+        if ($file === 'receipt') {
+            // The receipt is read only once a Run exists that is not retired.
+            $this->preparedRun($contracts);
+        }
         if (!is_dir(dirname($path))) {
             mkdir(dirname($path), 0o775, true);
         }
