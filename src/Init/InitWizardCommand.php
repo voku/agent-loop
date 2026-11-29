@@ -98,7 +98,7 @@ final readonly class InitWizardCommand
             }
             $result = $next ? $this->next($answers ?? []) : $this->inspect($answers);
             // A skipped answer sets nothing, so it does not need the changed meaning confirmed.
-            if ($answersVersion === 1 && array_key_exists('personal.language', $answers ?? []) && ($answers ?? [])['personal.language'] !== self::SKIP) {
+            if ($answersVersion === 1 && array_key_exists('personal.language', $answers ?? []) && $answers['personal.language'] !== self::SKIP) {
                 $result['warnings'][] = '[WARN] setup wizard: this version 1 answers file sets personal.language, which now means your default language for every host session (version 1: this host session only). Write version 2 to confirm.';
             }
             echo self::encode($result) . "\n";
