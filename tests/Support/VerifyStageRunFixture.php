@@ -29,16 +29,22 @@ final class VerifyStageRunFixture
     public readonly string $workspace;
     private string $base = '';
 
-    public function __construct()
+    /**
+     * @param bool $inPlace hold the candidate in the project root itself, the way host-native work does, instead of a
+     *                      detached worktree
+     */
+    public function __construct(private bool $inPlace = false)
     {
         $suffix = bin2hex(random_bytes(5));
         $this->root = sys_get_temp_dir() . '/agent-loop-verify-' . $suffix;
-        $this->workspace = sys_get_temp_dir() . '/agent-loop-verify-ws-' . $suffix;
+        $this->workspace = $inPlace ? $this->root : sys_get_temp_dir() . '/agent-loop-verify-ws-' . $suffix;
     }
 
     public function remove(): void
     {
-        exec('git -C ' . escapeshellarg($this->root) . ' worktree remove --force ' . escapeshellarg($this->workspace) . ' 2>/dev/null');
+        if (!$this->inPlace) {
+            exec('git -C ' . escapeshellarg($this->root) . ' worktree remove --force ' . escapeshellarg($this->workspace) . ' 2>/dev/null');
+        }
         exec('rm -rf ' . escapeshellarg($this->root) . ' ' . escapeshellarg($this->workspace));
     }
 
@@ -168,7 +174,9 @@ final class VerifyStageRunFixture
         $this->git($this->root, 'add', '.');
         $this->git($this->root, 'commit', '-qm', 'base');
         $this->base = $this->git($this->root, 'rev-parse', 'HEAD');
-        $this->git($this->root, 'worktree', 'add', '-q', '--detach', $this->workspace, $this->base);
+        if (!$this->inPlace) {
+            $this->git($this->root, 'worktree', 'add', '-q', '--detach', $this->workspace, $this->base);
+        }
 
         ob_start();
         try {

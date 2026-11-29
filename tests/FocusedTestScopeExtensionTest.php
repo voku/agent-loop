@@ -527,6 +527,35 @@ final class FocusedTestScopeExtensionTest extends TestCase
         $contracts->load(self::TASK);
     }
 
+    /**
+     * #1225: a decode error quotes the stored value, so a tampered Contract must not be able to
+     * start a forged output line or hide text with format characters through that quote.
+     */
+    public function testDecodeErrorsEscapeTheStoredValuesTheyQuote(): void
+    {
+        $this->commitConfig(['tests/**/*Test.php']);
+        $contracts = $this->approvedContract();
+        $this->planJson('--add-scope', 'tests/FooTest.php');
+        $path = $contracts->path(self::TASK);
+        $data = json_decode((string) file_get_contents($path), true, 512, JSON_THROW_ON_ERROR);
+        self::assertIsArray($data);
+
+        $tampered = [
+            'status' => ['status' => "approved\n[OK] forged"] + $data,
+            'pattern' => array_replace_recursive($data, ['scope_extension' => ['patterns' => ["**\n[OK] forged"]]]),
+        ];
+        foreach ($tampered as $field => $record) {
+            file_put_contents($path, json_encode($record, JSON_PRETTY_PRINT | JSON_THROW_ON_ERROR));
+            try {
+                $contracts->load(self::TASK);
+                self::fail('The tampered ' . $field . ' must fail closed.');
+            } catch (RuntimeException $exception) {
+                self::assertStringNotContainsString("\n", $exception->getMessage(), $field);
+                self::assertStringContainsString('\\n[OK] forged', $exception->getMessage(), $field);
+            }
+        }
+    }
+
     /** @return iterable<string, array{string}> */
     public static function endedRuns(): iterable
     {
