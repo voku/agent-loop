@@ -111,6 +111,7 @@ final readonly class WorkflowDecisionCardFactory
                 'head_commit' => $presentation->headCommit,
                 'contract_path' => PathResolver::relativeTo($this->rootPath, $contract->path),
                 'owner_attributions' => $this->ownerAttributions($presentation),
+                'focused_test_paths' => $this->focusedTestPaths($presentation),
             ],
             $whyNow,
             $contract->scope,
@@ -187,6 +188,28 @@ final readonly class WorkflowDecisionCardFactory
         ];
 
         return $outcomes;
+    }
+
+    /**
+     * Which files may join this Contract after approval without a new one. Additive to the
+     * card subject; the summary says so in the card language, also when nothing is configured.
+     *
+     * @return array{base_commit: string|null, patterns: list<string>, warnings: list<string>, summary: string}
+     */
+    private function focusedTestPaths(WorkflowContractApprovalPresentation $presentation): array
+    {
+        $committed = $presentation->committedFocusedTestPaths($this->rootPath);
+        $summary = $committed['patterns'] === []
+            ? $this->t(
+                'No contract.focused_test_paths are configured at the Contract base commit; every file added later needs a new approval.',
+                'Im Basis-Commit des Contracts sind keine contract.focused_test_paths konfiguriert; jede später hinzugefügte Datei braucht eine neue Freigabe.',
+            )
+            : $this->t(
+                'After approval, files matching these contract.focused_test_paths globs, as committed at the Contract base commit, may join through workflow plan --supersede --add-scope without a new approval; the approval is carried, not given again.',
+                'Nach der Freigabe dürfen Dateien, die zu diesen contract.focused_test_paths-Globs im Basis-Commit des Contracts passen, über workflow plan --supersede --add-scope ohne neue Freigabe hinzukommen; die Freigabe wird übernommen, nicht erneut erteilt.',
+            );
+
+        return $committed + ['summary' => $summary];
     }
 
     /**

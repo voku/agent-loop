@@ -1,5 +1,9 @@
 ## [Unreleased]
 
+### Added
+
+- The Contract approval card lists the `contract.focused_test_paths` globs committed at the Contract base commit as `subject.focused_test_paths` (`base_commit`, `patterns`, `warnings`, `summary`), in JSON and text, English and German, or says that none are configured; these are the files that may join later without a new approval. Run manifest, `workflow status`, `workflow report` and `workflow transparency` add `approval_carried_from_revision` (null for a revision approved itself) and print "carried from revision N" next to a carried approval. `workflow plan` now prints the committed `contract.focused_test_paths` warnings (for example `**/*.php` kept or `**/*.*` ignored) on both the carried and the candidate path. The task-start skill no longer says `--add-scope` always creates an unapproved revision (#1263).
+
 ### Changed
 
 - `enter --target` classifies an ambiguous target by agent-map's typed `AmbiguousTargetException` instead of matching the message prefix "… target is ambiguous: ". Loop's own function, type and property lookups now throw the same exception. The `target_ambiguous` and `target_unresolved` reasons and their `detail` text are unchanged (#1212 item 5).
