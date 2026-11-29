@@ -15,10 +15,10 @@
     "target": "Dogfood runners are orchestration only",
     "scope": [
         "tools/self-shape-dogfood.php",
-        "src/Dogfood"
+        "tools/Dogfood"
     ],
     "old": null,
-    "new": "Dogfood runners orchestrate; every decision they make lives in a tested class under src/Dogfood/. Convert a shell runner for testability rather than portability - Git for Windows ships bash, so the portability argument does not hold. A static rule carries the scope it was earned in: -n belongs to validation subprocesses, not to invoking our own CLI, which needs the extensions php.ini loads.",
+    "new": "Dogfood runners orchestrate; every decision they make lives in a tested class under tools/Dogfood/. Convert a shell runner for testability rather than portability - Git for Windows ships bash, so the portability argument does not hold. A static rule carries the scope it was earned in: -n belongs to validation subprocesses, not to invoking our own CLI, which needs the extensions php.ini loads.",
     "boundary": "Applies to repository dogfood runners. Git hooks stay shell, because Git invokes them directly and the portability argument is weakest there.",
     "validation": [
         "vendor/bin/phpunit --filter SelfShapeEvidenceTest",
