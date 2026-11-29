@@ -51,6 +51,9 @@ use voku\AgentSession\SessionStore;
  */
 final class RunManifestProjector
 {
+    /** Disagreement code for a card past DOING that has no Contract, governed Run or receipt (GH-1156). */
+    public const string COMPLETED_WITHOUT_GOVERNANCE_EVIDENCE = 'board.completed_without_governance_evidence';
+
     private bool $batchProjectionActive = false;
 
     /** @var array<string, array{path: string, sha256: string}>|null */
@@ -158,7 +161,23 @@ final class RunManifestProjector
         ];
 
         $retirement = $run === null ? null : (new RunRetirementStore($this->rootPath))->findForRun($run);
-        if ($retirement !== null) {
+        if ($contract !== null && $contract->isRetired()) {
+            // A human retired the current rejected revision: that Contract-level decision is the
+            // task's terminal state, with or without a Run, and outranks a Run-level retirement.
+            $references['retirement'] = [
+                'owner' => 'agent-loop',
+                'state' => 'retired',
+                'observation_mode' => 'checked',
+                'scope' => 'contract',
+                'contract_revision' => $contract->revision,
+                'status' => 'abandoned',
+                'reason' => $contract->retirementReason,
+                'retired_by' => $contract->retiredBy,
+                'retired_at' => $contract->retiredAt,
+                'recorded_by' => $contract->retirementRecordedBy,
+                'run_id' => $retirement?->runId,
+            ];
+        } elseif ($retirement !== null) {
             $references['retirement'] = [
                 'owner' => 'agent-loop',
                 'state' => 'retired',
@@ -394,6 +413,32 @@ final class RunManifestProjector
                         'Default Kanban card %s is in DOING while agent-loop has no Contract or governed Run. '
                         . 'Create and approve a Contract and enter a governed Run before keeping the card in DOING, '
                         . 'or move the card to a non-active lane.',
+                        $taskId,
+                    ),
+                ];
+            } elseif (
+                $contract === null
+                && $run === null
+                && $usesDefaultTopology
+                && $card->lane->toString() === 'VERIFY'
+            ) {
+                // A VERIFY card names work that was done before, not new work (GH-1156).
+                // Loop holds no Contract, Run or verification receipt for it, and none
+                // is reconstructed: the gap is reported, and whether the work stays
+                // finished or is reopened is a human decision, never a fresh PLAN.
+                $disagreements[] = [
+                    'code' => self::COMPLETED_WITHOUT_GOVERNANCE_EVIDENCE,
+                    'owner' => 'agent-loop',
+                    'message' => sprintf(
+                        'Default Kanban card %s is in VERIFY (status: %s), but agent-loop has no Contract, governed Run '
+                        . 'or verification receipt for it. That historical governance evidence is unavailable and is '
+                        . 'not reconstructed. A human decides: keep the card as completed work (no lifecycle action), '
+                        . 'or reopen it explicitly by moving the card back to DOING (agent-loop board card move %s '
+                        . '--to=DOING) and planning a new Contract with agent-loop workflow plan %s, which needs its '
+                        . 'own approval.',
+                        $taskId,
+                        $card->status->toString(),
+                        $taskId,
                         $taskId,
                     ),
                 ];
@@ -995,6 +1040,21 @@ final class RunManifestProjector
                 ? $this->recallOutcomeDraftPath($taskId)
                 : null;
             $action = $this->closeReadinessAction($taskId, $readiness, $recallOutcomeDraft);
+            $actionInvocation = $this->closeReadinessInvocation($taskId, $readiness);
+            if (
+                ($failure['gate'] ?? null) === 'learning_authority'
+                && in_array((new WorkflowReviewReportReader($this->rootPath))->detail($taskId)->lifecycleStatus, ['ok', 'warn'], true)
+            ) {
+                // A reserved standing: actor carries no authority, so a named
+                // actor records the decision again. finish --learning needs the
+                // exact current review acknowledged first (ok/warn), which is
+                // also when the policy reaches its Learning template; the
+                // Learning reference carries the same observations, so both
+                // name one command (#1252). Before that the review route leads.
+                $template = RunLearningDispositionTemplate::invocation($taskId, $this->reviewObservations($taskId, $run) !== []);
+                $action = RunLearningDispositionTemplate::action($template);
+                $actionInvocation = $template->toArray();
+            }
 
             $reference = [
                 'owner' => 'agent-loop',
@@ -1003,7 +1063,7 @@ final class RunManifestProjector
                 'gate' => $failure['gate'] ?? 'unknown',
                 'reason' => $failure['detail'] ?? 'workflow close readiness failed without detail',
                 'action' => $action,
-                'action_invocation' => $this->closeReadinessInvocation($taskId, $readiness),
+                'action_invocation' => $actionInvocation,
                 'recall_outcome_draft' => $recallOutcomeDraft,
                 'repair_action' => $repairAction,
                 'repair_invocation' => $repairAction !== null

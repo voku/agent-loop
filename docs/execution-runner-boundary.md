@@ -143,10 +143,33 @@ A command that `verify` considered but executes prints
 unreadable identity receipt.
 Stage-result acceptance checks each such reference against its receipt again and
 refuses a missing, stale or mismatched one. The consistency check always runs.
-`finish` is not changed by this.
+`finish` reuses in the same way, after the pipeline: once this Run's execution
+pipeline is complete with a `verify` PASS, `finish` records a declared command
+as passed without executing it when the owner checkout still holds that exact
+candidate with nothing outside the approved scope and the pre-review
+`validation_identity` receipt for the command still matches the identity
+observed now. The Session validation evidence then says
+`reused, not executed: <stage> attempt <n> passed it on the accepted candidate
+and the identity is unchanged (<receipt>)`. A Run without a `verify` result
+(for example the manual profile) is never reused, and once one command
+executes, the rest execute. When `finish` already recorded a result other than a
+pass on the current snapshot, such as a failure before `finish --revalidate`,
+nothing is reused in that run: the commands execute again and their real
+results are recorded.
 
-Accepted residual risk: `verify` no longer runs a passed command a second time,
-so it no longer acts as a flakiness detector for a pass followed by `verify`.
+A reused `finish` pass is recorded with `recorded_by: agent-loop.finish.reused`
+and no duration. `workflow report` (text and the `reused` field of each JSON
+validation row), the human review page and the close-readiness `[OK]
+validation` line show it as `reused, not executed`, and its time as the time
+`finish` recorded it, never as an execution. The agent-ui audit trail does not
+yet distinguish it.
+
+Accepted residual risk: `verify` and `finish` no longer run a passed command a
+second time, so they no longer act as a flakiness detector for a pass followed
+by `verify` or `finish`. With `finish` reuse, the pre-review pass can be the
+only execution of a command in the whole Run, and nothing bounds the time
+between `verify` and `finish`: what the identity leaves out (below) can drift
+in that window.
 Not part of the identity: ignored and untracked files other than the two
 dependency manifests (tool caches, build output, `vendor/` changes that leave
 `installed.json` unchanged such as a regenerated autoloader, other vendored tool

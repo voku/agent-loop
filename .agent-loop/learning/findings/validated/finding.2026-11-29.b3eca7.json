@@ -1,0 +1,31 @@
+{
+    "id": "finding.2026-11-29.b3eca7",
+    "task_id": "GH-1213-UNREADABLE",
+    "session": "2026-11-29-gh-1213-unreadable-r2-2d2ee4e1",
+    "created_at": "2026-11-29T09:23:40+00:00",
+    "created_by": "claude",
+    "scope": [
+        "src/Init/HostPolicyProjector.php",
+        "tests/InitHostStatusCommandTest.php",
+        "CHANGELOG.md",
+        "src/Init/InitConfigLoader.php"
+    ],
+    "observation": "InitConfigLoader decoded init.json with json_decode($content, true) and accepted any array, so a top-level [] or [{...}] read as an empty config without a warning (GH-1213-UNREADABLE; regression cases in tests/InitHostStatusCommandTest.php failed before commit 5e00cb03). InitLanguageConfigWriter already used an object decode and refused non-objects.",
+    "evidence": [
+        {
+            "type": "test_result",
+            "command": "composer ci",
+            "summary": "Observed passed with exit code 0 for implementation sha256:1c209673fc732e32ed5abb6bfae1b5afdc746a4c326faef0ed2a038e51582951."
+        },
+        {
+            "type": "manual_verification",
+            "summary": "Exact blind-spot report acknowledged: sha256:9d337a002a46458afb2c094e9adb6529b77f83dfc4ff09af106c58fbdec560b6."
+        }
+    ],
+    "hypothesis": "An associative json_decode cannot tell {} from [] at the top level, so a shape check that only asks is_array() silently accepts JSON lists where an object is required.",
+    "validated_conclusion": "Where a JSON document must be an object, check the top-level shape with the non-associative decode (instanceof stdClass), and reuse that decode rather than decoding again.",
+    "confidence": "high",
+    "validation_status": "validated",
+    "status": "validated",
+    "sensitivity": "internal"
+}

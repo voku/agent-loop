@@ -214,7 +214,7 @@ final class WorkflowRequestChangesTest extends TestCase
         self::assertIsString($choices['replan']);
         self::assertStringContainsString('--replan-rejected 3 --by <named-human>', $choices['replan']);
         self::assertNull($choices['keep_blocked']);
-        self::assertArrayNotHasKey('retire', $choices, 'No Run exists, so no Run retirement is offered.');
+        self::assertSame('agent-loop workflow retire T-1 --revision 3 --status abandoned --reason <reason> --by <named-human>', $choices['retire'], 'The rejected revision can be retired without a Run.');
         foreach ([[], ['--supersede'], ['--supersede', '--replan-rejected', '2']] as $extra) {
             [$exit, $output] = $this->cli(['plan', 'T-1', '--by', 'planner', '--file', 'src/Foo.php', '--goal', 'Change Foo anyway.', '--validation', 'php -l src/Foo.php', ...$extra, '--format=json']);
             self::assertSame(1, $exit, $output);
@@ -236,6 +236,156 @@ final class WorkflowRequestChangesTest extends TestCase
         self::assertSame('Lars Moelleken', $first['rejected_by']);
         self::assertSame('Cover hardened paths.', $first['rejection_reason']);
         self::assertSame(4, $this->contract()->revision);
+    }
+
+    /**
+     * GH-1241: a rejected first revision with no Run ends honestly. The retirement is attributed,
+     * keeps the rejection, is reported as retired by status, enter and finish, and is final.
+     */
+    public function testRetiringARejectedRevisionWithoutARunEndsTheTaskOnTheRecord(): void
+    {
+        [$exit] = $this->cli(['reject', 'T-1', '--revision', '1', '--by', 'Lars', '--reason', 'Not wanted.', '--recorded-by', 'clerk']);
+        self::assertSame(0, $exit);
+
+        [$exit, $output] = $this->cli(['retire', 'T-1', '--revision', '1', '--status', 'abandoned', '--reason', 'Not pursued.', '--by', 'Lars Moelleken', '--recorded-by', 'claude']);
+        self::assertSame(0, $exit, $output);
+        self::assertStringContainsString('Contract revision 1 of T-1 retired as abandoned by Lars Moelleken', $output);
+
+        $contract = $this->contract();
+        self::assertSame(TaskContract::REJECTED, $contract->status);
+        self::assertSame(TaskContract::REJECTION, $contract->rejectionKind);
+        self::assertSame(['Lars', 'Not wanted.', 'clerk'], [$contract->rejectedBy, $contract->rejectionReason, $contract->recordedBy]);
+        self::assertSame(['Lars Moelleken', 'Not pursued.', 'claude'], [$contract->retiredBy, $contract->retirementReason, $contract->retirementRecordedBy]);
+        self::assertNotNull($contract->retiredAt);
+        self::assertNull((new \voku\AgentLoop\Run\RunRetirementStore($this->root))->find('T-1'), 'No Run is fabricated.');
+
+        [$exit, $output] = $this->cli(['status', 'T-1', '--format=json']);
+        self::assertSame(0, $exit, $output);
+        $status = json_decode($output, true, 512, JSON_THROW_ON_ERROR);
+        self::assertSame('retired', $status['manifest']['state']);
+        self::assertSame('none', $status['policy']['next_action_kind']);
+        $retirement = $status['manifest']['references']['retirement'];
+        self::assertSame(['contract', 1, 'abandoned', 'Lars Moelleken', 'claude', 'Not pursued.'], [
+            $retirement['scope'], $retirement['contract_revision'], $retirement['status'], $retirement['retired_by'], $retirement['recorded_by'], $retirement['reason'],
+        ]);
+        self::assertSame('Lars', $status['manifest']['references']['contract']['rejected_by']);
+        [$exit] = $this->cli(['status', 'T-1', '--expect', 'retired']);
+        self::assertSame(0, $exit);
+
+        foreach (['enter' => 0, 'finish' => 1] as $command => $expectedExit) {
+            ob_start();
+            try {
+                $exit = (new \voku\AgentLoop\Workflow\HostFrontDoorCommand($this->root))->run($command, ['T-1', '--format=json']);
+                $json = ob_get_contents();
+                self::assertIsString($json);
+                $payload = json_decode($json, true, 512, JSON_THROW_ON_ERROR);
+            } finally {
+                ob_end_clean();
+            }
+            // finish exits 0 only for a complete close; a retired task is terminal, not complete.
+            self::assertSame($expectedExit, $exit, $command);
+            self::assertSame('retired', $payload['manifest']['state'], $command);
+            self::assertSame('none', $payload['next_action_kind'], $command);
+            self::assertSame('none', $payload['next_action'], $command);
+        }
+
+        // Retirement is final: re-planning and a repeat are refused without writing.
+        $before = $this->read($contract->path);
+        foreach ([['--supersede', '--replan-rejected', '1'], ['--supersede']] as $extra) {
+            [$exit, $output] = $this->cli(['plan', 'T-1', '--by', 'Lars', '--file', 'src/Foo.php', '--goal', 'Again.', '--validation', 'php -l src/Foo.php', ...$extra, '--format=json']);
+            self::assertSame(1, $exit, $output);
+            self::assertStringContainsString('cannot be re-planned', $output);
+        }
+        $error = $this->retireError(['--revision', '1', '--status', 'abandoned', '--reason', 'Again.', '--by', 'Lars']);
+        self::assertStringContainsString('already retired by Lars Moelleken at ' . $contract->retiredAt, $error);
+        self::assertSame($before, $this->read($contract->path));
+        self::assertSame(1, $this->contract()->revision);
+    }
+
+    /** @return iterable<string, array{?string, list<string>, string}> */
+    public static function refusedRetirements(): iterable
+    {
+        $retire = static fn (string $revision = '1', string $status = 'abandoned', string $by = 'Lars'): array => ['--revision', $revision, '--status', $status, '--reason', 'Ends.', '--by', $by];
+        yield 'change request' => ['request-changes', $retire(), 'workflow plan T-1 --supersede'];
+        yield 'candidate' => [null, $retire(), 'revision 1 of T-1 is candidate'];
+        yield 'approved' => ['approve', $retire(), 'revision 1 of T-1 is approved'];
+        yield 'stale revision' => ['reject', $retire('2'), '--revision 2 does not name the current Contract revision 1'];
+        yield 'reserved actor' => ['reject', $retire(by: 'standing:policy'), 'standing: actor prefix is reserved'];
+        yield 'reserved recorder' => ['reject', [...$retire(), '--recorded-by', 'standing:x'], 'standing: actor prefix is reserved'];
+        yield 'superseded status' => ['reject', $retire(status: 'superseded'), 'only be retired as abandoned'];
+        yield 'blank reason' => ['reject', ['--revision', '1', '--status', 'abandoned', '--reason', ' ', '--by', 'Lars'], '--reason requires a value'];
+        yield 'recorder without revision' => ['reject', ['--status', 'abandoned', '--reason', 'Ends.', '--by', 'Lars', '--recorded-by', 'clerk'], '--recorded-by applies only'];
+    }
+
+    /** @param list<string> $arguments */
+    #[DataProvider('refusedRetirements')]
+    public function testRetirementIsRefusedWithoutWriting(?string $decision, array $arguments, string $message): void
+    {
+        if ($decision !== null) {
+            $decisionArguments = $decision === 'approve' ? ['--revision', '1', '--by', 'Lars'] : ['--revision', '1', '--by', 'Lars', '--reason', 'No.'];
+            [$exit] = $this->cli([$decision, 'T-1', ...$decisionArguments]);
+            self::assertSame(0, $exit);
+        }
+        $before = $this->read($this->contract()->path);
+
+        self::assertStringContainsString($message, $this->retireError($arguments));
+        self::assertSame($before, $this->read($this->contract()->path));
+        self::assertFalse($this->contract()->isRetired());
+        self::assertNull((new \voku\AgentLoop\Run\RunRetirementStore($this->root))->find('T-1'));
+    }
+
+    /** @return iterable<string, array{string, array<string, mixed>}> */
+    public static function malformedRetirements(): iterable
+    {
+        $retirement = ['retired_by' => 'Lars', 'retired_at' => '2026-11-29T00:00:00+00:00', 'retirement_reason' => 'Ends.'];
+        yield 'on a candidate' => ['candidate', $retirement];
+        yield 'on a change request' => ['request-changes', $retirement];
+        yield 'without a reason' => ['reject', ['retirement_reason' => null] + $retirement];
+        yield 'reserved actor' => ['reject', ['retired_by' => 'standing:policy'] + $retirement];
+        yield 'orphaned recorder' => ['reject', ['retirement_recorded_by' => 'clerk']];
+        yield 'reserved recorder' => ['reject', ['retirement_recorded_by' => 'standing:x'] + $retirement];
+    }
+
+    /** @param array<string, mixed> $fields */
+    #[DataProvider('malformedRetirements')]
+    public function testMalformedRetirementMetadataFailsClosed(string $decision, array $fields): void
+    {
+        if ($decision !== 'candidate') {
+            [$exit] = $this->cli([$decision, 'T-1', '--revision', '1', '--by', 'Lars', '--reason', 'No.']);
+            self::assertSame(0, $exit);
+        }
+        $path = $this->contract()->path;
+        file_put_contents($path, json_encode($fields + json_decode($this->read($path), true)));
+
+        $this->expectException(RuntimeException::class);
+        $this->contract();
+    }
+
+    /**
+     * Run `workflow retire` as a process, which reports a refusal on stderr, and return that refusal.
+     *
+     * @param list<string> $arguments
+     */
+    private function retireError(array $arguments): string
+    {
+        $pipes = [];
+        $process = proc_open(
+            [PHP_BINARY, dirname(__DIR__) . '/bin/agent-loop', 'workflow', 'retire', 'T-1', ...$arguments],
+            [0 => ['pipe', 'r'], 1 => ['pipe', 'w'], 2 => ['pipe', 'w']],
+            $pipes,
+            $this->root,
+        );
+        self::assertIsResource($process);
+        fclose($pipes[0]);
+        $stdout = stream_get_contents($pipes[1]);
+        $stderr = stream_get_contents($pipes[2]);
+        fclose($pipes[1]);
+        fclose($pipes[2]);
+        self::assertIsString($stdout);
+        self::assertIsString($stderr);
+        self::assertSame(1, proc_close($process), $stdout . $stderr);
+
+        return $stderr;
     }
 
     public function testTheApprovalCardOffersTheExactRequestChangesCommand(): void
