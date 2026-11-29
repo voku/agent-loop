@@ -1,8 +1,27 @@
 ## [Unreleased]
 
+### Added
+
+- Validation guidance before approval (#1208 slice B, #1142 item 7). `.agent-loop/init.json` `contract.validation` can declare `prepare` (the commands that provide ignored dependencies, such as `composer install`) and `checks` (the project's own checks, such as `composer ci`). `workflow plan`, `quick` and the approval card (`subject.validation_guidance`, read as committed at the Contract's base commit) report:
+  - a declared check the Contract omits;
+  - an entry that runs an executable from a Git-ignored path with no declared preparation before it, which would exit 127 when a Run validates a tracked-files export (the GH-1208-MAP-SCOPE failure);
+  - an entry that does not start with a runnable command (not on this machine's `PATH`, not a shell builtin, not an existing file), such as the prose validation entry in that same Contract.
+
+  These are warnings only: nothing is executed, refused or approved because of them, and the approval card prints the section only when guidance is declared or a finding exists. Commands match exactly after trimming.
+
 ### Changed
 
+- `quick` without `--verify` no longer validates a non-PHP file with `git status --porcelain`, which proves nothing about the change (#1142 item 14). It uses the project's declared `contract.validation.checks`, as committed at HEAD. When none are declared it uses a JSON parse check for `.json`, which a deleted file passes. A file the base commit tracks gets `git diff --check <base-commit> -- <file>` with git's whitespace rules switched off, so it fails only on left-over conflict markers. A file the base commit does not track gets a scan for an opening or closing conflict-marker line. PHP files keep `php -l`, and an explicit `--verify` still wins.
 - `verify` reuse of a pre-review pass (#1135) now also falls back to executing a command when Git metadata changed between the stages: the identity binds HEAD, the index entries, the refs and the local Git configuration, so `git diff --exit-code` or a changelog check against a ref runs again after a commit, `git add`, fetch or branch update. A pre-review command records its identity receipt only when the identity is the same before and after it ran, so a tracked board card or dependency manifest that changed during the command is not recorded as read. `php`, `composer`, `node` and `npm` are resolved from the workspace, the way the declared command resolves them, instead of from Loop's working directory (#1135).
+- The Composer package description says which problem agent-loop solves (each task held to an approved Contract, deterministic validation and independent review) instead of listing its internal subsystems (#1155).
+
+### Removed
+
+- The optional decision-advice integration and the runtime dependency on `voku/agent-decision`. It shipped before any benefit was shown, and the real-provider value experiment it waited for was never run (agent-decision#4, retired as not planned; this is not a finding that it has no value). Removed: `human_decision.recommendation` from every human-decision JSON projection; the "Advisory decision recommendation" block in the Contract approval text and the "Advisory recommendation" lines in the front door and HTML hand-off; the `agent-loop decision route` command; and the experiment's CI workflow (`decision-model-proof.yml`), the routing-0a step of `codex-runtime-proof.yml`, and their tools and tests. Decision cards, their choices, commands and authority are unchanged. A host that read `recommendation` now finds no such key. An `.agent-loop/init.json` that still sets `interaction.decision_advice` keeps loading; the key is ignored. `voku/agent-decision` remains a standalone package (#646).
+
+### Fixed
+
+- `TaskContractStore` also refuses `<cmd>` as a validation command. The agent-loop-l2-context skill's plan template (`--validation '<cmd>'`) emits that placeholder, and the #1265 guard accepted it (#1082 post-closure correction).
 
 ### Fixed
 
