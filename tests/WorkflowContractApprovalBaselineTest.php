@@ -72,9 +72,10 @@ final class WorkflowContractApprovalBaselineTest extends TestCase
         $presentation = new WorkflowContractApprovalPresentation($candidate, $previous, 'approve');
         $delta = $presentation->revisionDelta();
 
-        self::assertSame(['from' => '74e676e6', 'to' => '5284e3e6'], $delta['base_commit_change'] ?? null);
-        self::assertFalse($delta['empty'] ?? true);
-        self::assertSame([], $delta['lists'] ?? null);
+        self::assertNotNull($delta);
+        self::assertSame(['from' => '74e676e6', 'to' => '5284e3e6'], $delta['base_commit_change']);
+        self::assertFalse($delta['empty']);
+        self::assertSame([], $delta['lists']);
 
         $root = sys_get_temp_dir() . '/agent-loop-base-commit-' . bin2hex(random_bytes(4));
         mkdir($root, 0o777, true);
@@ -94,8 +95,9 @@ final class WorkflowContractApprovalBaselineTest extends TestCase
         );
         $delta = $presentation->revisionDelta();
 
-        self::assertNull($delta['base_commit_change'] ?? 'missing');
-        self::assertTrue($delta['empty'] ?? false);
+        self::assertNotNull($delta);
+        self::assertNull($delta['base_commit_change']);
+        self::assertTrue($delta['empty']);
     }
 
     private function contract(string $status, ?string $approvedBy, ?string $approvedAt, ?string $baseCommit = null): TaskContract
