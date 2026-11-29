@@ -18,6 +18,10 @@
 - A carried focused-test approval whose glob is a numeric literal such as `123` now loads again. Before, the glob was persisted as the integer `123` and the next Contract load rejected the record. Every recorded `scope_extension` glob is now validated even after an earlier glob matched, so an unusable glob fails closed wherever it sits in the list (#1264).
 - `enter --target` abstentions now always carry a string `detail`. Before, an exception with an empty message produced `"detail": false`, because the first line was taken with `strtok()`. A failure in Loop's own Contract store while reading the Contract for target evidence is no longer reported as an agent-map `projection_failed` abstention: that read now runs outside the agent-map guard and fails `enter` through the same agent-loop error path as the manifest's earlier read of that store. `HostFrontDoorCommand` takes an optional target-evidence projector callable, so a test now drives the failure guard through `enter` instead of only the static helper. `docs/workflow/lifecycle.md` now separates `target_ambiguous` (several matches) from `target_unresolved` (no match) (#1212).
 
+### Tests
+
+- Close-readiness ordering now has regression coverage for the cases the #1240 and #1252 changes left implicit: a stale Learning binding alone, a stale execution plan or state, the `manual` profile, the deterministic `verify` stage, `validation_conflict` Attention with passed and with failed session validation, and a persisted `standing:` Learning decision behind a pending stage and without a pipeline. Further tests pin that the projected verification action equals the policy next action for a recovered and for a not-started pipeline, and that `finish` on a real pipeline routes a pending `verify` stage to `pipeline status`, then records fresh validation evidence for the current implementation snapshot once the stage completes and the candidate is adopted (#1252).
+
 ## [0.20.111] - 2026-11-28
 
 ### Added
