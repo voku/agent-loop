@@ -8,8 +8,8 @@
     - `reason_missing`: no body, no required section, an empty section, references only, or a vague reason;
     - `other_rejection`: the header or a forbidden pattern.
   - On a rejection, `githooks commit-msg` writes a versioned JSON record (`agent-loop.commit-msg-rejection` v1) at `git rev-parse --git-path agent-loop-commit-msg-rejection.json`. The record holds the verdict, the required section, HEAD, `git write-tree` of the index the hook was handed, and the violation lines as evidence. It is never committed, and each linked worktree has its own.
-  - Every `commit-msg` run first removes an earlier record, so an accepted commit leaves none.
-  - `CommitMessageRejectionStore::latest()` returns the typed record, `null`, or `UnreadableCommitMessageRejection` for malformed JSON, an unknown schema or version, or an invalid field. `stagedTreeMatches()` reports whether the current index still has the recorded staged tree.
+  - Every `commit-msg` run first removes an earlier record, so a commit accepted by the hook leaves none. A commit that skips the hook, such as one made with `--no-verify`, leaves an older record in place, so a consumer also compares `head`.
+  - `CommitMessageRejectionStore::latest()` returns the typed record, `null`, or `UnreadableCommitMessageRejection` for malformed JSON, an unknown schema or version, or an invalid field. `stagedTreeMatches()` reports whether the current index still has the recorded staged tree. It runs `git write-tree` on a private copy of the index, so it never locks or rewrites the real index. It reports an unknown tree, for example while `index.lock` exists, as no match.
   - `validate()`, the hook's exit codes and output, and trust and config semantics are unchanged. Writing the record is best effort and never changes them. See `docs/reference/git-hooks.md`.
 
 ## [0.20.113] - 2026-11-29

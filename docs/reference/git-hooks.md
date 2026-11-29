@@ -261,9 +261,11 @@ exited non-zero. So that it does not have to parse the hook output above,
 - **When.** Each `commit-msg` run first removes any earlier record. Only a
   rejection by the validator writes a new one. An accepted message, a skipped
   merge commit or a hook error (a missing message file, an invalid config)
-  therefore leaves no record. A commit that never reaches `commit-msg`, such as
-  one that a failing `pre-commit` check stops, leaves an older record in place.
-  Its `head` and `staged_tree` show that it is about other work.
+  therefore leaves no record. A commit that never reaches `commit-msg` leaves an
+  older record in place. Examples are a commit stopped by a failing `pre-commit`
+  check, `git commit --no-verify`, a non-editing cherry-pick or rebase, and
+  plumbing such as `git commit-tree`. Compare `head` with the current HEAD
+  before relying on a record.
 - **Best effort.** The write is atomic (a temporary file, then a rename), and a
   failure is silent. It never changes the hook's exit code or output. A consumer
   that finds no record treats the refusal as unclassified.
@@ -298,6 +300,9 @@ says that a stated reason is true, and it authorizes nothing.
 `staged_tree` is the exact selection being committed. Inside the hook, Git
 points `GIT_INDEX_FILE` at that index. For `git commit -a` or `git commit
 <path>`, this is a temporary index, so it can differ from the real one. The
+generated `commit-msg` wrapper does not pass `GIT_INDEX_FILE` into a container.
+A container hook therefore sees only the default index, which Git holds locked
+during such a commit, and records `staged_tree: null` instead of a wrong tree. The
 violation lines are evidence for a human only. Branch on `verdict`, never on
 their wording.
 
@@ -306,11 +311,13 @@ Read the record through the typed API, not the file:
 ```php
 use voku\AgentLoop\GitHooks\CommitMessageRejection;
 use voku\AgentLoop\GitHooks\CommitMessageRejectionStore;
-use voku\AgentLoop\GitHooks\UnreadableCommitMessageRejection;
+use voku\AgentLoop\GitWorkTree;
 
 $latest = CommitMessageRejectionStore::latest($worktreeRoot);
 if ($latest instanceof CommitMessageRejection && $latest->isReasonMissing()) {
-    $unchanged = CommitMessageRejectionStore::stagedTreeMatches($worktreeRoot, $latest);
+    // Same parent and same staged selection as at the refusal.
+    $unchanged = $latest->head === GitWorkTree::headCommit($worktreeRoot)
+        && CommitMessageRejectionStore::stagedTreeMatches($worktreeRoot, $latest);
     // ...
 }
 ```
@@ -324,14 +331,17 @@ if ($latest instanceof CommitMessageRejection && $latest->isReasonMissing()) {
     the integer `1`;
   - `invalid_record`, a missing or malformed field.
 - `stagedTreeMatches()` compares `git write-tree` of the caller's current index
-  with `staged_tree`. It returns false when either side is unknown, for example
-  with unmerged entries. It does not compare HEAD: a consumer that needs the
-  same parent compares `head` itself.
-- `currentStagedTree()` returns the current value.
+  with `staged_tree`. It returns false when either side is unknown. It does not
+  compare HEAD: the example above compares `head` too.
+- `currentStagedTree()` returns the current value, or null when it is unknown:
+  - with unmerged entries;
+  - when `GIT_INDEX_FILE` is not set and `index.lock` exists, because another
+    Git process is changing the index.
 
-These calls inherit the caller's `GIT_*` environment. `git write-tree` stores
-tree objects in the object database, much as `git commit` does; it changes no
-ref and no index.
+These calls inherit the caller's `GIT_*` environment. They run `git write-tree`
+on a private copy of the index, so the real index is never locked or rewritten.
+Like `git commit`, they add tree objects to the object database, and they
+change no ref.
 
 ## Limits
 

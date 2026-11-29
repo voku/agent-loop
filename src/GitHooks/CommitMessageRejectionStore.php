@@ -35,12 +35,7 @@ final readonly class CommitMessageRejectionStore
      */
     public static function path(string $rootPath): ?string
     {
-        $path = self::git($rootPath, ['rev-parse', '--git-path', self::GIT_PATH]);
-        if ($path === null || $path === '') {
-            return null;
-        }
-
-        return str_starts_with($path, '/') ? $path : rtrim($rootPath, '/') . '/' . $path;
+        return self::absoluteGitPath($rootPath, self::GIT_PATH);
     }
 
     /**
@@ -142,7 +137,7 @@ final readonly class CommitMessageRejectionStore
         if ($requiredSection !== null && !is_string($requiredSection)) {
             return self::invalid('required_section', $path);
         }
-        if ($kind === CommitMessageVerdictKind::REASON_MISSING && ($requiredSection === null || $requiredSection === '')) {
+        if ($kind === CommitMessageVerdictKind::REASON_MISSING && $requiredSection === null) {
             return self::invalid('required_section', $path);
         }
 
@@ -169,7 +164,8 @@ final readonly class CommitMessageRejectionStore
         }
 
         $recordedAt = $decoded['recorded_at'] ?? null;
-        if (!is_string($recordedAt) || DateTimeImmutable::createFromFormat(DateTimeInterface::ATOM, $recordedAt) === false) {
+        $recordedTime = is_string($recordedAt) ? DateTimeImmutable::createFromFormat(DateTimeInterface::ATOM, $recordedAt) : false;
+        if ($recordedTime === false || $recordedTime->format(DateTimeInterface::ATOM) !== $recordedAt) {
             return self::invalid('recorded_at', $path);
         }
 
@@ -177,14 +173,62 @@ final readonly class CommitMessageRejectionStore
     }
 
     /**
-     * `git write-tree` of the index Git uses for $rootPath, or null when it cannot be written
-     * (for example with unmerged entries).
+     * `git write-tree` of the index Git uses for $rootPath, or null when it is not known.
      *
      * Inside a hook, Git points `GIT_INDEX_FILE` at the index being committed, which this inherits.
+     * The tree is written from a private copy of that index, so the real index is never locked or
+     * rewritten; only tree objects are added to the object database, as `git commit` itself does.
+     *
+     * Null, never a guess: with unmerged entries, or when no `GIT_INDEX_FILE` is set while
+     * `index.lock` exists. In that case another Git process is changing the index, or Git committed
+     * from a temporary index that this process was not handed (a container hook without the mapped
+     * variable), so the default index is not the selection.
      */
     public static function currentStagedTree(string $rootPath): ?string
     {
-        return self::objectId(self::git($rootPath, ['write-tree']));
+        $copy = null;
+
+        try {
+            $indexFile = getenv('GIT_INDEX_FILE');
+            if (is_string($indexFile) && $indexFile !== '') {
+                $index = str_starts_with($indexFile, '/') ? $indexFile : rtrim($rootPath, '/') . '/' . $indexFile;
+            } else {
+                $index = self::absoluteGitPath($rootPath, 'index');
+                $lock = self::absoluteGitPath($rootPath, 'index.lock');
+                if ($index === null || $lock === null || file_exists($lock)) {
+                    return null;
+                }
+            }
+
+            $copy = tempnam(sys_get_temp_dir(), 'agent-loop-index-');
+            if ($copy === false) {
+                $copy = null;
+
+                return null;
+            }
+            if (!is_file($index)) {
+                // No index yet (a fresh repository): Git reads a missing index file as an empty selection.
+                if (file_exists($index) || !@unlink($copy)) {
+                    return null;
+                }
+            } elseif (!@copy($index, $copy)) {
+                return null;
+            }
+
+            $environment = getenv();
+            $environment['GIT_INDEX_FILE'] = $copy;
+
+            return self::objectId(self::git($rootPath, ['write-tree'], $environment));
+        } catch (Throwable) {
+            return null;
+        } finally {
+            if ($copy !== null) {
+                if (is_file($copy)) {
+                    @unlink($copy);
+                }
+                @unlink($copy . '.lock');
+            }
+        }
     }
 
     /**
@@ -200,6 +244,16 @@ final readonly class CommitMessageRejectionStore
         }
 
         return self::currentStagedTree($rootPath) === $rejection->stagedTree;
+    }
+
+    private static function absoluteGitPath(string $rootPath, string $gitPath): ?string
+    {
+        $path = self::git($rootPath, ['rev-parse', '--git-path', $gitPath]);
+        if ($path === null || $path === '') {
+            return null;
+        }
+
+        return str_starts_with($path, '/') ? $path : rtrim($rootPath, '/') . '/' . $path;
     }
 
     private static function invalid(string $field, string $path): UnreadableCommitMessageRejection
@@ -218,8 +272,9 @@ final readonly class CommitMessageRejectionStore
 
     /**
      * @param non-empty-list<string> $arguments
+     * @param array<string, string>|null $environment null inherits this process's environment
      */
-    private static function git(string $rootPath, array $arguments): ?string
+    private static function git(string $rootPath, array $arguments, ?array $environment = null): ?string
     {
         if (!is_dir($rootPath)) {
             return null;
@@ -229,6 +284,8 @@ final readonly class CommitMessageRejectionStore
             array_merge(['git', '-C', $rootPath], $arguments),
             [1 => ['pipe', 'w'], 2 => ['pipe', 'w']],
             $pipes,
+            null,
+            $environment,
         );
         if (!is_resource($process)) {
             return null;

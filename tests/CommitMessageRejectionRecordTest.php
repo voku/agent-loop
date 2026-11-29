@@ -172,6 +172,51 @@ final class CommitMessageRejectionRecordTest extends TestCase
         self::assertTrue(CommitMessageRejectionStore::stagedTreeMatches($repo, $record));
     }
 
+    public function testReadingTheStagedTreeNeitherLocksNorRewritesTheIndex(): void
+    {
+        $repo = $this->initRepository();
+        self::assertNotNull(CommitMessageRejectionStore::currentStagedTree($repo), 'a fresh repository has an empty selection');
+        $this->writeFile($repo . '/tracked.txt', "one\n");
+        $this->git($repo, 'add tracked.txt');
+        $index = $repo . '/.git/index';
+        $before = (string) md5_file($index);
+
+        // Right after `git add` the cache-tree is invalid, so a plain `git write-tree` would rewrite the index.
+        self::assertNotNull(CommitMessageRejectionStore::currentStagedTree($repo));
+        self::assertSame($before, md5_file($index));
+        self::assertFileDoesNotExist($index . '.lock');
+
+        // While another Git process holds the index lock, the default index is not a known selection.
+        $this->writeFile($index . '.lock', '');
+        self::assertNull(CommitMessageRejectionStore::currentStagedTree($repo));
+        unlink($index . '.lock');
+        self::assertSame($this->git($repo, 'write-tree'), CommitMessageRejectionStore::currentStagedTree($repo));
+    }
+
+    public function testAHookThatIsNotHandedTheCommitIndexRecordsNoStagedTree(): void
+    {
+        $repo = $this->initRepository();
+        $this->commit($repo, "Add the first file\n\nWHY: Give the repository a HEAD.\n", 'first.txt');
+        // Like a container hook without the mapped variable: Git commits from index.lock, the hook sees only .git/index.
+        $this->writeFile(
+            $repo . '/.githooks/commit-msg',
+            "#!/bin/sh\nunset GIT_INDEX_FILE\nexec " . escapeshellarg(PHP_BINARY) . ' ' . escapeshellarg(dirname(__DIR__) . '/bin/agent-loop')
+            . " githooks commit-msg \"\$1\"\n",
+        );
+        $this->writeFile($repo . '/first.txt', "changed\n");
+
+        $messageFile = $this->root . '/commit-message.txt';
+        $this->writeFile($messageFile, "fix(parser): reject empty input\n");
+        exec($this->gitCommand($repo) . 'commit --quiet -a -F ' . escapeshellarg($messageFile) . ' 2>&1', $output, $exit);
+        self::assertNotSame(0, $exit);
+
+        $record = CommitMessageRejectionStore::latest($repo);
+        self::assertInstanceOf(CommitMessageRejection::class, $record);
+        self::assertTrue($record->isReasonMissing());
+        self::assertNull($record->stagedTree, 'the real index is not what `commit -a` was committing');
+        self::assertFalse(CommitMessageRejectionStore::stagedTreeMatches($repo, $record));
+    }
+
     public function testAPathLimitedCommitRecordsTheIndexTheHookWasHanded(): void
     {
         $repo = $this->initRepository();
@@ -255,6 +300,7 @@ final class CommitMessageRejectionRecordTest extends TestCase
         yield 'head not a string' => [$encode(['head' => 42] + $valid), UnreadableCommitMessageRejection::INVALID_RECORD];
         yield 'no violations' => [$encode(['violations' => []] + $valid), UnreadableCommitMessageRejection::INVALID_RECORD];
         yield 'violation not a string' => [$encode(['violations' => [7]] + $valid), UnreadableCommitMessageRejection::INVALID_RECORD];
+        yield 'overflowing timestamp' => [$encode(['recorded_at' => '2026-13-29T08:00:00+00:00'] + $valid), UnreadableCommitMessageRejection::INVALID_RECORD];
         yield 'no timestamp' => [$encode(array_diff_key($valid, ['recorded_at' => true])), UnreadableCommitMessageRejection::INVALID_RECORD];
     }
 
@@ -292,6 +338,21 @@ final class CommitMessageRejectionRecordTest extends TestCase
         self::assertInstanceOf(CommitMessageRejection::class, $record);
         self::assertSame(CommitMessageVerdictKind::OTHER_REJECTION, $record->kind);
         self::assertFalse(CommitMessageRejectionStore::stagedTreeMatches($repo, $record), 'an unknown staged tree never matches');
+    }
+
+    public function testAnEmptyConfiguredSectionNameStillYieldsAReadableRecord(): void
+    {
+        $repo = $this->initRepository();
+        $this->writeFile($repo . '/.agent-loop/githooks.json', (string) json_encode(['commit_msg' => ['required_section' => '']]));
+        $message = $this->root . '/message.txt';
+        $this->writeFile($message, "fix(parser): reject empty input\n");
+
+        [$exit] = $this->runHook($repo, $message);
+        self::assertSame(1, $exit);
+        $record = CommitMessageRejectionStore::latest($repo);
+        self::assertInstanceOf(CommitMessageRejection::class, $record);
+        self::assertTrue($record->isReasonMissing());
+        self::assertSame('', $record->requiredSection);
     }
 
     public function testARecordWriteFailureLeavesTheHookResultUnchanged(): void
