@@ -100,8 +100,13 @@ final class WorkflowRequestChangesTest extends TestCase
 
     public function testRejectWritesItsKindAndALegacyRejectionStillLoadsAsRejection(): void
     {
-        [$exit] = $this->cli(['reject', 'T-1', '--revision', '1', '--by', 'Lars', '--reason', 'No.']);
+        [$exit, $output] = $this->cli(['reject', 'T-1', '--revision', '1', '--by', 'Lars', '--reason', 'No.']);
         self::assertSame(0, $exit);
+        // A rejection does not route to revision; it blocks until a human decides to re-plan (#1277).
+        self::assertSame(
+            "[OK] workflow reject: Contract revision 1 rejected for T-1; the task stays blocked until a named human decides to re-plan it (workflow plan T-1 --supersede --replan-rejected 1 --by <named-human> ...).\n",
+            $output,
+        );
         $path = $this->contract()->path;
         $data = json_decode($this->read($path), true);
         self::assertSame('rejection', $data['rejection_kind']);
