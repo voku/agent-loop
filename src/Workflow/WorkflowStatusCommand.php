@@ -329,7 +329,10 @@ final readonly class WorkflowStatusCommand
             ? ', recorded by ' . json_encode($recordedBy, JSON_UNESCAPED_UNICODE | JSON_THROW_ON_ERROR) . ' (self-asserted, not verified)'
             : '';
 
-        return 'revision ' . $revision . ' by ' . $actor . $recorder;
+        $carriedFrom = $reference['approval_carried_from_revision'] ?? null;
+        $carried = is_int($carriedFrom) ? ' (carried from revision ' . $carriedFrom . ')' : '';
+
+        return 'revision ' . $revision . ' by ' . $actor . $carried . $recorder;
     }
 
     /** @param array<string, mixed> $reference */

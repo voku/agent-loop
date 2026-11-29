@@ -245,7 +245,9 @@ final class TaskContractStore
      * added which paths under which globs; nothing records a new human approval.
      *
      * Run, retirement, receipt or execution-profile state that cannot be read never carries
-     * the approval: the reason is appended to $warnings and null is returned.
+     * the approval: the reason is appended to $warnings and null is returned. Warnings about
+     * `contract.focused_test_paths` in the committed config are appended whether or not the
+     * approval is carried, once the expected revision matches.
      *
      * @param list<string> $additions normalized repository-relative paths not yet in scope
      * @param list<string> $warnings
@@ -265,14 +267,22 @@ final class TaskContractStore
         return $this->withOptionalMutation($taskId, function () use ($taskId, $expectedRevision, $additions, $addedBy, &$warnings): ?TaskContract {
             $addedBy = WorkflowActorAttribution::normalize($addedBy, 'revise a Task Contract');
             $previous = $this->load($taskId);
-            if ($previous->revision !== $expectedRevision || !$previous->hasNonReservedApproval() || $additions === []) {
+            if ($previous->revision !== $expectedRevision || $additions === []) {
+                return null;
+            }
+            // Read before any refusal, so a committed pattern warning reaches the planner on the
+            // candidate path too: it explains why a file did or did not qualify.
+            $committed = (new InitContractSettings($this->rootPath))->committedFocusedTestPatterns($previous->baseCommit);
+            foreach ($committed['warnings'] as $warning) {
+                $warnings[] = self::committedConfigWarning($warning);
+            }
+            if (!$previous->hasNonReservedApproval()) {
                 return null;
             }
             if (!$this->ownerStateAllowsCarry($previous, $warnings)) {
                 return null;
             }
-            $patterns = (new InitContractSettings($this->rootPath))
-                ->committedFocusedTestPatterns($previous->baseCommit)['patterns'];
+            $patterns = $committed['patterns'];
             if ($patterns === []) {
                 return null;
             }
@@ -356,6 +366,14 @@ final class TaskContractStore
 
             return $carried;
         });
+    }
+
+    /** A config warning as `workflow plan` prints it: its own `[WARN] ` prefix dropped, the committed source named. */
+    private static function committedConfigWarning(string $warning): string
+    {
+        $message = str_starts_with($warning, '[WARN] ') ? substr($warning, strlen('[WARN] ')) : $warning;
+
+        return $message . ' (in ' . ProjectLayout::CONFIG_RELATIVE . ' as committed at the Contract base commit)';
     }
 
     /**

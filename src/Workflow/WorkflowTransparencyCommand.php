@@ -78,7 +78,8 @@ final readonly class WorkflowTransparencyCommand
                 "Contract: %s revision %s (%s)\n",
                 (string) $contract->status,
                 $contract->revision === null ? 'unknown' : (string) $contract->revision,
-                $contract->approvedBy === null ? 'not approved' : 'approved by ' . $contract->approvedBy,
+                $contract->approvedBy === null ? 'not approved' : 'approved by ' . $contract->approvedBy
+                    . ($contract->approvalCarriedFromRevision === null ? '' : ', carried from revision ' . $contract->approvalCarriedFromRevision),
             );
             echo 'Approved scope: ' . ($contract->scope === [] ? 'none' : implode(', ', $contract->scope)) . "\n";
             echo 'Acceptance criteria (required, not proof): '

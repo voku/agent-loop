@@ -43,10 +43,14 @@ Once you can name the changed symbol, list its structural readers from the curre
 For a required **scope-only** expansion after approval, batch paths with
 `workflow plan TASK --by ACTOR --supersede --add-scope PATH` (repeat
 `--add-scope` for each path). This preserves the Goal, validation,
-acceptance and other Contract intent, but creates an unapproved revision and
-retires any active working Session. Present the revised scope for named human
-approval before resuming. Never exempt scripts, documentation or tests from
-scope authority automatically.
+acceptance and other Contract intent and retires any active working Session.
+When every added path is a file matching the project's
+`contract.focused_test_paths` globs, as committed at the Contract base commit,
+the new revision carries the current approval (`approval_carried_from_revision`)
+and the next step is `enter`; no new human approval is recorded. Otherwise it is
+an unapproved revision: present the revised scope for named human approval
+before resuming. Never exempt scripts, documentation or tests from scope
+authority automatically.
 
 - **Validation (`--validation`):** Real executable command (`composer ci` or focused test), one command per flag. `finish` needs passing evidence for each entry on its own, so a `;`, `&&` or `||` chain is a single all-or-nothing obligation that tends to fail late and force a new Contract revision with a new approval; `workflow plan` warns about it.
 - **Acceptance:** Specific outcome criteria that must hold.

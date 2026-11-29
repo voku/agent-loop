@@ -133,6 +133,9 @@ final readonly class WorkflowHumanDecisionTextRenderer
         if ($card->outOfScope !== [] || $card->type === 'contract_approval') {
             $this->appendList($lines, $german ? 'Nicht enthalten' : 'Out of scope', $card->outOfScope, $german);
         }
+        if ($card->type === 'contract_approval') {
+            $this->appendFocusedTestPaths($lines, $card->subject['focused_test_paths'] ?? null, $german);
+        }
         $lines[] = $german ? 'Nachweis:' : 'Proof:';
         $validation = $card->proof['validation'];
         $lines[] = '  ' . ($german ? 'Validierung: ' : 'Validation: ') . $validation['state']
@@ -195,6 +198,36 @@ final readonly class WorkflowHumanDecisionTextRenderer
         } catch (Throwable) {
             // This optional presentation cannot hide or grant a human gate.
             return "\n[WARN] Decision advice unavailable; inspect the exact human gate in agent-ui.\n";
+        }
+    }
+
+    /**
+     * The focused-test globs from the card subject; a card without them (an older
+     * projection) prints nothing rather than claiming none are configured.
+     *
+     * @param list<string> $lines
+     */
+    private function appendFocusedTestPaths(array &$lines, mixed $focused, bool $german): void
+    {
+        if (!is_array($focused) || !is_array($focused['patterns'] ?? null)) {
+            return;
+        }
+        $lines[] = $german
+            ? 'Später ohne neue Freigabe erlaubt (contract.focused_test_paths im Basis-Commit des Contracts):'
+            : 'May join later without a new approval (contract.focused_test_paths committed at the Contract base commit):';
+        $patterns = array_values(array_filter($focused['patterns'], is_string(...)));
+        if ($patterns === []) {
+            $lines[] = '  ' . ($german
+                ? '(keine konfiguriert; jede später hinzugefügte Datei braucht eine neue Freigabe)'
+                : '(none configured; every file added later needs a new approval)');
+        }
+        foreach ($patterns as $pattern) {
+            $lines[] = '  - ' . $pattern;
+        }
+        foreach (is_array($focused['warnings'] ?? null) ? $focused['warnings'] : [] as $warning) {
+            if (is_string($warning)) {
+                $lines[] = '  ' . $warning;
+            }
         }
     }
 
