@@ -6,6 +6,7 @@
 
 ### Fixed
 
+- `docs/execution-runner-boundary.md` now states the validation repair cap in its stage section. Before, that section said a failed pre-review validation always returns to its mutation stage; only the Attention section named the every-third-failure `validation_conflict` exception. It now also states that the human response reaches every later prompt of the mutation stage until that validation passes, never crosses into another Run or Contract revision, and that the bounded command output is untrusted evidence. The retention itself shipped in #1175; new regression tests cover a clarification followed by an ordinary validation failure, repeated clarifications, ordinary failures without another Attention, the hardening repair, consumption on pass, and rejection (`ATTENTION_RESOLUTION_STALE`) of a routed response bound to another Run or Contract revision (#1167).
 - `docs/execution-runner-boundary.md` said that no execution profile selection means `manual`; `ExecutionProfileSelectionStore::resolve()` returns `standard` (#1263).
 
 ### Tests
