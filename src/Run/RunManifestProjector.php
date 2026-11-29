@@ -547,6 +547,7 @@ final class RunManifestProjector
             'rejected_by' => $contract->rejectedBy,
             'rejected_at' => $contract->rejectedAt,
             'rejection_reason' => $contract->rejectionReason,
+            'rejection_kind' => $contract->rejectionKind,
             'acceptance_criteria' => $contract->acceptanceCriteria,
             'source' => $this->artifact($contract->path),
         ];

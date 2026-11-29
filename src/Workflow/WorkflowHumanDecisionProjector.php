@@ -71,6 +71,11 @@ final readonly class WorkflowHumanDecisionProjector
             );
         }
 
+        $rejection = $this->contractRejection($taskId, $nextAction);
+        if ($rejection !== null) {
+            return $rejection;
+        }
+
         // A stopped pipeline is the current gate even when a review acknowledgement or a
         // Learning disposition is also pending: present the Attention itself, never a later decision.
         if (preg_match('/\bworkflow attention \S+ --resolve /', $nextAction) === 1) {
@@ -271,6 +276,40 @@ final readonly class WorkflowHumanDecisionProjector
                 'contract_revision' => $contract?->revision,
                 'goal' => $contract?->goal,
                 'blockers' => $blockers,
+            ],
+        );
+    }
+
+    /**
+     * A human rejected the current Contract revision (not a change request): the
+     * decision subject is that exact revision, who rejected it and why (GH-1241).
+     *
+     * @return array<string, mixed>|null
+     */
+    private function contractRejection(string $taskId, string $nextAction): ?array
+    {
+        $contract = (new TaskContractStore($this->rootPath))->find($taskId);
+        if ($contract === null || $contract->status !== TaskContract::REJECTED || $contract->rejectionKind === TaskContract::CHANGE_REQUEST) {
+            return null;
+        }
+        // Retirement is a real choice only for a Run the owner would still retire:
+        // one that exists and was neither retired nor closed.
+        $runRetirable = (new GovernedRunStore($this->rootPath))->find($taskId) !== null
+            && (new TaskContractStore($this->rootPath))->runStillOpenFor($contract);
+
+        return $this->decision(
+            'contract_rejection',
+            $taskId,
+            $nextAction,
+            [
+                'rejected_revision' => $contract->revision,
+                'rejection_kind' => $contract->rejectionKind ?? TaskContract::REJECTION,
+                'rejected_by' => $contract->rejectedBy,
+                'rejected_at' => $contract->rejectedAt,
+                'rejection_reason' => $contract->rejectionReason,
+                'goal' => $contract->goal,
+                'scope' => $contract->scope,
+                'governed_run_retirable' => $runRetirable,
             ],
         );
     }
