@@ -104,6 +104,8 @@ final class WorkflowHumanDecisionServiceTest extends TestCase
             $service->rejectContract('UI-40', 'lars', 1, 'Wrong scope');
             $service->requestContractChanges('UI-41', 'lars', 1, 'Narrow the scope');
             $manifests = new RunManifestStore($root);
+            self::assertSame([WorkflowHumanDecisionProjection::RETIRE_REJECTED_CONTRACT], $service->availableActions('UI-40')->actions);
+            self::assertSame([], $service->availableActions('UI-41')->actions, 'A change request is re-planned, not retired.');
 
             $refusedBytes = file_get_contents($contracts->load('UI-41')->path);
             foreach ([
@@ -130,6 +132,7 @@ final class WorkflowHumanDecisionServiceTest extends TestCase
             self::assertSame('agent-ui', $retired->retirementRecordedBy);
             self::assertSame('Declined for good', $retired->retirementReason);
             self::assertNotNull($manifests->read('UI-40'), 'The retirement projects the Run manifest, as workflow retire did.');
+            self::assertSame([], $service->availableActions('UI-40')->actions, 'A retired revision offers no further decision.');
 
             try {
                 $service->retireRejectedContract('UI-40', 1, 'abandoned', 'Again', 'lars');
@@ -171,7 +174,8 @@ final class WorkflowHumanDecisionServiceTest extends TestCase
             self::assertSame(TaskContract::REJECTED, $rejected->status);
             self::assertSame('lars', $contracts->load('UI-9')->rejectedBy);
             self::assertSame('Wrong scope', $contracts->load('UI-9')->rejectionReason);
-            self::assertSame([], $service->availableActions('UI-9')->actions);
+            // GH-1362: the only decision a rejected revision still offers is its retirement.
+            self::assertSame([WorkflowHumanDecisionProjection::RETIRE_REJECTED_CONTRACT], $service->availableActions('UI-9')->actions);
             foreach (['approve', 'reject'] as $action) {
                 try {
                     if ($action === 'approve') {
