@@ -2,6 +2,13 @@
 
 ### Added
 
+- Validation guidance before approval (#1208 slice B, #1142 item 7). `.agent-loop/init.json` `contract.validation` can declare `prepare` (the commands that provide ignored dependencies, such as `composer install`) and `checks` (the project's own checks, such as `composer ci`). `workflow plan`, `quick` and the approval card (`subject.validation_guidance`, read as committed at the Contract's base commit) report:
+  - a declared check the Contract omits;
+  - an entry that runs an executable from a Git-ignored path with no declared preparation before it, which would exit 127 when a Run validates a tracked-files export (the GH-1208-MAP-SCOPE failure);
+  - an entry that does not start with a runnable command (not on this machine's `PATH`, not a shell builtin, not an existing file), such as the prose validation entry in that same Contract.
+
+  These are warnings only: nothing is executed, refused or approved because of them, `quick` keeps its default commands, and the approval card prints the section only when guidance is declared or a finding exists.
+
 - The Contract approval card lists the `contract.focused_test_paths` globs committed at the Contract base commit as `subject.focused_test_paths` (`base_commit`, `patterns`, `warnings`, `summary`), in JSON and text, English and German, or says that none are configured; these are the files that may join later without a new approval. Run manifest, `workflow status`, `workflow report` and `workflow transparency` add `approval_carried_from_revision` (null for a revision approved itself) and print "carried from revision N" next to a carried approval. `workflow plan` now prints the committed `contract.focused_test_paths` warnings (for example `**/*.php` kept or `**/*.*` ignored) on both the carried and the candidate path. The task-start skill no longer says `--add-scope` always creates an unapproved revision (#1263).
 
 ### Changed

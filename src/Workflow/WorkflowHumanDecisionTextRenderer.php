@@ -135,6 +135,10 @@ final readonly class WorkflowHumanDecisionTextRenderer
         }
         if ($card->type === 'contract_approval') {
             $this->appendFocusedTestPaths($lines, $card->subject['focused_test_paths'] ?? null, $german);
+            $guidance = $card->subject['validation_guidance'] ?? null;
+            if (is_array($guidance)) {
+                $this->appendValidationGuidance($lines, $guidance, $german);
+            }
         }
         $lines[] = $german ? 'Nachweis:' : 'Proof:';
         $validation = $card->proof['validation'];
@@ -228,6 +232,54 @@ final readonly class WorkflowHumanDecisionTextRenderer
             if (is_string($warning)) {
                 $lines[] = '  ' . $warning;
             }
+        }
+    }
+
+    /**
+     * The Contract's validation compared with the project's declared guidance and this machine. Printed only
+     * when guidance is declared or a finding exists, so a project without `contract.validation` sees no change.
+     *
+     * @param list<string> $lines
+     * @param array<array-key, mixed> $guidance
+     */
+    private function appendValidationGuidance(array &$lines, array $guidance, bool $german): void
+    {
+        $strings = static fn (string $key): array => is_array($guidance[$key] ?? null) ? array_values(array_filter($guidance[$key], is_string(...))) : [];
+        $prepare = $strings('prepare');
+        $checks = $strings('checks');
+        $warnings = $strings('warnings');
+        $findings = is_array($guidance['findings'] ?? null) ? array_values(array_filter($guidance['findings'], is_array(...))) : [];
+        if ($prepare === [] && $checks === [] && $warnings === [] && $findings === []) {
+            return;
+        }
+        $lines[] = $german
+            ? 'Validierungsvorgaben (contract.validation im Basis-Commit des Contracts; nur Hinweise, keine Freigabe):'
+            : 'Validation guidance (contract.validation committed at the Contract base commit; advisory, grants nothing):';
+        if ($checks !== []) {
+            $lines[] = '  ' . ($german ? 'Projekt-Checks: ' : 'Project checks: ') . implode('; ', $checks);
+        }
+        if ($prepare !== []) {
+            $lines[] = '  ' . ($german ? 'Vorbereitung: ' : 'Preparation: ') . implode('; ', $prepare);
+        }
+        foreach ($findings as $finding) {
+            $command = is_string($finding['command'] ?? null) ? $finding['command'] : '';
+            $entry = is_int($finding['entry'] ?? null) ? $finding['entry'] : 0;
+            $executable = is_string($finding['executable'] ?? null) ? $finding['executable'] : '';
+            $lines[] = '  - ' . match ($finding['code'] ?? null) {
+                ContractValidationGuidance::DECLARED_CHECK_MISSING => $german
+                    ? 'Der Contract lässt den Projekt-Check aus: ' . $command
+                    : 'The Contract omits the project check: ' . $command,
+                ContractValidationGuidance::PREPARATION_MISSING => $german
+                    ? sprintf('Validierung #%d nutzt %s aus einem von Git ignorierten Pfad, ohne vorherigen Vorbereitungsbefehl: %s', $entry, $executable, $command)
+                    : sprintf('Validation #%d uses %s from a Git-ignored path with no preparation command before it: %s', $entry, $executable, $command),
+                ContractValidationGuidance::NOT_RUNNABLE => $german
+                    ? sprintf('Validierung #%d beginnt nicht mit einem ausführbaren Befehl (%s): %s', $entry, $executable, $command)
+                    : sprintf('Validation #%d does not start with a runnable command (%s): %s', $entry, $executable, $command),
+                default => $command,
+            };
+        }
+        foreach ($warnings as $warning) {
+            $lines[] = '  ' . $warning;
         }
     }
 

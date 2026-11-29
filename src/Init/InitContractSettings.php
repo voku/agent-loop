@@ -20,6 +20,13 @@ use voku\AgentLoop\Workflow\FocusedTestPathPattern;
  * committed at the approved Contract's base commit (`committedFocusedTestPatterns()`),
  * never from the working tree, so an agent cannot widen its own approval by editing
  * `.agent-loop/init.json` during the Run.
+ *
+ * `validation` declares the project's own validation guidance: `prepare` lists the
+ * commands that provide ignored dependencies (for example `composer install`), `checks`
+ * the checks a Contract is expected to run (for example `composer ci`). It is guidance,
+ * never authority: nothing is executed or approved because of it, and a Contract still
+ * declares and approves its own exact commands. `ContractValidationGuidance` compares a
+ * Contract's validation with it.
  */
 final readonly class InitContractSettings
 {
@@ -31,14 +38,106 @@ final readonly class InitContractSettings
      * @param mixed $shape the decoded `contract` value, objects kept as objects
      * @param list<string> $warnings
      *
-     * @return array{focused_test_paths: list<string>}
+     * @return array{focused_test_paths: list<string>, validation: array{prepare: list<string>, checks: list<string>}}
      */
     public function read(mixed $shape, array &$warnings): array
     {
-        return ['focused_test_paths' => array_map(
-            static fn (FocusedTestPathPattern $pattern): string => $pattern->pattern,
-            $this->patterns($shape, $warnings),
-        )];
+        return [
+            'focused_test_paths' => array_map(
+                static fn (FocusedTestPathPattern $pattern): string => $pattern->pattern,
+                $this->patterns($shape, $warnings),
+            ),
+            'validation' => $shape instanceof stdClass ? self::validation($shape, $warnings) : ['prepare' => [], 'checks' => []],
+        ];
+    }
+
+    /**
+     * The `contract.validation` guidance declared in `.agent-loop/init.json` as committed at $commit,
+     * read like `committedFocusedTestPatterns()`: empty when the commit is unknown or the file is not
+     * committed there, and the warnings cover only the `contract.validation` entry.
+     *
+     * @return array{prepare: list<string>, checks: list<string>, warnings: list<string>}
+     */
+    public function committedValidation(?string $commit): array
+    {
+        $none = ['prepare' => [], 'checks' => [], 'warnings' => []];
+        if ($commit === null) {
+            return $none;
+        }
+        $content = GitWorkTree::fileAt($this->rootPath, $commit, ProjectLayout::CONFIG_RELATIVE);
+        if ($content === null || $content === '') {
+            return $none;
+        }
+        $shape = json_decode($content);
+        if (!$shape instanceof stdClass) {
+            return ['prepare' => [], 'checks' => [], 'warnings' => ['[WARN] init config: invalid JSON; no contract.validation guidance applies']];
+        }
+        if (!property_exists($shape, 'contract') || !$shape->contract instanceof stdClass) {
+            return $none;
+        }
+        $warnings = [];
+        $validation = self::validation($shape->contract, $warnings);
+
+        return $validation + ['warnings' => array_map(InitConfigLoader::oneLine(...), $warnings)];
+    }
+
+    /**
+     * @param list<string> $warnings
+     *
+     * @return array{prepare: list<string>, checks: list<string>}
+     */
+    private static function validation(stdClass $contract, array &$warnings): array
+    {
+        $empty = ['prepare' => [], 'checks' => []];
+        if (!property_exists($contract, 'validation')) {
+            return $empty;
+        }
+        $shape = $contract->validation;
+        if (!$shape instanceof stdClass) {
+            $warnings[] = '[WARN] init config: contract.validation must be an object with prepare and checks lists';
+
+            return $empty;
+        }
+        foreach (array_keys(get_object_vars($shape)) as $key) {
+            if (!in_array($key, ['prepare', 'checks'], true)) {
+                $warnings[] = '[WARN] init config: contract.validation.' . InitConfigLoader::untrustedValue(sprintf('%s', $key)) . ' is not supported (prepare, checks)';
+            }
+        }
+
+        return [
+            'prepare' => self::commands($shape, 'prepare', $warnings),
+            'checks' => self::commands($shape, 'checks', $warnings),
+        ];
+    }
+
+    /**
+     * @param list<string> $warnings
+     *
+     * @return list<string>
+     */
+    private static function commands(stdClass $shape, string $key, array &$warnings): array
+    {
+        if (!property_exists($shape, $key)) {
+            return [];
+        }
+        $values = $shape->{$key};
+        if (!is_array($values)) {
+            $warnings[] = '[WARN] init config: contract.validation.' . $key . ' must be a list of commands; ignored';
+
+            return [];
+        }
+        $commands = [];
+        foreach ($values as $value) {
+            $command = is_string($value) ? trim($value) : '';
+            if ($command === '' || preg_match('/[\x00-\x1F\x7F]/', $command) === 1) {
+                $warnings[] = '[WARN] init config: contract.validation.' . $key . ' entries must be non-empty one-line commands; one ignored';
+
+                continue;
+            }
+            $commands[] = $command;
+        }
+
+        return array_values(array_unique($commands));
     }
 
     /**

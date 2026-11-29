@@ -162,7 +162,12 @@ final readonly class WorkflowPlanCommand
             return 1;
         }
 
-        $warnings = [...$carryWarnings, ...self::chainedValidationWarnings($contract->validation)];
+        $guidance = (new ContractValidationGuidance($this->rootPath))->evaluate($contract->validation, $contract->baseCommit);
+        $warnings = [
+            ...$carryWarnings,
+            ...self::chainedValidationWarnings($contract->validation),
+            ...ContractValidationGuidance::outputLines($guidance),
+        ];
         if ($contract->hasCarriedApproval()) {
             return $this->renderCarriedApproval($taskId->value, $contract, $action, $warnings, $options['format']);
         }

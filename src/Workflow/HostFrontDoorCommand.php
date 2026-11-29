@@ -1480,6 +1480,16 @@ final readonly class HostFrontDoorCommand
                 'message' => $preparationResult->kanbanWarning,
             ];
         }
+        // quick approves its own Contract, so a gap against the project's declared validation guidance is
+        // reported here, where the host still reads it (GH-1208 slice B, #1142 item 7). It changes no command.
+        $guidance = (new ContractValidationGuidance($this->rootPath))->evaluate($validations, $baseCommit);
+        foreach (ContractValidationGuidance::outputLines($guidance) as $line) {
+            $warnings[] = [
+                'code' => 'quick.validation_guidance',
+                'owner' => 'agent-loop',
+                'message' => $line,
+            ];
+        }
 
         $nextAction = 'Apply surgical edit within declared scope and run agent-loop finish ' . $taskId->value;
         $payload = [

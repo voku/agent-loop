@@ -208,6 +208,40 @@ because no approval was recorded; `workflow approve` on it reports status
 The working Session is still retired and `enter` prepares a replacement Run, as
 for any approved revision.
 
+A project can also declare its own validation guidance in the same section, so
+a Contract that skips the project's checks, or depends on files it never
+prepares, shows that before approval instead of failing late in a Run:
+
+```json
+{
+  "contract": {
+    "validation": {
+      "prepare": ["composer install --no-interaction"],
+      "checks": ["composer ci"]
+    }
+  }
+}
+```
+
+`workflow plan`, `quick` and the approval card (`subject.validation_guidance`)
+then compare the Contract's validation with it and with this machine:
+
+- a declared `checks` command that is not one of the Contract's commands;
+- an entry whose executable lives in a Git-ignored path (`vendor/bin/…`) with no
+  declared `prepare` command before it, which would exit 127 when a Run
+  validates a tracked-files export;
+- an entry that does not start with a runnable command: not on this machine's
+  `PATH`, not a shell builtin and not an existing file, such as a prose sentence.
+
+These are warnings, never authority. Nothing is executed, refused or approved
+because of them, `quick` keeps its default commands, and a Contract still declares
+and approves its exact commands. Like the focused-test globs, the guidance is read
+as committed at the Contract's base commit; without it, only the runnable check
+applies. Commands match exactly after trimming, so a Contract entry
+`composer install --no-interaction` does not satisfy a declared `composer install`;
+declare the exact command the Contract should use. The runnable and ignored-path
+checks describe this machine and working tree, so they can differ between machines.
+
 After PLAN, call `enter --format=json` again. Do **not** manually insert a map
 build or approval because an older quick-start used to list one. Existing PHP
 scope may require discovery; when it does, the lifecycle kernel returns the
