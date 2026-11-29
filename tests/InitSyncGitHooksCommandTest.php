@@ -147,10 +147,43 @@ final class InitSyncGitHooksCommandTest extends TestCase
             self::assertStringContainsString('hand-written', (string) file_get_contents($this->root . '/.githooks/post-commit'), 'a later sync must not replace it either');
         }
 
+        // --adopt-existing must not make it managed, or the next sync would replace it.
+        $adopt = $this->runGitHooksSync(['--adopt-existing']);
+        self::assertSame(0, $adopt['exit'], $adopt['output']);
+        $afterAdopt = $this->runGitHooksSync([]);
+        self::assertSame(0, $afterAdopt['exit'], $afterAdopt['output']);
+        self::assertStringContainsString('hand-written', (string) file_get_contents($this->root . '/.githooks/post-commit'));
+        $manifest = json_decode((string) file_get_contents($manifestPath), true, 512, JSON_THROW_ON_ERROR);
+        self::assertNotContains('post-commit', $manifest['entries']);
+
         $forced = $this->runGitHooksSync(['--force']);
         self::assertSame(0, $forced['exit'], $forced['output']);
         self::assertStringNotContainsString('hand-written', (string) file_get_contents($this->root . '/.githooks/post-commit'));
         self::assertTrue(is_executable($this->root . '/.githooks/post-commit'));
+    }
+
+    public function testDeletingAKeptPostCommitLetsSyncInstallTheManagedHook(): void
+    {
+        self::assertSame(0, $this->runGitHooksSync([])['exit']);
+        $manifestPath = $this->root . '/.githooks/.agent-loop-manifest.json';
+        $manifest = json_decode((string) file_get_contents($manifestPath), true, 512, JSON_THROW_ON_ERROR);
+        $manifest['entries'] = array_values(array_diff($manifest['entries'], ['post-commit']));
+        file_put_contents($manifestPath, json_encode($manifest, JSON_PRETTY_PRINT | JSON_THROW_ON_ERROR));
+        file_put_contents($this->root . '/.githooks/post-commit', "#!/usr/bin/env bash\necho hand-written\n");
+        $kept = $this->runGitHooksSync([]);
+        self::assertStringContainsString('kept the unmanaged', $kept['output']);
+
+        unlink($this->root . '/.githooks/post-commit');
+        $installed = $this->runGitHooksSync([]);
+
+        self::assertSame(0, $installed['exit'], $installed['output']);
+        self::assertStringNotContainsString('kept the unmanaged', $installed['output']);
+        self::assertSame(
+            (string) file_get_contents(\voku\AgentLoop\PackageResources::gitHooksRoot() . '/post-commit'),
+            (string) file_get_contents($this->root . '/.githooks/post-commit'),
+        );
+        $after = json_decode((string) file_get_contents($manifestPath), true, 512, JSON_THROW_ON_ERROR);
+        self::assertContains('post-commit', $after['entries']);
     }
 
     public function testHookEnvironmentPinsTheCliPathThatExistsInThisRepository(): void
