@@ -20,6 +20,9 @@
     "validated_conclusion": "Architectural deficiency: hook-config trust is correctly invalidated by any change, including a reviewed upstream merge, but the refusal gives no hash or provenance to decide on. The human decision is not bound to an exact subject, which conflicts with Loop's own rule that decisions bind to exact revisions.",
     "confidence": "medium",
     "validation_status": "validated",
-    "status": "validated",
-    "sensitivity": "public"
+    "status": "archived",
+    "sensitivity": "public",
+    "status_reason": "Code change, not guidance: tracked as voku/agent-loop#1354 (name trusted/current hashes and introducing commit in the githooks trust refusal).",
+    "status_changed_by": "Lars Moelleken",
+    "status_changed_at": "2026-11-29T15:29:32+00:00"
 }

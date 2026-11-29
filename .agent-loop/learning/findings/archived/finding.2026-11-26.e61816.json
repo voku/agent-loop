@@ -37,6 +37,9 @@
     "validated_conclusion": "Observed once: in-scope changes after pipeline completion were accepted by finish without re-running correctness/blindspot stages. Whether this is intended recovery semantics or a gap needs an owner decision; until then hosts should run a fresh-context review of the post-pipeline delta before merging.",
     "confidence": "medium",
     "validation_status": "validated",
-    "status": "validated",
-    "sensitivity": "public"
+    "status": "archived",
+    "sensitivity": "public",
+    "status_reason": "Fixed in #1198: the close gate now blocks a candidate that changed after its fresh reviews and routes to pipeline recover; CHANGELOG cites this finding and tests/PipelineCandidateDriftTest.php pins it. No guidance needed.",
+    "status_changed_by": "Lars Moelleken",
+    "status_changed_at": "2026-11-29T15:29:32+00:00"
 }
