@@ -27,3 +27,43 @@ function differentVariable(string $root): bool {
     $metadata = $root . '/.git';
     return is_dir($cache);
 }
+function parentList(string $root, bool $check): bool {
+    if ($check) {
+        $metadata = $root . '/.git';
+    }
+    return is_dir($root . '/cache') && isset($metadata);
+}
+function assignedInBlockCheckedInParent(string $root, bool $check): bool {
+    $metadata = $root;
+    if ($check) {
+        $metadata = $root . '/.git';
+    }
+    return is_dir($metadata);
+}
+function siblingList(string $root, bool $check): bool {
+    if ($check) {
+        $metadata = $root . '/.git';
+    } else {
+        return is_dir($root . '/cache');
+    }
+    return false;
+}
+function nestedReassignment(string $root, bool $check): bool {
+    if ($check) {
+        $metadata = $root . '/.git';
+        $metadata = $root . '/cache';
+        if (!is_dir($metadata)) {
+            return false;
+        }
+    }
+    return true;
+}
+function nestedDifferentVariable(string $root, bool $check): bool {
+    if ($check) {
+        $metadata = $root . '/.git';
+        if (!is_dir($root)) {
+            return false;
+        }
+    }
+    return true;
+}
