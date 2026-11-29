@@ -9,7 +9,9 @@ use RecursiveDirectoryIterator;
 use RecursiveIteratorIterator;
 use voku\AgentLoop\Dispatcher;
 use voku\AgentLoop\Run\RunManifestProjector;
+use voku\AgentLoop\Run\RunPolicyEvaluator;
 use voku\AgentLoop\Workflow\HostFrontDoorApplication;
+use voku\AgentSession\SessionStore;
 
 /**
  * GH-1156: a card that already reached VERIFY without any Contract or Run in
@@ -29,7 +31,8 @@ final class CompletedCardWithoutContractRoutingTest extends TestCase
         mkdir($this->root . '/.agent-loop/todo/cards', 0o775, true);
         mkdir($this->root . '/src', 0o775, true);
         file_put_contents($this->root . '/src/Foo.php', "<?php\n\nfinal class Foo {}\n");
-        file_put_contents($this->root . '/.agent-loop/todo/kanban.config.json', "{\"projectPrefix\": \"ABC\"}\n");
+        mkdir($this->root . '/.agent-loop/todo/archive', 0o775, true);
+        file_put_contents($this->root . '/.agent-loop/todo/kanban.config.json', "{\"projectPrefix\": \"ABC\", \"archiveDirectory\": \"todo/archive\"}\n");
     }
 
     protected function tearDown(): void
@@ -110,6 +113,106 @@ final class CompletedCardWithoutContractRoutingTest extends TestCase
         self::assertSame([], $planned->disagreements);
         self::assertSame('decision_required', $planned->nextActionKind);
         self::assertSame(['workflow', 'approve', 'ABC-123'], array_slice($planned->nextActionInvocation->arguments ?? [], 0, 3));
+    }
+
+    public function testCompletedDecisionWinsRegardlessOfOrderAndNamesTheBlockersItOutranks(): void
+    {
+        // GH-1325: the decision used to be found only at index 0 of the code-sorted list.
+        $completed = [
+            'code' => RunManifestProjector::COMPLETED_WITHOUT_GOVERNANCE_EVIDENCE,
+            'owner' => 'agent-loop',
+            'message' => 'Card ABC-123 is in VERIFY without governance evidence.',
+        ];
+        $multipleSessions = [
+            'code' => 'session.multiple_active',
+            'owner' => 'agent-session',
+            'message' => 'Two governed sessions are active.',
+            'repair_action' => 'agent-loop session close ABC-123 --status dropped',
+        ];
+
+        foreach ([[$completed, $multipleSessions], [$multipleSessions, $completed]] as $disagreements) {
+            $evaluation = (new RunPolicyEvaluator())->evaluate(
+                'ABC-123',
+                'legacy_inferred',
+                ['contract' => ['owner' => 'agent-loop', 'state' => 'missing']],
+                $disagreements,
+            );
+
+            self::assertSame('decision_required', $evaluation->nextActionKind);
+            self::assertNull($evaluation->nextActionInvocation);
+            self::assertSame(
+                'Card ABC-123 is in VERIFY without governance evidence. Also blocked by: session.multiple_active.',
+                $evaluation->nextAction,
+            );
+        }
+    }
+
+    public function testEphemeralSessionOnAVerifiedCardGetsTheHumanDecisionInsteadOfASessionClose(): void
+    {
+        $this->writeCard('VERIFY', 'Verified');
+        (new SessionStore())->create($this->root . '/.agent-loop/sessions', 'ABC-123', slug: 'experiment', by: 'tester', ephemeral: true);
+
+        $manifest = (new RunManifestProjector($this->root))->project('ABC-123');
+
+        self::assertSame([RunManifestProjector::COMPLETED_WITHOUT_GOVERNANCE_EVIDENCE], array_column($manifest->disagreements, 'code'));
+        self::assertSame('decision_required', $manifest->nextActionKind);
+        self::assertNull($manifest->nextActionInvocation);
+        self::assertStringNotContainsString('session close', $manifest->nextAction);
+    }
+
+    public function testDecisionCardOffersKeepAndReopenWithTheirCommands(): void
+    {
+        $this->writeCard('VERIFY', 'Verified');
+
+        [, $payload] = $this->enter();
+
+        // enter reports the same blockers as finish, so both build the same card (GH-1325 item 2).
+        self::assertSame(RunManifestProjector::COMPLETED_WITHOUT_GOVERNANCE_EVIDENCE, $payload['blockers'][0]['code'] ?? null);
+        $choices = $payload['human_decision']['card']['choices'] ?? [];
+        self::assertSame(['keep_completed', 'reopen'], array_column($choices, 'id'));
+        self::assertSame(
+            ['agent-loop board card archive ABC-123 --disposition=completed', 'agent-loop board card move ABC-123 --to=DOING'],
+            array_column($choices, 'command'),
+        );
+    }
+
+    public function testArchivingAsCompletedStopsTheQuestionWithoutWritingEvidence(): void
+    {
+        $this->writeCard('VERIFY', 'Verified');
+        self::assertSame(0, $this->cli(['agent-loop', 'board', 'card', 'archive', 'ABC-123', '--disposition=completed']));
+
+        foreach ([1, 2] as $attempt) {
+            $manifest = (new RunManifestProjector($this->root))->project('ABC-123');
+            self::assertSame(RunManifestProjector::ARCHIVED_COMPLETED, $manifest->references['board']['state'], (string) $attempt);
+            self::assertSame('completed', $manifest->references['board']['archive_disposition']);
+            self::assertSame([], $manifest->disagreements);
+            self::assertSame('none', $manifest->nextAction);
+            self::assertSame('none', $manifest->nextActionKind);
+            self::assertNull($manifest->nextActionInvocation);
+        }
+        self::assertDirectoryDoesNotExist($this->root . '/.agent-loop/contracts');
+        self::assertDirectoryDoesNotExist($this->root . '/.agent-loop/runs');
+
+        // Restoring the card brings the question back; nothing was decided for Loop.
+        self::assertSame(0, $this->cli(['agent-loop', 'board', 'card', 'restore', 'ABC-123']));
+        self::assertSame(
+            [RunManifestProjector::COMPLETED_WITHOUT_GOVERNANCE_EVIDENCE],
+            array_column((new RunManifestProjector($this->root))->project('ABC-123')->disagreements, 'code'),
+        );
+    }
+
+    public function testDroppedOrUnspecifiedArchiveIsNotReadAsCompleted(): void
+    {
+        foreach ([['--disposition=dropped'], []] as $options) {
+            $this->writeCard('VERIFY', 'Verified');
+            self::assertSame(0, $this->cli(['agent-loop', 'board', 'card', 'archive', 'ABC-123', ...$options]));
+
+            $manifest = (new RunManifestProjector($this->root))->project('ABC-123');
+            self::assertSame('not_linked', $manifest->references['board']['state']);
+            self::assertNotSame('none', $manifest->nextActionKind);
+
+            unlink($this->root . '/.agent-loop/todo/archive/ABC-123.md');
+        }
     }
 
     /** @param list<string> $argv */

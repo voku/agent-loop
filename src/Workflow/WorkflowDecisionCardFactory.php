@@ -449,6 +449,27 @@ final readonly class WorkflowDecisionCardFactory
                     ? $this->t('The owner requires a human decision for the next action.', 'Der Owner verlangt für die nächste Aktion eine menschliche Entscheidung.')
                     : $this->t('The owner reports blockers that only a human may resolve.', 'Der Owner meldet Blocker, die nur ein Mensch auflösen darf.'),
                     'changes' => $blockers];
+                if (($subject['completed_without_governance_evidence'] ?? false) === true) {
+                    // GH-1325: the two real outcomes, each with its exact command. Neither creates
+                    // a Contract, Run or receipt; reopening still needs a new approved Contract.
+                    $title = $this->t('Decision required: keep or reopen earlier work', 'Entscheidung erforderlich: frühere Arbeit behalten oder wieder öffnen');
+                    $authorizes = $this->t(
+                        'Keeping archives the card as completed work; reopening moves it back to DOING. Neither approves any implementation.',
+                        'Behalten archiviert die Karte als erledigte Arbeit; Wiederöffnen verschiebt sie zurück nach DOING. Keines von beiden genehmigt eine Implementierung.',
+                    );
+                    $outOfScope = [$this->t('Reconstructing a Contract, Run or verification receipt for the earlier work.', 'Einen Contract, Run oder Verifikationsbeleg für die frühere Arbeit nachbauen.')];
+                    $choices = [
+                        $this->choice('keep_completed', $this->t('Keep as completed', 'Als erledigt behalten'), $this->t(
+                            'Archive the card as completed work; agent-loop stops asking about it. Restoring the card reopens the question.',
+                            'Die Karte als erledigte Arbeit archivieren; agent-loop fragt nicht mehr danach. Wiederherstellen der Karte öffnet die Frage erneut.',
+                        ), 'agent-loop board card archive ' . $taskId . ' --disposition=completed'),
+                        $this->choice('reopen', $this->t('Reopen', 'Wieder öffnen'), $this->t(
+                            'Move the card back to DOING, then plan a new Contract with agent-loop workflow plan; it needs its own approval.',
+                            'Die Karte zurück nach DOING verschieben, dann mit agent-loop workflow plan einen neuen Contract planen; er braucht eine eigene Freigabe.',
+                        ), 'agent-loop board card move ' . $taskId . ' --to=DOING'),
+                    ];
+                    break;
+                }
                 $unknown[] = $this->t('The owner provides no typed subject for this gate.', 'Der Owner liefert für dieses Gate keinen typisierten Gegenstand.');
                 $authorizes = $this->t('Only the action below; nothing else is approved.', 'Nur die Aktion unten; sonst wird nichts genehmigt.');
                 $choices = [$this->choice('perform_action', $this->t('Perform the action', 'Aktion ausführen'), $this->t('Run the owner action as written.', 'Die Owner-Aktion wie angegeben ausführen.'), $action)];
