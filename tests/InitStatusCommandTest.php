@@ -114,6 +114,28 @@ final class InitStatusCommandTest extends TestCase
         self::assertStringContainsString('[OK] skills-root: config-skills', $result['output']);
     }
 
+    public function testStatusPrintsConfiguredRootsOnOneLine(): void
+    {
+        file_put_contents($this->root . '/.agent-loop.init.json', json_encode([
+            'version' => 1,
+            'paths' => [
+                'skills_root' => "sk\n[OK] forged skills",
+                'subagents_root' => "sub\r\n[OK] forged subagents",
+                'codex_hooks_root' => "ho\u{202E}\n[OK] forged hooks",
+                'tools_root' => "to\n[OK] forged tools",
+            ],
+        ], \JSON_PRETTY_PRINT | \JSON_UNESCAPED_SLASHES | \JSON_UNESCAPED_UNICODE));
+
+        $result = $this->runStatus(['--config=.agent-loop.init.json']);
+
+        self::assertStringNotContainsString("\n[OK] forged", $result['output']);
+        self::assertStringNotContainsString("\u{202E}", $result['output']);
+        self::assertStringContainsString('[OK] skills-root: sk\\n[OK] forged skills (0 skill(s))', $result['output']);
+        self::assertStringContainsString('[OK] subagents-root: sub\\r\\n[OK] forged subagents (0 file(s))', $result['output']);
+        self::assertStringContainsString('[OK] hooks-root: ho\\u202e\\n[OK] forged hooks (hooks.json: no', $result['output']);
+        self::assertStringContainsString('[INFO] tools-root: to\\n[OK] forged tools (missing)', $result['output']);
+    }
+
     public function testCliSkillsRootOverridesConfig(): void
     {
         file_put_contents($this->root . '/.agent-loop.init.json', json_encode([
