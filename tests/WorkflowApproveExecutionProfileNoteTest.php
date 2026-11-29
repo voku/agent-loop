@@ -128,6 +128,22 @@ final class WorkflowApproveExecutionProfileNoteTest extends TestCase
         self::assertStringContainsString('Invalid execution profile selection JSON', $data['execution_profile_choice_error']);
     }
 
+    public function testFirstApprovalReportsUnreadableProfileProjectionWithoutFailing(): void
+    {
+        $path = (new ExecutionProfileSelectionStore($this->root))->path('NOTE-1');
+        if (!is_dir(dirname($path))) {
+            mkdir(dirname($path), 0o775, true);
+        }
+        file_put_contents($path, '{ invalid');
+
+        $data = json_decode($this->approve(['NOTE-1', '--by', 'approver', '--json']), true, 512, JSON_THROW_ON_ERROR);
+        self::assertSame('approved', $data['status']);
+        self::assertSame('command', $data['next_action_kind']);
+        self::assertArrayNotHasKey('execution_profile_choice', $data);
+        self::assertStringContainsString('Invalid execution profile selection JSON', $data['execution_profile_choice_error']);
+        self::assertSame('approved', (new TaskContractStore($this->root))->load('NOTE-1')->status);
+    }
+
     public function testRetryReportsUnsupportedRunWithoutChangingApproval(): void
     {
         $this->approve(['NOTE-1', '--by', 'approver']);

@@ -47,28 +47,29 @@ final readonly class WorkflowApproveCommand
                 // than the host being told to run agent-map first.
                 (new WorkflowHookRunner($this->rootPath))->run('approve', $taskId->value);
                 $msg = "[OK] workflow approve: Contract revision {$contract->revision} approved for {$taskId->value}\n";
-                $profileChoice = $this->profileChoice($contract, $taskId->value);
-                if ($profileChoice !== null) {
-                    $notes[] = "Execution profile is {$profileChoice['current']} and is fixed by the first enter. To choose another, run first: "
-                        . $profileChoice['command'];
-                }
             } else {
                 $status = 'already_approved';
                 $msg = "[OK] workflow approve: current Contract revision is already approved\n";
             }
 
+            $profileChoiceError = null;
+            try {
+                $profileChoice = $this->profileChoice($contract, $taskId->value);
+            } catch (Throwable $exception) {
+                // Approval is already durable. Report the unavailable optional
+                // projection without changing the approval result or guessing a profile.
+                $profileChoiceError = $exception->getMessage();
+            }
+            if (!$wasAlreadyApproved && $profileChoice !== null) {
+                $notes[] = "Execution profile is {$profileChoice['current']} and is fixed by the first enter. To choose another, run first: "
+                    . $profileChoice['command'];
+            }
+            if (!$wasAlreadyApproved && $profileChoiceError !== null) {
+                $notes[] = 'Execution profile selection could not be read: ' . $profileChoiceError;
+            }
+
             $cli = (new RepositoryActivation($this->rootPath))->cliPath();
             if ($options['format'] === 'json') {
-                $profileChoiceError = null;
-                if ($wasAlreadyApproved) {
-                    try {
-                        $profileChoice = $this->profileChoice($contract, $taskId->value);
-                    } catch (Throwable $exception) {
-                        // Approval is already durable. Report the unavailable optional
-                        // projection without changing retry semantics or guessing a profile.
-                        $profileChoiceError = $exception->getMessage();
-                    }
-                }
                 $nextAction = $cli . ' enter ' . $taskId->value . ' --format=json';
                 $payload = [
                     'schema_version' => '1.0',
@@ -135,8 +136,9 @@ final readonly class WorkflowApproveCommand
     /**
      * Informational only: the profile stays selectable until the first `enter`
      * prepares the governed Run. It never changes the canonical next action.
+     *
+     * @return array{current: string, command: string}|null
      */
-    /** @return array{current: string, command: string}|null */
     private function profileChoice(TaskContract $contract, string $taskId): ?array
     {
         if ((new GovernedRunStore($this->rootPath))->findForContract($contract) !== null) {
