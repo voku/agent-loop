@@ -60,6 +60,17 @@ final class ContractValidationGuidanceTest extends TestCase
         self::assertSame([], $result['findings'], 'Preparation before the ignored executable satisfies it, even though vendor/ is absent now.');
     }
 
+    public function testLeadingEnvironmentAssignmentsDoNotHideADeclaredCommand(): void
+    {
+        $base = $this->commit(self::GUIDANCE);
+
+        $result = $this->guidance()->evaluate(['COMPOSER_ALLOW_SUPERUSER=1 composer install', 'vendor/bin/phpunit', 'COMPOSER_ALLOW_SUPERUSER=1 XDEBUG_MODE=off composer ci'], $base);
+        self::assertSame([], $result['findings'], 'An environment prefix does not change which command runs.');
+
+        $other = $this->guidance()->evaluate(['composer ci --no-plugins'], $base);
+        self::assertSame(['declared_check_missing'], array_column($other['findings'], 'code'), 'Different arguments are a different command.');
+    }
+
     public function testPreparationAfterTheIgnoredExecutableDoesNotCount(): void
     {
         $base = $this->commit(self::GUIDANCE);
