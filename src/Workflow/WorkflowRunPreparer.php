@@ -176,8 +176,12 @@ final readonly class WorkflowRunPreparer
         }
 
         $learningRoot = (new ProjectLayout($this->rootPath))->learningRoot();
+        $runs = new GovernedRunStore($this->rootPath);
+        // Refuse a carried successor of a retired or closed Run before a Session exists for it, so a
+        // retried enter repeats the same refusal instead of finding a Session the refusal left behind.
+        $runs->assertMayPrepare($contract);
         $session = $this->prepareSession($contract);
-        $run = (new GovernedRunStore($this->rootPath))->prepare($contract, $session, $learningRoot);
+        $run = $runs->prepare($contract, $session, $learningRoot);
         $recallOutputDir = (new ProjectLayout($this->rootPath))->recallTaskDirectory($contract->taskId);
 
         // Recall is derived state. Supersede any previous/partial task-local
@@ -338,7 +342,9 @@ final readonly class WorkflowRunPreparer
     private function mapScopeCovers(AgentMapIndex $map, ProjectMapBuilder $maps, string $path): bool
     {
         $scope = $map->fingerprint?->semanticScope;
-        if ($scope === null || $maps->isExcludedBy($scope->excludes, $path)) {
+        if ($scope === null
+            || !$maps->isRecordedBackendCompatible($map)
+            || $maps->isExcludedBy($scope->excludes, $path)) {
             return false;
         }
 

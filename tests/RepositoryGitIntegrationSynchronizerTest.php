@@ -26,6 +26,23 @@ final class RepositoryGitIntegrationSynchronizerTest extends TestCase
         $this->removeDirectory($this->root);
     }
 
+    public function testUpgradeKeepsAProjectsOwnPostCommitHook(): void
+    {
+        (new RepositoryGitIntegrationSynchronizer($this->root))->syncDeclared();
+        $manifestPath = $this->root . '/.githooks/.agent-loop-manifest.json';
+        $manifest = json_decode((string) file_get_contents($manifestPath), true, 512, JSON_THROW_ON_ERROR);
+        $manifest['entries'] = array_values(array_diff($manifest['entries'], ['post-commit']));
+        file_put_contents($manifestPath, json_encode($manifest, JSON_PRETTY_PRINT | JSON_THROW_ON_ERROR));
+        file_put_contents($this->root . '/.githooks/post-commit', "#!/usr/bin/env bash\necho hand-written\n");
+
+        (new RepositoryGitIntegrationSynchronizer($this->root))->syncDeclared();
+
+        self::assertStringContainsString('hand-written', (string) file_get_contents($this->root . '/.githooks/post-commit'));
+        $after = json_decode((string) file_get_contents($manifestPath), true, 512, JSON_THROW_ON_ERROR);
+        self::assertNotContains('post-commit', $after['entries'], 'the kept hook stays the project\'s own');
+        self::assertContains('pre-commit', $after['entries']);
+    }
+
     public function testRefusesToWriteThroughASymlinkedHookTarget(): void
     {
         mkdir($this->root . '/.githooks', 0o775, true);

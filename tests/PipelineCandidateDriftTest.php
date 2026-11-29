@@ -57,6 +57,8 @@ final class PipelineCandidateDriftTest extends TestCase
 
         [, $run] = $this->pipeline(['run', 'VER-1', '--workspace=' . $this->run->workspace]);
         self::assertSame($status['next_action'], $run['next_action'], 'pipeline run must not dead-end at verify.');
+        self::assertSame('candidate_changed', $run['status'], 'pipeline run reports the drift in JSON, not only as text.');
+        self::assertSame($changed, $run['workspace_candidate']);
         self::assertSame('verify', $this->state()->currentStageId, 'Routing alone never changes execution state.');
 
         $historyBefore = $this->state()->toArray()['history'];
@@ -272,6 +274,7 @@ final class PipelineCandidateDriftTest extends TestCase
             self::assertSame(0, $exit, $command . ': ' . json_encode($payload, JSON_THROW_ON_ERROR));
             self::assertSame('host_work', $payload['next_action_kind'], $command);
             self::assertStringContainsString('also holds unrelated changes outside the scope', $payload['next_action'], $command);
+            self::assertSame('candidate_changed', $payload['status'], $command . ': drift that cannot be recovered is marked in JSON too.');
         }
         self::assertSame($state, file_get_contents($statePath), 'Routing alone never changes execution state.');
     }
@@ -432,6 +435,28 @@ final class PipelineCandidateDriftTest extends TestCase
         self::assertSame('in_progress', $status['status']);
         self::assertNull($status['workspace_candidate']);
         self::assertStringStartsWith('agent-loop pipeline run VER-1', $status['next_action']);
+
+        [$exit, $run] = $this->pipeline(['run', 'VER-1', '--workspace=' . $this->run->workspace]);
+        self::assertSame(0, $exit, json_encode($run, JSON_THROW_ON_ERROR));
+        self::assertSame('complete', $run['status'], 'pipeline run uses the status words of pipeline status.');
+        self::assertTrue($run['complete']);
+        self::assertArrayNotHasKey('workspace_candidate', $run);
+    }
+
+    public function testABarePipelineRunAtVerifyNamesTheWorkspaceAndStatusRoutes(): void
+    {
+        $statePath = (new ExecutionStateStore($this->run->root))->path('VER-1');
+        $state = file_get_contents($statePath);
+        file_put_contents($this->run->root . '/src/Foo.php', "<?php\nfinal class Foo { public const int VALUE = 8; }\n");
+
+        [$exit, $payload] = $this->pipeline(['run', 'VER-1']);
+
+        self::assertNotSame(0, $exit, 'A mismatched candidate at verify still fails.');
+        $message = (string) ($payload['message'] ?? json_encode($payload, JSON_THROW_ON_ERROR));
+        self::assertStringStartsWith('CANDIDATE_MISMATCH:', $message);
+        self::assertStringContainsString('agent-loop pipeline run VER-1 --workspace <that worktree>', $message);
+        self::assertStringContainsString('agent-loop pipeline status VER-1 --workspace .', $message);
+        self::assertSame($state, file_get_contents($statePath), 'The failed comparison records nothing.');
     }
 
     public function testAManualRunIsNeverRoutedToRecovery(): void

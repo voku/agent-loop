@@ -100,8 +100,13 @@ final class WorkflowRequestChangesTest extends TestCase
 
     public function testRejectWritesItsKindAndALegacyRejectionStillLoadsAsRejection(): void
     {
-        [$exit] = $this->cli(['reject', 'T-1', '--revision', '1', '--by', 'Lars', '--reason', 'No.']);
+        [$exit, $output] = $this->cli(['reject', 'T-1', '--revision', '1', '--by', 'Lars', '--reason', 'No.']);
         self::assertSame(0, $exit);
+        // A rejection does not route to revision; it blocks until a human decides to re-plan (#1277).
+        self::assertSame(
+            "[OK] workflow reject: Contract revision 1 rejected for T-1; the task stays blocked until a named human decides to re-plan it (workflow plan T-1 --supersede --replan-rejected 1 --by <named-human> ...).\n",
+            $output,
+        );
         $path = $this->contract()->path;
         $data = json_decode($this->read($path), true);
         self::assertSame('rejection', $data['rejection_kind']);
@@ -111,6 +116,29 @@ final class WorkflowRequestChangesTest extends TestCase
         $legacy = $this->contract();
         self::assertSame(TaskContract::REJECTED, $legacy->status);
         self::assertSame(TaskContract::REJECTION, $legacy->rejectionKind);
+
+        // A legacy rejection blocks autonomous re-planning like a recorded one (GH-1241).
+        [$exit] = $this->cli(['plan', 'T-1', '--by', 'planner', '--file', 'src/Foo.php', '--goal', 'Again.', '--validation', 'php -l src/Foo.php', '--supersede']);
+        self::assertSame(1, $exit);
+        self::assertSame(1, $this->contract()->revision);
+        [$exit] = $this->cli(['plan', 'T-1', '--by', 'Lars', '--file', 'src/Foo.php', '--goal', 'Again.', '--validation', 'php -l src/Foo.php', '--supersede', '--replan-rejected', '1']);
+        self::assertSame(0, $exit);
+        self::assertSame(2, $this->contract()->revision);
+        self::assertSame(TaskContract::CANDIDATE, $this->contract()->status);
+    }
+
+    public function testReplanAuthorizationIsRefusedForAChangeRequestAndAMissingContract(): void
+    {
+        [$exit] = $this->cli(['request-changes', 'T-1', '--revision', '1', '--by', 'Lars', '--reason', 'Narrow it.']);
+        self::assertSame(0, $exit);
+        [$exit, $output] = $this->cli(['plan', 'T-1', '--by', 'planner', '--file', 'src/Foo.php', '--goal', 'Narrower.', '--validation', 'php -l src/Foo.php', '--supersede', '--replan-rejected', '1', '--format=json']);
+        self::assertSame(1, $exit);
+        self::assertStringContainsString('applies only to a rejected Contract', $output);
+        self::assertSame(1, $this->contract()->revision);
+
+        [$exit, $output] = $this->cli(['plan', 'T-2', '--by', 'planner', '--file', 'src/Foo.php', '--goal', 'New.', '--validation', 'php -l src/Foo.php', '--replan-rejected', '1', '--format=json']);
+        self::assertSame(1, $exit);
+        self::assertStringContainsString('requires an existing rejected Contract revision', $output);
     }
 
     /** @return iterable<string, array{mixed, bool}> */
@@ -165,7 +193,37 @@ final class WorkflowRequestChangesTest extends TestCase
 
         [$exit] = $this->cli(['reject', 'T-1', '--revision', '3', '--by', 'Reviewer', '--reason', 'Wrong approach.']);
         self::assertSame(0, $exit);
-        $card = $this->planRevision('Change Foo differently.');
+
+        // GH-1241: a rejection stops autonomous continuation. Status routes to a human
+        // decision without an invocation, and plain re-planning is refused.
+        [$exit, $output] = $this->cli(['status', 'T-1', '--format=json']);
+        self::assertSame(0, $exit, $output);
+        $policy = json_decode($output, true, 512, JSON_THROW_ON_ERROR)['policy'];
+        self::assertSame('decision_required', $policy['next_action_kind']);
+        self::assertNull($policy['next_action_invocation']);
+        self::assertFalse($policy['mutation_allowed']);
+        self::assertStringContainsString('--replan-rejected 3', $policy['next_action']);
+        $decision = (new \voku\AgentLoop\Workflow\WorkflowHumanDecisionProjector($this->root))
+            ->projectManifest((new \voku\AgentLoop\Run\RunManifestProjector($this->root))->project('T-1'));
+        self::assertIsArray($decision);
+        self::assertSame('contract_rejection', $decision['type']);
+        self::assertSame(3, $decision['subject']['rejected_revision']);
+        self::assertSame('Reviewer', $decision['subject']['rejected_by']);
+        self::assertSame('Wrong approach.', $decision['subject']['rejection_reason']);
+        $choices = array_column($decision['card']['choices'], 'command', 'id');
+        self::assertIsString($choices['replan']);
+        self::assertStringContainsString('--replan-rejected 3 --by <named-human>', $choices['replan']);
+        self::assertNull($choices['keep_blocked']);
+        self::assertArrayNotHasKey('retire', $choices, 'No Run exists, so no Run retirement is offered.');
+        foreach ([[], ['--supersede'], ['--supersede', '--replan-rejected', '2']] as $extra) {
+            [$exit, $output] = $this->cli(['plan', 'T-1', '--by', 'planner', '--file', 'src/Foo.php', '--goal', 'Change Foo anyway.', '--validation', 'php -l src/Foo.php', ...$extra, '--format=json']);
+            self::assertSame(1, $exit, $output);
+            // The refusal is the same human-only gate status reports, never host work.
+            self::assertSame('decision_required', json_decode($output, true, 512, JSON_THROW_ON_ERROR)['next_action_kind'], $output);
+            self::assertSame(3, $this->contract()->revision, 'A refused re-plan writes nothing.');
+        }
+
+        $card = $this->planRevision('Change Foo differently.', ['--supersede', '--replan-rejected', '3']);
         self::assertSame('supersedes_rejection', $card['why_now']['kind']);
         self::assertStringContainsString('Reviewer', $card['why_now']['summary']);
         self::assertStringContainsString('Wrong approach.', $card['why_now']['summary']);
@@ -187,10 +245,13 @@ final class WorkflowRequestChangesTest extends TestCase
         self::assertSame('agent-loop workflow request-changes T-1 --revision 2 --by <actor> --reason <reason>', $choices['request_changes']);
     }
 
-    /** @return array<string, mixed> */
-    private function planRevision(string $goal): array
+    /**
+     * @param list<string> $extra
+     * @return array<string, mixed>
+     */
+    private function planRevision(string $goal, array $extra = []): array
     {
-        [$exit, $output] = $this->cli(['plan', 'T-1', '--by', 'planner', '--file', 'src/Foo.php', '--goal', $goal, '--validation', 'php -l src/Foo.php', '--format=json']);
+        [$exit, $output] = $this->cli(['plan', 'T-1', '--by', 'planner', '--file', 'src/Foo.php', '--goal', $goal, '--validation', 'php -l src/Foo.php', ...$extra, '--format=json']);
         self::assertSame(0, $exit, $output);
         $payload = json_decode($output, true, 512, JSON_THROW_ON_ERROR);
 

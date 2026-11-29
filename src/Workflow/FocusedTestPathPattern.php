@@ -11,12 +11,16 @@ use InvalidArgumentException;
  *
  * The syntax is deliberately small: `*` matches any run of characters inside one
  * path segment, and a segment that is exactly `**` matches zero or more whole
- * segments. Every other character is literal. There are no regexes, character
- * classes or `?`: a pattern decides which files may join an approved Contract
- * without a new human approval, so a reviewer must be able to read it at a glance.
+ * segments; neither ever stands for an empty, `.` or `..` segment. Every other
+ * character is literal. There are no regexes, character classes or `?`: a pattern
+ * decides which files may join an approved Contract without a new human approval,
+ * so a reviewer must be able to read it at a glance.
  */
 final readonly class FocusedTestPathPattern
 {
+    /** Placed before every segment: no wildcard may stand for an empty, `.` or `..` segment. */
+    private const string ORDINARY_SEGMENT = '(?!\\.{0,2}(?:/|\\z))';
+
     private string $regex;
 
     private function __construct(public string $pattern)
@@ -28,11 +32,11 @@ final readonly class FocusedTestPathPattern
             if ($segment === '**') {
                 // Zero or more whole segments, each with its separator. fromString() refuses a
                 // final `**`, so this is never the last segment.
-                $parts[] = '(?:[^/]+/)*';
+                $parts[] = '(?:' . self::ORDINARY_SEGMENT . '[^/]+/)*';
 
                 continue;
             }
-            $literal = implode('[^/]*', array_map(
+            $literal = self::ORDINARY_SEGMENT . implode('[^/]*', array_map(
                 static fn (string $piece): string => preg_quote($piece, '~'),
                 explode('*', $segment),
             ));

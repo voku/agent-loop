@@ -84,8 +84,23 @@ final class WorkflowHumanDecisionServiceTest extends TestCase
                     self::assertStringContainsString('not a currently available human action', $exception->getMessage());
                 }
             }
-            $revision = $contracts->revise('UI-9', 'Revised goal', ['src/Foo.php'], [], ['php -l src/Foo.php'], 'planner');
+            // GH-1241: a rejection declines the work. Re-planning needs the exact rejected
+            // revision as explicit authorization, including for direct store callers, and a
+            // refused or stale attempt writes nothing.
+            $rejectedBytes = file_get_contents($contracts->load('UI-9')->path);
+            foreach ([null => 'only a human may decide to re-plan', 2 => 'does not name the current rejected revision 1'] as $authorization => $expected) {
+                try {
+                    $contracts->revise('UI-9', 'Revised goal', ['src/Foo.php'], [], ['php -l src/Foo.php'], 'planner', replanRejectedRevision: $authorization === '' ? null : $authorization);
+                    self::fail('Re-planning after a rejection must require the exact rejected revision.');
+                } catch (RuntimeException $exception) {
+                    self::assertStringContainsString($expected, $exception->getMessage());
+                }
+                self::assertSame($rejectedBytes, file_get_contents($contracts->load('UI-9')->path));
+                self::assertCount(0, $contracts->supersededRevisions('UI-9'));
+            }
+            $revision = $contracts->revise('UI-9', 'Revised goal', ['src/Foo.php'], [], ['php -l src/Foo.php'], 'planner', replanRejectedRevision: 1);
             self::assertSame(2, $revision->revision);
+            self::assertSame(TaskContract::CANDIDATE, $revision->status);
             self::assertSame('Wrong scope', $contracts->supersededRevisions('UI-9')[0]->rejectionReason);
             self::assertSame(TaskContract::APPROVED, $service->approveContract('UI-9', 'lars', 2)->status);
         } finally {

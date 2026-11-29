@@ -578,7 +578,9 @@ final readonly class ProjectLayout
 
     private function projectRoot(): string
     {
-        return rtrim(str_replace('\\', '/', $this->projectRoot), '/');
+        $root = PHP_OS_FAMILY === 'Windows' ? str_replace('\\', '/', $this->projectRoot) : $this->projectRoot;
+
+        return rtrim($root, '/');
     }
 
     /**

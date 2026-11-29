@@ -191,7 +191,7 @@ final readonly class WorkflowDecisionAdvisor
             'contract_approval' => [
                 'approve' => 'Approve the exact Contract revision after independent review.',
                 'request_changes' => 'Request a revised Contract; do not approve yet.',
-                'reject' => 'Reject the proposed Contract and require a new revision.',
+                'reject' => 'Reject the proposed Contract; the task stays blocked until a human decides to re-plan it.',
             ],
             'review_acknowledgement' => [
                 'acknowledge_review' => 'Acknowledge only after actually reviewing the exact report.',
@@ -205,6 +205,10 @@ final readonly class WorkflowDecisionAdvisor
             'risk_acceptance' => [
                 'accept_risk' => 'Explicitly accept the stated residual risk.',
                 'defer_risk_acceptance' => 'Do not accept risk until its evidence and consequences are understood.',
+            ],
+            'contract_rejection' => [
+                'replan' => 'Re-plan only if the human decides the declined work should continue; the new revision needs its own approval.',
+                'keep_blocked' => 'Leave the rejected task blocked.',
             ],
             'contract_supersession' => [
                 'supersede_contract' => 'Submit a new Contract revision for human approval.',

@@ -21,7 +21,9 @@ final readonly class ValidationDiagnosticStore
     {
         $this->ensureDirectory();
         $path = (new ProjectLayout($this->rootPath))->diagnosticPath($diagnostic->taskId);
-        $json = json_encode($diagnostic->toArray(), JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE | JSON_THROW_ON_ERROR);
+        // Command output is arbitrary bytes. Substitute invalid UTF-8 instead of losing
+        // the whole diagnostic to a JSON encoding error.
+        $json = json_encode($diagnostic->toArray(), JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE | JSON_INVALID_UTF8_SUBSTITUTE | JSON_THROW_ON_ERROR);
         file_put_contents($path, $json . "\n");
     }
 
