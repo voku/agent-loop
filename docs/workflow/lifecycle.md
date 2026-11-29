@@ -392,15 +392,22 @@ reused only for an identical candidate and environment identity.
 changing `run.json`, when the Run was retired or closed, when the revision's
 approval or carried-from revision is not the one the Run works under, when its
 intent differs, when it adds a path no committed focused-test glob admits, when
-an intermediate revision does not carry the same approval, when the Run already
-recorded its Learning decision (`workflow plan` then writes an ordinary candidate
-instead). While the Run keeps its Session, `enter` also refuses when the kept
-execution plan no longer fits the carried revision: the plan is not bound to the
-Run, an execution profile other than the plan's is selected for the carried
-revision, or a human resolution of its pending Attention is recorded but not yet
-applied. A revision that carries a newer human approval than the Run's, a
-revision with its own approval, and a Run whose Session was dropped are replaced
-as before; a replacement gets a new plan, so the kept-plan refusals never stop it.
+an intermediate revision does not carry the same approval, or when the Run
+already recorded its Learning decision. While the Run keeps its Session,
+`enter` also refuses when the kept execution plan no longer fits the carried
+revision: the plan is not bound to the Run, an execution profile other than the
+plan's is selected for the carried revision, or a human resolution of its
+pending Attention is recorded but not yet applied. `workflow plan` already runs the
+same checks against the current Run, for example a recorded Learning decision
+or an unapplied Attention resolution, and when one refuses it writes an ordinary
+candidate that needs a human approval instead of a carried revision. `enter`
+repeats the kept-plan checks under the Contract mutation lock while it
+continues the Run; a refusal raised there can come after a pruned Session was
+rehydrated with its own id, still without changing `run.json`, so a retry
+converges. A revision that carries a newer human approval than the Run's, a
+revision with its own approval, and a Run whose Session is done or dropped are
+replaced as before; a replacement gets a new plan, so the kept-plan refusals
+never stop it.
 
 An Attention card reviewed before the carry pins the scope it showed: resolving
 it after the continuation fails with `ATTENTION_RESOLUTION_STALE` until the card
