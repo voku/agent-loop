@@ -9,6 +9,7 @@ use RecursiveDirectoryIterator;
 use RecursiveIteratorIterator;
 use voku\AgentLoop\Workflow\HostFrontDoorApplication;
 use voku\AgentLoop\Workflow\HostFrontDoorCommand;
+use voku\AgentLoop\Workflow\TaskContractStore;
 use voku\AgentLoop\Workflow\WorkflowDecisionCardFactory;
 use voku\AgentLoop\Workflow\WorkflowInteractionCommand;
 use voku\AgentLoop\Workflow\WorkflowPlanCommand;
@@ -69,6 +70,8 @@ final class WorkflowDecisionCardTest extends TestCase
         self::assertSame('DEMO-1', $card['subject']['task_id']);
         self::assertSame(1, $card['subject']['contract_revision']);
         self::assertSame('first_revision', $card['why_now']['kind']);
+        self::assertSame(['state' => 'proposed', 'behavior_anchors' => [], 'acceptance_criteria' => []], $card['proposed_outcomes']);
+        self::assertStringContainsString('Change motivation: no separately recorded rationale', implode("\n", $card['unknown']));
         self::assertSame(['src/Foo.php'], $card['may_change']);
         self::assertSame(['No other class changes.'], $card['out_of_scope']);
         self::assertSame(WorkflowDecisionCardFactory::NOT_RUN, $card['proof']['validation']['state']);
@@ -84,6 +87,44 @@ final class WorkflowDecisionCardTest extends TestCase
         self::assertStringNotContainsString('passed', (string) json_encode($card['proof']));
     }
 
+    public function testDeclaredOutcomesAppearBeforeScopeInBothLanguages(): void
+    {
+        $anchor = 'Today: no bar method. Proposed: a public bar method.';
+        $criterion = 'Foo::bar returns a string.';
+        $text = $this->plan(['--file', 'src/Foo.php', '--behavior-anchor', $anchor, '--acceptance', $criterion]);
+        $card = $this->enterJson()['human_decision']['card'];
+        self::assertSame([
+            'state' => 'proposed',
+            'behavior_anchors' => [$anchor],
+            'acceptance_criteria' => [$criterion],
+        ], $card['proposed_outcomes']);
+        self::assertSame('not_run', $card['proof']['validation']['state']);
+        self::assertStringContainsString('Current behavior: no independently recorded baseline observation', implode("\n", $card['unknown']));
+        $expected = "Proposed outcomes (not verified):\nDeclared behavior anchors:\n  - $anchor\nAcceptance criteria:\n  - $criterion\nMay change:";
+        self::assertStringContainsString($expected, $text);
+        self::assertSame(1, substr_count($text, $anchor));
+        self::assertSame(1, substr_count($text, $criterion));
+
+        putenv('AGENT_LOOP_INTERACTION_DIR=' . $this->root . '/interaction');
+        putenv('AGENT_LOOP_HOST_SESSION_ID=sess-de');
+        ob_start();
+        (new WorkflowInteractionCommand())->run(['sess-de', 'collaborative']);
+        (new WorkflowInteractionCommand())->run(['sess-de', '--language=de-DE']);
+        ob_end_clean();
+        $localized = $this->enterJson()['human_decision']['card'];
+        self::assertSame('de', $localized['language']);
+        self::assertSame($card['proposed_outcomes'], $localized['proposed_outcomes']);
+        self::assertSame($card['choices'][0]['command'], $localized['choices'][0]['command']);
+        self::assertStringContainsString('Änderungsmotivation:', implode("\n", $localized['unknown']));
+        ob_start();
+        (new HostFrontDoorCommand($this->root))->run('enter', ['DEMO-1']);
+        $german = (string) ob_get_clean();
+        self::assertStringContainsString("Vorgeschlagene Ergebnisse (nicht nachgewiesen):\nDeklarierte Verhaltensanker:\n  - $anchor\nAbnahmekriterien:\n  - $criterion\nDarf ändern:", $german);
+        $decisionText = explode("\nContext:\n", $german, 2)[0];
+        self::assertSame(1, substr_count($decisionText, $anchor));
+        self::assertSame(1, substr_count($decisionText, $criterion));
+    }
+
     public function testSupersededRevisionCardNamesTheMechanicalChange(): void
     {
         $this->plan(['--file', 'src/Foo.php']);
@@ -93,6 +134,62 @@ final class WorkflowDecisionCardTest extends TestCase
         self::assertSame('supersedes_draft', $card['why_now']['kind']);
         self::assertSame(['Scope: + src/Bar.php'], $card['why_now']['changes']);
         self::assertSame(2, $card['subject']['contract_revision']);
+    }
+
+    public function testRevisedCardShowsExactDeclarationsAndSelfAssertedAttributionForHumanClarification(): void
+    {
+        // Frozen voku/AmysEcho NG-55 at 88a1b280: the note and criterion are
+        // taken verbatim from the approved revision-2 Contract artifact.
+        $criterion = 'While listening, the camera stops and the view closes after RECOGNISE_IDLE_MS without a hand seen; a hand seen restarts the wait';
+        $this->plan([
+            '--file', 'src/Foo.php',
+            '--acceptance', $criterion,
+        ]);
+        (new TaskContractStore($this->root))->approve('DEMO-1', 'Lars Moelleken', 1);
+
+        $ownerNote = "Lars Moelleken (owner decisions in session, 2026-11-25: tiles stay on idle, board's voice lines)";
+        $this->plan([
+            '--supersede',
+            '--file', 'src/Foo.php',
+            '--acceptance', $criterion,
+            '--by', $ownerNote,
+        ]);
+
+        $card = $this->enterJson()['human_decision']['card'];
+        $outcomes = $card['proposed_outcomes'];
+
+        self::assertSame([
+            'revision' => 1,
+            'recorded_as_approved' => true,
+            'behavior_anchors' => [],
+            'acceptance_criteria' => [$criterion],
+        ], $outcomes['previous_contract_declaration']);
+        self::assertSame([], $outcomes['behavior_anchors']);
+        self::assertSame([$criterion], $outcomes['acceptance_criteria']);
+        self::assertTrue($outcomes['criteria_unchanged_since_previous_revision']);
+        self::assertSame('host_must_assess', $outcomes['owner_note_review']['state']);
+        self::assertSame('not_performed', $outcomes['owner_note_review']['conflict_detection']);
+        self::assertContains([
+            'revision' => 2,
+            'source' => 'planned_by',
+            'value' => $ownerNote,
+            'status' => 'self_asserted',
+        ], $card['subject']['owner_attributions']);
+        self::assertSame(['approve', 'request_changes', 'reject'], array_column($card['choices'], 'id'));
+
+        $text = $this->plan([
+            '--supersede',
+            '--file', 'src/Foo.php',
+            '--acceptance', $criterion,
+            '--by', $ownerNote,
+        ]);
+        self::assertStringContainsString('Previous acceptance criteria:', $text);
+        self::assertStringContainsString('Acceptance criteria unchanged since revision 1: yes', $text);
+        self::assertStringContainsString($criterion, $text);
+        self::assertStringContainsString('Contract attribution text (self-asserted; identity and intent are not authenticated):', $text);
+        self::assertStringContainsString($ownerNote, $text);
+        self::assertStringContainsString('pause before approval and ask what behavior is intended', $text);
+        self::assertStringContainsString('record it in a revised Contract before approval', $text);
     }
 
     public function testTextOutputPrintsTheCardBeforeTheContractDetails(): void
@@ -131,6 +228,7 @@ final class WorkflowDecisionCardTest extends TestCase
         foreach ($subjects as $type => $subject) {
             $card = $factory->forDecision($type, 'DEMO-1', 'agent-loop do-something DEMO-1', $subject)->toArray();
             self::assertSame($type, $card['type']);
+            self::assertArrayNotHasKey('proposed_outcomes', $card);
             self::assertNotSame('', $card['why_now']['summary'], $type);
             self::assertNotSame([], $card['choices'], $type);
             self::assertNotSame('passed', $card['proof']['validation']['state'], $type);

@@ -110,6 +110,7 @@ final readonly class WorkflowDecisionCardFactory
                 'goal' => $contract->goal,
                 'head_commit' => $presentation->headCommit,
                 'contract_path' => PathResolver::relativeTo($this->rootPath, $contract->path),
+                'owner_attributions' => $this->ownerAttributions($presentation),
             ],
             $whyNow,
             $contract->scope,
@@ -135,8 +136,91 @@ final readonly class WorkflowDecisionCardFactory
             [$this->t(
                 'What led to this revision (the owner records no lifecycle trigger for a plan).',
                 'Was zu dieser Revision geführt hat (der Owner speichert für einen Plan keinen Auslöser).',
+            ), $this->t(
+                'Change motivation: no separately recorded rationale; the goal is a proposal, not proof of its cause.',
+                'Änderungsmotivation: keine separat erfasste Begründung; das Ziel ist ein Vorschlag, kein Nachweis seiner Ursache.',
+            ), $this->t(
+                'Current behavior: no independently recorded baseline observation; behavior anchors are Contract declarations.',
+                'Aktuelles Verhalten: keine separat erfasste Baseline-Beobachtung; Verhaltensanker sind Contract-Angaben.',
             ), ...$this->translationGap()],
+            $this->proposedOutcomes($presentation),
         );
+    }
+
+    /**
+     * @return array{
+     *     state: 'proposed',
+     *     behavior_anchors: list<string>,
+     *     acceptance_criteria: list<string>,
+     *     previous_contract_declaration?: array{revision: int, recorded_as_approved: bool, behavior_anchors: list<string>, acceptance_criteria: list<string>},
+     *     criteria_unchanged_since_previous_revision?: bool,
+     *     owner_note_review?: array{state: 'host_must_assess', conflict_detection: 'not_performed', guidance: string}
+     * }
+     */
+    private function proposedOutcomes(WorkflowContractApprovalPresentation $presentation): array
+    {
+        $contract = $presentation->contract;
+        $outcomes = [
+            'state' => 'proposed',
+            'behavior_anchors' => $contract->behaviorAnchors,
+            'acceptance_criteria' => $contract->acceptanceCriteria,
+        ];
+        $previous = $presentation->previousRevision;
+        if ($previous === null) {
+            return $outcomes;
+        }
+
+        $outcomes['previous_contract_declaration'] = [
+            'revision' => $previous->revision,
+            'recorded_as_approved' => $previous->hasRecordedNonReservedApproval(),
+            'behavior_anchors' => $previous->behaviorAnchors,
+            'acceptance_criteria' => $previous->acceptanceCriteria,
+        ];
+        $outcomes['criteria_unchanged_since_previous_revision'] = $previous->acceptanceCriteria === $contract->acceptanceCriteria;
+        $outcomes['owner_note_review'] = [
+            'state' => 'host_must_assess',
+            'conflict_detection' => 'not_performed',
+            'guidance' => $this->t(
+                'Compare the self-asserted attribution text with the exact prior and current Contract declarations. If it conflicts with acceptance criteria unchanged from a recorded approval, pause before approval and ask what behavior is intended. Do not choose between them. If the answer changes intent, record it in a revised Contract before approval.',
+                'Vergleiche den selbst angegebenen Attributionstext mit den exakten früheren und aktuellen Contract-Angaben. Widerspricht er Abnahmekriterien, die seit einer dokumentierten Freigabe unverändert sind, halte vor der Freigabe an und frage nach dem beabsichtigten Verhalten. Entscheide nicht selbst zwischen den Angaben. Ändert die Antwort die Absicht, halte sie vor der Freigabe in einer neuen Contract-Revision fest.',
+            ),
+        ];
+
+        return $outcomes;
+    }
+
+    /**
+     * Preserve exact Contract attribution text without treating it as verified
+     * identity, authority, or a change to approved intent.
+     *
+     * @return list<array{revision: int, source: string, value: string, status: 'self_asserted'}>
+     */
+    private function ownerAttributions(WorkflowContractApprovalPresentation $presentation): array
+    {
+        if ($presentation->previousRevision === null) {
+            return [];
+        }
+
+        $attributions = [];
+        foreach ([$presentation->previousRevision, $presentation->contract] as $revision) {
+            foreach ([
+                'planned_by' => $revision->plannedBy,
+                'approved_by' => $revision->approvedBy,
+                'recorded_by' => $revision->recordedBy,
+            ] as $source => $value) {
+                if ($value === null || trim($value) === '') {
+                    continue;
+                }
+                $attributions[] = [
+                    'revision' => $revision->revision,
+                    'source' => $source,
+                    'value' => $value,
+                    'status' => 'self_asserted',
+                ];
+            }
+        }
+
+        return $attributions;
     }
 
     /** @param array<string, mixed> $subject */
