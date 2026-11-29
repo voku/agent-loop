@@ -625,14 +625,22 @@ final readonly class InitWizardCommand
         return ['value' => is_array($decoded) && is_array($decoded['map'] ?? null) ? $decoded['map']['languages'] ?? null : null];
     }
 
-    /** The prompting.language value init.json stores, as stored; null when it cannot be read. */
-    private function storedPromptingLanguage(): mixed
+    /**
+     * The prompting.language value init.json stores, for the repair's `before`: a string as stored,
+     * any other value as its JSON, and null when it is absent or the file cannot be read.
+     */
+    private function storedPromptingLanguage(): ?string
     {
         $path = (new ProjectLayout($this->rootPath))->configPath();
         $contents = is_file($path) ? file_get_contents($path) : false;
         $decoded = is_string($contents) ? json_decode($contents, true) : null;
+        $stored = is_array($decoded) && is_array($decoded['prompting'] ?? null) ? $decoded['prompting']['language'] ?? null : null;
+        if ($stored === null || is_string($stored)) {
+            return $stored;
+        }
+        $encoded = json_encode($stored);
 
-        return is_array($decoded) && is_array($decoded['prompting'] ?? null) ? $decoded['prompting']['language'] ?? null : null;
+        return $encoded === false ? null : $encoded;
     }
 
     /** @return array{0: int, 1: array<string, mixed>} the file's version and its answers */
