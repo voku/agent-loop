@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace voku\AgentLoop\Workflow;
 
+use InvalidArgumentException;
+
 /**
  * Read-only result of evaluating whether an ordinary `workflow close --status done`
  * can succeed against the current implementation and evidence boundary.
@@ -19,7 +21,7 @@ final readonly class WorkflowCloseReadiness
      * @param list<array{gate: string, detail: string}> $gateFailures
      * @param list<array{command: string, status: string, exit_code: int|null, executed_at: string|null, recorded_by: string|null, duration_ms: int|null}> $validationObligations
      * @param list<string> $passedMessages
-     * @param array{gate: string, detail: string}|null $staleLearningBinding the integrity entry that reports a Learning decision bound to an older evidence boundary, if any
+     * @param int|null $staleLearningBindingPosition index in $nonWaivableFailures of the integrity entry that reports a Learning decision bound to an older evidence boundary, if any
      */
     public function __construct(
         public ?PostExecutionEvidenceBoundary $boundary,
@@ -27,17 +29,34 @@ final readonly class WorkflowCloseReadiness
         public array $gateFailures,
         public array $validationObligations,
         public array $passedMessages,
-        public ?array $staleLearningBinding = null,
+        public ?int $staleLearningBindingPosition = null,
     ) {
+        if ($staleLearningBindingPosition !== null && !isset($nonWaivableFailures[$staleLearningBindingPosition])) {
+            throw new InvalidArgumentException('The stale Learning binding position must name a non-waivable failure.');
+        }
+    }
+
+    /**
+     * The integrity entry that reports a Learning decision bound to an older
+     * evidence boundary, if any.
+     *
+     * @return array{gate: string, detail: string}|null
+     */
+    public function staleLearningBinding(): ?array
+    {
+        return $this->staleLearningBindingPosition === null ? null : $this->nonWaivableFailures[$this->staleLearningBindingPosition];
     }
 
     /**
      * Whether the first failure is the stale Learning binding: stale evidence
      * that a named actor clears by recording the Learning decision again.
+     *
+     * Decided by the entry's recorded position, so another integrity entry
+     * with the same text can never be taken for it (#1340).
      */
     public function firstFailureIsStaleLearningBinding(): bool
     {
-        return $this->staleLearningBinding !== null && $this->firstFailure() === $this->staleLearningBinding;
+        return $this->staleLearningBindingPosition === 0;
     }
 
     public function isReady(): bool

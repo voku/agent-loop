@@ -24,6 +24,7 @@ use voku\AgentLoop\Execution\StageResult;
 use voku\AgentLoop\ProjectLayout;
 use RecursiveDirectoryIterator;
 use RecursiveIteratorIterator;
+use voku\AgentLearning\RunLearningDecision;
 use voku\AgentLearning\RunLearningDecisionStatus;
 use voku\AgentLearning\RunLearningDecisionStore;
 use voku\AgentLoop\Run\CanonicalJson;
@@ -732,8 +733,8 @@ final class WorkflowCloseReadinessStatusTest extends TestCase
         self::assertNotNull($first);
         self::assertSame('integrity', $first['gate']);
         self::assertStringStartsWith("stale validation evidence for 'vendor/bin/phpunit'", $first['detail']);
-        self::assertNotNull($readiness->staleLearningBinding);
-        self::assertContains($readiness->staleLearningBinding, $readiness->nonWaivableFailures);
+        self::assertNotNull($readiness->staleLearningBinding());
+        self::assertContains($readiness->staleLearningBinding(), $readiness->nonWaivableFailures);
         self::assertFalse($readiness->firstFailureIsStaleLearningBinding());
 
         [$manifest] = $this->projectManifestAndPolicy();
@@ -759,6 +760,183 @@ final class WorkflowCloseReadinessStatusTest extends TestCase
         self::assertSame('command', $payload['next_action_kind'] ?? null);
         self::assertStringContainsString('reserved standing: actor carries no authority', (string) ($payload['error'] ?? ''));
         self::assertStringNotContainsString('finish ABC-123 --learning', (string) ($payload['error'] ?? ''));
+    }
+
+    /** #1340 item 1: workflow close names a runnable next step for a first-failing stale Learning binding. */
+    public function testCloseJsonNamesWorkflowStatusForAStaleLearningBinding(): void
+    {
+        $this->commitFixtureBase();
+        $this->prepareGovernedRun(ValidationStatus::PASSED, 0);
+        $this->recordLearningDecisionForAnotherImplementation();
+        self::assertTrue($this->inspectReadiness()->firstFailureIsStaleLearningBinding());
+
+        $payload = $this->runCloseJson();
+
+        self::assertSame('integrity', $payload['non_waivable_failures'][0]['gate'] ?? null);
+        self::assertStringStartsWith('stale Learning decision: ', (string) ($payload['non_waivable_failures'][0]['detail'] ?? ''));
+        self::assertSame('agent-loop workflow status ABC-123 --format=json', $payload['next_action'] ?? null);
+        self::assertSame('command', $payload['next_action_kind'] ?? null);
+        self::assertStringContainsString('stale Learning decision', (string) ($payload['error'] ?? ''));
+        self::assertStringContainsString('a named actor must record the Learning decision again', (string) ($payload['error'] ?? ''));
+        self::assertStringNotContainsString('stale post-execution evidence', (string) ($payload['error'] ?? ''));
+        self::assertStringNotContainsString('finish ABC-123 --learning', (string) ($payload['error'] ?? ''));
+
+        [$exit, $output] = $this->runClose();
+        self::assertSame(1, $exit);
+        self::assertStringContainsString('[FAIL] workflow close: the Learning decision was recorded on an older evidence boundary', $output);
+        self::assertStringNotContainsString('stale post-execution evidence cannot be accepted as risk', $output);
+    }
+
+    /** #1340 item 1: another integrity entry ahead of the stale binding keeps the generic close result. */
+    public function testCloseJsonKeepsTheGenericResultForOtherStaleIntegrityEvidence(): void
+    {
+        $this->commitFixtureBase();
+        $this->prepareGovernedRun(ValidationStatus::PASSED, 0);
+        $this->makeIntegrityEvidenceStale(true, false);
+        $readiness = $this->inspectReadiness();
+        self::assertNotNull($readiness->staleLearningBinding());
+        self::assertFalse($readiness->firstFailureIsStaleLearningBinding());
+
+        $payload = $this->runCloseJson();
+
+        self::assertSame('integrity', $payload['non_waivable_failures'][0]['gate'] ?? null);
+        self::assertStringStartsWith("stale validation evidence for 'vendor/bin/phpunit'", (string) ($payload['non_waivable_failures'][0]['detail'] ?? ''));
+        self::assertSame('none', $payload['next_action'] ?? null);
+        self::assertSame('host_work', $payload['next_action_kind'] ?? null);
+        self::assertSame('stale post-execution evidence cannot be accepted as risk; session was not closed.', $payload['error'] ?? null);
+    }
+
+    /**
+     * #1340 item 3: a legacy Learning decision that never recorded its own
+     * evidence boundary is projected as decided, close readiness reports it as
+     * a stale binding, and with the review acknowledged both still name one
+     * command through the verification action.
+     */
+    public function testLegacyUnboundLearningDecisionAlignsTheVerificationActionWithThePolicy(): void
+    {
+        $this->commitFixtureBase();
+        $this->prepareGovernedRun(ValidationStatus::PASSED, 0);
+        $this->recordLegacyUnboundLearningDecision();
+
+        $readiness = $this->inspectReadiness();
+        self::assertTrue($readiness->firstFailureIsStaleLearningBinding());
+        self::assertStringStartsWith('stale Learning decision: ', (string) ($readiness->staleLearningBinding()['detail'] ?? ''));
+
+        [$manifest, $policy] = $this->projectManifestAndPolicy();
+        self::assertSame('decided', $manifest['learning']['state'] ?? null);
+        self::assertSame('ok', $manifest['review']['state'] ?? null);
+        self::assertSame('integrity', $manifest['verification']['gate'] ?? null);
+        self::assertSame(RunPolicyEvaluation::KIND_COMMAND_TEMPLATE, $policy->nextActionKind);
+        self::assertSame(
+            'agent-loop finish ABC-123 --learning <no_durable_learning|findings_recorded|follow_up_required> --by <actor> [--finding <finding-id> ...] [--follow-up-ref <follow-up-ref>]',
+            $policy->nextAction,
+        );
+        self::assertSame($policy->nextAction, $manifest['verification']['action'] ?? null);
+        self::assertNotNull($policy->nextActionInvocation);
+        self::assertSame($policy->nextActionInvocation->toArray(), $manifest['verification']['action_invocation'] ?? null);
+    }
+
+    /** #1340 item 4: a failed validation put in front moves the recorded stale-binding position with it. */
+    public function testFailedValidationAheadOfAStaleLearningBindingMovesItsPosition(): void
+    {
+        $this->commitFixtureBase();
+        $this->prepareGovernedRun(ValidationStatus::FAILED, 1);
+        $this->recordLearningDecisionForAnotherImplementation();
+
+        $readiness = $this->inspectReadiness();
+        self::assertSame('validation', $readiness->firstFailure()['gate'] ?? null);
+        self::assertSame(1, $readiness->staleLearningBindingPosition);
+        $binding = $readiness->staleLearningBinding();
+        self::assertNotNull($binding);
+        self::assertSame($readiness->nonWaivableFailures[1], $binding);
+        self::assertSame('integrity', $binding['gate']);
+        self::assertStringStartsWith('stale Learning decision: ', $binding['detail']);
+        self::assertFalse($readiness->firstFailureIsStaleLearningBinding());
+
+        $payload = $this->runCloseJson();
+        self::assertSame('validation', $payload['non_waivable_failures'][0]['gate'] ?? null);
+        self::assertStringNotContainsString('stale Learning decision', (string) ($payload['error'] ?? ''));
+    }
+
+    /** #1340 item 2: close readiness uses the caller's Learning decision reader instead of reading the decision itself. */
+    public function testCloseReadinessUsesTheCallersLearningDecisionReaderOnce(): void
+    {
+        $this->commitFixtureBase();
+        $this->prepareGovernedRun(ValidationStatus::PASSED, 0);
+        $contract = (new TaskContractStore($this->root))->load('ABC-123');
+        $run = (new GovernedRunStore($this->root))->findForContract($contract);
+        self::assertNotNull($run);
+        $session = (new SessionStore())->load($this->root . '/.agent-loop/sessions', $run->sessionId);
+        $store = new RunLearningDecisionStore($this->root . '/.agent-loop/learning');
+        $current = $store->find($run->runId);
+        self::assertNotNull($current);
+        // The persisted decision is current; only the reader's decision is stale.
+        $stale = new RunLearningDecision(
+            $current->runId,
+            $current->decision,
+            $current->decidedBy,
+            $current->decidedAt,
+            $current->reason,
+            $current->findingIds,
+            $current->followUpRef,
+            $current->path,
+            $current->contractRevision,
+            'sha256:' . str_repeat('3', 64),
+            $current->validationEvidenceSha256,
+            $current->reviewEvidenceSha256,
+        );
+        $calls = 0;
+        $reader = static function () use (&$calls, $stale): RunLearningDecision {
+            ++$calls;
+
+            return $stale;
+        };
+
+        $readiness = (new WorkflowCloseReadinessInspector($this->root))->inspect($contract, $run, $session, $reader);
+
+        self::assertSame(1, $calls);
+        self::assertTrue($readiness->firstFailureIsStaleLearningBinding());
+        self::assertNull((new WorkflowCloseReadinessInspector($this->root))->inspect($contract, $run, $session)->staleLearningBinding());
+    }
+
+    /** #1340 item 2: an unreadable Learning decision, read once, is still reported by both references. */
+    public function testUnreadableLearningDecisionIsReportedByVerificationAndLearning(): void
+    {
+        $this->commitFixtureBase();
+        $this->prepareGovernedRun(ValidationStatus::PASSED, 0);
+        $contract = (new TaskContractStore($this->root))->load('ABC-123');
+        $run = (new GovernedRunStore($this->root))->findForContract($contract);
+        self::assertNotNull($run);
+        $path = (new RunLearningDecisionStore($this->root . '/.agent-loop/learning'))->path($run->runId);
+        file_put_contents($path, '{not json');
+
+        $manifest = (new RunManifestProjector($this->root))->project('ABC-123');
+        $codes = array_column($manifest->disagreements, 'code');
+
+        self::assertContains('learning.unreadable', $codes);
+        self::assertContains('verification.readiness_unreadable', $codes);
+        self::assertSame('invalid', $manifest->references['learning']['state'] ?? null);
+    }
+
+    /** #1340 item 4: the stale binding is identified by its position, not by an entry with the same value. */
+    public function testStaleLearningBindingIsIdentifiedByPositionNotByValue(): void
+    {
+        $entry = ['gate' => 'integrity', 'detail' => 'stale Learning decision: current Contract revision 1 / implementation sha256:x no longer matches the decision evidence boundary'];
+
+        $behind = new WorkflowCloseReadiness(null, [$entry, $entry], [], [], [], 1);
+        self::assertSame($entry, $behind->firstFailure());
+        self::assertSame($entry, $behind->staleLearningBinding());
+        self::assertFalse($behind->firstFailureIsStaleLearningBinding());
+
+        $first = new WorkflowCloseReadiness(null, [$entry, $entry], [], [], [], 0);
+        self::assertTrue($first->firstFailureIsStaleLearningBinding());
+
+        $none = new WorkflowCloseReadiness(null, [$entry], [], [], []);
+        self::assertNull($none->staleLearningBinding());
+        self::assertFalse($none->firstFailureIsStaleLearningBinding());
+
+        $this->expectException(\InvalidArgumentException::class);
+        new WorkflowCloseReadiness(null, [$entry], [], [], [], 1);
     }
 
     /**
@@ -1170,6 +1348,35 @@ final class WorkflowCloseReadinessStatusTest extends TestCase
             validationEvidenceSha256: $current->validationEvidenceSha256,
             reviewEvidenceSha256: $current->reviewEvidenceSha256,
         );
+    }
+
+    /** A decision recorded without its evidence boundary, as before GH-1252. */
+    private function recordLegacyUnboundLearningDecision(): void
+    {
+        $contract = (new TaskContractStore($this->root))->load('ABC-123');
+        $run = (new GovernedRunStore($this->root))->findForContract($contract);
+        self::assertNotNull($run);
+        $store = new RunLearningDecisionStore($this->root . '/.agent-loop/learning');
+        // The owner never replaces a bound decision with an unbound one, so
+        // the fixture starts from no decision, as a pre-binding Run did.
+        $path = $store->path($run->runId);
+        self::assertFileExists($path);
+        unlink($path);
+        $legacy = $store->record($run->runId, RunLearningDecisionStatus::NO_DURABLE_LEARNING, 'lars', 'Decision recorded before evidence binding.');
+        self::assertNull($legacy->contractRevision);
+        self::assertNull($legacy->implementationSnapshot);
+    }
+
+    /** @return array<string, mixed> */
+    private function runCloseJson(): array
+    {
+        ob_start();
+        $exit = (new WorkflowCloseCommand($this->root))->run(['ABC-123', '--status', 'done', '--format=json']);
+        $payload = json_decode((string) ob_get_clean(), true, 512, JSON_THROW_ON_ERROR);
+        self::assertSame(1, $exit);
+        self::assertIsArray($payload);
+
+        return $payload;
     }
 
     /**
