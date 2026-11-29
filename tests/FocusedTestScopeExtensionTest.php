@@ -1,0 +1,623 @@
+<?php
+
+declare(strict_types=1);
+
+namespace voku\AgentLoop\Tests;
+
+use PHPUnit\Framework\TestCase;
+use RecursiveDirectoryIterator;
+use RecursiveIteratorIterator;
+use RuntimeException;
+use voku\AgentLoop\Execution\ExecutionProfileName;
+use voku\AgentLoop\Execution\ExecutionProfileSelectionStore;
+use voku\AgentLoop\ProjectLayout;
+use voku\AgentLoop\Run\GovernedRun;
+use voku\AgentLoop\Run\GovernedRunStore;
+use voku\AgentLoop\Run\RunRetirementStore;
+use voku\AgentLoop\Run\RunVerificationReceiptStore;
+use voku\AgentLoop\Run\RunPolicyEvaluation;
+use voku\AgentLoop\Workflow\ImplementationSnapshot;
+use voku\AgentLoop\Workflow\WorkflowHumanDecisionProjector;
+use voku\AgentLoop\Workflow\TaskContract;
+use voku\AgentLoop\Workflow\TaskContractStore;
+use voku\AgentLoop\Workflow\WorkflowPlanCommand;
+use voku\AgentSession\SessionStatus;
+use voku\AgentSession\SessionStore;
+
+/**
+ * #1223: `--add-scope` with only focused test files carries the earlier human approval,
+ * using globs from `.agent-loop/init.json` as committed at the Contract base commit.
+ */
+final class FocusedTestScopeExtensionTest extends TestCase
+{
+    private const string TASK = 'FOCUS-1';
+
+    private string $root;
+
+    protected function setUp(): void
+    {
+        $this->root = sys_get_temp_dir() . '/agent-loop-focused-tests-' . bin2hex(random_bytes(5));
+        if (!mkdir($this->root . '/src', 0o775, true) && !is_dir($this->root . '/src')) {
+            throw new RuntimeException('Unable to create focused-test fixture root.');
+        }
+        $this->git('init', '-q');
+        $this->git('config', 'user.email', 'fixture@example.invalid');
+        $this->git('config', 'user.name', 'fixture');
+        file_put_contents($this->root . '/src/Foo.php', "<?php\n");
+    }
+
+    protected function tearDown(): void
+    {
+        $this->removeDirectory($this->root);
+    }
+
+    public function testWithoutConfiguredPatternsAddScopeStillNeedsApproval(): void
+    {
+        $this->commitConfig(null);
+        $contracts = $this->approvedContract();
+
+        $result = $this->planJson('--add-scope', 'tests/FooTest.php');
+
+        self::assertSame('decision_required', $result['next_action_kind']);
+        self::assertArrayNotHasKey('approval', $result);
+        $candidate = $contracts->load(self::TASK);
+        self::assertSame(TaskContract::CANDIDATE, $candidate->status);
+        self::assertFalse($candidate->hasCarriedApproval());
+    }
+
+    public function testFocusedTestFilesCarryTheEarlierHumanApproval(): void
+    {
+        $this->commitConfig(['tests/**/*Test.php', 'src/**/*UnitCest.php']);
+        $contracts = $this->approvedContract();
+        $approved = $contracts->load(self::TASK);
+
+        $result = $this->planJson('--add-scope', 'tests/Unit/FooTest.php', '--add-scope', 'src/Billing/InvoiceUnitCest.php');
+
+        self::assertSame('command', $result['next_action_kind']);
+        self::assertSame('agent-loop enter ' . self::TASK, $result['next_action']);
+        self::assertArrayNotHasKey('human_decision', $result);
+        self::assertSame([
+            'state' => 'carried',
+            'carried_from_revision' => 1,
+            'approved_by' => 'lars',
+            'approved_at' => $approved->approvedAt,
+            'scope_extension' => [
+                'kind' => TaskContract::SCOPE_EXTENSION_FOCUSED_TESTS,
+                'paths' => ['tests/Unit/FooTest.php', 'src/Billing/InvoiceUnitCest.php'],
+                'patterns' => ['src/**/*UnitCest.php', 'tests/**/*Test.php'],
+                'added_by' => 'claude',
+            ],
+            'new_human_approval' => false,
+        ], $result['approval']);
+
+        $carried = $contracts->load(self::TASK);
+        self::assertSame(2, $carried->revision);
+        self::assertSame(TaskContract::APPROVED, $carried->status);
+        self::assertTrue($carried->hasNonReservedApproval());
+        self::assertSame(1, $carried->approvalCarriedFromRevision);
+        self::assertSame('lars', $carried->approvedBy);
+        self::assertSame($approved->approvedAt, $carried->approvedAt);
+        self::assertSame('claude', $carried->plannedBy);
+        self::assertSame(['src/Foo.php', 'tests/Unit/FooTest.php', 'src/Billing/InvoiceUnitCest.php'], $carried->scope);
+        self::assertSame($approved->goal, $carried->goal);
+        self::assertSame($approved->acceptanceCriteria, $carried->acceptanceCriteria);
+        self::assertSame($approved->baseCommit, $carried->baseCommit);
+
+        $history = $contracts->supersededRevisions(self::TASK);
+        self::assertSame([1], array_map(static fn (TaskContract $revision): int => $revision->revision, $history));
+        self::assertFalse($history[0]->hasCarriedApproval());
+    }
+
+    public function testTextOutputSaysNoNewHumanApprovalWasRecorded(): void
+    {
+        $this->commitConfig(['tests/**/*Test.php']);
+        $this->approvedContract();
+
+        ob_start();
+        $exit = (new WorkflowPlanCommand($this->root))->run([self::TASK, '--by', 'claude', '--supersede', '--add-scope', 'tests/FooTest.php']);
+        $output = (string) ob_get_clean();
+
+        self::assertSame(0, $exit);
+        self::assertStringContainsString('approval carried from revision 1 (approved by lars', $output);
+        self::assertStringContainsString('no new human approval was recorded', $output);
+        self::assertStringContainsString('tests/FooTest.php (matching tests/**/*Test.php from the committed .agent-loop/init.json)', $output);
+        self::assertStringContainsString("Next:\n  agent-loop enter " . self::TASK, $output);
+        self::assertStringNotContainsString('workflow approve', $output);
+    }
+
+    public function testChainedCarryKeepsNamingTheHumanDecisionAndArchivesTheExtension(): void
+    {
+        $this->commitConfig(['tests/**/*Test.php']);
+        $contracts = $this->approvedContract();
+
+        $this->planJson('--add-scope', 'tests/ATest.php');
+        $this->planJson('--add-scope', 'tests/BTest.php');
+
+        $current = $contracts->load(self::TASK);
+        self::assertSame(3, $current->revision);
+        self::assertSame(TaskContract::APPROVED, $current->status);
+        self::assertSame(1, $current->approvalCarriedFromRevision);
+        // Every file added since the human approval stays a single-file entry.
+        self::assertSame(['tests/ATest.php', 'tests/BTest.php'], $current->focusedTestFilePaths());
+
+        $history = $contracts->supersededRevisions(self::TASK);
+        self::assertSame(2, $history[1]->revision);
+        self::assertSame(1, $history[1]->approvalCarriedFromRevision);
+        self::assertSame(['tests/ATest.php'], $history[1]->focusedTestFilePaths());
+    }
+
+    public function testSnapshotRefusesADirectoryCreatedLaterAtACarriedFocusedTestPath(): void
+    {
+        $this->commitConfig(['tests/**/*Test.php']);
+        $contracts = $this->approvedContract();
+        $this->planJson('--add-scope', 'tests/FooTest.php');
+        mkdir($this->root . '/tests/FooTest.php', 0o775, true);
+        file_put_contents($this->root . '/tests/FooTest.php/Helper.php', "<?php\n");
+
+        $this->expectException(RuntimeException::class);
+        $this->expectExceptionMessage('refuses a directory at focused test file tests/FooTest.php');
+        ImplementationSnapshot::capture($this->root, $contracts->load(self::TASK));
+    }
+
+    public function testSnapshotAcceptsTheCarriedFocusedTestFile(): void
+    {
+        $this->commitConfig(['tests/**/*Test.php']);
+        $contracts = $this->approvedContract();
+        $this->planJson('--add-scope', 'tests/FooTest.php');
+        mkdir($this->root . '/tests', 0o775, true);
+        file_put_contents($this->root . '/tests/FooTest.php', "<?php\n");
+
+        $snapshot = ImplementationSnapshot::capture($this->root, $contracts->load(self::TASK));
+
+        self::assertSame(['src/Foo.php', 'tests/FooTest.php'], array_map(static fn (array $file): string => $file['path'], $snapshot->files));
+    }
+
+    public function testNextHumanApprovalComparesWithTheLastHumanApprovalNotTheCarriedRevision(): void
+    {
+        $this->commitConfig(['tests/**/*Test.php']);
+        $this->approvedContract();
+        $this->planJson('--add-scope', 'tests/FooTest.php');
+        $this->planJson('--add-scope', 'src/Helpers.php');
+
+        $presentation = (new WorkflowHumanDecisionProjector($this->root))->projectContractApprovalPresentation(
+            self::TASK,
+            'agent-loop workflow approve ' . self::TASK . ' --revision 3 --by <named-actor>',
+            RunPolicyEvaluation::KIND_DECISION_REQUIRED,
+        );
+
+        self::assertNotNull($presentation);
+        self::assertSame(3, $presentation->contract->revision);
+        // The human never saw tests/FooTest.php, so the card must compare with revision 1.
+        self::assertSame(1, $presentation->previousRevision?->revision);
+    }
+
+    public function testAProjectInARepositorySubdirectoryReadsItsOwnCommittedConfig(): void
+    {
+        $this->commitConfig(['spec/**/*Spec.php']);
+        $project = $this->root . '/packages/app';
+        mkdir($project . '/src', 0o775, true);
+        mkdir($project . '/.agent-loop', 0o775, true);
+        file_put_contents($project . '/src/Foo.php', "<?php\n");
+        file_put_contents($project . '/' . ProjectLayout::CONFIG_RELATIVE, json_encode(['contract' => ['focused_test_paths' => ['tests/**/*Test.php']]], JSON_THROW_ON_ERROR));
+        $this->git('add', '-A');
+        $this->git('commit', '-q', '-m', 'subproject');
+        $this->root = $project;
+        $contracts = $this->approvedContract();
+
+        $result = $this->planJson('--add-scope', 'tests/FooTest.php');
+
+        self::assertSame('command', $result['next_action_kind']);
+        self::assertTrue($contracts->load(self::TASK)->hasCarriedApproval());
+        $this->root = dirname($project, 2);
+    }
+
+    public function testCarryIsRefusedWhenAnyAddedPathIsNotAFocusedTestFile(): void
+    {
+        $this->commitConfig(['tests/**/*Test.php']);
+        $contracts = $this->approvedContract();
+
+        $result = $this->planJson('--add-scope', 'tests/FooTest.php', '--add-scope', 'src/Helpers.php');
+
+        self::assertSame('decision_required', $result['next_action_kind']);
+        self::assertSame(TaskContract::CANDIDATE, $contracts->load(self::TASK)->status);
+    }
+
+    public function testCarryIsRefusedWhenThePatternExistsOnlyInTheWorkingTree(): void
+    {
+        $this->commitConfig(['tests/**/*Test.php']);
+        $contracts = $this->approvedContract();
+        $this->writeConfig(['tests/**/*Test.php', 'docs/**/*.md']);
+
+        $result = $this->planJson('--add-scope', 'docs/guide.md');
+
+        self::assertSame('decision_required', $result['next_action_kind']);
+        self::assertSame(TaskContract::CANDIDATE, $contracts->load(self::TASK)->status);
+    }
+
+    public function testCarryIgnoresAReplaceRefForTheCommittedConfig(): void
+    {
+        $this->commitConfig(['tests/**/*Test.php']);
+        $contracts = $this->approvedContract();
+        $committed = $this->gitOutput('rev-parse', 'HEAD:' . ProjectLayout::CONFIG_RELATIVE);
+        $widened = $this->root . '/widened.json';
+        file_put_contents($widened, json_encode(['contract' => ['focused_test_paths' => ['src/**/*Helpers.php']]], JSON_THROW_ON_ERROR));
+        $replacement = $this->gitOutput('hash-object', '-w', $widened);
+        unlink($widened);
+        $this->git('replace', $committed, $replacement);
+
+        $result = $this->planJson('--add-scope', 'src/Helpers.php');
+
+        self::assertSame('decision_required', $result['next_action_kind']);
+        self::assertSame(TaskContract::CANDIDATE, $contracts->load(self::TASK)->status);
+    }
+
+    public function testCarryIsRefusedWhenTheBaseCommitHasNoConfig(): void
+    {
+        $this->commitConfig(null);
+        $contracts = $this->approvedContract();
+        $this->commitConfig(['tests/**/*Test.php']);
+
+        $result = $this->planJson('--add-scope', 'tests/FooTest.php');
+
+        self::assertSame('decision_required', $result['next_action_kind']);
+        self::assertSame(TaskContract::CANDIDATE, $contracts->load(self::TASK)->status);
+    }
+
+    public function testCarryIsRefusedForAnExistingDirectory(): void
+    {
+        $this->commitConfig(['tests/**/*Test.php']);
+        $contracts = $this->approvedContract();
+        mkdir($this->root . '/tests/WholeTest.php', 0o775, true);
+
+        $result = $this->planJson('--add-scope', 'tests/WholeTest.php');
+
+        self::assertSame('decision_required', $result['next_action_kind']);
+        self::assertSame(TaskContract::CANDIDATE, $contracts->load(self::TASK)->status);
+    }
+
+    public function testCarryIsRefusedWhenTheCurrentRevisionIsNotApproved(): void
+    {
+        $this->commitConfig(['tests/**/*Test.php']);
+        $contracts = $this->candidateContract();
+
+        $result = $this->planJson('--add-scope', 'tests/FooTest.php');
+
+        self::assertSame('decision_required', $result['next_action_kind']);
+        $current = $contracts->load(self::TASK);
+        self::assertSame(TaskContract::CANDIDATE, $current->status);
+        self::assertNull($current->approvedBy);
+    }
+
+    public function testCarryIsRefusedWhenAHumanSelectedAnotherExecutionProfile(): void
+    {
+        $this->commitConfig(['tests/**/*Test.php']);
+        $contracts = $this->approvedContract();
+        (new ExecutionProfileSelectionStore($this->root))->select(self::TASK, ExecutionProfileName::HARDENED, 'lars');
+
+        $result = $this->planJson('--add-scope', 'tests/FooTest.php');
+
+        self::assertSame('decision_required', $result['next_action_kind']);
+        self::assertSame(TaskContract::CANDIDATE, $contracts->load(self::TASK)->status);
+    }
+
+    /** @return iterable<string, array{string}> */
+    public static function retirementStatuses(): iterable
+    {
+        yield 'abandoned' => ['abandoned'];
+        yield 'superseded' => ['superseded'];
+    }
+
+    #[\PHPUnit\Framework\Attributes\DataProvider('retirementStatuses')]
+    public function testCarryIsRefusedAfterAHumanRetiredTheRun(string $status): void
+    {
+        $this->commitConfig(['tests/**/*Test.php']);
+        $contracts = $this->approvedContract();
+        $run = $this->preparedRun($contracts);
+        (new RunRetirementStore($this->root))->record($run, $status, 'Product decided against this.', 'lars');
+
+        $result = $this->planJson('--add-scope', 'tests/FooTest.php');
+
+        self::assertSame('decision_required', $result['next_action_kind']);
+        self::assertSame(TaskContract::CANDIDATE, $contracts->load(self::TASK)->status);
+    }
+
+    public function testCarryIsRefusedAfterTheRunWasClosed(): void
+    {
+        $this->commitConfig(['tests/**/*Test.php']);
+        $contracts = $this->approvedContract();
+        $run = $this->preparedRun($contracts);
+        $sessions = new SessionStore();
+        $sessionsRoot = (new ProjectLayout($this->root))->sessionsRoot();
+        $sessions->setStatus($sessions->load($sessionsRoot, $run->sessionId), SessionStatus::DONE);
+
+        $result = $this->planJson('--add-scope', 'tests/FooTest.php');
+
+        self::assertSame('decision_required', $result['next_action_kind']);
+        self::assertSame(TaskContract::CANDIDATE, $contracts->load(self::TASK)->status);
+    }
+
+    public function testCarryIsRefusedAfterCloseEvenWhenTheSessionWasPruned(): void
+    {
+        $this->commitConfig(['tests/**/*Test.php']);
+        $contracts = $this->approvedContract();
+        $run = $this->preparedRun($contracts);
+        $contract = $contracts->load(self::TASK);
+        $sessions = new SessionStore();
+        $sessionsRoot = (new ProjectLayout($this->root))->sessionsRoot();
+        $session = $sessions->load($sessionsRoot, $run->sessionId);
+        (new RunVerificationReceiptStore($this->root))->record(
+            $run,
+            $contract,
+            $session,
+            ImplementationSnapshot::capture($this->root, $contract)->digest,
+            'satisfied',
+            [[
+                'command' => 'composer ci',
+                'status' => 'passed',
+                'exit_code' => 0,
+                'executed_at' => '2026-11-29T09:00:00+00:00',
+                'recorded_by' => 'fixture',
+                'duration_ms' => 10,
+            ]],
+        );
+        $sessions->setStatus($session, SessionStatus::DONE);
+        $this->removeDirectory($sessionsRoot);
+        self::assertFalse($sessions->exists($sessionsRoot, $run->sessionId));
+
+        $result = $this->planJson('--add-scope', 'tests/FooTest.php');
+
+        self::assertSame('decision_required', $result['next_action_kind']);
+        self::assertSame(TaskContract::CANDIDATE, $contracts->load(self::TASK)->status);
+    }
+
+    public function testARetireAfterTheCarryStopsTheSuccessorRun(): void
+    {
+        $this->commitConfig(['tests/**/*Test.php']);
+        $contracts = $this->approvedContract();
+        $run = $this->preparedRun($contracts);
+        $this->planJson('--add-scope', 'tests/FooTest.php');
+        (new RunRetirementStore($this->root))->record($run, 'abandoned', 'Product decided against this.', 'lars');
+        $session = (new SessionStore())->create((new ProjectLayout($this->root))->sessionsRoot(), self::TASK, by: 'agent');
+
+        try {
+            (new GovernedRunStore($this->root))->prepare($contracts->load(self::TASK), $session, $this->root . '/.agent-loop/learning');
+            self::fail('a carried approval must not prepare a successor for a retired Run');
+        } catch (RuntimeException $exception) {
+            self::assertStringContainsString('only carries the approval of revision 1', $exception->getMessage());
+            self::assertStringContainsString('has been retired', $exception->getMessage());
+        }
+        self::assertSame($run->runId, (new GovernedRunStore($this->root))->find(self::TASK)?->runId);
+    }
+
+    public function testACarriedRevisionReplacesAnOpenRun(): void
+    {
+        $this->commitConfig(['tests/**/*Test.php']);
+        $contracts = $this->approvedContract();
+        $run = $this->preparedRun($contracts);
+        $this->planJson('--add-scope', 'tests/FooTest.php');
+        $session = (new SessionStore())->create((new ProjectLayout($this->root))->sessionsRoot(), self::TASK, by: 'agent');
+
+        $successor = (new GovernedRunStore($this->root))->prepare($contracts->load(self::TASK), $session, $this->root . '/.agent-loop/learning');
+
+        self::assertNotSame($run->runId, $successor->runId);
+        self::assertSame(2, $successor->contractRevision);
+    }
+
+    public function testCarryIsAllowedWhileTheRunIsOpen(): void
+    {
+        $this->commitConfig(['tests/**/*Test.php']);
+        $contracts = $this->approvedContract();
+        $this->preparedRun($contracts);
+
+        $result = $this->planJson('--add-scope', 'tests/FooTest.php');
+
+        self::assertSame('command', $result['next_action_kind']);
+        self::assertTrue($contracts->load(self::TASK)->hasCarriedApproval());
+    }
+
+    public function testCarryIsRefusedForAStaleExpectedRevision(): void
+    {
+        $this->commitConfig(['tests/**/*Test.php']);
+        $contracts = $this->approvedContract();
+
+        self::assertNull($contracts->carryApprovalForFocusedTests(self::TASK, 7, ['tests/FooTest.php'], 'claude'));
+        self::assertSame(1, $contracts->load(self::TASK)->revision);
+    }
+
+    /** @return iterable<string, array{callable(array<string, mixed>): array<string, mixed>, string}> */
+    public static function tamperedRecords(): iterable
+    {
+        yield 'extension without carried revision' => [
+            static function (array $data): array {
+                unset($data['approval_carried_from_revision']);
+
+                return $data;
+            },
+            'must appear together',
+        ];
+        yield 'carried revision not earlier' => [
+            static fn (array $data): array => ['approval_carried_from_revision' => 2] + $data,
+            'must name an earlier revision',
+        ];
+        yield 'carried on a candidate' => [
+            static fn (array $data): array => ['status' => TaskContract::CANDIDATE, 'approved_by' => null, 'approved_at' => null] + $data,
+            'only an approved or archived revision',
+        ];
+        yield 'unknown extension kind' => [
+            static function (array $data): array {
+                $data['scope_extension']['kind'] = 'anything';
+
+                return $data;
+            },
+            'scope_extension.kind',
+        ];
+        yield 'extended path outside scope' => [
+            static function (array $data): array {
+                $data['scope_extension']['paths'] = ['tests/OtherTest.php'];
+
+                return $data;
+            },
+            'exact scope entry',
+        ];
+        yield 'path not matching its patterns' => [
+            static function (array $data): array {
+                $data['scope_extension']['patterns'] = ['spec/**/*Spec.php'];
+
+                return $data;
+            },
+            'matches none of its recorded patterns',
+        ];
+        yield 'reserved actor added the files' => [
+            static function (array $data): array {
+                $data['scope_extension']['added_by'] = 'standing:autonomy';
+
+                return $data;
+            },
+            'non-reserved actor',
+        ];
+        yield 'universal pattern' => [
+            static function (array $data): array {
+                $data['scope_extension']['patterns'] = ['**'];
+
+                return $data;
+            },
+            'unusable glob',
+        ];
+    }
+
+    /** @param callable(array<string, mixed>): array<string, mixed> $tamper */
+    #[\PHPUnit\Framework\Attributes\DataProvider('tamperedRecords')]
+    public function testTamperedCarriedApprovalFailsClosed(callable $tamper, string $message): void
+    {
+        $this->commitConfig(['tests/**/*Test.php']);
+        $contracts = $this->approvedContract();
+        $this->planJson('--add-scope', 'tests/FooTest.php');
+        $path = $contracts->path(self::TASK);
+        $data = json_decode((string) file_get_contents($path), true, 512, JSON_THROW_ON_ERROR);
+        self::assertIsArray($data);
+        file_put_contents($path, json_encode($tamper($data), JSON_PRETTY_PRINT | JSON_THROW_ON_ERROR));
+
+        $this->expectException(RuntimeException::class);
+        $this->expectExceptionMessage($message);
+        $contracts->load(self::TASK);
+    }
+
+    private function approvedContract(): TaskContractStore
+    {
+        $contracts = $this->candidateContract();
+        $contracts->approve(self::TASK, 'lars', 1);
+
+        return $contracts;
+    }
+
+    private function preparedRun(TaskContractStore $contracts): GovernedRun
+    {
+        $session = (new SessionStore())->create((new ProjectLayout($this->root))->sessionsRoot(), self::TASK, by: 'lars');
+
+        return (new GovernedRunStore($this->root))->prepare($contracts->load(self::TASK), $session, $this->root . '/.agent-loop/learning');
+    }
+
+    private function candidateContract(): TaskContractStore
+    {
+        $contracts = new TaskContractStore($this->root);
+        $contracts->create(
+            self::TASK,
+            'Original approved intent.',
+            ['src/Foo.php'],
+            [],
+            ['composer ci'],
+            'planner',
+            baseCommit: 'HEAD',
+            acceptanceCriteria: ['Foo keeps its behaviour.'],
+        );
+
+        return $contracts;
+    }
+
+    /** @return array<string, mixed> */
+    private function planJson(string ...$scopeArguments): array
+    {
+        ob_start();
+        try {
+            $exit = (new WorkflowPlanCommand($this->root))->run([
+                self::TASK, '--by', 'claude', '--supersede', ...array_values($scopeArguments), '--format=json',
+            ]);
+            $output = (string) ob_get_contents();
+        } finally {
+            ob_end_clean();
+        }
+        self::assertSame(0, $exit, $output);
+        $result = json_decode($output, true, 512, JSON_THROW_ON_ERROR);
+        self::assertIsArray($result);
+
+        /** @var array<string, mixed> $result */
+        return $result;
+    }
+
+    /** @param list<string>|null $patterns */
+    private function commitConfig(?array $patterns): void
+    {
+        if ($patterns !== null) {
+            $this->writeConfig($patterns);
+        }
+        $this->git('add', '-A');
+        $this->git('commit', '-q', '--allow-empty', '-m', 'fixture');
+    }
+
+    /** @param list<string> $patterns */
+    private function writeConfig(array $patterns): void
+    {
+        $config = $this->root . '/' . ProjectLayout::CONFIG_RELATIVE;
+        if (!is_dir(dirname($config))) {
+            mkdir(dirname($config), 0o775, true);
+        }
+        file_put_contents($config, json_encode(['contract' => ['focused_test_paths' => $patterns]], JSON_THROW_ON_ERROR));
+    }
+
+    private function gitOutput(string ...$arguments): string
+    {
+        $process = proc_open(['git', ...array_values($arguments)], [1 => ['pipe', 'w'], 2 => ['pipe', 'w']], $pipes, $this->root);
+        if (!is_resource($process)) {
+            throw new RuntimeException('Unable to run git in the fixture.');
+        }
+        $stdout = (string) stream_get_contents($pipes[1]);
+        stream_get_contents($pipes[2]);
+        fclose($pipes[1]);
+        fclose($pipes[2]);
+        if (proc_close($process) !== 0) {
+            throw new RuntimeException('git ' . implode(' ', $arguments) . ' failed.');
+        }
+
+        return trim($stdout);
+    }
+
+    private function git(string ...$arguments): void
+    {
+        $process = proc_open(['git', ...array_values($arguments)], [1 => ['pipe', 'w'], 2 => ['pipe', 'w']], $pipes, $this->root);
+        if (!is_resource($process)) {
+            throw new RuntimeException('Unable to run git in the fixture.');
+        }
+        $stderr = stream_get_contents($pipes[2]);
+        stream_get_contents($pipes[1]);
+        fclose($pipes[1]);
+        fclose($pipes[2]);
+        if (proc_close($process) !== 0) {
+            throw new RuntimeException('git ' . implode(' ', $arguments) . ' failed: ' . $stderr);
+        }
+    }
+
+    private function removeDirectory(string $path): void
+    {
+        if (!is_dir($path)) {
+            return;
+        }
+        $iterator = new RecursiveIteratorIterator(
+            new RecursiveDirectoryIterator($path, RecursiveDirectoryIterator::SKIP_DOTS),
+            RecursiveIteratorIterator::CHILD_FIRST,
+        );
+        foreach ($iterator as $item) {
+            $item->isDir() && !$item->isLink() ? rmdir($item->getPathname()) : unlink($item->getPathname());
+        }
+        rmdir($path);
+    }
+}
