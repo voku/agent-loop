@@ -397,6 +397,68 @@ final class CarriedRunContinuationTest extends TestCase
         self::assertSame(['tests/BazTest.php'], $later->carriedRevisions[1]['scope_added']);
     }
 
+    public function testTwoRealContinuationsLoadAndTheCurrentContinuationIsTheSecond(): void
+    {
+        $this->continuedTwice();
+
+        $run = $this->governedRun();
+        self::assertSame(3, $run->contractRevision);
+        self::assertCount(2, $run->carriedRevisions);
+        self::assertSame($run->carriedRevisions[0]['approval'], $run->carriedRevisions[1]['approval']);
+        self::assertSame($run->carriedRevisions[0]['to_contract_source'], $run->carriedRevisions[1]['from_contract_source']);
+        self::assertSame($run->carriedRevisions[1], $run->currentContinuation());
+    }
+
+    /** @return iterable<string, array{string, string}> */
+    public static function divergingCarriedApprovals(): iterable
+    {
+        yield 'approved_by' => ['approved_by', 'mallory'];
+        yield 'approved_at' => ['approved_at', '2020-01-01T00:00:00+00:00'];
+        yield 'recorded_by' => ['recorded_by', 'mallory'];
+    }
+
+    #[DataProvider('divergingCarriedApprovals')]
+    public function testACarriedEntryUnderAnotherApprovalTupleIsRefusedOnLoad(string $field, string $value): void
+    {
+        $this->continuedTwice();
+        $this->rewriteJson($this->runPath(), static function (array $run) use ($field, $value): array {
+            self::assertNotSame($value, $run['carried_revisions'][1]['approval'][$field]);
+            $run['carried_revisions'][1]['approval'][$field] = $value;
+
+            return $run;
+        });
+
+        $this->expectException(RuntimeException::class);
+        $this->expectExceptionMessage('carried_revisions is invalid (entry 1 does not continue the previous entry under the same approval)');
+        (new GovernedRunStore($this->root))->find(self::TASK);
+    }
+
+    public function testACarriedEntryFromAnotherContractSourceIsRefusedOnLoad(): void
+    {
+        $this->continuedTwice();
+        $this->rewriteJson($this->runPath(), static function (array $run): array {
+            self::assertNotSame('sha256:' . str_repeat('0', 64), $run['carried_revisions'][1]['from_contract_source']['sha256']);
+            $run['carried_revisions'][1]['from_contract_source']['sha256'] = 'sha256:' . str_repeat('0', 64);
+
+            return $run;
+        });
+
+        $this->expectException(RuntimeException::class);
+        $this->expectExceptionMessage('carried_revisions is invalid (entry 1 does not continue from the Contract source the previous entry led to)');
+        (new GovernedRunStore($this->root))->find(self::TASK);
+    }
+
+    /** Two real carries, 1->2 and 2->3, under the human approval of revision 1. */
+    private function continuedTwice(): void
+    {
+        $this->enteredAtBuild();
+        $this->planJson('--add-scope', 'tests/FooTest.php');
+        $first = $this->enterJson();
+        $this->planJson('--add-scope', 'tests/BarTest.php');
+        $second = $this->enterJson();
+        self::assertSame(['continued', 'continued'], [$first['run_transition'], $second['run_transition']]);
+    }
+
     public function testAPrunedSessionIsRehydratedWithItsIdentity(): void
     {
         $before = $this->enteredAtBuild();

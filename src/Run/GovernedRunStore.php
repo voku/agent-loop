@@ -810,7 +810,8 @@ final class GovernedRunStore
 
     /**
      * Read the continuation lineage, absent from a Run that never continued. Each entry must lead from the
-     * previous one's revision, the last to the Run's own, and none may claim a new human approval.
+     * previous one's revision and Contract source under the same approval tuple, the last to the Run's own,
+     * and none may claim a new human approval.
      *
      * @param array<string, mixed> $data
      * @param array{path: string, sha256: string} $source
@@ -864,8 +865,18 @@ final class GovernedRunStore
             if (!$isStringList($entry['scope_added'] ?? null) || !$isStringList($entry['patterns'] ?? null)) {
                 throw $invalid('entry ' . $index . ' must list the scope it added and the globs that admitted it');
             }
-            if ($previous !== null && ($previous['to_contract_revision'] !== $from || $previous['approval']['revision'] !== $approvedRevision)) {
+            $fromSource = $this->decodedSource($entry['from_contract_source'] ?? null, 'carried_revisions.' . $index . '.from_contract_source', $path);
+            $entryApproval = [
+                'revision' => $approvedRevision,
+                'approved_by' => PersistedJson::requiredString($approval, 'approved_by', $context . '.approval'),
+                'approved_at' => PersistedJson::requiredString($approval, 'approved_at', $context . '.approval'),
+                'recorded_by' => $recordedBy,
+            ];
+            if ($previous !== null && ($previous['to_contract_revision'] !== $from || $previous['approval'] !== $entryApproval)) {
                 throw $invalid('entry ' . $index . ' does not continue the previous entry under the same approval');
+            }
+            if ($previous !== null && $previous['to_contract_source'] !== $fromSource) {
+                throw $invalid('entry ' . $index . ' does not continue from the Contract source the previous entry led to');
             }
             if (PersistedJson::requiredString($entry, 'session_id', $context) !== $sessionId) {
                 throw $invalid('entry ' . $index . ' names another Session');
@@ -876,15 +887,10 @@ final class GovernedRunStore
             $patterns = $entry['patterns'];
             $previous = [
                 'from_contract_revision' => $from,
-                'from_contract_source' => $this->decodedSource($entry['from_contract_source'] ?? null, 'carried_revisions.' . $index . '.from_contract_source', $path),
+                'from_contract_source' => $fromSource,
                 'to_contract_revision' => $to,
                 'to_contract_source' => $this->decodedSource($entry['to_contract_source'] ?? null, 'carried_revisions.' . $index . '.to_contract_source', $path),
-                'approval' => [
-                    'revision' => $approvedRevision,
-                    'approved_by' => PersistedJson::requiredString($approval, 'approved_by', $context . '.approval'),
-                    'approved_at' => PersistedJson::requiredString($approval, 'approved_at', $context . '.approval'),
-                    'recorded_by' => $recordedBy,
-                ],
+                'approval' => $entryApproval,
                 'scope_added' => $scopeAdded,
                 'patterns' => $patterns,
                 'added_by' => PersistedJson::requiredString($entry, 'added_by', $context),
