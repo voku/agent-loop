@@ -1,5 +1,9 @@
 ## [Unreleased]
 
+### Fixed
+
+- A Contract revision that only moves the base commit no longer says "No Contract field changed" (#1279). The revision delta now compares `base_commit`: the approval card's `why_now.changes` and the text card name the previous and current base commit (`base_commit_change` in `revision_delta`), in English and German. Authority, choices and commands are unchanged.
+
 ## [0.20.112] - 2026-11-29
 
 ### Changed

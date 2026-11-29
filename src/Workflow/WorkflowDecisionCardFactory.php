@@ -504,7 +504,7 @@ final readonly class WorkflowDecisionCardFactory
     }
 
     /**
-     * @param array{lists: array<string, array{added: list<string>, removed: list<string>}>, previous_goal: string|null, empty: bool} $delta
+     * @param array{lists: array<string, array{added: list<string>, removed: list<string>}>, previous_goal: string|null, base_commit_change: array{from: string|null, to: string|null}|null, empty: bool} $delta
      * @return list<string>
      */
     private function deltaLines(array $delta): array
@@ -512,6 +512,11 @@ final readonly class WorkflowDecisionCardFactory
         $lines = [];
         if ($delta['previous_goal'] !== null) {
             $lines[] = $this->t('Goal changed (was: ', 'Ziel geändert (vorher: ') . $delta['previous_goal'] . ')';
+        }
+        if ($delta['base_commit_change'] !== null) {
+            $none = $this->t('none', 'keiner');
+            $lines[] = $this->t('Base commit changed: ', 'Basis-Commit geändert: ')
+                . ($delta['base_commit_change']['from'] ?? $none) . ' -> ' . ($delta['base_commit_change']['to'] ?? $none);
         }
         foreach ($delta['lists'] as $label => $changes) {
             $label = $this->language->isGerman() ? match ($label) {
