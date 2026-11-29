@@ -29,6 +29,10 @@
 
 - Close-readiness ordering now has regression coverage for the cases the #1240 and #1252 changes left implicit: a stale Learning binding alone, a stale execution plan or state, the `manual` profile, the deterministic `verify` stage, `validation_conflict` Attention with passed and with failed session validation, and a persisted `standing:` Learning decision behind a pending stage and without a pipeline. Further tests pin that the projected verification action equals the policy next action for a recovered and for a not-started pipeline, and that `finish` on a real pipeline routes a pending `verify` stage to `pipeline status`, then records fresh validation evidence for the current implementation snapshot once the stage completes and the candidate is adopted (#1252).
 
+### Removed
+
+- The optional decision-advice integration and the runtime dependency on `voku/agent-decision`. It shipped before any benefit was shown, and the real-provider value experiment it waited for was never run (agent-decision#4, retired as not planned; this is not a finding that it has no value). Removed: `human_decision.recommendation` from every human-decision JSON projection; the "Advisory decision recommendation" block in the Contract approval text and the "Advisory recommendation" lines in the front door and HTML hand-off; the `agent-loop decision route` command; and the experiment's CI workflow (`decision-model-proof.yml`), the routing-0a step of `codex-runtime-proof.yml`, and their tools and tests. Decision cards, their choices, commands and authority are unchanged. A host that read `recommendation` now finds no such key. An `.agent-loop/init.json` that still sets `interaction.decision_advice` keeps loading; the key is ignored. `voku/agent-decision` remains a standalone package (#646).
+
 ## [0.20.112] - 2026-11-29
 
 ### Changed
