@@ -1,0 +1,170 @@
+<?php
+
+declare(strict_types=1);
+
+namespace voku\AgentLoop\Tests;
+
+use PHPUnit\Framework\TestCase;
+use RuntimeException;
+use voku\AgentLoop\Workflow\HostFrontDoorCommand;
+
+/** #1142 item 14: `quick` without `--verify` derives a real check for non-PHP files instead of `git status --porcelain`. */
+final class QuickDefaultValidationTest extends TestCase
+{
+    private string $root;
+
+    protected function setUp(): void
+    {
+        $this->root = sys_get_temp_dir() . '/agent-loop-quick-default-' . bin2hex(random_bytes(5));
+        mkdir($this->root . '/src', 0o775, true);
+        file_put_contents($this->root . '/src/app.ts', "export const x = 1;\n");
+        file_put_contents($this->root . '/src/config.json', "{\"a\": 1}\n");
+        file_put_contents($this->root . '/src/Foo.php', "<?php\n");
+    }
+
+    protected function tearDown(): void
+    {
+        exec('rm -rf ' . escapeshellarg($this->root));
+    }
+
+    public function testANonPhpFileGetsADiffCheckThatFailsOnAConflictMarker(): void
+    {
+        $base = $this->commit('{}');
+
+        $validation = $this->quick('QUICK-TS', 'src/app.ts')['validation'];
+
+        self::assertSame(['git -c core.whitespace=-trailing-space,-space-before-tab,cr-at-eol diff --check ' . escapeshellarg($base) . " -- 'src/app.ts'"], $validation);
+        self::assertSame(0, $this->exitCode($validation[0]), 'An unchanged file passes.');
+        file_put_contents($this->root . '/src/app.ts', "export const x = 1;  \r\nexport const y = 2;\r\n");
+        self::assertSame(0, $this->exitCode($validation[0]), 'Trailing spaces (a Markdown hard break) and CRLF line ends are valid changes.');
+        file_put_contents($this->root . '/src/app.ts', "<<<<<<< ours\nexport const x = 1;\n=======\nexport const x = 2;\n>>>>>>> theirs\n");
+        self::assertNotSame(0, $this->exitCode($validation[0]), 'A left-over conflict marker must fail the check.');
+    }
+
+    public function testAJsonFileGetsAParseCheck(): void
+    {
+        $this->commit('{}');
+
+        $validation = $this->quick('QUICK-JSON', 'src/config.json')['validation'];
+
+        self::assertCount(1, $validation);
+        self::assertStringStartsWith('php -r ', $validation[0]);
+        self::assertStringEndsWith(" -- 'src/config.json'", $validation[0], 'A file name is never read as a PHP option.');
+        self::assertSame(0, $this->exitCode($validation[0]));
+        file_put_contents($this->root . '/src/config.json', "{\"a\": 1,}\n");
+        self::assertNotSame(0, $this->exitCode($validation[0]), 'Invalid JSON must fail the check.');
+    }
+
+    public function testAnUntrackedFileGetsAConflictMarkerScan(): void
+    {
+        $this->commit('{}');
+        file_put_contents($this->root . '/src/new.md', "Title\n=======\n\ntext  \n");
+
+        $validation = $this->quick('QUICK-NEW', 'src/new.md')['validation'];
+
+        self::assertCount(1, $validation);
+        self::assertStringStartsWith('php -r ', $validation[0]);
+        self::assertSame(0, $this->exitCode($validation[0]), 'A Markdown heading underline and a hard line break are not conflict markers.');
+        file_put_contents($this->root . '/src/new.md', "<<<<<<<\r\na\n");
+        self::assertNotSame(0, $this->exitCode($validation[0]), 'A bare marker with a CRLF line end is still a marker.');
+        file_put_contents($this->root . '/src/new.md', "<<<<<<< ours\na\n=======\nb\n>>>>>>> theirs\n");
+        self::assertNotSame(0, $this->exitCode($validation[0]), 'git diff never sees an untracked file, so the scan must catch the marker.');
+    }
+
+    public function testATrackedFileInASubdirectoryProjectGetsTheDiffCheck(): void
+    {
+        $repository = $this->root . '-repo';
+        mkdir($repository, 0o775, true);
+        rename($this->root, $repository . '/sub');
+        mkdir($this->root, 0o775, true);
+        try {
+            $project = $repository . '/sub';
+            mkdir($project . '/.agent-loop', 0o775, true);
+            file_put_contents($project . '/.agent-loop/init.json', '{}');
+            $git = 'git -C ' . escapeshellarg($repository) . ' -c user.email=x@y.test -c user.name=X ';
+            exec('git init -q ' . escapeshellarg($repository) . ' && ' . $git . 'add -A && ' . $git . 'commit -qm base 2>&1', $output, $exit);
+            self::assertSame(0, $exit, implode("\n", $output));
+
+            ob_start();
+            try {
+                (new HostFrontDoorCommand($project))->run('quick', ['QUICK-SUB', 'Change it', '--file=src/app.ts', '--format=json']);
+            } finally {
+                $payload = json_decode((string) ob_get_clean(), true, 512, JSON_THROW_ON_ERROR);
+            }
+
+            self::assertStringStartsWith('git -c core.whitespace=', $payload['validation'][0], 'A file tracked under the project subdirectory is tracked, not scanned as untracked.');
+        } finally {
+            exec('rm -rf ' . escapeshellarg($repository));
+        }
+    }
+
+    public function testADeletedJsonFilePassesItsParseCheck(): void
+    {
+        $this->commit('{}');
+
+        $validation = $this->quick('QUICK-DEL', 'src/config.json')['validation'];
+        unlink($this->root . '/src/config.json');
+
+        self::assertSame(0, $this->exitCode($validation[0]), 'Deleting the file is a valid change.');
+    }
+
+    public function testDeclaredProjectChecksReplaceTheFallbackForNonPhpFilesAndPhpKeepsLint(): void
+    {
+        $this->commit('{"contract": {"validation": {"checks": ["npm test"]}}}');
+
+        $validation = $this->quick('QUICK-MIXED', 'src/Foo.php,src/app.ts')['validation'];
+
+        self::assertSame(["php -l 'src/Foo.php'", 'npm test'], $validation);
+    }
+
+    public function testPhpOnlyScopeIsUnchanged(): void
+    {
+        $this->commit('{"contract": {"validation": {"checks": ["composer ci"]}}}');
+
+        self::assertSame(["php -l 'src/Foo.php'"], $this->quick('QUICK-PHP', 'src/Foo.php')['validation']);
+    }
+
+    public function testExplicitVerifyStillWins(): void
+    {
+        $this->commit('{}');
+
+        self::assertSame(['make lint'], $this->quick('QUICK-VERIFY', 'src/app.ts', ['--verify=make lint'])['validation']);
+    }
+
+    /**
+     * @param list<string> $extra
+     *
+     * @return array<string, mixed>
+     */
+    private function quick(string $taskId, string $files, array $extra = []): array
+    {
+        ob_start();
+        try {
+            (new HostFrontDoorCommand($this->root))->run('quick', [$taskId, 'Change it', '--file=' . $files, '--format=json', ...$extra]);
+        } finally {
+            $output = (string) ob_get_clean();
+        }
+
+        return json_decode($output, true, 512, JSON_THROW_ON_ERROR);
+    }
+
+    private function exitCode(string $command): int
+    {
+        exec('cd ' . escapeshellarg($this->root) . ' && ' . $command . ' >/dev/null 2>&1', $output, $exit);
+
+        return $exit;
+    }
+
+    private function commit(string $config): string
+    {
+        mkdir($this->root . '/.agent-loop', 0o775, true);
+        file_put_contents($this->root . '/.agent-loop/init.json', $config);
+        $git = 'git -C ' . escapeshellarg($this->root) . ' -c user.email=x@y.test -c user.name=X ';
+        exec('git init -q ' . escapeshellarg($this->root) . ' && ' . $git . 'add -A && ' . $git . 'commit -qm base 2>&1', $output, $exit);
+        if ($exit !== 0) {
+            throw new RuntimeException('Unable to commit the quick fixture: ' . implode("\n", $output));
+        }
+
+        return trim((string) shell_exec('git -C ' . escapeshellarg($this->root) . ' rev-parse HEAD'));
+    }
+}

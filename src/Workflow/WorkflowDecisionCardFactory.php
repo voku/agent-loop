@@ -112,6 +112,7 @@ final readonly class WorkflowDecisionCardFactory
                 'contract_path' => PathResolver::relativeTo($this->rootPath, $contract->path),
                 'owner_attributions' => $this->ownerAttributions($presentation),
                 'focused_test_paths' => $this->focusedTestPaths($presentation),
+                'validation_guidance' => (new ContractValidationGuidance($this->rootPath))->evaluate($contract->validation, $contract->baseCommit),
             ],
             $whyNow,
             $contract->scope,
