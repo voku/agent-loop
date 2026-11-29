@@ -654,8 +654,8 @@ final readonly class WorkflowPipelineCommand
 
     /**
      * For an execution at verify or completed whose drift cannot be recovered (awaiting adoption,
-     * foreign owner-checkout files, after the Learning decision, reverted reviewed
-     * paths), the same host work
+     * foreign owner-checkout files, worktree paths outside the scope, after the Learning
+     * decision, reverted reviewed paths), the same host work
      * the close gate names, so pipeline status and finish do not point at each other.
      *
      * @param array{0: string, 1: non-empty-string|null} $observation
@@ -669,11 +669,11 @@ final readonly class WorkflowPipelineCommand
             return 'the workspace ' . escapeshellarg((string) $candidateWorkspace) . ' still holds the base on the approved scope, not the reviewed candidate ' . $projection->candidateRevision
                 . '; run agent-loop pipeline run ' . $taskId . ' --workspace <the worktree that holds the reviewed candidate>';
         }
-        if (!in_array($kind, ['awaiting_adoption', 'changed_with_foreign_files', 'changed_after_learning', 'reverts_reviewed_paths', 'merged_with_other_work'], true)) {
+        if (!in_array($kind, ['awaiting_adoption', 'changed_with_foreign_files', 'changed_outside_scope', 'changed_after_learning', 'reverts_reviewed_paths', 'merged_with_other_work'], true)) {
             return null;
         }
 
-        return WorkflowCloseReadinessInspector::driftGuidance($kind, $observed, $taskId, $projection->candidateRevision);
+        return WorkflowCloseReadinessInspector::driftGuidance($kind, $observed, $taskId, $projection->candidateRevision, $candidateWorkspace);
     }
 
     /**
