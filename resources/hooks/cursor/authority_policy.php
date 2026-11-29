@@ -113,6 +113,7 @@ $blockedCommands = [
     'pr_merge' => ['~(?<![A-Za-z0-9_-])gh(?![A-Za-z0-9_-])[\\s\\S]*?(?<![A-Za-z0-9_-])pr(?![A-Za-z0-9_-])[\\s\\S]*?(?<![A-Za-z0-9_-])merge(?![A-Za-z0-9_-])~i', 'gh pr merge'],
 ];
 
+$hostManagedMatch = null;
 foreach ($blockedCommands as $operation => [$pattern, $label]) {
     $matched = preg_match($pattern, $command);
     if ($matched === false) {
@@ -124,18 +125,23 @@ foreach ($blockedCommands as $operation => [$pattern, $label]) {
     }
 
     if ($publicationModes[$operation] === 'host_managed') {
-        echo json_encode([
-            'permission' => 'ask',
-            'user_message' => 'Cursor must approve this host-managed publication command: ' . $label . '.',
-            'agent_message' => 'This publication operation is host-managed; follow Cursor permission controls.',
-        ], JSON_THROW_ON_ERROR | JSON_UNESCAPED_SLASHES) . "\n";
-        exit(0);
+        $hostManagedMatch ??= $label;
+        continue;
     }
 
     echo json_encode([
         'permission' => 'deny',
         'user_message' => 'agent-loop blocks authority-bearing remote mutation: ' . $label . '.',
         'agent_message' => 'Remote mutation is denied by project publication policy.',
+    ], JSON_THROW_ON_ERROR | JSON_UNESCAPED_SLASHES) . "\n";
+    exit(0);
+}
+
+if ($hostManagedMatch !== null) {
+    echo json_encode([
+        'permission' => 'ask',
+        'user_message' => 'Cursor must approve this host-managed publication command: ' . $hostManagedMatch . '.',
+        'agent_message' => 'This publication operation is host-managed; follow Cursor permission controls.',
     ], JSON_THROW_ON_ERROR | JSON_UNESCAPED_SLASHES) . "\n";
     exit(0);
 }

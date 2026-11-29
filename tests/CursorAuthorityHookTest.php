@@ -151,6 +151,40 @@ PHP);
         }
     }
 
+    public function testDeniedPublicationMatchTakesPrecedenceOverEarlierHostManagedMatch(): void
+    {
+        $root = sys_get_temp_dir() . '/agent-loop-cursor-mixed-publication-policy-' . bin2hex(random_bytes(6));
+        mkdir($root . '/.agent-loop', 0o775, true);
+
+        try {
+            file_put_contents($root . '/.agent-loop/init.json', json_encode([
+                'host_policy' => [
+                    'publication' => [
+                        'git_push' => 'host_managed',
+                        'pr_create' => 'deny',
+                        'pr_merge' => 'host_managed',
+                    ],
+                    'reason' => 'The project host manages selected publication operations.',
+                ],
+            ], JSON_THROW_ON_ERROR));
+
+            $result = $this->runHook([
+                'command' => 'git push origin topic && gh pr create --title task',
+                'cwd' => $root,
+                'sandbox' => false,
+            ], $root);
+
+            self::assertSame(0, $result['exit'], $result['stderr']);
+            self::assertSame('deny', $result['json']['permission'] ?? null);
+            self::assertStringContainsString('gh pr create', (string) ($result['json']['user_message'] ?? ''));
+        } finally {
+            foreach (new RecursiveIteratorIterator(new RecursiveDirectoryIterator($root, RecursiveDirectoryIterator::SKIP_DOTS), RecursiveIteratorIterator::CHILD_FIRST) as $entry) {
+                $entry->isDir() && !$entry->isLink() ? rmdir($entry->getPathname()) : unlink($entry->getPathname());
+            }
+            rmdir($root);
+        }
+    }
+
     public function testUnknownPolicyKeysAreQuotedInHookDiagnostics(): void
     {
         $root = sys_get_temp_dir() . '/agent-loop-cursor-unknown-policy-key-' . bin2hex(random_bytes(6));
