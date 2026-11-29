@@ -18,6 +18,7 @@
 
 ### Fixed
 
+- `TaskContractStore` also refuses `<cmd>` as a validation command. The agent-loop-l2-context skill's plan template (`--validation '<cmd>'`) emits that placeholder, and the #1265 guard accepted it (#1082 post-closure correction).
 - `workflow plan` refuses an operating prompt selection that its declared manifest cannot resolve, such as an unknown id or a missing required argument, before it writes the Contract. The refusal carries Recall's own reason (`OperatingPromptCatalog::validate()`) and says that no Contract was written; a missing or malformed manifest is refused the same way. Before, the Contract was written and could be approved, and only `enter` refused it afterwards. Plan checks the same trimmed, root-joined manifest path that `enter` resolves. Prompts carried unchanged by `--supersede` are not re-checked, and `enter` still reports a selection that a later manifest change broke (#1082).
 - A configured `paths.*` root can no longer forge a line in `setup status` or `setup validate`. `setup status` printed the skills, subagents, hooks and tools roots raw, and `setup validate` the skills, subagents, Codex hooks and Claude hooks roots, so a `paths.skills_root` of `sk\n[OK] forged skills` printed its own `[OK]` line. Each printed root now goes through `InitConfigLoader::oneLine()`, which escapes newlines, carriage returns and format characters such as U+202E visibly. The path values and their resolution are unchanged, and ordinary roots print as before (#1225).
 - Loop requires agent-map `^0.25.4`, so `agent-map changed` works in a linked Git worktree or submodule checkout instead of refusing it because `.git` is a file there (voku/agent-map#223). The installed-consumer workflows check out and assert the 0.25.4 tag.
@@ -33,6 +34,7 @@
 ### Tests
 
 - Close-readiness ordering now has regression coverage for the cases the #1240 and #1252 changes left implicit: a stale Learning binding alone, a stale execution plan or state, the `manual` profile, the deterministic `verify` stage, `validation_conflict` Attention with passed and with failed session validation, and a persisted `standing:` Learning decision behind a pending stage and without a pipeline. Further tests pin that the projected verification action equals the policy next action for a recovered and for a not-started pipeline, and that `finish` on a real pipeline routes a pending `verify` stage to `pipeline status`, then records fresh validation evidence for the current implementation snapshot once the stage completes and the candidate is adopted (#1252).
+
 
 ## [0.20.112] - 2026-11-29
 
