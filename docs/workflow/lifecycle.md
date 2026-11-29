@@ -363,7 +363,8 @@ agent-session refuses every task-scoped Session lookup while any `session.json`
 under the Sessions root is unreadable, because that Session might belong to the
 task. Running the command again does not clear this, and the Session may belong
 to another task whose manifest looks healthy. When `workflow plan`, `enter` or
-`finish` fails this way, it reports `next_action_kind: host_work` with a
+`finish` (also `finish --finding`) fails this way, it reports
+`next_action_kind: host_work` with a
 `next_action` that names each unreadable metadata file (`session.unreadable`)
 and the exact command to rerun. JSON output adds `unreadable_sessions` (`id`,
 `path`, `metadata_path`, `reason`). Repair the file, or remove a Session only

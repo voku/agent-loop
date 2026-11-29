@@ -118,6 +118,52 @@ final class UnreadableSessionRecoveryTest extends TestCase
         self::assertSame([$this->runSessionId()], array_column($result['unreadable_sessions'], 'id'));
     }
 
+    /** The Finding-ID finish route has its own refusal; it names the Session repair too (JSON and text). */
+    public function testFindingIdFinishNamesTheRepairOfTheRunsUnreadableSession(): void
+    {
+        $this->entered();
+        [, $first] = $this->cli('finish', self::TASK, '--format=json');
+        $review = json_decode($first, true, 512, JSON_THROW_ON_ERROR);
+        $sha = $review['review_presentation']['review_sha256'] ?? null;
+        self::assertIsString($sha, $first);
+        $this->cli('finish', self::TASK, '--reviewed-report-sha256', $sha, '--by', 'lars', '--format=json');
+        $metadata = $this->corrupt($this->runSessionId());
+
+        [$exit, $stdout] = $this->cli('finish', self::TASK, '--finding', 'finding.x', '--by', 'lars', '--format=json');
+        $result = json_decode($stdout, true, 512, JSON_THROW_ON_ERROR);
+
+        self::assertSame(1, $exit);
+        self::assertSame('session.unreadable', $result['error']['code'], $stdout);
+        self::assertSame('host_work', $result['next_action_kind']);
+        self::assertStringContainsString($metadata, $result['next_action']);
+        self::assertStringContainsString('Then rerun: agent-loop finish ' . self::TASK . ' --finding finding.x --by lars --format=json', $result['next_action']);
+        self::assertSame([$this->runSessionId()], array_column($result['unreadable_sessions'], 'id'));
+
+        [$textExit, , $stderr] = $this->cli('finish', self::TASK, '--finding', 'finding.x', '--by', 'lars');
+        self::assertSame(1, $textExit);
+        self::assertStringContainsString("Unreadable Session metadata (session.unreadable), repair or remove it:\n  " . $metadata . ': Syntax error', $stderr);
+        self::assertStringContainsString('rerun agent-loop finish ' . self::TASK . ' --finding finding.x --by lars once', $stderr);
+    }
+
+    /** With HTML decision presentation, the presentation probe no longer crashes before enter can name the repair. */
+    public function testTextEnterWithHtmlDecisionPresentationNamesTheRepair(): void
+    {
+        $this->approved();
+        file_put_contents(
+            $this->root . '/' . ProjectLayout::CONFIG_RELATIVE,
+            json_encode(['contract' => ['focused_test_paths' => ['tests/**/*Test.php']], 'interaction' => ['decision_presentation' => 'html']], JSON_THROW_ON_ERROR),
+        );
+        $foreign = (new SessionStore())->create($this->sessionsRoot(), 'OTHER-1', by: 'agent');
+        $metadata = $this->corrupt($foreign->id);
+
+        [$exit, , $stderr] = $this->cli('enter', self::TASK);
+
+        self::assertSame(1, $exit, $stderr);
+        self::assertStringNotContainsString('Fatal error', $stderr);
+        self::assertStringContainsString("Unreadable Session metadata (session.unreadable), repair or remove it:\n  " . $metadata . ': Syntax error', $stderr);
+        self::assertStringContainsString('rerun agent-loop enter ' . self::TASK . ' once', $stderr);
+    }
+
     /** finish loads the Run-bound Session by id, so another task's unreadable Session does not block it. */
     public function testFinishIsNotBlockedByAnotherTasksUnreadableSession(): void
     {
@@ -289,6 +335,19 @@ final class UnreadableSessionRecoveryTest extends TestCase
         unlink($file);
 
         return $stderr;
+    }
+
+    /** @return array{0: int, 1: string, 2: string} exit code, stdout and stderr of the real CLI entry point */
+    private function cli(string ...$args): array
+    {
+        $process = proc_open([PHP_BINARY, dirname(__DIR__) . '/bin/agent-loop', ...array_values($args)], [1 => ['pipe', 'w'], 2 => ['pipe', 'w']], $pipes, $this->root);
+        self::assertIsResource($process);
+        $stdout = (string) stream_get_contents($pipes[1]);
+        $stderr = (string) stream_get_contents($pipes[2]);
+        fclose($pipes[1]);
+        fclose($pipes[2]);
+
+        return [proc_close($process), $stdout, $stderr];
     }
 
     private function git(string ...$arguments): string

@@ -97,7 +97,12 @@ final readonly class HostFinishFindingIdAdapter
 
             return $command->run('finish', $this->finalArgs($taskId->value, $format));
         } catch (Throwable $exception) {
-            return $this->refuse($taskId->value, $format, $exception->getMessage());
+            return $this->refuse(
+                $taskId->value,
+                $format,
+                $exception->getMessage(),
+                UnreadableSessionRecovery::fromThrowable($exception, ['agent-loop', 'finish', ...$args]),
+            );
         }
     }
 
@@ -155,10 +160,38 @@ final readonly class HostFinishFindingIdAdapter
         return $format === 'json' ? [$taskId, '--format', 'json'] : [$taskId];
     }
 
-    private function refuse(string $taskId, string $format, string $message): int
+    private function refuse(string $taskId, string $format, string $message, ?UnreadableSessionRecovery $recovery = null): int
     {
         if ($format !== 'json') {
             fwrite(STDERR, '[FAIL] finish: ' . $message . "\n");
+            if ($recovery !== null) {
+                fwrite(STDERR, implode("\n", $recovery->textLines()) . "\n");
+            }
+
+            return 1;
+        }
+
+        if ($recovery !== null) {
+            // An unreadable Session is no closeout failure the manifest can route: name its repair and the rerun.
+            $payload = [
+                'schema_version' => '1.0',
+                'command' => 'finish',
+                'task_id' => $taskId,
+                'complete' => false,
+                'mutation_status' => 'refused',
+                'error' => $recovery->error(),
+                'blockers' => [$recovery->error()],
+                'next_action' => $recovery->nextAction(),
+                'next_action_kind' => $recovery->nextActionKind(),
+                'next_action_invocation' => null,
+                'unreadable_sessions' => $recovery->unreadableSessions(),
+            ];
+            try {
+                $payload['manifest'] = (new RunManifestProjector($this->rootPath))->project($taskId)->toArray();
+            } catch (Throwable) {
+                // The manifest may need the same unreadable Session; the recovery above stands without it.
+            }
+            echo json_encode($payload, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE | JSON_THROW_ON_ERROR) . "\n";
 
             return 1;
         }
