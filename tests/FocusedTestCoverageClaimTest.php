@@ -7,6 +7,7 @@ namespace voku\AgentLoop\Tests;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 use RuntimeException;
+use voku\AgentLoop\Dispatcher;
 use voku\AgentLoop\Execution\ExecutionGateway;
 use voku\AgentLoop\Execution\StageCandidateObservation;
 use voku\AgentLoop\Execution\StageExecutionBundle;
@@ -198,6 +199,29 @@ final class FocusedTestCoverageClaimTest extends TestCase
         self::assertStringContainsString('- test: "tests/FooTest.php"; criterion: "' . self::SECOND . '"; criterion_sha256: ' . FocusedTestCoverageClaims::criterionDigest(self::SECOND), $prompt);
     }
 
+    /**
+     * The governed `agent-loop review blindspots`, which the review-close skill runs before finish, writes the same
+     * prompt; it lists the claims too, and finish's preparation, which reuses that report, keeps them.
+     */
+    public function testTheGovernedReviewCommandsListTheClaims(): void
+    {
+        $this->approved();
+        $this->enter();
+        $this->plan('--add-scope', 'tests/FooTest.php', '--add-scope-covers', 'tests/FooTest.php=2');
+        $this->enter();
+        mkdir($this->root . '/tests', 0o775, true);
+        file_put_contents($this->root . '/tests/FooTest.php', "<?php\n");
+        $line = '- test: "tests/FooTest.php"; criterion: "' . self::SECOND . '"; criterion_sha256: ' . FocusedTestCoverageClaims::criterionDigest(self::SECOND);
+
+        $this->review('blindspots');
+        self::assertStringContainsString($line, (string) file_get_contents($this->blindSpotPromptPath()));
+        (new WorkflowReviewPreparer($this->root))->prepare((new TaskContractStore($this->root))->load(self::TASK));
+        self::assertStringContainsString($line, (string) file_get_contents($this->blindSpotPromptPath()));
+
+        $this->review('code');
+        self::assertStringContainsString($line, (string) file_get_contents(dirname($this->blindSpotPromptPath()) . '/' . self::TASK . '.code.prompt.md'));
+    }
+
     public function testTheBlindSpotReviewPromptHasNoClaimSectionWithoutClaims(): void
     {
         $this->approved();
@@ -286,6 +310,16 @@ final class FocusedTestCoverageClaimTest extends TestCase
         return $this->json(fn (): int => (new WorkflowPlanCommand($this->root))->run([
             self::TASK, '--by', 'claude', '--supersede', ...array_values($arguments), '--format=json',
         ]));
+    }
+
+    private function review(string $command): void
+    {
+        ob_start();
+        try {
+            (new Dispatcher($this->root))->run(['agent-loop', 'review', $command, self::TASK]);
+        } finally {
+            ob_end_clean();
+        }
     }
 
     private function enter(): void

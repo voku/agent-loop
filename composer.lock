@@ -4,7 +4,7 @@
         "Read more about it at https://getcomposer.org/doc/01-basic-usage.md#installing-dependencies",
         "This file is @generated automatically"
     ],
-    "content-hash": "2853774540d2430be080b7a97c8a0981",
+    "content-hash": "ac5627547d6c8e886ab1d3fe669df691",
     "packages": [
         {
             "name": "doctrine/deprecations",
@@ -1245,16 +1245,16 @@
         },
         {
             "name": "voku/agent-recall-compiler",
-            "version": "0.29.16",
+            "version": "0.29.17",
             "source": {
                 "type": "git",
                 "url": "https://github.com/voku/agent-recall-compiler.git",
-                "reference": "0e426e71bd9c3bb8ab7c7d86db8ee85ae8bcda33"
+                "reference": "7ab185cde3ba4978daff93b3ab7d5e916ebcca97"
             },
             "dist": {
                 "type": "zip",
-                "url": "https://api.github.com/repos/voku/agent-recall-compiler/zipball/0e426e71bd9c3bb8ab7c7d86db8ee85ae8bcda33",
-                "reference": "0e426e71bd9c3bb8ab7c7d86db8ee85ae8bcda33",
+                "url": "https://api.github.com/repos/voku/agent-recall-compiler/zipball/7ab185cde3ba4978daff93b3ab7d5e916ebcca97",
+                "reference": "7ab185cde3ba4978daff93b3ab7d5e916ebcca97",
                 "shasum": ""
             },
             "require": {
@@ -1289,10 +1289,13 @@
             "homepage": "https://github.com/voku/agent-recall-compiler",
             "keywords": [
                 "Agent",
+                "agent-loop",
                 "ai",
+                "ai-agents",
                 "briefing",
                 "coding-agent",
                 "context-compiler",
+                "deterministic",
                 "l2",
                 "llm",
                 "prompt",
@@ -1308,8 +1311,7 @@
                     "type": "github"
                 }
             ],
-            "time": "2026-11-29T14:26:51+00:00",
-            "published-time": "2026-11-29T14:31:31+00:00"
+            "time": "2026-11-29T21:58:39+00:00"
         },
         {
             "name": "voku/agent-session",
