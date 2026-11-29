@@ -17,6 +17,7 @@ use voku\AgentLoop\Execution\StageResult;
 use voku\AgentLoop\Execution\StageOutcome;
 use voku\AgentLearning\GuidanceOutcomeEventRepository;
 use voku\AgentLearning\RecallSelectionEventRepository;
+use voku\AgentLearning\RunLearningDecision;
 use voku\AgentLearning\RunLearningDecisionStore;
 use voku\AgentLoop\AgentLoopVerifier;
 use voku\AgentLoop\GitWorkTree;
@@ -83,9 +84,19 @@ final readonly class WorkflowCloseReadinessInspector
         foreach ($boundary->integrityFailures() as $detail) {
             $nonWaivable[] = ['gate' => 'integrity', 'detail' => $detail];
         }
-        $learningBindingFailure = self::learningBindingFailure($run, $learningRoot, $boundary);
-        if ($learningBindingFailure !== null) {
-            $nonWaivable[] = ['gate' => 'integrity', 'detail' => $learningBindingFailure];
+        $learningDecision = (new RunLearningDecisionStore($learningRoot))->find($run->runId);
+        $learningAuthorityFailure = self::learningAuthorityFailure($learningDecision);
+        if ($learningAuthorityFailure !== null) {
+            // An authority violation, not stale evidence: no refresh can make
+            // this decision current. It keeps the position the integrity entry
+            // had, so the pipeline-stage and failed-validation ordering below
+            // is unchanged.
+            $nonWaivable[] = ['gate' => 'learning_authority', 'detail' => $learningAuthorityFailure];
+        }
+        $learningBindingFailure = self::bindingFailure($learningDecision, $boundary);
+        $staleLearningBinding = $learningBindingFailure === null ? null : ['gate' => 'integrity', 'detail' => $learningBindingFailure];
+        if ($staleLearningBinding !== null) {
+            $nonWaivable[] = $staleLearningBinding;
         }
         if ($executionReviewFailure !== null && $executionStageInProgress) {
             // Resume the current execution stage (or its pending Attention),
@@ -113,7 +124,7 @@ final readonly class WorkflowCloseReadinessInspector
                 }
             }
 
-            return new WorkflowCloseReadiness($boundary, $nonWaivable, [], $validation['obligations'], $validation['passed_messages']);
+            return new WorkflowCloseReadiness($boundary, $nonWaivable, [], $validation['obligations'], $validation['passed_messages'], $staleLearningBinding);
         }
 
         $failures = [];
@@ -124,7 +135,7 @@ final readonly class WorkflowCloseReadinessInspector
             'validation' => ['detail' => $validation['detail'], 'message' => null],
             'review' => $this->checkReviewGate($contract->taskId),
             'recall_outcomes' => $this->checkRecallOutcomeGate($contract, $learningRoot),
-            'learning_decision' => $this->checkLearningDecisionGate($run, $learningRoot),
+            'learning_decision' => $this->checkLearningDecisionGate($learningDecision),
             'edit_verification' => $this->checkEditVerificationGate($contract->taskId),
             'verify' => $this->checkVerifyGate($contract->taskId),
         ] as $gate => $result) {
@@ -529,9 +540,8 @@ final readonly class WorkflowCloseReadinessInspector
     }
 
     /** @return array{detail: string|null, message: string|null} */
-    private function checkLearningDecisionGate(GovernedRun $run, string $learningRoot): array
+    private function checkLearningDecisionGate(?RunLearningDecision $decision): array
     {
-        $decision = (new RunLearningDecisionStore($learningRoot))->find($run->runId);
         if ($decision === null) {
             return ['detail' => 'missing durable Run learning conclusion', 'message' => null];
         }
@@ -540,6 +550,21 @@ final readonly class WorkflowCloseReadinessInspector
             'detail' => null,
             'message' => '[OK] learning decision: ' . $decision->decision->value . ' by ' . $decision->decidedBy,
         ];
+    }
+
+    /**
+     * A persisted Learning decision signed by the reserved standing: actor was
+     * never authorized; the owner refuses to record one, so it can only be a
+     * legacy or hand-written artifact. A named actor records the decision again
+     * (the owner archives the reserved one at the same evidence boundary).
+     */
+    private static function learningAuthorityFailure(?RunLearningDecision $decision): ?string
+    {
+        if ($decision === null || !str_starts_with($decision->decidedBy, 'standing:')) {
+            return null;
+        }
+
+        return 'Persisted Learning decision uses an unverified reserved standing: actor.';
     }
 
     /**
@@ -555,12 +580,18 @@ final readonly class WorkflowCloseReadinessInspector
         string $learningRoot,
         PostExecutionEvidenceBoundary $boundary,
     ): ?string {
-        $decision = (new RunLearningDecisionStore($learningRoot))->find($run->runId);
+        return self::bindingFailure((new RunLearningDecisionStore($learningRoot))->find($run->runId), $boundary);
+    }
+
+    private static function bindingFailure(?RunLearningDecision $decision, PostExecutionEvidenceBoundary $boundary): ?string
+    {
         if ($decision === null) {
             return null;
         }
         if (str_starts_with($decision->decidedBy, 'standing:')) {
-            return 'Persisted Learning decision uses an unverified reserved standing: actor.';
+            // Reported as learning_authority (learningAuthorityFailure()), not
+            // as a stale binding.
+            return null;
         }
         if (
             $decision->contractRevision !== $boundary->implementation->contractRevision

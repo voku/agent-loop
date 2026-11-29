@@ -4,24 +4,24 @@
         "Read more about it at https://getcomposer.org/doc/01-basic-usage.md#installing-dependencies",
         "This file is @generated automatically"
     ],
-    "content-hash": "477248996a663f2ceea259803e538dde",
+    "content-hash": "9aba5ec20b504a8ff6c493d37ddb489f",
     "packages": [
         {
             "name": "doctrine/deprecations",
-            "version": "1.1.6",
+            "version": "1.2.0",
             "source": {
                 "type": "git",
                 "url": "https://github.com/doctrine/deprecations.git",
-                "reference": "d4fe3e6fd9bb9e72557a19674f44d8ac7db4c6ca"
+                "reference": "d2e16653a734c8784c1851ad68b02f997b53ca82"
             },
             "dist": {
                 "type": "zip",
-                "url": "https://api.github.com/repos/doctrine/deprecations/zipball/d4fe3e6fd9bb9e72557a19674f44d8ac7db4c6ca",
-                "reference": "d4fe3e6fd9bb9e72557a19674f44d8ac7db4c6ca",
+                "url": "https://api.github.com/repos/doctrine/deprecations/zipball/d2e16653a734c8784c1851ad68b02f997b53ca82",
+                "reference": "d2e16653a734c8784c1851ad68b02f997b53ca82",
                 "shasum": ""
             },
             "require": {
-                "php": "^7.1 || ^8.0"
+                "php": "^7.4 || ^8.0"
             },
             "conflict": {
                 "phpunit/phpunit": "<=7.5 || >=14"
@@ -50,10 +50,9 @@
             "homepage": "https://www.doctrine-project.org/",
             "support": {
                 "issues": "https://github.com/doctrine/deprecations/issues",
-                "source": "https://github.com/doctrine/deprecations/tree/1.1.6"
+                "source": "https://github.com/doctrine/deprecations/tree/1.2.0"
             },
-            "time": "2026-02-07T07:09:04+00:00",
-            "published-time": "2026-02-07T07:10:09+00:00"
+            "time": "2026-11-11T10:04:49+00:00"
         },
         {
             "name": "fidry/cpu-core-counter",
@@ -115,21 +114,20 @@
                     "type": "github"
                 }
             ],
-            "time": "2026-09-29T22:11:39+00:00",
-            "published-time": "2026-09-29T22:12:43+00:00"
+            "time": "2026-09-29T22:11:39+00:00"
         },
         {
             "name": "helgesverre/toon",
-            "version": "v3.2.1",
+            "version": "v3.3.0",
             "source": {
                 "type": "git",
                 "url": "https://github.com/HelgeSverre/toon-php.git",
-                "reference": "55ca6ba93846bde75eeb04dac70a99fe0bb435dd"
+                "reference": "6c9163b174fb77f31e64bd9840d428b6691964fc"
             },
             "dist": {
                 "type": "zip",
-                "url": "https://api.github.com/repos/HelgeSverre/toon-php/zipball/55ca6ba93846bde75eeb04dac70a99fe0bb435dd",
-                "reference": "55ca6ba93846bde75eeb04dac70a99fe0bb435dd",
+                "url": "https://api.github.com/repos/HelgeSverre/toon-php/zipball/6c9163b174fb77f31e64bd9840d428b6691964fc",
+                "reference": "6c9163b174fb77f31e64bd9840d428b6691964fc",
                 "shasum": ""
             },
             "require": {
@@ -180,23 +178,22 @@
             ],
             "support": {
                 "issues": "https://github.com/HelgeSverre/toon-php/issues",
-                "source": "https://github.com/HelgeSverre/toon-php/tree/v3.2.1"
+                "source": "https://github.com/HelgeSverre/toon-php/tree/v3.3.0"
             },
-            "time": "2026-07-08T15:55:13+00:00",
-            "published-time": "2026-07-08T15:56:23+00:00"
+            "time": "2026-11-06T13:07:31+00:00"
         },
         {
             "name": "nikic/php-parser",
-            "version": "v5.9.0",
+            "version": "v5.10.0",
             "source": {
                 "type": "git",
                 "url": "https://github.com/nikic/PHP-Parser.git",
-                "reference": "9e33da9553fe7786f0962b35f4e4ecf01be89def"
+                "reference": "95d3450d7b8421795182fb4e310aa3c949423fa7"
             },
             "dist": {
                 "type": "zip",
-                "url": "https://api.github.com/repos/nikic/PHP-Parser/zipball/9e33da9553fe7786f0962b35f4e4ecf01be89def",
-                "reference": "9e33da9553fe7786f0962b35f4e4ecf01be89def",
+                "url": "https://api.github.com/repos/nikic/PHP-Parser/zipball/95d3450d7b8421795182fb4e310aa3c949423fa7",
+                "reference": "95d3450d7b8421795182fb4e310aa3c949423fa7",
                 "shasum": ""
             },
             "require": {
@@ -238,10 +235,9 @@
             ],
             "support": {
                 "issues": "https://github.com/nikic/PHP-Parser/issues",
-                "source": "https://github.com/nikic/PHP-Parser/tree/v5.9.0"
+                "source": "https://github.com/nikic/PHP-Parser/tree/v5.10.0"
             },
-            "time": "2026-09-13T18:51:52+00:00",
-            "published-time": "2026-09-13T18:53:16+00:00"
+            "time": "2026-11-28T17:47:43+00:00"
         },
         {
             "name": "phpdocumentor/reflection-common",
@@ -299,8 +295,7 @@
                 "issues": "https://github.com/phpDocumentor/ReflectionCommon/issues",
                 "source": "https://github.com/phpDocumentor/ReflectionCommon/tree/2.2.1"
             },
-            "time": "2025-11-10T21:21:55+00:00",
-            "published-time": "2026-09-27T10:14:49+00:00"
+            "time": "2025-11-10T21:21:55+00:00"
         },
         {
             "name": "phpdocumentor/reflection-docblock",
@@ -365,8 +360,7 @@
                 "issues": "https://github.com/phpDocumentor/ReflectionDocBlock/issues",
                 "source": "https://github.com/phpDocumentor/ReflectionDocBlock/tree/6.0.3"
             },
-            "time": "2026-03-18T20:49:53+00:00",
-            "published-time": "2026-03-18T20:51:16+00:00"
+            "time": "2026-03-18T20:49:53+00:00"
         },
         {
             "name": "phpdocumentor/type-resolver",
@@ -424,21 +418,20 @@
                 "issues": "https://github.com/phpDocumentor/TypeResolver/issues",
                 "source": "https://github.com/phpDocumentor/TypeResolver/tree/2.1.0"
             },
-            "time": "2026-09-27T19:32:54+00:00",
-            "published-time": "2026-09-28T18:39:55+00:00"
+            "time": "2026-09-27T19:32:54+00:00"
         },
         {
             "name": "phpstan/phpdoc-parser",
-            "version": "2.3.6",
+            "version": "2.5.1",
             "source": {
                 "type": "git",
                 "url": "https://github.com/phpstan/phpdoc-parser.git",
-                "reference": "1427af4647235b4a73b13940b1f1258d3584f36e"
+                "reference": "839c252522bb9d2be16ce89d99487d2a75eadc8e"
             },
             "dist": {
                 "type": "zip",
-                "url": "https://api.github.com/repos/phpstan/phpdoc-parser/zipball/1427af4647235b4a73b13940b1f1258d3584f36e",
-                "reference": "1427af4647235b4a73b13940b1f1258d3584f36e",
+                "url": "https://api.github.com/repos/phpstan/phpdoc-parser/zipball/839c252522bb9d2be16ce89d99487d2a75eadc8e",
+                "reference": "839c252522bb9d2be16ce89d99487d2a75eadc8e",
                 "shasum": ""
             },
             "require": {
@@ -470,10 +463,9 @@
             "description": "PHPDoc parser with support for nullable, intersection and generic types",
             "support": {
                 "issues": "https://github.com/phpstan/phpdoc-parser/issues",
-                "source": "https://github.com/phpstan/phpdoc-parser/tree/2.3.6"
+                "source": "https://github.com/phpstan/phpdoc-parser/tree/2.5.1"
             },
-            "time": "2026-09-27T20:07:45+00:00",
-            "published-time": "2026-09-27T20:08:57+00:00"
+            "time": "2026-11-28T13:46:42+00:00"
         },
         {
             "name": "psr/simple-cache",
@@ -524,8 +516,7 @@
             "support": {
                 "source": "https://github.com/php-fig/simple-cache/tree/3.0.0"
             },
-            "time": "2021-10-29T13:26:27+00:00",
-            "published-time": "2021-10-29T13:27:19+00:00"
+            "time": "2021-10-29T13:26:27+00:00"
         },
         {
             "name": "symfony/polyfill-iconv",
@@ -609,21 +600,20 @@
                     "type": "tidelift"
                 }
             ],
-            "time": "2026-09-29T06:25:14+00:00",
-            "published-time": "2026-09-30T10:23:39+00:00"
+            "time": "2026-09-29T06:25:14+00:00"
         },
         {
             "name": "symfony/polyfill-intl-grapheme",
-            "version": "v1.43.0",
+            "version": "v1.43.3",
             "source": {
                 "type": "git",
                 "url": "https://github.com/symfony/polyfill-intl-grapheme.git",
-                "reference": "5cac8f4db97208823aa353f59a01faad2da52c75"
+                "reference": "5a8f33c87aeecffce24e721b5064fab05f4becf8"
             },
             "dist": {
                 "type": "zip",
-                "url": "https://api.github.com/repos/symfony/polyfill-intl-grapheme/zipball/5cac8f4db97208823aa353f59a01faad2da52c75",
-                "reference": "5cac8f4db97208823aa353f59a01faad2da52c75",
+                "url": "https://api.github.com/repos/symfony/polyfill-intl-grapheme/zipball/5a8f33c87aeecffce24e721b5064fab05f4becf8",
+                "reference": "5a8f33c87aeecffce24e721b5064fab05f4becf8",
                 "shasum": ""
             },
             "require": {
@@ -672,7 +662,7 @@
                 "shim"
             ],
             "support": {
-                "source": "https://github.com/symfony/polyfill-intl-grapheme/tree/v1.43.0"
+                "source": "https://github.com/symfony/polyfill-intl-grapheme/tree/v1.43.3"
             },
             "funding": [
                 {
@@ -692,8 +682,7 @@
                     "type": "tidelift"
                 }
             ],
-            "time": "2026-09-25T15:46:47+00:00",
-            "published-time": "2026-09-30T10:23:37+00:00"
+            "time": "2026-10-15T09:18:53+00:00"
         },
         {
             "name": "symfony/polyfill-intl-normalizer",
@@ -778,21 +767,20 @@
                     "type": "tidelift"
                 }
             ],
-            "time": "2026-09-23T22:02:09+00:00",
-            "published-time": "2026-09-30T10:23:47+00:00"
+            "time": "2026-09-23T22:02:09+00:00"
         },
         {
             "name": "symfony/polyfill-mbstring",
-            "version": "v1.43.0",
+            "version": "v1.43.3",
             "source": {
                 "type": "git",
                 "url": "https://github.com/symfony/polyfill-mbstring.git",
-                "reference": "4d5d331bf731e0aedbc6b2f5e61135b7b7996a72"
+                "reference": "122889ed24dc000165bcbfd77ec412f15cbdfc6a"
             },
             "dist": {
                 "type": "zip",
-                "url": "https://api.github.com/repos/symfony/polyfill-mbstring/zipball/4d5d331bf731e0aedbc6b2f5e61135b7b7996a72",
-                "reference": "4d5d331bf731e0aedbc6b2f5e61135b7b7996a72",
+                "url": "https://api.github.com/repos/symfony/polyfill-mbstring/zipball/122889ed24dc000165bcbfd77ec412f15cbdfc6a",
+                "reference": "122889ed24dc000165bcbfd77ec412f15cbdfc6a",
                 "shasum": ""
             },
             "require": {
@@ -844,7 +832,7 @@
                 "shim"
             ],
             "support": {
-                "source": "https://github.com/symfony/polyfill-mbstring/tree/v1.43.0"
+                "source": "https://github.com/symfony/polyfill-mbstring/tree/v1.43.3"
             },
             "funding": [
                 {
@@ -864,8 +852,7 @@
                     "type": "tidelift"
                 }
             ],
-            "time": "2026-09-24T15:19:04+00:00",
-            "published-time": "2026-09-30T10:23:35+00:00"
+            "time": "2026-10-28T09:35:49+00:00"
         },
         {
             "name": "symfony/polyfill-php72",
@@ -930,56 +917,7 @@
                     "type": "tidelift"
                 }
             ],
-            "time": "2024-09-09T11:45:10+00:00",
-            "published-time": "2024-09-09T12:24:36+00:00"
-        },
-        {
-            "name": "voku/agent-decision",
-            "version": "0.1.0",
-            "source": {
-                "type": "git",
-                "url": "https://github.com/voku/agent-decision.git",
-                "reference": "d45933b969fd646e180b3ddd3f6e83981c10725b"
-            },
-            "dist": {
-                "type": "zip",
-                "url": "https://api.github.com/repos/voku/agent-decision/zipball/d45933b969fd646e180b3ddd3f6e83981c10725b",
-                "reference": "d45933b969fd646e180b3ddd3f6e83981c10725b",
-                "shasum": ""
-            },
-            "require": {
-                "php": "^8.3"
-            },
-            "require-dev": {
-                "friendsofphp/php-cs-fixer": "^3.95",
-                "phpstan/phpstan": "^2.1",
-                "phpunit/phpunit": "^12.0"
-            },
-            "type": "library",
-            "autoload": {
-                "psr-4": {
-                    "voku\\AgentDecision\\": "src/"
-                }
-            },
-            "notification-url": "https://packagist.org/downloads/",
-            "license": [
-                "MIT"
-            ],
-            "description": "Provider-neutral bounded decision advice with explicit human authority and privacy boundaries",
-            "homepage": "https://github.com/voku/agent-decision",
-            "keywords": [
-                "advisory",
-                "agents",
-                "decisions",
-                "php",
-                "provider-neutral"
-            ],
-            "support": {
-                "issues": "https://github.com/voku/agent-decision/issues",
-                "source": "https://github.com/voku/agent-decision/tree/0.1.0"
-            },
-            "time": "2026-11-15T15:42:00+00:00",
-            "published-time": "2026-11-15T15:43:01+00:00"
+            "time": "2024-09-09T11:45:10+00:00"
         },
         {
             "name": "voku/agent-edit",
@@ -1041,8 +979,7 @@
                 "issues": "https://github.com/voku/agent-edit/issues",
                 "source": "https://github.com/voku/agent-edit"
             },
-            "time": "2026-11-22T10:27:34+00:00",
-            "published-time": "2026-11-22T10:35:07+00:00"
+            "time": "2026-11-22T10:27:34+00:00"
         },
         {
             "name": "voku/agent-graph",
@@ -1094,21 +1031,20 @@
                 "issues": "https://github.com/voku/agent-graph/issues",
                 "source": "https://github.com/voku/agent-graph"
             },
-            "time": "2026-11-18T22:31:35+00:00",
-            "published-time": "2026-11-18T22:38:11+00:00"
+            "time": "2026-11-18T22:31:35+00:00"
         },
         {
             "name": "voku/agent-kanban",
-            "version": "0.4.9",
+            "version": "0.4.10",
             "source": {
                 "type": "git",
                 "url": "https://github.com/voku/agent-kanban.git",
-                "reference": "f1b5fa4128e77a678c2cf0a0b731729360378de5"
+                "reference": "6f5251e125106be59cea03b04e0b7361bb8e492b"
             },
             "dist": {
                 "type": "zip",
-                "url": "https://api.github.com/repos/voku/agent-kanban/zipball/f1b5fa4128e77a678c2cf0a0b731729360378de5",
-                "reference": "f1b5fa4128e77a678c2cf0a0b731729360378de5",
+                "url": "https://api.github.com/repos/voku/agent-kanban/zipball/6f5251e125106be59cea03b04e0b7361bb8e492b",
+                "reference": "6f5251e125106be59cea03b04e0b7361bb8e492b",
                 "shasum": ""
             },
             "require": {
@@ -1162,21 +1098,20 @@
                     "type": "github"
                 }
             ],
-            "time": "2026-11-28T20:57:05+00:00",
-            "published-time": "2026-11-28T20:59:13+00:00"
+            "time": "2026-11-29T11:34:51+00:00"
         },
         {
             "name": "voku/agent-learning",
-            "version": "0.23.1",
+            "version": "0.23.2",
             "source": {
                 "type": "git",
                 "url": "https://github.com/voku/agent-learning.git",
-                "reference": "fbce2147e660cfa93ac2e38a0012ad0d82877895"
+                "reference": "87c34d42c129b2ed7a0ef24c44c34c823a4e0bdb"
             },
             "dist": {
                 "type": "zip",
-                "url": "https://api.github.com/repos/voku/agent-learning/zipball/fbce2147e660cfa93ac2e38a0012ad0d82877895",
-                "reference": "fbce2147e660cfa93ac2e38a0012ad0d82877895",
+                "url": "https://api.github.com/repos/voku/agent-learning/zipball/87c34d42c129b2ed7a0ef24c44c34c823a4e0bdb",
+                "reference": "87c34d42c129b2ed7a0ef24c44c34c823a4e0bdb",
                 "shasum": ""
             },
             "require": {
@@ -1231,31 +1166,29 @@
                     "type": "github"
                 }
             ],
-            "time": "2026-11-29T03:47:22+00:00",
-            "published-time": "2026-11-29T03:54:53+00:00"
+            "time": "2026-11-29T10:10:43+00:00"
         },
         {
             "name": "voku/agent-loop",
-            "version": "0.20.112",
+            "version": "0.21.2",
             "source": {
                 "type": "git",
                 "url": "https://github.com/voku/agent-loop.git",
-                "reference": "905a4f3406f67d5ca2089c6ee3861b608b61ffb5"
+                "reference": "8e85067f6ae3fe0645efb8efbd3e2fabc8aee059"
             },
             "dist": {
                 "type": "zip",
-                "url": "https://api.github.com/repos/voku/agent-loop/zipball/905a4f3406f67d5ca2089c6ee3861b608b61ffb5",
-                "reference": "905a4f3406f67d5ca2089c6ee3861b608b61ffb5",
+                "url": "https://api.github.com/repos/voku/agent-loop/zipball/8e85067f6ae3fe0645efb8efbd3e2fabc8aee059",
+                "reference": "8e85067f6ae3fe0645efb8efbd3e2fabc8aee059",
                 "shasum": ""
             },
             "require": {
                 "helgesverre/toon": "^3.1",
                 "php": "^8.3",
-                "voku/agent-decision": "^0.1.0",
                 "voku/agent-edit": "^0.8.2",
                 "voku/agent-kanban": "^0.4.6",
                 "voku/agent-learning": "^0.22.0 || ^0.23.0",
-                "voku/agent-map": "^0.25.3",
+                "voku/agent-map": "^0.25.4",
                 "voku/agent-recall-compiler": "^0.29.11",
                 "voku/agent-session": "^0.7.2",
                 "voku/portable-utf8": "^6.1"
@@ -1279,7 +1212,7 @@
             "type": "library",
             "extra": {
                 "branch-alias": {
-                    "dev-main": "0.20.x-dev"
+                    "dev-main": "0.21.x-dev"
                 }
             },
             "autoload": {
@@ -1297,7 +1230,7 @@
                     "homepage": "https://github.com/voku"
                 }
             ],
-            "description": "Unified Composer CLI for the governed coding-agent loop: edit orchestration, board, session, recall, review, learning, memory review, and verification.",
+            "description": "Keep coding-agent work moving: a local PHP 8.3+ CLI that holds each task to an approved Contract, deterministic validation and independent review, so 'done' needs evidence.",
             "homepage": "https://github.com/voku/agent-loop",
             "keywords": [
                 "Agent",
@@ -1320,8 +1253,7 @@
                     "type": "github"
                 }
             ],
-            "time": "2026-11-29T04:05:58+00:00",
-            "published-time": "2026-11-29T04:09:25+00:00"
+            "time": "2026-11-29T11:36:12+00:00"
         },
         {
             "name": "voku/agent-map",
@@ -1396,8 +1328,7 @@
                     "type": "github"
                 }
             ],
-            "time": "2026-11-29T06:04:28+00:00",
-            "published-time": "2026-11-29T06:15:12+00:00"
+            "time": "2026-11-29T06:04:28+00:00"
         },
         {
             "name": "voku/agent-recall-compiler",
@@ -1464,8 +1395,7 @@
                     "type": "github"
                 }
             ],
-            "time": "2026-11-29T02:47:24+00:00",
-            "published-time": "2026-11-29T03:01:05+00:00"
+            "time": "2026-11-29T02:47:24+00:00"
         },
         {
             "name": "voku/agent-session",
@@ -1535,28 +1465,27 @@
                     "type": "github"
                 }
             ],
-            "time": "2026-10-24T21:03:23+00:00",
-            "published-time": "2026-10-24T21:06:49+00:00"
+            "time": "2026-10-24T21:03:23+00:00"
         },
         {
             "name": "voku/agent-ui",
-            "version": "0.20.9",
+            "version": "0.21.0",
             "source": {
                 "type": "git",
                 "url": "https://github.com/voku/agent-ui.git",
-                "reference": "7377e2a0307f4a9fa9341722cdea89c49388bad9"
+                "reference": "1bf7cb646c0bacfd42b67c9677af67bca40d67fd"
             },
             "dist": {
                 "type": "zip",
-                "url": "https://api.github.com/repos/voku/agent-ui/zipball/7377e2a0307f4a9fa9341722cdea89c49388bad9",
-                "reference": "7377e2a0307f4a9fa9341722cdea89c49388bad9",
+                "url": "https://api.github.com/repos/voku/agent-ui/zipball/1bf7cb646c0bacfd42b67c9677af67bca40d67fd",
+                "reference": "1bf7cb646c0bacfd42b67c9677af67bca40d67fd",
                 "shasum": ""
             },
             "require": {
                 "php": "^8.3",
                 "voku/agent-kanban": "^0.4.9",
                 "voku/agent-learning": "^0.23.0",
-                "voku/agent-loop": "^0.20.112",
+                "voku/agent-loop": "^0.21.0",
                 "voku/agent-map": "^0.22.3 || ^0.23.0 || ^0.24.0 || ^0.25.0",
                 "voku/agent-recall-compiler": "^0.29.5"
             },
@@ -1615,8 +1544,7 @@
                     "type": "github"
                 }
             ],
-            "time": "2026-11-29T06:03:22+00:00",
-            "published-time": "2026-11-29T06:09:18+00:00"
+            "time": "2026-11-29T11:49:43+00:00"
         },
         {
             "name": "voku/portable-ascii",
@@ -1690,21 +1618,20 @@
                     "type": "tidelift"
                 }
             ],
-            "time": "2026-04-26T05:33:54+00:00",
-            "published-time": "2026-04-26T05:43:38+00:00"
+            "time": "2026-04-26T05:33:54+00:00"
         },
         {
             "name": "voku/portable-utf8",
-            "version": "6.1.1",
+            "version": "6.1.2",
             "source": {
                 "type": "git",
                 "url": "https://github.com/voku/portable-utf8.git",
-                "reference": "837e32cd4b166320cc3e70e3ffe1ba413e81ee46"
+                "reference": "c072f687403282e752fba14e432127ed9b6013cb"
             },
             "dist": {
                 "type": "zip",
-                "url": "https://api.github.com/repos/voku/portable-utf8/zipball/837e32cd4b166320cc3e70e3ffe1ba413e81ee46",
-                "reference": "837e32cd4b166320cc3e70e3ffe1ba413e81ee46",
+                "url": "https://api.github.com/repos/voku/portable-utf8/zipball/c072f687403282e752fba14e432127ed9b6013cb",
+                "reference": "c072f687403282e752fba14e432127ed9b6013cb",
                 "shasum": ""
             },
             "require": {
@@ -1766,7 +1693,7 @@
             ],
             "support": {
                 "issues": "https://github.com/voku/portable-utf8/issues",
-                "source": "https://github.com/voku/portable-utf8/tree/6.1.1"
+                "source": "https://github.com/voku/portable-utf8/tree/6.1.2"
             },
             "funding": [
                 {
@@ -1790,8 +1717,7 @@
                     "type": "tidelift"
                 }
             ],
-            "time": "2026-04-17T02:42:01+00:00",
-            "published-time": "2026-04-17T02:42:57+00:00"
+            "time": "2026-11-29T03:34:38+00:00"
         },
         {
             "name": "voku/simple-cache",
@@ -1871,8 +1797,7 @@
                     "type": "tidelift"
                 }
             ],
-            "time": "2026-04-24T00:48:22+00:00",
-            "published-time": "2026-04-24T00:49:08+00:00"
+            "time": "2026-04-24T00:48:22+00:00"
         },
         {
             "name": "voku/simple-php-code-parser",
@@ -1943,8 +1868,7 @@
                     "type": "patreon"
                 }
             ],
-            "time": "2026-10-09T09:16:13+00:00",
-            "published-time": "2026-10-09T09:17:31+00:00"
+            "time": "2026-10-09T09:16:13+00:00"
         },
         {
             "name": "voku/stop-words",
@@ -1991,21 +1915,20 @@
                 "issues": "https://github.com/voku/stop-words/issues",
                 "source": "https://github.com/voku/stop-words/tree/master"
             },
-            "time": "2018-11-23T01:37:27+00:00",
-            "published-time": "2018-11-23T01:38:10+00:00"
+            "time": "2018-11-23T01:37:27+00:00"
         },
         {
             "name": "webmozart/assert",
-            "version": "2.5.0",
+            "version": "2.5.1",
             "source": {
                 "type": "git",
                 "url": "https://github.com/webmozarts/assert.git",
-                "reference": "8a163706bbcac613733dba03f51e13b5eb1bb819"
+                "reference": "e578132c01bd0c64108386ab20d8217cd175ddec"
             },
             "dist": {
                 "type": "zip",
-                "url": "https://api.github.com/repos/webmozarts/assert/zipball/8a163706bbcac613733dba03f51e13b5eb1bb819",
-                "reference": "8a163706bbcac613733dba03f51e13b5eb1bb819",
+                "url": "https://api.github.com/repos/webmozarts/assert/zipball/e578132c01bd0c64108386ab20d8217cd175ddec",
+                "reference": "e578132c01bd0c64108386ab20d8217cd175ddec",
                 "shasum": ""
             },
             "require": {
@@ -2056,10 +1979,9 @@
             ],
             "support": {
                 "issues": "https://github.com/webmozarts/assert/issues",
-                "source": "https://github.com/webmozarts/assert/tree/2.5.0"
+                "source": "https://github.com/webmozarts/assert/tree/2.5.1"
             },
-            "time": "2026-10-05T23:14:19+00:00",
-            "published-time": "2026-10-05T23:14:25+00:00"
+            "time": "2026-11-15T13:41:13+00:00"
         }
     ],
     "packages-dev": [],
@@ -2075,5 +1997,5 @@
     "platform-overrides": {
         "php": "8.3.0"
     },
-    "plugin-api-version": "2.11.0"
+    "plugin-api-version": "2.6.0"
 }

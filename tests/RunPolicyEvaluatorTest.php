@@ -38,6 +38,40 @@ final class RunPolicyEvaluatorTest extends TestCase
         }
     }
 
+    /**
+     * GH-1241: a Contract-level retirement of the current revision is terminal with or without a
+     * Run, and whatever revision an older Run was bound to; one for another revision is not.
+     */
+    public function testContractRetirementOfTheCurrentRevisionIsTerminal(): void
+    {
+        foreach (['planned' => null, 'governed' => 1] as $mode => $runRevision) {
+            $references = $this->references(
+                contract: 'rejected',
+                approval: 'missing',
+                session: 'missing',
+                recall: 'missing',
+                executionContract: 'not_required',
+                verification: 'pending_close',
+                review: 'missing',
+                learning: 'unavailable',
+            );
+            $references['contract'] += ['revision' => 2, 'run_revision' => $runRevision, 'rejected_by' => 'lars', 'rejection_kind' => 'rejection'];
+            $references['retirement'] = ['owner' => 'agent-loop', 'state' => 'retired', 'scope' => 'contract', 'contract_revision' => 2];
+            $disagreements = $runRevision === null ? [] : [['code' => 'run.contract_revision_mismatch', 'owner' => 'agent-loop', 'message' => 'Run is on revision 1.']];
+            $policy = (new RunPolicyEvaluator())->evaluate('ABC-123', $mode, $references, $disagreements);
+
+            self::assertSame('retired', $policy->state, $mode);
+            self::assertSame('none', $policy->nextAction, $mode);
+            self::assertSame('none', $policy->nextActionKind, $mode);
+            self::assertSame([], $policy->blockers, $mode);
+            self::assertFalse($policy->mutationAllowed, $mode);
+
+            $references['retirement']['contract_revision'] = 1;
+            $policy = (new RunPolicyEvaluator())->evaluate('ABC-123', $mode, $references, $disagreements);
+            self::assertNotSame('retired', $policy->state, 'A retirement of another revision does not end the task (' . $mode . ').');
+        }
+    }
+
     public function testChangeRequestStillRoutesToAnAgentFillableRevision(): void
     {
         $references = $this->references(

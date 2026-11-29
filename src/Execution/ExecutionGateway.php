@@ -1900,13 +1900,15 @@ final readonly class ExecutionGateway
         }
 
         $roleCapabilities = $stage->roleId === null ? [] : $plan->role($stage->roleId)->requiredCapabilities;
-        if (in_array('review', $roleCapabilities, true) || in_array('architecture-review', $roleCapabilities, true)) {
+        // The same predicate ExecutionStageResultAuthority uses to accept observations.
+        $mayRecordObservations = in_array('review', $roleCapabilities, true) || in_array('architecture-review', $roleCapabilities, true);
+        if ($mayRecordObservations) {
             $lines[] = '';
             $lines[] = 'Review the complete raw diff against the approved Contract and task evidence.';
             $lines[] = 'Before returning PASS, list every changed candidate file path in artifact_references; the owner checks that this set covers the complete governed diff.';
             $lines[] = 'For CHANGES_REQUIRED, artifact_references must hold at least one file that exists in the current candidate, ideally the files your findings are about (any existing candidate file when the diff only deletes files); a path named only in the summary, an exclusion, or a deleted-file: entry alone is refused as MISSING_EVIDENCE.';
             $lines[] = 'artifact_references entries are workspace-relative paths, not owner evidence IDs; use deleted-file:<path> for a path removed from the candidate. On pipeline submit each entry is one --artifact <path>; a PASS may instead exclude a changed file with --exclude-artifact <path>=<reason>.';
-            $lines[] = 'A PASS summary is not a record: pass each non-blocking finding (known limit, nit, follow-up) as its own --observation on pipeline submit, so finish routes it to Learning or a follow-up.';
+            $lines[] = 'A PASS summary is not a record: pass each non-blocking finding (known limit, nit, follow-up) as its own --observation on pipeline submit, or as one entry of the completion marker\'s observations list, so finish routes it to Learning or a follow-up. Leave observations empty for CHANGES_REQUIRED: a blocking finding is not an observation.';
         }
 
         if ($stage->contextPolicy === ExecutionContextPolicy::FRESH_REQUIRED) {
@@ -1933,7 +1935,7 @@ final readonly class ExecutionGateway
         $lines[] = '# Completion protocol';
         $lines[] = 'Your final non-empty output line must start with the exact marker below and contain one JSON object on the same line.';
         $lines[] = 'Allowed outcomes for this stage: ' . $outcomes;
-        $lines[] = self::COMPLETION_MARKER . '{"outcome":"<allowed-outcome>","summary":"' . self::COMPLETION_SUMMARY_PLACEHOLDER . '","artifact_references":[],"validation_references":[]}';
+        $lines[] = self::COMPLETION_MARKER . '{"outcome":"<allowed-outcome>","summary":"' . self::COMPLETION_SUMMARY_PLACEHOLDER . '","artifact_references":[],"validation_references":[]' . ($mayRecordObservations ? ',"observations":[]' : '') . '}';
         $lines[] = 'Do not place Markdown fences around that final line. The marker is transport syntax, not workflow approval.';
 
         if ($executionContract !== null) {

@@ -30,6 +30,9 @@
     "validated_conclusion": "Escaping every warning at InitConfigLoader::load() closed the warning channel for current and future readers (probe-verified), while the separate status-line channel (paths.* roots) still forges lines. Treat config-derived text in CLI lines as one defect class: fix it at the channel's single aggregation point, add a forged-line regression test per channel, and do not claim coverage beyond the escaped channel.",
     "confidence": "high",
     "validation_status": "validated",
-    "status": "validated",
-    "sensitivity": "public"
+    "status": "archived",
+    "sensitivity": "public",
+    "status_reason": "Resolved in code: configured paths.* roots are printed as escaped single lines in setup status/validate (#1282 GH-1225-PATHS) and setup doctor/sync commands (#1299 GH-1225-REST). Dream review 2026-11-29.",
+    "status_changed_by": "Lars Moelleken",
+    "status_changed_at": "2026-11-29T10:44:39+00:00"
 }

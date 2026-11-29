@@ -71,7 +71,22 @@ final readonly class TaskContract
          * @var array{kind: string, paths: list<string>, patterns: list<string>, added_by: string}|null
          */
         public ?array $scopeExtension = null,
+        /**
+         * Who retired this rejected revision: a final, attributed end of the task's governed work
+         * (`workflow retire --revision`). Only a rejection, never a change request, can be retired.
+         */
+        public ?string $retiredBy = null,
+        public ?string $retiredAt = null,
+        public ?string $retirementReason = null,
+        /** Who entered the retirement, when it was not the decision-maker; attribution, not authentication. */
+        public ?string $retirementRecordedBy = null,
     ) {
+    }
+
+    /** Whether a human retired this rejected revision; a retired revision cannot be re-planned. */
+    public function isRetired(): bool
+    {
+        return $this->retiredBy !== null;
     }
 
     /**
@@ -167,6 +182,11 @@ final readonly class TaskContract
             + ($this->approvalCarriedFromRevision === null ? [] : [
                 'approval_carried_from_revision' => $this->approvalCarriedFromRevision,
                 'scope_extension' => $this->scopeExtension,
-            ]);
+            ])
+            + ($this->retiredBy === null ? [] : [
+                'retired_by' => $this->retiredBy,
+                'retired_at' => $this->retiredAt,
+                'retirement_reason' => $this->retirementReason,
+            ] + ($this->retirementRecordedBy === null ? [] : ['retirement_recorded_by' => $this->retirementRecordedBy]));
     }
 }

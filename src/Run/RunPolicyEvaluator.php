@@ -51,7 +51,9 @@ final readonly class RunPolicyEvaluator
     private function state(string $mode, array $references, array $disagreements): string
     {
         if ($this->referenceState($references, 'retirement') === 'retired'
-            && $this->runMatchesCurrentContract($references)) {
+            && (($references['retirement']['scope'] ?? null) === 'contract'
+                ? $this->retiresCurrentContract($references)
+                : $this->runMatchesCurrentContract($references))) {
             return 'retired';
         }
         $blockingDisagreements = array_values(array_filter(
@@ -177,12 +179,24 @@ final readonly class RunPolicyEvaluator
                 && !($pendingExecutionReview && $disagreement['code'] === 'review.report_invalid'),
         ));
         if ($blockingDisagreements !== []) {
-            if ($blockingDisagreements[0]['code'] === RunManifestProjector::COMPLETED_WITHOUT_GOVERNANCE_EVIDENCE) {
+            $completedWithoutEvidence = null;
+            $otherCodes = [];
+            foreach ($blockingDisagreements as $disagreement) {
+                if ($disagreement['code'] === RunManifestProjector::COMPLETED_WITHOUT_GOVERNANCE_EVIDENCE) {
+                    $completedWithoutEvidence ??= $disagreement;
+                } else {
+                    $otherCodes[] = $disagreement['code'];
+                }
+            }
+            if ($completedWithoutEvidence !== null) {
                 // Finished-looking work without a Contract is neither new work (PLAN)
                 // nor an artifact an agent can repair: keeping it closed or reopening
-                // it is a human decision, like a rejected Contract (GH-1156).
+                // it is a human decision, like a rejected Contract (GH-1156). The
+                // decision wins wherever it sorts, and the blockers it outranks stay
+                // named instead of hidden (GH-1325).
                 return [
-                    'action' => $blockingDisagreements[0]['message'],
+                    'action' => $completedWithoutEvidence['message']
+                        . ($otherCodes === [] ? '' : ' Also blocked by: ' . implode(', ', array_values(array_unique($otherCodes))) . '.'),
                     'kind' => RunPolicyEvaluation::KIND_DECISION_REQUIRED,
                     'invocation' => null,
                 ];
@@ -451,6 +465,14 @@ final readonly class RunPolicyEvaluator
                 ? $this->command('agent-loop', ['session', 'close', $sessionId, '--status', 'dropped'])
                 : $this->command('agent-loop', ['workflow', 'status', $taskId, '--format=json']);
         }
+        if (
+            $this->referenceState($references, 'contract') === 'missing'
+            && $this->referenceState($references, 'board') === RunManifestProjector::ARCHIVED_COMPLETED
+        ) {
+            // A human archived the card as completed work: nothing is left to do, and no
+            // completion is claimed for Loop either (GH-1325). Restoring the card reopens it.
+            return ['action' => 'none', 'kind' => RunPolicyEvaluation::KIND_NONE, 'invocation' => null];
+        }
         if ($this->referenceState($references, 'contract') === 'missing') {
             return $this->command(
                 'agent-loop',
@@ -608,24 +630,9 @@ final readonly class RunPolicyEvaluator
             // Recorded review observations make no_durable_learning a refused
             // choice, so the template does not offer it.
             $observed = ($references['learning']['review_observations'] ?? $references['verification']['learning_disposition']['review_observations'] ?? []) !== [];
+            $invocation = RunLearningDispositionTemplate::invocation($taskId, $observed);
 
-            return $this->command(
-                'agent-loop',
-                [
-                    'finish',
-                    $taskId,
-                    '--learning',
-                    $observed ? '<findings_recorded|follow_up_required>' : '<no_durable_learning|findings_recorded|follow_up_required>',
-                    '--by',
-                    '<actor>',
-                    '[--finding',
-                    '<finding-id>',
-                    '...]',
-                    '[--follow-up-ref',
-                    '<follow-up-ref>]',
-                ],
-                true,
-            );
+            return $this->command($invocation->executable, $invocation->arguments, $invocation->template);
         }
         if ($this->referenceState($references, 'verification') === 'blocked') {
             $action = $this->referenceAction($references, 'verification');
@@ -793,6 +800,20 @@ final readonly class RunPolicyEvaluator
             'owner' => 'agent-loop',
             'message' => 'Lifecycle policy is blocked by current owner facts.',
         ]];
+    }
+
+    /**
+     * A Contract-level retirement ends the task when it retired exactly the current revision, with or
+     * without a Run, and whatever revision an older Run was bound to.
+     *
+     * @param array<string, array<string, mixed>> $references
+     */
+    private function retiresCurrentContract(array $references): bool
+    {
+        $retiredRevision = $references['retirement']['contract_revision'] ?? null;
+
+        return is_int($retiredRevision)
+            && $retiredRevision === ($references['contract']['revision'] ?? null);
     }
 
     /** @param array<string, array<string, mixed>> $references */

@@ -13,6 +13,7 @@ use voku\AgentLoop\Execution\ExecutionStageKind;
 use voku\AgentLoop\PathResolver;
 use voku\AgentLoop\Run\GovernedRunStore;
 use voku\AgentLoop\Run\RunManifest;
+use voku\AgentLoop\Run\RunManifestProjector;
 use voku\AgentLoop\Run\RunPolicyEvaluation;
 use voku\AgentLoop\Run\RunPolicyEvaluator;
 
@@ -292,8 +293,8 @@ final readonly class WorkflowHumanDecisionProjector
         if ($contract === null || $contract->status !== TaskContract::REJECTED || $contract->rejectionKind === TaskContract::CHANGE_REQUEST) {
             return null;
         }
-        // Retirement is a real choice only for a Run the owner would still retire:
-        // one that exists and was neither retired nor closed.
+        // Retiring the rejected revision is always a real choice until it is recorded; it also
+        // retires a Run the owner would still retire: one that exists and was neither retired nor closed.
         $runRetirable = (new GovernedRunStore($this->rootPath))->find($taskId) !== null
             && (new TaskContractStore($this->rootPath))->runStillOpenFor($contract);
 
@@ -310,6 +311,7 @@ final readonly class WorkflowHumanDecisionProjector
                 'goal' => $contract->goal,
                 'scope' => $contract->scope,
                 'governed_run_retirable' => $runRetirable,
+                'contract_retirable' => !$contract->isRetired(),
             ],
         );
     }
@@ -349,7 +351,15 @@ final readonly class WorkflowHumanDecisionProjector
             'human_authority',
             $taskId,
             $nextAction,
-            ['blockers' => $blockers],
+            [
+                'blockers' => $blockers,
+                // The card offers keep and reopen for this gate (GH-1325).
+                'completed_without_governance_evidence' => in_array(
+                    RunManifestProjector::COMPLETED_WITHOUT_GOVERNANCE_EVIDENCE,
+                    array_column($blockers, 'code'),
+                    true,
+                ),
+            ],
         );
     }
 

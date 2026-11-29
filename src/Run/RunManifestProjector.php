@@ -7,6 +7,7 @@ namespace voku\AgentLoop\Run;
 use RuntimeException;
 use Throwable;
 use voku\AgentKanban\Config\BoardConfig;
+use voku\AgentKanban\Domain\ArchiveDisposition;
 use voku\AgentKanban\Domain\CardId;
 use voku\AgentKanban\Exception\ValidationException;
 use voku\AgentKanban\Repository\BoardConfigurationMode;
@@ -35,6 +36,7 @@ use voku\AgentLoop\Workflow\EditResidueWork;
 use voku\AgentLoop\Workflow\WorkflowCloseReadiness;
 use voku\AgentLoop\Workflow\WorkflowCloseReadinessInspector;
 use voku\AgentLoop\Workflow\WorkflowLearningRoot;
+use voku\AgentLoop\Workflow\Transparency\ReviewDetail;
 use voku\AgentLoop\Workflow\WorkflowReviewReportReader;
 use voku\AgentMap\Inspect\MapReadiness;
 use voku\AgentMap\Inspect\MapReadinessInspector;
@@ -55,6 +57,8 @@ final class RunManifestProjector
 {
     /** Disagreement code for a card past DOING that has no Contract, governed Run or receipt (GH-1156). */
     public const string COMPLETED_WITHOUT_GOVERNANCE_EVIDENCE = 'board.completed_without_governance_evidence';
+    /** Board reference state of a card a human archived with the `completed` disposition. */
+    public const string ARCHIVED_COMPLETED = 'archived_completed';
 
     private bool $batchProjectionActive = false;
 
@@ -147,6 +151,9 @@ final class RunManifestProjector
             : null;
 
         $mapReadiness = $this->mapReadiness();
+        // One read of the blind-spot report per projection: the review
+        // reference and the verification alignment guard must agree.
+        $reviewDetail = (new WorkflowReviewReportReader($this->rootPath))->detail($taskId);
         $references = [
             'board' => $this->boardReference($taskId, $contract, $run, $session, $disagreements),
             'session' => $this->sessionReference($session, $run),
@@ -160,10 +167,10 @@ final class RunManifestProjector
             'edit' => $this->editReference($taskId),
             'verification' => $closedRun !== null
                 ? $this->closedVerificationReference($closedRun)
-                : $this->verificationReference($taskId, $run, $contract, $session, $disagreements),
+                : $this->verificationReference($taskId, $run, $contract, $session, $reviewDetail, $disagreements),
             'review' => $closedRun !== null
                 ? $this->closedReviewReference($closedRun, $disagreements)
-                : $this->reviewReference($taskId, $disagreements),
+                : $this->reviewReference($taskId, $reviewDetail, $disagreements),
             'learning' => $closedRun !== null
                 ? $this->closedLearningReference($closedRun)
                 : $this->learningReference($run, $contract, $session, $disagreements),
@@ -189,7 +196,23 @@ final class RunManifestProjector
         }
 
         $retirement = $run === null ? null : (new RunRetirementStore($this->rootPath))->findForRun($run);
-        if ($retirement !== null) {
+        if ($contract !== null && $contract->isRetired()) {
+            // A human retired the current rejected revision: that Contract-level decision is the
+            // task's terminal state, with or without a Run, and outranks a Run-level retirement.
+            $references['retirement'] = [
+                'owner' => 'agent-loop',
+                'state' => 'retired',
+                'observation_mode' => 'checked',
+                'scope' => 'contract',
+                'contract_revision' => $contract->revision,
+                'status' => 'abandoned',
+                'reason' => $contract->retirementReason,
+                'retired_by' => $contract->retiredBy,
+                'retired_at' => $contract->retiredAt,
+                'recorded_by' => $contract->retirementRecordedBy,
+                'run_id' => $retirement?->runId,
+            ];
+        } elseif ($retirement !== null) {
             $references['retirement'] = [
                 'owner' => 'agent-loop',
                 'state' => 'retired',
@@ -401,6 +424,26 @@ final class RunManifestProjector
                     }
                 }
             }
+            if (
+                $context !== null
+                && $contract === null
+                && $run === null
+                && !$context->repository->exists($cardId)
+                && $context->repository->archivedDisposition($cardId) === ArchiveDisposition::COMPLETED
+            ) {
+                // A human archived the card as completed work (GH-1325). Loop still holds no
+                // Contract, Run or receipt for it and reconstructs none; the task is simply
+                // not asked about again. A disposition the owner cannot read throws and lands
+                // in board.unreadable below; no disposition or `dropped` stays not_linked.
+                return [
+                    'owner' => 'agent-kanban',
+                    'state' => self::ARCHIVED_COMPLETED,
+                    'observation_mode' => 'checked',
+                    'card_id' => $taskId,
+                    'archive_disposition' => ArchiveDisposition::COMPLETED->value,
+                    'configuration' => $configuration,
+                ];
+            }
             if ($context === null || !$context->repository->exists($cardId)) {
                 return [
                     'owner' => 'agent-kanban',
@@ -444,12 +487,14 @@ final class RunManifestProjector
                     'message' => sprintf(
                         'Default Kanban card %s is in VERIFY (status: %s), but agent-loop has no Contract, governed Run '
                         . 'or verification receipt for it. That historical governance evidence is unavailable and is '
-                        . 'not reconstructed. A human decides: keep the card as completed work (no lifecycle action), '
-                        . 'or reopen it explicitly by moving the card back to DOING (agent-loop board card move %s '
-                        . '--to=DOING) and planning a new Contract with agent-loop workflow plan %s, which needs its '
-                        . 'own approval.',
+                        . 'not reconstructed. A human decides: keep the card as completed work by archiving it '
+                        . '(agent-loop board card archive %s --disposition=completed; no Contract, Run or receipt is '
+                        . 'created), or reopen it explicitly by moving the card back to DOING (agent-loop board card '
+                        . 'move %s --to=DOING) and planning a new Contract with agent-loop workflow plan %s, which needs '
+                        . 'its own approval.',
                         $taskId,
                         $card->status->toString(),
+                        $taskId,
                         $taskId,
                         $taskId,
                     ),
@@ -911,6 +956,7 @@ final class RunManifestProjector
         ?GovernedRun $run,
         ?TaskContract $contract,
         ?Session $session,
+        ReviewDetail $reviewDetail,
         array &$disagreements,
     ): array {
         $store = new RunVerificationReceiptStore($this->rootPath);
@@ -1052,6 +1098,23 @@ final class RunManifestProjector
                 ? $this->recallOutcomeDraftPath($taskId)
                 : null;
             $action = $this->closeReadinessAction($taskId, $readiness, $recallOutcomeDraft);
+            $actionInvocation = $this->closeReadinessInvocation($taskId, $readiness);
+            if (
+                (($failure['gate'] ?? null) === 'learning_authority' || $readiness->firstFailureIsStaleLearningBinding())
+                && in_array($reviewDetail->lifecycleStatus, ['ok', 'warn'], true)
+            ) {
+                // A named actor records the Learning decision again: after a
+                // reserved standing: actor (no authority) or for a decision
+                // bound to an older evidence boundary (stale evidence, still
+                // reported as integrity). finish --learning needs the exact
+                // current review acknowledged first (ok/warn), which is also
+                // when the policy reaches its Learning template; the Learning
+                // reference carries the same observations, so both name one
+                // command (#1252). Before that the review route leads.
+                $template = RunLearningDispositionTemplate::invocation($taskId, $this->reviewObservations($taskId, $run) !== []);
+                $action = RunLearningDispositionTemplate::action($template);
+                $actionInvocation = $template->toArray();
+            }
 
             $reference = [
                 'owner' => 'agent-loop',
@@ -1060,7 +1123,7 @@ final class RunManifestProjector
                 'gate' => $failure['gate'] ?? 'unknown',
                 'reason' => $failure['detail'] ?? 'workflow close readiness failed without detail',
                 'action' => $action,
-                'action_invocation' => $this->closeReadinessInvocation($taskId, $readiness),
+                'action_invocation' => $actionInvocation,
                 'recall_outcome_draft' => $recallOutcomeDraft,
                 'repair_action' => $repairAction,
                 'repair_invocation' => $repairAction !== null
@@ -1354,10 +1417,8 @@ final class RunManifestProjector
      * @param list<array{code: string, owner: string, message: string, repair_action?: string, repair_invocation?: array{executable: non-empty-string, arguments: list<string>, template: bool}}> $disagreements
      * @return array<string, mixed>
      */
-    private function reviewReference(string $taskId, array &$disagreements): array
+    private function reviewReference(string $taskId, ReviewDetail $report, array &$disagreements): array
     {
-        $reader = new WorkflowReviewReportReader($this->rootPath);
-        $report = $reader->detail($taskId);
         if (!$report->exists) {
             return [
                 'owner' => 'agent-recall-compiler',

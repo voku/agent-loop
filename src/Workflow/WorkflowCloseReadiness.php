@@ -19,6 +19,7 @@ final readonly class WorkflowCloseReadiness
      * @param list<array{gate: string, detail: string}> $gateFailures
      * @param list<array{command: string, status: string, exit_code: int|null, executed_at: string|null, recorded_by: string|null, duration_ms: int|null}> $validationObligations
      * @param list<string> $passedMessages
+     * @param array{gate: string, detail: string}|null $staleLearningBinding the integrity entry that reports a Learning decision bound to an older evidence boundary, if any
      */
     public function __construct(
         public ?PostExecutionEvidenceBoundary $boundary,
@@ -26,7 +27,17 @@ final readonly class WorkflowCloseReadiness
         public array $gateFailures,
         public array $validationObligations,
         public array $passedMessages,
+        public ?array $staleLearningBinding = null,
     ) {
+    }
+
+    /**
+     * Whether the first failure is the stale Learning binding: stale evidence
+     * that a named actor clears by recording the Learning decision again.
+     */
+    public function firstFailureIsStaleLearningBinding(): bool
+    {
+        return $this->staleLearningBinding !== null && $this->firstFailure() === $this->staleLearningBinding;
     }
 
     public function isReady(): bool

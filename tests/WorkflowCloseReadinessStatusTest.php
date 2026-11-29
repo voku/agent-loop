@@ -658,7 +658,107 @@ final class WorkflowCloseReadinessStatusTest extends TestCase
         $verification = $manifest['verification'];
         self::assertSame('integrity', $verification['gate'] ?? null);
         self::assertStringStartsWith('stale Learning decision: ', (string) ($verification['reason'] ?? ''));
-        self::assertNotSame('agent-loop pipeline status ABC-123 --format=json', $policy->nextAction);
+        // GH-1252 follow-up 1: the not-started pipeline does not take the
+        // route; the decision is re-taken first. With the review acknowledged
+        // the stale binding stays an integrity entry (stale evidence), and the
+        // verification reference names the policy's Learning template.
+        self::assertTrue($readiness->firstFailureIsStaleLearningBinding());
+        self::assertSame(RunPolicyEvaluation::KIND_COMMAND_TEMPLATE, $policy->nextActionKind);
+        self::assertSame(
+            'agent-loop finish ABC-123 --learning <no_durable_learning|findings_recorded|follow_up_required> --by <actor> [--finding <finding-id> ...] [--follow-up-ref <follow-up-ref>]',
+            $policy->nextAction,
+        );
+        self::assertSame($policy->nextAction, $verification['action'] ?? null);
+        self::assertNotNull($policy->nextActionInvocation);
+        self::assertSame($policy->nextActionInvocation->toArray(), $verification['action_invocation'] ?? null);
+    }
+
+    /** Before the acknowledgement the stale binding keeps workflow status, and the policy routes the acknowledgement. */
+    public function testStaleLearningBindingWithAnUnacknowledgedReviewKeepsWorkflowStatus(): void
+    {
+        $this->commitFixtureBase();
+        $this->prepareGovernedRun(ValidationStatus::PASSED, 0);
+        $this->recordLearningDecisionForAnotherImplementation();
+        $acknowledgement = (new ReviewAcknowledgementStore($this->root))->path('ABC-123');
+        self::assertFileExists($acknowledgement);
+        unlink($acknowledgement);
+
+        $readiness = $this->inspectReadiness();
+        self::assertTrue($readiness->firstFailureIsStaleLearningBinding());
+
+        [$manifest, $policy] = $this->projectManifestAndPolicy();
+        self::assertSame('unacknowledged', $manifest['review']['state'] ?? null);
+        self::assertSame('integrity', $manifest['verification']['gate'] ?? null);
+        self::assertSame('agent-loop workflow status ABC-123 --format=json', $manifest['verification']['action'] ?? null);
+        self::assertSame(
+            ['executable' => 'agent-loop', 'arguments' => ['workflow', 'status', 'ABC-123', '--format=json'], 'template' => false],
+            $manifest['verification']['action_invocation'] ?? null,
+        );
+        self::assertStringStartsWith('agent-loop finish ABC-123 --reviewed-report-sha256 sha256:', $policy->nextAction);
+    }
+
+    /** Recorded review observations remove no_durable_learning from both templates alike. */
+    public function testStaleLearningBindingWithReviewObservationsAlignsTheObservedTemplate(): void
+    {
+        $this->commitFixtureBase();
+        $this->prepareGovernedRun(ValidationStatus::PASSED, 0);
+        $this->writeExecutionStateWithObservedReview('Budget 0 still admits one target.');
+        $this->recordLearningDecisionForAnotherImplementation();
+
+        self::assertTrue($this->inspectReadiness()->firstFailureIsStaleLearningBinding());
+
+        [$manifest, $policy] = $this->projectManifestAndPolicy();
+        self::assertSame(['Budget 0 still admits one target.'], $manifest['learning']['review_observations'] ?? null);
+        self::assertSame('integrity', $manifest['verification']['gate'] ?? null);
+        self::assertSame(
+            'agent-loop finish ABC-123 --learning <findings_recorded|follow_up_required> --by <actor> [--finding <finding-id> ...] [--follow-up-ref <follow-up-ref>]',
+            $policy->nextAction,
+        );
+        self::assertSame($policy->nextAction, $manifest['verification']['action'] ?? null);
+        self::assertNotNull($policy->nextActionInvocation);
+        self::assertSame($policy->nextActionInvocation->toArray(), $manifest['verification']['action_invocation'] ?? null);
+    }
+
+    /** Another integrity entry ahead of the stale binding keeps workflow status, even with an acknowledged review. */
+    public function testStaleValidationAheadOfAStaleLearningBindingKeepsWorkflowStatus(): void
+    {
+        $this->commitFixtureBase();
+        $this->prepareGovernedRun(ValidationStatus::PASSED, 0);
+        $this->makeIntegrityEvidenceStale(true, false);
+        $this->acknowledgeCurrentReport();
+
+        $readiness = $this->inspectReadiness();
+        $first = $readiness->firstFailure();
+        self::assertNotNull($first);
+        self::assertSame('integrity', $first['gate']);
+        self::assertStringStartsWith("stale validation evidence for 'vendor/bin/phpunit'", $first['detail']);
+        self::assertNotNull($readiness->staleLearningBinding);
+        self::assertContains($readiness->staleLearningBinding, $readiness->nonWaivableFailures);
+        self::assertFalse($readiness->firstFailureIsStaleLearningBinding());
+
+        [$manifest] = $this->projectManifestAndPolicy();
+        self::assertSame('ok', $manifest['review']['state'] ?? null);
+        self::assertSame('agent-loop workflow status ABC-123 --format=json', $manifest['verification']['action'] ?? null);
+    }
+
+    /** workflow close --format=json names a runnable next step for an authority violation. */
+    public function testCloseJsonNamesWorkflowStatusForAReservedStandingLearningActor(): void
+    {
+        $this->commitFixtureBase();
+        $this->prepareGovernedRun(ValidationStatus::PASSED, 0);
+        $this->writeReservedStandingLearningDecision();
+
+        ob_start();
+        $exit = (new WorkflowCloseCommand($this->root))->run(['ABC-123', '--status', 'done', '--format=json']);
+        $payload = json_decode((string) ob_get_clean(), true, 512, JSON_THROW_ON_ERROR);
+
+        self::assertSame(1, $exit);
+        self::assertIsArray($payload);
+        self::assertSame('learning_authority', $payload['non_waivable_failures'][0]['gate'] ?? null);
+        self::assertSame('agent-loop workflow status ABC-123 --format=json', $payload['next_action'] ?? null);
+        self::assertSame('command', $payload['next_action_kind'] ?? null);
+        self::assertStringContainsString('reserved standing: actor carries no authority', (string) ($payload['error'] ?? ''));
+        self::assertStringNotContainsString('finish ABC-123 --learning', (string) ($payload['error'] ?? ''));
     }
 
     /**
@@ -795,9 +895,10 @@ final class WorkflowCloseReadinessStatusTest extends TestCase
     }
 
     /**
-     * A persisted decision by the reserved standing: actor is an integrity
-     * failure. It is listed behind a pending stage like other close-out
-     * evidence, while the manifest marks the Learning reference invalid.
+     * GH-1252: a persisted decision by the reserved standing: actor is an
+     * authority violation with its own learning_authority gate, not stale
+     * integrity evidence. It keeps the integrity entry's position: behind a
+     * pending stage, while the manifest marks the Learning reference invalid.
      */
     public function testReservedStandingLearningActorIsListedBehindAPendingStage(): void
     {
@@ -810,7 +911,7 @@ final class WorkflowCloseReadinessStatusTest extends TestCase
         self::assertSame(
             [
                 ['gate' => 'execution_review', 'detail' => 'independent review pipeline is incomplete at stage correctness-review'],
-                ['gate' => 'integrity', 'detail' => 'Persisted Learning decision uses an unverified reserved standing: actor.'],
+                ['gate' => 'learning_authority', 'detail' => 'Persisted Learning decision uses an unverified reserved standing: actor.'],
             ],
             $readiness->nonWaivableFailures,
         );
@@ -826,8 +927,9 @@ final class WorkflowCloseReadinessStatusTest extends TestCase
     }
 
     /**
-     * Without a pending stage the reserved-actor integrity failure is first,
-     * and the policy offers the finish --learning template that replaces it.
+     * Without a pipeline the learning_authority failure is first, and the
+     * verification reference names the same finish --learning template, with
+     * the same invocation, as the policy next action.
      */
     public function testReservedStandingLearningActorWithoutAPipelineRoutesToTheFinishLearningTemplate(): void
     {
@@ -836,22 +938,106 @@ final class WorkflowCloseReadinessStatusTest extends TestCase
         $this->writeReservedStandingLearningDecision();
 
         self::assertSame(
-            [['gate' => 'integrity', 'detail' => 'Persisted Learning decision uses an unverified reserved standing: actor.']],
+            [['gate' => 'learning_authority', 'detail' => 'Persisted Learning decision uses an unverified reserved standing: actor.']],
             $this->inspectReadiness()->nonWaivableFailures,
         );
 
         [$manifest, $policy] = $this->projectManifestAndPolicy();
         self::assertSame('invalid', $manifest['learning']['state'] ?? null);
-        self::assertSame('integrity', $manifest['verification']['gate'] ?? null);
-        self::assertSame('Persisted Learning decision uses an unverified reserved standing: actor.', $manifest['verification']['reason'] ?? null);
-        // Current behaviour: the verification reference still names workflow
-        // status while the policy routes to the Learning template.
-        self::assertSame('agent-loop workflow status ABC-123 --format=json', $manifest['verification']['action'] ?? null);
+        $verification = $manifest['verification'];
+        self::assertSame('blocked', $verification['state'] ?? null);
+        self::assertSame('learning_authority', $verification['gate'] ?? null);
+        self::assertSame('Persisted Learning decision uses an unverified reserved standing: actor.', $verification['reason'] ?? null);
         self::assertSame(RunPolicyEvaluation::KIND_COMMAND_TEMPLATE, $policy->nextActionKind);
         self::assertSame(
             'agent-loop finish ABC-123 --learning <no_durable_learning|findings_recorded|follow_up_required> --by <actor> [--finding <finding-id> ...] [--follow-up-ref <follow-up-ref>]',
             $policy->nextAction,
         );
+        self::assertSame($policy->nextAction, $verification['action'] ?? null);
+        self::assertNotNull($policy->nextActionInvocation);
+        self::assertSame($policy->nextActionInvocation->toArray(), $verification['action_invocation'] ?? null);
+
+        // workflow close names the authority violation, not stale evidence.
+        [$exit, $output] = $this->runClose();
+        self::assertSame(1, $exit);
+        self::assertStringContainsString('[FAIL] learning_authority: Persisted Learning decision uses an unverified reserved standing: actor.', $output);
+        self::assertStringContainsString('reserved standing: actor carries no authority', $output);
+        self::assertStringNotContainsString('stale post-execution evidence', $output);
+    }
+
+    /** A not-started pipeline stays behind the authority violation, as it stayed behind integrity. */
+    public function testReservedStandingLearningActorOutranksANotStartedPipeline(): void
+    {
+        $this->commitFixtureBase();
+        $this->prepareGovernedRun(ValidationStatus::PASSED, 0);
+        $this->prepareExecutionPlan();
+        $this->writeReservedStandingLearningDecision();
+
+        self::assertSame(
+            [
+                ['gate' => 'learning_authority', 'detail' => 'Persisted Learning decision uses an unverified reserved standing: actor.'],
+                ['gate' => 'execution_review', 'detail' => 'independent review pipeline has not started'],
+            ],
+            $this->inspectReadiness()->nonWaivableFailures,
+        );
+
+        [$manifest, $policy] = $this->projectManifestAndPolicy();
+        self::assertSame('learning_authority', $manifest['verification']['gate'] ?? null);
+        self::assertSame(RunPolicyEvaluation::KIND_COMMAND_TEMPLATE, $policy->nextActionKind);
+        self::assertSame(
+            'agent-loop finish ABC-123 --learning <no_durable_learning|findings_recorded|follow_up_required> --by <actor> [--finding <finding-id> ...] [--follow-up-ref <follow-up-ref>]',
+            $policy->nextAction,
+        );
+        self::assertSame($policy->nextAction, $manifest['verification']['action'] ?? null);
+        self::assertNotNull($policy->nextActionInvocation);
+        self::assertSame($policy->nextActionInvocation->toArray(), $manifest['verification']['action_invocation'] ?? null);
+    }
+
+    /**
+     * finish --learning refuses until the exact current review report is
+     * acknowledged, so the verification reference does not offer the Learning
+     * template before then; the policy routes the acknowledgement first.
+     */
+    public function testReservedStandingLearningActorWithAnUnacknowledgedReviewDoesNotOfferTheLearningTemplate(): void
+    {
+        $this->commitFixtureBase();
+        $this->prepareGovernedRun(ValidationStatus::PASSED, 0);
+        $this->writeReservedStandingLearningDecision();
+        $acknowledgement = (new ReviewAcknowledgementStore($this->root))->path('ABC-123');
+        self::assertFileExists($acknowledgement);
+        unlink($acknowledgement);
+
+        self::assertSame(
+            [['gate' => 'learning_authority', 'detail' => 'Persisted Learning decision uses an unverified reserved standing: actor.']],
+            $this->inspectReadiness()->nonWaivableFailures,
+        );
+
+        [$manifest, $policy] = $this->projectManifestAndPolicy();
+        self::assertSame('unacknowledged', $manifest['review']['state'] ?? null);
+        self::assertSame('learning_authority', $manifest['verification']['gate'] ?? null);
+        self::assertSame('agent-loop workflow status ABC-123 --format=json', $manifest['verification']['action'] ?? null);
+        self::assertSame(
+            ['executable' => 'agent-loop', 'arguments' => ['workflow', 'status', 'ABC-123', '--format=json'], 'template' => false],
+            $manifest['verification']['action_invocation'] ?? null,
+        );
+        self::assertSame(RunPolicyEvaluation::KIND_COMMAND_TEMPLATE, $policy->nextActionKind);
+        self::assertStringStartsWith('agent-loop finish ABC-123 --reviewed-report-sha256 sha256:', $policy->nextAction);
+    }
+
+    /** Failed validation still goes first; the authority violation stays listed. */
+    public function testFailedValidationStillOutranksAReservedStandingLearningActor(): void
+    {
+        $this->commitFixtureBase();
+        $this->prepareGovernedRun(ValidationStatus::FAILED, 1);
+        $this->writeReservedStandingLearningDecision();
+
+        $readiness = $this->inspectReadiness();
+        self::assertSame('validation', $readiness->firstFailure()['gate'] ?? null);
+        self::assertSame(
+            ['gate' => 'learning_authority', 'detail' => 'Persisted Learning decision uses an unverified reserved standing: actor.'],
+            $readiness->nonWaivableFailures[1] ?? null,
+        );
+        self::assertCount(2, $readiness->nonWaivableFailures);
     }
 
     /** GH-1252: the verification reference and the policy name one command for a recovered pipeline. */
@@ -908,6 +1094,63 @@ final class WorkflowCloseReadinessStatusTest extends TestCase
         );
     }
 
+    /** Bind the current blind-spot report to the current snapshot and acknowledge it. */
+    private function acknowledgeCurrentReport(): void
+    {
+        $contract = (new TaskContractStore($this->root))->load('ABC-123');
+        $run = (new GovernedRunStore($this->root))->findForContract($contract);
+        self::assertNotNull($run);
+        $review = (new WorkflowReviewReportReader($this->root))->read('ABC-123');
+        self::assertNotNull($review['sha256']);
+        (new ReviewAcknowledgementStore($this->root))->record(
+            $run,
+            $contract,
+            ImplementationSnapshot::capture($this->root, $contract),
+            $review['sha256'],
+            'lars',
+        );
+    }
+
+    /** A completed pipeline state whose accepted review stage recorded one non-blocking observation. */
+    private function writeExecutionStateWithObservedReview(string $observation): void
+    {
+        $plan = $this->prepareExecutionPlan();
+        $candidate = 'git-tree-v1:fixture:fixture';
+        $review = new StageResult(
+            'fixture:review',
+            $plan->taskId,
+            $plan->runId,
+            $plan->contractRevision,
+            $plan->digest(),
+            'correctness-review',
+            1,
+            StageOutcome::PASS,
+            $candidate,
+            [],
+            [],
+            'Fixture review passed.',
+            'ctx:review',
+            observations: [$observation],
+        );
+        $state = new ExecutionState(
+            $plan->taskId,
+            $plan->runId,
+            $plan->contractRevision,
+            $plan->digest(),
+            null,
+            1,
+            $candidate,
+            null,
+            [new AcceptedStageResult($review, null, '2026-10-20T00:00:00+00:00')],
+            [],
+        );
+        $statePath = (new ExecutionStateStore($this->root))->path('ABC-123');
+        if (!is_dir(dirname($statePath))) {
+            mkdir(dirname($statePath), 0o775, true);
+        }
+        file_put_contents($statePath, json_encode($state->toArray(), JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES | JSON_THROW_ON_ERROR));
+    }
+
     /** Re-record the Learning decision at the same Contract revision for another implementation snapshot. */
     private function recordLearningDecisionForAnotherImplementation(): void
     {
@@ -929,7 +1172,12 @@ final class WorkflowCloseReadinessStatusTest extends TestCase
         );
     }
 
-    /** The owner refuses to record a standing: actor, so model a persisted legacy artifact bound to the current evidence. */
+    /**
+     * The owner refuses to record a standing: actor and has no typed API for a
+     * legacy artifact. Keep the owner-written decision bound to the current
+     * evidence and change only its actor, so the fixture depends on one
+     * persisted key instead of the whole private schema.
+     */
     private function writeReservedStandingLearningDecision(): void
     {
         $contract = (new TaskContractStore($this->root))->load('ABC-123');
@@ -938,21 +1186,19 @@ final class WorkflowCloseReadinessStatusTest extends TestCase
         $store = new RunLearningDecisionStore($this->root . '/.agent-loop/learning');
         $current = $store->find($run->runId);
         self::assertNotNull($current);
-        file_put_contents($store->path($run->runId), json_encode([
-            'schema_version' => '1.0',
-            'kind' => 'run_learning_decision',
-            'run_id' => $run->runId,
-            'decision' => RunLearningDecisionStatus::NO_DURABLE_LEARNING->value,
-            'decided_by' => 'standing:spoofed',
-            'decided_at' => '2026-10-20T00:04:00+00:00',
-            'reason' => 'Pre-upgrade untrusted actor must not retain authority.',
-            'finding_ids' => [],
-            'follow_up_ref' => null,
-            'contract_revision' => $current->contractRevision,
-            'implementation_snapshot' => $current->implementationSnapshot,
-            'validation_evidence_sha256' => $current->validationEvidenceSha256,
-            'review_evidence_sha256' => $current->reviewEvidenceSha256,
-        ], JSON_THROW_ON_ERROR | JSON_PRETTY_PRINT) . "\n");
+        $path = $store->path($run->runId);
+        $data = json_decode((string) file_get_contents($path), true, 512, JSON_THROW_ON_ERROR);
+        self::assertIsArray($data);
+        self::assertSame($current->decidedBy, $data['decided_by'] ?? null);
+        $data['decided_by'] = 'standing:spoofed';
+        file_put_contents($path, json_encode($data, JSON_THROW_ON_ERROR | JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES) . "\n");
+
+        $legacy = $store->find($run->runId);
+        self::assertNotNull($legacy);
+        self::assertSame('standing:spoofed', $legacy->decidedBy);
+        self::assertSame($current->implementationSnapshot, $legacy->implementationSnapshot);
+        self::assertSame($current->validationEvidenceSha256, $legacy->validationEvidenceSha256);
+        self::assertSame($current->reviewEvidenceSha256, $legacy->reviewEvidenceSha256);
     }
 
     /** Rewrite the persisted plan, with a matching digest, so it is bound to another Run. */
