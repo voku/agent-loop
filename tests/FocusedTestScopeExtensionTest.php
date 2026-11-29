@@ -403,6 +403,19 @@ final class FocusedTestScopeExtensionTest extends TestCase
         self::assertSame(2, $successor->contractRevision);
     }
 
+    public function testANumericLiteralPatternSurvivesTheCarryAndTheNextLoad(): void
+    {
+        $this->commitConfig(['123']);
+        $contracts = $this->approvedContract();
+
+        $result = $this->planJson('--add-scope', '123');
+
+        self::assertSame('command', $result['next_action_kind']);
+        $carried = $contracts->load(self::TASK);
+        self::assertTrue($carried->hasCarriedApproval());
+        self::assertSame(['123'], $carried->scopeExtension['patterns'] ?? null);
+    }
+
     public function testCarryIsAllowedWhileTheRunIsOpen(): void
     {
         $this->commitConfig(['tests/**/*Test.php']);
@@ -474,6 +487,14 @@ final class FocusedTestScopeExtensionTest extends TestCase
                 return $data;
             },
             'non-reserved actor',
+        ];
+        yield 'unusable pattern after a matching one' => [
+            static function (array $data): array {
+                $data['scope_extension']['patterns'] = ['tests/**/*Test.php', '**'];
+
+                return $data;
+            },
+            'unusable glob',
         ];
         yield 'universal pattern' => [
             static function (array $data): array {

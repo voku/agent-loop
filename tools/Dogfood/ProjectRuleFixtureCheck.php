@@ -29,7 +29,7 @@ final readonly class ProjectRuleFixtureCheck
         'Child PHP commands must place -n immediately after PHP_BINARY' => 1,
         'ProjectLayout::learningRoot() result is discarded.' => 1,
         'PHPDoc contract tags must be on separate lines' => 1,
-        'Do not infer Git repository state from is_dir(.git)' => 1,
+        'Do not infer Git repository state from is_dir(.git)' => 6,
         'Production code must not build Recall-owned artifact path' => 1,
     ];
 
@@ -73,6 +73,10 @@ final readonly class ProjectRuleFixtureCheck
                     $expected,
                 );
             }
+        }
+
+        if (str_contains($output, 'git-directory-shape-alias-negative.php:')) {
+            $problems[] = 'Git directory shape negative-control fixture must have no diagnostics.';
         }
 
         return $problems;
