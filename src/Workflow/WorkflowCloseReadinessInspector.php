@@ -58,7 +58,9 @@ final readonly class WorkflowCloseReadinessInspector
             return new WorkflowCloseReadiness(null, $nonWaivable, [], [], []);
         }
 
-        $recoveredExecutionPending = $this->recoveredExecutionPending($contract, $run);
+        $pendingExecution = $this->pendingExecution($contract, $run);
+        $recoveredExecutionPending = $pendingExecution === 'recovered';
+        $executionStageInProgress = $pendingExecution !== null;
         $executionReviewFailure = $this->independentReviewPipelineFailure($contract, $run);
         if ($recoveredExecutionPending && $executionReviewFailure !== null) {
             $executionReviewFailure = 'recovered execution pipeline: ' . $executionReviewFailure;
@@ -69,7 +71,7 @@ final readonly class WorkflowCloseReadinessInspector
         } catch (ImplementationSnapshotUnavailable $exception) {
             return new WorkflowCloseReadiness(
                 null,
-                $recoveredExecutionPending && $executionReviewFailure !== null
+                $executionStageInProgress && $executionReviewFailure !== null
                     ? [['gate' => 'execution_review', 'detail' => $executionReviewFailure]]
                     : [],
                 [['gate' => 'implementation', 'detail' => $exception->getMessage()]],
@@ -84,13 +86,17 @@ final readonly class WorkflowCloseReadinessInspector
         if ($learningBindingFailure !== null) {
             $nonWaivable[] = ['gate' => 'integrity', 'detail' => $learningBindingFailure];
         }
-        if ($executionReviewFailure !== null && $recoveredExecutionPending) {
-            // Resume the current execution stage before acting on older
-            // close-out evidence, while retaining the full boundary projection.
+        if ($executionReviewFailure !== null && $executionStageInProgress) {
+            // Resume the current execution stage (or its pending Attention),
+            // recovered or not, before acting on older close-out evidence. The
+            // integrity failures stay listed but do not hide the actionable
+            // stage: the pipeline records its own ExecutionEvidenceStore
+            // evidence, and finish refreshes session validation and the
+            // blind-spot report once the pipeline is complete.
             array_unshift($nonWaivable, ['gate' => 'execution_review', 'detail' => $executionReviewFailure]);
         } elseif ($executionReviewFailure !== null) {
-            // Preserve the established close ordering for ordinary pipelines;
-            // only recovery makes the current execution stage take priority.
+            // A pipeline that has not started or has no pending stage keeps
+            // the established close ordering behind integrity failures.
             $nonWaivable[] = ['gate' => 'execution_review', 'detail' => $executionReviewFailure];
         }
 
@@ -153,23 +159,39 @@ final readonly class WorkflowCloseReadinessInspector
 
     private function recoveredExecutionPending(TaskContract $contract, GovernedRun $run): bool
     {
+        return $this->pendingExecution($contract, $run) === 'recovered';
+    }
+
+    /**
+     * Whether a non-manual pipeline bound to this Run, Contract revision and
+     * plan still has a current stage or pending Attention to act on:
+     * 'recovered' after a pipeline recovery, 'ordinary' otherwise, null when
+     * nothing is pending. Plan and state are loaded once.
+     *
+     * @return 'ordinary'|'recovered'|null
+     */
+    private function pendingExecution(TaskContract $contract, GovernedRun $run): ?string
+    {
         $plan = (new ExecutionPlanStore($this->rootPath))->find($contract->taskId);
         if ($plan === null
+            || $plan->profile === ExecutionProfileName::MANUAL
             || $plan->runId !== $run->runId
             || $plan->contractRevision !== $contract->revision
             || $plan->contractSource !== $run->contractSource) {
-            return false;
+            return null;
         }
 
         $state = (new ExecutionStateStore($this->rootPath))->find($contract->taskId);
+        if ($state === null
+            || $state->taskId !== $contract->taskId
+            || $state->runId !== $run->runId
+            || $state->contractRevision !== $contract->revision
+            || !hash_equals($state->executionPlanDigest, $plan->digest())
+            || ($state->currentStageId === null && $state->attention === null)) {
+            return null;
+        }
 
-        return $state !== null
-            && $state->taskId === $contract->taskId
-            && $state->runId === $run->runId
-            && $state->contractRevision === $contract->revision
-            && hash_equals($state->executionPlanDigest, $plan->digest())
-            && $state->recoveryHistory !== []
-            && ($state->currentStageId !== null || $state->attention !== null);
+        return $state->recoveryHistory !== [] ? 'recovered' : 'ordinary';
     }
 
     private function completedCandidateDriftFailure(TaskContract $contract, GovernedRun $run): ?string
@@ -235,6 +257,11 @@ final readonly class WorkflowCloseReadinessInspector
         if ($kind === 'reverts_reviewed_paths') {
             return 'the workspace changed after the reviewed candidate ' . $reviewedCandidate
                 . ' and holds base content again on a path that candidate changed; adopt the reviewed candidate from its worktree (or restore those paths) before agent-loop pipeline recover ' . $taskId . ' or finish';
+        }
+        if ($kind === 'merged_with_other_work' && $observed !== null) {
+            return 'the owner checkout\'s HEAD holds the reviewed candidate ' . $reviewedCandidate
+                . ' merged with other committed work on the approved scope, so it is no new candidate and needs no recovery; finish against the reviewed content: git switch --detach ' . $observed
+                . ' && agent-loop finish ' . $taskId . ', then git switch - (commit ' . $observed . ' has exactly the reviewed tree; finish at the reviewed head before merging avoids this)';
         }
         if ($kind === 'changed_with_foreign_files') {
             return 'the owner checkout changed the approved scope after the reviewed candidate ' . $reviewedCandidate

@@ -72,6 +72,30 @@ final readonly class GitWorkTree
         return self::ask($rootPath, ['git', 'cat-file', '-e', $commit . ':' . $relativePath]) !== null;
     }
 
+    /**
+     * The content of a repository-relative file as committed in $commit, or null when Git cannot provide it.
+     *
+     * $relativePath is relative to $rootPath, which may be a subdirectory of the repository. Reads the
+     * committed blob, never the working tree, so an uncommitted edit cannot change the answer.
+     * Surrounding whitespace is trimmed.
+     */
+    public static function fileAt(string $rootPath, string $commit, string $relativePath): ?string
+    {
+        if (
+            preg_match('/^[0-9a-f]{7,64}$/', $commit) !== 1
+            || $relativePath === ''
+            || str_starts_with($relativePath, '/')
+            || in_array('..', explode('/', $relativePath), true)
+        ) {
+            return null;
+        }
+
+        // `<commit>:./<path>` resolves from the working directory, so a project in a repository
+        // subdirectory reads its own file, not the one at the repository root. Replace refs are
+        // ignored: a local `git replace` must not change what the commit is shown to contain.
+        return self::ask($rootPath, ['git', '--no-replace-objects', 'cat-file', 'blob', $commit . ':./' . $relativePath]);
+    }
+
     /** Repository-local/effective Git config value, or null when unset/unavailable. */
     public static function configValue(string $rootPath, string $key): ?string
     {

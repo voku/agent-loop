@@ -109,6 +109,52 @@ final class PipelineCandidateDriftTest extends TestCase
         self::assertStringContainsString('incomplete at stage build', $this->closeFailure()['detail']);
     }
 
+    public function testASquashMergeNextToOtherWorkNamesTheReviewedTreeInsteadOfRecovery(): void
+    {
+        $gateway = new ExecutionGateway($this->run->root);
+        self::assertTrue($gateway->runDeterministicStage('VER-1', 'verify', $this->run->workspace)->complete());
+        $reviewed = $this->state()->candidateRevision;
+        $reviewedSource = (string) file_get_contents($this->run->workspace . '/src/Foo.php');
+
+        // Main takes the reviewed change plus another task's committed line in the same file (#1237).
+        file_put_contents($this->run->root . '/src/Foo.php', $reviewedSource . "// another task\n");
+        $this->run->git($this->run->root, 'add', 'src/Foo.php');
+        $this->run->git($this->run->root, 'commit', '-qm', 'squash merge next to other work');
+
+        [$kind, $commit] = $gateway->observeCandidateDrift('VER-1');
+        self::assertSame('merged_with_other_work', $kind);
+        self::assertIsString($commit);
+        self::assertSame(explode(':', $reviewed)[2], $this->run->git($this->run->root, 'rev-parse', $commit . '^{tree}'));
+        self::assertNull($gateway->candidateDrift('VER-1'), 'no recovery candidate is named');
+
+        $failure = $this->closeFailure();
+        self::assertSame('execution_review', $failure['gate']);
+        self::assertStringContainsString('git switch --detach ' . $commit . ' && agent-loop finish VER-1', $failure['detail']);
+        self::assertStringNotContainsString('pipeline recover', $failure['detail']);
+        foreach (['status', 'run'] as $command) {
+            [, $payload] = $this->pipeline([$command, 'VER-1']);
+            self::assertSame('host_work', $payload['next_action_kind'], $command);
+            self::assertStringContainsString('git switch --detach ' . $commit, $payload['next_action'], $command);
+        }
+
+        // Finishing against the named commit compares the exact reviewed content.
+        $this->run->git($this->run->root, 'switch', '-q', '--detach', $commit);
+        self::assertSame('unchanged', $gateway->observeCandidateDrift('VER-1')[0]);
+    }
+
+    public function testAMergeThatRewritesAReviewedLineIsStillAChangedCandidate(): void
+    {
+        $gateway = new ExecutionGateway($this->run->root);
+        self::assertTrue($gateway->runDeterministicStage('VER-1', 'verify', $this->run->workspace)->complete());
+
+        file_put_contents($this->run->root . '/src/Foo.php', "<?php\nfinal class Foo { public const int VALUE = 2; }\n// another task\n");
+        $this->run->git($this->run->root, 'add', 'src/Foo.php');
+        $this->run->git($this->run->root, 'commit', '-qm', 'merge that also rewrites the reviewed line');
+
+        self::assertSame('changed', $gateway->observeCandidateDrift('VER-1')[0]);
+        self::assertStringContainsString('pipeline recover VER-1', $this->closeFailure()['detail']);
+    }
+
     public function testACompletedWorktreeRunBeforeAdoptionStaysCompleteInTheUntouchedOwnerCheckout(): void
     {
         $gateway = new ExecutionGateway($this->run->root);

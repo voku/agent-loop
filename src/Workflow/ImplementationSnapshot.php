@@ -47,6 +47,17 @@ final readonly class ImplementationSnapshot
         $links = [];
         /** @var list<string> $deleted */
         $deleted = [];
+        foreach ($contract->focusedTestFilePaths() as $focusedPath) {
+            $relative = self::normalizeRelative($focusedPath);
+            if (is_dir($root . '/' . $relative)) {
+                // A scope entry also covers everything below it. A carried approval covers only the one test
+                // file the project's glob matched, so a directory there is never approved content.
+                throw new RuntimeException(
+                    'Implementation snapshot refuses a directory at focused test file ' . $relative
+                    . ': the carried approval covers only that file. Remove the directory or revise the Contract for approval.',
+                );
+            }
+        }
         foreach ($contract->scope as $scopePath) {
             $relative = self::normalizeRelative($scopePath);
             $absolute = $root . '/' . $relative;

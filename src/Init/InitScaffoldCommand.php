@@ -41,7 +41,7 @@ GITIGNORE;
         try {
             $options = $this->parse($tokens);
         } catch (\InvalidArgumentException $exception) {
-            fwrite(STDERR, '[FAIL] init scaffold: ' . $exception->getMessage() . "\n");
+            fwrite(STDERR, '[FAIL] setup scaffold: ' . $exception->getMessage() . "\n");
 
             return 1;
         }
@@ -77,7 +77,7 @@ GITIGNORE;
             if (is_link($target)) {
                 fwrite(
                     STDERR,
-                    '[FAIL] init scaffold: refusing symlinked target ' . $this->relative($root, $target) . "\n",
+                    '[FAIL] setup scaffold: refusing symlinked target ' . $this->relative($root, $target) . "\n",
                 );
 
                 return 1;
@@ -139,10 +139,10 @@ GITIGNORE;
             }
 
             $hostStatusCommand = $agent->isAll()
-                ? $cliPath . ' init host-status --format=json'
-                : $cliPath . ' init host-status --agent=' . $agent->canonicalName() . ' --format=json';
+                ? $cliPath . ' setup host-status --format=json'
+                : $cliPath . ' setup host-status --agent=' . $agent->canonicalName() . ' --format=json';
 
-            echo "\n[OK] init scaffold: local workflow structure and host assets are ready for repository convergence.\n";
+            echo "\n[OK] setup scaffold: local workflow structure and host assets are ready for repository convergence.\n";
             echo "Next:\n";
             echo '  ' . $hostStatusCommand . "\n";
             echo "  Follow its next_action until next_action_kind=none, then start a fresh agent session so projected assets can be consumed.\n";
@@ -153,10 +153,10 @@ GITIGNORE;
             return 0;
         }
 
-        echo "\n[OK] init scaffold: minimal local workflow structure is ready.\n";
+        echo "\n[OK] setup scaffold: minimal local workflow structure is ready.\n";
         echo "[WARN] Host assets were not projected because --agent was not provided.\n";
         echo "Before workflow work:\n";
-        echo '  ' . $cliPath . " init host-status --format=json\n";
+        echo '  ' . $cliPath . " setup host-status --format=json\n";
         echo "  Follow its decision_required/next_action result to select and converge the detected coding host.\n";
         $this->printBoardNext($hasBoardIdentity, $demo);
         echo "  Build or refresh agent-map before workflow approve when governed Recall depends on repository discovery.\n";
@@ -210,7 +210,7 @@ MD
             ob_end_clean();
         }
         if ($exit !== 0) {
-            fwrite(STDERR, '[FAIL] init scaffold: could not create the example board card.' . "\n");
+            fwrite(STDERR, '[FAIL] setup scaffold: could not create the example board card.' . "\n");
 
             return $exit;
         }
@@ -233,7 +233,7 @@ MD
             return;
         }
 
-        echo "  agent-loop init scaffold --prefix=<PROJECT>  # configure the real board identity before board commands\n";
+        echo "  agent-loop setup scaffold --prefix=<PROJECT>  # configure the real board identity before board commands\n";
     }
 
     /**
