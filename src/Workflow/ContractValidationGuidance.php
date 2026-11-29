@@ -180,12 +180,13 @@ final readonly class ContractValidationGuidance
 
     /**
      * A command as compared with declared guidance: trimmed, with leading `NAME=value` environment assignments
-     * removed, so `COMPOSER_ALLOW_SUPERUSER=1 composer ci` satisfies a declared `composer ci`. Only assignments
-     * without quotes or spaces are recognised; anything else is compared as written.
+     * removed, so `COMPOSER_ALLOW_SUPERUSER=1 composer ci` satisfies a declared `composer ci`. Only plain values
+     * (letters, digits and `_.,:/@%+=-`) are recognised: a quote, `$`, `;`, `#` or any other shell operator leaves the
+     * command compared as written, so `X=1;# composer ci`, where the check is a comment, never counts as present.
      */
     private static function comparable(string $command): string
     {
-        return preg_replace('/^(?:[A-Za-z_][A-Za-z0-9_]*=[^\s\'"]*\s+)+/', '', trim($command)) ?? trim($command);
+        return preg_replace('/^(?:[A-Za-z_][A-Za-z0-9_]*=[A-Za-z0-9_.,:\/@%+=-]*[ \t]+)+/', '', trim($command)) ?? trim($command);
     }
 
     /** Resolved like `HostRuntimeProbe`: with `PATHEXT` extensions on Windows, where the executable bit does not exist. */

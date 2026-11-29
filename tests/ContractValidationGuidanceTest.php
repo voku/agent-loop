@@ -67,6 +67,9 @@ final class ContractValidationGuidanceTest extends TestCase
         $result = $this->guidance()->evaluate(['COMPOSER_ALLOW_SUPERUSER=1 composer install', 'vendor/bin/phpunit', 'COMPOSER_ALLOW_SUPERUSER=1 XDEBUG_MODE=off composer ci'], $base);
         self::assertSame([], $result['findings'], 'An environment prefix does not change which command runs.');
 
+        $commented = $this->guidance()->evaluate(['X=1;# composer install', 'vendor/bin/phpunit', 'X=1;# composer ci'], $base);
+        self::assertSame(['declared_check_missing', 'preparation_missing'], array_column($commented['findings'], 'code'), 'A check behind a shell comment does not run.');
+
         $other = $this->guidance()->evaluate(['composer ci --no-plugins'], $base);
         self::assertSame(['declared_check_missing'], array_column($other['findings'], 'code'), 'Different arguments are a different command.');
     }
