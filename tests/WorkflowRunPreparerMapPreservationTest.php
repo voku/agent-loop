@@ -71,6 +71,26 @@ final class WorkflowRunPreparerMapPreservationTest extends TestCase
         self::assertNotNull($map->file('src/Indexed.php'), 'configured project scope is added to the current map');
     }
 
+    public function testConfiguredTypeScriptScopeDoesNotAcceptCoverageFromAPhpOnlyBackend(): void
+    {
+        file_put_contents($this->root . '/src/client.ts', "export const client = true;\n");
+        mkdir($this->root . '/.agent-loop', 0o775, true);
+        file_put_contents($this->root . '/.agent-loop/init.json', '{"map":{"languages":["typescript"],"paths":["src"]}}');
+        $this->buildStructuralIndexOfSrc();
+        self::assertNull((new IndexReader())->read($this->governedIndex())->file('src/client.ts'));
+        $before = (string) file_get_contents($this->governedIndex());
+
+        try {
+            (new WorkflowRunPreparer($this->root))->reconcileDiscovery($this->contract());
+            self::fail('A PHP-only backend must not satisfy configured TypeScript scope coverage.');
+        } catch (RuntimeException $exception) {
+            self::assertStringContainsString('Incompatible existing map backend', $exception->getMessage());
+            self::assertStringContainsString('left untouched', $exception->getMessage());
+        }
+
+        self::assertSame($before, file_get_contents($this->governedIndex()));
+    }
+
     public function testConfiguredNestedSymlinkScopeIsNotCoveredByItsRecordedParent(): void
     {
         mkdir($this->root . '/lib/shared', 0o700, true);

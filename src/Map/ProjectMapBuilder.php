@@ -302,14 +302,8 @@ final readonly class ProjectMapBuilder
         }
 
         $recordedLanguages = AgentMapBuilder::languagesForBackend($existing->backend);
-        $structuralBackend = AgentMapBuilder::forLanguages(
-            $recordedLanguages,
-            new StructuralOnlySemanticAnalyzer(),
-        )->backend();
-        $phpStanBackend = in_array(SourceLanguage::PHP, $recordedLanguages, true)
-            ? AgentMapBuilder::forLanguages($recordedLanguages, new PhpStanSemanticAnalyzer())->backend()
-            : null;
-        if ($existing->backend !== $structuralBackend && $existing->backend !== $phpStanBackend) {
+        $backend = $this->supportedBackendType($existing->backend, $recordedLanguages);
+        if ($backend === null) {
             throw new RuntimeException(
                 'The recorded map backend ' . json_encode($existing->backend)
                 . ' is not supported by the current agent-map builder. Existing map was left untouched.',
@@ -323,7 +317,34 @@ final readonly class ProjectMapBuilder
             );
         }
 
-        return $existing->backend === $phpStanBackend ? 'phpstan' : 'structural';
+        return $backend;
+    }
+
+    /** Whether an existing index uses a supported backend for the project's declared languages. */
+    public function isRecordedBackendCompatible(AgentMapIndex $existing): bool
+    {
+        $recordedLanguages = AgentMapBuilder::languagesForBackend($existing->backend);
+
+        return $recordedLanguages === $this->languages
+            && $this->supportedBackendType($existing->backend, $recordedLanguages) !== null;
+    }
+
+    /** @param list<string> $languages */
+    private function supportedBackendType(string $backend, array $languages): ?string
+    {
+        $structuralBackend = AgentMapBuilder::forLanguages(
+            $languages,
+            new StructuralOnlySemanticAnalyzer(),
+        )->backend();
+        $phpStanBackend = in_array(SourceLanguage::PHP, $languages, true)
+            ? AgentMapBuilder::forLanguages($languages, new PhpStanSemanticAnalyzer())->backend()
+            : null;
+
+        return match ($backend) {
+            $structuralBackend => 'structural',
+            $phpStanBackend => 'phpstan',
+            default => null,
+        };
     }
 
     private function existingMap(string $indexPath): ?AgentMapIndex
