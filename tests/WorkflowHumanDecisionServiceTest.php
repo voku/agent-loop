@@ -157,7 +157,8 @@ final class WorkflowHumanDecisionServiceTest extends TestCase
             $contracts = new TaskContractStore($root);
             $service = new WorkflowHumanDecisionService($root);
             $states = [
-                'candidate' => static function (string $task): void {},
+                'candidate' => static function (string $task): void {
+                },
                 'approved' => static function (string $task) use ($service): void {
                     $service->approveContract($task, 'lars', 1);
                 },
