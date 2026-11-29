@@ -178,7 +178,6 @@ final readonly class ContractValidationGuidance
         return is_file($path) && (DIRECTORY_SEPARATOR === '\\' || is_executable($path));
     }
 
-    /** Resolved like `HostRuntimeProbe`: with `PATHEXT` extensions on Windows, where the executable bit does not exist. */
     /**
      * A command as compared with declared guidance: trimmed, with leading `NAME=value` environment assignments
      * removed, so `COMPOSER_ALLOW_SUPERUSER=1 composer ci` satisfies a declared `composer ci`. Only assignments
@@ -189,6 +188,7 @@ final readonly class ContractValidationGuidance
         return preg_replace('/^(?:[A-Za-z_][A-Za-z0-9_]*=[^\s\'"]*\s+)+/', '', trim($command)) ?? trim($command);
     }
 
+    /** Resolved like `HostRuntimeProbe`: with `PATHEXT` extensions on Windows, where the executable bit does not exist. */
     private function onSearchPath(string $name): bool
     {
         $searchPath = $this->searchPath ?? (string) getenv('PATH');
