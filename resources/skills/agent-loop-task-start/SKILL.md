@@ -46,11 +46,19 @@ For a required **scope-only** expansion after approval, batch paths with
 acceptance and other Contract intent and retires any active working Session.
 When every added path is a file matching the project's
 `contract.focused_test_paths` globs, as committed at the Contract base commit,
-the new revision carries the current approval (`approval_carried_from_revision`)
-and the next step is `enter`; no new human approval is recorded. Otherwise it is
-an unapproved revision: present the revised scope for named human approval
-before resuming. Never exempt scripts, documentation or tests from scope
-authority automatically.
+the new revision carries the current approval only when the Run lifecycle
+allows it: the approved revision uses the `standard` execution profile and its
+Run was not retired or closed. Decide from the `workflow plan` result, not
+from the file names. A carried revision reports `approval.state: "carried"`
+with `approval.carried_from_revision` (text: "approval carried from revision N")
+and routes to `enter`, with no new human approval recorded. Any other result
+routes to `decision_required`: it is an unapproved revision, so present the
+revised scope for named human approval before resuming. A `[WARN]` line names
+the reason when owner state could not be read or the committed
+`focused_test_paths` config has a problem; a retired or closed Run, a
+non-standard profile or a path that does not match is refused without one.
+Never exempt scripts, documentation or tests from scope authority
+automatically.
 
 - **Validation (`--validation`):** Real executable command (`composer ci` or focused test), one command per flag. `finish` needs passing evidence for each entry on its own, so a `;`, `&&` or `||` chain is a single all-or-nothing obligation that tends to fail late and force a new Contract revision with a new approval; `workflow plan` warns about it.
 - **Acceptance:** Specific outcome criteria that must hold.
