@@ -219,7 +219,8 @@ final readonly class ContractValidationGuidance
 
                     continue;
                 }
-                if ($char === '\\' && $offset + 1 < $length) {
+                // cmd.exe runs the command on Windows, where a backslash separates path segments and escapes nothing.
+                if ($char === '\\' && DIRECTORY_SEPARATOR === '/' && $offset + 1 < $length) {
                     $word .= $command[++$offset];
 
                     continue;
