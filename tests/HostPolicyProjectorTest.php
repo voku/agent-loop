@@ -1094,6 +1094,40 @@ PHP);
         }
     }
 
+    public function testUnknownPublicationOperationIsEscapedInSyncDiagnostics(): void
+    {
+        mkdir($this->root . '/.agent-loop', 0o775, true);
+        $unknownOperation = "unknown\x1B[31m";
+        file_put_contents($this->root . '/.agent-loop/init.json', json_encode([
+            'host_policy' => ['publication' => [$unknownOperation => 'deny']],
+        ], JSON_THROW_ON_ERROR));
+
+        foreach (['.claude/settings.json', '.codex/rules/agent-loop.rules', 'opencode.json', '.cursor/hooks.json'] as $relative) {
+            self::assertFileDoesNotExist($this->root . '/' . $relative, $relative);
+        }
+
+        $process = proc_open(
+            [PHP_BINARY, dirname(__DIR__) . '/bin/agent-loop', 'init', 'sync-policy', '--agent=all', '--dry-run', '--force'],
+            [0 => ['pipe', 'r'], 1 => ['pipe', 'w'], 2 => ['pipe', 'w']],
+            $pipes,
+            $this->root,
+        );
+        self::assertIsResource($process);
+        fclose($pipes[0]);
+        $stdout = stream_get_contents($pipes[1]);
+        $stderr = stream_get_contents($pipes[2]);
+        fclose($pipes[1]);
+        fclose($pipes[2]);
+
+        self::assertSame(1, proc_close($process));
+        self::assertSame('', $stdout);
+        self::assertStringNotContainsString("\x1B", $stderr);
+        self::assertStringContainsString('unknown operation: "unknown\\u001b[31m"', $stderr);
+        foreach (['.claude/settings.json', '.codex/rules/agent-loop.rules', 'opencode.json', '.cursor/hooks.json'] as $relative) {
+            self::assertFileDoesNotExist($this->root . '/' . $relative, $relative);
+        }
+    }
+
     public function testMalformedInitConfigStopsAllHostSyncBeforeAnyWrites(): void
     {
         mkdir($this->root . '/.agent-loop', 0o775, true);

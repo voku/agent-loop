@@ -136,6 +136,25 @@ final class InitWizardInteractiveTest extends TestCase
         self::assertSame($configContent, file_get_contents($configPath), 'The interactive wizard proposes the reason update without writing it.');
     }
 
+    public function testInteractiveWizardEscapesTerminalControlsInConfiguredPolicyReason(): void
+    {
+        $reason = "Project-managed.\x1B[31m spoof\nInjected next line";
+        file_put_contents($this->root . '/.agent-loop/init.json', json_encode([
+            'host_policy' => [
+                'publication' => ['git_push' => 'host_managed'],
+                'reason' => $reason,
+            ],
+        ], JSON_THROW_ON_ERROR));
+
+        [$exit, $stdout, $stderr] = $this->wizard(['--interactive'], self::SCRIPT);
+
+        self::assertSame(0, $exit, $stderr);
+        self::assertStringNotContainsString("\x1B", $stderr);
+        self::assertSame(2, substr_count($stderr, 'Project-managed.\\u001b[31m spoof\\nInjected next line'));
+        self::assertStringContainsString('Project-managed.\\u001b[31m spoof\\nInjected next line', $stderr);
+        self::assertStringNotContainsString("\x1B", $stdout);
+    }
+
     public function testInvalidInputIsAskedAgainAndEndOfInputFailsWithoutBlocking(): void
     {
         [$exit, , $stderr] = $this->wizard(['--interactive'], "cobol\nk\nphp\n" . substr(self::SCRIPT, strlen("php,typescript\n")));

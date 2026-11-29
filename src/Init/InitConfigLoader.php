@@ -581,7 +581,7 @@ final readonly class InitConfigLoader
         }
         foreach (array_keys(get_object_vars($policy)) as $key) {
             if (!in_array($key, ['publication', 'reason'], true)) {
-                return $invalid('host_policy contains an unknown setting: ' . $key);
+                return $invalid('host_policy contains an unknown setting: ' . self::quotedConfigKey($key));
             }
         }
         if (!property_exists($policy, 'publication') || !$policy->publication instanceof stdClass) {
@@ -591,7 +591,7 @@ final readonly class InitConfigLoader
         $publication = $policy->publication;
         foreach (array_keys(get_object_vars($publication)) as $key) {
             if (!in_array($key, ['git_push', 'pr_create', 'pr_merge'], true)) {
-                return $invalid('host_policy.publication contains an unknown operation: ' . $key);
+                return $invalid('host_policy.publication contains an unknown operation: ' . self::quotedConfigKey($key));
             }
         }
         foreach (['git_push', 'pr_create', 'pr_merge'] as $operation) {
@@ -617,5 +617,10 @@ final readonly class InitConfigLoader
         }
 
         return $defaults;
+    }
+
+    private static function quotedConfigKey(string|int $key): string
+    {
+        return json_encode($key, JSON_THROW_ON_ERROR | JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE);
     }
 }

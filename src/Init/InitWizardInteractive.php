@@ -159,10 +159,12 @@ final readonly class InitWizardInteractive
     /** @param list<string>|string|null $value */
     private static function value(array|string|null $value): string
     {
-        return match (true) {
+        $displayValue = match (true) {
             $value === null, $value === [] => '(none)',
             is_array($value) => implode(', ', $value),
             default => $value,
         };
+
+        return InitHostStatusCommand::escapeTerminalControls($displayValue);
     }
 }

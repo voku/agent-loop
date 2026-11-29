@@ -119,7 +119,12 @@ final readonly class InitHostStatusCommand
         echo 'next_action=' . ($status->nextAction === null ? 'none' : self::escapeTerminalControls($status->nextAction)) . "\n";
     }
 
-    private static function escapeTerminalControls(string $value): string
+    /**
+     * Escape untrusted text before rendering it in a host-facing terminal view.
+     *
+     * @internal Shared by init terminal renderers.
+     */
+    public static function escapeTerminalControls(string $value): string
     {
         return preg_replace_callback(
             '/[\p{Cc}\p{Cf}]/u',

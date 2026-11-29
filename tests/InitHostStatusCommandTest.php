@@ -178,7 +178,8 @@ final class InitHostStatusCommandTest extends TestCase
         ], JSON_THROW_ON_ERROR));
 
         $json = $this->hostStatus(['--agent=opencode', '--format=json']);
-        self::assertStringContainsString("\x1B", $json['policy_warnings'][0] ?? '');
+        self::assertStringNotContainsString("\x1B", $json['policy_warnings'][0] ?? '');
+        self::assertStringContainsString('unknown setting: "unexpected\\u001b[31m"', $json['policy_warnings'][0] ?? '');
 
         $text = $this->capture(fn (): int => (new InitHostStatusCommand(
             $this->root,
