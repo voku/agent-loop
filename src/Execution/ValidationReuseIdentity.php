@@ -10,9 +10,10 @@ namespace voku\AgentLoop\Execution;
  *
  * It binds the whole-tree observation of the workspace and what that observation leaves out but a declared command
  * may read: the tracked files under the state root (board cards, Learning records; not `runs/`, which Loop writes
- * during the Run), the installed Composer and npm dependency state, and the `php`, `composer`, `node` and `npm` that
- * a command resolves on PATH. Anything it cannot observe makes the identity unknown, and an unknown identity is never
- * reused.
+ * during the Run), the installed Composer and npm dependency state, the Git metadata a command may read (HEAD, the
+ * index entries, the refs and the local configuration), and the `php`, `composer`, `node` and `npm` that a command
+ * resolves on PATH from the workspace. Anything it cannot observe makes the identity unknown, and an unknown identity
+ * is never reused.
  *
  * Not covered, by decision: other ignored or untracked files, files outside the checkout (global tool configuration,
  * caches, symlinked path repositories), environment variables, php.ini beyond the loaded extensions, system packages,
@@ -47,16 +48,18 @@ final readonly class ValidationReuseIdentity
     {
         $environment = $this->environment($workspace);
         $stateFiles = $this->trackedStateFiles($workspace);
-        if ($environment === null || $stateFiles === null) {
+        $git = $this->gitMetadata($workspace);
+        if ($environment === null || $stateFiles === null || $git === null) {
             return null;
         }
 
         // A value that cannot be encoded exactly (invalid UTF-8) has no identity; it is never substituted.
         $json = json_encode([
-            'schema' => 'validation-reuse-identity-v2',
+            'schema' => 'validation-reuse-identity-v3',
             'command' => $command,
             'whole_tree' => $wholeTree,
             'state_root_files' => $stateFiles,
+            'git' => $git,
             'environment' => $environment,
         ], JSON_UNESCAPED_SLASHES);
 
@@ -100,6 +103,32 @@ final readonly class ValidationReuseIdentity
         return $files;
     }
 
+    /**
+     * Digests of the Git metadata that the whole-tree observation does not depend on but a command such as
+     * `git diff --exit-code` or a changelog check against a ref may read: HEAD, the index entries, the refs and the
+     * local configuration. A repository without commits records HEAD as absent.
+     *
+     * @return array<string, string>|null
+     */
+    private function gitMetadata(string $workspace): ?array
+    {
+        $git = 'git -C ' . escapeshellarg($workspace) . ' ';
+        $index = $this->probe($git . 'ls-files -s -z');
+        $refs = $this->probe($git . "for-each-ref --format='%(refname) %(objectname)'");
+        $config = $this->probe($git . 'config --local --list -z');
+        if ($index === null || $refs === null || $config === null) {
+            return null;
+        }
+        $head = $this->probe($git . 'rev-parse --verify -q HEAD');
+
+        return [
+            'head' => $head === null || $head === '' ? 'absent' : $head,
+            'index' => 'sha256:' . hash('sha256', $index),
+            'refs' => 'sha256:' . hash('sha256', $refs),
+            'config' => 'sha256:' . hash('sha256', $config),
+        ];
+    }
+
     /** @return array<string, mixed>|null */
     private function environment(string $workspace): ?array
     {
@@ -112,14 +141,14 @@ final readonly class ValidationReuseIdentity
             $dependencies[$relative] = $digest;
         }
 
-        $php = $this->resolvedRuntime('php', "-r 'echo PHP_VERSION, \"|\"; \$e = get_loaded_extensions(); sort(\$e); echo implode(\",\", \$e);'");
-        $node = $this->resolvedRuntime('node', '--version');
+        $php = $this->resolvedRuntime($workspace, 'php', "-r 'echo PHP_VERSION, \"|\"; \$e = get_loaded_extensions(); sort(\$e); echo implode(\",\", \$e);'");
+        $node = $this->resolvedRuntime($workspace, 'node', '--version');
         if ($php === null || $node === null) {
             return null;
         }
         $tools = [];
         foreach (self::TOOL_FILES as $tool) {
-            $resolved = $this->resolve($tool);
+            $resolved = $this->resolve($workspace, $tool);
             if ($resolved === null) {
                 return null;
             }
@@ -134,28 +163,31 @@ final readonly class ValidationReuseIdentity
     }
 
     /** The resolved path and probe output of a runtime on PATH, `absent` when it is not installed, or null when unknown. */
-    private function resolvedRuntime(string $name, string $versionArguments): ?string
+    private function resolvedRuntime(string $workspace, string $name, string $versionArguments): ?string
     {
-        $resolved = $this->resolve($name);
+        $resolved = $this->resolve($workspace, $name);
         if ($resolved === null || $resolved === 'absent') {
             return $resolved;
         }
-        $version = $this->probe(escapeshellarg($resolved) . ' ' . $versionArguments);
+        $version = $this->probe($this->inWorkspace($workspace) . escapeshellarg($resolved) . ' ' . $versionArguments);
 
         return $version === null || $version === '' ? null : $resolved . ' ' . $version;
     }
 
-    /** The real path a tool resolves to on PATH, `absent` when none, or null when it cannot be resolved. */
-    private function resolve(string $name): ?string
+    /**
+     * The real path a tool resolves to on PATH from the workspace, as a declared command resolves it, `absent` when
+     * none, or null when it cannot be resolved. A relative PATH entry resolves against the workspace.
+     */
+    private function resolve(string $workspace, string $name): ?string
     {
-        $path = $this->probe('command -v ' . escapeshellarg($name));
+        $path = $this->probe($this->inWorkspace($workspace) . 'command -v ' . escapeshellarg($name));
         if ($path === null) {
             return null;
         }
         if ($path === '') {
             return 'absent';
         }
-        $real = realpath($path);
+        $real = realpath(str_starts_with($path, '/') ? $path : rtrim($workspace, '/') . '/' . $path);
 
         return $real === false ? null : $real;
     }
@@ -171,6 +203,11 @@ final readonly class ValidationReuseIdentity
         return $digest === false ? null : 'sha256:' . $digest;
     }
 
+    private function inWorkspace(string $workspace): string
+    {
+        return 'cd ' . escapeshellarg($workspace) . ' && ';
+    }
+
     private function probe(string $command): ?string
     {
         if ($this->probe !== null) {
@@ -182,7 +219,7 @@ final readonly class ValidationReuseIdentity
         exec($command . ' 2>/dev/null', $output, $exit);
         if ($exit !== 0) {
             // `command -v` exits non-zero when the tool is absent; that is an observed absence, not an unknown.
-            return str_starts_with($command, 'command -v ') && $output === [] ? '' : null;
+            return (str_contains($command, 'command -v ') || str_contains($command, ' rev-parse --verify -q HEAD')) && $output === [] ? '' : null;
         }
 
         return implode("\n", $output) === '' ? '' : trim(implode("\n", $output), "\n");
