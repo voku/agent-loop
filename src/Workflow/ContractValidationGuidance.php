@@ -26,7 +26,8 @@ use voku\AgentLoop\PathResolver;
  * `contract.focused_test_paths`, so an uncommitted edit cannot change it. The other two checks describe this
  * machine and working tree: `not_runnable` depends on `PATH` and existing files, `preparation_missing` on the
  * working tree's ignore rules, so they can differ between machines. Commands are compared exactly, after
- * trimming: `composer install --no-interaction` does not match a declared `composer install`. Only the first
+ * trimming and dropping leading `NAME=value` environment assignments: `COMPOSER_ALLOW_SUPERUSER=1 composer ci`
+ * matches a declared `composer ci`, but `composer install --no-interaction` does not match `composer install`. Only the first
  * simple command of an entry is inspected; one that is computed (`$VAR`, a backtick, a glob) or opens with
  * `!`, `#` or a subshell is not judged.
  */
@@ -65,9 +66,11 @@ final readonly class ContractValidationGuidance
     {
         $declared = (new InitContractSettings($this->rootPath))->committedValidation($baseCommit);
         $commands = array_map(trim(...), $validation);
+        $comparable = array_map(self::comparable(...), $commands);
+        $prepare = array_map(self::comparable(...), $declared['prepare']);
         $findings = [];
         foreach ($declared['checks'] as $check) {
-            if (!in_array($check, $commands, true)) {
+            if (!in_array(self::comparable($check), $comparable, true)) {
                 $findings[] = ['code' => self::DECLARED_CHECK_MISSING, 'entry' => null, 'command' => $check, 'executable' => null];
             }
         }
@@ -81,7 +84,7 @@ final readonly class ContractValidationGuidance
                     $findings[] = ['code' => $code, 'entry' => $index + 1, 'command' => $command, 'executable' => $executable];
                 }
             }
-            $preparedSoFar = $preparedSoFar || in_array($command, $declared['prepare'], true);
+            $preparedSoFar = $preparedSoFar || in_array($comparable[$index], $prepare, true);
         }
 
         return [
@@ -173,6 +176,17 @@ final readonly class ContractValidationGuidance
     private static function runnableFile(string $path): bool
     {
         return is_file($path) && (DIRECTORY_SEPARATOR === '\\' || is_executable($path));
+    }
+
+    /**
+     * A command as compared with declared guidance: trimmed, with leading `NAME=value` environment assignments
+     * removed, so `COMPOSER_ALLOW_SUPERUSER=1 composer ci` satisfies a declared `composer ci`. Only plain values
+     * (letters, digits and `_.,:/@%+=-`) are recognised: a quote, `$`, `;`, `#` or any other shell operator leaves the
+     * command compared as written, so `X=1;# composer ci`, where the check is a comment, never counts as present.
+     */
+    private static function comparable(string $command): string
+    {
+        return preg_replace('/^(?:[A-Za-z_][A-Za-z0-9_]*=[A-Za-z0-9_.,:\/@%+=-]*[ \t]+)+/', '', trim($command)) ?? trim($command);
     }
 
     /** Resolved like `HostRuntimeProbe`: with `PATHEXT` extensions on Windows, where the executable bit does not exist. */

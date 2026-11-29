@@ -387,8 +387,9 @@ because of them, and a Contract still declares
 and approves its exact commands. Like the focused-test globs, the guidance is read
 as committed at the Contract's base commit; without it, only the runnable check
 applies. An invalid `contract.validation` entry is reported with these warnings and
-never blocks `quick` or a Run. Commands match exactly after trimming, so a Contract entry
-`composer install --no-interaction` does not satisfy a declared `composer install`;
+never blocks `quick` or a Run. Commands match exactly after trimming and dropping leading `NAME=value` environment
+assignments, so `COMPOSER_ALLOW_SUPERUSER=1 composer ci` satisfies a declared `composer ci`,
+but a Contract entry `composer install --no-interaction` does not satisfy a declared `composer install`;
 declare the exact command the Contract should use. The runnable and ignored-path
 checks describe this machine and working tree, so they can differ between machines.
 
