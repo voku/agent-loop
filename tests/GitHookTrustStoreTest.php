@@ -87,7 +87,7 @@ final class GitHookTrustStoreTest extends TestCase
             'trusted sha256:' . hash('sha256', $trusted),
             'current sha256:' . hash('sha256', $changed),
             '--expect-sha256=' . hash('sha256', $changed),
-            'not from a commit',
+            'Git did not attribute the current bytes to a commit',
         ]);
     }
 
@@ -115,7 +115,7 @@ final class GitHookTrustStoreTest extends TestCase
         $this->writeConfig($edited);
         $this->assertRefused(
             fn () => $store->assertTrusted($this->root, $configPath, $edited),
-            ['not from a commit'],
+            ['Git did not attribute the current bytes to a commit'],
             [$introducing],
         );
     }
@@ -136,7 +136,7 @@ final class GitHookTrustStoreTest extends TestCase
         $this->writeConfig($recreated);
         $this->assertRefused(
             fn () => $store->assertTrusted($this->root, $configPath, $recreated),
-            ['not from a commit'],
+            ['Git did not attribute the current bytes to a commit'],
             [$deleting],
         );
     }
@@ -156,7 +156,7 @@ final class GitHookTrustStoreTest extends TestCase
         $this->writeConfig($crlf);
         $this->assertRefused(
             fn () => $store->assertTrusted($this->root, $configPath, $crlf),
-            ['not from a commit'],
+            ['Git did not attribute the current bytes to a commit'],
             [$committed],
         );
     }
@@ -195,8 +195,25 @@ final class GitHookTrustStoreTest extends TestCase
         // The file on disk still equals HEAD, but the bytes being checked do not.
         $this->assertRefused(
             fn () => $store->assertTrusted($this->root, $configPath, '{"pre_commit":{"checks":[{"command":"false"}]}}'),
-            ['not from a commit'],
+            ['Git did not attribute the current bytes to a commit'],
             [$commit],
+        );
+    }
+
+    public function testTheSuggestedCommandQuotesAConfigPathThatNeedsIt(): void
+    {
+        $configPath = $this->root . "/.agent-loop/hook's config.json";
+        file_put_contents($configPath, '{"pre_commit":{"checks":[]}}');
+        $plain = $this->writeConfig('{"pre_commit":{"checks":[]}}');
+        $store = new HookConfigTrustStore($this->storePath);
+
+        $this->assertRefused(
+            fn () => $store->assertTrusted($this->root, $configPath, '{"pre_commit":{"checks":[]}}'),
+            ["--config='.agent-loop/hook'\''s config.json' --expect-sha256="],
+        );
+        $this->assertRefused(
+            fn () => $store->assertTrusted($this->root, $plain, '{"pre_commit":{"checks":[]}}'),
+            ['--config=.agent-loop/githooks.json --expect-sha256='],
         );
     }
 

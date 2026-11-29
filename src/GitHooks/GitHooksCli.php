@@ -74,21 +74,63 @@ final readonly class GitHooksCli
      */
     private function runTrust(array $tokens): int
     {
-        $configPath = $this->resolveConfigPath(OptionTokens::value($tokens, 'config'));
-        $expectedValues = OptionTokens::values($tokens, 'expect-sha256');
-        if (count($expectedValues) > 1) {
+        $this->assertOnlyTrustOptions($tokens);
+        $configMentions = count(preg_grep('/^--config(?:=|$)/D', $tokens) ?: []);
+        if ($configMentions > 1) {
+            throw new InvalidArgumentException('--config may be given once; trust was not recorded.');
+        }
+        // The space-separated form keeps an empty value (`--config "$UNSET"`); treat it as missing.
+        $config = OptionTokens::value($tokens, 'config');
+        $config = $config === '' ? null : $config;
+        // A --config without a value (an unset shell variable) must not fall back to the default
+        // file: that would trust bytes the caller never named.
+        if ($config === null && $configMentions === 1) {
+            throw new InvalidArgumentException('--config needs a path; trust was not recorded.');
+        }
+        $configPath = $this->resolveConfigPath($config);
+        // Count every occurrence, not only non-empty values: OptionTokens drops an empty value, so
+        // `--expect-sha256= --expect-sha256=<hex>` or a bare option would otherwise slip through.
+        $mentions = count(preg_grep('/^--expect-sha256(?:=|$)/D', $tokens) ?: []);
+        if ($mentions > 1) {
             throw new InvalidArgumentException('--expect-sha256 may be given once; trust was not recorded.');
         }
-        $expected = $expectedValues[0] ?? null;
-        // OptionTokens drops an empty value, so a bare or empty option (an unset shell variable)
-        // would otherwise reach trust() as "no expectation" and record unreviewed bytes.
-        if ($expected === null && preg_grep('/^--expect-sha256(?:=|$)/D', $tokens) !== []) {
+        $expected = OptionTokens::value($tokens, 'expect-sha256');
+        $expected = $expected === '' ? null : $expected;
+        if ($expected === null && $mentions === 1) {
             throw new InvalidArgumentException('--expect-sha256 needs the reviewed digest; trust was not recorded.');
         }
         $digest = $this->trustStore->trust($this->rootPath, $configPath, $expected);
         echo 'Hook configuration trusted: ' . $configPath . ' (sha256:' . $digest . ")\n";
 
         return 0;
+    }
+
+    /**
+     * Trust records shell-command authority, so an option it does not know (a misspelled
+     * `--expected-sha256`) must not be ignored and leave the check silently off.
+     *
+     * @param list<string> $tokens
+     */
+    private function assertOnlyTrustOptions(array $tokens): void
+    {
+        $count = count($tokens);
+        for ($i = 0; $i < $count; ++$i) {
+            $token = $tokens[$i];
+            if (preg_match('/^--(?:config|expect-sha256)=/', $token) === 1) {
+                continue;
+            }
+            if ($token === '--config' || $token === '--expect-sha256') {
+                // The space-separated form consumes the next token when it is a value.
+                if (isset($tokens[$i + 1]) && !str_starts_with($tokens[$i + 1], '--')) {
+                    ++$i;
+                }
+                continue;
+            }
+            throw new InvalidArgumentException(sprintf(
+                'Unknown githooks trust argument: %s (known: --config, --expect-sha256); trust was not recorded.',
+                $token,
+            ));
+        }
     }
 
     private function loadTrustedConfig(string $configPath, bool $postCommit): GitHookConfig
@@ -235,6 +277,8 @@ final readonly class GitHooksCli
         through the same validator and exits non-zero when one behaves differently.
         trust records the current hook config digest outside the checkout. Review the config before running it.
         --expect-sha256 records trust only when the file has exactly the reviewed bytes; a refusal names the current digest and records nothing.
+        trust refuses, recording nothing, an unknown option, a positional argument, a repeated option,
+        and a --config or --expect-sha256 without a value.
         TXT;
 
         if ($unknownCommand === '') {

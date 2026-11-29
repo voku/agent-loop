@@ -1,0 +1,23 @@
+{
+    "id": "finding.2026-11-29.261b51",
+    "task_id": "GH-1378",
+    "session": "manual:finding.2026-11-29.261b51",
+    "created_at": "2026-11-29T21:11:47+00:00",
+    "created_by": "claude-code",
+    "scope": [
+        "src/OptionTokens.php"
+    ],
+    "observation": "OptionTokens::value()/values() drop an empty --name= and return null for a bare --name, so a caller cannot tell 'option absent' from 'option given without a value'. In githooks trust this made two safety options fail open: an empty or bare --expect-sha256 (#1354 correctness review 1) and an empty --config (#1378) both silently fell back to the unchecked/default behavior.",
+    "evidence": [
+        {
+            "type": "human_report",
+            "summary": "voku/agent-loop#1354 (PR #1373) correctness review attempt 1 reproduced trust recorded for unreviewed bytes with --expect-sha256= and a bare --expect-sha256; #1372 (PR #1379) found an empty value before a real one slipped the once-only count; #1378 probe: bare --config and --config= trusted .agent-loop/githooks.json with exit 0. Fixed in GitHooksCli::runTrust by counting raw mentions (preg_grep) and refusing a mention without a value."
+        }
+    ],
+    "hypothesis": "Any CLI option whose absence selects a less safe default (skip a check, use a default target) needs an explicit 'given without a value' refusal; OptionTokens alone cannot express that, so each such caller must also count raw mentions.",
+    "validated_conclusion": null,
+    "confidence": "low",
+    "validation_status": "unverified",
+    "status": "candidate",
+    "sensitivity": "internal"
+}
