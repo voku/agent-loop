@@ -82,6 +82,14 @@ final readonly class WorkflowCloseReadinessInspector
         foreach ($boundary->integrityFailures() as $detail) {
             $nonWaivable[] = ['gate' => 'integrity', 'detail' => $detail];
         }
+        $learningAuthorityFailure = self::learningAuthorityFailure($run, $learningRoot);
+        if ($learningAuthorityFailure !== null) {
+            // An authority violation, not stale evidence: no refresh can make
+            // this decision current. It keeps the position the integrity entry
+            // had, so the pipeline-stage and failed-validation ordering below
+            // is unchanged.
+            $nonWaivable[] = ['gate' => 'learning_authority', 'detail' => $learningAuthorityFailure];
+        }
         $learningBindingFailure = self::learningBindingFailure($run, $learningRoot, $boundary);
         if ($learningBindingFailure !== null) {
             $nonWaivable[] = ['gate' => 'integrity', 'detail' => $learningBindingFailure];
@@ -516,6 +524,22 @@ final readonly class WorkflowCloseReadinessInspector
     }
 
     /**
+     * A persisted Learning decision signed by the reserved standing: actor was
+     * never authorized; the owner refuses to record one, so it can only be a
+     * legacy or hand-written artifact. A named actor records the decision again
+     * (the owner archives the reserved one at the same evidence boundary).
+     */
+    public static function learningAuthorityFailure(GovernedRun $run, string $learningRoot): ?string
+    {
+        $decision = (new RunLearningDecisionStore($learningRoot))->find($run->runId);
+        if ($decision === null || !str_starts_with($decision->decidedBy, 'standing:')) {
+            return null;
+        }
+
+        return 'Persisted Learning decision uses an unverified reserved standing: actor.';
+    }
+
+    /**
      * A Learning decision is authority for the exact evidence it was taken on.
      *
      * The Run manifest projects the same currentness so a decision bound to a
@@ -533,7 +557,9 @@ final readonly class WorkflowCloseReadinessInspector
             return null;
         }
         if (str_starts_with($decision->decidedBy, 'standing:')) {
-            return 'Persisted Learning decision uses an unverified reserved standing: actor.';
+            // Reported as learning_authority (learningAuthorityFailure()), not
+            // as a stale binding.
+            return null;
         }
         if (
             $decision->contractRevision !== $boundary->implementation->contractRevision

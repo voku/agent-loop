@@ -9,12 +9,17 @@ use voku\AgentLoop\Execution\ExecutionGateway;
 use voku\AgentLoop\Execution\ExecutionStateStore;
 use voku\AgentLoop\ProjectLayout;
 use voku\AgentLoop\Run\GovernedRunStore;
+use voku\AgentLoop\Run\RunManifestProjector;
+use voku\AgentLoop\Run\RunPolicyEvaluation;
+use voku\AgentLoop\Run\RunPolicyEvaluator;
 use voku\AgentLoop\Tests\Support\VerifyStageRunFixture;
 use voku\AgentLoop\Workflow\HostFrontDoorApplication;
 use voku\AgentLoop\Workflow\ImplementationSnapshot;
 use voku\AgentLoop\Workflow\PostExecutionEvidenceBoundary;
 use voku\AgentLoop\Workflow\TaskContractStore;
 use voku\AgentLoop\Workflow\WorkflowCloseReadinessInspector;
+use voku\AgentLoop\Workflow\WorkflowReviewPreparer;
+use voku\AgentLoop\Workflow\WorkflowReviewReportReader;
 use voku\AgentSession\Session;
 use voku\AgentSession\SessionStore;
 use voku\AgentSession\ValidationEvidenceStore;
@@ -22,9 +27,10 @@ use voku\AgentSession\ValidationStatus;
 
 /**
  * GH-1252: end-to-end close readiness across a real pipeline. While a stage
- * is pending, finish routes to pipeline status and records no validation;
- * once the pipeline completes, finish reconciles stale session validation
- * against the adopted candidate.
+ * is pending, finish routes to pipeline status and records no validation even
+ * though the session validation is already stale for the workspace; once the
+ * pipeline completes, finish reconciles that stale validation against the
+ * adopted candidate.
  */
 final class CloseReadinessPipelineCompletionTest extends TestCase
 {
@@ -61,23 +67,44 @@ final class CloseReadinessPipelineCompletionTest extends TestCase
         );
         self::assertCount(1, $this->validationEvidence());
 
+        // Adopt the candidate while the verify stage is still pending, so the
+        // base validation is already stale for the workspace.
+        $this->adoptCandidate();
+        $current = ImplementationSnapshot::capture($this->run->root, $this->contract());
+        self::assertNotSame($baseSnapshot->digest, $current->digest);
+        self::assertSame(['php -l src/Foo.php'], $this->boundary()->staleValidationCommands);
+        // A blind-spot report for the adopted snapshot ends the implementation
+        // phase (mutation is no longer allowed), so finish would re-run the stale
+        // validation only through validation reconciliation.
+        (new WorkflowReviewPreparer($this->run->root))->prepare($this->contract());
+        self::assertSame('unacknowledged', (new WorkflowReviewReportReader($this->run->root))->detail('VER-1')->lifecycleStatus);
+        self::assertSame(
+            ['gate' => 'execution_review', 'detail' => 'independent review pipeline is incomplete at stage verify'],
+            $this->readinessFirstFailure(),
+        );
+        // Only validation reconciliation could re-run it now; the pending stage
+        // keeps it from doing so.
+        self::assertFalse($this->policy()->mutationAllowed);
+
         [, $pending] = $this->finish();
         self::assertSame('agent-loop pipeline status VER-1 --format=json', $pending['next_action'] ?? null, (string) json_encode($pending));
         self::assertSame('command', $pending['next_action_kind'] ?? null);
         self::assertCount(1, $this->validationEvidence(), 'finish records no validation while a stage is pending.');
         self::assertSame('verify', (new ExecutionStateStore($this->run->root))->find('VER-1')?->currentStageId);
 
-        self::assertTrue((new ExecutionGateway($this->run->root))->runDeterministicStage('VER-1', 'verify', $this->run->workspace)->complete());
-        $this->adoptCandidate();
+        self::assertSame(['php -l src/Foo.php'], $this->boundary()->staleValidationCommands);
 
-        $current = ImplementationSnapshot::capture($this->run->root, $this->contract());
-        self::assertNotSame($baseSnapshot->digest, $current->digest);
+        self::assertTrue((new ExecutionGateway($this->run->root))->runDeterministicStage('VER-1', 'verify', $this->run->workspace)->complete());
+        self::assertSame($current->digest, ImplementationSnapshot::capture($this->run->root, $this->contract())->digest);
+
         $before = $this->boundary();
         self::assertSame(['php -l src/Foo.php'], $before->staleValidationCommands);
         $first = $this->readinessFirstFailure();
         self::assertNotNull($first);
         self::assertSame('integrity', $first['gate']);
         self::assertStringStartsWith("stale validation evidence for 'php -l src/Foo.php'", $first['detail']);
+        // The re-run below is validation reconciliation, not an implementation-phase finish.
+        self::assertFalse($this->policy()->mutationAllowed);
 
         [, $reconciled] = $this->finish();
         // With validation reconciled, finish moves on to the review acknowledgement.
@@ -93,6 +120,11 @@ final class CloseReadinessPipelineCompletionTest extends TestCase
         self::assertSame($current->digest, $after->implementation->digest);
         self::assertNotNull($after->validationEvidenceSha256());
         self::assertCount(2, $this->validationEvidence());
+    }
+
+    private function policy(): RunPolicyEvaluation
+    {
+        return (new RunPolicyEvaluator())->evaluateManifest((new RunManifestProjector($this->run->root))->project('VER-1'));
     }
 
     private function adoptCandidate(): void

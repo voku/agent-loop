@@ -892,6 +892,16 @@ final class RunManifestProjector
                 ? $this->recallOutcomeDraftPath($taskId)
                 : null;
             $action = $this->closeReadinessAction($taskId, $readiness, $recallOutcomeDraft);
+            $actionInvocation = $this->closeReadinessInvocation($taskId, $readiness);
+            if (($failure['gate'] ?? null) === 'learning_authority') {
+                // A reserved standing: actor carries no authority, so a named
+                // actor records the decision again. The policy routes the same
+                // template (the Learning reference carries the same
+                // observations), so both name one command (#1252).
+                $template = RunLearningDispositionTemplate::invocation($taskId, $this->reviewObservations($taskId, $run) !== []);
+                $action = RunLearningDispositionTemplate::action($template);
+                $actionInvocation = $template->toArray();
+            }
 
             $reference = [
                 'owner' => 'agent-loop',
@@ -900,7 +910,7 @@ final class RunManifestProjector
                 'gate' => $failure['gate'] ?? 'unknown',
                 'reason' => $failure['detail'] ?? 'workflow close readiness failed without detail',
                 'action' => $action,
-                'action_invocation' => $this->closeReadinessInvocation($taskId, $readiness),
+                'action_invocation' => $actionInvocation,
                 'recall_outcome_draft' => $recallOutcomeDraft,
                 'repair_action' => $repairAction,
                 'repair_invocation' => $repairAction !== null
