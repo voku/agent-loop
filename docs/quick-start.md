@@ -6,45 +6,182 @@ checkout when PHP and Composer are not installed on the host. The host follows
 the lifecycle kernel instead of carrying its own map/Session/Recall/review
 choreography.
 
-## Existing Composer project: first Contract
+## Existing Composer project: one governed task end to end
 
 Start in your own Git repository with an initial commit, PHP 8.3+ and Composer.
 Configure a non-empty Git user name (`git config user.name`) before using the
 examples, or replace `$(git config user.name)` with your actual actor name.
-Choose the host you actually use (Codex is the example here):
+Every command in this section uses the installed binary, `vendor/bin/agent-loop`.
+The numbered sections after it explain each lifecycle concept with the
+development checkout's Docker wrapper (`./docker/agent-loop`); do not mix the
+two in one shell session.
+
+The walkthrough below is one observed run, not a fixed sequence. It took a real
+bug in a clean `voku/email-check` checkout (task `EMAIL-1`) from install to a
+complete governed Run with released `voku/agent-loop` 0.20.112, PHP 8.3.6 and
+Claude Code as the host. At every step the host executed the `next_action` the
+previous result returned; your project, host and release can return a different
+step, and the result you have wins over this page.
+The commands below are representative of that run: actor names, the workspace
+path and long goal, brief and acceptance values are replaced by placeholders or
+shortened. The exit codes and returned steps are the observed ones.
+
+### Install and set up the host
 
 ```bash
 composer require --dev voku/agent-loop
-vendor/bin/agent-loop init scaffold --demo --agent=codex
-vendor/bin/agent-loop init host-status --agent=codex --format=json
+vendor/bin/agent-loop init scaffold --prefix=EMAIL --agent=claude
+vendor/bin/agent-loop init host-status --agent=claude --format=json
 ```
 
-Follow the reported setup actions before starting a fresh coding-host session.
-Asset projection does not prove that a host has loaded the assets. Then enter
-`DEMO-1` using your installed binary:
+Use your own card prefix and the host you actually use. In the observed run,
+`host-status` exited 0 with `next_action_kind=command` and
+`next_action=vendor/bin/agent-loop setup sync-policy --agent=claude`; after
+running it, `host-status` reported `next_action_kind=none`. Start a fresh host
+session afterwards: asset projection does not prove that a host has loaded the
+assets. Commit the scaffold so the Contract's base commit contains it.
+
+### Create the task and plan it
+
+`init scaffold --demo` creates a sample `DEMO-1` card. For real work, create a
+card for the task and commit it:
 
 ```bash
-vendor/bin/agent-loop enter DEMO-1 --format=json
+vendor/bin/agent-loop board card create EMAIL-1 --title="Domain list checks ignore domain case" --lane=BACKLOG --brief="isExampleDomain() compares the domain case-sensitively."
+vendor/bin/agent-loop enter EMAIL-1 --format=json
 ```
 
-An unplanned task normally returns an incomplete result and a planning template.
-For a project that actually contains `src/RetryPolicy.php` and declares a
-`composer test` script, a concrete example is:
+`enter` exited 1 (not ready for mutation) with a planning `command_template`.
+The agent filled it from repository evidence:
 
 ```bash
-vendor/bin/agent-loop workflow plan DEMO-1 \
+vendor/bin/agent-loop workflow plan EMAIL-1 \
   --by "$(git config user.name)" \
-  --file src/RetryPolicy.php \
-  --goal "Double the deterministic retry delay." \
-  --behavior-anchor "request timeout -> RetryPolicy delay -> caller-observed wait" \
-  --validation "composer test"
+  --file src/voku/helper/EmailCheck.php --file tests/EmailCheckTest.php \
+  --goal "Make the domain-list checks compare the domain case-insensitively." \
+  --behavior-anchor "mixed-case domain -> EmailCheck::is*Domain list lookup -> isValid result" \
+  --acceptance "isValid('foo@EXAMPLE.com', true, false, false, false, false) returns false." \
+  --validation "vendor/bin/phpunit"
 ```
 
-Replace the sample source path, goal, behavior anchor and validation with real
-project evidence.
-Planning does not authorize edits. Continue with the lifecycle described below,
-using `vendor/bin/agent-loop` in your own project, not `./docker/agent-loop`.
-The examples below use the development checkout's Docker wrapper.
+Planning exited 0, wrote revision 1 and authorized nothing; its own
+`next_action_kind` was already `decision_required`. The next `enter` exited 1 with
+`next_action_kind=decision_required` and a `human_decision.card`.
+
+### The one human decision
+
+The host showed every field of that card (goal, scope, out-of-scope, planned
+validation, choices) to the developer, who approved it. Only then did the host
+record it:
+
+```bash
+vendor/bin/agent-loop workflow approve EMAIL-1 --revision 1 --by "<the approving human>"
+```
+
+When the agent records a decision the human made, it also names itself with
+`--recorded-by <recorder>`, as in the observed run.
+
+This was the only human decision in the run. Never record an approval nobody
+made. Review acknowledgement and Learning disposition later in the run were
+ordinary `command_template` steps for the agent.
+
+### Run the governed pipeline
+
+```bash
+vendor/bin/agent-loop enter EMAIL-1 --format=json
+```
+
+`enter` exited 0 with `mutation_ready=true`: it prepared the Run, Session and
+Recall (the card had moved from BACKLOG to READY). Its `next_action` was
+`agent-loop pipeline status EMAIL-1 --format=json`, which named the current
+stage of the standard profile. An agent stage took two commands:
+
+```bash
+vendor/bin/agent-loop pipeline stage EMAIL-1
+vendor/bin/agent-loop pipeline submit EMAIL-1 --outcome completed --summary "<evidence-backed summary>"
+```
+
+`pipeline stage` printed the stage prompt and the exact `submit` template to use
+next. In the observed run:
+
+- `investigate` was read-only: one `submit --outcome completed`.
+- `build` was where the agent edited the two approved files. Its `submit` also
+  took `--context-id <host context>` and `--workspace <checkout>`.
+- `pre-review-validation` ran the Contract's validation through
+  `pipeline run EMAIL-1 --workspace <checkout>` (exit 0).
+- `correctness-review` and `blindspot-review` each ran in a fresh subagent
+  context. Each `submit` passed `--outcome pass`, `--context-id <reviewer
+  context>`, one `--artifact` per changed file and one `--observation` per
+  non-blocking finding.
+- `verify` ran the validation again on the exact candidate through
+  `pipeline run EMAIL-1 --workspace <checkout>` (exit 0) and returned
+  `agent-loop finish EMAIL-1`.
+
+The two validation stages took one `pipeline run` each. All of these commands
+exited 0.
+
+### Finish
+
+```bash
+vendor/bin/agent-loop finish EMAIL-1 --format=json
+```
+
+`finish` exited 1 three times, and each time returned the next
+`command_template`:
+
+1. Acknowledge the review report by its digest:
+   `finish EMAIL-1 --reviewed-report-sha256 <sha256> --by <actor>`.
+2. Record the Learning disposition, with `--learning <findings_recorded|follow_up_required>`
+   because the reviews recorded observations. `findings_recorded` accepts only
+   a validated Learning Finding. The run had only an unvalidated candidate
+   (recorded with `vendor/bin/agent-loop learn capture`), so
+   `finish` refused it, and the agent used
+   `--learning follow_up_required --follow-up-ref <issue>` instead.
+3. That last call exited 0 with `complete=true` and `next_action=none`.
+
+`vendor/bin/agent-loop workflow status EMAIL-1 --format=json` then reported
+state `complete`.
+
+### What the run showed
+
+Each lifecycle step of the run, with its observed exit code and the step it
+returned:
+
+| Step | Exit | `next_action_kind` | `next_action` |
+|---|---|---|---|
+| `init host-status` | 0 | `command` | `vendor/bin/agent-loop setup sync-policy --agent=claude` |
+| `init host-status` (after `setup sync-policy`) | 0 | `none` | — |
+| `enter` (no Contract) | 1 | `command_template` | `agent-loop workflow plan EMAIL-1 --by <actor> …` |
+| `workflow plan` | 0 | `decision_required` | `agent-loop workflow approve EMAIL-1 --revision 1 --by <named-actor>` |
+| `enter` (unapproved revision) | 1 | `decision_required` | the same approval |
+| `workflow approve` (human decision) | 0 | — | `vendor/bin/agent-loop enter EMAIL-1` |
+| `enter` (approved) | 0 | `command` | `agent-loop pipeline status EMAIL-1 --format=json` |
+| `pipeline status` | 0 | `host_work` | `agent-loop pipeline stage EMAIL-1` |
+| `pipeline submit` (investigate) | 0 | `host_work` | `agent-loop pipeline stage EMAIL-1` |
+| `pipeline submit` (build) | 0 | `command` | `agent-loop pipeline run EMAIL-1 --workspace <checkout>` |
+| `pipeline run` (pre-review-validation) | 0 | `host_work` | `agent-loop pipeline stage EMAIL-1` |
+| `pipeline submit` (correctness-review) | 0 | `host_work` | `agent-loop pipeline stage EMAIL-1` |
+| `pipeline submit` (blindspot-review) | 0 | `command_template` | `agent-loop pipeline run EMAIL-1 --workspace "<workspace-with-candidate>"` |
+| `pipeline run` (verify) | 0 | `command` | `agent-loop finish EMAIL-1` |
+| `finish` | 1 | `command_template` | `… --reviewed-report-sha256 <sha256> --by <actor>` |
+| `finish --reviewed-report-sha256 …` | 1 | `command_template` | `… --learning <findings_recorded\|follow_up_required> …` |
+| `finish --learning findings_recorded …` (refused) | 1 | `command_template` | the same Learning template |
+| `finish --learning follow_up_required …` | 0 | `none` | `none` |
+| `workflow status` | 0 | `none` | `none` |
+
+`composer require`, `init scaffold`, `setup sync-policy`, `board card create`
+and each `pipeline stage` also exited 0.
+
+- Every non-zero exit from `enter` and `finish` came with a `next_action` that
+  moved the task forward. The host never had to infer a lifecycle step from
+  this page.
+- In this run, `enter` exited 1 until the task was ready for mutation, and
+  `finish` exited 1 until the Run was complete.
+- There is no `--version` command (it exited 1 with "Unknown command"). The
+  loaded release is visible through Composer (`composer show voku/agent-loop`).
+
+The full transcript, with every exit code, is in
+[#1156](https://github.com/voku/agent-loop/issues/1156).
 
 ## 1. Bootstrap the repository and host
 

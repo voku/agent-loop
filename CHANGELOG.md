@@ -3,6 +3,7 @@
 ### Changed
 
 - The changelog entry for the `init sync-policy` unreadable-config fix in 0.21.2 understated its reach. `InitConfigLoader` rejecting a top-level JSON list such as `[]` affects everything that fails closed on a config warning, not only `init sync-policy`. `ProjectLayout::recallDocumentManifests()` throws on it, which stops governed Run preparation (`WorkflowRunPreparer`) until the file is fixed, as a JSON syntax error already did. A property name PHP cannot decode into an object (such as one starting with a NUL byte) is now rejected as a whole too; before, the file was half-read without a warning. No code changed after 0.21.2.
+- `docs/quick-start.md` now takes one task from `composer require` to a complete governed Run using only `vendor/bin/agent-loop`. It covers setup, `board card create`, `workflow plan`, the one human approval, the `pipeline stage`/`submit`/`run` loop and the `finish` rounds. Before, the Composer section stopped after `workflow plan` and left every later step to the `./docker/agent-loop` examples. The walkthrough is one observed run, `EMAIL-1` in a clean `voku/email-check` checkout on 0.20.112, with its exit codes; `next_action` stays the authority (#1156).
 
 ## [0.21.2] - 2026-11-29
 
