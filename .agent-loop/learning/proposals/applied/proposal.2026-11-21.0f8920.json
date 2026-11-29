@@ -34,14 +34,14 @@
         "exit_code": 0,
         "commit": "9b89b7ce19bc96c710875e9fee39d2917de6b324",
         "target_source_ref": "MEMORY.md",
-        "target_content_hash": "0ba29a35fba8f91f4ba2dd0e1cfea088aedb375a5ed7fd4922d996c0e97d8f2d",
+        "target_content_hash": "b8d503c9fd432588549912ba3af5a09fb6e526bc67584ce371f56b7e124a8231",
         "summary": "Row 'Tooling test isolation' deleted verbatim as approved; no other MEMORY.md line changed. Proofs 007 and 013 re-anchored. agent-learning validate and php tools/project-phpstan-rules.php pass locally; composer ci (including MemoryCanonicalHomesResolveTest) is left to exact-head CI on voku/agent-loop#1115 because PHPUnit is not installed in this checkout.",
         "evidence": [
             "vendor/bin/agent-learning validate --root .agent-loop/learning",
             "php tools/project-phpstan-rules.php"
         ],
         "reanchored_by": "Lars Moelleken",
-        "reanchored_at": "2026-11-29T11:16:45+00:00",
-        "reanchor_reason": "MEMORY.md changed in fcc56948 to carry the exact approved wording of proposals 001, 003, 011, 015, c969ec and add 723d60 (Dream follow-up 2026-11-29, maintainer-approved); existing applied guidance is unchanged."
+        "reanchored_at": "2026-11-29T14:59:02+00:00",
+        "reanchor_reason": "MEMORY.md row for proposal.2026-08-14.d7d793 rewritten to its corrected wording"
     }
 }

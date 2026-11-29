@@ -43,7 +43,7 @@
         "exit_code": 0,
         "commit": "e05cf7d25261bf629b5ae389418399e9c51c228d",
         "target_source_ref": "MEMORY.md",
-        "target_content_hash": "0ba29a35fba8f91f4ba2dd0e1cfea088aedb375a5ed7fd4922d996c0e97d8f2d",
+        "target_content_hash": "b8d503c9fd432588549912ba3af5a09fb6e526bc67584ce371f56b7e124a8231",
         "summary": "481 tests, PHPStan level 8 clean, nine project rule fixtures asserted out of process, context validate and discipline dogfood. composer review:slop reported 0 new findings and php tools/self-shape-dogfood.php governed this diff to PASSED.",
         "evidence": [
             "composer ci",
@@ -51,7 +51,7 @@
             "php tools/self-shape-dogfood.php"
         ],
         "reanchored_by": "Lars Moelleken",
-        "reanchored_at": "2026-11-29T11:16:45+00:00",
-        "reanchor_reason": "MEMORY.md changed in fcc56948 to carry the exact approved wording of proposals 001, 003, 011, 015, c969ec and add 723d60 (Dream follow-up 2026-11-29, maintainer-approved); existing applied guidance is unchanged."
+        "reanchored_at": "2026-11-29T14:59:02+00:00",
+        "reanchor_reason": "MEMORY.md row for proposal.2026-08-14.d7d793 rewritten to its corrected wording"
     }
 }

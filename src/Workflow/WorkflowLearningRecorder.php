@@ -16,6 +16,7 @@ use voku\AgentLearning\RunLearningDecisionStatus;
 use voku\AgentLearning\RunLearningDecisionStore;
 use voku\AgentLoop\Run\GovernedRun;
 use voku\AgentSession\Session;
+use voku\AgentSession\ValidationEvidence;
 
 final readonly class WorkflowLearningRecorder
 {
@@ -224,6 +225,32 @@ final readonly class WorkflowLearningRecorder
     }
 
     /**
+     * A pass that finish reused from the pipeline was not observed by finish: it says so and names its recorder, so a
+     * Finding never presents the reuse as an execution (#1135).
+     */
+    public static function testResultSummary(ValidationEvidence $validation): string
+    {
+        $implementation = $validation->implementationSnapshot ?? 'unbound';
+        if (WorkflowValidationRunner::isReused($validation->recordedBy)) {
+            return sprintf(
+                'Reused, not executed: recorded %s with exit code %d for implementation %s by %s.%s',
+                $validation->status->value,
+                $validation->exitCode,
+                $implementation,
+                (string) $validation->recordedBy,
+                $validation->note === null ? '' : ' ' . $validation->note,
+            );
+        }
+
+        return sprintf(
+            'Observed %s with exit code %d for implementation %s.',
+            $validation->status->value,
+            $validation->exitCode,
+            $implementation,
+        );
+    }
+
+    /**
      * @return list<array<string, mixed>>
      */
     private function findingEvidence(PostExecutionEvidenceBoundary $boundary, string $reviewSha256): array
@@ -236,12 +263,7 @@ final readonly class WorkflowLearningRecorder
             $evidence[] = [
                 'type' => 'test_result',
                 'command' => $validation->command,
-                'summary' => sprintf(
-                    'Observed %s with exit code %d for implementation %s.',
-                    $validation->status->value,
-                    $validation->exitCode,
-                    $validation->implementationSnapshot ?? 'unbound',
-                ),
+                'summary' => self::testResultSummary($validation),
             ];
         }
         $evidence[] = [
