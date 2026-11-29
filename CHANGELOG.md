@@ -1,5 +1,23 @@
 ## [Unreleased]
 
+### Added
+
+- `finish` can reuse a declared validation command after the reviewed candidate is committed, for commands a human declares Git-metadata-independent (#1135). Until now, the #1324 `finish` reuse depended on a `validation_identity` receipt that binds HEAD, the index entries, the refs and the local Git configuration, so committing the candidate made every command execute again. Without the declaration this stays as it is. `.agent-loop/init.json` may now declare `validation.reuse.git_independent_commands`, a list of exact command strings (matched after trimming). It is read only as committed at the Contract base commit, never from the working tree. For a listed command, the in-place pre-review pass also records a `git-independent:<command>` receipt. That receipt binds the command, whole tree, state-root files, dependency manifests, toolchain and local Git configuration, but not HEAD, the index or the refs. When the ordinary receipt misses, `finish` reuses a listed command only if:
+  - that Git-independent receipt recomputes;
+  - `HEAD^{tree}` is the reviewed candidate tree;
+  - the index matches HEAD.
+
+  The pass is recorded and reported like any other `finish` reuse, and its note names the declaration. These still make the command execute:
+  - an unlisted command;
+  - a list only in the working tree;
+  - an invalid list;
+  - changed local Git configuration;
+  - a HEAD tree or index that differs from the candidate;
+  - every existing #1324 fallback.
+
+  `verify` keeps the strict Git binding for every command and never uses a `git-independent:` receipt. An invalid `validation.reuse` never becomes a blocking configuration warning. Accepted risk: a wrong declaration lets `finish` reuse a command that does read Git metadata after a commit changed what it reads, for example a file enumeration based on `git ls-files`, a commit-message or `git log -1` lint, or a changelog check against a tag (`docs/execution-runner-boundary.md`).
+
+
 ### Fixed
 
 - In text mode, `finish --finding` whose preparing finish fails on an unreadable Session (for example another task's Session, before the Run exists) no longer prints the `[FAIL] finish` line and the Session repair twice. The preparing finish wrote them to STDERR, which the adapter could not capture, and the adapter's own refusal then reported the same failure again. `HostFrontDoorCommand::run()` takes a new optional failure handler. When one is given, text mode passes an unreadable-Session failure to it instead of printing it, and returns 1. The Finding-ID adapter passes one for its preparing finish and reports a failure it receives through its own refusal, once, with the full rerun. That also covers the case where its following manifest projection would succeed. If the preparing finish fails for another reason, such as an unknown option, it still reports that error itself, and the Session repair follows as before. JSON output and every caller that passes no handler are unchanged (#1368).
@@ -27,7 +45,7 @@
 
 ### Fixed
 
-- One Run manifest projection now reads the Learning decision once in every case, as the #1340 entry says. The closed-Run check (`ClosedRunRecord::forRun()`) and the completed-candidate drift check (`WorkflowCloseReadinessInspector::pendingRecoveredExecutionFailure()`) take the projection's reader too. Before, a Run whose verification receipt still bound but whose Learning decision no longer did had its decision read again by the Learning reference, and a completed pipeline read it once more for the drift check. Both methods keep reading the decision themselves when no reader is passed (#1350).
+- One Run manifest projection now shares one read of the Learning decision across its own checks, as the #1340 entry says: the closed-Run check (`ClosedRunRecord::forRun()`) and the completed-candidate drift check (`WorkflowCloseReadinessInspector::pendingRecoveredExecutionFailure()`) take the projection's reader too. Before, a Run whose verification receipt still bound but whose Learning decision no longer did had its decision read again by the Learning reference, and a completed pipeline read it once more for the drift check. Both methods keep reading the decision themselves when no reader is passed. One method still reads the decision outside the shared reader: when a drift check compares a pipeline's reviewed candidate with the workspace, `ExecutionGateway::observeCandidateDrift()` reads it itself, through `ClosedRunRecord::find()` and again through its own `RunLearningDecisionStore::find()`, so a decision that changes or becomes unreadable during the projection can reach `references.verification` differently from `references.learning` (#1350).
 - `docs/execution-runner-boundary.md` now states the validation repair cap in its stage section. Before, that section said a failed pre-review validation always returns to its mutation stage; only the Attention section named the every-third-failure `validation_conflict` exception. It now also states that the human response reaches every later prompt of the mutation stage until that validation passes, never crosses into another Run or Contract revision, and that the bounded command output is untrusted evidence. The retention itself shipped in #1175; new regression tests cover a clarification followed by an ordinary validation failure, repeated clarifications, ordinary failures without another Attention, the hardening repair, consumption on pass, and rejection (`ATTENTION_RESOLUTION_STALE`) of a routed response bound to another Run or Contract revision (#1167).
 - `docs/execution-runner-boundary.md` said that no execution profile selection means `manual`; `ExecutionProfileSelectionStore::resolve()` returns `standard` (#1263).
 

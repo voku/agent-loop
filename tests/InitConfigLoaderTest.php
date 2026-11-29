@@ -9,6 +9,7 @@ use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 use voku\AgentLoop\Init\InitConfigLoader;
 use voku\AgentLoop\Init\InitMapSettings;
+use voku\AgentLoop\Init\InitValidationReuseSettings;
 use voku\AgentMap\IO\PhpFileFinder;
 
 final class InitConfigLoaderTest extends TestCase
@@ -813,6 +814,68 @@ final class InitConfigLoaderTest extends TestCase
 
         self::assertSame([], $config['runtime']['container']);
         self::assertSame(['[WARN] setup config: runtime must be an object'], $config['warnings']);
+    }
+
+    public function testGitIndependentCommandsAreReadAsCommittedAtTheGivenCommitOnly(): void
+    {
+        $root = $this->tempDir();
+        mkdir($root . '/.agent-loop', 0o775, true);
+        $git = static function (string ...$arguments) use ($root): string {
+            exec('git -C ' . escapeshellarg($root) . ' ' . implode(' ', array_map('escapeshellarg', $arguments)) . ' 2>&1', $output, $exit);
+            self::assertSame(0, $exit, implode("\n", $output));
+
+            return trim(implode("\n", $output));
+        };
+        $git('init', '-q');
+        $git('config', 'user.email', 'x@y.test');
+        $git('config', 'user.name', 'X');
+        file_put_contents($root . '/.agent-loop/init.json', '{"validation":{"reuse":{"git_independent_commands":["  composer ci  ","composer ci","php -l src/Foo.php"]}}}');
+        $git('add', '.agent-loop/init.json');
+        $git('commit', '-qm', 'declare');
+        $commit = $git('rev-parse', 'HEAD');
+        file_put_contents($root . '/.agent-loop/init.json', '{"validation":{"reuse":{"git_independent_commands":["git diff --exit-code"]}}}');
+
+        $settings = new InitValidationReuseSettings($root);
+        self::assertSame(['commands' => ['composer ci', 'php -l src/Foo.php'], 'warnings' => []], $settings->committedGitIndependentCommands($commit), 'the working-tree edit is not read');
+        self::assertSame(['commands' => [], 'warnings' => []], $settings->committedGitIndependentCommands(null));
+        $git('rm', '-q', '--cached', '.agent-loop/init.json');
+        $git('commit', '-qm', 'untrack');
+        self::assertSame(['commands' => [], 'warnings' => []], $settings->committedGitIndependentCommands($git('rev-parse', 'HEAD')), 'a commit without the file declares nothing');
+    }
+
+    /** @return iterable<string, array{string, string}> */
+    public static function invalidGitIndependentDeclarations(): iterable
+    {
+        $suffix = '; no command is declared Git-independent';
+        yield 'invalid JSON' => ['{invalid', '[WARN] init config: init config is not a JSON object' . $suffix];
+        yield 'validation is not an object' => ['{"validation":[]}', '[WARN] init config: validation must be an object with only reuse' . $suffix];
+        yield 'an unknown validation key' => ['{"validation":{"reuse":{"git_independent_commands":[]},"other":1}}', '[WARN] init config: validation must be an object with only reuse' . $suffix];
+        yield 'an unknown reuse key' => ['{"validation":{"reuse":{"git_independent_commands":[],"all":true}}}', '[WARN] init config: validation.reuse must be an object with only git_independent_commands' . $suffix];
+        yield 'not a list' => ['{"validation":{"reuse":{"git_independent_commands":"composer ci"}}}', '[WARN] init config: validation.reuse.git_independent_commands must be a list of commands' . $suffix];
+        yield 'an object of commands' => ['{"validation":{"reuse":{"git_independent_commands":{"a":"composer ci"}}}}', '[WARN] init config: validation.reuse.git_independent_commands must be a list of commands' . $suffix];
+        yield 'an empty entry' => ['{"validation":{"reuse":{"git_independent_commands":["composer ci"," "]}}}', '[WARN] init config: validation.reuse.git_independent_commands entries must be non-empty one-line commands' . $suffix];
+        yield 'a multi-line entry' => ['{"validation":{"reuse":{"git_independent_commands":["composer ci\\ngit diff"]}}}', '[WARN] init config: validation.reuse.git_independent_commands entries must be non-empty one-line commands' . $suffix];
+        yield 'a non-string entry' => ['{"validation":{"reuse":{"git_independent_commands":["composer ci",1]}}}', '[WARN] init config: validation.reuse.git_independent_commands entries must be non-empty one-line commands' . $suffix];
+    }
+
+    #[DataProvider('invalidGitIndependentDeclarations')]
+    public function testAnInvalidGitIndependentDeclarationDeclaresNoCommandAndNeverBlocksTheConfig(string $content, string $warning): void
+    {
+        $root = $this->tempDir();
+        mkdir($root . '/.agent-loop', 0o775, true);
+        file_put_contents($root . '/.agent-loop/init.json', $content);
+        exec(
+            'cd ' . escapeshellarg($root) . ' && git init -q && git config user.email x@y.test && git config user.name X && git add .agent-loop/init.json && git commit -qm declare 2>&1',
+            $output,
+            $exit,
+        );
+        self::assertSame(0, $exit, implode("\n", $output));
+        $commit = trim((string) shell_exec('git -C ' . escapeshellarg($root) . ' rev-parse HEAD'));
+
+        self::assertSame(['commands' => [], 'warnings' => [$warning]], (new InitValidationReuseSettings($root))->committedGitIndependentCommands($commit));
+        if ($content !== '{invalid') {
+            self::assertSame([], (new InitConfigLoader($root))->load('.agent-loop/init.json')['warnings'], 'the section is not a blocking config warning');
+        }
     }
 
     private function tempDir(): string

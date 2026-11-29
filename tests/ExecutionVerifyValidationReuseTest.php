@@ -250,6 +250,103 @@ final class ExecutionVerifyValidationReuseTest extends TestCase
         }
     }
 
+    /** @param \Closure(VerifyStageRunFixture): void $change */
+    #[\PHPUnit\Framework\Attributes\DataProvider('gitMetadataChanges')]
+    public function testChangedGitMetadataMakesVerifyExecuteADeclaredGitIndependentCommand(\Closure $change): void
+    {
+        $fixture = new VerifyStageRunFixture(inPlace: true);
+        try {
+            $counter = $this->counter();
+            $command = $this->countingCommand($counter);
+            $this->declareGitIndependentAtTheBase($fixture, $command);
+            $this->reachVerify($fixture, [$command]);
+            self::assertContains('git-independent:' . $command, $this->identitySources($fixture), 'the pre-review pass recorded the Git-independent receipt');
+            $change($fixture);
+
+            self::assertTrue((new ExecutionGateway($fixture->root))->runDeterministicStage('VER-1', 'verify', $fixture->root)->complete());
+
+            self::assertSame(2, $this->executions($counter), 'verify keeps the strict Git binding for a declared command');
+            $verify = $this->verifyResult($fixture);
+            self::assertSame([ExecutionEvidenceKind::VALIDATION->value], $this->kinds($fixture, $verify->validationReferences));
+            self::assertStringContainsString('not reused: no matching identity receipt', $verify->summary);
+        } finally {
+            $fixture->remove();
+        }
+    }
+
+    public function testAcceptanceRefusesAGitIndependentReceiptAsVerifyValidationEvidence(): void
+    {
+        $fixture = new VerifyStageRunFixture(inPlace: true);
+        try {
+            $command = $this->countingCommand($this->counter());
+            $this->declareGitIndependentAtTheBase($fixture, $command);
+            $this->reachVerify($fixture, [$command]);
+            $receipt = null;
+            foreach ($this->identityReceipts($fixture) as $path) {
+                $data = json_decode((string) file_get_contents($path), true, 64, JSON_THROW_ON_ERROR);
+                if (is_array($data) && ($data['source_reference'] ?? null) === 'git-independent:' . $command) {
+                    $receipt = 'execution-evidence:sha256:' . basename($path, '.json');
+                }
+            }
+            self::assertNotNull($receipt, 'the pre-review pass recorded the Git-independent receipt');
+            $gateway = new ExecutionGateway($fixture->root);
+            $verify = $gateway->prepareStage('VER-1', 'verify');
+
+            $this->expectException(RuntimeException::class);
+            $this->expectExceptionMessageMatches('/MISSING_EVIDENCE|STALE_EVIDENCE|EVIDENCE_MISMATCH/');
+            $gateway->submitStageResult(new StageResult(
+                'submission:git-independent-verify',
+                $verify->taskId,
+                $verify->runId,
+                $verify->contractRevision,
+                $verify->executionPlanDigest,
+                $verify->stageId,
+                $verify->attempt,
+                StageOutcome::PASS,
+                $verify->candidateRevision,
+                [],
+                [$receipt],
+                'cites the Git-independent receipt as validation',
+            ));
+        } finally {
+            $fixture->remove();
+        }
+    }
+
+    public function testGitIndependentIdentityLeavesOutHeadIndexAndRefsButBindsTheLocalConfiguration(): void
+    {
+        $workspace = sys_get_temp_dir() . '/agent-loop-reuse-identity-' . bin2hex(random_bytes(4));
+        mkdir($workspace, 0o775, true);
+        try {
+            $identity = static fn (string $head, string $index, string $refs, string $config): ValidationReuseIdentity => new ValidationReuseIdentity(
+                '.agent-loop',
+                static fn (string $probe): string => match (true) {
+                    str_contains($probe, 'command -v '), str_contains($probe, ' ls-files -z ') => '',
+                    str_contains($probe, ' rev-parse --verify -q HEAD') => $head,
+                    str_contains($probe, ' ls-files -s -z') => $index,
+                    str_contains($probe, ' for-each-ref ') => $refs,
+                    str_contains($probe, ' config --local --list -z') => $config,
+                    default => 'v0',
+                },
+            );
+            $base = $identity('h1', 'i1', 'r1', 'c1');
+            $independent = $base->gitIndependentDigest($workspace, 'git-tree-v1:a:b', 'composer ci');
+            self::assertNotNull($independent);
+            self::assertNotSame($base->digest($workspace, 'git-tree-v1:a:b', 'composer ci'), $independent, 'a distinct schema');
+            self::assertSame($independent, $identity('h2', 'i2', 'r2', 'c1')->gitIndependentDigest($workspace, 'git-tree-v1:a:b', 'composer ci'));
+            self::assertNotSame(
+                $base->digest($workspace, 'git-tree-v1:a:b', 'composer ci'),
+                $identity('h2', 'i1', 'r1', 'c1')->digest($workspace, 'git-tree-v1:a:b', 'composer ci'),
+                'the ordinary identity still binds HEAD',
+            );
+            self::assertNotSame($independent, $identity('h1', 'i1', 'r1', 'c2')->gitIndependentDigest($workspace, 'git-tree-v1:a:b', 'composer ci'));
+            self::assertNotSame($independent, $base->gitIndependentDigest($workspace, 'git-tree-v1:a:c', 'composer ci'));
+            self::assertNotSame($independent, $base->gitIndependentDigest($workspace, 'git-tree-v1:a:b', 'composer test'));
+        } finally {
+            exec('rm -rf ' . escapeshellarg($workspace));
+        }
+    }
+
     public function testStateChangedDuringThePreReviewCommandRecordsNoReceipt(): void
     {
         $fixture = new VerifyStageRunFixture(inPlace: true);
@@ -454,6 +551,35 @@ final class ExecutionVerifyValidationReuseTest extends TestCase
         } finally {
             exec('rm -rf ' . escapeshellarg($workspace));
         }
+    }
+
+    /** Commits `.agent-loop/init.json` declaring `$command` Git-independent before the fixture's base commit. */
+    private function declareGitIndependentAtTheBase(VerifyStageRunFixture $fixture, string $command): void
+    {
+        mkdir($fixture->root . '/.agent-loop', 0o775, true);
+        file_put_contents(
+            $fixture->root . '/.agent-loop/init.json',
+            json_encode(['validation' => ['reuse' => ['git_independent_commands' => [$command]]]], JSON_THROW_ON_ERROR) . "\n",
+        );
+        $fixture->git($fixture->root, 'init', '-q');
+        $fixture->git($fixture->root, 'config', 'user.email', 'x@y.test');
+        $fixture->git($fixture->root, 'config', 'user.name', 'X');
+        $fixture->git($fixture->root, 'add', '-f', '.agent-loop/init.json');
+        $fixture->git($fixture->root, 'commit', '-qm', 'declare Git-independent validation');
+    }
+
+    /** @return list<string> */
+    private function identitySources(VerifyStageRunFixture $fixture): array
+    {
+        $sources = [];
+        foreach ($this->identityReceipts($fixture) as $path) {
+            $data = json_decode((string) file_get_contents($path), true, 64, JSON_THROW_ON_ERROR);
+            self::assertIsArray($data);
+            self::assertIsString($data['source_reference']);
+            $sources[] = $data['source_reference'];
+        }
+
+        return $sources;
     }
 
     /** @param list<string> $validation */
