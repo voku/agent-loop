@@ -226,7 +226,7 @@ final class CommitMessageRejectionRecordTest extends TestCase
         $this->git($repo, 'add other.txt');
         $indexTree = $this->git($repo, 'write-tree');
 
-        // `git commit first.txt` commits first.txt only, from a temporary index Git hands the hook.
+        // `git commit first.txt` commits that one file from a separate index that Git hands the hook.
         [$exit] = $this->gitCommit($repo, "fix(parser): reject empty input\n", 'first.txt');
         self::assertNotSame(0, $exit);
 
@@ -375,10 +375,21 @@ final class CommitMessageRejectionRecordTest extends TestCase
         self::assertSame($exit, $failedExit);
         self::assertSame($output, $failedOutput);
         self::assertDirectoryExists($path);
-        self::assertSame([], preg_grep('/\.tmp$/', (array) scandir(dirname($path))), 'no temporary file is left behind');
+        self::assertSame([basename($path)], array_values(preg_grep('/^' . preg_quote(basename($path), '/') . '/', (array) scandir(dirname($path))) ?: []), 'no staging file is left behind');
         $unreadable = CommitMessageRejectionStore::latest($repo);
         self::assertInstanceOf(UnreadableCommitMessageRejection::class, $unreadable);
         self::assertSame(UnreadableCommitMessageRejection::UNREADABLE_FILE, $unreadable->reason);
+
+        // The installed hook in a real `git commit` prints exactly the same, warnings included.
+        $this->writeFile($repo . '/tracked.txt', "one\n");
+        $this->git($repo, 'add tracked.txt');
+        $refused = "fix(parser): reject empty input\n\nWHY:\nRefs: #1184\n";
+        $withDirectory = $this->gitCommit($repo, $refused);
+        rmdir($path);
+        $withRecord = $this->gitCommit($repo, $refused);
+        self::assertInstanceOf(CommitMessageRejection::class, CommitMessageRejectionStore::latest($repo));
+        self::assertNotSame(0, $withRecord[0]);
+        self::assertSame($withRecord, $withDirectory);
 
         $this->writeFile($message, "fix(parser): reject empty input\n\nWHY: Empty input crashed the tokenizer.\n");
         self::assertSame([0, ''], $this->runHook($repo, $message));
@@ -387,7 +398,7 @@ final class CommitMessageRejectionRecordTest extends TestCase
     public function testOutsideAGitWorktreeTheHookStillRunsAndNothingIsRecorded(): void
     {
         $plain = $this->root . '/repo';
-        // Even when the temporary directory sits inside some checkout, Git must not look above this test's root.
+        // Git must not look above this test's root, even when the system temp directory sits inside a checkout.
         putenv('GIT_CEILING_DIRECTORIES=' . $this->root);
         $message = $this->root . '/message.txt';
         $this->writeFile($message, "fix(parser): reject empty input\n");

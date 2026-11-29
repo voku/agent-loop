@@ -6,7 +6,6 @@ namespace voku\AgentLoop\GitHooks;
 
 use DateTimeImmutable;
 use DateTimeInterface;
-use DateTimeZone;
 use Throwable;
 
 /**
@@ -39,23 +38,23 @@ final readonly class CommitMessageRejectionStore
     }
 
     /**
-     * Record a rejection verdict. Never throws and never prints; returns whether the record was written.
+     * Record a rejection verdict. Never throws and never prints; an accepted verdict records nothing.
+     *
+     * The write is atomic (a file beside the record, then a rename). Whether it succeeded is not
+     * reported: a consumer reads the result through {@see latest()}, where a missing record means
+     * an unclassified refusal.
      */
-    public static function record(string $rootPath, CommitMessageVerdict $verdict): bool
+    public static function record(string $rootPath, CommitMessageVerdict $verdict): void
     {
         if ($verdict->isAccepted()) {
-            return false;
+            return;
         }
 
-        $temporary = null;
+        $staging = null;
 
         try {
             $path = self::path($rootPath);
-            if ($path === null) {
-                return false;
-            }
-
-            $json = json_encode([
+            $json = $path === null ? false : json_encode([
                 'schema' => self::SCHEMA,
                 'schema_version' => self::SCHEMA_VERSION,
                 'verdict' => $verdict->kind->value,
@@ -63,21 +62,21 @@ final readonly class CommitMessageRejectionStore
                 'head' => self::objectId(self::git($rootPath, ['rev-parse', '--verify', '-q', 'HEAD'])),
                 'staged_tree' => self::currentStagedTree($rootPath),
                 'violations' => $verdict->violations,
-                'recorded_at' => (new DateTimeImmutable('now', new DateTimeZone('UTC')))->format(DateTimeInterface::ATOM),
-            ], \JSON_PRETTY_PRINT | \JSON_UNESCAPED_SLASHES | \JSON_INVALID_UTF8_SUBSTITUTE | \JSON_THROW_ON_ERROR);
-
-            $temporary = $path . '.' . bin2hex(random_bytes(6)) . '.tmp';
-            if (@file_put_contents($temporary, $json . "\n") === false || !@rename($temporary, $path)) {
-                return false;
+                'recorded_at' => gmdate(DateTimeInterface::ATOM),
+            ], \JSON_PRETTY_PRINT | \JSON_UNESCAPED_SLASHES | \JSON_INVALID_UTF8_SUBSTITUTE);
+            if ($path === null || !is_string($json)) {
+                return;
             }
-            $temporary = null;
 
-            return true;
+            $staging = @tempnam(dirname($path), basename($path) . '.');
+            if (is_string($staging) && @file_put_contents($staging, $json . "\n") !== false && @rename($staging, $path)) {
+                $staging = null;
+            }
         } catch (Throwable) {
-            return false;
+            // Best effort: the hook's exit code and output never depend on this record.
         } finally {
-            if ($temporary !== null && is_file($temporary)) {
-                @unlink($temporary);
+            if (is_string($staging) && is_file($staging)) {
+                @unlink($staging);
             }
         }
     }
@@ -181,7 +180,7 @@ final readonly class CommitMessageRejectionStore
      *
      * Null, never a guess: with unmerged entries, or when no `GIT_INDEX_FILE` is set while
      * `index.lock` exists. In that case another Git process is changing the index, or Git committed
-     * from a temporary index that this process was not handed (a container hook without the mapped
+     * from a separate index that this process was not handed (a container hook without the mapped
      * variable), so the default index is not the selection.
      */
     public static function currentStagedTree(string $rootPath): ?string
@@ -219,8 +218,6 @@ final readonly class CommitMessageRejectionStore
             $environment['GIT_INDEX_FILE'] = $copy;
 
             return self::objectId(self::git($rootPath, ['write-tree'], $environment));
-        } catch (Throwable) {
-            return null;
         } finally {
             if ($copy !== null) {
                 if (is_file($copy)) {
