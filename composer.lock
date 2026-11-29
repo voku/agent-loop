@@ -4,7 +4,7 @@
         "Read more about it at https://getcomposer.org/doc/01-basic-usage.md#installing-dependencies",
         "This file is @generated automatically"
     ],
-    "content-hash": "84f4a0d0732f08e020e43c2ca68874f7",
+    "content-hash": "ffe7a6c2e18e831abcc6812da715e974",
     "packages": [
         {
             "name": "doctrine/deprecations",
@@ -1312,16 +1312,16 @@
         },
         {
             "name": "voku/agent-session",
-            "version": "0.7.2",
+            "version": "0.7.4",
             "source": {
                 "type": "git",
                 "url": "https://github.com/voku/agent-session.git",
-                "reference": "0c485ed53729a533b01d77176ffcbfef4844dfcd"
+                "reference": "97f8b0f462a77e2d3148faa8712679338aa612d2"
             },
             "dist": {
                 "type": "zip",
-                "url": "https://api.github.com/repos/voku/agent-session/zipball/0c485ed53729a533b01d77176ffcbfef4844dfcd",
-                "reference": "0c485ed53729a533b01d77176ffcbfef4844dfcd",
+                "url": "https://api.github.com/repos/voku/agent-session/zipball/97f8b0f462a77e2d3148faa8712679338aa612d2",
+                "reference": "97f8b0f462a77e2d3148faa8712679338aa612d2",
                 "shasum": ""
             },
             "require": {
@@ -1378,7 +1378,7 @@
                     "type": "github"
                 }
             ],
-            "time": "2026-10-24T21:03:23+00:00"
+            "time": "2026-11-29T14:26:48+00:00"
         },
         {
             "name": "voku/portable-ascii",

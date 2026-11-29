@@ -116,12 +116,28 @@ final readonly class HostFrontDoorCommand
                         // Projecting manifest failed, keep minimal payload
                     }
                 }
+                // An unreadable Session blocks every task-scoped Session lookup, even when the task's own
+                // manifest looks healthy (the Session may belong to another task), so its repair outranks
+                // the manifest's next action: rerunning the command or a pipeline step cannot clear it.
+                $recovery = UnreadableSessionRecovery::fromThrowable($exception, ['agent-loop', $command, ...$args]);
+                if ($recovery !== null) {
+                    $payload['error'] = $recovery->error();
+                    $payload['blockers'] = [$recovery->error()];
+                    $payload['next_action'] = $recovery->nextAction();
+                    $payload['next_action_kind'] = $recovery->nextActionKind();
+                    $payload['next_action_invocation'] = null;
+                    $payload['unreadable_sessions'] = $recovery->unreadableSessions();
+                }
                 echo json_encode($payload, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE | JSON_THROW_ON_ERROR) . "\n";
 
                 return 1;
             }
 
             fwrite(STDERR, '[FAIL] ' . $command . ': ' . $exception->getMessage() . "\n");
+            $recovery = UnreadableSessionRecovery::fromThrowable($exception, ['agent-loop', $command, ...$args]);
+            if ($recovery !== null) {
+                fwrite(STDERR, implode("\n", $recovery->textLines()) . "\n");
+            }
 
             return 1;
         }

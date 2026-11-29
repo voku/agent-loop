@@ -139,10 +139,11 @@ final readonly class WorkflowPlanCommand
                 $action = $options['supersede'] ? 'superseded' : 'revised';
             }
         } catch (Throwable $exception) {
+            $recovery = UnreadableSessionRecovery::fromThrowable($exception, ['agent-loop', 'workflow', 'plan', ...$args]);
             if ($this->isJsonRequested($args)) {
                 $candidate = $args[0] ?? null;
                 $taskIdVal = is_string($candidate) && !str_starts_with($candidate, '-') ? $candidate : null;
-                echo json_encode([
+                $payload = [
                     'schema_version' => '1.0',
                     'command' => 'workflow plan',
                     'task_id' => $taskIdVal,
@@ -153,12 +154,23 @@ final readonly class WorkflowPlanCommand
                     'next_action_kind' => $exception->getCode() === TaskContractStore::REPLANNING_REQUIRES_HUMAN_DECISION
                         ? RunPolicyEvaluation::KIND_DECISION_REQUIRED
                         : 'host_work',
-                ], JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE | JSON_THROW_ON_ERROR) . "\n";
+                ];
+                if ($recovery !== null) {
+                    // An unreadable Session is not cleared by planning again: name its repair and the rerun.
+                    $payload['error_code'] = UnreadableSessionRecovery::CODE;
+                    $payload['next_action'] = $recovery->nextAction();
+                    $payload['next_action_kind'] = $recovery->nextActionKind();
+                    $payload['unreadable_sessions'] = $recovery->unreadableSessions();
+                }
+                echo json_encode($payload, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE | JSON_THROW_ON_ERROR) . "\n";
 
                 return 1;
             }
 
             fwrite(STDERR, '[FAIL] workflow plan: ' . $exception->getMessage() . "\n");
+            if ($recovery !== null) {
+                fwrite(STDERR, implode("\n", $recovery->textLines()) . "\n");
+            }
 
             return 1;
         }

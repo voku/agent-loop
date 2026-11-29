@@ -1,0 +1,283 @@
+<?php
+
+declare(strict_types=1);
+
+namespace voku\AgentLoop\Tests;
+
+use PHPUnit\Framework\TestCase;
+use RuntimeException;
+use voku\AgentLoop\ProjectLayout;
+use voku\AgentLoop\Run\GovernedRunStore;
+use voku\AgentLoop\Workflow\HostFrontDoorCommand;
+use voku\AgentLoop\Workflow\UnreadableSessionRecovery;
+use voku\AgentLoop\Workflow\WorkflowApproveCommand;
+use voku\AgentLoop\Workflow\WorkflowPlanCommand;
+use voku\AgentSession\SessionStore;
+use voku\AgentSession\UnreadableSessionEntry;
+use voku\AgentSession\UnreadableSessionMetadata;
+
+/**
+ * #1263: a command that fails because agent-session cannot read Session metadata names the repair and the
+ * rerun, instead of no next action (workflow plan) or the healthy manifest's next command (enter, finish).
+ */
+final class UnreadableSessionRecoveryTest extends TestCase
+{
+    private const string TASK = 'SESS-1';
+
+    private string $root;
+
+    protected function setUp(): void
+    {
+        $this->root = sys_get_temp_dir() . '/agent-loop-unreadable-session-' . bin2hex(random_bytes(5));
+    }
+
+    protected function tearDown(): void
+    {
+        exec('rm -rf ' . escapeshellarg($this->root));
+    }
+
+    public function testPlanNamesTheRepairOfTheRunsUnreadableSession(): void
+    {
+        $this->entered();
+        $metadata = $this->corrupt($this->runSessionId());
+
+        [$exit, $result] = $this->json(fn (): int => (new WorkflowPlanCommand($this->root))->run([
+            self::TASK, '--by', 'claude', '--supersede', '--add-scope', 'tests/FooTest.php', '--format=json',
+        ]));
+
+        self::assertSame(1, $exit);
+        self::assertSame('error', $result['status']);
+        self::assertSame('session.unreadable', $result['error_code']);
+        self::assertSame('host_work', $result['next_action_kind']);
+        self::assertStringContainsString($metadata, $result['next_action']);
+        self::assertStringContainsString(
+            'Then rerun: agent-loop workflow plan ' . self::TASK . ' --by claude --supersede --add-scope tests/FooTest.php --format=json',
+            $result['next_action'],
+        );
+        self::assertSame([[
+            'id' => $this->runSessionId(),
+            'path' => dirname($metadata),
+            'metadata_path' => $metadata,
+            'reason' => 'Syntax error',
+        ]], $result['unreadable_sessions']);
+    }
+
+    public function testEnterNamesTheRepairOfAnotherTasksUnreadableSessionInsteadOfAPipelineCommand(): void
+    {
+        $this->entered();
+        $foreign = (new SessionStore())->create($this->sessionsRoot(), 'OTHER-1', by: 'agent');
+        $metadata = $this->corrupt($foreign->id);
+
+        [$exit, $result] = $this->json(fn (): int => (new HostFrontDoorCommand($this->root))->run('enter', [self::TASK, '--format=json']));
+
+        self::assertSame(1, $exit);
+        self::assertSame('session.unreadable', $result['error']['code']);
+        self::assertSame('agent-session', $result['error']['owner']);
+        self::assertSame([$result['error']], $result['blockers']);
+        self::assertSame('host_work', $result['next_action_kind']);
+        self::assertNull($result['next_action_invocation']);
+        self::assertStringNotContainsString('pipeline status', $result['next_action']);
+        self::assertStringContainsString($metadata, $result['next_action']);
+        self::assertStringContainsString('Then rerun: agent-loop enter ' . self::TASK . ' --format=json', $result['next_action']);
+        self::assertSame([$foreign->id], array_column($result['unreadable_sessions'], 'id'));
+    }
+
+    public function testEnterBeforeTheRunExistsNamesTheRepair(): void
+    {
+        $this->approved();
+        $foreign = (new SessionStore())->create($this->sessionsRoot(), 'OTHER-1', by: 'agent');
+        $metadata = $this->corrupt($foreign->id);
+
+        [$exit, $result] = $this->json(fn (): int => (new HostFrontDoorCommand($this->root))->run('enter', [self::TASK, '--format=json']));
+
+        self::assertNull((new GovernedRunStore($this->root))->find(self::TASK));
+        self::assertSame('host_work', $result['next_action_kind'], json_encode($result, JSON_THROW_ON_ERROR));
+        self::assertStringContainsString($metadata, $result['next_action']);
+        self::assertStringContainsString('Then rerun: agent-loop enter ' . self::TASK . ' --format=json', $result['next_action']);
+        self::assertSame([$foreign->id], array_column($result['unreadable_sessions'], 'id'));
+        self::assertNotSame(0, $exit);
+    }
+
+    /** finish loads the Run-bound Session by id, so another task's unreadable Session does not block it. */
+    public function testFinishIsNotBlockedByAnotherTasksUnreadableSession(): void
+    {
+        $this->entered();
+        $foreign = (new SessionStore())->create($this->sessionsRoot(), 'OTHER-1', by: 'agent');
+        $this->corrupt($foreign->id);
+
+        [, $result] = $this->json(fn (): int => (new HostFrontDoorCommand($this->root))->run('finish', [self::TASK, '--format=json']));
+
+        self::assertSame('agent-loop pipeline status ' . self::TASK . ' --format=json', $result['next_action']);
+        self::assertArrayNotHasKey('unreadable_sessions', $result);
+    }
+
+    /** The Run's own unreadable Session is a manifest disagreement, not a failure: finish keeps routing its repair. */
+    public function testFinishKeepsTheManifestRepairOfTheRunsOwnUnreadableSession(): void
+    {
+        $this->entered();
+        $metadata = $this->corrupt($this->runSessionId());
+
+        [, $result] = $this->json(fn (): int => (new HostFrontDoorCommand($this->root))->run('finish', [self::TASK, '--format=json']));
+
+        self::assertSame('host_work', $result['next_action_kind']);
+        self::assertStringStartsWith('repair the agent-session artifact this task depends on (session.unreadable)', $result['next_action']);
+        self::assertStringContainsString($metadata, $result['next_action']);
+    }
+
+    public function testTextOutputNamesTheMetadataPathAndTheRerun(): void
+    {
+        $this->entered();
+        $metadata = $this->corrupt($this->runSessionId());
+
+        $stderr = $this->planStderr([self::TASK, '--by', 'claude', '--supersede', '--add-scope', 'tests/FooTest.php']);
+
+        self::assertStringContainsString('[FAIL] workflow plan: Invalid session metadata', $stderr);
+        self::assertStringContainsString("Unreadable Session metadata (session.unreadable), repair or remove it:\n  " . $metadata . ': Syntax error', $stderr);
+        self::assertStringContainsString('rerun agent-loop workflow plan ' . self::TASK . ' --by claude --supersede --add-scope tests/FooTest.php once', $stderr);
+    }
+
+    public function testAHealthyEnterHasNoRecovery(): void
+    {
+        $this->entered();
+
+        [$exit, $result] = $this->json(fn (): int => (new HostFrontDoorCommand($this->root))->run('enter', [self::TASK, '--format=json']));
+
+        self::assertSame(0, $exit);
+        self::assertArrayNotHasKey('unreadable_sessions', $result);
+    }
+
+    public function testAnUnrelatedFailureIsNotReportedAsAnUnreadableSession(): void
+    {
+        self::assertNull(UnreadableSessionRecovery::fromThrowable(new RuntimeException('board is broken'), ['agent-loop', 'enter', 'X']));
+    }
+
+    public function testAWrappedFailureIsFoundAndTheRerunIsQuotedForTheShell(): void
+    {
+        $failure = new UnreadableSessionMetadata([new UnreadableSessionEntry('s1', '/r/s1', '/r/s1/session.json', 'Syntax error')]);
+        $recovery = UnreadableSessionRecovery::fromThrowable(
+            new RuntimeException('enter failed', 0, $failure),
+            ['agent-loop', 'finish', 'X-1', '--reason', "it's done"],
+        );
+
+        self::assertNotNull($recovery);
+        self::assertStringEndsWith("Then rerun: agent-loop finish X-1 --reason 'it'\\''s done'", $recovery->nextAction());
+        self::assertSame(['code' => 'session.unreadable', 'owner' => 'agent-session', 'message' => $failure->getMessage()], $recovery->error());
+    }
+
+    private function approved(): void
+    {
+        mkdir($this->root . '/src', 0o775, true);
+        mkdir($this->root . '/.agent-loop/learning', 0o775, true);
+        file_put_contents($this->root . '/src/Foo.php', "<?php\n");
+        file_put_contents($this->root . '/.gitignore', "/.agent-loop/*\n!/.agent-loop/init.json\n");
+        file_put_contents(
+            $this->root . '/' . ProjectLayout::CONFIG_RELATIVE,
+            json_encode(['contract' => ['focused_test_paths' => ['tests/**/*Test.php']]], JSON_THROW_ON_ERROR),
+        );
+        $this->git('init', '-q');
+        $this->git('config', 'user.email', 'fixture@example.invalid');
+        $this->git('config', 'user.name', 'fixture');
+        $this->git('add', '-A');
+        $this->git('commit', '-qm', 'base');
+
+        ob_start();
+        try {
+            $exits = [
+                (new WorkflowPlanCommand($this->root))->run([
+                    self::TASK, '--by', 'planner', '--file', 'src/Foo.php', '--goal', 'Change Foo.',
+                    '--validation', 'php -l src/Foo.php', '--base-commit', $this->git('rev-parse', 'HEAD'),
+                ]),
+                (new WorkflowApproveCommand($this->root))->run([self::TASK, '--revision', '1', '--by', 'lars']),
+            ];
+        } finally {
+            $output = (string) ob_get_clean();
+        }
+        self::assertSame([0, 0], $exits, $output);
+    }
+
+    private function entered(): void
+    {
+        $this->approved();
+        [$exit, $result] = $this->json(fn (): int => (new HostFrontDoorCommand($this->root))->run('enter', [self::TASK, '--format=json']));
+        self::assertSame(0, $exit);
+        self::assertSame('prepared', $result['run_transition']);
+    }
+
+    private function corrupt(string $sessionId): string
+    {
+        $metadata = $this->sessionsRoot() . '/' . $sessionId . '/session.json';
+        self::assertFileExists($metadata);
+        file_put_contents($metadata, '{not json');
+
+        return $metadata;
+    }
+
+    private function runSessionId(): string
+    {
+        $run = (new GovernedRunStore($this->root))->find(self::TASK);
+        self::assertNotNull($run);
+
+        return $run->sessionId;
+    }
+
+    private function sessionsRoot(): string
+    {
+        return (new ProjectLayout($this->root))->sessionsRoot();
+    }
+
+    /**
+     * @param callable(): int $command
+     *
+     * @return array{0: int, 1: array<string, mixed>}
+     */
+    private function json(callable $command): array
+    {
+        ob_start();
+        try {
+            $exit = $command();
+            $output = (string) ob_get_contents();
+        } finally {
+            ob_end_clean();
+        }
+        $decoded = json_decode($output, true, 512, JSON_THROW_ON_ERROR);
+        self::assertIsArray($decoded);
+
+        return [$exit, $decoded];
+    }
+
+    /**
+     * The commands write their failure to the STDERR constant, so run the command in a child process.
+     *
+     * @param list<string> $args
+     */
+    private function planStderr(array $args): string
+    {
+        $file = $this->root . '/plan-stderr.php';
+        file_put_contents($file, sprintf(
+            "<?php\nrequire %s;\nexit((new \\voku\\AgentLoop\\Workflow\\WorkflowPlanCommand(%s))->run(%s));\n",
+            var_export(dirname(__DIR__) . '/vendor/autoload.php', true),
+            var_export($this->root, true),
+            var_export($args, true),
+        ));
+        $process = proc_open([PHP_BINARY, $file], [1 => ['pipe', 'w'], 2 => ['pipe', 'w']], $pipes);
+        self::assertIsResource($process);
+        stream_get_contents($pipes[1]);
+        $stderr = (string) stream_get_contents($pipes[2]);
+        fclose($pipes[1]);
+        fclose($pipes[2]);
+        self::assertSame(1, proc_close($process), $stderr);
+        unlink($file);
+
+        return $stderr;
+    }
+
+    private function git(string ...$arguments): string
+    {
+        exec('git -C ' . escapeshellarg($this->root) . ' ' . implode(' ', array_map('escapeshellarg', $arguments)) . ' 2>&1', $output, $exit);
+        if ($exit !== 0) {
+            throw new RuntimeException('git ' . implode(' ', $arguments) . ' failed: ' . implode("\n", $output));
+        }
+
+        return trim(implode("\n", $output));
+    }
+}
