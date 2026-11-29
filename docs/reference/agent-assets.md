@@ -271,3 +271,28 @@ composer ci
 ```
 
 Never report a command as passed unless its exit status was observed.
+
+## Coding-host integration at a glance
+
+This summary moved here from the top-level [README](../../README.md).
+
+Package-owned skills and roles can be projected from the installed Composer
+package into supported coding hosts, without downloading remote agent code:
+
+```bash
+vendor/bin/agent-loop init install-assets --agent=all --dry-run
+vendor/bin/agent-loop init install-assets --agent=all
+vendor/bin/agent-loop init host-status --format=json
+```
+
+`install-assets --dry-run` shows the exact managed asset changes the current
+project would receive without writing them. Portable assets are available for
+Codex, Claude Code, OpenCode, Copilot, Gemini CLI, Antigravity, and Cursor.
+
+Cursor projects the shared `AGENTS.md` router plus native `.cursor/skills` and
+`.cursor/agents` assets. Its repository shell authority policy uses a native
+`.cursor/hooks.json` `beforeShellExecution` guard with `failClosed: true`;
+unrelated project hooks are preserved. Cursor CLI policy and MCP authority
+coverage are separate and unclaimed. Cursor runtime auto-detection and live
+hook/read-only enforcement remain unverified, so use explicit `--agent=cursor`
+selection.
