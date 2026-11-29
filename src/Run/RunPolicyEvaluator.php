@@ -170,12 +170,24 @@ final readonly class RunPolicyEvaluator
                 && !($pendingExecutionReview && $disagreement['code'] === 'review.report_invalid'),
         ));
         if ($blockingDisagreements !== []) {
-            if ($blockingDisagreements[0]['code'] === RunManifestProjector::COMPLETED_WITHOUT_GOVERNANCE_EVIDENCE) {
+            $completedWithoutEvidence = null;
+            $otherCodes = [];
+            foreach ($blockingDisagreements as $disagreement) {
+                if ($disagreement['code'] === RunManifestProjector::COMPLETED_WITHOUT_GOVERNANCE_EVIDENCE) {
+                    $completedWithoutEvidence ??= $disagreement;
+                } else {
+                    $otherCodes[] = $disagreement['code'];
+                }
+            }
+            if ($completedWithoutEvidence !== null) {
                 // Finished-looking work without a Contract is neither new work (PLAN)
                 // nor an artifact an agent can repair: keeping it closed or reopening
-                // it is a human decision, like a rejected Contract (GH-1156).
+                // it is a human decision, like a rejected Contract (GH-1156). The
+                // decision wins wherever it sorts, and the blockers it outranks stay
+                // named instead of hidden (GH-1325).
                 return [
-                    'action' => $blockingDisagreements[0]['message'],
+                    'action' => $completedWithoutEvidence['message']
+                        . ($otherCodes === [] ? '' : ' Also blocked by: ' . implode(', ', array_values(array_unique($otherCodes))) . '.'),
                     'kind' => RunPolicyEvaluation::KIND_DECISION_REQUIRED,
                     'invocation' => null,
                 ];
@@ -443,6 +455,14 @@ final readonly class RunPolicyEvaluator
             return is_string($sessionId) && $sessionId !== ''
                 ? $this->command('agent-loop', ['session', 'close', $sessionId, '--status', 'dropped'])
                 : $this->command('agent-loop', ['workflow', 'status', $taskId, '--format=json']);
+        }
+        if (
+            $this->referenceState($references, 'contract') === 'missing'
+            && $this->referenceState($references, 'board') === RunManifestProjector::ARCHIVED_COMPLETED
+        ) {
+            // A human archived the card as completed work: nothing is left to do, and no
+            // completion is claimed for Loop either (GH-1325). Restoring the card reopens it.
+            return ['action' => 'none', 'kind' => RunPolicyEvaluation::KIND_NONE, 'invocation' => null];
         }
         if ($this->referenceState($references, 'contract') === 'missing') {
             return $this->command(

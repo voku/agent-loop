@@ -7,6 +7,7 @@ namespace voku\AgentLoop\Run;
 use RuntimeException;
 use Throwable;
 use voku\AgentKanban\Config\BoardConfig;
+use voku\AgentKanban\Domain\ArchiveDisposition;
 use voku\AgentKanban\Domain\CardId;
 use voku\AgentKanban\Exception\ValidationException;
 use voku\AgentKanban\Repository\BoardConfigurationMode;
@@ -54,6 +55,8 @@ final class RunManifestProjector
 {
     /** Disagreement code for a card past DOING that has no Contract, governed Run or receipt (GH-1156). */
     public const string COMPLETED_WITHOUT_GOVERNANCE_EVIDENCE = 'board.completed_without_governance_evidence';
+    /** Board reference state of a card a human archived with the `completed` disposition. */
+    public const string ARCHIVED_COMPLETED = 'archived_completed';
 
     private bool $batchProjectionActive = false;
 
@@ -393,6 +396,26 @@ final class RunManifestProjector
                     }
                 }
             }
+            if (
+                $context !== null
+                && $contract === null
+                && $run === null
+                && !$context->repository->exists($cardId)
+                && $context->repository->archivedDisposition($cardId) === ArchiveDisposition::COMPLETED
+            ) {
+                // A human archived the card as completed work (GH-1325). Loop still holds no
+                // Contract, Run or receipt for it and reconstructs none; the task is simply
+                // not asked about again. A disposition the owner cannot read throws and lands
+                // in board.unreadable below; no disposition or `dropped` stays not_linked.
+                return [
+                    'owner' => 'agent-kanban',
+                    'state' => self::ARCHIVED_COMPLETED,
+                    'observation_mode' => 'checked',
+                    'card_id' => $taskId,
+                    'archive_disposition' => ArchiveDisposition::COMPLETED->value,
+                    'configuration' => $configuration,
+                ];
+            }
             if ($context === null || !$context->repository->exists($cardId)) {
                 return [
                     'owner' => 'agent-kanban',
@@ -436,12 +459,14 @@ final class RunManifestProjector
                     'message' => sprintf(
                         'Default Kanban card %s is in VERIFY (status: %s), but agent-loop has no Contract, governed Run '
                         . 'or verification receipt for it. That historical governance evidence is unavailable and is '
-                        . 'not reconstructed. A human decides: keep the card as completed work (no lifecycle action), '
-                        . 'or reopen it explicitly by moving the card back to DOING (agent-loop board card move %s '
-                        . '--to=DOING) and planning a new Contract with agent-loop workflow plan %s, which needs its '
-                        . 'own approval.',
+                        . 'not reconstructed. A human decides: keep the card as completed work by archiving it '
+                        . '(agent-loop board card archive %s --disposition=completed; no Contract, Run or receipt is '
+                        . 'created), or reopen it explicitly by moving the card back to DOING (agent-loop board card '
+                        . 'move %s --to=DOING) and planning a new Contract with agent-loop workflow plan %s, which needs '
+                        . 'its own approval.',
                         $taskId,
                         $card->status->toString(),
+                        $taskId,
                         $taskId,
                         $taskId,
                     ),

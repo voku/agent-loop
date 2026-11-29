@@ -1,0 +1,29 @@
+{
+    "id": "finding.2026-11-29.c4ed58",
+    "task_id": "GH-1338",
+    "session": "2026-11-29-gh-1338-r2-f3847a55",
+    "created_at": "2026-11-29T12:01:26+00:00",
+    "created_by": "claude",
+    "scope": [
+        "docker/agent-ui/composer.json",
+        "docker/agent-ui/composer.lock"
+    ],
+    "observation": "docker/agent-ui/composer.lock was regenerated in a cloud session with the local Composer 2.8, which writes plugin-api-version 2.6.0 and drops published-time fields, while Dockerfile.agent-ui pins composer:2.11.3 (lock previously had plugin-api-version 2.11.0).",
+    "evidence": [
+        {
+            "type": "test_result",
+            "command": "composer validate --strict --working-dir=docker/agent-ui",
+            "summary": "Observed passed with exit code 0 for implementation sha256:e43455869e24f93e7be19ff89e238cef730c97a9fde4f5ae7b1b3e16d46508f8."
+        },
+        {
+            "type": "manual_verification",
+            "summary": "Exact blind-spot report acknowledged: sha256:550b6c55a51581cc818cc8f13ab88451b3e37a9aefc2c74c38ba869b3bb12980."
+        }
+    ],
+    "hypothesis": "Regenerating Docker image locks with a Composer older than the image's pinned Composer creates metadata-only lock churn in every refresh.",
+    "validated_conclusion": "Metadata churn only; installs are unaffected (content-hash matches, validate --strict passes). Prefer regenerating docker/agent-ui/composer.lock with the pinned composer:2.11.3 when available.",
+    "confidence": "medium",
+    "validation_status": "validated",
+    "status": "validated",
+    "sensitivity": "internal"
+}
