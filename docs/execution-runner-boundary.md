@@ -45,7 +45,7 @@ hardened
               -> blindspot-review -> verify
 ```
 
-New surgical and standard plans run the approved Contract commands on each accepted build candidate before review. Hardened plans do the same before correctness review and again after the mutating hardening stage before independent verification. Failure returns to the corresponding mutation stage with the command output; a revised candidate is validated again. Final verify still runs independently. Persisted plans retain their original stage graph, and manual has no pipeline.
+New surgical and standard plans run the approved Contract commands on each accepted build candidate before review. Hardened plans do the same before correctness review and again after the mutating hardening stage before independent verification. Failure returns to the corresponding mutation stage with the command output; a revised candidate is validated again. Every `MAX_VALIDATION_FAILURES`-th (3rd) consecutive failure of the same validation stage instead creates `validation_conflict` Attention and stops for a human (see below). Final verify still runs independently. Persisted plans retain their original stage graph, and manual has no pipeline.
 
 The new pre-review gates check candidate identity before validation and after
 each declared command. Like the existing workspace checks, these are observations
@@ -54,7 +54,8 @@ makes and restores before it exits. They do not provide an execution sandbox.
 Final `verify` retains its existing post-sequence candidate check, including for
 persisted plans; it does not inherit the new per-command gate. A failed pre-review
 validation returns to its mutation stage with the command and bounded output in
-the repair briefing. `pipeline stage --format=json` reports a `pipeline run`
+the repair briefing, except that every 3rd consecutive failure of the same stage
+creates `validation_conflict` Attention instead. `pipeline stage --format=json` reports a `pipeline run`
 command template for deterministic stages; use it with the workspace that holds
 the accepted candidate.
 

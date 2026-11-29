@@ -129,8 +129,8 @@ final readonly class WorkflowDecisionCardFactory
                     'Beschreibe die nötigen Änderungen. Der Contract bleibt nicht freigegeben, bis eine neue Revision vorgelegt und ausdrücklich freigegeben wird.',
                 ), 'agent-loop workflow request-changes ' . $contract->taskId . ' --revision ' . $contract->revision . ' --by <actor> --reason <reason>'),
                 $this->choice('reject', $this->t('Reject', 'Ablehnen'), $this->t(
-                    'Record a rejection and reason. A new Contract revision is required before work can proceed.',
-                    'Die Ablehnung mit Begründung festhalten. Vor weiterer Arbeit ist eine neue Contract-Revision erforderlich.',
+                    'Record a rejection and reason. The task stays blocked; only a human may decide to re-plan it.',
+                    'Die Ablehnung mit Begründung festhalten. Die Aufgabe bleibt blockiert; nur ein Mensch darf entscheiden, sie neu zu planen.',
                 ), 'agent-loop workflow reject ' . $contract->taskId . ' --revision ' . $contract->revision . ' --by <actor> --reason <reason>'),
             ],
             [$this->t(
@@ -366,6 +366,43 @@ final readonly class WorkflowDecisionCardFactory
                     $this->choice('fix_blocker', $this->t('Fix the blocker', 'Blocker beheben'), $this->t('Leave the task open and repair the blocker first.', 'Die Aufgabe offen lassen und zuerst den Blocker beheben.'), null),
                 ];
                 break;
+            case 'contract_rejection':
+                $revision = is_int($subject['rejected_revision'] ?? null) ? $subject['rejected_revision'] : null;
+                $rejectedBy = is_string($subject['rejected_by'] ?? null) ? $subject['rejected_by'] : null;
+                $rejectionReason = is_string($subject['rejection_reason'] ?? null) ? $subject['rejection_reason'] : null;
+                $title = $this->t('Decision required: a human rejected this Contract', 'Entscheidung erforderlich: ein Mensch hat diesen Contract abgelehnt');
+                $whyNow = ['kind' => 'contract_rejected', 'summary' => $this->t(
+                    sprintf('%s rejected revision %s: %s', $rejectedBy ?? 'a human', $revision ?? '?', $rejectionReason ?? '(no reason recorded)'),
+                    sprintf('%s hat Revision %s abgelehnt: %s', $rejectedBy ?? 'ein Mensch', $revision ?? '?', $rejectionReason ?? '(kein Grund festgehalten)'),
+                ), 'changes' => []];
+                if ($rejectedBy === null || $rejectionReason === null) {
+                    $unknown[] = $this->t('Who rejected the revision or why.', 'Wer die Revision abgelehnt hat oder warum.');
+                }
+                $outOfScope = [
+                    $this->t('Any implementation: the rejected revision authorizes no work.', 'Jede Implementierung: die abgelehnte Revision erlaubt keine Arbeit.'),
+                    $this->t('Approving a new revision: re-planning only creates a candidate.', 'Eine neue Revision freigeben: Neu planen erzeugt nur einen Kandidaten.'),
+                ];
+                $authorizes = $this->t(
+                    'Re-planning records that a human chose to continue after the rejection; it creates an unapproved candidate revision that still needs its own approval.',
+                    'Neu planen hält fest, dass ein Mensch nach der Ablehnung weitermachen will; es entsteht eine nicht freigegebene Kandidaten-Revision, die eigens freigegeben werden muss.',
+                );
+                $choices = [
+                    $this->choice('replan', $this->t('Re-plan', 'Neu planen'), $this->t(
+                        'Plan a new candidate revision bound to the rejected revision; nothing is approved.',
+                        'Eine neue Kandidaten-Revision planen, gebunden an die abgelehnte Revision; nichts wird freigegeben.',
+                    ), $revision === null ? null : 'agent-loop workflow plan ' . $taskId . ' --supersede --replan-rejected ' . $revision . ' --by <named-human> --file <path> --goal <goal> --validation <validation>'),
+                    $this->choice('keep_blocked', $this->t('Keep it blocked', 'Blockiert lassen'), $this->t(
+                        'Record nothing; the task stays blocked and no agent continues it.',
+                        'Nichts festhalten; die Aufgabe bleibt blockiert und kein Agent setzt sie fort.',
+                    ), null),
+                ];
+                if (($subject['governed_run_retirable'] ?? null) === true) {
+                    $choices[] = $this->choice('retire', $this->t('Retire the Run', 'Den Run beenden'), $this->t(
+                        'Retire the existing governed Run as abandoned.',
+                        'Den bestehenden governed Run als aufgegeben beenden.',
+                    ), 'agent-loop workflow retire ' . $taskId . ' --status abandoned --reason <reason> --by <actor>');
+                }
+                break;
             case 'contract_supersession':
                 $reason = is_string($subject['reason'] ?? null) ? $subject['reason'] : null;
                 $minimum = is_string($subject['minimum_contract_change'] ?? null) ? $subject['minimum_contract_change'] : null;
@@ -467,7 +504,7 @@ final readonly class WorkflowDecisionCardFactory
     }
 
     /**
-     * @param array{lists: array<string, array{added: list<string>, removed: list<string>}>, previous_goal: string|null, empty: bool} $delta
+     * @param array{lists: array<string, array{added: list<string>, removed: list<string>}>, previous_goal: string|null, base_commit_change: array{from: string|null, to: string|null}|null, empty: bool} $delta
      * @return list<string>
      */
     private function deltaLines(array $delta): array
@@ -475,6 +512,11 @@ final readonly class WorkflowDecisionCardFactory
         $lines = [];
         if ($delta['previous_goal'] !== null) {
             $lines[] = $this->t('Goal changed (was: ', 'Ziel geändert (vorher: ') . $delta['previous_goal'] . ')';
+        }
+        if ($delta['base_commit_change'] !== null) {
+            $none = $this->t('none', 'keiner');
+            $lines[] = $this->t('Base commit changed: ', 'Basis-Commit geändert: ')
+                . ($delta['base_commit_change']['from'] ?? $none) . ' -> ' . ($delta['base_commit_change']['to'] ?? $none);
         }
         foreach ($delta['lists'] as $label => $changes) {
             $label = $this->language->isGerman() ? match ($label) {

@@ -4,8 +4,11 @@ declare(strict_types=1);
 
 namespace voku\AgentLoop\Tests;
 
+use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
+use RuntimeException;
 use voku\AgentLoop\Execution\AttentionKind;
+use voku\AgentLoop\ProjectLayout;
 use voku\AgentLoop\Execution\ExecutionGateway;
 use voku\AgentLoop\Execution\ExecutionProfileName;
 use voku\AgentLoop\Execution\ExecutionProjection;
@@ -192,6 +195,47 @@ final class ExecutionValidationRepairCapTest extends TestCase
         $state = (new ExecutionStateStore($this->fixture->root))->find('VER-1');
         self::assertNotNull($state);
         self::assertSame([], $state->routedValidationAttentionIds);
+    }
+
+    /** @return iterable<string, array{string, int|string}> */
+    public static function foreignResolutionLineage(): iterable
+    {
+        yield 'another Run' => ['run_id', 'run:VER-1:0000000000000000'];
+        yield 'another Contract revision' => ['contract_revision', 99];
+    }
+
+    #[DataProvider('foreignResolutionLineage')]
+    public function testARoutedValidationResponseFromAnotherRunOrRevisionIsRefused(string $field, int|string $value): void
+    {
+        $this->fixture->reachPreReviewWith("<?php\nbroken 1\n");
+        $this->failUntilCap(2);
+        $firstRepair = $this->gateway->prepareStage('VER-1', 'build');
+        $validationAttentionId = $firstRepair->attentionResolution?->attentionId;
+        self::assertNotNull($validationAttentionId);
+
+        // Route the validation response past a nested clarification, as in #1167.
+        $this->fixture->submit($this->gateway, $firstRepair, StageOutcome::NEEDS_CLARIFICATION, $firstRepair->candidateRevision, 'ctx:needs-clarification');
+        $attention = $this->gateway->projection('VER-1')->attention;
+        self::assertNotNull($attention);
+        $this->resolve($attention->id, 'Proceed with the isolated repair.');
+        $state = (new ExecutionStateStore($this->fixture->root))->find('VER-1');
+        self::assertNotNull($state);
+        self::assertSame([$validationAttentionId], $state->routedValidationAttentionIds);
+
+        // The stored response now claims a different lineage than the current attempt.
+        $path = (new ProjectLayout($this->fixture->root))->runChildFile(
+            'VER-1',
+            'attention-resolutions/' . hash('sha256', $validationAttentionId) . '.json',
+        );
+        $record = json_decode((string) file_get_contents($path), true, 64, JSON_THROW_ON_ERROR);
+        self::assertIsArray($record);
+        self::assertNotSame($value, $record[$field]);
+        $record[$field] = $value;
+        file_put_contents($path, json_encode($record, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES | JSON_THROW_ON_ERROR));
+
+        $this->expectException(RuntimeException::class);
+        $this->expectExceptionMessage('ATTENTION_RESOLUTION_STALE: routed validation response does not match the current execution attempt.');
+        $this->gateway->prepareStage('VER-1', 'build');
     }
 
     public function testOlderExecutionStateRecoversValidationResponseAcrossClarification(): void

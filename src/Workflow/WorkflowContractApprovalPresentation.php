@@ -67,6 +67,7 @@ final readonly class WorkflowContractApprovalPresentation
      *     previous_rejection_kind: 'rejection'|'change_request'|null,
      *     previous_rejected_by: string|null,
      *     previous_rejection_reason: string|null,
+     *     base_commit_change: array{from: string|null, to: string|null}|null,
      *     lists: array<string, array{added: list<string>, removed: list<string>}>,
      *     empty: bool
      * }|null
@@ -83,6 +84,11 @@ final readonly class WorkflowContractApprovalPresentation
             ? null
             : $this->previousRevision->goal;
 
+        // A rebase onto a newer main changes only the base commit; it is still a change.
+        $baseCommitChange = $this->previousRevision->baseCommit === $this->contract->baseCommit
+            ? null
+            : ['from' => $this->previousRevision->baseCommit, 'to' => $this->contract->baseCommit];
+
         $wasApproved = $this->previousRevision->hasRecordedNonReservedApproval();
 
         return [
@@ -97,8 +103,9 @@ final readonly class WorkflowContractApprovalPresentation
             'previous_rejection_kind' => $this->previousRevision->rejectedBy === null ? null : $this->previousRevision->rejectionKind,
             'previous_rejected_by' => $this->previousRevision->rejectedBy,
             'previous_rejection_reason' => $this->previousRevision->rejectedBy === null ? null : $this->previousRevision->rejectionReason,
+            'base_commit_change' => $baseCommitChange,
             'lists' => $lists,
-            'empty' => $previousGoal === null && $lists === [],
+            'empty' => $previousGoal === null && $baseCommitChange === null && $lists === [],
         ];
     }
     /**
