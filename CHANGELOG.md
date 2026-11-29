@@ -1,5 +1,9 @@
 ## [Unreleased]
 
+### Fixed
+
+- A hook-config trust refusal now names the digests. Before, `Hook configuration changed since it was trusted` named only the path, so re-trusting needed a separate manual check of which bytes changed and where they came from. Now the refusal names the trusted and current sha256 and, when the file has exactly the bytes of its HEAD blob, the last commit that changed it (otherwise it says the current bytes are not from a commit); a not-yet-trusted refusal names the current sha256. `githooks trust --expect-sha256=<hex>` records trust only when the file has exactly those bytes; a mismatch, a malformed digest or a bare or empty option is refused and records nothing, and the refusal names the current digest. Trust still binds to bytes, never to a commit (#1354).
+
 ### Changed
 
 - `workflow retire --revision` now retires the rejected Contract revision through the new `WorkflowHumanDecisionService::retireRejectedContract()`, so an embedding host such as agent-ui can retire it without bypassing the service (#1362). The method keeps `TaskContractStore::retireRejected()` guards and messages, retires an open Run with it and projects the Run manifest again, as the CLI did. The CLI output and the Run-only `workflow retire` path are unchanged, and `WorkflowDecisionCardServiceMapTest` now classifies the `retire` choice as service-backed.

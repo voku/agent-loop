@@ -69,6 +69,161 @@ final class GitHookTrustStoreTest extends TestCase
         }
     }
 
+    public function testRefusalsNameTheDigestsAndThatUncommittedBytesHaveNoCommit(): void
+    {
+        $trusted = '{"pre_commit":{"checks":[{"command":"true"}]}}';
+        $changed = '{"pre_commit":{"checks":[{"command":"false"}]}}';
+        $configPath = $this->writeConfig($trusted);
+        $store = new HookConfigTrustStore($this->storePath);
+
+        $this->assertRefused(fn () => $store->assertTrusted($this->root, $configPath, $trusted), [
+            'current sha256:' . hash('sha256', $trusted),
+            '--expect-sha256=' . hash('sha256', $trusted),
+        ]);
+
+        $store->trust($this->root, $configPath);
+        $this->assertRefused(fn () => $store->assertTrusted($this->root, $configPath, $changed), [
+            '.agent-loop/githooks.json',
+            'trusted sha256:' . hash('sha256', $trusted),
+            'current sha256:' . hash('sha256', $changed),
+            '--expect-sha256=' . hash('sha256', $changed),
+            'not from a commit',
+        ]);
+    }
+
+    public function testAChangedConfigThatEqualsHeadNamesTheCommitThatChangedIt(): void
+    {
+        $this->git('init', '-q');
+        $configPath = $this->writeConfig('{"pre_commit":{"checks":[{"command":"true"}]}}');
+        $this->git('add', '.agent-loop/githooks.json');
+        $this->git('commit', '-q', '-m', 'first');
+        $store = new HookConfigTrustStore($this->storePath);
+        $store->trust($this->root, $configPath);
+
+        $changed = '{"pre_commit":{"checks":[{"command":"false"}]}}';
+        $this->writeConfig($changed);
+        $this->git('commit', '-q', '-am', 'change hook config');
+        $this->git('commit', '-q', '--allow-empty', '-m', 'unrelated later commit');
+        $introducing = trim($this->git('rev-parse', 'HEAD~1'));
+
+        $this->assertRefused(
+            fn () => $store->assertTrusted($this->root, $configPath, $changed),
+            ['the current bytes are from commit ' . $introducing],
+        );
+
+        $edited = '{"pre_commit":{"checks":[{"command":"echo"}]}}';
+        $this->writeConfig($edited);
+        $this->assertRefused(
+            fn () => $store->assertTrusted($this->root, $configPath, $edited),
+            ['not from a commit'],
+            [$introducing],
+        );
+    }
+
+    public function testAnUntrackedFileAtADeletedPathIsNotAttributedToTheDeletingCommit(): void
+    {
+        $this->git('init', '-q');
+        $configPath = $this->writeConfig('{"pre_commit":{"checks":[{"command":"true"}]}}');
+        $this->git('add', '.agent-loop/githooks.json');
+        $this->git('commit', '-q', '-m', 'add hook config');
+        $store = new HookConfigTrustStore($this->storePath);
+        $store->trust($this->root, $configPath);
+        $this->git('rm', '-q', '.agent-loop/githooks.json');
+        $this->git('commit', '-q', '-m', 'delete hook config');
+        $deleting = trim($this->git('rev-parse', 'HEAD'));
+
+        $recreated = '{"pre_commit":{"checks":[{"command":"false"}]}}';
+        $this->writeConfig($recreated);
+        $this->assertRefused(
+            fn () => $store->assertTrusted($this->root, $configPath, $recreated),
+            ['not from a commit'],
+            [$deleting],
+        );
+    }
+
+    public function testBytesThatMatchHeadOnlyAfterLineEndingNormalisationAreNotFromACommit(): void
+    {
+        $this->git('init', '-q');
+        file_put_contents($this->root . '/.gitattributes', "*.json text eol=lf\n");
+        $configPath = $this->writeConfig("{\"pre_commit\":{\"checks\":[]}}\n");
+        $this->git('add', '.gitattributes', '.agent-loop/githooks.json');
+        $this->git('commit', '-q', '-m', 'add hook config');
+        $store = new HookConfigTrustStore($this->storePath);
+        $store->trust($this->root, $configPath);
+        $committed = trim($this->git('rev-parse', 'HEAD'));
+
+        $crlf = "{\"pre_commit\":{\"checks\":[]}}\r\n";
+        $this->writeConfig($crlf);
+        $this->assertRefused(
+            fn () => $store->assertTrusted($this->root, $configPath, $crlf),
+            ['not from a commit'],
+            [$committed],
+        );
+    }
+
+    public function testAGlobCharacterNameIsNotAttributedToACommitOfAMatchingPath(): void
+    {
+        $this->git('init', '-q');
+        $configPath = $this->root . '/.agent-loop/g[1].json';
+        file_put_contents($configPath, '{"pre_commit":{"checks":[]}}');
+        file_put_contents($this->root . '/.agent-loop/g1.json', 'one');
+        $this->git('add', '.agent-loop');
+        $this->git('commit', '-q', '-m', 'add both');
+        $introducing = trim($this->git('rev-parse', 'HEAD'));
+        file_put_contents($this->root . '/.agent-loop/g1.json', 'two');
+        $this->git('commit', '-q', '-am', 'change only g1.json');
+        $later = trim($this->git('rev-parse', 'HEAD'));
+
+        $store = new HookConfigTrustStore($this->storePath);
+        $this->assertRefused(
+            fn () => $store->assertTrusted($this->root, $configPath, '{"pre_commit":{"checks":[]}}'),
+            ['the current bytes are from commit ' . $introducing],
+            [$later],
+        );
+    }
+
+    public function testTheCheckedBytesNotTheFileOnDiskDecideTheCommit(): void
+    {
+        $this->git('init', '-q');
+        $committed = '{"pre_commit":{"checks":[]}}';
+        $configPath = $this->writeConfig($committed);
+        $this->git('add', '.agent-loop/githooks.json');
+        $this->git('commit', '-q', '-m', 'add hook config');
+        $commit = trim($this->git('rev-parse', 'HEAD'));
+        $store = new HookConfigTrustStore($this->storePath);
+
+        // The file on disk still equals HEAD, but the bytes being checked do not.
+        $this->assertRefused(
+            fn () => $store->assertTrusted($this->root, $configPath, '{"pre_commit":{"checks":[{"command":"false"}]}}'),
+            ['not from a commit'],
+            [$commit],
+        );
+    }
+
+    public function testExpectedDigestTrustsOnlyTheReviewedBytes(): void
+    {
+        $content = '{"pre_commit":{"checks":[{"command":"true"}]}}';
+        $configPath = $this->writeConfig($content);
+        $store = new HookConfigTrustStore($this->storePath);
+        $other = hash('sha256', 'other bytes');
+
+        $this->assertRefused(fn () => $store->trust($this->root, $configPath, 'sha256:' . $other), [
+            'expected sha256:' . $other,
+            'current sha256:' . hash('sha256', $content),
+        ]);
+        self::assertFileDoesNotExist($this->storePath, 'A refused re-trust must record nothing.');
+        $this->assertRefused(fn () => $store->trust($this->root, $configPath, 'not-a-digest'), ['64 hex characters', 'current sha256:' . hash('sha256', $content)]);
+        self::assertFileDoesNotExist($this->storePath);
+
+        self::assertSame(hash('sha256', $content), $store->trust($this->root, $configPath, strtoupper(hash('sha256', $content))));
+        $store->assertTrusted($this->root, $configPath, $content);
+
+        $before = (string) file_get_contents($this->storePath);
+        $this->writeConfig('{"pre_commit":{"checks":[{"command":"false"}]}}');
+        $this->assertRefused(fn () => $store->trust($this->root, $configPath, hash('sha256', $content)), ['does not have the expected bytes']);
+        self::assertSame($before, (string) file_get_contents($this->storePath), 'A refused re-trust must keep the earlier record.');
+    }
+
     public function testTrustIsScopedToCanonicalRepository(): void
     {
         $configPath = $this->writeConfig('{"pre_commit":{"checks":[{"command":"true"}]}}');
@@ -246,9 +401,48 @@ final class GitHookTrustStoreTest extends TestCase
         return (int) $matches[1];
     }
 
+    /**
+     * @param callable(): mixed $action
+     * @param list<string> $contains
+     * @param list<string> $absent
+     */
+    private function assertRefused(callable $action, array $contains = [], array $absent = []): void
+    {
+        try {
+            $action();
+        } catch (RuntimeException $exception) {
+            foreach ($contains as $fragment) {
+                self::assertStringContainsString($fragment, $exception->getMessage());
+            }
+            foreach ($absent as $fragment) {
+                self::assertStringNotContainsString($fragment, $exception->getMessage());
+            }
+
+            return;
+        }
+        self::fail('Expected a refusal.');
+    }
+
+    private function git(string ...$arguments): string
+    {
+        $command = ['git', '-C', $this->root, '-c', 'user.name=Test', '-c', 'user.email=test@example.invalid', '-c', 'core.hooksPath=/dev/null', '-c', 'commit.gpgsign=false', ...array_values($arguments)];
+        $process = proc_open($command, [1 => ['pipe', 'w'], 2 => ['pipe', 'w']], $pipes);
+        self::assertIsResource($process);
+        $stdout = (string) stream_get_contents($pipes[1]);
+        $stderr = (string) stream_get_contents($pipes[2]);
+        fclose($pipes[1]);
+        fclose($pipes[2]);
+        self::assertSame(0, proc_close($process), implode(' ', $arguments) . ': ' . $stderr);
+
+        return $stdout;
+    }
+
     private function writeConfig(string $content): string
     {
         $path = $this->root . '/.agent-loop/githooks.json';
+        if (!is_dir(dirname($path))) {
+            mkdir(dirname($path), 0o700, true);
+        }
         file_put_contents($path, $content);
 
         return $path;
