@@ -1,5 +1,9 @@
 ## [Unreleased]
 
+### Fixed
+
+- `githooks trust` now refuses a `--config` without a value. Before, a bare `--config`, an empty `--config=` or `--config ""` (an unset shell variable) or `--config` followed by another option silently fell back to `.agent-loop/githooks.json` and trusted it, a file the caller did not name. The refusal names `--config` and records nothing; `githooks trust` without `--config` still trusts the default file. An empty space-separated `--expect-sha256 ""` now gets the same "needs the reviewed digest" refusal as `--expect-sha256=`. `githooks help` now lists what `trust` refuses (#1378).
+
 ### Changed
 
 - New `TaskContract::isRetirableRejection()` (rejected, not a change request, not retired) is the one rule behind the projected `retire_rejected_contract` action and the Contract-rejection card's `contract_retirable` subject, with no behaviour change. A test checks for every Contract state that the projection offers retire exactly when `retireRejectedContract()` accepts it, and `docs/workflow/humans.md` now names the service method and the projected action for embedding hosts (#1362).

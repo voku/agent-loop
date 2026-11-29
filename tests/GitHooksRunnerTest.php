@@ -31,6 +31,7 @@ final class GitHooksRunnerTest extends TestCase
     {
         exec('rm -rf ' . escapeshellarg($this->root));
         exec('rm -rf ' . escapeshellarg($this->root . '-trust'));
+        exec('rm -rf ' . escapeshellarg($this->root . '-xdg'));
     }
 
     public function testStagedFilesAreFilteredByPatternExclusionAndExistence(): void
@@ -371,6 +372,63 @@ final class GitHooksRunnerTest extends TestCase
         }
         self::assertTrue($untrustedAfterRefusals, 'Refused trust attempts must record nothing.');
         self::assertSame(0, $spaceSeparated, 'The space-separated --config and --expect-sha256 forms still work.');
+    }
+
+    public function testTrustRefusalsNameTheOffendingArgumentAndAnEmptyConfigNeverFallsBackToTheDefault(): void
+    {
+        mkdir($this->root . '/.agent-loop');
+        file_put_contents($this->root . '/.agent-loop/githooks.json', '{"pre_commit":{"checks":[]}}');
+        $configHome = $this->root . '-xdg';
+        $digest = hash('sha256', '{"pre_commit":{"checks":[]}}');
+        $cases = [
+            'misspelled option' => [['--expected-sha256=' . $digest], '--expected-sha256='],
+            'positional argument' => [[$digest], $digest],
+            'repeated config' => [['--config=a.json', '--config=b.json'], '--config may be given once'],
+            'bare config' => [['--config'], '--config needs a path'],
+            'empty config' => [['--config='], '--config needs a path'],
+            'config followed by an option' => [['--config', '--expect-sha256=' . $digest], '--config needs a path'],
+            'space-separated empty config' => [['--config', ''], '--config needs a path'],
+            'space-separated empty digest' => [['--expect-sha256', ''], '--expect-sha256 needs the reviewed digest'],
+        ];
+
+        foreach ($cases as $case => [$arguments, $named]) {
+            [$exit, $stderr] = $this->runTrustBinary($configHome, $arguments);
+            self::assertSame(1, $exit, $case . ' must be refused.');
+            self::assertStringContainsString($named, $stderr, $case . ' must name the offending argument.');
+            self::assertStringContainsString('trust was not recorded', $stderr, $case);
+            self::assertFileDoesNotExist($configHome . '/agent-loop/hook-trust.json', $case . ' must record nothing.');
+        }
+
+        [$exit] = $this->runTrustBinary($configHome, []);
+        self::assertSame(0, $exit, 'Without --config, trust still records the default config.');
+        self::assertFileExists($configHome . '/agent-loop/hook-trust.json');
+    }
+
+    /**
+     * @param list<string> $arguments
+     * @return array{int, string}
+     */
+    private function runTrustBinary(string $configHome, array $arguments): array
+    {
+        if (!is_dir($configHome)) {
+            mkdir($configHome, 0o700, true);
+        }
+        $environment = getenv();
+        $environment['XDG_CONFIG_HOME'] = $configHome;
+        $process = proc_open(
+            [PHP_BINARY, dirname(__DIR__) . '/bin/agent-loop', 'githooks', 'trust', ...$arguments],
+            [1 => ['pipe', 'w'], 2 => ['pipe', 'w']],
+            $pipes,
+            $this->root,
+            $environment,
+        );
+        self::assertIsResource($process);
+        stream_get_contents($pipes[1]);
+        $stderr = (string) stream_get_contents($pipes[2]);
+        fclose($pipes[1]);
+        fclose($pipes[2]);
+
+        return [proc_close($process), $stderr];
     }
 
     public function testMergeCommitSkipsEveryCheck(): void
