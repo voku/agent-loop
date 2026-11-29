@@ -1,5 +1,9 @@
 ## [Unreleased]
 
+### Changed
+
+- `enter --target` classifies an ambiguous target by agent-map's typed `AmbiguousTargetException` instead of matching the message prefix "… target is ambiguous: ". Loop's own function, type and property lookups now throw the same exception. The `target_ambiguous` and `target_unresolved` reasons and their `detail` text are unchanged (#1212 item 5).
+
 ## [0.20.112] - 2026-11-29
 
 ### Changed
