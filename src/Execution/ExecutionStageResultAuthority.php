@@ -50,15 +50,23 @@ final readonly class ExecutionStageResultAuthority
         $this->assertReworkProgress($plan, $state, $stage, $result, $artifactClaims);
         $validationCommands = [];
         foreach ($result->validationReferences as $reference) {
-            $claim = $evidence->assertCurrent(
-                $reference,
-                ExecutionEvidenceKind::VALIDATION,
-                $plan,
-                $result->stageId,
-                $result->attempt,
-                $result->candidateRevision,
-            );
-            $validationCommands[] = $claim->sourceReference;
+            try {
+                $claim = $evidence->assertCurrent(
+                    $reference,
+                    ExecutionEvidenceKind::VALIDATION,
+                    $plan,
+                    $result->stageId,
+                    $result->attempt,
+                    $result->candidateRevision,
+                );
+                $validationCommands[] = $claim->sourceReference;
+            } catch (RuntimeException $notValidation) {
+                // Only deterministic verify may name a reused command; anything else stays refused as before.
+                if ($stage->id !== 'verify' || $stage->kind !== ExecutionStageKind::DETERMINISTIC) {
+                    throw $notValidation;
+                }
+                $validationCommands[] = $this->reusedValidationCommand($evidence, $plan, $state, $result, $reference, $notValidation);
+            }
         }
 
         foreach ($result->consistencyReferences as $reference) {
@@ -95,6 +103,61 @@ final readonly class ExecutionStageResultAuthority
         } elseif ($result->consistencyReferences !== []) {
             throw new RuntimeException('EVIDENCE_MISMATCH: only deterministic stages may submit consistency receipts.');
         }
+    }
+
+    /**
+     * A reused verify command must name an existing identity receipt that the latest accepted candidate-validation
+     * pass of this Run recorded on this exact candidate. Returns the command that receipt covers. A reference that is
+     * not reused evidence of this verify attempt either is refused with the ordinary validation refusal.
+     */
+    private function reusedValidationCommand(
+        ExecutionEvidenceStore $evidence,
+        ExecutionPlan $plan,
+        ExecutionState $state,
+        StageResult $result,
+        string $reference,
+        RuntimeException $notValidation,
+    ): string {
+        try {
+            $reused = $evidence->assertCurrent(
+                $reference,
+                ExecutionEvidenceKind::REUSED_VALIDATION,
+                $plan,
+                $result->stageId,
+                $result->attempt,
+                $result->candidateRevision,
+            );
+        } catch (RuntimeException) {
+            throw $notValidation;
+        }
+        if (!str_starts_with($reused->sourceReference, 'reused:')) {
+            throw new RuntimeException('EVIDENCE_MISMATCH: reused validation does not name its identity receipt.');
+        }
+        $identityReference = substr($reused->sourceReference, strlen('reused:'));
+
+        $latest = null;
+        foreach (array_reverse($state->history) as $accepted) {
+            if (ExecutionProfile::isCandidateValidationStage($accepted->result->stageId)) {
+                $latest = $accepted->result;
+                break;
+            }
+        }
+        if ($latest === null || $latest->outcome !== StageOutcome::PASS || $latest->candidateRevision !== $result->candidateRevision) {
+            throw new RuntimeException('STALE_EVIDENCE: reused validation requires a passing candidate validation of this candidate.');
+        }
+        $identity = $evidence->assertCurrent(
+            $identityReference,
+            ExecutionEvidenceKind::VALIDATION_IDENTITY,
+            $plan,
+            $latest->stageId,
+            $latest->attempt,
+            $result->candidateRevision,
+        );
+        if (!hash_equals($reused->sourceDigest, 'sha256:' . hash('sha256', $identity->sourceReference . "\0" . $identityReference))) {
+            throw new RuntimeException('EVIDENCE_MISMATCH: reused validation does not match its identity receipt.');
+        }
+
+        return $identity->sourceReference;
     }
 
     public function assertClaimCurrent(
