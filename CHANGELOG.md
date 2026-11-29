@@ -1,5 +1,7 @@
 ## [Unreleased]
 
+## [0.21.1] - 2026-11-29
+
 ### Added
 
 - `voku\AgentLoop\Execution\StageResultRejected` (extends `RuntimeException`) marks agent-loop's definitive refusal of one submitted stage result (#1120). `ExecutionStageResultAuthority` throws it for its refusal codes (`EVIDENCE_MISMATCH`, `MISSING_EVIDENCE`, `STALE_EVIDENCE`, `STALE_CANDIDATE`, `CANDIDATE_MISMATCH`, `MISSING_CONTEXT_EVIDENCE`, `CONTEXT_REUSE_FORBIDDEN`). `ExecutionStateStore::accept()` throws it for a conflicting duplicate submission, `STALE_STAGE_RESULT` and a stage-binding mismatch. Messages and codes are unchanged, and handlers that catch `RuntimeException` keep working. Operational failures stay plain `RuntimeException`. These include I/O, an unreadable Contract or evidence, locks, and every case where the authority cannot run or read git for the check: the repository root cannot be resolved, `git` cannot be started or read, or a candidate tree or artifact blob cannot be found. agent-loop cannot tell those apart from a broken checkout, so they are never treated as a definitive refusal. So do state conditions, such as an open Attention or a completed plan, and every refusal of an evidence claim. A consumer such as agent-loop-runner can therefore give up a persisted result only when agent-loop has actually refused it, and never on a transient failure.
