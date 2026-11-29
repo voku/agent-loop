@@ -5,6 +5,8 @@ declare(strict_types=1);
 namespace voku\AgentLoop\Workflow;
 
 use Throwable;
+use voku\AgentLoop\Execution\AttentionRequest;
+use voku\AgentLoop\Execution\ExecutionGateway;
 use voku\AgentLoop\PathResolver;
 use voku\AgentLoop\Run\GovernedRunStore;
 use voku\AgentLoop\Run\RunManifest;
@@ -64,6 +66,13 @@ final readonly class WorkflowHumanDecisionProjector
                 $contractApproval->subject(PathResolver::relativeTo($this->rootPath, $contractApproval->contract->path)),
                 WorkflowDecisionCardFactory::forRoot($this->rootPath)->contractApproval($contractApproval),
             );
+        }
+
+        // A stopped pipeline is the current gate even when a review acknowledgement or a
+        // Learning disposition is also pending: present the Attention itself, not a later decision.
+        $attention = $this->pendingAttentionGate($taskId, $nextAction);
+        if ($attention !== null) {
+            return $this->executionAttention($taskId, $nextAction, $attention);
         }
 
         $available = (new WorkflowHumanDecisionService($this->rootPath))->availableActions($taskId);
@@ -176,6 +185,39 @@ final readonly class WorkflowHumanDecisionProjector
                 ],
                 'review_observations' => $observations,
                 'reason_required' => true,
+            ],
+        );
+    }
+
+    /**
+     * The pending execution Attention, but only when the reported gate is resolving exactly it.
+     */
+    private function pendingAttentionGate(string $taskId, string $nextAction): ?AttentionRequest
+    {
+        try {
+            $attention = (new ExecutionGateway($this->rootPath))->observePendingAttention($taskId);
+        } catch (Throwable) {
+            // Unreadable execution state is reported by its owner; the card must not hide the gate.
+            return null;
+        }
+
+        return $attention !== null && str_contains($nextAction, ' --resolve ' . $attention->id) ? $attention : null;
+    }
+
+    /** @return array<string, mixed> */
+    private function executionAttention(string $taskId, string $nextAction, AttentionRequest $attention): array
+    {
+        return $this->decision(
+            'execution_attention',
+            $taskId,
+            $nextAction,
+            [
+                'attention_id' => $attention->id,
+                'attention_kind' => $attention->kind->value,
+                'stage_id' => $attention->stageId,
+                'message' => $attention->message,
+                'run_id' => $attention->runId,
+                'created_at' => $attention->createdAt,
             ],
         );
     }

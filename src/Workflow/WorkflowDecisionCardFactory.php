@@ -210,6 +210,31 @@ final readonly class WorkflowDecisionCardFactory
                     $choices[] = $this->choice($disposition, $disposition, $effects[$disposition] ?? $disposition, $commands[$disposition] ?? null);
                 }
                 break;
+            case 'execution_attention':
+                $kind = is_string($subject['attention_kind'] ?? null) ? $subject['attention_kind'] : self::UNKNOWN;
+                $stage = is_string($subject['stage_id'] ?? null) ? $subject['stage_id'] : self::UNKNOWN;
+                $message = is_string($subject['message'] ?? null) ? $subject['message'] : '';
+                $title = $this->t('Decision required: resolve the stopped pipeline', 'Entscheidung erforderlich: die angehaltene Pipeline auflösen');
+                $whyNow = ['kind' => 'execution_attention', 'summary' => $this->t(
+                    sprintf('The %s stage stopped (%s). Fix the reported cause, then resolve this Attention so the pipeline can continue.', $stage, $kind),
+                    sprintf('Die Stage %s hat angehalten (%s). Behebe die gemeldete Ursache und löse dann diese Attention auf, damit die Pipeline weiterlaufen kann.', $stage, $kind),
+                ), 'changes' => $this->failingLines($message)];
+                if ($message === '') {
+                    $unknown[] = $this->t('The Attention carries no message, so the failing check is not named.', 'Die Attention enthält keine Meldung; der fehlgeschlagene Check ist daher nicht benannt.');
+                }
+                $outOfScope = [
+                    $this->t('The Learning disposition; it follows as its own decision once the pipeline completes.', 'Die Learning-Entscheidung; sie folgt als eigene Entscheidung, sobald die Pipeline abgeschlossen ist.'),
+                    $this->t('Widening the approved Contract scope.', 'Den genehmigten Contract-Umfang erweitern.'),
+                ];
+                $authorizes = $this->t(
+                    'Resolving records that you handled this exact Attention. It does not fix the cause, approve the implementation or record Learning.',
+                    'Das Auflösen hält fest, dass du genau diese Attention bearbeitet hast. Es behebt nicht die Ursache, genehmigt nicht die Implementierung und hält kein Learning fest.',
+                );
+                $choices = [
+                    $this->choice('fix_then_resolve', $this->t('Fix the cause, then resolve', 'Ursache beheben, dann auflösen'), $this->t('Repair what the failing check reports, then record the resolution.', 'Beheben, was der fehlgeschlagene Check meldet, und dann die Auflösung festhalten.'), $action),
+                    $this->choice('inspect', $this->t('Inspect first', 'Erst ansehen'), $this->t('Show the pipeline state and the full Attention message; no decision is recorded.', 'Den Pipeline-Zustand und die vollständige Attention-Meldung zeigen; keine Entscheidung wird festgehalten.'), 'agent-loop pipeline status ' . $taskId . ' --format=json'),
+                ];
+                break;
             case 'risk_acceptance':
                 $title = $this->t('Decision required: accept a named risk', 'Entscheidung erforderlich: ein benanntes Risiko akzeptieren');
                 $whyNow = ['kind' => 'blocked_close', 'summary' => $this->t('Close is blocked; the owner allows it only with an explicitly accepted risk.', 'Der Abschluss ist blockiert; der Owner erlaubt ihn nur mit einem ausdrücklich akzeptierten Risiko.'), 'changes' => $blockers];
@@ -390,6 +415,19 @@ final readonly class WorkflowDecisionCardFactory
         $unknown[] = $this->t('A runnable command for: ', 'Ein ausführbarer Befehl für: ') . $action;
 
         return null;
+    }
+
+    /**
+     * The failing check lines of a stage message, or its last line when none is marked.
+     *
+     * @return list<string>
+     */
+    private function failingLines(string $message): array
+    {
+        $lines = array_values(array_filter(array_map('trim', explode("\n", $message)), static fn (string $line): bool => $line !== ''));
+        $failing = array_values(array_filter($lines, static fn (string $line): bool => str_starts_with($line, '[FAIL]')));
+
+        return array_slice($failing !== [] ? $failing : array_slice($lines, -1), 0, 10);
     }
 
     /** @return array{id: string, label: string, effect: string, command: string|null} */

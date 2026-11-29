@@ -208,6 +208,13 @@ final readonly class WorkflowPipelineCommand
             "next_action" => $nextAction,
             "next_action_kind" => $nextActionKind,
         ];
+        if ($nextActionKind === RunPolicyEvaluation::KIND_DECISION_REQUIRED) {
+            // Same projection enter/finish attach: the host must show this card before asking.
+            $decision = (new WorkflowHumanDecisionProjector($this->rootPath))->project($taskId, $nextAction, $nextActionKind);
+            if ($decision !== null) {
+                $payload["human_decision"] = $decision;
+            }
+        }
 
         if ($format === "json") {
             echo json_encode($payload, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES | JSON_THROW_ON_ERROR) . "\n";
