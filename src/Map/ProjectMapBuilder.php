@@ -6,6 +6,7 @@ namespace voku\AgentLoop\Map;
 
 use RuntimeException;
 use Throwable;
+use voku\AgentLoop\Init\InitMapSettings;
 use voku\AgentLoop\ProjectLayout;
 use voku\AgentMap\Build\PhpStanSemanticAnalyzer;
 use voku\AgentMap\Build\StructuralOnlySemanticAnalyzer;
@@ -13,6 +14,7 @@ use voku\AgentMap\Index\AgentMapBuilder;
 use voku\AgentMap\Index\AgentMapIndex;
 use voku\AgentMap\Index\IndexReader;
 use voku\AgentMap\Index\IndexWriter;
+use voku\AgentMap\IO\PhpFileFinder;
 use voku\AgentMap\IO\SourceLanguage;
 use voku\AgentMap\MapArtifactPaths;
 
@@ -59,10 +61,89 @@ final readonly class ProjectMapBuilder
         return $this->languages !== [SourceLanguage::PHP];
     }
 
+    /**
+     * Whether a recorded scope covers a project-relative path.
+     *
+     * Agent Map intentionally omits root dist/ and build/ TypeScript output unless the scope names
+     * those paths explicitly. A recorded dot scope therefore does not prove their coverage.
+     */
+    public function isCoveredByRecordedScope(string $recordedPath, string $path): bool
+    {
+        $directory = rtrim($recordedPath, '/');
+        if ($directory === '.') {
+            return !$this->isImplicitlyExcludedCompiledTypeScriptPath($path)
+                && !$this->hasSymlinkBelowRecordedScope($directory, $path);
+        }
+
+        if ($path !== $directory && !str_starts_with($path, $directory . '/')) {
+            return false;
+        }
+
+        // An explicitly recorded alias scope covers itself and its children. A symlink below a
+        // broader recorded scope is not traversed by Agent Map and must be added explicitly.
+        if ($this->hasSymlinkBelowRecordedScope($directory, $path)) {
+            return false;
+        }
+
+        if ($this->isImplicitlyExcludedCompiledTypeScriptPath($directory)) {
+            return true;
+        }
+
+        return !$this->isImplicitlyExcludedCompiledTypeScriptPath($path);
+    }
+
     /** The `--languages` value that reproduces the declaration on the owner's command line. */
     public function languagesOption(): string
     {
         return implode(',', $this->languages);
+    }
+
+    /**
+     * Whether recorded Map exclusions remove every indexable source file from a project-relative scope.
+     *
+     * @param list<string> $excludes
+     */
+    public function isExcludedBy(array $excludes, string $relativePath): bool
+    {
+        if (InitMapSettings::isAgentMapDefaultExcludedScope($relativePath)) {
+            return true;
+        }
+        if ($excludes === []) {
+            return false;
+        }
+
+        foreach ($excludes as $pattern) {
+            if (!$this->isValidExclusionPattern($pattern)) {
+                throw new RuntimeException('The existing map contains an invalid exclusion pattern: ' . $pattern);
+            }
+        }
+
+        $finder = new PhpFileFinder(SourceLanguage::extensions($this->languages));
+        $foundSource = false;
+        foreach ($finder->find($this->rootPath, [$relativePath]) as $sourcePath) {
+            $foundSource = true;
+            $absolutePath = realpath($this->rootPath . DIRECTORY_SEPARATOR . $sourcePath);
+            if (!is_string($absolutePath)) {
+                return false;
+            }
+            if (PHP_OS_FAMILY === 'Windows') {
+                $absolutePath = str_replace('\\', '/', $absolutePath);
+            }
+
+            $excluded = false;
+            foreach ($excludes as $pattern) {
+                if ($this->matchesExclusion($pattern, $sourcePath) || $this->matchesExclusion($pattern, $absolutePath)) {
+                    $excluded = true;
+
+                    break;
+                }
+            }
+            if (!$excluded) {
+                return false;
+            }
+        }
+
+        return $foundSource;
     }
 
     /**
@@ -104,7 +185,7 @@ final readonly class ProjectMapBuilder
         } catch (Throwable $exception) {
             throw new RuntimeException(
                 'Cannot prepare ' . $indexPath . ': the existing map is unreadable. ' . $exception->getMessage()
-                . ' Existing map was left untouched. Recovery: ' . $this->buildCommand($scope),
+                . ' Existing map was left untouched. Recovery: inspect the existing map and restore or explicitly review its recorded scope and exclusions before rebuilding.',
                 0,
                 $exception,
             );
@@ -112,16 +193,41 @@ final readonly class ProjectMapBuilder
 
         $scope = array_values(array_unique([...$this->paths, ...$scope]));
         $paths = $this->rebuildPaths($existing, $scope);
+        foreach ($paths as $requiredPath) {
+            if (InitMapSettings::isAgentMapDefaultExcludedScope($requiredPath)) {
+                throw new RuntimeException(
+                    'Map scope path ' . json_encode($requiredPath) . ' is excluded by agent-map default source exclusions.'
+                    . ' Existing map, if any, was left untouched. Remove or replace this map scope.',
+                );
+            }
+        }
         $recorded = $existing?->fingerprint?->semanticScope;
+        $recordedExcludes = $recorded !== null ? $recorded->excludes : [];
+        $recordedScanDirectories = $recorded !== null ? $recorded->scanDirectories : [];
+        if ($recorded !== null) {
+            foreach ($scope as $requiredPath) {
+                if ($this->isExcludedBy($recorded->excludes, $requiredPath)) {
+                    throw new RuntimeException(
+                        'Required map scope path ' . json_encode($requiredPath) . ' is excluded by the existing map.'
+                        . ' Existing map was left untouched. Review the configured map paths and exclusions together;'
+                        . ' change exclusions explicitly if this path is meant to be indexed.',
+                    );
+                }
+            }
+        }
+        $backend = $this->backendOption($existing);
         // PHPStan is the semantic backend of PHP files only (the owner's own CLI rule); a missing
         // map is built structurally, like the PHP path does.
-        $structural = $existing === null
-            || !str_ends_with($existing->backend, '+phpstan')
-            || !in_array(SourceLanguage::PHP, $this->languages, true);
+        $structural = $existing === null || $backend === 'structural';
         if (!$structural && !PhpStanSemanticAnalyzer::isAvailable()) {
             throw new RuntimeException(
                 'Cannot prepare ' . $indexPath . ': the recorded PHPStan backend is unavailable.'
-                . ' Existing map was left untouched. Recovery: ' . $this->buildCommand($paths),
+                . ' Existing map was left untouched. Recovery: ' . $this->buildCommand(
+                    $paths,
+                    $recordedExcludes,
+                    $recordedScanDirectories,
+                    $backend,
+                ),
             );
         }
 
@@ -133,14 +239,18 @@ final readonly class ProjectMapBuilder
             )->build(
                 $this->rootPath,
                 $paths,
-                $recorded !== null ? $recorded->excludes : [],
+                $recordedExcludes,
                 null,
                 null,
                 null,
                 $structural || $recorded === null ? [] : $recorded->scanDirectories,
             );
         } catch (Throwable $exception) {
-            throw new RuntimeException($this->buildFailure($exception->getMessage(), $paths), 0, $exception);
+            throw new RuntimeException(
+                $this->buildFailure($exception->getMessage(), $paths, $recordedExcludes, $recordedScanDirectories, $backend),
+                0,
+                $exception,
+            );
         }
 
         (new IndexWriter())->write($index, $indexPath, 'json');
@@ -159,12 +269,55 @@ final readonly class ProjectMapBuilder
         try {
             $existing = $this->existingMap($artifacts->indexJson());
         } catch (Throwable) {
-            $existing = null;
+            return 'Inspect the unreadable existing map and restore or explicitly review its recorded scope and exclusions before rebuilding.';
+        }
+
+        try {
+            $backend = $this->backendOption($existing);
+        } catch (RuntimeException $exception) {
+            return 'Inspect the existing map before rebuilding: ' . $exception->getMessage();
         }
 
         $scope = array_values(array_unique([...$this->paths, ...$scope]));
+        $recorded = $existing?->fingerprint?->semanticScope;
 
-        return $this->buildCommand($this->rebuildPaths($existing, $scope));
+        return $this->buildCommand(
+            $this->rebuildPaths($existing, $scope),
+            $recorded !== null ? $recorded->excludes : [],
+            $recorded !== null ? $recorded->scanDirectories : [],
+            $backend,
+        );
+    }
+
+    private function backendOption(?AgentMapIndex $existing): ?string
+    {
+        if ($existing === null) {
+            return null;
+        }
+
+        $recordedLanguages = AgentMapBuilder::languagesForBackend($existing->backend);
+        $structuralBackend = AgentMapBuilder::forLanguages(
+            $recordedLanguages,
+            new StructuralOnlySemanticAnalyzer(),
+        )->backend();
+        $phpStanBackend = in_array(SourceLanguage::PHP, $recordedLanguages, true)
+            ? AgentMapBuilder::forLanguages($recordedLanguages, new PhpStanSemanticAnalyzer())->backend()
+            : null;
+        if ($existing->backend !== $structuralBackend && $existing->backend !== $phpStanBackend) {
+            throw new RuntimeException(
+                'The recorded map backend ' . json_encode($existing->backend)
+                . ' is not supported by the current agent-map builder. Existing map was left untouched.',
+            );
+        }
+        if ($recordedLanguages !== $this->languages) {
+            throw new RuntimeException(
+                'Incompatible existing map backend: recorded language scope (' . implode(',', $recordedLanguages)
+                . ') does not match configured map.languages (' . implode(',', $this->languages)
+                . '). Existing map was left untouched; review the language change and rebuild it explicitly.',
+            );
+        }
+
+        return $existing->backend === $phpStanBackend ? 'phpstan' : 'structural';
     }
 
     private function existingMap(string $indexPath): ?AgentMapIndex
@@ -193,28 +346,104 @@ final readonly class ProjectMapBuilder
             ? $recorded->paths
             : array_map(static fn ($file): string => $file->path, $existing->files);
 
-        $uncovered = array_filter($scope, static function (string $path) use ($recordedPaths): bool {
-            foreach ($recordedPaths as $recordedPath) {
-                $directory = rtrim($recordedPath, '/');
-                if ($directory === '.' || $path === $directory || str_starts_with($path, $directory . '/')) {
-                    return false;
-                }
-            }
-
-            return true;
-        });
+        $uncovered = array_filter(
+            $scope,
+            fn (string $path): bool => !$this->isCoveredByRecordedPaths($recordedPaths, $path),
+        );
 
         return array_values(array_unique([...$recordedPaths, ...$uncovered]));
     }
 
     /**
+     * @param list<string> $recordedPaths
+     */
+    private function isCoveredByRecordedPaths(array $recordedPaths, string $path): bool
+    {
+        foreach ($recordedPaths as $recordedPath) {
+            if ($this->isCoveredByRecordedScope($recordedPath, $path)) {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    private function hasSymlinkBelowRecordedScope(string $recordedPath, string $path): bool
+    {
+        $recorded = trim(str_replace('\\', '/', $recordedPath), '/');
+        $candidate = trim(str_replace('\\', '/', $path), '/');
+        if ($recorded === '.') {
+            $recorded = '';
+        }
+        if ($candidate === '' || $candidate === '.') {
+            return false;
+        }
+
+        $relative = $recorded === '' ? $candidate : substr($candidate, strlen($recorded) + 1);
+        if ($relative === '') {
+            return false;
+        }
+
+        $absolute = rtrim($this->rootPath, '/\\');
+        if ($recorded !== '') {
+            $absolute .= DIRECTORY_SEPARATOR . str_replace('/', DIRECTORY_SEPARATOR, $recorded);
+        }
+        foreach (explode('/', $relative) as $segment) {
+            if ($segment === '' || $segment === '.') {
+                continue;
+            }
+            $absolute .= DIRECTORY_SEPARATOR . $segment;
+            if (is_link($absolute)) {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    private function isImplicitlyExcludedCompiledTypeScriptPath(string $path): bool
+    {
+        if (!in_array(SourceLanguage::TYPESCRIPT, $this->languages, true)) {
+            return false;
+        }
+
+        $candidates = [str_replace('\\', '/', $path)];
+        $root = realpath($this->rootPath);
+        $rootPrefix = PHP_OS_FAMILY === 'Windows'
+            ? rtrim($this->rootPath, '/\\')
+            : rtrim($this->rootPath, '/');
+        $resolved = realpath($rootPrefix . DIRECTORY_SEPARATOR . $path);
+        if ($root !== false && $resolved !== false && InitMapSettings::isWithinProjectRoot($root, $resolved)) {
+            if (PHP_OS_FAMILY === 'Windows') {
+                $root = str_replace('\\', '/', $root);
+                $resolved = str_replace('\\', '/', $resolved);
+            }
+            $candidates[] = ltrim(substr($resolved, strlen(rtrim($root, '/'))), '/');
+        }
+
+        foreach ($candidates as $candidate) {
+            if (preg_match('~^(?:dist|build)(?:/|$)~', $candidate) === 1) {
+                return true;
+            }
+        }
+
+        return false;
+    }
+    /**
      * agent-map's reason, unchanged, with what Loop knows on top: which declaration asked for
      * the build and how to retry it.
      *
      * @param list<string> $paths
+     * @param list<string> $excludes
+     * @param list<string> $scanDirectories
      */
-    private function buildFailure(string $reason, array $paths): string
-    {
+    private function buildFailure(
+        string $reason,
+        array $paths,
+        array $excludes,
+        array $scanDirectories,
+        ?string $backend,
+    ): string {
         $message = 'agent-map could not build the map for the declared languages (' . $this->languagesOption()
             . ', from map.languages in .agent-loop/init.json): ' . $reason;
         if (in_array(SourceLanguage::TYPESCRIPT, $this->languages, true)) {
@@ -223,13 +452,64 @@ final readonly class ProjectMapBuilder
                 . ' install them, or remove `typescript` from map.languages to work without TypeScript map evidence.';
         }
 
-        return $message . ' Existing map was left untouched. Retry: ' . $this->buildCommand($paths);
+        return $message . ' Existing map was left untouched. Retry: '
+            . $this->buildCommand($paths, $excludes, $scanDirectories, $backend);
     }
 
-    /** @param list<string> $paths */
-    private function buildCommand(array $paths): string
+    /**
+     * @param list<string> $paths
+     * @param list<string> $excludes
+     * @param list<string> $scanDirectories
+     */
+    private function buildCommand(array $paths, array $excludes = [], array $scanDirectories = [], ?string $backend = null): string
     {
-        return 'agent-loop map build --languages=' . $this->languagesOption()
-            . ($paths === [] ? '' : ' --paths=' . implode(',', $paths));
+        foreach ([...$paths, ...$scanDirectories] as $path) {
+            if (str_contains($path, ',')) {
+                return 'Manual recovery required: the Agent Map CLI treats commas as list separators, so this recorded '
+                    . 'path cannot be represented by a retry command without changing its scope.';
+            }
+        }
+
+        $arguments = ['agent-loop map build --languages=' . $this->languagesOption()];
+        if ($backend !== null) {
+            $arguments[] = '--backend=' . $backend;
+        }
+        if ($paths !== []) {
+            $arguments[] = '--paths=' . escapeshellarg(implode(',', $paths));
+        }
+        foreach ($excludes as $exclude) {
+            $arguments[] = '--exclude=' . escapeshellarg($exclude);
+        }
+        if ($scanDirectories !== []) {
+            $arguments[] = '--scan=' . escapeshellarg(implode(',', $scanDirectories));
+        }
+
+        return implode(' ', $arguments);
+    }
+
+    private function isValidExclusionPattern(string $pattern): bool
+    {
+        set_error_handler(static fn (): bool => true);
+        try {
+            return preg_match($pattern, '') !== false;
+        } finally {
+            restore_error_handler();
+        }
+    }
+
+    private function matchesExclusion(string $pattern, string $path): bool
+    {
+        set_error_handler(static fn (): bool => true);
+        try {
+            $matches = preg_match($pattern, $path);
+        } finally {
+            restore_error_handler();
+        }
+
+        if ($matches === false) {
+            throw new RuntimeException('The existing map contains an invalid exclusion pattern: ' . $pattern);
+        }
+
+        return $matches === 1;
     }
 }

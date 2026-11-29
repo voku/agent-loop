@@ -654,10 +654,7 @@ final readonly class InitRecommendCommand
     private function existingPaths(array $candidates): array
     {
         $paths = [];
-        $root = realpath($this->rootPath);
-        if ($root === false) {
-            throw new RuntimeException('Project root does not exist.');
-        }
+        $settings = new InitMapSettings($this->rootPath);
 
         foreach ($candidates as $candidate) {
             $path = rtrim(str_replace('\\', '/', $candidate), '/');
@@ -669,11 +666,11 @@ final readonly class InitRecommendCommand
             if ($path === '' || str_starts_with($path, '/') || preg_match('/\A[a-zA-Z0-9_.\/-]+\z/', $path) !== 1 || in_array('..', explode('/', $path), true)) {
                 continue;
             }
-            $resolved = realpath($root . '/' . $path);
-            if ($resolved === false || !is_dir($resolved) || !str_starts_with($resolved, $root . '/')) {
+            [$validated, $error] = $settings->validatePaths([$path]);
+            if ($error !== null || $validated === null) {
                 continue;
             }
-            $paths[] = $path;
+            array_push($paths, ...$validated);
         }
 
         return array_values(array_unique($paths));

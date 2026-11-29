@@ -68,6 +68,8 @@ final class InitRecommendCommandTest extends TestCase
     {
         mkdir($this->root . '/src', 0o775, true);
         mkdir($this->root . '/tests', 0o775, true);
+        mkdir($this->root . '/vendor', 0o775, true);
+        file_put_contents($this->root . '/vendor/Dependency.php', "<?php\n");
         file_put_contents(
             $this->root . '/phpstan.neon.dist',
             <<<'NEON'

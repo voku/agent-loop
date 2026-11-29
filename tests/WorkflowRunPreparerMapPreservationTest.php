@@ -71,6 +71,35 @@ final class WorkflowRunPreparerMapPreservationTest extends TestCase
         self::assertNotNull($map->file('src/Indexed.php'), 'configured project scope is added to the current map');
     }
 
+    public function testConfiguredNestedSymlinkScopeIsNotCoveredByItsRecordedParent(): void
+    {
+        mkdir($this->root . '/lib/shared', 0o700, true);
+        file_put_contents($this->root . '/lib/shared/Shared.php', "<?php\n\nfinal class Shared {}\n");
+        if (!symlink($this->root . '/lib/shared', $this->root . '/src/shared-link')) {
+            self::markTestSkipped('Directory symlinks are unavailable.');
+        }
+        mkdir($this->root . '/.agent-loop', 0o700, true);
+        file_put_contents($this->root . '/.agent-loop/init.json', '{"map":{"paths":["src/shared-link"]}}');
+
+        $artifacts = MapArtifactPaths::forProject($this->root, $this->root . '/.agent-loop/map');
+        (new IndexWriter())->write(
+            (new AgentMapBuilder(semanticAnalyzer: new StructuralOnlySemanticAnalyzer(), artifacts: $artifacts))
+                ->build($this->root, ['src'], []),
+            $this->governedIndex(),
+        );
+        self::assertNull((new IndexReader())->read($this->governedIndex())->file('lib/shared/Shared.php'));
+
+        $readiness = (new WorkflowRunPreparer($this->root))->reconcileDiscovery($this->contract());
+
+        self::assertSame('ready', $readiness->mapState);
+        $map = (new IndexReader())->read($this->governedIndex());
+        self::assertNotNull($map->file('lib/shared/Shared.php'), 'the configured symlink scope must be built explicitly');
+        $semanticScope = $map->fingerprint?->semanticScope;
+        self::assertNotNull($semanticScope);
+        self::assertContains('src', $semanticScope->paths);
+        self::assertContains('src/shared-link', $semanticScope->paths);
+    }
+
     public function testReconcileDiscoveryAutomaticallyRepairsStaleEntries(): void
     {
         $this->buildStructuralIndexOfSrc();
@@ -111,6 +140,101 @@ final class WorkflowRunPreparerMapPreservationTest extends TestCase
         }
 
         self::assertSame($before, file_get_contents($this->governedIndex()));
+    }
+
+    public function testConfiguredPathDoesNotReplaceAnIndexWithAnUnknownBackend(): void
+    {
+        mkdir($this->root . '/.agent-loop', 0o775, true);
+        file_put_contents($this->root . '/.agent-loop/init.json', '{"map":{"paths":["scripts"]}}');
+        $this->buildStructuralIndexOfSrc();
+        file_put_contents(
+            $this->governedIndex(),
+            str_replace(
+                'simple-php-code-parser+structural-only',
+                'simple-php-code-parser+unknown-analyzer',
+                (string) file_get_contents($this->governedIndex()),
+            ),
+        );
+        $before = (string) file_get_contents($this->governedIndex());
+
+        try {
+            (new WorkflowRunPreparer($this->root))->reconcileDiscovery($this->contract());
+            self::fail('A configured path must not make discovery repair replace an index with an unknown backend.');
+        } catch (RuntimeException $exception) {
+            self::assertStringContainsString('not supported by the current agent-map builder', $exception->getMessage());
+            self::assertStringContainsString('Existing map was left untouched', $exception->getMessage());
+        }
+
+        self::assertSame($before, file_get_contents($this->governedIndex()));
+    }
+
+    public function testConfiguredMapScopeExcludedByExistingMapFailsClosedWithoutReplacingIndex(): void
+    {
+        mkdir($this->root . '/.agent-loop', 0o775, true);
+        file_put_contents($this->root . '/.agent-loop/init.json', '{"map":{"paths":["src"]}}');
+        $artifacts = MapArtifactPaths::forProject($this->root, $this->root . '/.agent-loop/map');
+        (new IndexWriter())->write(
+            (new AgentMapBuilder(semanticAnalyzer: new StructuralOnlySemanticAnalyzer(), artifacts: $artifacts))
+                ->build($this->root, ['.'], ['#^src/#']),
+            $this->governedIndex(),
+        );
+        $before = (string) file_get_contents($this->governedIndex());
+
+        try {
+            (new WorkflowRunPreparer($this->root))->reconcileDiscovery($this->contract());
+            self::fail('An existing exclusion must not make the configured map scope appear covered.');
+        } catch (RuntimeException $exception) {
+            self::assertStringContainsString('is excluded by the existing map', $exception->getMessage());
+            self::assertStringContainsString('Existing map was left untouched', $exception->getMessage());
+        }
+
+        self::assertSame($before, file_get_contents($this->governedIndex()));
+    }
+
+    public function testAgentMapDefaultExcludedConfiguredScopeCannotBeCoveredByRootMap(): void
+    {
+        mkdir($this->root . '/vendor', 0o775, true);
+        mkdir($this->root . '/.agent-loop', 0o775, true);
+        file_put_contents($this->root . '/vendor/Dependency.php', "<?php\n\nfinal class Dependency {}\n");
+        file_put_contents($this->root . '/.agent-loop/init.json', '{"map":{"paths":["vendor"]}}');
+        $artifacts = MapArtifactPaths::forProject($this->root, $this->root . '/.agent-loop/map');
+        (new IndexWriter())->write(
+            (new AgentMapBuilder(semanticAnalyzer: new StructuralOnlySemanticAnalyzer(), artifacts: $artifacts))
+                ->build($this->root, ['.'], []),
+            $this->governedIndex(),
+        );
+        self::assertNull((new IndexReader())->read($this->governedIndex())->file('vendor/Dependency.php'));
+        $before = (string) file_get_contents($this->governedIndex());
+
+        try {
+            (new WorkflowRunPreparer($this->root))->reconcileDiscovery($this->contract());
+            self::fail('A root scope must not make an agent-map default-excluded configured scope appear covered.');
+        } catch (RuntimeException $exception) {
+            self::assertStringContainsString('Invalid map configuration', $exception->getMessage());
+            self::assertStringContainsString('excluded by agent-map default source exclusions', $exception->getMessage());
+        }
+
+        self::assertSame($before, file_get_contents($this->governedIndex()), 'A rejected scope must leave the existing map untouched.');
+    }
+
+    public function testPartialFileExclusionDoesNotHideTheRestOfConfiguredDirectoryScope(): void
+    {
+        file_put_contents($this->root . '/src/Generated.php', "<?php\n\nfinal class Generated {}\n");
+        mkdir($this->root . '/.agent-loop', 0o775, true);
+        file_put_contents($this->root . '/.agent-loop/init.json', '{"map":{"paths":["src"]}}');
+        $artifacts = MapArtifactPaths::forProject($this->root, $this->root . '/.agent-loop/map');
+        (new IndexWriter())->write(
+            (new AgentMapBuilder(semanticAnalyzer: new StructuralOnlySemanticAnalyzer(), artifacts: $artifacts))
+                ->build($this->root, ['.'], ['#^src/Generated\\.php$#']),
+            $this->governedIndex(),
+        );
+
+        $readiness = (new WorkflowRunPreparer($this->root))->reconcileDiscovery($this->contract());
+
+        self::assertSame('ready', $readiness->mapState);
+        $map = (new IndexReader())->read($this->governedIndex());
+        self::assertNotNull($map->file('src/Indexed.php'));
+        self::assertNull($map->file('src/Generated.php'), 'the declared file exclusion stays effective');
     }
 
     private function buildStructuralIndexOfSrc(): void
@@ -158,7 +282,11 @@ final class WorkflowRunPreparerMapPreservationTest extends TestCase
             }
             $full = $path . '/' . $entry;
             if (is_link($full)) {
-                unlink($full);
+                if (PHP_OS_FAMILY === 'Windows' && is_dir($full)) {
+                    rmdir($full);
+                } else {
+                    unlink($full);
+                }
                 continue;
             }
             is_dir($full) ? $this->removeDirectory($full) : unlink($full);

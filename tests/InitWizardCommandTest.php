@@ -406,12 +406,24 @@ final class InitWizardCommandTest extends TestCase
         foreach (['my src', 'outside-link', 'src;id', '-src'] as $path) {
             [$exit, , $stderr] = $this->runWizard(['--answers=' . $this->answersFile(['map.paths' => [$path]])]);
             self::assertSame(1, $exit, $path);
-            self::assertStringContainsString('is not an existing project-relative directory', $stderr);
+            self::assertStringContainsString('map.paths is invalid', $stderr);
         }
 
         [$exit, $stdout, $stderr] = $this->runWizard(['--answers=' . $this->answersFile(['map.paths' => ['.source']])]);
         self::assertSame(0, $exit, $stderr);
         self::assertSame(['.source'], json_decode($stdout, true, 512, JSON_THROW_ON_ERROR)['answers']['map.paths']);
+    }
+
+    public function testMapPathsRejectAgentMapDefaultExcludedDirectories(): void
+    {
+        $this->writePhpProject();
+        mkdir($this->root . '/vendor', 0o775, true);
+        file_put_contents($this->root . '/vendor/Dependency.php', "<?php\n");
+
+        [$exit, , $stderr] = $this->runWizard(['--answers=' . $this->answersFile(['map.paths' => ['vendor']])]);
+
+        self::assertSame(1, $exit);
+        self::assertStringContainsString('excluded by agent-map default source exclusions', $stderr);
     }
 
     public function testSetupAndInitRouteToTheSameWizard(): void

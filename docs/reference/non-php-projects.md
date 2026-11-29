@@ -36,7 +36,7 @@ Add the project-relative directories that should be indexed to the same `map` ob
 }
 ```
 
-`map.paths` must be a non-empty list of existing directories inside the checkout. Absolute paths, traversal, missing directories and symlinks that resolve outside the project are refused. With no setting, map commands keep agent-map's existing default. A regular `agent-loop map build` uses the configured paths unless that invocation supplies `--paths` explicitly. The setup wizard and `init recommend` expose a reviewable fragment; neither writes `.agent-loop/init.json`.
+`map.paths` must be a non-empty list of existing directories inside the checkout. Absolute paths, traversal, missing directories, symlinks that resolve outside the project, and scopes under Agent Map's default-excluded `vendor`, `.git`, `node_modules` and `var/cache` subtrees are refused. With no setting, map commands keep agent-map's existing default. A regular `agent-loop map build` uses the configured paths unless that invocation supplies `--paths` explicitly. The setup wizard and `init recommend` expose a reviewable fragment; neither writes `.agent-loop/init.json`.
 
 ## Requirements
 

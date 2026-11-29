@@ -25,6 +25,49 @@ final readonly class InitMapSettings
     {
     }
 
+    /** Compare resolved paths using the separator and case rules of the target filesystem. */
+    public static function isWithinProjectRoot(string $root, string $candidate, ?bool $caseInsensitive = null): bool
+    {
+        $caseInsensitive ??= PHP_OS_FAMILY === 'Windows';
+        if ($caseInsensitive) {
+            $root = str_replace('\\', '/', $root);
+            $candidate = str_replace('\\', '/', $candidate);
+        }
+        $root = rtrim($root, '/');
+        $candidate = rtrim($candidate, '/');
+        $root = $root === '' ? '/' : $root;
+
+        if ($caseInsensitive ? strcasecmp($candidate, $root) === 0 : $candidate === $root) {
+            return true;
+        }
+
+        $prefix = $root === '/' ? '/' : $root . '/';
+
+        return $caseInsensitive
+            ? strncasecmp($candidate, $prefix, strlen($prefix)) === 0
+            : str_starts_with($candidate, $prefix);
+    }
+
+    /**
+     * Whether agent-map's PhpFileFinder default exclusions suppress this scope.
+     *
+     * Keep this aligned with the owner defaults: `vendor`, `.git`, `node_modules` and `var/cache`.
+     */
+    public static function isAgentMapDefaultExcludedScope(string $path): bool
+    {
+        $segments = explode('/', trim(str_replace('\\', '/', $path), '/'));
+        foreach ($segments as $index => $segment) {
+            if (in_array($segment, ['vendor', '.git', 'node_modules'], true)) {
+                return true;
+            }
+            if ($segment === 'cache' && ($segments[$index - 1] ?? null) === 'var') {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
     /**
      * @param mixed $shape the decoded `map` value, objects kept as objects
      * @param list<string> $warnings
@@ -89,6 +132,15 @@ final readonly class InitMapSettings
         ];
     }
 
+    /**
+     * @param array<mixed>|stdClass|string|int|float|bool|null $value JSON value from a setup answer
+     * @return array{list<string>|null, string|null}
+     */
+    public function validatePaths(array|stdClass|string|int|float|bool|null $value): array
+    {
+        return $this->paths($value);
+    }
+
     /** @return array{list<string>|null, string|null} */
     private function paths(mixed $value): array
     {
@@ -103,32 +155,57 @@ final readonly class InitMapSettings
 
         $paths = [];
         foreach ($value as $path) {
-            if (!is_string($path)
-                || ($path !== '.' && preg_match('#\A[A-Za-z0-9_.][A-Za-z0-9._/-]*\z#', $path) !== 1)
-                || ($path !== '.' && in_array('.', explode('/', rtrim($path, '/')), true))
-                || in_array('..', explode('/', $path), true)) {
+            if (!is_string($path) || !$this->isPlainRelativeDirectory($path)) {
                 return [null, 'map.paths entries must be plain project-relative directories'];
             }
 
-            $resolved = realpath(rtrim($this->rootPath, '/\\') . '/' . $path);
-            $normalizedRoot = rtrim(str_replace('\\', '/', $root), '/');
-            $normalizedResolved = $resolved === false ? null : rtrim(str_replace('\\', '/', $resolved), '/');
-            $prefix = ($normalizedRoot === '' ? '/' : $normalizedRoot . '/');
-            $withinRoot = $normalizedResolved !== null && (
-                (PHP_OS_FAMILY === 'Windows'
-                    ? strcasecmp($normalizedResolved, $normalizedRoot) === 0
-                    : $normalizedResolved === $normalizedRoot)
-                || (PHP_OS_FAMILY === 'Windows'
-                    ? strncasecmp($normalizedResolved, $prefix, strlen($prefix)) === 0
-                    : str_starts_with($normalizedResolved, $prefix))
-            );
-            if ($resolved === false || !is_dir($resolved) || !$withinRoot) {
+            $resolved = $this->resolveProjectDirectory($root, $path);
+            if ($resolved === null) {
                 return [null, 'map.paths entry ' . json_encode($path) . ' is not an existing project-relative directory'];
+            }
+            $resolvedRelativePath = $this->resolvedRelativePath($root, $resolved);
+            if (self::isAgentMapDefaultExcludedScope($path) || self::isAgentMapDefaultExcludedScope($resolvedRelativePath)) {
+                return [null, 'map.paths entry ' . json_encode($path) . ' is excluded by agent-map default source exclusions'];
             }
 
             $paths[] = $path === '.' ? '.' : rtrim($path, '/');
         }
 
         return [array_values(array_unique($paths)), null];
+    }
+
+    private function isPlainRelativeDirectory(string $path): bool
+    {
+        if ($path === '.') {
+            return true;
+        }
+        if (preg_match('#\A[A-Za-z0-9_.][A-Za-z0-9._/-]*\z#', $path) !== 1) {
+            return false;
+        }
+
+        return !in_array('.', explode('/', rtrim($path, '/')), true)
+            && !in_array('..', explode('/', $path), true);
+    }
+
+    private function resolveProjectDirectory(string $root, string $path): ?string
+    {
+        $rootPrefix = PHP_OS_FAMILY === 'Windows'
+            ? rtrim($this->rootPath, '/\\')
+            : rtrim($this->rootPath, '/');
+        $resolved = realpath($rootPrefix . '/' . $path);
+        if ($resolved === false || !is_dir($resolved) || !self::isWithinProjectRoot($root, $resolved)) {
+            return null;
+        }
+
+        return $resolved;
+    }
+
+    private function resolvedRelativePath(string $root, string $resolved): string
+    {
+        $normalizedRoot = rtrim(str_replace('\\', '/', $root), '/');
+        $normalizedResolved = str_replace('\\', '/', $resolved);
+        $relative = substr($normalizedResolved, strlen($normalizedRoot) + 1);
+
+        return $relative === '' ? '.' : $relative;
     }
 }

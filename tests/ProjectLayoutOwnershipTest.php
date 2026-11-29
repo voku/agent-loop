@@ -140,6 +140,7 @@ final class ProjectLayoutOwnershipTest extends TestCase
     public function testMapPathsAcceptOnlyExistingProjectDirectoriesAndRejectEscapingLinks(): void
     {
         mkdir($this->root . '/src', 0o775, true);
+        mkdir($this->root . '/vendor', 0o775, true);
         file_put_contents($this->root . '/.agent-loop/init.json', json_encode([
             'map' => ['paths' => ['src']],
         ], JSON_THROW_ON_ERROR));
@@ -153,7 +154,7 @@ final class ProjectLayoutOwnershipTest extends TestCase
         }
 
         try {
-            foreach ([[], ['../outside'], ['/tmp'], ['missing'], ['outside-link']] as $paths) {
+            foreach ([[], ['../outside'], ['/tmp'], ['missing'], ['outside-link'], ['vendor']] as $paths) {
                 file_put_contents($this->root . '/.agent-loop/init.json', json_encode([
                     'map' => ['paths' => $paths],
                 ], JSON_THROW_ON_ERROR));
