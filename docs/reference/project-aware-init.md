@@ -123,6 +123,8 @@ php tools/slop-scan/slop-scan.php scan . --config-file slop-scan.config.json --l
 
 `init recommend` never executes any of these mutation or network steps. The [exact-head dogfood workflow](../../.github/workflows/init-recommend-dogfood.yml) verifies both dry-run and actual tool-file projection in a disposable consumer, then installs and runs the real Slop Scan package. Its JSON proof is uploaded as a GitHub Actions artifact bound to the PR head.
 
+`init recommend` never proposes `contract.focused_test_paths`. Those globs let an agent add matching test files to an approved Contract without a new approval, so only the project's maintainers choose them; see [quick-start](../quick-start.md).
+
 ## Next slices
 
 An LLM can use this bounded JSON and the read-only candidate plan as context. It cannot treat a proposal as an approved configuration. [#947](https://github.com/voku/agent-loop/issues/947) tracks the typed proposal/diff/approval step, optional host-backed guidance, per-tool ignore translation with explicit confirmation, and installed-consumer CI.

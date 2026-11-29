@@ -159,6 +159,49 @@ ordinary full `workflow plan ... --supersede` command when product intent,
 validation or acceptance actually changes. Never classify documentation or
 scripts as inherently safe or widen scope without approval.
 
+One narrow exception is opt-in per project: focused test files. A project can
+list globs in `.agent-loop/init.json`:
+
+```json
+{
+  "contract": {
+    "focused_test_paths": ["tests/**/*Test.php", "src/**/*UnitCest.php"]
+  }
+}
+```
+
+`*` matches within one path segment and a whole `**` segment matches any
+number of directories; every other character is literal. Patterns that name
+every file (`**`, `tests/*`, `src/**`, `**/*.*`) are warned about and ignored; a file name
+that is only a wildcard and an extension (`**/*.php`) is kept with a warning,
+because it admits every PHP file, not only tests. When every
+`--add-scope` path is a file (not an existing directory) matching one of these
+globs, the new revision carries the current revision's human approval instead
+of waiting for a new one. The record keeps the original `approved_by` and
+`approved_at` and adds `approval_carried_from_revision` and `scope_extension`
+(every focused test file added since the human approval, the matching globs and
+who added them). Nothing records it as a new human approval. `workflow plan`
+says so and routes to `enter`. Each such path is approved as one file: the
+implementation snapshot refuses a directory created there later, so validation
+and `finish` cannot pass with one. The next human approval card compares with
+the last human-approved revision, so it still lists the carried test files.
+
+The globs are read from `init.json` as committed at the Contract's base commit
+(the project's own file, also when the project is a repository subdirectory),
+never from the working tree, so a pattern added during the task cannot approve
+itself. The list is empty by default; any other added path still needs approval.
+A revision whose execution profile was set to anything but `standard` is not
+carried either: that selection binds to the exact revision, so the human sees it
+again through `workflow approve` instead of the replacement Run silently using
+`standard`. Nor is a revision whose Run a human retired (`workflow retire`) or
+that was closed: a successor needs a human approval, and a carried one must not
+reopen the task. The same holds when the retirement comes after the carry: `enter`
+refuses to prepare a successor Run for a carried revision once the Run it would
+replace was retired or closed. A carried revision also runs no `approve` workflow hook,
+because no approval was recorded.
+The working Session is still retired and `enter` prepares a replacement Run, as
+for any approved revision.
+
 After PLAN, call `enter --format=json` again. Do **not** manually insert a map
 build or approval because an older quick-start used to list one. Existing PHP
 scope may require discovery; when it does, the lifecycle kernel returns the
