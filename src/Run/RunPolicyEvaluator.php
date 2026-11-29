@@ -168,6 +168,16 @@ final readonly class RunPolicyEvaluator
                 && !($pendingExecutionReview && $disagreement['code'] === 'review.report_invalid'),
         ));
         if ($blockingDisagreements !== []) {
+            if ($blockingDisagreements[0]['code'] === RunManifestProjector::COMPLETED_WITHOUT_GOVERNANCE_EVIDENCE) {
+                // Finished-looking work without a Contract is neither new work (PLAN)
+                // nor an artifact an agent can repair: keeping it closed or reopening
+                // it is a human decision, like a rejected Contract (GH-1156).
+                return [
+                    'action' => $blockingDisagreements[0]['message'],
+                    'kind' => RunPolicyEvaluation::KIND_DECISION_REQUIRED,
+                    'invocation' => null,
+                ];
+            }
             foreach ($blockingDisagreements as $disagreement) {
                 $repair = $disagreement['repair_action'] ?? null;
                 if (is_string($repair) && $repair !== '') {
@@ -241,8 +251,7 @@ final readonly class RunPolicyEvaluator
             }
 
             return [
-                'action' => 'perform the approved host-native implementation for ' . $taskId
-                    . ' before calling agent-loop finish ' . $taskId,
+                'action' => $this->hostImplementationAction($taskId, $references),
                 'kind' => RunPolicyEvaluation::KIND_HOST_WORK,
                 'invocation' => null,
             ];
@@ -270,6 +279,50 @@ final readonly class RunPolicyEvaluator
         }
 
         return $step;
+    }
+
+    /**
+     * The post-approval host work, naming the pipeline stages finish will
+     * require. They come from the execution_plan reference of the prepared
+     * plan bound to this Run; a completed pipeline is said to be complete, and
+     * without a usable projection no requirement is invented.
+     *
+     * @param array<string, array<string, mixed>> $references
+     */
+    private function hostImplementationAction(string $taskId, array $references): string
+    {
+        $work = 'perform the approved host-native implementation for ' . $taskId;
+        $finish = ' before calling agent-loop finish ' . $taskId;
+        $plan = $references['execution_plan'] ?? null;
+        if (!is_array($plan) || ($plan['state'] ?? null) !== 'prepared') {
+            return $work . $finish;
+        }
+        $profile = $plan['profile'] ?? null;
+        $stages = $plan['stages'] ?? null;
+        if (!is_string($profile) || $profile === '' || !is_array($stages) || !array_is_list($stages)) {
+            return $work . $finish;
+        }
+        if ($stages === []) {
+            return $work . $finish . '; the approved ' . $profile . ' execution profile requires no independent pipeline stages';
+        }
+        foreach ($stages as $stage) {
+            if (!is_string($stage) || $stage === '') {
+                return $work . $finish;
+            }
+        }
+        $pipeline = $plan['pipeline'] ?? null;
+        $progress = is_array($pipeline) ? ($pipeline['state'] ?? null) : null;
+        if ($progress === 'complete') {
+            return $work . $finish . '; the ' . $profile . ' execution pipeline of this Run is already complete';
+        }
+        if (!in_array($progress, ['not_started', 'in_progress', 'waiting_for_attention'], true)) {
+            return $work . $finish;
+        }
+
+        return $work . ' through the ' . $profile . ' execution pipeline, whose stages finish requires to complete: '
+            . implode(', ', $stages)
+            . ' (agent-loop pipeline status ' . $taskId . ' --format=json names the current stage)'
+            . $finish;
     }
 
     /** @param array<string, array<string, mixed>> $references */

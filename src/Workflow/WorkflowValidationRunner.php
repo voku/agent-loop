@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace voku\AgentLoop\Workflow;
 
 use RuntimeException;
+use voku\AgentLoop\Execution\ExecutionGateway;
 use voku\AgentLoop\Run\GovernedRun;
 use voku\AgentSession\Session;
 use voku\AgentSession\ValidationEvidenceStore;
@@ -19,6 +20,14 @@ use voku\AgentSession\ValidationStatus;
 final readonly class WorkflowValidationRunner
 {
     private const string RECORDED_BY = 'agent-loop.finish';
+
+    /** recorded_by of a pass finish reused from the pipeline instead of executing; report, review and close readiness show it as reused. */
+    public const string RECORDED_BY_REUSED = 'agent-loop.finish.reused';
+
+    public static function isReused(?string $recordedBy): bool
+    {
+        return $recordedBy === self::RECORDED_BY_REUSED;
+    }
 
     public function __construct(private string $rootPath)
     {
@@ -38,18 +47,52 @@ final readonly class WorkflowValidationRunner
 
         /** @var array<string, true> $currentPasses */
         $currentPasses = [];
+        // A result finish already observed on this snapshot that is not a pass (a failure, before --revalidate) is
+        // newer than any pre-review pass, so nothing is reused in this run: the commands really execute again.
+        $observedNonPass = false;
         foreach ($contract->validation as $command) {
-            if ($selection->currentFor($command)?->status === ValidationStatus::PASSED) {
+            $current = $selection->currentFor($command);
+            if ($current?->status === ValidationStatus::PASSED) {
                 $currentPasses[$command] = true;
+            } elseif ($current !== null) {
+                $observedNonPass = true;
             }
         }
 
         $diagStore = new ValidationDiagnosticStore($this->rootPath);
+        $gateway = new ExecutionGateway($this->rootPath);
+        // Like verify, finish reuses a command only while every earlier one was reused: once one executes, it may
+        // change state that the reuse identity does not cover, so the rest execute as well.
+        $mayReuse = !$observedNonPass;
 
         foreach ($contract->validation as $command) {
             if ($currentPasses[$command] ?? false) {
                 continue;
             }
+
+            $reused = $mayReuse ? $gateway->finishReusableValidation($contract->taskId, $command) : null;
+            // The reused pass is bound to the snapshot captured above, so the scope must still be that snapshot now.
+            if (is_array($reused) && hash_equals($snapshot->digest, ImplementationSnapshot::capture($this->rootPath, $contract)->digest)) {
+                $store->record(
+                    $session,
+                    $contract->revision,
+                    $command,
+                    ValidationStatus::PASSED,
+                    0,
+                    null,
+                    self::RECORDED_BY_REUSED,
+                    sprintf(
+                        'reused, not executed: %s attempt %d passed it on the accepted candidate and the identity is unchanged (%s)',
+                        $reused['stage_id'],
+                        $reused['attempt'],
+                        $reused['reference'],
+                    ),
+                    implementationSnapshot: $snapshot->digest,
+                );
+                $currentPasses[$command] = true;
+                continue;
+            }
+            $mayReuse = false;
 
             $started = hrtime(true);
             $execResult = (new DeclaredValidationShell())->executeDeclaredValidationShell($command, $this->rootPath);

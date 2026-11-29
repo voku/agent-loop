@@ -337,7 +337,7 @@ final readonly class RepositorySetupDiagnosticsInspector
             $diagnostics[] = new RepositorySetupDiagnostic(
                 RepositorySetupDiagnosticKind::SOURCE_ASSETS,
                 RepositorySetupDiagnosticLevel::INFO,
-                $label . ': ' . $root,
+                $label . ': ' . InitConfigLoader::oneLine($root),
                 facts: ['root' => $label, 'path' => $root],
             );
         }
@@ -434,7 +434,7 @@ final readonly class RepositorySetupDiagnosticsInspector
             return new RepositorySetupDiagnostic(
                 RepositorySetupDiagnosticKind::SOURCE_ASSETS,
                 RepositorySetupDiagnosticLevel::WARN,
-                'Skills: no repo-managed skills found under ' . $paths->skillsRoot() . '/*/SKILL.md',
+                'Skills: no repo-managed skills found under ' . InitConfigLoader::oneLine($paths->skillsRoot()) . '/*/SKILL.md',
                 facts: ['kind' => 'skills', 'count' => '0', 'path' => $paths->skillsRoot()],
             );
         }
@@ -442,7 +442,7 @@ final readonly class RepositorySetupDiagnosticsInspector
         return new RepositorySetupDiagnostic(
             RepositorySetupDiagnosticKind::SOURCE_ASSETS,
             RepositorySetupDiagnosticLevel::OK,
-            'Skills: ' . $count . ' repo-managed skill file(s) found under ' . $paths->skillsRoot(),
+            'Skills: ' . $count . ' repo-managed skill file(s) found under ' . InitConfigLoader::oneLine($paths->skillsRoot()),
             facts: ['kind' => 'skills', 'count' => (string) $count, 'path' => $paths->skillsRoot()],
         );
     }

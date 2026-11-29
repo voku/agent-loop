@@ -103,6 +103,18 @@ Treat `next_action_kind` as follows:
   a command;
 - `none` — the lifecycle has no further action.
 
+A task whose default-topology board card is already in `VERIFY` while this
+checkout has no Contract or Run for it (the work was done before, for example
+from an install that left no governance trace) is not offered a fresh PLAN.
+`enter` exits 2 with the `board.completed_without_governance_evidence`
+disagreement and `decision_required`: the missing Contract, Run and verification
+receipt are reported as missing and are never reconstructed. A human either
+keeps the card as completed work, or reopens it explicitly
+(`vendor/bin/agent-loop board card move DEMO-1 --to=DOING`, then
+`workflow plan`, which needs its own approval). Keeping it records nothing, so
+`enter` keeps reporting the same decision; a host stops there and does not
+treat it as an action to run.
+
 Do not infer a different sequence from this tutorial. If the kernel says a map
 repair, approval, execution contract, review acknowledgement, Learning decision,
 or another action is next, follow that exact result.
@@ -207,6 +219,50 @@ because no approval was recorded; `workflow approve` on it reports status
 `approval_carried`, says no approval was recorded and writes nothing.
 The working Session is still retired and `enter` prepares a replacement Run, as
 for any approved revision.
+
+A project can also declare its own validation guidance in the same section, so
+a Contract that skips the project's checks, or depends on files it never
+prepares, shows that before approval instead of failing late in a Run:
+
+```json
+{
+  "contract": {
+    "validation": {
+      "prepare": ["composer install --no-interaction"],
+      "checks": ["composer ci"]
+    }
+  }
+}
+```
+
+`workflow plan`, `quick` and the approval card (`subject.validation_guidance`)
+then compare the Contract's validation with it and with this machine:
+
+- a declared `checks` command that is not one of the Contract's commands;
+- an entry whose executable lives in a Git-ignored path (`vendor/bin/…`) with no
+  declared `prepare` command before it, which would exit 127 when a Run
+  validates a tracked-files export;
+- an entry that does not start with a runnable command: not on this machine's
+  `PATH`, not a shell builtin and not an existing file, such as a prose sentence.
+
+These are warnings, never authority. Nothing is executed, refused or approved
+because of them, and a Contract still declares
+and approves its exact commands. Like the focused-test globs, the guidance is read
+as committed at the Contract's base commit; without it, only the runnable check
+applies. An invalid `contract.validation` entry is reported with these warnings and
+never blocks `quick` or a Run. Commands match exactly after trimming, so a Contract entry
+`composer install --no-interaction` does not satisfy a declared `composer install`;
+declare the exact command the Contract should use. The runnable and ignored-path
+checks describe this machine and working tree, so they can differ between machines.
+
+Without `--verify`, `quick` picks its validation from the files it may change:
+`php -l` for each PHP file. For any other file it uses the declared
+`contract.validation.checks`, as committed at HEAD. When none are declared it
+uses a check of the file itself: a JSON parse for `.json`, which a deleted file
+passes. A tracked file gets `git diff --check <base-commit> -- <file>` with git's
+whitespace rules switched off, which fails on left-over conflict markers. An
+untracked file is scanned for an opening or closing conflict-marker line. These are minimal checks; declare the project's
+real checks, or pass `--verify`, for anything stronger.
 
 After PLAN, call `enter --format=json` again. Do **not** manually insert a map
 build or approval because an older quick-start used to list one. Existing PHP

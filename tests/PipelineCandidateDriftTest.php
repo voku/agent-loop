@@ -11,6 +11,7 @@ use voku\AgentLoop\Execution\ExecutionProfileName;
 use voku\AgentLoop\Execution\ExecutionPlanStore;
 use voku\AgentLoop\Execution\ExecutionState;
 use voku\AgentLoop\Execution\ExecutionStateStore;
+use voku\AgentLoop\Execution\StageCandidateObservation;
 use voku\AgentLoop\Execution\StageOutcome;
 use voku\AgentLoop\ProjectLayout;
 use voku\AgentLoop\Run\GovernedRunStore;
@@ -240,25 +241,186 @@ final class PipelineCandidateDriftTest extends TestCase
 
         // The reviewed src/Foo.php lives only in the worktree; the owner checkout edits another in-scope file.
         file_put_contents($this->run->root . '/prepare.php', "<?php\n// unrelated owner edit\n", FILE_APPEND);
+        $observed = $this->candidate($this->run->root);
         $atVerify = file_get_contents($statePath);
         foreach (['status', 'run'] as $command) {
             [, $payload] = $this->pipeline([$command, 'VER-1', '--workspace=' . $this->run->root]);
-            self::assertSame('host_work', $payload['next_action_kind'], $command);
+            self::assertSame('host_work', $payload['next_action_kind'], $command . ': the revert is never routed to recovery as a command.');
             self::assertStringContainsString('holds base content again on a path that candidate changed', $payload['next_action'], $command);
-            self::assertStringNotContainsString('pipeline recover VER-1 --candidate git-tree', $payload['next_action'], $command);
+            self::assertStringContainsString(
+                'if the revert is intended, run agent-loop pipeline recover VER-1 --candidate ' . $observed . ' --workspace ' . escapeshellarg($this->run->root),
+                $payload['next_action'],
+                $command,
+            );
+            self::assertNull($payload['workspace_candidate'] ?? null, $command);
         }
         self::assertSame($atVerify, file_get_contents($statePath), 'Routing alone never changes execution state.');
 
         self::assertTrue($gateway->runDeterministicStage('VER-1', 'verify', $this->run->workspace)->complete());
         $completed = file_get_contents($statePath);
-        self::assertSame('reverts_reviewed_paths', $gateway->observeCandidateDrift('VER-1')[0]);
+        self::assertSame(['reverts_reviewed_paths', $observed], $gateway->observeCandidateDrift('VER-1'));
+        self::assertNull($gateway->candidateDrift('VER-1'), 'The intended-revert candidate is guidance, not a recovery route.');
         foreach (['status', 'run'] as $command) {
             [, $payload] = $this->pipeline([$command, 'VER-1']);
             self::assertSame('host_work', $payload['next_action_kind'], $command);
-            self::assertStringNotContainsString('pipeline recover VER-1 --candidate git-tree', $payload['next_action'], $command);
+            self::assertStringContainsString('if the revert is intended, run agent-loop pipeline recover VER-1 --candidate ' . $observed, $payload['next_action'], $command);
         }
         self::assertStringContainsString('holds base content again', (string) $this->pendingFailure());
+        self::assertStringContainsString('agent-loop pipeline recover VER-1 --candidate ' . $observed, (string) $this->pendingFailure());
         self::assertSame($completed, file_get_contents($statePath));
+
+        // The named intended-revert command is one recovery accepts.
+        [$exit, $recovered] = $this->pipeline(['recover', 'VER-1', '--candidate', $observed]);
+        self::assertSame(0, $exit, json_encode($recovered, JSON_THROW_ON_ERROR));
+        self::assertSame('build', $recovered['current_stage']);
+    }
+
+    public function testAnOutOfScopeEditInACandidateWorktreeNamesThosePathsInsteadOfARecoveryThatWouldFail(): void
+    {
+        $statePath = (new ExecutionStateStore($this->run->root))->path('VER-1');
+        $reviewed = $this->state()->candidateRevision;
+        file_put_contents($this->run->workspace . '/src/Foo.php', "<?php\nfinal class Foo { public const int VALUE = 2; }\n");
+        file_put_contents($this->run->workspace . '/README.md', "Unrelated change.\n");
+        file_put_contents($this->run->workspace . '/notes.txt', "Another unrelated change.\n");
+        $state = file_get_contents($statePath);
+
+        $gateway = new ExecutionGateway($this->run->root);
+        self::assertSame(['changed_outside_scope', 'README.md, notes.txt'], $gateway->observeCandidateDrift('VER-1', $this->run->workspace));
+        self::assertNull($gateway->candidateDrift('VER-1', $this->run->workspace));
+        $guidance = WorkflowCloseReadinessInspector::driftGuidance('changed_outside_scope', 'README.md, notes.txt', 'VER-1', $reviewed);
+        self::assertNotNull($guidance, 'The close gate reports the new drift kind too.');
+
+        foreach (['status', 'run'] as $command) {
+            [$exit, $payload] = $this->pipeline([$command, 'VER-1', '--workspace=' . $this->run->workspace]);
+            self::assertSame(0, $exit, $command . ': ' . json_encode($payload, JSON_THROW_ON_ERROR));
+            self::assertSame('candidate_changed', $payload['status'], $command);
+            self::assertSame('host_work', $payload['next_action_kind'], $command);
+            self::assertSame($guidance, $payload['next_action'], $command . ': pipeline and close gate name the same host work.');
+            self::assertNull($payload['workspace_candidate'] ?? null, $command);
+        }
+        self::assertStringContainsString('changed paths outside the approved scope after the reviewed candidate ' . $reviewed . ': README.md, notes.txt', $guidance);
+        self::assertStringContainsString('revert those paths in that worktree', $guidance);
+        self::assertStringContainsString('agent-loop workflow plan VER-1 --by <actor> --supersede --add-scope ' . escapeshellarg('README.md') . ' --add-scope ' . escapeshellarg('notes.txt'), $guidance);
+        self::assertStringNotContainsString('pipeline recover', $guidance);
+        self::assertSame($state, file_get_contents($statePath), 'Routing alone never changes execution state.');
+
+        // The same holds once the pipeline completed and the worktree changes afterwards.
+        unlink($this->run->workspace . '/README.md');
+        unlink($this->run->workspace . '/notes.txt');
+        file_put_contents($this->run->workspace . '/src/Foo.php', "<?php\nfinal class Foo { public const int VALUE = 1; }\n");
+        self::assertTrue($gateway->runDeterministicStage('VER-1', 'verify', $this->run->workspace)->complete());
+        file_put_contents($this->run->workspace . '/src/Foo.php', "<?php\nfinal class Foo { public const int VALUE = 2; }\n");
+        file_put_contents($this->run->workspace . '/README.md', "Unrelated change.\n");
+        [, $completed] = $this->pipeline(['status', 'VER-1', '--workspace=' . $this->run->workspace]);
+        self::assertSame('host_work', $completed['next_action_kind']);
+        self::assertStringContainsString(': README.md;', $completed['next_action']);
+        self::assertStringNotContainsString('pipeline recover', $completed['next_action']);
+    }
+
+    public function testAnUnreachableGovernedBaseNamesTheMissingCommitAndStillBlocksClose(): void
+    {
+        $gateway = new ExecutionGateway($this->run->root);
+        self::assertTrue($gateway->runDeterministicStage('VER-1', 'verify', $this->run->workspace)->complete());
+        $plan = (new ExecutionPlanStore($this->run->root))->load('VER-1');
+        $base = (string) $plan->baseCommit;
+        $this->copyWorkspaceSourceIntoRoot();
+
+        // Replace the history that held the base, as after a shallow clone or a rewritten branch.
+        $branch = $this->run->git($this->run->root, 'rev-parse', '--abbrev-ref', 'HEAD');
+        $this->run->git($this->run->root, 'worktree', 'remove', '--force', $this->run->workspace);
+        $this->run->git($this->run->root, 'checkout', '-q', '--orphan', 'rewritten');
+        $this->run->git($this->run->root, 'commit', '-qm', 'rewritten history');
+        $this->run->git($this->run->root, 'branch', '-q', '-D', $branch);
+        $this->run->git($this->run->root, 'reflog', 'expire', '--expire=now', '--all');
+        $this->run->git($this->run->root, 'gc', '-q', '--prune=now');
+
+        $failure = $this->pendingFailure();
+        self::assertNotNull($failure, 'Close stays fail-closed when the drift comparison cannot run.');
+        self::assertStringContainsString('cannot be compared with the reviewed candidate', $failure);
+        self::assertStringContainsString('the governed base commit ' . $base . ' is not in this repository', $failure);
+        self::assertStringContainsString('git fetch origin ' . $base, $failure);
+    }
+
+    public function testAnEditAtVerifyWithPendingAttentionWaitsForTheAttentionInsteadOfRecovery(): void
+    {
+        $this->run->remove();
+        $this->run = new VerifyStageRunFixture();
+        $this->run->reachVerifyWith("<?php\nfinal class Foo { this is not php }\n");
+        $gateway = new ExecutionGateway($this->run->root);
+        self::assertNotNull($gateway->runDeterministicStage('VER-1', 'verify', $this->run->workspace)->attention);
+        $statePath = (new ExecutionStateStore($this->run->root))->path('VER-1');
+        $state = file_get_contents($statePath);
+
+        file_put_contents($this->run->workspace . '/src/Foo.php', "<?php\nfinal class Foo { public const int VALUE = 8; }\n");
+
+        foreach (['status', 'run'] as $command) {
+            [, $payload] = $this->pipeline([$command, 'VER-1', '--workspace=' . $this->run->workspace]);
+            self::assertSame('waiting_for_attention', $payload['status'], $command);
+            self::assertStringNotContainsString('pipeline recover', $payload['next_action'], $command);
+            self::assertNull($payload['workspace_candidate'] ?? null, $command);
+        }
+        self::assertSame($state, file_get_contents($statePath), 'Routing alone never changes execution state.');
+        $failure = $this->closeFailure();
+        self::assertSame('execution_review', $failure['gate']);
+        self::assertStringContainsString('waiting for Attention', $failure['detail']);
+        self::assertStringNotContainsString('pipeline recover', $failure['detail']);
+    }
+
+    public function testARecoveryFollowedByFreshBuildReviewsAndVerifyCompletesAndPassesTheReviewGate(): void
+    {
+        $this->run->remove();
+        $this->run = new VerifyStageRunFixture();
+        $this->run->reachPreReviewWith("<?php\nfinal class Foo { public const int VALUE = 1; }\n", profile: ExecutionProfileName::STANDARD);
+        $gateway = new ExecutionGateway($this->run->root);
+        self::assertSame('correctness-review', $gateway->runDeterministicStage('VER-1', 'pre-review-validation', $this->run->workspace)->currentStageId);
+        $this->reviewTwice($gateway, 'first');
+        self::assertSame('verify', $this->state()->currentStageId);
+
+        file_put_contents($this->run->workspace . '/src/Foo.php', "<?php\nfinal class Foo { public const int VALUE = 2; }\n");
+        $changed = $this->candidate($this->run->workspace);
+        [, $status] = $this->pipeline(['status', 'VER-1', '--workspace=' . $this->run->workspace]);
+        self::assertSame($changed, $status['workspace_candidate']);
+        [$exit, $recovered] = $this->pipeline(['recover', 'VER-1', '--candidate', $changed, '--workspace=' . $this->run->workspace]);
+        self::assertSame(0, $exit, json_encode($recovered, JSON_THROW_ON_ERROR));
+        self::assertSame('build', $recovered['current_stage']);
+
+        $build = $gateway->prepareStage('VER-1', 'build');
+        $gateway->recordStageCandidate(new StageCandidateObservation(
+            $build->taskId,
+            $build->runId,
+            $build->contractRevision,
+            $build->executionPlanDigest,
+            $build->stageId,
+            $build->attempt,
+            $build->candidateRevision,
+            $this->run->candidate(),
+        ));
+        $this->run->submit($gateway, $build, StageOutcome::COMPLETED, $this->run->candidate(), 'ctx:build-after-recovery');
+        self::assertSame('correctness-review', $gateway->runDeterministicStage('VER-1', 'pre-review-validation', $this->run->workspace)->currentStageId);
+        $this->reviewTwice($gateway, 'after-recovery');
+        self::assertTrue($gateway->runDeterministicStage('VER-1', 'verify', $this->run->workspace)->complete());
+
+        [, $done] = $this->pipeline(['status', 'VER-1', '--workspace=' . $this->run->workspace]);
+        self::assertSame('complete', $done['status']);
+        $this->copyWorkspaceSourceIntoRoot();
+        self::assertNull($this->pendingFailure());
+        $contract = (new TaskContractStore($this->run->root))->load('VER-1');
+        $run = (new GovernedRunStore($this->run->root))->findForContract($contract);
+        self::assertNotNull($run);
+        $session = (new SessionStore())->activeForTask((new ProjectLayout($this->run->root))->sessionsRoot(), 'VER-1');
+        self::assertNotNull($session);
+        $readiness = (new WorkflowCloseReadinessInspector($this->run->root))->inspect($contract, $run, $session);
+        self::assertSame([], array_values(array_filter(
+            [...$readiness->nonWaivableFailures, ...$readiness->gateFailures],
+            static fn (array $failure): bool => $failure['gate'] === 'execution_review',
+        )), 'The execution_review gate accepts the fresh reviews of the recovered candidate.');
+    }
+
+    private function reviewTwice(ExecutionGateway $gateway, string $round): void
+    {
+        $candidate = $gateway->projection('VER-1')->candidateRevision;
+        $this->run->submit($gateway, $gateway->prepareStage('VER-1', 'correctness-review'), StageOutcome::PASS, $candidate, 'ctx:correctness-' . $round);
+        $this->run->submit($gateway, $gateway->prepareStage('VER-1', 'blindspot-review'), StageOutcome::PASS, $candidate, 'ctx:blindspot-' . $round);
     }
 
     public function testAnInScopeEditNextToForeignFilesAtVerifyNamesHostWorkInsteadOfDeadEnding(): void

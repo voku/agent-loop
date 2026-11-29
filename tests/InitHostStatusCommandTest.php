@@ -156,6 +156,29 @@ final class InitHostStatusCommandTest extends TestCase
         self::assertNotEmpty(array_filter($warnings, static fn (string $warning): bool => str_contains($warning, 'host_policy')), implode("\n", $warnings));
     }
 
+    /**
+     * An init.json the loader cannot read hides any waiver it meant to record. Sync
+     * still projects the default deny rules (fail-closed) but says why (adapted from
+     * the superseded codex/gh-1213-publication-progress branch).
+     */
+    #[\PHPUnit\Framework\Attributes\TestWith(['{invalid'])]
+    #[\PHPUnit\Framework\Attributes\TestWith(['"host_managed"'])]
+    #[\PHPUnit\Framework\Attributes\TestWith(['[]'])]
+    #[\PHPUnit\Framework\Attributes\TestWith(['[{"host_policy":{"publication":"host_managed","reason":"wrapped in a list"}}]'])]
+    public function testAnUnreadableInitConfigIsReportedWhileTheDefaultProjectionApplies(string $content): void
+    {
+        if (!is_dir($this->root . '/.agent-loop') && !mkdir($this->root . '/.agent-loop', 0o775, true)) {
+            throw new RuntimeException('Unable to create the init config directory.');
+        }
+        file_put_contents($this->root . '/.agent-loop/init.json', $content);
+        $this->installAssets('opencode');
+
+        $sync = $this->capture(fn (): int => (new InitSyncPolicyCommand($this->root))->run(['--agent=opencode', '--dry-run']));
+        self::assertStringContainsString('[WARN] setup config: invalid JSON', $sync['output']);
+        self::assertStringNotContainsString('waived by project configuration', $sync['output']);
+        self::assertSame('missing', $this->hostStatus()['integration']['policy'] ?? null, 'The default deny projection still applies.');
+    }
+
     public function testAnUnrelatedWarningThatMentionsHostPolicyIsNotReportedAsAnIgnoredWaiver(): void
     {
         $this->writeInitConfig([

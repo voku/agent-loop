@@ -56,7 +56,7 @@ final readonly class HumanReviewHtmlRenderer
         $acceptedRiskValue = $report['accepted_risk'] ?? null;
         $acceptedRisk = is_array($acceptedRiskValue) ? $acceptedRiskValue : [];
 
-        /** @var list<array{command:string,status:string,source:string,executed_at:?string}> $validation */
+        /** @var list<array{command:string,status:string,source:string,executed_at:?string,reused:bool}> $validation */
         $validation = [];
         $validationValue = $report['validation'] ?? null;
         if (is_array($validationValue)) {
@@ -73,6 +73,7 @@ final readonly class HumanReviewHtmlRenderer
                     'status' => is_string($statusValue) ? $statusValue : 'missing',
                     'source' => is_string($sourceValue) ? $sourceValue : 'unknown',
                     'executed_at' => is_string($executedValue) ? $executedValue : null,
+                    'reused' => ($item['reused'] ?? false) === true,
                 ];
             }
         }
@@ -255,7 +256,7 @@ final readonly class HumanReviewHtmlRenderer
         return $html;
     }
 
-    /** @param list<array{command:string,status:string,source:string,executed_at:?string}> $validation */
+    /** @param list<array{command:string,status:string,source:string,executed_at:?string,reused:bool}> $validation */
     private function validations(array $validation): string
     {
         if ($validation === []) {
@@ -264,9 +265,11 @@ final readonly class HumanReviewHtmlRenderer
 
         $html = '';
         foreach ($validation as $item) {
-            $suffix = $item['executed_at'] === null
-                ? $item['source']
-                : $item['source'] . ' · ' . $item['executed_at'];
+            $suffix = match (true) {
+                $item['executed_at'] === null => $item['source'],
+                $item['reused'] => $item['source'] . ' · reused, not executed · recorded ' . $item['executed_at'],
+                default => $item['source'] . ' · ' . $item['executed_at'],
+            };
             $html .= '<div class="validation-row" data-searchable>'
                 . '<span class="status ' . self::escape(self::statusClass($item['status'])) . '">' . self::escape($item['status']) . '</span>'
                 . '<div><code>' . self::escape($item['command']) . '</code><div class="meta">' . self::escape($suffix) . '</div></div>'

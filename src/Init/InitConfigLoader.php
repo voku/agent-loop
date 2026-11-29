@@ -19,21 +19,11 @@ use voku\AgentLoop\PathResolver;
  *     extra_skills_roots: list<string>,
  *     recall: array{document_manifests: list<string>},
  *     map: array{languages: list<string>|null, languages_error: string|null, paths: list<string>|null, paths_error: string|null},
- *     contract: array{focused_test_paths: list<string>},
+ *     contract: array{focused_test_paths: list<string>, validation: array{prepare: list<string>, checks: list<string>}},
  *     prompting: array{language: string, blindspots: array{tone: 'measured'|'direct'|'unflinching'}},
  *     interaction: array{
  *         human_explanations: 'ask'|'always'|'never',
  *         decision_presentation: 'cli'|'html',
- *         decision_advice: array{
- *             mode: 'off'|'rules'|'shadow'|'assist',
- *             provider: 'system_one',
- *             endpoint: string|null,
- *             model: string|null,
- *             token_env: string|null,
- *             data_classification: 'unclassified'|'public_metadata',
- *             timeout_ms: int<100, 10000>,
- *             allow_loopback: bool
- *         },
  *         control_plane: array{enabled: bool, host: string, port: int}
  *     },
  *     workflow: array{future_work: array{mode: 'focus'|'discover'|'invest', max_follow_up_slices: int}},
@@ -126,7 +116,7 @@ final readonly class InitConfigLoader
             'extra_skills_roots' => [],
             'recall' => ['document_manifests' => []],
             'map' => ['languages' => null, 'languages_error' => null, 'paths' => null, 'paths_error' => null],
-            'contract' => ['focused_test_paths' => []],
+            'contract' => ['focused_test_paths' => [], 'validation' => ['prepare' => [], 'checks' => []]],
             'prompting' => [
                 'language' => 'en',
                 'blindspots' => ['tone' => 'measured'],
@@ -134,16 +124,6 @@ final readonly class InitConfigLoader
             'interaction' => [
                 'human_explanations' => HumanExplanationPolicy::ASK->value,
                 'decision_presentation' => 'cli',
-                'decision_advice' => [
-                    'mode' => 'off',
-                    'provider' => 'system_one',
-                    'endpoint' => null,
-                    'model' => null,
-                    'token_env' => null,
-                    'data_classification' => 'unclassified',
-                    'timeout_ms' => 1000,
-                    'allow_loopback' => false,
-                ],
                 'control_plane' => [
                     'enabled' => false,
                     'host' => '127.0.0.1',
@@ -176,8 +156,11 @@ final readonly class InitConfigLoader
             return $result;
         }
 
+        // Only a JSON object is a config. Decoded associatively, a top-level list such as
+        // [] or [{...}] would also be an array and read as an empty config without a warning.
         $decoded = json_decode($content, true);
-        if (!is_array($decoded)) {
+        $decodedShape = json_decode($content);
+        if (!is_array($decoded) || !$decodedShape instanceof stdClass) {
             $result['warnings'][] = '[WARN] setup config: invalid JSON';
 
             return $result;
@@ -299,16 +282,15 @@ final readonly class InitConfigLoader
             }
         }
 
-        $decodedShape = json_decode($content);
-        if ($decodedShape instanceof stdClass && property_exists($decodedShape, 'map')) {
+        if (property_exists($decodedShape, 'map')) {
             $result['map'] = (new InitMapSettings($this->rootPath))->read($decodedShape->map, $result['warnings']);
         }
-        if ($decodedShape instanceof stdClass && property_exists($decodedShape, 'contract')) {
+        if (property_exists($decodedShape, 'contract')) {
             $result['contract'] = (new InitContractSettings($this->rootPath))->read($decodedShape->contract, $result['warnings']);
         }
 
-        $promptingShape = $decodedShape instanceof stdClass ? ($decodedShape->prompting ?? null) : null;
-        if ($decodedShape instanceof stdClass && property_exists($decodedShape, 'prompting')) {
+        $promptingShape = $decodedShape->prompting ?? null;
+        if (property_exists($decodedShape, 'prompting')) {
             if (!$promptingShape instanceof stdClass) {
                 $result['warnings'][] = '[WARN] setup config: prompting must be an object';
             } else {
@@ -342,7 +324,7 @@ final readonly class InitConfigLoader
                 }
             }
         }
-        $hasInteraction = $decodedShape instanceof stdClass && property_exists($decodedShape, 'interaction');
+        $hasInteraction = property_exists($decodedShape, 'interaction');
         $interactionShape = $hasInteraction ? $decodedShape->interaction : null;
         $interaction = $decoded['interaction'] ?? null;
         if ($hasInteraction && !$interactionShape instanceof stdClass) {
@@ -367,54 +349,6 @@ final readonly class InitConfigLoader
                     $result['warnings'][] = '[WARN] setup config: interaction.decision_presentation must be cli or html';
                 } else {
                     $result['interaction']['decision_presentation'] = $presentation;
-                }
-            }
-
-            if (property_exists($interactionShape, 'decision_advice')) {
-                $advisorShape = $interactionShape->decision_advice;
-                $advisor = $interaction['decision_advice'] ?? null;
-                if (!$advisorShape instanceof stdClass || !is_array($advisor)) {
-                    $result['warnings'][] = '[WARN] setup config: interaction.decision_advice must be an object';
-                } else {
-                    $allowedModes = ['off', 'rules', 'shadow', 'assist'];
-                    $configuredMode = $advisor['mode'] ?? 'off';
-                    $provider = $advisor['provider'] ?? 'system_one';
-                    $classification = $advisor['data_classification'] ?? 'unclassified';
-                    $endpoint = $advisor['endpoint'] ?? null;
-                    $model = $advisor['model'] ?? null;
-                    $tokenEnvironment = $advisor['token_env'] ?? null;
-                    $timeout = $advisor['timeout_ms'] ?? 1000;
-                    $allowLoopback = $advisor['allow_loopback'] ?? false;
-                    $valid = is_string($configuredMode) && in_array($configuredMode, $allowedModes, true)
-                        && $provider === 'system_one'
-                        && in_array($classification, ['unclassified', 'public_metadata'], true)
-                        && ($endpoint === null || (is_string($endpoint) && $endpoint !== ''))
-                        && ($model === null || (is_string($model) && preg_match('/\\A[A-Za-z0-9._-]{1,80}\\z/', $model) === 1))
-                        && ($tokenEnvironment === null || (is_string($tokenEnvironment) && preg_match('/\\A[A-Z_][A-Z0-9_]*\\z/', $tokenEnvironment) === 1))
-                        && is_int($timeout) && $timeout >= 100 && $timeout <= 10000
-                        && is_bool($allowLoopback);
-                    if (
-                        $valid
-                        && in_array($configuredMode, ['assist', 'shadow'], true)
-                        && ($classification !== 'public_metadata' || $endpoint === null)
-                    ) {
-                        $valid = false;
-                    }
-
-                    if (!$valid) {
-                        $result['warnings'][] = '[WARN] setup config: interaction.decision_advice is invalid or remote inference lacks an explicitly classified public endpoint';
-                    } else {
-                        $result['interaction']['decision_advice'] = [
-                            'mode' => $configuredMode,
-                            'provider' => 'system_one',
-                            'endpoint' => $endpoint,
-                            'model' => $model,
-                            'token_env' => $tokenEnvironment,
-                            'data_classification' => $classification,
-                            'timeout_ms' => $timeout,
-                            'allow_loopback' => $allowLoopback,
-                        ];
-                    }
                 }
             }
 
@@ -457,7 +391,7 @@ final readonly class InitConfigLoader
             }
         }
 
-        $hasWorkflow = $decodedShape instanceof stdClass && property_exists($decodedShape, 'workflow');
+        $hasWorkflow = property_exists($decodedShape, 'workflow');
         $workflowShape = $hasWorkflow ? $decodedShape->workflow : null;
         $workflow = $decoded['workflow'] ?? null;
         if ($hasWorkflow && !$workflowShape instanceof stdClass) {
@@ -491,7 +425,7 @@ final readonly class InitConfigLoader
             }
         }
 
-        if ($decodedShape instanceof stdClass && property_exists($decodedShape, 'host_policy')) {
+        if (property_exists($decodedShape, 'host_policy')) {
             if ($decodedShape->host_policy instanceof stdClass) {
                 $result['host_policy'] = $this->hostPolicy($decodedShape->host_policy, $result['warnings']);
             } else {
@@ -499,7 +433,7 @@ final readonly class InitConfigLoader
             }
         }
 
-        $hasRuntime = $decodedShape instanceof stdClass && property_exists($decodedShape, 'runtime');
+        $hasRuntime = property_exists($decodedShape, 'runtime');
         $runtimeShape = $hasRuntime ? $decodedShape->runtime : null;
         $runtime = $decoded['runtime'] ?? null;
         if ($hasRuntime && !$runtimeShape instanceof stdClass) {

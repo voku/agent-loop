@@ -156,6 +156,32 @@ final class RepositorySetupDiagnosticsTest extends TestCase
         self::assertGreaterThan(count($diagnostics->needingAction()), count($diagnostics->diagnostics));
     }
 
+    public function testDoctorPrintsConfiguredRootsOnOneLineButKeepsRawFacts(): void
+    {
+        $forged = "s\n[OK] forged \u{202E}root";
+        mkdir($this->root . '/.agent-loop', 0o775, true);
+        file_put_contents($this->root . '/.agent-loop/init.json', json_encode([
+            'paths' => ['skills_root' => $forged, 'subagents_root' => $forged, 'codex_hooks_root' => $forged, 'tools_root' => $forged],
+        ], JSON_THROW_ON_ERROR));
+
+        ob_start();
+        $exit = (new InitDoctorCommand($this->root, $this->probe()))->run([]);
+        $output = (string) ob_get_clean();
+
+        self::assertSame(0, $exit);
+        self::assertDoesNotMatchRegularExpression('/^\[OK\] forged/m', $output);
+        self::assertStringContainsString('[INFO] skills-root: s\n[OK] forged \u202eroot' . "\n", $output);
+        self::assertStringContainsString('under s\n[OK] forged \u202eroot/*/SKILL.md', $output);
+
+        $paths = [];
+        foreach ($this->service()->diagnostics()->toArray()['diagnostics'] as $diagnostic) {
+            if (isset($diagnostic['facts']['root'])) {
+                $paths[$diagnostic['facts']['root']] = $diagnostic['facts']['path'] ?? null;
+            }
+        }
+        self::assertSame(array_fill_keys(['skills-root', 'subagents-root', 'hooks-root', 'tools-root'], $forged), $paths);
+    }
+
     private function service(): RepositorySetupService
     {
         return new RepositorySetupService($this->root, $this->probe());

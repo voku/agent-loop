@@ -86,6 +86,26 @@ final class WorkflowContractApprovalBaselineTest extends TestCase
         self::assertStringNotContainsString('No Contract field changed', implode("\n", $card['why_now']['changes']));
     }
 
+    public function testTagsOnlyRevisionNamesTheTagChange(): void
+    {
+        $presentation = new WorkflowContractApprovalPresentation(
+            $this->contract(TaskContract::CANDIDATE, null, null, '74e676e6', ['risk:high']),
+            $this->contract(TaskContract::SUPERSEDED, null, null, '74e676e6', ['fast_path', 'risk:high']),
+            'approve',
+        );
+        $delta = $presentation->revisionDelta();
+
+        self::assertNotNull($delta);
+        self::assertSame(['Tags' => ['added' => [], 'removed' => ['fast_path']]], $delta['lists']);
+        self::assertFalse($delta['empty']);
+
+        $root = sys_get_temp_dir() . '/agent-loop-tags-delta-' . bin2hex(random_bytes(4));
+        mkdir($root, 0o777, true);
+        $card = WorkflowDecisionCardFactory::forRoot($root)->contractApproval($presentation)->toArray();
+
+        self::assertSame(['Tags: - fast_path'], $card['why_now']['changes']);
+    }
+
     public function testUnchangedBaseCommitIsNotReportedAsAChange(): void
     {
         $presentation = new WorkflowContractApprovalPresentation(
@@ -100,7 +120,8 @@ final class WorkflowContractApprovalBaselineTest extends TestCase
         self::assertTrue($delta['empty']);
     }
 
-    private function contract(string $status, ?string $approvedBy, ?string $approvedAt, ?string $baseCommit = null): TaskContract
+    /** @param list<string> $tags */
+    private function contract(string $status, ?string $approvedBy, ?string $approvedAt, ?string $baseCommit = null, array $tags = []): TaskContract
     {
         return new TaskContract(
             taskId: 'APPROVAL-BASELINE',
@@ -117,6 +138,7 @@ final class WorkflowContractApprovalBaselineTest extends TestCase
             approvedBy: $approvedBy,
             approvedAt: $approvedAt,
             baseCommit: $baseCommit,
+            tags: $tags,
         );
     }
 }

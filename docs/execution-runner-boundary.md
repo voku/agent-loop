@@ -117,10 +117,18 @@ before otherwise:
   - every tracked file under the state root except `runs/` (board cards,
     Learning records), which the whole-tree observation resets to the base;
   - `vendor/composer/installed.json` and `node_modules/.package-lock.json`, each
-    by digest or as absent, as they are after the command ran;
-  - the `php` that a command resolves on `PATH` with its version and loaded
-    extensions, the `node` it resolves with its version, and the resolved
-    `composer` and `npm` files by digest, each or its absence.
+    by digest or as absent;
+  - the Git metadata that the whole-tree observation does not depend on: HEAD,
+    the index entries, the refs and the local configuration, so a commit, a
+    `git add`, a fetch or a branch update between the stages executes commands
+    such as `git diff --exit-code` again;
+  - the `php` that a command resolves on `PATH` from the workspace with its
+    version and loaded extensions, the `node` it resolves with its version, and
+    the resolved `composer` and `npm` files by digest, each or its absence.
+
+  The pass records the receipt only when this identity is the same before and
+  after the command, so a change during the command, for example another task
+  editing a tracked board card, records nothing and `verify` executes.
 
   A part that cannot be observed makes the identity unknown, and an unknown
   identity is never reused;
@@ -135,10 +143,33 @@ A command that `verify` considered but executes prints
 unreadable identity receipt.
 Stage-result acceptance checks each such reference against its receipt again and
 refuses a missing, stale or mismatched one. The consistency check always runs.
-`finish` is not changed by this.
+`finish` reuses in the same way, after the pipeline: once this Run's execution
+pipeline is complete with a `verify` PASS, `finish` records a declared command
+as passed without executing it when the owner checkout still holds that exact
+candidate with nothing outside the approved scope and the pre-review
+`validation_identity` receipt for the command still matches the identity
+observed now. The Session validation evidence then says
+`reused, not executed: <stage> attempt <n> passed it on the accepted candidate
+and the identity is unchanged (<receipt>)`. A Run without a `verify` result
+(for example the manual profile) is never reused, and once one command
+executes, the rest execute. When `finish` already recorded a result other than a
+pass on the current snapshot, such as a failure before `finish --revalidate`,
+nothing is reused in that run: the commands execute again and their real
+results are recorded.
 
-Accepted residual risk: `verify` no longer runs a passed command a second time,
-so it no longer acts as a flakiness detector for a pass followed by `verify`.
+A reused `finish` pass is recorded with `recorded_by: agent-loop.finish.reused`
+and no duration. `workflow report` (text and the `reused` field of each JSON
+validation row), the human review page and the close-readiness `[OK]
+validation` line show it as `reused, not executed`, and its time as the time
+`finish` recorded it, never as an execution. The agent-ui audit trail does not
+yet distinguish it.
+
+Accepted residual risk: `verify` and `finish` no longer run a passed command a
+second time, so they no longer act as a flakiness detector for a pass followed
+by `verify` or `finish`. With `finish` reuse, the pre-review pass can be the
+only execution of a command in the whole Run, and nothing bounds the time
+between `verify` and `finish`: what the identity leaves out (below) can drift
+in that window.
 Not part of the identity: ignored and untracked files other than the two
 dependency manifests (tool caches, build output, `vendor/` changes that leave
 `installed.json` unchanged such as a regenerated autoloader, other vendored tool
@@ -147,7 +178,9 @@ directories), untracked files under the state root, files outside the checkout
 symlinked path repositories), environment variables, `php.ini` beyond the
 loaded extensions, other executables a command starts, system packages, network
 services and time. A receipt is written when its command passes, before the
-stage result is accepted; it always records a real pass on the same tree.
+stage result is accepted; it always records a real pass on the same tree and
+identity. `npm` and `composer` are bound by the file they resolve to, not by a
+version probe.
 
 ### Verify in a shared checkout
 

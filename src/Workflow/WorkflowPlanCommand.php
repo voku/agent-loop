@@ -13,6 +13,8 @@ use voku\AgentLoop\PathResolver;
 use voku\AgentLoop\ProjectLayout;
 use voku\AgentLoop\Run\RunPolicyEvaluation;
 use voku\AgentLoop\Workflow\Transparency\ApprovedScope;
+use voku\AgentRecallCompiler\OperatingPromptCatalog;
+use voku\AgentRecallCompiler\OperatingPromptRequest;
 use voku\AgentSession\Session;
 use voku\AgentSession\SessionStatus;
 use voku\AgentSession\SessionStore;
@@ -57,6 +59,9 @@ final readonly class WorkflowPlanCommand
                 );
             }
 
+            if ($options['operatingPrompts'] !== [] && $options['operatingPromptManifest'] !== null) {
+                $this->assertOperatingPromptsResolve($options['operatingPromptManifest'], $options['operatingPrompts']);
+            }
             $defaultBaseCommit = GitWorkTree::headCommit($this->rootPath);
 
             if ($existing === null) {
@@ -114,7 +119,7 @@ final readonly class WorkflowPlanCommand
                     $validation,
                     $options['by'],
                     $baseCommit,
-                    $preserve && $options['tags'] === [] ? $existing->tags : $options['tags'],
+                    $preserve && $options['tags'] === [] ? self::tagsKeptOnRevision($existing->tags) : $options['tags'],
                     $preserve && $options['behaviorAnchors'] === [] ? $existing->behaviorAnchors : $options['behaviorAnchors'],
                     $preserveOperatingPrompts ? $existing->operatingPromptManifest : $options['operatingPromptManifest'],
                     $preserveOperatingPrompts ? $existing->operatingPrompts : $options['operatingPrompts'],
@@ -157,7 +162,12 @@ final readonly class WorkflowPlanCommand
             return 1;
         }
 
-        $warnings = [...$carryWarnings, ...self::chainedValidationWarnings($contract->validation)];
+        $guidance = (new ContractValidationGuidance($this->rootPath))->evaluate($contract->validation, $contract->baseCommit);
+        $warnings = [
+            ...$carryWarnings,
+            ...self::chainedValidationWarnings($contract->validation),
+            ...ContractValidationGuidance::outputLines($guidance),
+        ];
         if ($contract->hasCarriedApproval()) {
             return $this->renderCarriedApproval($taskId->value, $contract, $action, $warnings, $options['format']);
         }
@@ -365,6 +375,52 @@ final readonly class WorkflowPlanCommand
         }
 
         return (new SessionStore())->activeForTask($root, $taskId);
+    }
+
+    /**
+     * Refuse a selection the declared manifest cannot resolve before any Contract is written.
+     *
+     * Recall owns the catalog, the arguments and their validation; `enter` asks Recall the same
+     * question against the same manifest and would refuse only after approval (#1082).
+     *
+     * @param list<array{id: string, arguments: array<string, bool|int|string>}> $operatingPrompts
+     */
+    private function assertOperatingPromptsResolve(string $manifest, array $operatingPrompts): void
+    {
+        // The store keeps the trimmed path, so check that same location.
+        $manifest = trim($manifest);
+        try {
+            $catalog = new OperatingPromptCatalog([PathResolver::join($this->rootPath, $manifest)]);
+        } catch (RuntimeException $exception) {
+            throw new InvalidArgumentException($exception->getMessage() . '. No Contract was written.', 0, $exception);
+        }
+        $errors = [];
+        foreach ($operatingPrompts as $selection) {
+            $result = $catalog->validate(new OperatingPromptRequest($selection['id'], $selection['arguments']));
+            if (!$result->valid) {
+                array_push($errors, ...$result->errors);
+            }
+        }
+        if ($errors !== []) {
+            throw new InvalidArgumentException('Operating prompt selection does not resolve against ' . $manifest . ': ' . implode('; ', $errors) . '. No Contract was written.');
+        }
+    }
+
+    /**
+     * A revision that does not restate its tags keeps them, except the fast-path tags of a `quick` task:
+     * re-planning is how a fast-path task escalates to a standard Contract, so it must leave the
+     * micro-task ceilings behind (#1296). An explicit --tag fast_path keeps the fast path.
+     *
+     * @param list<string> $tags
+     * @return list<string>
+     */
+    private static function tagsKeptOnRevision(array $tags): array
+    {
+        if (!in_array('fast_path', $tags, true)) {
+            return $tags;
+        }
+
+        return array_values(array_diff($tags, TaskContract::FAST_PATH_TAGS));
     }
 
     /**

@@ -33,7 +33,7 @@ final class TaskContractStore
      * Whole validation values that only ever come from an unfilled command template: `workflow plan` placeholders
      * and the legacy `...` ellipsis. A command that merely contains one of them stays legitimate.
      */
-    private const array VALIDATION_PLACEHOLDERS = ['<goal>', '<validation>', '...'];
+    private const array VALIDATION_PLACEHOLDERS = ['<goal>', '<validation>', '<cmd>', '...'];
 
     public function __construct(private readonly string $rootPath)
     {
