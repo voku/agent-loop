@@ -65,7 +65,7 @@ final class WorkflowDecisionCardServiceMapTest extends TestCase
         // contract_rejection
         'replan' => [self::CLI_ONLY_GAP],
         'keep_blocked' => [self::RECORDS_NOTHING],
-        'retire' => [self::CLI_ONLY_GAP],
+        'retire' => [self::SERVICE, 'retireRejectedContract'],
         // contract_supersession
         'supersede' => [self::CLI_ONLY_GAP],
         'stop' => [self::RECORDS_NOTHING],

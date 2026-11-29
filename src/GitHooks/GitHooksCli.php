@@ -75,7 +75,17 @@ final readonly class GitHooksCli
     private function runTrust(array $tokens): int
     {
         $configPath = $this->resolveConfigPath(OptionTokens::value($tokens, 'config'));
-        $digest = $this->trustStore->trust($this->rootPath, $configPath);
+        $expectedValues = OptionTokens::values($tokens, 'expect-sha256');
+        if (count($expectedValues) > 1) {
+            throw new InvalidArgumentException('--expect-sha256 may be given once; trust was not recorded.');
+        }
+        $expected = $expectedValues[0] ?? null;
+        // OptionTokens drops an empty value, so a bare or empty option (an unset shell variable)
+        // would otherwise reach trust() as "no expectation" and record unreviewed bytes.
+        if ($expected === null && preg_grep('/^--expect-sha256(?:=|$)/D', $tokens) !== []) {
+            throw new InvalidArgumentException('--expect-sha256 needs the reviewed digest; trust was not recorded.');
+        }
+        $digest = $this->trustStore->trust($this->rootPath, $configPath, $expected);
         echo 'Hook configuration trusted: ' . $configPath . ' (sha256:' . $digest . ")\n";
 
         return 0;
@@ -209,7 +219,7 @@ final readonly class GitHooksCli
         agent-loop githooks - run the package-owned Git hook logic.
 
         Usage:
-          agent-loop githooks trust [--config=PATH]
+          agent-loop githooks trust [--config=PATH] [--expect-sha256=HEX]
           agent-loop githooks pre-commit [--config=PATH]
           agent-loop githooks commit-msg <message-file> [--config=PATH]
           agent-loop githooks post-commit [--config=PATH]
@@ -224,6 +234,7 @@ final readonly class GitHooksCli
         verify runs the commit_msg.examples (messages that must pass and must fail)
         through the same validator and exits non-zero when one behaves differently.
         trust records the current hook config digest outside the checkout. Review the config before running it.
+        --expect-sha256 records trust only when the file has exactly the reviewed bytes; a refusal names the current digest and records nothing.
         TXT;
 
         if ($unknownCommand === '') {

@@ -248,6 +248,15 @@ model, task ID, or additional runtime interaction in the hook. The commit-msg
 rules apply as soon as the configuration changes; only the pre-commit checks
 need a re-trust. When the project hook configuration changes, review the new
 bytes before re-trusting them with the existing `githooks trust` command.
+The refusal names the trusted and the current sha256 and, when the file still
+has exactly the bytes of its HEAD version, the last commit that changed it
+(otherwise, including for an untracked file, it says the current bytes are
+not from a commit), so you can review exactly those bytes, for
+example with `git show <commit> -- .agent-loop/githooks.json`. Then
+`agent-loop githooks trust --config=.agent-loop/githooks.json --expect-sha256=<current>`
+records trust only if the file still has those bytes. A mismatch, a malformed
+digest or a bare or empty `--expect-sha256` is refused and records nothing. A commit is only a pointer for the
+review: trust always binds to the file's bytes, never to a commit or branch.
 
 ## Limits
 

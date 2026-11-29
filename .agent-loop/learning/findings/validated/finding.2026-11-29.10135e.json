@@ -1,0 +1,38 @@
+{
+    "id": "finding.2026-11-29.10135e",
+    "task_id": "1167",
+    "session": "2026-11-28-1167-r1-c6888e9c",
+    "created_at": "2026-11-29T19:00:02+00:00",
+    "created_by": "claude-code",
+    "scope": [
+        "src/Execution/ExecutionStateStore.php",
+        "src/Execution/ExecutionGateway.php",
+        "src/Execution/ExecutionState.php",
+        "docs/execution-runner-boundary.md",
+        "tests/ExecutionValidationAttentionResponseTest.php",
+        "CHANGELOG.md"
+    ],
+    "observation": "finish 1167, run in the owner checkout detached at the reviewed commit after the squash merge, failed composer ci with 'Interface voku\\AgentDecision\\DecisionModel not found': the shared vendor/ had been installed for origin/main, which had dropped voku/agent-decision, while the reviewed commit's composer.lock still required it. A second attempt failed because a vendor copy parked inside the repo was scanned by slop-scan.",
+    "evidence": [
+        {
+            "type": "test_result",
+            "command": "vendor/bin/phpunit tests/ExecutionValidationAttentionResponseTest.php",
+            "summary": "Observed passed with exit code 0 for implementation sha256:8e28245da29c176f2988c1bb5809b79ac794d5d70352f6093231871421633c5f."
+        },
+        {
+            "type": "test_result",
+            "command": "composer ci",
+            "summary": "Observed passed with exit code 0 for implementation sha256:8e28245da29c176f2988c1bb5809b79ac794d5d70352f6093231871421633c5f."
+        },
+        {
+            "type": "manual_verification",
+            "summary": "Exact blind-spot report acknowledged: sha256:2a5604034efc01008cc2f714efd44641cecf22c5a25ed35dc8e890335c8f35ab."
+        }
+    ],
+    "hypothesis": "The post-merge finish recipe (git switch --detach <reviewed commit> && agent-loop finish) silently assumes vendor/ matches the reviewed composer.lock; whenever main changed dependencies between review and finish, finish validation fails for environment reasons, not code reasons.",
+    "validated_conclusion": "Before a detached finish, compare vendor/composer/installed.json with the reviewed composer.lock; if they differ, park the shared vendor outside the repository, run composer install for the reviewed lock, finish with --revalidate, then restore the parked vendor. Candidate for a typed preflight in finish or for the merged_with_other_work drift guidance (#1237).",
+    "confidence": "high",
+    "validation_status": "validated",
+    "status": "validated",
+    "sensitivity": "internal"
+}

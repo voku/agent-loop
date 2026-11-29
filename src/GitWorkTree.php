@@ -96,6 +96,35 @@ final readonly class GitWorkTree
         return self::ask($rootPath, ['git', '--no-replace-objects', 'cat-file', 'blob', $commit . ':./' . $relativePath]);
     }
 
+    /**
+     * The last commit that changed a repository-relative file, when $content is exactly the bytes
+     * of that file's HEAD blob; null when the bytes differ, the path is not in HEAD (untracked, or
+     * deleted and recreated), or Git cannot tell. It names where the given bytes came from, which a
+     * reviewer can then inspect; the caller's bytes are hashed, so a concurrent edit of the file
+     * cannot change the answer.
+     */
+    public static function lastCommitOfFileWithBytes(string $rootPath, string $relativePath, string $content): ?string
+    {
+        if ($relativePath === '' || str_starts_with($relativePath, '/') || in_array('..', explode('/', $relativePath), true)) {
+            return null;
+        }
+        $headBlob = self::ask($rootPath, ['git', '--no-replace-objects', 'rev-parse', '--verify', '--quiet', 'HEAD:./' . $relativePath]);
+        if ($headBlob === null || preg_match('/^(?:[0-9a-f]{40}|[0-9a-f]{64})$/D', $headBlob) !== 1) {
+            return null;
+        }
+        // A Git blob id is the hash of "blob <size>\0<bytes>" in the repository's object format,
+        // so equal ids mean equal raw bytes, independent of eol or attribute filters.
+        $object = 'blob ' . strlen($content) . "\0" . $content;
+        $contentBlob = strlen($headBlob) === 40 ? sha1($object) : hash('sha256', $object);
+        if (!hash_equals($headBlob, $contentBlob)) {
+            return null;
+        }
+        // Literal pathspecs: a name such as `g[1].json` must not match `g1.json`.
+        $commit = self::ask($rootPath, ['git', '--literal-pathspecs', '--no-replace-objects', 'log', '-1', '--format=%H', 'HEAD', '--', $relativePath]);
+
+        return $commit !== null && preg_match('/^[0-9a-f]{40,64}$/D', $commit) === 1 ? $commit : null;
+    }
+
     /** Repository-local/effective Git config value, or null when unset/unavailable. */
     public static function configValue(string $rootPath, string $key): ?string
     {

@@ -14,7 +14,8 @@ use voku\AgentLoop\Run\RunRetirementStore;
 /**
  * `workflow retire`: give a governed Run up on the record, instead of faking a successful close.
  * Without --revision it only writes the Run retirement and never touches the Contract.
- * With --revision it retires that rejected Contract revision (TaskContractStore::retireRejected()),
+ * With --revision it retires that rejected Contract revision through
+ * WorkflowHumanDecisionService::retireRejectedContract() (TaskContractStore::retireRejected()),
  * with or without a Run, and also retires a Run still open for an older revision.
  * It never touches the code or the board.
  */
@@ -31,7 +32,7 @@ final readonly class WorkflowRetireCommand
             $taskId = new WorkflowTaskId($args[0] ?? '');
             $options = $this->parse(array_slice($args, 1));
             if ($options['revision'] !== null) {
-                $result = (new TaskContractStore($this->rootPath))->retireRejected(
+                $result = (new WorkflowHumanDecisionService($this->rootPath))->retireRejectedContract(
                     $taskId->value,
                     $options['revision'],
                     $options['status'],
@@ -39,7 +40,6 @@ final readonly class WorkflowRetireCommand
                     $options['by'],
                     $options['recorded_by'],
                 );
-                $this->refreshManifest($taskId->value);
                 $contract = $result['contract'];
                 echo sprintf(
                     "[OK] workflow retire: Contract revision %d of %s retired as abandoned by %s%s; the task ends here and cannot be re-planned.\n",
