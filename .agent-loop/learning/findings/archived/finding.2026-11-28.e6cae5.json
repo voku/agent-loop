@@ -20,6 +20,9 @@
     "validated_conclusion": "Architectural deficiency: RunPolicyEvaluator routes to pipeline status only when references.verification.gate === 'execution_review'. A stale-integrity block mid-pipeline falls through to the generic KIND_HOST_WORK sentence, so the lifecycle projection and the execution projection give contradictory next actions for one Run. finish has routed to pipeline status since 0.20.109, but workflow status still does not. Related to finding.2026-11-26.e61816 (changes after pipeline completion), but a distinct path: here the pipeline is incomplete.",
     "confidence": "high",
     "validation_status": "validated",
-    "status": "validated",
-    "sensitivity": "public"
+    "status": "archived",
+    "sensitivity": "public",
+    "status_reason": "Resolved in code: workflow status routes to pipeline status while an execution pipeline has a current stage or pending Attention, ahead of stale integrity evidence (#1259, #1240). Dream review 2026-11-29.",
+    "status_changed_by": "Lars Moelleken",
+    "status_changed_at": "2026-11-29T10:44:39+00:00"
 }
