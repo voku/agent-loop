@@ -287,12 +287,21 @@ final readonly class RunRetentionInventory
         return $document;
     }
 
-    /** @param array<string, mixed> $data */
+    /**
+     * The identity fields of run.json. A Run that continued under a carried approval (#1263) also lists its
+     * continuations and the revision its execution stays anchored to; those keys are optional.
+     *
+     * @param array<string, mixed> $data
+     */
     private function validRun(array $data, string $taskId): bool
     {
         $source = $data['contract_source'] ?? null;
+        $carried = $data['carried_revisions'] ?? [];
+        $anchor = $data['execution_anchor'] ?? null;
 
         return ($data['schema_version'] ?? null) === '1.0'
+            && is_array($carried) && array_is_list($carried)
+            && ($anchor === null || (is_array($anchor) && is_int($anchor['contract_revision'] ?? null) && $carried !== []))
             && ($data['kind'] ?? null) === 'governed_run'
             && ($data['task_id'] ?? null) === $taskId
             && is_string($data['run_id'] ?? null) && $data['run_id'] !== ''

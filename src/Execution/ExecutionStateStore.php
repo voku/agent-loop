@@ -11,6 +11,7 @@ use RuntimeException;
 use voku\AgentLoop\ProjectLayout;
 use voku\AgentLoop\GitWorkTree;
 use voku\AgentLoop\Run\CanonicalJson;
+use voku\AgentLoop\Run\GovernedRunStore;
 use voku\AgentLoop\Workflow\TaskContract;
 use voku\AgentLoop\Workflow\TaskContractStore;
 
@@ -982,13 +983,15 @@ final readonly class ExecutionStateStore
             throw new RuntimeException('RECOVERY_BLOCKED: repository root cannot be resolved.');
         }
         $contract = (new TaskContractStore($root))->load($plan->taskId);
-        $contractSha = hash_file('sha256', $contract->path);
-        if ($contract->status !== TaskContract::APPROVED
+        // The Contract must bind the Run and the plan the Run's execution anchor: after a continuation under a
+        // carried approval (#1263) the plan keeps the revision it was prepared for.
+        $run = $contract->status === TaskContract::APPROVED
+            ? (new GovernedRunStore($root))->findForContract($contract)
+            : null;
+        if ($run === null
             || $contract->taskId !== $plan->taskId
-            || $contract->revision !== $plan->contractRevision
-            || ($contract->baseCommit !== null && $contract->baseCommit !== $plan->baseCommit)
-            || !is_string($contractSha)
-            || !hash_equals($plan->contractSource['sha256'], 'sha256:' . $contractSha)) {
+            || !$plan->isBoundToRun($run)
+            || ($contract->baseCommit !== null && $contract->baseCommit !== $plan->baseCommit)) {
             throw new RuntimeException('RECOVERY_BLOCKED: current approved Contract does not match the execution plan.');
         }
         $candidateRoot = realpath($candidateWorkspace ?? $root);

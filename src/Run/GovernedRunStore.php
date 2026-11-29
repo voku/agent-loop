@@ -8,9 +8,18 @@ use DateTimeImmutable;
 use DateTimeInterface;
 use JsonException;
 use RuntimeException;
+use voku\AgentLearning\RunLearningDecisionStore;
+use voku\AgentLoop\Execution\AttentionResolutionStore;
+use voku\AgentLoop\Execution\ExecutionPlanStore;
+use voku\AgentLoop\Execution\ExecutionProfileSelectionStore;
+use voku\AgentLoop\Execution\ExecutionStateStore;
+use voku\AgentLoop\Init\InitContractSettings;
 use voku\AgentLoop\PathResolver;
 use voku\AgentLoop\ProjectLayout;
+use voku\AgentLoop\Workflow\FocusedTestPathPattern;
 use voku\AgentLoop\Workflow\TaskContract;
+use voku\AgentLoop\Workflow\TaskContractStore;
+use voku\AgentLoop\Workflow\WorkflowLearningRoot;
 use voku\AgentSession\Session;
 use voku\AgentSession\SessionStore;
 
@@ -69,7 +78,12 @@ final class GovernedRunStore
                     $contract->revision,
                 ));
             }
+            // Refuses a carried revision that may not succeed this Run at all, before either path below.
+            $continuation = $this->continuation($existing, $contract);
             if ($existing->sessionId === $session->id) {
+                if ($continuation !== null) {
+                    return $this->continueRun($existing, $contract, $contractSource, $learningRootReference);
+                }
                 throw new RuntimeException(sprintf(
                     'Cannot supersede governed Run %s with Contract revision %d while reusing its Session %s.',
                     $existing->runId,
@@ -78,7 +92,6 @@ final class GovernedRunStore
                 ));
             }
             $this->assertSupersededSessionIsClosed($existing);
-            $this->assertCarriedApprovalMaySucceed($existing, $contract);
 
             return $this->replaceSupersededRun(
                 $existing,
@@ -97,15 +110,230 @@ final class GovernedRunStore
 
     /**
      * Refuse, before anything else is allocated for it, a Contract revision that prepare() would refuse
-     * as the successor of the current Run because it only carries an earlier approval and that Run was
-     * retired or closed. prepare() repeats the check; this lets a caller fail before it creates a Session.
+     * as the successor of the current Run because it only carries an earlier approval and may not succeed
+     * that Run (see carriedContinuation()). prepare() repeats the check; this lets a caller fail before it
+     * creates a Session.
      */
     public function assertMayPrepare(TaskContract $contract): void
     {
         $existing = $this->find($contract->taskId);
-        if ($existing !== null && $contract->revision > $existing->contractRevision) {
-            $this->assertCarriedApprovalMaySucceed($existing, $contract);
+        if ($existing !== null
+            && $contract->revision > $existing->contractRevision
+            && $this->continuation($existing, $contract) !== null
+            && $this->keepsSession($existing)) {
+            $this->assertKeptPlanMayContinue($existing, $contract);
         }
+    }
+
+    /**
+     * Whether prepare() continues the task's current governed Run under `$contract` while that Run keeps its
+     * Session, instead of replacing it. See carriedContinuation(); false when no Run exists or `$contract` is
+     * not newer than it.
+     *
+     * @throws RuntimeException when `$contract` only carries an approval and may not succeed the Run
+     */
+    public function continuesCarriedRun(TaskContract $contract): bool
+    {
+        $existing = $this->find($contract->taskId);
+
+        return $existing !== null
+            && $contract->revision > $existing->contractRevision
+            && $this->continuation($existing, $contract) !== null;
+    }
+
+    /**
+     * Whether `$contract`, a revision newer than `$run`'s, continues that open Run (#1263): it only carries
+     * the human approval the Run already works under and adds focused test files. Execution stays bound to
+     * the Run's plan; nothing records a new human approval.
+     *
+     * False, for the ordinary replacement, when `$contract` holds its own approval or carries a human
+     * approval newer than the Run's. Every other carried revision is refused: one whose Run was retired or
+     * closed, whose approval tuple or carried-from revision is not the Run's human-approved revision, whose
+     * intent differs from the Run's revision, that adds a path no focused-test glob committed at its base
+     * commit admits, that skips a revision not carried from the same approval, or whose Run already recorded
+     * its Learning decision (it stays bound to the Run's revision). While the Run keeps its Session, a carried
+     * revision is also refused when the kept execution plan no longer fits it: a plan not bound to the Run, an
+     * execution profile selected for the carried revision other than the plan's, or a recorded but unapplied
+     * resolution of its pending Attention. A Run whose Session was dropped is replaced instead.
+     *
+     * @param list<TaskContract> $revisions the task's earlier revisions, from the Run's human-approved one on
+     *
+     * @throws RuntimeException when `$contract` may not succeed the Run
+     */
+    public function carriedContinuation(GovernedRun $run, TaskContract $contract, array $revisions): bool
+    {
+        if ($this->continuationFrom($run, $contract, $revisions) === null) {
+            return false;
+        }
+        if ($this->keepsSession($run)) {
+            $this->assertKeptPlanMayContinue($run, $contract);
+        }
+
+        return true;
+    }
+
+    /**
+     * Whether preparing a successor keeps the Run's Session (open, or pruned and rehydrated) and so continues
+     * the Run with its execution plan, instead of replacing the Run in a new Session (a closed Session).
+     */
+    private function keepsSession(GovernedRun $run): bool
+    {
+        $sessions = new SessionStore();
+        $root = (new ProjectLayout($this->rootPath))->sessionsRoot();
+
+        return !is_dir($root)
+            || !$sessions->exists($root, $run->sessionId)
+            || !$sessions->load($root, $run->sessionId)->status->isClosed();
+    }
+
+    /**
+     * Refuse a continuation that would keep an execution plan the carried revision no longer matches. Only a
+     * continued Run keeps its plan; a Run replaced because its Session was dropped gets a new plan, so these
+     * checks never stop that replacement.
+     *
+     * @throws RuntimeException
+     */
+    private function assertKeptPlanMayContinue(GovernedRun $run, TaskContract $contract): void
+    {
+        $plan = (new ExecutionPlanStore($this->rootPath))->find($run->taskId);
+        if ($plan !== null && !$plan->isBoundToRun($run)) {
+            throw $this->refusal($run, $contract, 'its execution plan is not bound to the Run');
+        }
+        // The kept plan fixes the execution profile; a human who selected another one for the carried
+        // revision must get it through a new, human-approved revision, never a silently kept plan.
+        if ($plan !== null) {
+            $selected = (new ExecutionProfileSelectionStore($this->rootPath))->resolve($contract);
+            if ($selected !== $plan->profile) {
+                throw $this->refusal($run, $contract, sprintf(
+                    'execution profile %s is selected for revision %d, but the Run\'s execution plan uses %s',
+                    $selected->value,
+                    $contract->revision,
+                    $plan->profile->value,
+                ));
+            }
+        }
+        $state = (new ExecutionStateStore($this->rootPath))->find($run->taskId);
+        $attention = $state !== null && $state->runId === $run->runId ? $state->attention : null;
+        if ($attention !== null) {
+            foreach ((new AttentionResolutionStore($this->rootPath))->listForTask($run->taskId) as $resolution) {
+                if ($resolution->attentionId === $attention->id) {
+                    throw $this->refusal($run, $contract, sprintf('a human resolution of Attention %s is recorded but not yet applied', $attention->id));
+                }
+            }
+        }
+    }
+
+    private function refusal(GovernedRun $run, TaskContract $contract, string $why): RuntimeException
+    {
+        return new RuntimeException(sprintf(
+            'Contract revision %d for %s only carries an earlier approval, but it cannot continue governed Run %s: %s. '
+            . 'A successor needs a human approval: rerun `agent-loop workflow plan %s ... --supersede` and approve the new revision.',
+            $contract->revision,
+            $contract->taskId,
+            $run->runId,
+            $why,
+            $contract->taskId,
+        ));
+    }
+
+    /**
+     * @return array{approval: array{revision: int, approved_by: string, approved_at: string, recorded_by: string|null}, scope_added: list<string>}|null
+     */
+    private function continuation(GovernedRun $run, TaskContract $contract): ?array
+    {
+        if (!$contract->hasCarriedApproval()) {
+            // Retirement and close only stop a carried successor; a revision with its own approval replaces the Run.
+            return null;
+        }
+
+        return $this->continuationFrom($run, $contract, (new TaskContractStore($this->rootPath))->supersededRevisions($contract->taskId));
+    }
+
+    /**
+     * @param list<TaskContract> $revisions
+     *
+     * @return array{approval: array{revision: int, approved_by: string, approved_at: string, recorded_by: string|null}, scope_added: list<string>}|null
+     */
+    private function continuationFrom(GovernedRun $run, TaskContract $contract, array $revisions): ?array
+    {
+        $this->assertCarriedApprovalMaySucceed($run, $contract);
+        $carriedFrom = $contract->approvalCarriedFromRevision;
+        if ($carriedFrom === null || $contract->revision <= $run->contractRevision) {
+            return null;
+        }
+        $refuse = fn (string $why): RuntimeException => $this->refusal($run, $contract, $why);
+
+        $byRevision = [];
+        foreach ($revisions as $revision) {
+            $byRevision[$revision->revision] = $revision;
+        }
+        $runRevision = $byRevision[$run->contractRevision]
+            ?? throw $refuse(sprintf('the Run\'s revision %d is not in the Contract history', $run->contractRevision));
+        $approvedRevision = $run->currentContinuation()['approval']['revision']
+            ?? $runRevision->approvalCarriedFromRevision
+            ?? $runRevision->revision;
+        if ($carriedFrom > $approvedRevision) {
+            // A human approved a revision after the one the Run works under: that decision replaces the Run.
+            return null;
+        }
+
+        $approval = $byRevision[$approvedRevision] ?? null;
+        $approvedBy = $approval?->approvedBy;
+        $approvedAt = $approval?->approvedAt;
+        if ($carriedFrom !== $approvedRevision
+            || $approval === null
+            || $approvedBy === null
+            || $approvedAt === null
+            || !$approval->hasRecordedNonReservedApproval()
+            || $approval->hasCarriedApproval()) {
+            throw $refuse(sprintf('the Run works under the human approval of revision %d', $approvedRevision));
+        }
+        for ($revision = max($run->contractRevision, $approvedRevision + 1); $revision <= $contract->revision; ++$revision) {
+            $carried = $revision === $contract->revision ? $contract : ($byRevision[$revision] ?? null);
+            if ($carried === null
+                || $carried->approvalCarriedFromRevision !== $approvedRevision
+                || $carried->approvedBy !== $approvedBy
+                || $carried->approvedAt !== $approvedAt
+                || $carried->recordedBy !== $approval->recordedBy) {
+                throw $refuse(sprintf('revision %d does not carry the approval of revision %d unchanged', $revision, $approvedRevision));
+            }
+        }
+
+        if ($contract->goal !== $runRevision->goal
+            || $contract->nonGoals !== $runRevision->nonGoals
+            || $contract->validation !== $runRevision->validation
+            || $contract->acceptanceCriteria !== $runRevision->acceptanceCriteria
+            || $contract->acceptanceObservations !== $runRevision->acceptanceObservations
+            || $contract->tags !== $runRevision->tags
+            || $contract->behaviorAnchors !== $runRevision->behaviorAnchors
+            || $contract->operatingPromptManifest !== $runRevision->operatingPromptManifest
+            || $contract->operatingPrompts !== $runRevision->operatingPrompts
+            || $contract->baseCommit !== $runRevision->baseCommit) {
+            throw $refuse(sprintf('its intent differs from revision %d', $run->contractRevision));
+        }
+        if (array_diff($runRevision->scope, $contract->scope) !== []) {
+            throw $refuse(sprintf('it drops scope of revision %d', $run->contractRevision));
+        }
+        $scopeAdded = array_values(array_diff($contract->scope, $runRevision->scope));
+        $patterns = (new InitContractSettings($this->rootPath))->committedFocusedTestPatterns($contract->baseCommit)['patterns'];
+        foreach ($scopeAdded as $added) {
+            if (!in_array($added, $contract->focusedTestFilePaths(), true) || FocusedTestPathPattern::matching($patterns, $added) === []) {
+                throw $refuse('it adds ' . $added . ', which no focused-test glob committed at its base commit admits');
+            }
+        }
+
+        if ((new RunLearningDecisionStore(WorkflowLearningRoot::forRun($this->rootPath, $run)))->find($run->runId) !== null) {
+            throw $refuse(sprintf('the Run recorded its Learning decision, which stays bound to revision %d', $run->contractRevision));
+        }
+        return [
+            'approval' => [
+                'revision' => $approvedRevision,
+                'approved_by' => $approvedBy,
+                'approved_at' => $approvedAt,
+                'recorded_by' => $approval->recordedBy,
+            ],
+            'scope_added' => $scopeAdded,
+        ];
     }
 
     public function find(string $taskId): ?GovernedRun
@@ -292,6 +520,123 @@ final class GovernedRunStore
         return $replacement;
     }
 
+    /**
+     * Advance the open Run to `$contract`, which only carries the approval the Run works under (#1263). The Run
+     * keeps its id, Session and execution plan, which stays bound to the anchor revision; run.json is the single
+     * commit point, written last, so a retry after a crash converges. Holds the Contract mutation lock, so no
+     * revision can be written while the decision is re-checked and committed.
+     *
+     * @param array{path: string, sha256: string} $contractSource
+     */
+    private function continueRun(GovernedRun $existing, TaskContract $contract, array $contractSource, ?string $learningRootReference): GovernedRun
+    {
+        if ($existing->learningRoot !== $learningRootReference) {
+            throw new RuntimeException(sprintf(
+                'Existing governed Run %s is governed against Learning root %s, not %s.',
+                $existing->runId,
+                $existing->learningRoot ?? 'the project-configured location',
+                $learningRootReference ?? 'the project-configured location',
+            ));
+        }
+
+        return (new TaskContractStore($this->rootPath))->withCurrentRevision(
+            $contract->taskId,
+            $contract->revision,
+            function (TaskContract $locked) use ($existing, $contractSource): GovernedRun {
+                $current = $this->find($existing->taskId);
+                if ($this->contractSource($locked) !== $contractSource
+                    || $current === null
+                    || $current->toArray() !== $existing->toArray()) {
+                    throw new RuntimeException(sprintf(
+                        'Governed Run %s or its Contract changed while the Run was continued; run enter again.',
+                        $existing->runId,
+                    ));
+                }
+                $continuation = $this->continuation($current, $locked)
+                    ?? throw new RuntimeException('Governed Run ' . $current->runId . ' no longer continues under revision ' . $locked->revision . '.');
+                $this->assertKeptPlanMayContinue($current, $locked);
+                $extension = $locked->scopeExtension
+                    ?? throw new RuntimeException('A carried Contract revision requires its scope extension.');
+                $this->archiveContinuedSnapshot($current);
+
+                $planExists = (new ExecutionPlanStore($this->rootPath))->find($current->taskId) !== null;
+                $continued = new GovernedRun(
+                    $current->runId,
+                    $current->taskId,
+                    $locked->revision,
+                    $contractSource,
+                    $current->sessionId,
+                    $current->learningRoot,
+                    $current->preparedAt,
+                    $current->path,
+                    // A plan prepared later binds the Run's own revision, so only an existing plan needs an anchor.
+                    $current->executionAnchor ?? ($planExists
+                        ? ['contract_revision' => $current->contractRevision, 'contract_source' => $current->contractSource]
+                        : null),
+                    [...$current->carriedRevisions, [
+                        'from_contract_revision' => $current->contractRevision,
+                        'from_contract_source' => $current->contractSource,
+                        'to_contract_revision' => $locked->revision,
+                        'to_contract_source' => $contractSource,
+                        'approval' => $continuation['approval'],
+                        'scope_added' => $continuation['scope_added'],
+                        'patterns' => $extension['patterns'],
+                        'added_by' => $extension['added_by'],
+                        'session_id' => $current->sessionId,
+                        'continued_at' => (new DateTimeImmutable())->format(DateTimeInterface::ATOM),
+                        'new_human_approval' => false,
+                    ]],
+                );
+                $this->write($continued);
+
+                return $continued;
+            },
+        );
+    }
+
+    /**
+     * Keep the Run-directory Contract snapshot and Recall input of the revision the Run leaves, so the Run
+     * stays explainable once both are rewritten for the carried revision. Idempotent for a retried continuation.
+     */
+    private function archiveContinuedSnapshot(GovernedRun $run): void
+    {
+        $layout = new ProjectLayout($this->rootPath);
+        $directory = $layout->runDirectory($run->taskId, self::continuedSnapshotDirectory($run->contractRevision));
+        if (!is_dir($directory) && !mkdir($directory, 0o775, true) && !is_dir($directory)) {
+            throw new RuntimeException('Unable to create governed Run continuation archive: ' . $directory);
+        }
+        foreach (['contract.json', 'recall-input.json'] as $name) {
+            $source = $layout->runFile($run->taskId, $name);
+            if (!is_file($source)) {
+                continue;
+            }
+            $contents = file_get_contents($source);
+            if (!is_string($contents)) {
+                throw new RuntimeException('Unable to read governed Run artifact for its continuation archive: ' . $source);
+            }
+            $target = $directory . '/' . $name;
+            if (is_file($target)) {
+                if (!hash_equals((string) file_get_contents($target), $contents)) {
+                    throw new RuntimeException('Governed Run continuation archive differs from the Run artifact it keeps: ' . $target);
+                }
+                continue;
+            }
+            $tmp = $target . '.tmp.' . bin2hex(random_bytes(6));
+            if (file_put_contents($tmp, $contents) === false || !rename($tmp, $target)) {
+                if (is_file($tmp) && !unlink($tmp)) {
+                    throw new RuntimeException('Unable to remove temporary governed Run continuation archive: ' . $tmp);
+                }
+                throw new RuntimeException('Unable to write governed Run continuation archive: ' . $target);
+            }
+        }
+    }
+
+    /** Run-relative directory that keeps the Run's snapshot of `$revision` after the Run continued past it. */
+    public static function continuedSnapshotDirectory(int $revision): string
+    {
+        return sprintf('carried/rev-%03d', $revision);
+    }
+
     private function archive(GovernedRun $run): string
     {
         $layout = new ProjectLayout($this->rootPath);
@@ -371,7 +716,10 @@ final class GovernedRunStore
             'approved_by' => $contract->approvedBy,
             'approved_at' => $contract->approvedAt,
             'recorded_at' => (new DateTimeImmutable())->format(DateTimeInterface::ATOM),
-        ];
+        ] + ($contract->hasCarriedApproval()
+            // The replacement repeats an earlier human approval; name it rather than let it read as a new one.
+            ? ['approval_carried_from_revision' => $contract->approvalCarriedFromRevision]
+            : []);
         $tmp = $path . '.tmp.' . bin2hex(random_bytes(6));
         if (file_put_contents($tmp, CanonicalJson::pretty($document)) === false || !rename($tmp, $path)) {
             if (is_file($tmp) && !unlink($tmp)) {
@@ -415,26 +763,142 @@ final class GovernedRunStore
         if (!is_int($revision) || $revision < 1) {
             throw new RuntimeException('Governed Run contract_revision must be a positive integer in ' . $path . '.');
         }
-        $source = $data['contract_source'] ?? null;
-        if (!is_array($source)) {
-            throw new RuntimeException('Governed Run contract_source must be an object in ' . $path . '.');
-        }
-        $sourcePath = PersistedJson::requiredString($source, 'path', $path . '#contract_source');
-        $sourceHash = PersistedJson::requiredString($source, 'sha256', $path . '#contract_source');
-        if (preg_match('/^sha256:[a-f0-9]{64}$/', $sourceHash) !== 1) {
-            throw new RuntimeException('Governed Run contract_source.sha256 is invalid in ' . $path . '.');
+        $source = $this->decodedSource($data['contract_source'] ?? null, 'contract_source', $path);
+        $sessionId = PersistedJson::requiredString($data, 'session_id', $path);
+        $carriedRevisions = $this->decodedCarriedRevisions($data, $revision, $source, $sessionId, $path);
+        $anchor = null;
+        if (array_key_exists('execution_anchor', $data)) {
+            $value = $data['execution_anchor'];
+            $anchorRevision = is_array($value) ? ($value['contract_revision'] ?? null) : null;
+            if ($carriedRevisions === [] || !is_array($value) || !is_int($anchorRevision) || $anchorRevision < 1 || $anchorRevision > $carriedRevisions[array_key_last($carriedRevisions)]['from_contract_revision']) {
+                throw new RuntimeException('Governed Run execution_anchor must name a revision the Run continued from in ' . $path . '.');
+            }
+            $anchor = [
+                'contract_revision' => $anchorRevision,
+                'contract_source' => $this->decodedSource($value['contract_source'] ?? null, 'execution_anchor.contract_source', $path),
+            ];
         }
 
         return new GovernedRun(
             PersistedJson::requiredString($data, 'run_id', $path),
             $taskId,
             $revision,
-            ['path' => $sourcePath, 'sha256' => $sourceHash],
-            PersistedJson::requiredString($data, 'session_id', $path),
+            $source,
+            $sessionId,
             $this->optionalLearningRoot($data, $path),
             PersistedJson::requiredString($data, 'prepared_at', $path),
             $path,
+            $anchor,
+            $carriedRevisions,
         );
+    }
+
+    /** @return array{path: string, sha256: string} */
+    private function decodedSource(mixed $source, string $field, string $path): array
+    {
+        if (!is_array($source)) {
+            throw new RuntimeException('Governed Run ' . $field . ' must be an object in ' . $path . '.');
+        }
+        $sourcePath = PersistedJson::requiredString($source, 'path', $path . '#' . $field);
+        $sourceHash = PersistedJson::requiredString($source, 'sha256', $path . '#' . $field);
+        if (preg_match('/^sha256:[a-f0-9]{64}$/', $sourceHash) !== 1) {
+            throw new RuntimeException('Governed Run ' . $field . '.sha256 is invalid in ' . $path . '.');
+        }
+
+        return ['path' => $sourcePath, 'sha256' => $sourceHash];
+    }
+
+    /**
+     * Read the continuation lineage, absent from a Run that never continued. Each entry must lead from the
+     * previous one's revision, the last to the Run's own, and none may claim a new human approval.
+     *
+     * @param array<string, mixed> $data
+     * @param array{path: string, sha256: string} $source
+     *
+     * @return list<array{
+     *     from_contract_revision: int,
+     *     from_contract_source: array{path: string, sha256: string},
+     *     to_contract_revision: int,
+     *     to_contract_source: array{path: string, sha256: string},
+     *     approval: array{revision: int, approved_by: string, approved_at: string, recorded_by: string|null},
+     *     scope_added: list<string>,
+     *     patterns: list<string>,
+     *     added_by: string,
+     *     session_id: string,
+     *     continued_at: string,
+     *     new_human_approval: false
+     * }>
+     */
+    private function decodedCarriedRevisions(array $data, int $revision, array $source, string $sessionId, string $path): array
+    {
+        if (!array_key_exists('carried_revisions', $data)) {
+            return [];
+        }
+        $invalid = static fn (string $why): RuntimeException => new RuntimeException(
+            'Governed Run carried_revisions is invalid (' . $why . ') in ' . $path . '.',
+        );
+        $entries = $data['carried_revisions'];
+        if (!is_array($entries) || $entries === [] || !array_is_list($entries)) {
+            throw $invalid('it must be a non-empty list');
+        }
+        $isStringList = static fn (mixed $value): bool => is_array($value) && $value !== [] && array_is_list($value)
+            && array_filter($value, static fn (mixed $item): bool => !is_string($item) || trim($item) === '') === [];
+
+        $decoded = [];
+        $previous = null;
+        foreach ($entries as $index => $entry) {
+            $context = $path . '#carried_revisions.' . $index;
+            $from = is_array($entry) ? ($entry['from_contract_revision'] ?? null) : null;
+            $to = is_array($entry) ? ($entry['to_contract_revision'] ?? null) : null;
+            $approval = is_array($entry) ? ($entry['approval'] ?? null) : null;
+            $approvedRevision = is_array($approval) ? ($approval['revision'] ?? null) : null;
+            $recordedBy = is_array($approval) ? ($approval['recorded_by'] ?? null) : null;
+            if (!is_array($entry) || !is_int($from) || !is_int($to) || $from < 1 || $to <= $from
+                || !is_array($approval) || !is_int($approvedRevision) || $approvedRevision < 1 || $approvedRevision > $from
+                || ($recordedBy !== null && (!is_string($recordedBy) || trim($recordedBy) === ''))) {
+                throw $invalid('entry ' . $index . ' must lead from an earlier to a later revision under an earlier approval');
+            }
+            if (($entry['new_human_approval'] ?? null) !== false) {
+                throw $invalid('entry ' . $index . ' must record new_human_approval false');
+            }
+            if (!$isStringList($entry['scope_added'] ?? null) || !$isStringList($entry['patterns'] ?? null)) {
+                throw $invalid('entry ' . $index . ' must list the scope it added and the globs that admitted it');
+            }
+            if ($previous !== null && ($previous['to_contract_revision'] !== $from || $previous['approval']['revision'] !== $approvedRevision)) {
+                throw $invalid('entry ' . $index . ' does not continue the previous entry under the same approval');
+            }
+            if (PersistedJson::requiredString($entry, 'session_id', $context) !== $sessionId) {
+                throw $invalid('entry ' . $index . ' names another Session');
+            }
+            /** @var list<string> $scopeAdded */
+            $scopeAdded = $entry['scope_added'];
+            /** @var list<string> $patterns */
+            $patterns = $entry['patterns'];
+            $previous = [
+                'from_contract_revision' => $from,
+                'from_contract_source' => $this->decodedSource($entry['from_contract_source'] ?? null, 'carried_revisions.' . $index . '.from_contract_source', $path),
+                'to_contract_revision' => $to,
+                'to_contract_source' => $this->decodedSource($entry['to_contract_source'] ?? null, 'carried_revisions.' . $index . '.to_contract_source', $path),
+                'approval' => [
+                    'revision' => $approvedRevision,
+                    'approved_by' => PersistedJson::requiredString($approval, 'approved_by', $context . '.approval'),
+                    'approved_at' => PersistedJson::requiredString($approval, 'approved_at', $context . '.approval'),
+                    'recorded_by' => $recordedBy,
+                ],
+                'scope_added' => $scopeAdded,
+                'patterns' => $patterns,
+                'added_by' => PersistedJson::requiredString($entry, 'added_by', $context),
+                'session_id' => $sessionId,
+                'continued_at' => PersistedJson::requiredString($entry, 'continued_at', $context),
+                'new_human_approval' => false,
+            ];
+            $decoded[] = $previous;
+        }
+        if ($previous['to_contract_revision'] !== $revision || $previous['to_contract_source'] !== $source) {
+            throw $invalid('the last entry must lead to the Run\'s own Contract revision and source');
+        }
+
+        return $decoded;
     }
 
     /**

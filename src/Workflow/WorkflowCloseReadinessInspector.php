@@ -204,9 +204,7 @@ final readonly class WorkflowCloseReadinessInspector
         $plan = (new ExecutionPlanStore($this->rootPath))->find($contract->taskId);
         if ($plan === null
             || $plan->profile === ExecutionProfileName::MANUAL
-            || $plan->runId !== $run->runId
-            || $plan->contractRevision !== $contract->revision
-            || $plan->contractSource !== $run->contractSource) {
+            || !$plan->isBoundToRun($run)) {
             return null;
         }
 
@@ -214,7 +212,7 @@ final readonly class WorkflowCloseReadinessInspector
         if ($state === null
             || $state->taskId !== $contract->taskId
             || $state->runId !== $run->runId
-            || $state->contractRevision !== $contract->revision
+            || $state->contractRevision !== $plan->contractRevision
             || !hash_equals($state->executionPlanDigest, $plan->digest())
             || ($state->currentStageId === null && $state->attention === null)) {
             return null;
@@ -228,15 +226,13 @@ final readonly class WorkflowCloseReadinessInspector
         $plan = (new ExecutionPlanStore($this->rootPath))->find($contract->taskId);
         if ($plan === null
             || $plan->profile === ExecutionProfileName::MANUAL
-            || $plan->runId !== $run->runId
-            || $plan->contractRevision !== $contract->revision
-            || $plan->contractSource !== $run->contractSource) {
+            || !$plan->isBoundToRun($run)) {
             return null;
         }
         $state = (new ExecutionStateStore($this->rootPath))->find($contract->taskId);
         if ($state === null
             || $state->runId !== $run->runId
-            || $state->contractRevision !== $contract->revision
+            || $state->contractRevision !== $plan->contractRevision
             || !hash_equals($state->executionPlanDigest, $plan->digest())
             || $state->currentStageId !== null
             || $state->attention !== null) {
@@ -342,11 +338,7 @@ final readonly class WorkflowCloseReadinessInspector
             // path remain on the legacy/manual close contract.
             return null;
         }
-        if (
-            $plan->runId !== $run->runId
-            || $plan->contractRevision !== $contract->revision
-            || $plan->contractSource !== $run->contractSource
-        ) {
+        if (!$plan->isBoundToRun($run)) {
             return 'execution plan is stale for the current Run and Contract';
         }
         if ($plan->profile === ExecutionProfileName::MANUAL) {
@@ -360,7 +352,7 @@ final readonly class WorkflowCloseReadinessInspector
         if (
             $state->taskId !== $contract->taskId
             || $state->runId !== $run->runId
-            || $state->contractRevision !== $contract->revision
+            || $state->contractRevision !== $plan->contractRevision
             || !hash_equals($state->executionPlanDigest, $plan->digest())
         ) {
             return 'execution state is stale for the current Run and execution plan';

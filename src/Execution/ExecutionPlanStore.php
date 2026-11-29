@@ -31,13 +31,15 @@ final readonly class ExecutionPlanStore
 
         $existing = $this->find($contract->taskId);
         if ($existing !== null) {
-            if ($existing->runId !== $run->runId
-                || $existing->contractRevision !== $contract->revision
-                || $existing->contractSource !== $run->contractSource) {
+            if (!$existing->isBoundToRun($run)) {
                 throw new RuntimeException('Existing execution plan is not bound to the current governed Run.');
             }
 
             return $existing;
+        }
+        if ($run->executionAnchor !== null) {
+            // The plan this Run continued with is gone; a new one would bind a revision nothing anchors to.
+            throw new RuntimeException('Execution plan of the continued governed Run ' . $run->runId . ' is missing.');
         }
 
         $profileName = (new ExecutionProfileSelectionStore($this->rootPath))->resolve($contract);

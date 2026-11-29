@@ -13,19 +13,24 @@ agent-loop-runner
   agent-loop
 ```
 
-`agent-loop` does not require or invoke the runner. Existing installations keep
-`manual` execution as the default profile.
+`agent-loop` does not require or invoke the runner.
 
 ## Execution profiles
 
 An approved Contract may select `manual`, `surgical`, `standard`, or `hardened`
-before its governed Run exists. No selection means `manual`.
+before its governed Run exists. No selection means `standard`.
 
 When the Run is prepared, `agent-loop` resolves the selected first-party profile
 into a versioned `ExecutionPlan` bound to the exact Run id, Contract revision and
 Contract source digest. The resolved plan is persisted with the Run and is never
 regenerated from a later package version. A stale profile selection or plan
-binding fails closed.
+binding fails closed. When the Run continues under a Contract revision that only
+carries its approval (a focused-test scope extension, #1263), the plan, state,
+StageResults and Attention resolutions stay bound to the revision the plan was
+prepared for, recorded as the Run's `execution_anchor`. Stage bundles then carry
+that revision as `contract_revision` with the carried revision's scope, and
+`ExecutionBinding::$currentContractRevision` names the revision the Run is bound
+to.
 
 The first-party profiles are intentionally small:
 

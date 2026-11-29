@@ -17,6 +17,7 @@ use voku\AgentLoop\GitWorkTree;
 use voku\AgentLoop\Init\InitConfigLoader;
 use voku\AgentLoop\Init\InitContractSettings;
 use voku\AgentLoop\Run\CanonicalJson;
+use voku\AgentLoop\Run\GovernedRun;
 use voku\AgentLoop\Run\GovernedRunStore;
 use voku\AgentLoop\Run\RunRetirement;
 use voku\AgentLoop\Run\RunRetirementStore;
@@ -247,7 +248,8 @@ final class TaskContractStore
      * approval (a carried one counts: it still names that human decision), resolves
      * to the standard execution profile (another selection binds to that revision and
      * must be seen again through workflow approve), its Run, if one exists, is neither
-     * retired nor closed, and every
+     * retired nor closed and accepts the carried successor (no Learning decision yet, see
+     * GovernedRunStore::carriedContinuation()), and every
      * added path is a file path, not an existing directory, matching a focused-test glob
      * declared in `.agent-loop/init.json` as committed at the Contract's base commit.
      * Returns null, and writes nothing, when the change is not eligible, so the caller
@@ -373,6 +375,9 @@ final class TaskContractStore
                     'added_by' => $addedBy,
                 ],
             );
+            if (!$this->runContinuationAllowsCarry($previous, $carried, $warnings)) {
+                return null;
+            }
             $this->archive($previous);
             $this->write($carried);
 
@@ -392,6 +397,10 @@ final class TaskContractStore
      * Keep a human action bound to the approved revision while it records its
      * owner transition. Contract revisions use the same mutation lock.
      *
+     * `$revision` is the revision the execution is bound to: the current one, or,
+     * for a Run that continued under a carried approval (#1263), the anchor
+     * revision its execution plan keeps.
+     *
      * @param callable(TaskContract): ExecutionProjection $operation
      */
     public function withApprovedRevision(string $taskId, int $revision, callable $operation): ExecutionProjection
@@ -399,8 +408,38 @@ final class TaskContractStore
         $handle = $this->acquireMutationLock($taskId);
         try {
             $contract = $this->load($taskId);
-            if ($contract->revision !== $revision || !$contract->hasNonReservedApproval()) {
+            $boundRevision = $contract->revision === $revision
+                || (new GovernedRunStore($this->rootPath))->findForContract($contract)?->executionAnchorRevision() === $revision;
+            if (!$boundRevision || !$contract->hasNonReservedApproval()) {
                 throw new RuntimeException('ATTENTION_RESOLUTION_STALE: approved Contract revision changed.');
+            }
+
+            return $operation($contract);
+        } finally {
+            flock($handle, LOCK_UN);
+            fclose($handle);
+        }
+    }
+
+    /**
+     * Continue the governed Run through `$operation` on the current revision while holding the Contract
+     * mutation lock, so no other revision can be written until it returns (#1263). Refuses when the current
+     * revision is not `$revision` and approved. `$operation` must not call a method of this store that takes
+     * the lock itself.
+     *
+     * @param Closure(TaskContract): GovernedRun $operation
+     */
+    public function withCurrentRevision(string $taskId, int $revision, Closure $operation): GovernedRun
+    {
+        $handle = $this->acquireMutationLock($taskId);
+        try {
+            $contract = $this->load($taskId);
+            if ($contract->revision !== $revision || !$contract->hasNonReservedApproval()) {
+                throw new RuntimeException(sprintf(
+                    'Contract %s is no longer at approved revision %d; run enter again.',
+                    $taskId,
+                    $revision,
+                ));
             }
 
             return $operation($contract);
@@ -917,6 +956,32 @@ final class TaskContractStore
             // must see it again through workflow approve.
             return $this->runStillOpenFor($previous)
                 && (new ExecutionProfileSelectionStore($this->rootPath))->resolve($previous) === ExecutionProfileName::STANDARD;
+        } catch (RuntimeException $exception) {
+            $warnings[] = 'approval was not carried, so this revision needs a human approval: ' . $exception->getMessage();
+        }
+
+        return false;
+    }
+
+    /**
+     * Whether the task's current Run lets `$carried` succeed it (GovernedRunStore::carriedContinuation()): a
+     * Run that recorded its Learning decision, for example, needs a human approval for any successor, so the
+     * planner gets an ordinary candidate instead of a carried revision that enter would refuse.
+     *
+     * @param list<string> $warnings
+     *
+     * @param-out list<string> $warnings
+     */
+    private function runContinuationAllowsCarry(TaskContract $previous, TaskContract $carried, array &$warnings): bool
+    {
+        try {
+            $runs = new GovernedRunStore($this->rootPath);
+            $run = $runs->find($previous->taskId);
+            if ($run !== null) {
+                $runs->carriedContinuation($run, $carried, [...$this->supersededRevisions($previous->taskId), $previous]);
+            }
+
+            return true;
         } catch (RuntimeException $exception) {
             $warnings[] = 'approval was not carried, so this revision needs a human approval: ' . $exception->getMessage();
         }

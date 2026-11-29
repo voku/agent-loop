@@ -381,7 +381,8 @@ final class FocusedTestScopeExtensionTest extends TestCase
         $run = $this->preparedRun($contracts);
         $this->planJson('--add-scope', 'tests/FooTest.php');
         (new RunRetirementStore($this->root))->record($run, 'abandoned', 'Product decided against this.', 'lars');
-        $session = (new SessionStore())->create((new ProjectLayout($this->root))->sessionsRoot(), self::TASK, by: 'agent');
+        // The carry kept the open Run's Session for its continuation (#1263).
+        $session = (new SessionStore())->load((new ProjectLayout($this->root))->sessionsRoot(), $run->sessionId);
 
         try {
             (new GovernedRunStore($this->root))->prepare($contracts->load(self::TASK), $session, $this->root . '/.agent-loop/learning');
@@ -393,18 +394,43 @@ final class FocusedTestScopeExtensionTest extends TestCase
         self::assertSame($run->runId, (new GovernedRunStore($this->root))->find(self::TASK)?->runId);
     }
 
-    public function testACarriedRevisionReplacesAnOpenRun(): void
+    /** #1263: the open Run continues under the carried revision instead of being replaced. */
+    public function testACarriedRevisionContinuesAnOpenRun(): void
     {
         $this->commitConfig(['tests/**/*Test.php']);
         $contracts = $this->approvedContract();
         $run = $this->preparedRun($contracts);
         $this->planJson('--add-scope', 'tests/FooTest.php');
-        $session = (new SessionStore())->create((new ProjectLayout($this->root))->sessionsRoot(), self::TASK, by: 'agent');
+        $sessions = new SessionStore();
+        $session = $sessions->activeForTask((new ProjectLayout($this->root))->sessionsRoot(), self::TASK);
+        self::assertNotNull($session, 'the carry keeps the Session the Run continues in');
+        self::assertSame($run->sessionId, $session->id);
+
+        $successor = (new GovernedRunStore($this->root))->prepare($contracts->load(self::TASK), $session, $this->root . '/.agent-loop/learning');
+
+        self::assertSame($run->runId, $successor->runId);
+        self::assertSame($run->sessionId, $successor->sessionId);
+        self::assertSame(2, $successor->contractRevision);
+        self::assertSame(1, $successor->carriedRevisions[0]['approval']['revision'] ?? null);
+    }
+
+    /** Owner choice (a): a Session an earlier plan command dropped still means a replacement Run. */
+    public function testACarriedRevisionReplacesAnOpenRunWhoseSessionWasDropped(): void
+    {
+        $this->commitConfig(['tests/**/*Test.php']);
+        $contracts = $this->approvedContract();
+        $run = $this->preparedRun($contracts);
+        $this->planJson('--add-scope', 'tests/FooTest.php');
+        $sessions = new SessionStore();
+        $sessionsRoot = (new ProjectLayout($this->root))->sessionsRoot();
+        $sessions->setStatus($sessions->load($sessionsRoot, $run->sessionId), SessionStatus::DROPPED);
+        $session = $sessions->create($sessionsRoot, self::TASK, by: 'agent');
 
         $successor = (new GovernedRunStore($this->root))->prepare($contracts->load(self::TASK), $session, $this->root . '/.agent-loop/learning');
 
         self::assertNotSame($run->runId, $successor->runId);
         self::assertSame(2, $successor->contractRevision);
+        self::assertSame([], $successor->carriedRevisions);
     }
 
     public function testANumericLiteralPatternSurvivesTheCarryAndTheNextLoad(): void
@@ -595,7 +621,9 @@ final class FocusedTestScopeExtensionTest extends TestCase
             } catch (RuntimeException $exception) {
                 $messages[] = $exception->getMessage();
             }
-            self::assertNull((new SessionStore())->activeForTask($sessionsRoot, self::TASK), 'attempt ' . $attempt . ' left an active Session');
+            // The carry kept the open Run's own Session (#1263); the refused enter allocates none besides it.
+            self::assertSame($run->sessionId, (new SessionStore())->activeForTask($sessionsRoot, self::TASK)?->id, 'attempt ' . $attempt . ' left another active Session');
+            self::assertCount(1, glob($sessionsRoot . '/*', GLOB_ONLYDIR) ?: [], 'attempt ' . $attempt . ' created a Session');
         }
 
         self::assertStringContainsString('only carries the approval of revision 1', $messages[0]);
