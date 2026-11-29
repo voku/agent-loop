@@ -197,10 +197,11 @@ final readonly class HostFrontDoorCommand
         }
 
         if ($preparationFailure !== null) {
-            // Preparation refused deterministically. Re-running `enter` cannot
-            // clear it, so the refusal is carried as a disagreement and routed
-            // by the same canonical rule every other owner-reported breakage
-            // uses, rather than letting the manifest name `enter` again.
+            // Preparation refused deterministically. Re-running `enter` unchanged
+            // cannot clear it, so the refusal is carried as a disagreement and
+            // routed by the same canonical rule every other owner-reported
+            // breakage uses, rather than letting the manifest name `enter` again.
+            // Its message names what to fix first (for example the board).
             $manifest = $this->withPreparationDisagreement($manifest, $preparationFailure);
         }
 
@@ -826,9 +827,24 @@ final readonly class HostFrontDoorCommand
             throw new RuntimeException('agent-loop enter cannot prepare a Contract that is not approved.');
         }
 
-        // A board card that verify rejects (#1233: a READY card without its Agent Task Brief) cannot be
-        // repaired by the candidate: board state is not in its scope. Refuse before the Run exists, so
-        // a human fixes the card before build and both reviews are spent on a Run verify will stop.
+        $this->assertTaskBoardHolds($taskId);
+
+        $preparer = new WorkflowRunPreparer($this->rootPath, $this->recallCompiler);
+        $mapReadiness = $preparer->reconcileDiscovery($contract);
+        $result = $preparer->prepare($contract, $mapReadiness);
+
+        $this->captureFastPathScopeBaseline($contract);
+
+        return $result;
+    }
+
+    /**
+     * A board card that verify rejects (#1233: a READY card without its Agent Task Brief) cannot be
+     * repaired by the candidate, because board state is not in its scope. Refusing before a Run (and,
+     * for quick, before a Contract) exists lets a human fix the card before any stage is spent.
+     */
+    private function assertTaskBoardHolds(string $taskId): void
+    {
         ob_start();
         try {
             $boardHolds = (new AgentLoopVerifier($this->rootPath))->verifyTaskBoard($taskId);
@@ -841,14 +857,6 @@ final readonly class HostFrontDoorCommand
                 . "\n" . $boardReport,
             );
         }
-
-        $preparer = new WorkflowRunPreparer($this->rootPath, $this->recallCompiler);
-        $mapReadiness = $preparer->reconcileDiscovery($contract);
-        $result = $preparer->prepare($contract, $mapReadiness);
-
-        $this->captureFastPathScopeBaseline($contract);
-
-        return $result;
     }
 
     /** @return list<string> */
@@ -1422,6 +1430,9 @@ final readonly class HostFrontDoorCommand
         if ($contractStore->find($taskId->value) !== null) {
             throw new InvalidArgumentException('Task ' . $taskId->value . ' already has a Contract.');
         }
+
+        // Checked before the Contract exists, so a refusal leaves nothing behind to block a retry.
+        $this->assertTaskBoardHolds($taskId->value);
 
         $baseCommit = GitWorkTree::headCommit($this->rootPath);
         $contract = $contractStore->create(

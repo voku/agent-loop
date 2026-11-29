@@ -10,6 +10,7 @@ use voku\AgentLoop\Execution\ExecutionProfileName;
 use voku\AgentLoop\Run\GovernedRunStore;
 use voku\AgentLoop\Tests\Support\VerifyStageRunFixture;
 use voku\AgentLoop\Workflow\HostFrontDoorCommand;
+use voku\AgentLoop\Workflow\TaskContractStore;
 
 /**
  * GH-1233: a task card that verify would reject is refused at enter, before a Run exists, instead
@@ -48,12 +49,17 @@ MD);
         }
         self::assertNull((new GovernedRunStore($this->fixture->root))->find('VER-1'), 'no Run exists before the card is fixed');
 
+        // The remedy the refusal names: complete the card, keeping it in READY.
         $this->writeBoard(<<<'MD'
-# VER-1: Fixed
+# VER-1: Written by hand
 
 - **Ticket:** VER-1
-- **Lane:** BACKLOG
-- **Status:** Backlog
+- **Lane:** READY
+- **Status:** Ready
+
+## Agent Task Brief
+
+Change Foo within the approved scope.
 MD);
         ob_start();
         try {
@@ -64,6 +70,35 @@ MD);
 
         self::assertSame(0, $exit, $output);
         self::assertNotNull((new GovernedRunStore($this->fixture->root))->find('VER-1'));
+    }
+
+    public function testQuickRefusesBeforeItCreatesAContract(): void
+    {
+        $root = $this->fixture->root;
+        mkdir($root . '/src', 0o775, true);
+        file_put_contents($root . '/src/Foo.php', "<?php\nfinal class Foo {}\n");
+        file_put_contents($root . '/.gitignore', "/.agent-loop/\n");
+        foreach ([['init', '-q'], ['config', 'user.email', 'x@y.test'], ['config', 'user.name', 'X'], ['add', '.'], ['commit', '-qm', 'base']] as $arguments) {
+            $this->fixture->git($root, ...$arguments);
+        }
+        $this->writeBoard(<<<'MD'
+# VER-1: Written by hand
+
+- **Ticket:** VER-1
+- **Lane:** READY
+- **Status:** Ready
+MD);
+
+        ob_start();
+        try {
+            $exit = (new HostFrontDoorCommand($root))->run('quick', ['VER-1', 'Edit Foo', '--file=src/Foo.php', '--actor=lars', '--format=json']);
+        } finally {
+            $output = (string) ob_get_clean();
+        }
+
+        self::assertNotSame(0, $exit);
+        self::assertStringContainsString('missing-task-brief', $output);
+        self::assertNull((new TaskContractStore($root))->find('VER-1'), 'a refused quick leaves no Contract that would block a retry');
     }
 
     public function testAValidBoardDoesNotChangeEnter(): void
