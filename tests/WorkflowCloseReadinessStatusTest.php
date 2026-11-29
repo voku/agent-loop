@@ -893,8 +893,44 @@ final class WorkflowCloseReadinessStatusTest extends TestCase
         [$manifest, $policy] = $this->projectManifestAndPolicy();
         self::assertSame('learning_authority', $manifest['verification']['gate'] ?? null);
         self::assertSame(RunPolicyEvaluation::KIND_COMMAND_TEMPLATE, $policy->nextActionKind);
+        self::assertSame(
+            'agent-loop finish ABC-123 --learning <no_durable_learning|findings_recorded|follow_up_required> --by <actor> [--finding <finding-id> ...] [--follow-up-ref <follow-up-ref>]',
+            $policy->nextAction,
+        );
         self::assertSame($policy->nextAction, $manifest['verification']['action'] ?? null);
-        self::assertStringStartsWith('agent-loop finish ABC-123 --learning ', $policy->nextAction);
+        self::assertNotNull($policy->nextActionInvocation);
+        self::assertSame($policy->nextActionInvocation->toArray(), $manifest['verification']['action_invocation'] ?? null);
+    }
+
+    /**
+     * finish --learning refuses until the exact current review report is
+     * acknowledged, so the verification reference does not offer the Learning
+     * template before then; the policy routes the acknowledgement first.
+     */
+    public function testReservedStandingLearningActorWithAnUnacknowledgedReviewDoesNotOfferTheLearningTemplate(): void
+    {
+        $this->commitFixtureBase();
+        $this->prepareGovernedRun(ValidationStatus::PASSED, 0);
+        $this->writeReservedStandingLearningDecision();
+        $acknowledgement = (new ReviewAcknowledgementStore($this->root))->path('ABC-123');
+        self::assertFileExists($acknowledgement);
+        unlink($acknowledgement);
+
+        self::assertSame(
+            [['gate' => 'learning_authority', 'detail' => 'Persisted Learning decision uses an unverified reserved standing: actor.']],
+            $this->inspectReadiness()->nonWaivableFailures,
+        );
+
+        [$manifest, $policy] = $this->projectManifestAndPolicy();
+        self::assertSame('unacknowledged', $manifest['review']['state'] ?? null);
+        self::assertSame('learning_authority', $manifest['verification']['gate'] ?? null);
+        self::assertSame('agent-loop workflow status ABC-123 --format=json', $manifest['verification']['action'] ?? null);
+        self::assertSame(
+            ['executable' => 'agent-loop', 'arguments' => ['workflow', 'status', 'ABC-123', '--format=json'], 'template' => false],
+            $manifest['verification']['action_invocation'] ?? null,
+        );
+        self::assertSame(RunPolicyEvaluation::KIND_COMMAND_TEMPLATE, $policy->nextActionKind);
+        self::assertStringStartsWith('agent-loop finish ABC-123 --reviewed-report-sha256 sha256:', $policy->nextAction);
     }
 
     /** Failed validation still goes first; the authority violation stays listed. */

@@ -893,11 +893,16 @@ final class RunManifestProjector
                 : null;
             $action = $this->closeReadinessAction($taskId, $readiness, $recallOutcomeDraft);
             $actionInvocation = $this->closeReadinessInvocation($taskId, $readiness);
-            if (($failure['gate'] ?? null) === 'learning_authority') {
+            if (
+                ($failure['gate'] ?? null) === 'learning_authority'
+                && in_array((new WorkflowReviewReportReader($this->rootPath))->detail($taskId)->lifecycleStatus, ['ok', 'warn'], true)
+            ) {
                 // A reserved standing: actor carries no authority, so a named
-                // actor records the decision again. The policy routes the same
-                // template (the Learning reference carries the same
-                // observations), so both name one command (#1252).
+                // actor records the decision again. finish --learning needs the
+                // exact current review acknowledged first (ok/warn), which is
+                // also when the policy reaches its Learning template; the
+                // Learning reference carries the same observations, so both
+                // name one command (#1252). Before that the review route leads.
                 $template = RunLearningDispositionTemplate::invocation($taskId, $this->reviewObservations($taskId, $run) !== []);
                 $action = RunLearningDispositionTemplate::action($template);
                 $actionInvocation = $template->toArray();
