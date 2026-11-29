@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace voku\AgentLoop\Workflow;
 
+use Closure;
 use RuntimeException;
 use voku\AgentLoop\Execution\ExecutionContextPolicy;
 use voku\AgentLoop\Execution\ExecutionEvidenceKind;
@@ -38,8 +39,17 @@ final readonly class WorkflowCloseReadinessInspector
     {
     }
 
-    public function inspect(TaskContract $contract, GovernedRun $run, Session $session): WorkflowCloseReadiness
-    {
+    /**
+     * @param (Closure(): ?RunLearningDecision)|null $learningDecisionReader reads the Run's Learning decision;
+     *        a caller that also projects the decision passes its own reader so
+     *        both use one read (#1340). Without one the decision is read here.
+     */
+    public function inspect(
+        TaskContract $contract,
+        GovernedRun $run,
+        Session $session,
+        ?Closure $learningDecisionReader = null,
+    ): WorkflowCloseReadiness {
         $nonWaivable = [];
 
         $bindingFailure = $this->runContractBindingFailure($run, $contract);
@@ -84,7 +94,9 @@ final readonly class WorkflowCloseReadinessInspector
         foreach ($boundary->integrityFailures() as $detail) {
             $nonWaivable[] = ['gate' => 'integrity', 'detail' => $detail];
         }
-        $learningDecision = (new RunLearningDecisionStore($learningRoot))->find($run->runId);
+        $learningDecision = $learningDecisionReader !== null
+            ? $learningDecisionReader()
+            : (new RunLearningDecisionStore($learningRoot))->find($run->runId);
         $learningAuthorityFailure = self::learningAuthorityFailure($learningDecision);
         if ($learningAuthorityFailure !== null) {
             // An authority violation, not stale evidence: no refresh can make
@@ -94,9 +106,12 @@ final readonly class WorkflowCloseReadinessInspector
             $nonWaivable[] = ['gate' => 'learning_authority', 'detail' => $learningAuthorityFailure];
         }
         $learningBindingFailure = self::bindingFailure($learningDecision, $boundary);
-        $staleLearningBinding = $learningBindingFailure === null ? null : ['gate' => 'integrity', 'detail' => $learningBindingFailure];
-        if ($staleLearningBinding !== null) {
-            $nonWaivable[] = $staleLearningBinding;
+        // The stale binding is identified by its position, never by its text
+        // (#1340); every array_unshift() below moves it one place back.
+        $staleLearningBindingPosition = null;
+        if ($learningBindingFailure !== null) {
+            $staleLearningBindingPosition = count($nonWaivable);
+            $nonWaivable[] = ['gate' => 'integrity', 'detail' => $learningBindingFailure];
         }
         if ($executionReviewFailure !== null && $executionStageInProgress) {
             // Resume the current execution stage (or its pending Attention),
@@ -106,6 +121,7 @@ final readonly class WorkflowCloseReadinessInspector
             // evidence, and finish refreshes session validation and the
             // blind-spot report once the pipeline is complete.
             array_unshift($nonWaivable, ['gate' => 'execution_review', 'detail' => $executionReviewFailure]);
+            $staleLearningBindingPosition = $staleLearningBindingPosition === null ? null : $staleLearningBindingPosition + 1;
         } elseif ($executionReviewFailure !== null) {
             // A pipeline that has not started or has no pending stage keeps
             // the established close ordering behind integrity failures.
@@ -120,11 +136,12 @@ final readonly class WorkflowCloseReadinessInspector
                         'gate' => 'validation',
                         'detail' => $validation['detail'] ?? 'current validation failed',
                     ]);
+                    $staleLearningBindingPosition = $staleLearningBindingPosition === null ? null : $staleLearningBindingPosition + 1;
                     break;
                 }
             }
 
-            return new WorkflowCloseReadiness($boundary, $nonWaivable, [], $validation['obligations'], $validation['passed_messages'], $staleLearningBinding);
+            return new WorkflowCloseReadiness($boundary, $nonWaivable, [], $validation['obligations'], $validation['passed_messages'], $staleLearningBindingPosition);
         }
 
         $failures = [];
@@ -573,14 +590,14 @@ final readonly class WorkflowCloseReadinessInspector
      * The Run manifest projects the same currentness so a decision bound to a
      * previous implementation is never projected as a current one; keeping a
      * single implementation keeps close readiness and the projection from
-     * drifting apart.
+     * drifting apart. The caller passes the decision it already read, so one
+     * projection reads it once.
      */
     public static function learningBindingFailure(
-        GovernedRun $run,
-        string $learningRoot,
+        RunLearningDecision $decision,
         PostExecutionEvidenceBoundary $boundary,
     ): ?string {
-        return self::bindingFailure((new RunLearningDecisionStore($learningRoot))->find($run->runId), $boundary);
+        return self::bindingFailure($decision, $boundary);
     }
 
     private static function bindingFailure(?RunLearningDecision $decision, PostExecutionEvidenceBoundary $boundary): ?string

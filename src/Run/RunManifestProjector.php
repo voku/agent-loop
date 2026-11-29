@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace voku\AgentLoop\Run;
 
+use Closure;
 use RuntimeException;
 use Throwable;
 use voku\AgentKanban\Config\BoardConfig;
@@ -154,6 +155,10 @@ final class RunManifestProjector
         // One read of the blind-spot report per projection: the review
         // reference and the verification alignment guard must agree.
         $reviewDetail = (new WorkflowReviewReportReader($this->rootPath))->detail($taskId);
+        // One read of the Run's Learning decision per projection (#1340):
+        // close readiness and the Learning reference share it, and a read
+        // failure is rethrown to each so both report it as before.
+        $learningDecisionReader = $this->learningDecisionReader($run);
         $references = [
             'board' => $this->boardReference($taskId, $contract, $run, $session, $disagreements),
             'session' => $this->sessionReference($session, $run),
@@ -167,13 +172,13 @@ final class RunManifestProjector
             'edit' => $this->editReference($taskId),
             'verification' => $closedRun !== null
                 ? $this->closedVerificationReference($closedRun)
-                : $this->verificationReference($taskId, $run, $contract, $session, $reviewDetail, $disagreements),
+                : $this->verificationReference($taskId, $run, $contract, $session, $reviewDetail, $learningDecisionReader, $disagreements),
             'review' => $closedRun !== null
                 ? $this->closedReviewReference($closedRun, $disagreements)
                 : $this->reviewReference($taskId, $reviewDetail, $disagreements),
             'learning' => $closedRun !== null
                 ? $this->closedLearningReference($closedRun)
-                : $this->learningReference($run, $contract, $session, $disagreements),
+                : $this->learningReference($run, $contract, $session, $learningDecisionReader, $disagreements),
             'outcome_lineage' => [
                 'owner' => 'agent-learning',
                 'state' => $run === null ? 'run_missing' : 'run_bound',
@@ -957,6 +962,7 @@ final class RunManifestProjector
         ?TaskContract $contract,
         ?Session $session,
         ReviewDetail $reviewDetail,
+        Closure $learningDecisionReader,
         array &$disagreements,
     ): array {
         $store = new RunVerificationReceiptStore($this->rootPath);
@@ -1067,7 +1073,7 @@ final class RunManifestProjector
             && !$session->ephemeral
         ) {
             try {
-                $readiness = (new WorkflowCloseReadinessInspector($this->rootPath))->inspect($contract, $run, $session);
+                $readiness = (new WorkflowCloseReadinessInspector($this->rootPath))->inspect($contract, $run, $session, $learningDecisionReader);
             } catch (Throwable $exception) {
                 $disagreements[] = [
                     'code' => 'verification.readiness_unreadable',
@@ -1455,14 +1461,14 @@ final class RunManifestProjector
         ?GovernedRun $run,
         ?TaskContract $contract,
         ?Session $session,
+        Closure $learningDecisionReader,
         array &$disagreements,
     ): array {
         if ($run === null) {
             return ['owner' => 'agent-learning', 'state' => 'unavailable', 'observation_mode' => 'checked'];
         }
         try {
-            $root = WorkflowLearningRoot::forRun($this->rootPath, $run);
-            $decision = (new RunLearningDecisionStore($root))->find($run->runId);
+            $decision = $learningDecisionReader();
         } catch (Throwable $exception) {
             $disagreements[] = [
                 'code' => 'learning.unreadable',
@@ -1508,8 +1514,10 @@ final class RunManifestProjector
 
         // The decision is authority for the evidence boundary it was taken on.
         // Projecting it as current after the implementation changed is what
-        // made close readiness and the canonical next action disagree.
-        $bindingFailure = $this->learningBindingFailure($run, $root, $contract, $session, $decision);
+        // made close readiness and the canonical next action disagree. The
+        // check reuses the decision read above instead of reading it again
+        // (#1340).
+        $bindingFailure = $this->learningBindingFailure($contract, $session, $decision);
         if ($bindingFailure !== null) {
             $reference['state'] = 'stale';
             $reference['reason'] = $bindingFailure;
@@ -1520,9 +1528,39 @@ final class RunManifestProjector
         return $reference;
     }
 
+    /**
+     * A reader that reads the Run's Learning decision at most once and returns
+     * (or rethrows) the same result on every call.
+     *
+     * @return Closure(): ?RunLearningDecision
+     */
+    private function learningDecisionReader(?GovernedRun $run): Closure
+    {
+        $read = false;
+        $decision = null;
+        $failure = null;
+
+        return function () use ($run, &$read, &$decision, &$failure): ?RunLearningDecision {
+            if ($run === null) {
+                return null;
+            }
+            if (!$read) {
+                $read = true;
+                try {
+                    $decision = (new RunLearningDecisionStore(WorkflowLearningRoot::forRun($this->rootPath, $run)))->find($run->runId);
+                } catch (Throwable $exception) {
+                    $failure = $exception;
+                }
+            }
+            if ($failure !== null) {
+                throw $failure;
+            }
+
+            return $decision;
+        };
+    }
+
     private function learningBindingFailure(
-        GovernedRun $run,
-        string $learningRoot,
         ?TaskContract $contract,
         ?Session $session,
         RunLearningDecision $decision,
@@ -1551,7 +1589,7 @@ final class RunManifestProjector
             return null;
         }
 
-        return WorkflowCloseReadinessInspector::learningBindingFailure($run, $learningRoot, $boundary);
+        return WorkflowCloseReadinessInspector::learningBindingFailure($decision, $boundary);
     }
 
     /** @return array<string, mixed> */
