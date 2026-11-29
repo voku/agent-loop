@@ -75,10 +75,19 @@ final readonly class GitHooksCli
     private function runTrust(array $tokens): int
     {
         $this->assertOnlyTrustOptions($tokens);
-        if (count(preg_grep('/^--config(?:=|$)/D', $tokens) ?: []) > 1) {
+        $configMentions = count(preg_grep('/^--config(?:=|$)/D', $tokens) ?: []);
+        if ($configMentions > 1) {
             throw new InvalidArgumentException('--config may be given once; trust was not recorded.');
         }
-        $configPath = $this->resolveConfigPath(OptionTokens::value($tokens, 'config'));
+        // The space-separated form keeps an empty value (`--config "$UNSET"`); treat it as missing.
+        $config = OptionTokens::value($tokens, 'config');
+        $config = $config === '' ? null : $config;
+        // A --config without a value (an unset shell variable) must not fall back to the default
+        // file: that would trust bytes the caller never named.
+        if ($config === null && $configMentions === 1) {
+            throw new InvalidArgumentException('--config needs a path; trust was not recorded.');
+        }
+        $configPath = $this->resolveConfigPath($config);
         // Count every occurrence, not only non-empty values: OptionTokens drops an empty value, so
         // `--expect-sha256= --expect-sha256=<hex>` or a bare option would otherwise slip through.
         $mentions = count(preg_grep('/^--expect-sha256(?:=|$)/D', $tokens) ?: []);
@@ -86,6 +95,7 @@ final readonly class GitHooksCli
             throw new InvalidArgumentException('--expect-sha256 may be given once; trust was not recorded.');
         }
         $expected = OptionTokens::value($tokens, 'expect-sha256');
+        $expected = $expected === '' ? null : $expected;
         if ($expected === null && $mentions === 1) {
             throw new InvalidArgumentException('--expect-sha256 needs the reviewed digest; trust was not recorded.');
         }
@@ -267,6 +277,8 @@ final readonly class GitHooksCli
         through the same validator and exits non-zero when one behaves differently.
         trust records the current hook config digest outside the checkout. Review the config before running it.
         --expect-sha256 records trust only when the file has exactly the reviewed bytes; a refusal names the current digest and records nothing.
+        trust refuses, recording nothing, an unknown option, a positional argument, a repeated option,
+        and a --config or --expect-sha256 without a value.
         TXT;
 
         if ($unknownCommand === '') {
