@@ -263,8 +263,8 @@ final readonly class HostCapabilityMatrix
     private static function claudeVerifiedHookMechanism(HostCapability $capability): string
     {
         return match ($capability) {
-            HostCapability::SessionBootstrap => 'Claude project settings SessionStart command hook; Claude 2.1.287 runtime proof observed the projected additionalContext exactly once in a fresh non-interactive claude -p startup request; resume, clear, compact, fork, and interactive workspace trust remain unclaimed',
-            HostCapability::SubagentBootstrap => 'Claude project settings SubagentStart command hook; Claude 2.1.287 runtime proof observed the projected additionalContext exactly once in a native foreground Agent child request of a non-interactive claude -p session; subagent read-only enforcement remains unsupported',
+            HostCapability::SessionBootstrap => 'Claude project settings SessionStart command hook; projection: adapter-declared; host consumption: Claude 2.1.287 runtime proof observed the projected additionalContext exactly once in a fresh non-interactive claude -p startup request; runtime enforcement: none claimed; unverified: resume, clear, compact, fork, interactive workspace trust, MCP authority',
+            HostCapability::SubagentBootstrap => 'Claude project settings SubagentStart command hook; projection: adapter-declared; host consumption: Claude 2.1.287 runtime proof observed the projected additionalContext exactly once in a native foreground Agent child request of a non-interactive claude -p session; runtime enforcement: none claimed, subagent read-only enforcement remains unsupported; unverified: interactive workspace trust, MCP authority',
             HostCapability::PreToolGuardrail => 'Claude project settings PreToolUse ^Bash$ command hook; Claude 2.1.287 runtime proof observed bounded alternate-publication deny enforcement under bypassPermissions',
             default => throw new InvalidArgumentException('Capability has no verified Claude hook runtime mechanism: ' . $capability->value),
         };
