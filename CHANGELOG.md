@@ -10,6 +10,8 @@
   - Re-planning needs the human's explicit decision for that exact revision: `workflow plan <task> --supersede --replan-rejected <revision> --by <human> ...`. `TaskContractStore::revise()` enforces it under the mutation lock for every caller, including plain `plan`, `--supersede`, `--add-scope` and direct API callers (new trailing `replanRejectedRevision` parameter). A missing, stale or mismatched revision, or the flag on a Contract that was not rejected, is refused and writes nothing; `workflow plan --format=json` reports a refused re-plan as `decision_required`, like `status` and `enter`. The result is an unapproved candidate; the rejected revision stays in history. The binding makes re-planning a deliberate, exact-revision step and refuses stale or blind attempts; it does not prove a human made the decision, since `--by` remains self-asserted attribution and the refusal names the command. Existing `revise()` callers that re-plan after a rejection now get a `RuntimeException` with code `TaskContractStore::REPLANNING_REQUIRES_HUMAN_DECISION`; voku/agent-ui's "Revise Contract" form is one and needs a follow-up before it consumes this release.
   - The approval card's "Reject" choice now says the task stays blocked until a human decides to re-plan it.
 
+- Setup subcommands use the canonical `setup` name in their own output (#1217 item 1): `[FAIL]`/`[OK]` lines such as `[FAIL] setup scaffold: …`, `[WARN] setup config: …` warnings from `.agent-loop/init.json`, command headers (`agent-loop setup status`), argument errors, and the next-step commands they emit (`vendor/bin/agent-loop setup install-assets …`, `setup sync-githooks …`, `setup host-status …`). Before, only the help text followed the invoked name and about 140 messages still said `init`. `agent-loop init` stays an identical alias, and help keeps naming the command it was invoked as. A host that matched the literal `init` prefix in these messages must match `setup`.
+
 ### Added
 
 - Contract approval cards show the declared behavior and acceptance criteria, both the previous and the current declaration, with attribution marked self-asserted. When the owner's note conflicts with unchanged criteria, the card tells the host to pause and ask; it infers no intent or approval (#1191, #1185).
@@ -34,7 +36,17 @@
 
 ### Dependencies
 
+- `voku/agent-map` is now required at `^0.25.3`, for the POSIX root fix above. The installed-consumer workflows pin 0.25.3.
+- The locked `voku/agent-recall-compiler` is 0.29.15. Its Context Explain Plan counts omitted agent-map edit-context candidates by reason instead of rendering a block per candidate, which shrinks large briefings. The constraint stays `^0.29.11`.
 - Lock `voku/agent-recall-compiler` 0.29.14: Recall no longer blocks every later compile when append-only outcome history names a guidance id that no longer exists (#1249).
+
+### Tests
+
+- The setup wizard's emitted `map build` command is now executed against a small PHP fixture with the PHPStan backend, and the test asserts a PHPStan-resolved cross-file property access, instead of comparing the command string only (#1217 item 2).
+
+### Development
+
+- A project PHPStan rule, `NoGitDirectoryShapeAliasRule`, reports a local `.git` path that is assigned and then passed straight to `is_dir()` in a `return` or `if` condition, the aliased form of the linked-worktree bug that `NoGitDirectoryShapeAssumptionRule` reports for literal paths (#457).
 
 ## [0.20.111] - 2026-11-28
 
@@ -42,14 +54,6 @@
 
 - `ExecutionGateway::observeProjection(string $taskId): ?ExecutionProjection` is the read-only counterpart of `projection()`, for hosts that render on GET. It returns null when nothing is prepared to project (no approved Contract, no current or a retired Run, no plan, or a plan without state) and never writes the ExecutionPlan or ExecutionState. Drifted or corrupt artifacts throw. `ExecutionStateStore::observeProjection(ExecutionPlan)` is the same for a known plan. Before, a dashboard that needed the current stage, attempt or Attention could only call `projection()`, which prepares and persists missing artifacts (voku/agent-ui#189).
 - A project can persist its map scope as project-relative `map.paths` in `.agent-loop/init.json`. Ordinary `map build` uses them unless the CLI passes an explicit scope, and governed Run map preparation adds them to the approved task scope while keeping existing Map coverage. Paths are validated against existing directories below the project root: empty, malformed, missing, traversal, absolute and escaping-symlink paths are rejected, and valid dot-prefixed directories such as `.source` are allowed. `init recommend` and the setup wizard (version 3) show the current and proposed scope as a reviewable config fragment and write nothing. Unconfigured projects keep agent-map's defaults (#1221, part of #1208).
-
-### Changed
-
-- Setup subcommands use the canonical `setup` name in their own output (#1217 item 1): `[FAIL]`/`[OK]` lines such as `[FAIL] setup scaffold: …`, `[WARN] setup config: …` warnings from `.agent-loop/init.json`, command headers (`agent-loop setup status`), argument errors, and the next-step commands they emit (`vendor/bin/agent-loop setup install-assets …`, `setup sync-githooks …`, `setup host-status …`). Before, only the help text followed the invoked name and about 140 messages still said `init`. `agent-loop init` stays an identical alias, and help keeps naming the command it was invoked as. A host that matched the literal `init` prefix in these messages must match `setup`.
-
-### Tests
-
-- The setup wizard's emitted `map build` command is now executed against a small PHP fixture with the PHPStan backend, and the test asserts a PHPStan-resolved cross-file property access, instead of comparing the command string only (#1217 item 2).
 
 ### Changed
 
