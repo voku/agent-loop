@@ -277,8 +277,16 @@ final class UnreadableSessionRecoveryTest extends TestCase
         [$exit, $result] = $this->json(fn (): int => (new HostFrontDoorCommand($this->root))->run('quick', ['QK-1', 'Tweak Foo.', '--file=src/Foo.php', '--format=json']));
 
         self::assertSame(1, $exit);
+        self::assertSame('quick.failed', $result['error']['code'] ?? null);
         self::assertArrayNotHasKey('unreadable_sessions', $result);
         self::assertStringNotContainsString('rerun: agent-loop quick', $result['next_action']);
+
+        [$textExit, $stdout, $stderr] = $this->cli('quick', 'QK-2', 'Tweak Foo.', '--file=src/Foo.php');
+        self::assertSame(1, $textExit, $stderr);
+        self::assertStringContainsString('[FAIL] quick', $stderr);
+        self::assertStringContainsString('unreadable Session metadata', $stderr, 'quick must fail on the unreadable Session, not for another reason.');
+        // Text mode prints `rerun <command> once ...` without the JSON form's colon: forbid any quick rerun.
+        self::assertStringNotContainsString('agent-loop quick', $stdout . $stderr);
     }
 
     public function testAHealthyEnterHasNoRecovery(): void

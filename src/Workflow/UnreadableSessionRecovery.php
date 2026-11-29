@@ -78,12 +78,7 @@ final readonly class UnreadableSessionRecovery
     public function unreadableSessions(): array
     {
         return array_map(
-            static fn (UnreadableSessionEntry $entry): array => [
-                'id' => $entry->id,
-                'path' => $entry->path,
-                'metadata_path' => $entry->metadataPath,
-                'reason' => $entry->reason,
-            ],
+            static fn (UnreadableSessionEntry $entry): array => $entry->toArray(),
             $this->failure->entries,
         );
     }
