@@ -122,6 +122,30 @@ final class CloseReadinessPipelineCompletionTest extends TestCase
         self::assertCount(2, $this->validationEvidence());
     }
 
+    /**
+     * GH-1142 item 3: once the pipeline is complete, the host work must not
+     * ask for the pipeline again; while a stage is pending, the manifest
+     * projects that stage from the bound execution state.
+     */
+    public function testHostWorkAfterACompletedPipelineSaysItIsCompleteInsteadOfNamingItsStages(): void
+    {
+        $pending = (new RunManifestProjector($this->run->root))->project('VER-1')->references['execution_plan'] ?? null;
+        self::assertIsArray($pending);
+        self::assertSame('prepared', $pending['state'] ?? null);
+        self::assertSame(['state' => 'in_progress', 'current_stage' => 'verify'], $pending['pipeline'] ?? null);
+
+        self::assertTrue((new ExecutionGateway($this->run->root))->runDeterministicStage('VER-1', 'verify', $this->run->workspace)->complete());
+        $this->adoptCandidate();
+
+        $manifest = (new RunManifestProjector($this->run->root))->project('VER-1');
+        self::assertSame(['state' => 'complete'], $manifest->references['execution_plan']['pipeline'] ?? null);
+        self::assertSame('host_work', $manifest->nextActionKind, $manifest->nextAction);
+        self::assertSame(
+            'perform the approved host-native implementation for VER-1 before calling agent-loop finish VER-1; the surgical execution pipeline of this Run is already complete',
+            $manifest->nextAction,
+        );
+    }
+
     private function policy(): RunPolicyEvaluation
     {
         return (new RunPolicyEvaluator())->evaluateManifest((new RunManifestProjector($this->run->root))->project('VER-1'));

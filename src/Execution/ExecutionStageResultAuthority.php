@@ -86,22 +86,22 @@ final readonly class ExecutionStageResultAuthority
             // Validation references are the Contract commands verify executed on the candidate (each asserted current
             // above); the consistency check itself is never one of them, and verify produces no artifacts.
             if ($result->artifactReferences !== []) {
-                throw new RuntimeException('EVIDENCE_MISMATCH: deterministic verification cannot claim artifacts.');
+                throw new StageResultRejected('EVIDENCE_MISMATCH: deterministic verification cannot claim artifacts.');
             }
             if ($stage->id === 'verify' && $result->outcome === StageOutcome::PASS && count($result->consistencyReferences) !== 1) {
-                throw new RuntimeException('MISSING_EVIDENCE: deterministic verification requires one current owner consistency receipt.');
+                throw new StageResultRejected('MISSING_EVIDENCE: deterministic verification requires one current owner consistency receipt.');
             }
             if (ExecutionProfile::isCandidateValidationStage($stage->id) && $result->consistencyReferences !== []) {
-                throw new RuntimeException('EVIDENCE_MISMATCH: candidate validation cannot claim final consistency evidence.');
+                throw new StageResultRejected('EVIDENCE_MISMATCH: candidate validation cannot claim final consistency evidence.');
             }
             if (ExecutionProfile::isCandidateValidationStage($stage->id) && $result->outcome === StageOutcome::PASS) {
                 $contract = (new TaskContractStore($this->rootPath))->load($plan->taskId);
                 if ($validationCommands !== $contract->validation) {
-                    throw new RuntimeException('MISSING_EVIDENCE: pre-review validation requires each declared Contract command in order.');
+                    throw new StageResultRejected('MISSING_EVIDENCE: pre-review validation requires each declared Contract command in order.');
                 }
             }
         } elseif ($result->consistencyReferences !== []) {
-            throw new RuntimeException('EVIDENCE_MISMATCH: only deterministic stages may submit consistency receipts.');
+            throw new StageResultRejected('EVIDENCE_MISMATCH: only deterministic stages may submit consistency receipts.');
         }
     }
 
@@ -131,7 +131,7 @@ final readonly class ExecutionStageResultAuthority
             throw $notValidation;
         }
         if (!str_starts_with($reused->sourceReference, 'reused:')) {
-            throw new RuntimeException('EVIDENCE_MISMATCH: reused validation does not name its identity receipt.');
+            throw new StageResultRejected('EVIDENCE_MISMATCH: reused validation does not name its identity receipt.');
         }
         $identityReference = substr($reused->sourceReference, strlen('reused:'));
 
@@ -143,7 +143,7 @@ final readonly class ExecutionStageResultAuthority
             }
         }
         if ($latest === null || $latest->outcome !== StageOutcome::PASS || $latest->candidateRevision !== $result->candidateRevision) {
-            throw new RuntimeException('STALE_EVIDENCE: reused validation requires a passing candidate validation of this candidate.');
+            throw new StageResultRejected('STALE_EVIDENCE: reused validation requires a passing candidate validation of this candidate.');
         }
         $identity = $evidence->assertCurrent(
             $identityReference,
@@ -154,7 +154,7 @@ final readonly class ExecutionStageResultAuthority
             $result->candidateRevision,
         );
         if (!hash_equals($reused->sourceDigest, 'sha256:' . hash('sha256', $identity->sourceReference . "\0" . $identityReference))) {
-            throw new RuntimeException('EVIDENCE_MISMATCH: reused validation does not match its identity receipt.');
+            throw new StageResultRejected('EVIDENCE_MISMATCH: reused validation does not match its identity receipt.');
         }
 
         return $identity->sourceReference;
@@ -205,10 +205,10 @@ final readonly class ExecutionStageResultAuthority
         }
         $capabilities = $stage->roleId === null ? [] : $plan->role($stage->roleId)->requiredCapabilities;
         if (!in_array('review', $capabilities, true) && !in_array('architecture-review', $capabilities, true)) {
-            throw new RuntimeException('EVIDENCE_MISMATCH: only review stages may record observations.');
+            throw new StageResultRejected('EVIDENCE_MISMATCH: only review stages may record observations.');
         }
         if ($result->outcome !== StageOutcome::PASS) {
-            throw new RuntimeException('EVIDENCE_MISMATCH: observations record non-blocking findings of a passing review; a blocking finding is changes_required.');
+            throw new StageResultRejected('EVIDENCE_MISMATCH: observations record non-blocking findings of a passing review; a blocking finding is changes_required.');
         }
     }
 
@@ -227,7 +227,7 @@ final readonly class ExecutionStageResultAuthority
             return;
         }
         if ($result->contextId === null) {
-            throw new RuntimeException(
+            throw new StageResultRejected(
                 'MISSING_CONTEXT_EVIDENCE: stage ' . $stage->id
                 . ' requires an observable host context id for independent-review lineage.',
             );
@@ -244,13 +244,13 @@ final readonly class ExecutionStageResultAuthority
 
             $predecessor = $this->latestAcceptedResultForStage($state, $requiredStageId);
             if (!$predecessor instanceof StageResult || $predecessor->contextId === null) {
-                throw new RuntimeException(
+                throw new StageResultRejected(
                     'MISSING_CONTEXT_EVIDENCE: fresh stage ' . $stage->id
                     . ' cannot prove isolation from predecessor ' . $requiredStageId . '.',
                 );
             }
             if (hash_equals($predecessor->contextId, $result->contextId)) {
-                throw new RuntimeException(
+                throw new StageResultRejected(
                     'CONTEXT_REUSE_FORBIDDEN: fresh stage ' . $stage->id
                     . ' reused predecessor context ' . $requiredStageId . '.',
                 );
@@ -267,7 +267,7 @@ final readonly class ExecutionStageResultAuthority
             }
             $priorStage = $plan->stage($prior->stageId);
             if ($priorStage->kind === ExecutionStageKind::AGENT && $priorStage->mayMutate) {
-                throw new RuntimeException(
+                throw new StageResultRejected(
                     'CONTEXT_REUSE_FORBIDDEN: fresh stage ' . $stage->id
                     . ' reused mutating context ' . $prior->stageId . '.',
                 );
@@ -314,7 +314,7 @@ final readonly class ExecutionStageResultAuthority
             return;
         }
 
-        throw new RuntimeException(
+        throw new StageResultRejected(
             'CANDIDATE_MISMATCH: ' . $stage->id . ' completed with the exact candidate that ' . $rejected->stageId
             . ' rejected and without rebuttal evidence, so another review round would repeat the same candidate. '
             . 'Continue by registering a changed candidate (--workspace <path>), or dispute the finding by submitting '
@@ -398,7 +398,7 @@ final readonly class ExecutionStageResultAuthority
                 }
             }
             if (!$citesCurrentCandidateFile) {
-                throw new RuntimeException(
+                throw new StageResultRejected(
                     'MISSING_EVIDENCE: review stage ' . $stage->id
                     . ' must cite current candidate files before returning ' . $result->outcome->value . '.',
                 );
@@ -420,7 +420,7 @@ final readonly class ExecutionStageResultAuthority
         array $artifactClaims,
     ): void {
         if ($plan->baseCommit === null) {
-            throw new RuntimeException('MISSING_EVIDENCE: review PASS is not bound to the governed Git candidate.');
+            throw new StageResultRejected('MISSING_EVIDENCE: review PASS is not bound to the governed Git candidate.');
         }
         if (hash_equals($plan->baseCommit, $result->candidateRevision)) {
             $candidateTree = $plan->baseCommit;
@@ -431,7 +431,7 @@ final readonly class ExecutionStageResultAuthority
         ) === 1) {
             $candidateTree = $matches[1];
         } else {
-            throw new RuntimeException('MISSING_EVIDENCE: review PASS is not bound to the governed Git candidate.');
+            throw new StageResultRejected('MISSING_EVIDENCE: review PASS is not bound to the governed Git candidate.');
         }
 
         $root = realpath($this->rootPath);
@@ -480,7 +480,7 @@ final readonly class ExecutionStageResultAuthority
         $changed = array_values(array_filter(explode("\0", $changedOutput), static fn (string $path): bool => $path !== ''));
         $missing = array_values(array_filter($changed, static fn (string $path): bool => !isset($reviewed[$path]) && !isset($excluded[$path])));
         if ($missing !== []) {
-            throw new RuntimeException(
+            throw new StageResultRejected(
                 'MISSING_EVIDENCE: review PASS must cite every changed candidate file or declare an explicit justified exclusion; missing: '
                 . implode(', ', $missing),
             );
@@ -494,17 +494,17 @@ final readonly class ExecutionStageResultAuthority
         ExecutionEvidenceClaim $claim,
     ): void {
         if ($stage->kind !== ExecutionStageKind::AGENT || !$stage->mayMutate) {
-            throw new RuntimeException('CANDIDATE_MISMATCH: candidate observations are accepted only for mutating agent stages.');
+            throw new StageResultRejected('CANDIDATE_MISMATCH: candidate observations are accepted only for mutating agent stages.');
         }
         if (!hash_equals($state->candidateRevision, $claim->sourceReference)) {
-            throw new RuntimeException('STALE_CANDIDATE: candidate observation does not derive from the current governed candidate.');
+            throw new StageResultRejected('STALE_CANDIDATE: candidate observation does not derive from the current governed candidate.');
         }
         if (hash_equals($state->candidateRevision, $claim->candidateRevision)) {
-            throw new RuntimeException('CANDIDATE_MISMATCH: unchanged candidate state does not require an external candidate observation.');
+            throw new StageResultRejected('CANDIDATE_MISMATCH: unchanged candidate state does not require an external candidate observation.');
         }
         $expectedDigest = $this->candidateObservationDigest($state->candidateRevision, $claim->candidateRevision);
         if (!hash_equals($expectedDigest, $claim->sourceDigest)) {
-            throw new RuntimeException('EVIDENCE_MISMATCH: candidate observation digest does not match its candidate lineage.');
+            throw new StageResultRejected('EVIDENCE_MISMATCH: candidate observation digest does not match its candidate lineage.');
         }
 
         $this->assertCandidateObject($plan, $claim->candidateRevision);
@@ -527,13 +527,13 @@ final readonly class ExecutionStageResultAuthority
             && $candidateRevision === $lastRecovery['previous_candidate_revision']
             && $outcome !== null
             && !in_array($outcome, [StageOutcome::BLOCKED, StageOutcome::NEEDS_CLARIFICATION, StageOutcome::FAILED], true)) {
-            throw new RuntimeException('CANDIDATE_MISMATCH: recovered build must register a changed candidate before it can complete.');
+            throw new StageResultRejected('CANDIDATE_MISMATCH: recovered build must register a changed candidate before it can complete.');
         }
         if (hash_equals($state->candidateRevision, $candidateRevision)) {
             return;
         }
         if (!$stage->mayMutate) {
-            throw new RuntimeException('CANDIDATE_MISMATCH: non-mutating stage cannot change the governed candidate identity.');
+            throw new StageResultRejected('CANDIDATE_MISMATCH: non-mutating stage cannot change the governed candidate identity.');
         }
 
         $this->assertCandidateObject($plan, $candidateRevision);
@@ -584,14 +584,14 @@ final readonly class ExecutionStageResultAuthority
     {
         $baseCommit = $plan->baseCommit;
         if ($baseCommit === null || preg_match('/^[0-9a-f]{40,64}$/', $baseCommit) !== 1) {
-            throw new RuntimeException('STALE_CANDIDATE: mutating stage has no exact governed base commit.');
+            throw new StageResultRejected('STALE_CANDIDATE: mutating stage has no exact governed base commit.');
         }
         if (preg_match(
             '/^git-tree-v1:' . preg_quote($baseCommit, '/') . ':([0-9a-f]{40}|[0-9a-f]{64})$/',
             $candidateRevision,
             $matches,
         ) !== 1) {
-            throw new RuntimeException('STALE_CANDIDATE: candidate identity is not a content-addressed Git tree bound to the governed base commit.');
+            throw new StageResultRejected('STALE_CANDIDATE: candidate identity is not a content-addressed Git tree bound to the governed base commit.');
         }
 
         $this->assertTreeObject($matches[1]);
@@ -640,35 +640,35 @@ final readonly class ExecutionStageResultAuthority
             $stage = $plan->stage($claim->stageId);
             $capabilities = $stage->roleId === null ? [] : $plan->role($stage->roleId)->requiredCapabilities;
             if (!in_array('review', $capabilities, true) && !in_array('architecture-review', $capabilities, true)) {
-                throw new RuntimeException('EVIDENCE_MISMATCH: base-file evidence is accepted only for review stages.');
+                throw new StageResultRejected('EVIDENCE_MISMATCH: base-file evidence is accepted only for review stages.');
             }
             $treeish = $plan->baseCommit
-                ?? throw new RuntimeException('STALE_EVIDENCE: deleted-file evidence has no governed Git base.');
+                ?? throw new StageResultRejected('STALE_EVIDENCE: deleted-file evidence has no governed Git base.');
             $candidateTree = $this->candidateTreeish($plan, $claim->candidateRevision);
             $relativePath = substr($claim->sourceReference, strlen($basePrefix));
         } elseif (str_starts_with($claim->sourceReference, $exclusionPrefix)) {
             $stage = $plan->stage($claim->stageId);
             $capabilities = $stage->roleId === null ? [] : $plan->role($stage->roleId)->requiredCapabilities;
             if (!in_array('review', $capabilities, true) && !in_array('architecture-review', $capabilities, true)) {
-                throw new RuntimeException('EVIDENCE_MISMATCH: excluded-file evidence is accepted only for review stages.');
+                throw new StageResultRejected('EVIDENCE_MISMATCH: excluded-file evidence is accepted only for review stages.');
             }
             $treeish = $this->candidateTreeish($plan, $claim->candidateRevision);
             $relativePath = substr($claim->sourceReference, strlen($exclusionPrefix));
         } else {
-            throw new RuntimeException('EVIDENCE_MISMATCH: external artifact evidence must reference a candidate, deleted base, or excluded file.');
+            throw new StageResultRejected('EVIDENCE_MISMATCH: external artifact evidence must reference a candidate, deleted base, or excluded file.');
         }
         if (preg_match('/^[0-9a-f]{40,64}$/', $treeish) !== 1) {
-            throw new RuntimeException('STALE_EVIDENCE: artifact source is not bound to an exact Git object.');
+            throw new StageResultRejected('STALE_EVIDENCE: artifact source is not bound to an exact Git object.');
         }
         if ($relativePath === ''
             || str_starts_with($relativePath, '/')
             || str_contains($relativePath, "\0")
             || str_contains($relativePath, '\\')) {
-            throw new RuntimeException('EVIDENCE_MISMATCH: artifact evidence uses an invalid workspace-relative path.');
+            throw new StageResultRejected('EVIDENCE_MISMATCH: artifact evidence uses an invalid workspace-relative path.');
         }
         foreach (explode('/', $relativePath) as $segment) {
             if ($segment === '' || $segment === '.' || $segment === '..') {
-                throw new RuntimeException('EVIDENCE_MISMATCH: artifact evidence uses an unsafe workspace-relative path.');
+                throw new StageResultRejected('EVIDENCE_MISMATCH: artifact evidence uses an unsafe workspace-relative path.');
             }
         }
 
@@ -714,7 +714,7 @@ final readonly class ExecutionStageResultAuthority
         }
         $actualDigest = 'sha256:' . hash_final($hash);
         if (!hash_equals($actualDigest, $claim->sourceDigest)) {
-            throw new RuntimeException('EVIDENCE_MISMATCH: artifact digest does not match the governed candidate content.');
+            throw new StageResultRejected('EVIDENCE_MISMATCH: artifact digest does not match the governed candidate content.');
         }
     }
 
@@ -740,7 +740,7 @@ final readonly class ExecutionStageResultAuthority
         fclose($pipes[2]);
         $exit = proc_close($process);
         if ($exit === 0) {
-            throw new RuntimeException('EVIDENCE_MISMATCH: git-base-file evidence is valid only when the path is absent from the candidate.');
+            throw new StageResultRejected('EVIDENCE_MISMATCH: git-base-file evidence is valid only when the path is absent from the candidate.');
         }
     }
 
@@ -748,7 +748,7 @@ final readonly class ExecutionStageResultAuthority
     {
         $baseCommit = $plan->baseCommit;
         if ($baseCommit === null || preg_match('/^[0-9a-f]{40,64}$/', $baseCommit) !== 1) {
-            throw new RuntimeException('STALE_EVIDENCE: artifact evidence has no exact governed Git base.');
+            throw new StageResultRejected('STALE_EVIDENCE: artifact evidence has no exact governed Git base.');
         }
         if (hash_equals($baseCommit, $candidateRevision)) {
             return $baseCommit;
@@ -758,7 +758,7 @@ final readonly class ExecutionStageResultAuthority
             $candidateRevision,
             $matches,
         ) !== 1) {
-            throw new RuntimeException('STALE_EVIDENCE: artifact evidence candidate is not bound to the governed Git base.');
+            throw new StageResultRejected('STALE_EVIDENCE: artifact evidence candidate is not bound to the governed Git base.');
         }
 
         return $matches[1];
