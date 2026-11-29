@@ -607,6 +607,49 @@ final class ExecutionCompletedPipelineRecoveryTest extends TestCase
         self::assertSame([$scopePath . '/Record.php'], $changedFiles);
     }
 
+    public function testRecoveryRejectsDescendantOfCarriedFocusedTestFileCreatedAsDirectoryInCandidate(): void
+    {
+        $this->completeRun();
+        $previousCandidate = $this->currentCandidateRevision();
+        $focusedTest = 'tests/FooTest.php';
+        self::assertTrue(mkdir($this->run->root . '/' . $focusedTest, 0o775, true));
+        self::assertNotFalse(file_put_contents($this->run->root . '/' . $focusedTest . '/extra.php', "<?php\n"));
+        $candidate = $this->currentCandidateRevision();
+        $plan = (new ExecutionPlanStore($this->run->root))->load('VER-1');
+        $contract = $this->contractWithScope(['src/Foo.php', $focusedTest], $this->focusedTestScopeExtension([$focusedTest]));
+
+        $this->expectException(RuntimeException::class);
+        $this->expectExceptionMessage('CANDIDATE_SCOPE_MISMATCH: changed files are outside approved Contract scope: ' . $focusedTest . '/extra.php');
+
+        (new CompletedPipelineRecovery($this->run->root))->candidateChangedFilesWithinApprovedScope(
+            $plan,
+            $contract,
+            $previousCandidate,
+            $candidate,
+        );
+    }
+
+    public function testRecoveryAllowsExactCarriedFocusedTestFile(): void
+    {
+        $this->completeRun();
+        $previousCandidate = $this->currentCandidateRevision();
+        $focusedTest = 'tests/FooTest.php';
+        self::assertTrue(mkdir($this->run->root . '/tests', 0o775, true));
+        self::assertNotFalse(file_put_contents($this->run->root . '/' . $focusedTest, "<?php\n"));
+        $candidate = $this->currentCandidateRevision();
+        $plan = (new ExecutionPlanStore($this->run->root))->load('VER-1');
+        $contract = $this->contractWithScope(['src/Foo.php', $focusedTest], $this->focusedTestScopeExtension([$focusedTest]));
+
+        $changedFiles = (new CompletedPipelineRecovery($this->run->root))->candidateChangedFilesWithinApprovedScope(
+            $plan,
+            $contract,
+            $previousCandidate,
+            $candidate,
+        );
+
+        self::assertSame([$focusedTest], $changedFiles);
+    }
+
     public function testRecoveredBuildRejectsSymlinkAtApprovedExactFileBeforeMutation(): void
     {
         [$gateway, , $build] = $this->completeRun();
@@ -1010,8 +1053,26 @@ final class ExecutionCompletedPipelineRecoveryTest extends TestCase
         self::fail('Expected accepted result for stage ' . $stageId . '.');
     }
 
-    /** @param list<string> $scope */
-    private function contractWithScope(array $scope): TaskContract
+    /**
+     * @param list<string> $paths
+     *
+     * @return array{kind: string, paths: list<string>, patterns: list<string>, added_by: string}
+     */
+    private function focusedTestScopeExtension(array $paths): array
+    {
+        return [
+            'kind' => TaskContract::SCOPE_EXTENSION_FOCUSED_TESTS,
+            'paths' => $paths,
+            'patterns' => ['tests/*Test.php'],
+            'added_by' => 'test-builder',
+        ];
+    }
+
+    /**
+     * @param list<string> $scope
+     * @param array{kind: string, paths: list<string>, patterns: list<string>, added_by: string}|null $scopeExtension
+     */
+    private function contractWithScope(array $scope, ?array $scopeExtension = null): TaskContract
     {
         $contract = (new TaskContractStore($this->run->root))->load('VER-1');
 
@@ -1036,6 +1097,7 @@ final class ExecutionCompletedPipelineRecoveryTest extends TestCase
             approvedAt: $contract->approvedAt,
             acceptanceCriteria: $contract->acceptanceCriteria,
             acceptanceObservations: $contract->acceptanceObservations,
+            scopeExtension: $scopeExtension,
         );
     }
 }
