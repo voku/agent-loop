@@ -19,6 +19,7 @@ use voku\AgentLoop\Workflow\TaskContractStore;
 use voku\AgentLoop\Workflow\HumanReviewDiff;
 use voku\AgentLoop\Workflow\HumanReviewHtmlRenderer;
 use voku\AgentLoop\Workflow\WorkflowCloseReadinessInspector;
+use voku\AgentLoop\Workflow\WorkflowLearningRecorder;
 use voku\AgentLoop\Workflow\WorkflowReportCommand;
 use voku\AgentLoop\Workflow\WorkflowValidationRunner;
 use voku\AgentSession\Session;
@@ -313,6 +314,46 @@ final class WorkflowFinishValidationReuseTest extends TestCase
 
             self::assertSame(2, $this->executions($first));
             self::assertSame(2, $this->executions($second), 'the second command executes after the first did');
+        } finally {
+            $fixture->remove();
+        }
+    }
+
+    public function testALearningTestResultForAReusedPassSaysItWasNotExecuted(): void
+    {
+        $fixture = new VerifyStageRunFixture(inPlace: true);
+        try {
+            $command = $this->countingCommand($this->counter());
+            $this->completePipeline($fixture, [$command]);
+            $this->runFinishValidation($fixture);
+
+            $reused = $this->selection($fixture)->currentFor($command);
+            self::assertNotNull($reused);
+            self::assertSame(WorkflowValidationRunner::RECORDED_BY_REUSED, $reused->recordedBy);
+            $summary = WorkflowLearningRecorder::testResultSummary($reused);
+            self::assertStringStartsNotWith('Observed', $summary, 'finish did not observe a pass it reused');
+            self::assertStringStartsWith('Reused, not executed: recorded passed with exit code 0 for implementation ' . $reused->implementationSnapshot . ' by ' . WorkflowValidationRunner::RECORDED_BY_REUSED . '. reused, not executed: pre-review-validation attempt 1 passed it', $summary);
+        } finally {
+            $fixture->remove();
+        }
+    }
+
+    public function testALearningTestResultForAnExecutedPassIsUnchanged(): void
+    {
+        $fixture = new VerifyStageRunFixture(inPlace: true);
+        try {
+            $command = $this->countingCommand($this->counter());
+            $fixture->enterWith(ExecutionProfileName::MANUAL, [$command]);
+            file_put_contents($fixture->root . '/src/Foo.php', self::VALID);
+            $this->runFinishValidation($fixture);
+
+            $executed = $this->selection($fixture)->currentFor($command);
+            self::assertNotNull($executed);
+            self::assertSame('agent-loop.finish', $executed->recordedBy);
+            self::assertSame(
+                'Observed passed with exit code 0 for implementation ' . $executed->implementationSnapshot . '.',
+                WorkflowLearningRecorder::testResultSummary($executed),
+            );
         } finally {
             $fixture->remove();
         }
