@@ -1,5 +1,7 @@
 ## [Unreleased]
 
+## [0.21.2] - 2026-11-29
+
 ### Added
 
 - The completion-protocol template of a review stage (role capability `review` or `architecture-review`, the same predicate `ExecutionStageResultAuthority` uses to accept observations) now shows an `observations` list, and the review instruction names it next to `--observation` (#1120). A marker-driven reviewer, as under agent-loop-runner, therefore gets one instruction for recording non-blocking findings so that finish can route them to Learning. Before, the instruction named only `--observation` on `pipeline submit` while the marker template had no place for them. Other stages keep the four-field template. A Runner-driven review needs agent-loop-runner 0.1.14 or later; earlier Runner versions refuse the extra key.
@@ -20,6 +22,7 @@
 
 ### Tests
 
+- CI now fails when a released CHANGELOG section differs from its tag. `tools/verify-released-changelog.php` compares everything from the newest tagged version heading to the end of the file with `CHANGELOG.md` at that tag, so an entry that Git merged into an already released section (four times on 2026-11-29) is caught before merge. Untagged release-prep sections are skipped.
 - The Docker image smoke workflow now runs `docker/test-dotfiles-profile.sh` inside the agent-loop image through the entrypoint (`--exec`), and the script checks that the bundled agent-dotfiles helpers survive an `sh -c 'exec bash …'` hop, where a POSIX shell drops exported Bash functions. Before, the script was never run in CI and crossed only Bash-to-Bash boundaries, so it could not detect a lost restore loop. On every run a negative control mounts a copy of `docker/container-bash-env.sh` without that restore loop and requires the check to fail at the `sh` boundary (#1305).
 - `CloseReadinessPipelineCompletionTest` can now fail on its first phase. The candidate is adopted and a blind-spot report is prepared while the verify stage is still pending, so the stale validation could be reconciled at that point. Before, the base pass was still current there, and `finish` would not have re-run it either way. A stale Learning binding with a not-started pipeline now pins the exact policy next action. The reserved-actor fixture records the decision through agent-learning and rewrites only `decided_by`, instead of hand-writing the whole private JSON. Each tightened assertion was checked by a deliberate mutation of the inspector, projector, `finish` reconciliation or `workflow close` (12 mutations, all caught); the old first phase let two of them pass (#1252).
 

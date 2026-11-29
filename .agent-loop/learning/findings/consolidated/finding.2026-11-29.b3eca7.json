@@ -26,6 +26,8 @@
     "validated_conclusion": "Where a JSON document must be an object, check the top-level shape with the non-associative decode (instanceof stdClass), and reuse that decode rather than decoding again.",
     "confidence": "high",
     "validation_status": "validated",
-    "status": "validated",
-    "sensitivity": "internal"
+    "status": "consolidated",
+    "sensitivity": "internal",
+    "validated_by": "Lars Moelleken",
+    "validated_at": "2026-11-29T11:16:45+00:00"
 }

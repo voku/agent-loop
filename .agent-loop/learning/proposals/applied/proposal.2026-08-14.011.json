@@ -7,7 +7,7 @@
     ],
     "reason": "Running the Learning pipeline for the first time broke the self-dogfood runner, because the runner detected finding evidence by directory rather than by identity and a consolidated finding leaves validated/. The scope is the runner itself, which is the only place this detection exists, and the rule generalises to any evidence check written against a lifecycle-managed artifact's current location.",
     "remaining_uncertainty": [],
-    "status": "approved",
+    "status": "applied",
     "proposed_by": "consolidation",
     "approved_by": "voku",
     "approved_at": "2026-08-14T09:49:11+00:00",
@@ -29,5 +29,20 @@
         "given": "a finding that has been consolidated and therefore moved out of findings/validated/",
         "when": "a gate detects recorded findings by watching only the validated/ directory",
         "then": "the gate sees no findings for a change whose whole subject was recording them, and selects a status it cannot satisfy"
+    },
+    "applied_by": "Lars Moelleken",
+    "applied_at": "2026-11-29T11:16:45+00:00",
+    "commit": "fcc56948b00d565054177124f7795cd2eed75ed2",
+    "applied_validation": {
+        "command": "grep -F <proposal new> MEMORY.md",
+        "status": "passed",
+        "exit_code": 0,
+        "commit": "fcc56948b00d565054177124f7795cd2eed75ed2",
+        "target_source_ref": "MEMORY.md",
+        "target_content_hash": "0ba29a35fba8f91f4ba2dd0e1cfea088aedb375a5ed7fd4922d996c0e97d8f2d",
+        "summary": "Exact approved wording of proposal.2026-08-14.011 is present in MEMORY.md as of fcc56948b00d565054177124f7795cd2eed75ed2 (Dream follow-up 2026-11-29, maintainer-approved).",
+        "evidence": [
+            "vendor/bin/agent-loop learn validate"
+        ]
     }
 }

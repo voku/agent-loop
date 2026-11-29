@@ -168,6 +168,11 @@ jobs:
       - name: Assert exact source checkout
         shell: bash
         run: test "$(git rev-parse HEAD)" = "$CI_EXACT_HEAD"
+      - name: Released CHANGELOG sections match their tag
+        shell: bash
+        run: |
+          git fetch --quiet --tags origin
+          php tools/verify-released-changelog.php
       - name: Classify Self-Shape applicability
         id: self-shape-scope
         shell: bash
