@@ -92,7 +92,7 @@ final class InitSyncGitHooksCommandTest extends TestCase
     {
         self::assertSame(0, $this->runGitHooksSync([])['exit']);
 
-        foreach (['post-merge', 'post-checkout', 'pre-commit', 'commit-msg', 'agent-map-refresh.sh', 'lib/agent-loop-hooks.sh'] as $hook) {
+        foreach (['post-merge', 'post-checkout', 'post-commit', 'pre-commit', 'commit-msg', 'agent-map-refresh.sh', 'lib/agent-loop-hooks.sh'] as $hook) {
             exec('bash -n ' . escapeshellarg($this->root . '/.githooks/' . $hook) . ' 2>&1', $output, $exitCode);
             self::assertSame(0, $exitCode, $hook . ': ' . implode("\n", $output));
         }
@@ -127,6 +127,30 @@ final class InitSyncGitHooksCommandTest extends TestCase
         $forced = $this->runGitHooksSync(['--force']);
         self::assertSame(0, $forced['exit'], $forced['output']);
         self::assertStringNotContainsString('hand-written', (string) file_get_contents($this->root . '/.githooks/post-merge'));
+    }
+
+    public function testUpgradeKeepsAProjectsOwnPostCommitHookUntilForced(): void
+    {
+        // An install from before post-commit was managed: a manifest exists, the hook is the project's own.
+        self::assertSame(0, $this->runGitHooksSync([])['exit']);
+        unlink($this->root . '/.githooks/post-commit');
+        $manifestPath = $this->root . '/.githooks/.agent-loop-manifest.json';
+        $manifest = json_decode((string) file_get_contents($manifestPath), true, 512, JSON_THROW_ON_ERROR);
+        $manifest['entries'] = array_values(array_diff($manifest['entries'], ['post-commit']));
+        file_put_contents($manifestPath, json_encode($manifest, JSON_PRETTY_PRINT | JSON_THROW_ON_ERROR));
+        file_put_contents($this->root . '/.githooks/post-commit', "#!/usr/bin/env bash\necho hand-written\n");
+
+        foreach ([1, 2] as $run) {
+            $kept = $this->runGitHooksSync([]);
+            self::assertSame(0, $kept['exit'], 'run ' . $run . ': ' . $kept['output']);
+            self::assertStringContainsString('kept the unmanaged', $kept['output']);
+            self::assertStringContainsString('hand-written', (string) file_get_contents($this->root . '/.githooks/post-commit'), 'a later sync must not replace it either');
+        }
+
+        $forced = $this->runGitHooksSync(['--force']);
+        self::assertSame(0, $forced['exit'], $forced['output']);
+        self::assertStringNotContainsString('hand-written', (string) file_get_contents($this->root . '/.githooks/post-commit'));
+        self::assertTrue(is_executable($this->root . '/.githooks/post-commit'));
     }
 
     public function testHookEnvironmentPinsTheCliPathThatExistsInThisRepository(): void

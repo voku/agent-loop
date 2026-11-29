@@ -22,6 +22,11 @@ final readonly class PostCommitRunner
     public function run(?callable $commandRunner = null): int
     {
         $runner = $commandRunner ?? HookProcessEnvironment::passthru(...);
+        if ($this->config->postCommitError !== null) {
+            echo '[WARN] post-commit: invalid post_commit configuration, no check ran: ' . $this->config->postCommitError . "\n";
+
+            return 0;
+        }
 
         foreach ($this->config->postCommitChecks as $check) {
             $exitCode = $runner($check['command']);

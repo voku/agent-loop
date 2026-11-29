@@ -23,6 +23,10 @@ use voku\AgentLoop\ProjectLayout;
  * they call `agent-loop githooks`, which reads the project's own check commands and
  * commit convention from `.agent-loop/githooks.json`.
  *
+ * `post-commit` runs the informational `post_commit` checks. A project that already
+ * keeps its own unmanaged `post-commit` keeps it: sync warns and leaves it alone unless
+ * --force is given.
+ *
  * Any other hook in the same directory (`prepare-commit-msg`, `pre-push`, ...) is
  * never touched: only the entries this command installs enter the target manifest,
  * and only those are ever removed again.
@@ -51,6 +55,14 @@ final readonly class InitSyncGitHooksCommand
         'post-merge',
         'pre-commit',
     ];
+
+    /**
+     * Hooks a project may already keep by hand. An unmanaged one is left untouched (only --force
+     * replaces it), so upgrading does not fail on, or silently replace, a project's own hook.
+     *
+     * @var list<string>
+     */
+    private const array OPTIONAL_ENTRIES = ['post-commit'];
 
     private const string ENV_ENTRY = 'lib/agent-loop-hooks.env';
 
@@ -108,6 +120,13 @@ final readonly class InitSyncGitHooksCommand
         }
 
         $desiredEntries = array_merge(self::HOOK_ENTRIES, [self::ENV_ENTRY]);
+        foreach (self::OPTIONAL_ENTRIES as $optional) {
+            if (!$force && is_file($targetRoot . '/' . $optional) && !$manifest->isManaged($optional)) {
+                echo '[WARN] sync githooks: kept the unmanaged ' . $targetRoot . '/' . $optional
+                    . '; move its checks to post_commit.checks in .agent-loop/githooks.json and remove it to get the managed hook (or use --force)' . "\n";
+                $desiredEntries = array_values(array_diff($desiredEntries, [$optional]));
+            }
+        }
         sort($desiredEntries);
 
         $adopted = [];
@@ -145,7 +164,8 @@ final readonly class InitSyncGitHooksCommand
             echo '[OK] sync githooks: removed stale ' . $targetPath . "\n";
         }
 
-        foreach (self::HOOK_ENTRIES as $entry) {
+        // A kept unmanaged optional hook is not in $desiredEntries, so it is never copied over.
+        foreach (array_intersect(self::HOOK_ENTRIES, $desiredEntries) as $entry) {
             $targetPath = $targetRoot . '/' . $entry;
             if (isset($adopted[$entry])) {
                 // Adoption keeps whatever the repository already wrote, but a hook
@@ -212,7 +232,7 @@ final readonly class InitSyncGitHooksCommand
             return $gitExit;
         }
 
-        echo '[OK] sync githooks: synced ' . count(self::HOOK_ENTRIES) . ' hook file(s) into ' . $targetRoot . "\n";
+        echo '[OK] sync githooks: synced ' . count(array_intersect(self::HOOK_ENTRIES, $desiredEntries)) . ' hook file(s) into ' . $targetRoot . "\n";
 
         return 0;
     }

@@ -33,6 +33,9 @@ final readonly class RepositoryGitIntegrationSynchronizer
         'pre-commit',
     ];
 
+    /** Hooks a project may already keep by hand; an unmanaged one is left untouched. */
+    private const array OPTIONAL_ENTRIES = ['post-commit'];
+
     private const string ENV_ENTRY = 'lib/agent-loop-hooks.env';
 
     public function __construct(private string $rootPath)
@@ -55,6 +58,11 @@ final readonly class RepositoryGitIntegrationSynchronizer
         $targetRoot = $this->rootPath . '/' . $hooksDir;
         $manifest = InitSyncManifest::load($targetRoot, 'githooks', 'git');
         $desiredEntries = [...self::HOOK_ENTRIES, self::ENV_ENTRY];
+        foreach (self::OPTIONAL_ENTRIES as $optional) {
+            if (is_file($targetRoot . '/' . $optional) && !$manifest->isManaged($optional)) {
+                $desiredEntries = array_values(array_diff($desiredEntries, [$optional]));
+            }
+        }
         sort($desiredEntries, SORT_STRING);
 
         $adoptExisting = is_file($targetRoot . '/lib/agent-loop-hooks.sh')
@@ -80,7 +88,8 @@ final readonly class RepositoryGitIntegrationSynchronizer
             }
         }
 
-        foreach (self::HOOK_ENTRIES as $entry) {
+        // A kept unmanaged optional hook is not in $desiredEntries, so it is never copied over.
+        foreach (array_intersect(self::HOOK_ENTRIES, $desiredEntries) as $entry) {
             $targetPath = $targetRoot . '/' . $entry;
             if (isset($adopted[$entry])) {
                 if (in_array($entry, self::EXECUTABLE_ENTRIES, true) && !is_executable($targetPath)) {

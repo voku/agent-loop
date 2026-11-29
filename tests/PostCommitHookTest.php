@@ -4,7 +4,6 @@ declare(strict_types=1);
 
 namespace voku\AgentLoop\Tests;
 
-use InvalidArgumentException;
 use PHPUnit\Framework\TestCase;
 use voku\AgentLoop\GitHooks\GitHookConfig;
 use voku\AgentLoop\GitHooks\GitHooksCli;
@@ -42,10 +41,45 @@ final class PostCommitHookTest extends TestCase
 
     public function testAPerFileCheckIsRefusedBecauseNoFileListExistsAfterACommit(): void
     {
-        $this->expectException(InvalidArgumentException::class);
-        $this->expectExceptionMessage('post_commit check "lint" is per-file');
+        $config = GitHookConfig::fromArray(['post_commit' => ['checks' => [['name' => 'lint', 'type' => 'php-lint']]]]);
 
-        GitHookConfig::fromArray(['post_commit' => ['checks' => [['name' => 'lint', 'type' => 'php-lint']]]]);
+        self::assertSame([], $config->postCommitChecks);
+        self::assertStringContainsString('post_commit check "lint" is per-file', (string) $config->postCommitError);
+    }
+
+    public function testABadPostCommitEntryOnlyWarnsAfterTheCommitAndNeverBlocksTheOtherHooks(): void
+    {
+        $config = GitHookConfig::fromArray(['post_commit' => ['checks' => [['name' => 'lint', 'type' => 'php-lint']]]]);
+        self::assertStringContainsString('post_commit check "lint" is per-file', (string) $config->postCommitError);
+
+        file_put_contents($this->root . '/.agent-loop/githooks.json', (string) json_encode(['post_commit' => ['checks' => [['name' => 'lint', 'type' => 'php-lint']]]]));
+        ob_start();
+        try {
+            $preCommit = (new GitHooksCli($this->root, $this->store()))->run(['pre-commit']);
+            $postCommit = (new GitHooksCli($this->root, $this->store()))->run(['post-commit']);
+        } finally {
+            $output = (string) ob_get_clean();
+        }
+
+        self::assertSame(0, $preCommit, 'pre-commit does not depend on post_commit');
+        self::assertSame(0, $postCommit);
+        self::assertStringContainsString('[WARN] post-commit: invalid post_commit configuration, no check ran', $output);
+    }
+
+    public function testUntrustedPostCommitChecksDoNotBlockPreCommit(): void
+    {
+        $marker = $this->root . '/untrusted.marker';
+        $this->writeConfig('touch ' . escapeshellarg($marker));
+
+        ob_start();
+        try {
+            $exit = (new GitHooksCli($this->root, $this->store()))->run(['pre-commit']);
+        } finally {
+            ob_end_clean();
+        }
+
+        self::assertSame(0, $exit, 'pre-commit runs none of these commands, so it needs no trust for them');
+        self::assertFileDoesNotExist($marker);
     }
 
     public function testAFailingCheckIsReportedButNeverFailsTheHook(): void

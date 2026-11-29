@@ -39,7 +39,13 @@ Without `.agent-loop/githooks.json` the hooks do nothing.
 - a non-zero exit is reported as `[WARN] post-commit: <name> exited with <n>`,
   and the hook still exits 0, since it cannot undo the commit;
 - like `pre_commit`, configured checks run only after the config bytes were
-  reviewed and trusted (`agent-loop githooks trust`);
+  reviewed and trusted (`agent-loop githooks trust`); trust is required only by
+  the hook that runs them, so untrusted `post_commit` checks never block a commit;
+- an invalid `post_commit` entry (for example a per-file check) is reported by
+  the post-commit hook as `[WARN]`; it does not affect `pre-commit` or `commit-msg`;
+- a project that already keeps its own unmanaged `.githooks/post-commit` keeps
+  it: `init sync-githooks` warns and leaves it alone. Move its commands to
+  `post_commit.checks` and delete the file, or use `--force`, to get the managed hook;
 - a project without a `post_commit` key pays nothing: the wrapper exits before
   starting `agent-loop` or its container.
 

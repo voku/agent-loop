@@ -45,6 +45,7 @@ final readonly class GitHookConfig
         public array $commitMessageExamples,
         public array $sectionHeaders,
         public array $postCommitChecks = [],
+        public ?string $postCommitError = null,
     ) {
     }
 
@@ -78,6 +79,15 @@ final readonly class GitHookConfig
         $preCommit = is_array($data['pre_commit'] ?? null) ? $data['pre_commit'] : [];
         $commitMessage = is_array($data['commit_msg'] ?? null) ? $data['commit_msg'] : [];
         $postCommit = is_array($data['post_commit'] ?? null) ? $data['post_commit'] : [];
+        // post_commit is informational: a mistake in it must not stop pre-commit or commit-msg.
+        // It is reported by the post-commit runner instead.
+        $postCommitChecks = [];
+        $postCommitError = null;
+        try {
+            $postCommitChecks = self::postCommitChecks($postCommit['checks'] ?? []);
+        } catch (InvalidArgumentException $exception) {
+            $postCommitError = $exception->getMessage();
+        }
 
         return new self(
             (bool) ($preCommit['skip_merge_commits'] ?? true),
@@ -96,7 +106,8 @@ final readonly class GitHookConfig
             // The other headers of the commit template: one of them ends the required section even when
             // it carries text on the same line. Unset means the shipped template's `EVIDENCE`.
             self::stringList($commitMessage['section_headers'] ?? ['EVIDENCE']),
-            self::postCommitChecks($postCommit['checks'] ?? []),
+            $postCommitChecks,
+            $postCommitError,
         );
     }
 

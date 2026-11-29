@@ -51,7 +51,7 @@ final readonly class GitHooksCli
     private function runPreCommit(array $tokens): int
     {
         $configPath = $this->resolveConfigPath(OptionTokens::value($tokens, 'config'));
-        $config = $this->loadTrustedConfig($configPath);
+        $config = $this->loadTrustedConfig($configPath, postCommit: false);
 
         return (new PreCommitRunner($this->rootPath, $config))->run();
     }
@@ -62,7 +62,7 @@ final readonly class GitHooksCli
     private function runPostCommit(array $tokens): int
     {
         $configPath = $this->resolveConfigPath(OptionTokens::value($tokens, 'config'));
-        $config = $this->loadTrustedConfig($configPath);
+        $config = $this->loadTrustedConfig($configPath, postCommit: true);
 
         return (new PostCommitRunner($config))->run();
     }
@@ -81,7 +81,7 @@ final readonly class GitHooksCli
         return 0;
     }
 
-    private function loadTrustedConfig(string $configPath): GitHookConfig
+    private function loadTrustedConfig(string $configPath, bool $postCommit): GitHookConfig
     {
         if (!is_file($configPath)) {
             return GitHookConfig::fromArray([]);
@@ -98,8 +98,9 @@ final readonly class GitHooksCli
         }
 
         $config = GitHookConfig::fromArray($decoded);
-        // Configured checks run shell commands, so their bytes must have been reviewed and trusted.
-        if ($config->checks !== [] || $config->postCommitChecks !== []) {
+        // The checks this hook runs are shell commands, so their bytes must have been reviewed and trusted.
+        // A hook that runs none of them (pre-commit with only post_commit checks) needs no trust.
+        if (($postCommit ? $config->postCommitChecks : $config->checks) !== []) {
             $this->trustStore->assertTrusted($this->rootPath, $configPath, $content);
         }
 
