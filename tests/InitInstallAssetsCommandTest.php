@@ -397,7 +397,7 @@ final class InitInstallAssetsCommandTest extends TestCase
         self::assertSame(0, $result['exit'], $result['output']);
         self::assertSame($before, (string) file_get_contents($this->root . '/.githooks/pre-commit'));
         self::assertStringContainsString('left the active Git hooks in .githooks untouched', $result['output']);
-        self::assertStringContainsString('init sync-githooks --hooks-dir=.githooks', $result['output']);
+        self::assertStringContainsString('setup sync-githooks --hooks-dir=.githooks', $result['output']);
     }
 
     public function testInstallLeavesAHooksPathThatRunsOtherHooksToTheOwner(): void

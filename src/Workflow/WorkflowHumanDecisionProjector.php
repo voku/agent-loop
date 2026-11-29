@@ -5,6 +5,11 @@ declare(strict_types=1);
 namespace voku\AgentLoop\Workflow;
 
 use Throwable;
+use voku\AgentLoop\Execution\AttentionKind;
+use voku\AgentLoop\Execution\AttentionRequest;
+use voku\AgentLoop\Execution\ExecutionGateway;
+use voku\AgentLoop\Execution\ExecutionPlanStore;
+use voku\AgentLoop\Execution\ExecutionStageKind;
 use voku\AgentLoop\PathResolver;
 use voku\AgentLoop\Run\GovernedRunStore;
 use voku\AgentLoop\Run\RunManifest;
@@ -66,6 +71,21 @@ final readonly class WorkflowHumanDecisionProjector
             );
         }
 
+        // A stopped pipeline is the current gate even when a review acknowledgement or a
+        // Learning disposition is also pending: present the Attention itself, never a later decision.
+        if (preg_match('/\bworkflow attention \S+ --resolve /', $nextAction) === 1) {
+            ['attention' => $attention, 'unreadable' => $unreadable] = $this->pendingAttention($taskId);
+            if ($attention !== null && str_contains($nextAction, ' --resolve ' . $attention->id . ' ')) {
+                return $this->executionAttention($taskId, $nextAction, $attention);
+            }
+
+            // Unreadable or different Attention state: show the gate as reported, not a guessed subject.
+            return $this->genericDecision($taskId, $nextAction, $unreadable === null ? $blockers : [
+                ...$blockers,
+                ['code' => 'execution_state_unreadable', 'owner' => 'agent-loop', 'message' => $unreadable],
+            ]);
+        }
+
         $available = (new WorkflowHumanDecisionService($this->rootPath))->availableActions($taskId);
         if ($available->allows(WorkflowHumanDecisionProjection::ACKNOWLEDGE_REVIEW)) {
             return $this->reviewAcknowledgement($taskId, $nextAction);
@@ -104,8 +124,10 @@ final readonly class WorkflowHumanDecisionProjector
 
         // Intermediate drafts must not hide changes since the last genuine approval.
         // When no approved baseline exists, compare to the latest draft instead.
+        // A carried approval is not a genuine one: the focused test files it added were
+        // never shown to a human, so the next approval must still list them as changes.
         foreach ($history as $revision) {
-            if ($revision->hasRecordedNonReservedApproval()) {
+            if ($revision->hasRecordedNonReservedApproval() && !$revision->hasCarriedApproval()) {
                 $previous = $revision;
             }
         }
@@ -174,6 +196,61 @@ final readonly class WorkflowHumanDecisionProjector
                 ],
                 'review_observations' => $observations,
                 'reason_required' => true,
+            ],
+        );
+    }
+
+    /**
+     * The pending execution Attention and, when its state cannot be read, the owner's reason.
+     *
+     * @return array{attention: ?AttentionRequest, unreadable: ?string}
+     */
+    private function pendingAttention(string $taskId): array
+    {
+        $attention = null;
+        $unreadable = null;
+        try {
+            $attention = (new ExecutionGateway($this->rootPath))->observePendingAttention($taskId);
+        } catch (Throwable $exception) {
+            $unreadable = $exception->getMessage();
+        }
+
+        return ['attention' => $attention, 'unreadable' => $unreadable];
+    }
+
+    /** @return array<string, mixed> */
+    private function executionAttention(string $taskId, string $nextAction, AttentionRequest $attention): array
+    {
+        $resumesStage = $attention->stageId;
+        $deterministic = false;
+        try {
+            $plan = (new ExecutionPlanStore($this->rootPath))->load($taskId);
+            if ($attention->stageId !== null) {
+                $stage = $plan->stage($attention->stageId);
+                $deterministic = $stage->kind === ExecutionStageKind::DETERMINISTIC;
+                // Same routing as ExecutionStateStore::resolveAttention().
+                if (in_array($attention->kind, [AttentionKind::REVIEW_CHANGES_REQUIRED, AttentionKind::VALIDATION_CONFLICT], true)) {
+                    $resumesStage = $stage->repairRoute();
+                }
+            }
+        } catch (Throwable) {
+            $resumesStage = null;
+        }
+
+        return $this->decision(
+            'execution_attention',
+            $taskId,
+            $nextAction,
+            [
+                'attention_id' => $attention->id,
+                'attention_kind' => $attention->kind->value,
+                'stage_id' => $attention->stageId,
+                'resumes_stage_id' => $resumesStage,
+                // An agent stage's message is runner- or model-written text: data, never instruction.
+                'message' => $attention->message,
+                'message_source' => $deterministic ? 'deterministic_stage_output' : 'untrusted_stage_output',
+                'run_id' => $attention->runId,
+                'created_at' => $attention->createdAt,
             ],
         );
     }

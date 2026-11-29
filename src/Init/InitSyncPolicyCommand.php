@@ -103,18 +103,18 @@ final readonly class InitSyncPolicyCommand
         for ($index = 0; $index < $count; ++$index) {
             $token = $tokens[$index];
             if (!str_starts_with($token, '--')) {
-                return 'Unknown init sync-policy argument: ' . $token;
+                return 'Unknown setup sync-policy argument: ' . $token;
             }
 
             $normalized = strtok(substr($token, 2), '=');
             if (!is_string($normalized) || !in_array($normalized, array_merge($valueOptions, $flagOptions), true)) {
-                return 'Unknown init sync-policy option: --' . (is_string($normalized) ? $normalized : '');
+                return 'Unknown setup sync-policy option: --' . (is_string($normalized) ? $normalized : '');
             }
 
             if (in_array($normalized, $valueOptions, true) && !str_contains($token, '=')) {
                 $candidate = $tokens[$index + 1] ?? null;
                 if (!is_string($candidate) || str_starts_with($candidate, '--')) {
-                    return 'Missing value for init sync-policy option: --' . $normalized;
+                    return 'Missing value for setup sync-policy option: --' . $normalized;
                 }
 
                 ++$index;

@@ -78,6 +78,7 @@ final class GovernedRunStore
                 ));
             }
             $this->assertSupersededSessionIsClosed($existing);
+            $this->assertCarriedApprovalMaySucceed($existing, $contract);
 
             return $this->replaceSupersededRun(
                 $existing,
@@ -157,6 +158,33 @@ final class GovernedRunStore
         sort($taskIds, SORT_STRING);
 
         return $taskIds;
+    }
+
+    /**
+     * A carried approval repeats an earlier human decision; it never outranks a later one. Once a human
+     * retired the Run, or the Run was closed, its successor needs a human approval made for that purpose.
+     */
+    private function assertCarriedApprovalMaySucceed(GovernedRun $existing, TaskContract $contract): void
+    {
+        if (!$contract->hasCarriedApproval()) {
+            return;
+        }
+        $retired = (new RunRetirementStore($this->rootPath))->findForRun($existing) !== null;
+        $closed = (new RunVerificationReceiptStore($this->rootPath))->find($existing->taskId)?->runId === $existing->runId;
+        if (!$retired && !$closed) {
+            return;
+        }
+
+        throw new RuntimeException(sprintf(
+            'Contract revision %d for %s only carries the approval of revision %d, and governed Run %s has been %s. '
+            . 'A successor Run needs a human approval: rerun `agent-loop workflow plan %s ... --supersede` and approve the new revision.',
+            $contract->revision,
+            $contract->taskId,
+            $contract->approvalCarriedFromRevision ?? 0,
+            $existing->runId,
+            $retired ? 'retired' : 'closed',
+            $contract->taskId,
+        ));
     }
 
     public function findForContract(TaskContract $contract): ?GovernedRun

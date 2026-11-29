@@ -65,13 +65,15 @@ eight files per role and an `omitted` count. For a class, references to its
 methods and properties count too. A short class name resolves only when exactly
 one class, interface, trait or enum carries it. A function name resolves to the
 global function of that name; without one it resolves only when exactly one
-namespaced function carries it. Otherwise the row abstains as
-`target_ambiguous`. When the Contract is approved each path carries
-`in_contract_scope`; the Contract is not changed. An unresolved or ambiguous
-target abstains on its own row; a missing or stale Map abstains for the whole
-projection, as does a source edit while the evidence was being read
-(`evidence_became_stale`) or an owner failure (`projection_failed`), and
-neither changes the `enter` result. A file with no recorded references is missing evidence, not proof
+namespaced function carries it. A target that matches several candidates
+abstains on its own row as `target_ambiguous`, one that matches none as
+`target_unresolved`. When the Contract is approved each path carries
+`in_contract_scope`; the Contract is not changed. A missing or stale Map
+(`map_not_current`), a source edit while the evidence was being read
+(`evidence_became_stale`) or an agent-map failure while building it
+(`projection_failed`) abstains for the whole projection; none of these, and no
+per-target abstention, changes the `enter` result. A failure reading Loop's own
+Contract is a Loop error and fails `enter` like any other read of that store. A file with no recorded references is missing evidence, not proof
 that nothing depends on the symbol. The projection has authority `none`: it is
 a list of files to read, and choosing scope or requesting a Contract revision
 stays with the host and the human approval boundary.
@@ -177,6 +179,26 @@ the wrong content; these cases get host work instead:
   the scope: recovery would refuse those files, so set them aside or recover from
   a clean candidate worktree with `--workspace`.
 - The Run already recorded its Learning decision: start a new Contract revision.
+
+One case is not a changed candidate at all. After a squash merge, the owner
+checkout's committed `HEAD` can hold every reviewed change next to other
+committed work on the same files, such as another task's changelog entry. Loop
+reports `merged_with_other_work` and names no recovery when three things hold:
+the scope has no uncommitted change, every path the candidate changed is in
+scope, and `HEAD`'s version of each such path is the reviewed version with lines
+only inserted. Loop instead names a commit that has exactly the reviewed tree on
+the governed base. It writes that commit itself, and no ref points at it.
+Finish there and switch back:
+
+```bash
+git switch --detach <commit> && agent-loop finish <task-id>
+git switch -
+```
+
+A merge that removes or rewrites a reviewed line is still a changed candidate.
+The canonical order avoids this case altogether. Once verify and the exact-head
+CI of the pull request pass, run `finish` (review acknowledgement and Learning)
+at the reviewed head, then merge.
 
 Loop does not recover on its own; the owner supplies the content-addressed
 candidate to:

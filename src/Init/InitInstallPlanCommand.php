@@ -52,10 +52,10 @@ final readonly class InitInstallPlanCommand
 
     private function renderPlan(string $profile, string $agent): string
     {
-        $command = 'php vendor/bin/agent-loop init install-assets --agent=' . $agent;
+        $command = 'php vendor/bin/agent-loop setup install-assets --agent=' . $agent;
 
         return <<<TXT
-        agent-loop init install-plan
+        agent-loop setup install-plan
 
         Profile: {$profile}
         Agent: {$agent}
@@ -70,7 +70,7 @@ final readonly class InitInstallPlanCommand
         ```text
         {$command} --dry-run
         {$command}
-        php vendor/bin/agent-loop init host-status --agent={$agent} --format=json
+        php vendor/bin/agent-loop setup host-status --agent={$agent} --format=json
         ```
 
         `install-assets` copies package-owned instructions, skills, and bundled roles
@@ -80,7 +80,7 @@ final readonly class InitInstallPlanCommand
         When the repository tracks `.agent-loop/githooks.json`, `install-assets` also
         registers its Git hooks (`core.hooksPath`, `commit.template`); add
         `--skip-git-config` to keep that a separate step, which `host-status` then
-        names as the exact `init sync-githooks` command.
+        names as the exact `setup sync-githooks` command.
         It does not clone a repository, execute a remote installer, use a plugin marketplace,
         or require Node.js.
 
@@ -135,7 +135,7 @@ final readonly class InitInstallPlanCommand
             TXT,
             'cursor' => <<<TXT
             Restart Cursor inside {$environment} so it reloads AGENTS.md, project skills, and
-            project agents. Then run init sync-policy --agent=cursor to merge the fail-closed
+            project agents. Then run setup sync-policy --agent=cursor to merge the fail-closed
             beforeShellExecution shell authority guard. Cursor CLI policy and MCP authority
             coverage remain separate and unclaimed. Runtime auto-detection and live enforcement
             remain unverified; select Cursor explicitly with --agent=cursor.
@@ -152,18 +152,18 @@ final readonly class InitInstallPlanCommand
         for ($i = 0; $i < $count; ++$i) {
             $token = $tokens[$i];
             if (!str_starts_with($token, '--')) {
-                return 'Unknown init install-plan argument: ' . $token;
+                return 'Unknown setup install-plan argument: ' . $token;
             }
 
             $normalized = strtok(substr($token, 2), '=');
             if (!is_string($normalized) || !in_array($normalized, $valueOptions, true)) {
-                return 'Unknown init install-plan option: --' . (is_string($normalized) ? $normalized : '');
+                return 'Unknown setup install-plan option: --' . (is_string($normalized) ? $normalized : '');
             }
 
             if (!str_contains($token, '=')) {
                 $candidate = $tokens[$i + 1] ?? null;
                 if (!is_string($candidate) || str_starts_with($candidate, '--')) {
-                    return 'Missing value for init install-plan option: --' . $normalized;
+                    return 'Missing value for setup install-plan option: --' . $normalized;
                 }
 
                 ++$i;

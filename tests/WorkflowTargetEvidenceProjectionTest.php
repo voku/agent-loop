@@ -10,6 +10,7 @@ use RecursiveIteratorIterator;
 use RuntimeException;
 use voku\AgentLoop\Map\ProjectMapBuilder;
 use voku\AgentLoop\Workflow\HostFrontDoorCommand;
+use voku\AgentLoop\Workflow\TaskContract;
 use voku\AgentLoop\Workflow\TaskContractStore;
 use voku\AgentLoop\Workflow\WorkflowTargetEvidenceProjector;
 use voku\AgentMap\IO\SourceLanguage;
@@ -298,6 +299,43 @@ PHP;
             'authority' => 'none',
             'detail' => 'owner exploded',
         ], $evidence);
+    }
+
+    public function testAnEmptyExceptionMessageStillYieldsAStringDetail(): void
+    {
+        $evidence = WorkflowTargetEvidenceProjector::abstainOnFailure(static fn (): array => throw new RuntimeException(''));
+
+        self::assertSame('', $evidence['detail']);
+    }
+
+    public function testAProjectionFailureDuringEnterAbstainsAndLeavesTheNextActionUnchanged(): void
+    {
+        $this->writeFixture();
+        $this->buildMap();
+        $baseline = $this->enter('TARGET-FAILING')['payload'];
+        $projected = [];
+        $failing = static function (array $targets, ?TaskContract $contract) use (&$projected): array {
+            $projected = $targets;
+
+            throw new RuntimeException('');
+        };
+
+        ob_start();
+        $exit = (new HostFrontDoorCommand($this->root, targetEvidenceProjector: $failing))
+            ->run('enter', ['TARGET-FAILING', '--target', 'Fixture\Store::create', '--format=json']);
+        $payload = json_decode((string) ob_get_clean(), true, 512, JSON_THROW_ON_ERROR);
+
+        self::assertSame(['Fixture\Store::create'], $projected);
+        self::assertSame($baseline['next_action'], $payload['next_action']);
+        self::assertSame($baseline['next_action_kind'], $payload['next_action_kind']);
+        self::assertSame($this->enter('TARGET-FAILING')['exit'], $exit);
+        self::assertSame([
+            'owner' => 'agent-map',
+            'status' => 'abstained',
+            'reason' => 'projection_failed',
+            'authority' => 'none',
+            'detail' => '',
+        ], $payload['references']['target_evidence']);
     }
 
     public function testReferencesAreBoundedPerRoleAndReportWhatWasOmitted(): void

@@ -240,7 +240,7 @@ final class InitSyncGitHooksCommandTest extends TestCase
         self::assertSame(1, $result['exit'], $result['output']);
         self::assertSame('old-hooks', $this->gitConfig('core.hooksPath'));
         self::assertStringContainsString('git config core.hooksPath custom-hooks', $result['output']);
-        self::assertStringContainsString('init sync-githooks --hooks-dir=custom-hooks', $result['output']);
+        self::assertStringContainsString('setup sync-githooks --hooks-dir=custom-hooks', $result['output']);
     }
 
     public function testRepointsAHooksPathThatRunsNothing(): void

@@ -47,16 +47,23 @@ final readonly class HostFrontDoorCommand
 
     private Closure $recallOutcomeCloser;
 
+    private Closure $targetEvidenceProjector;
+
     /**
      * @param null|callable(CompileRequest): CompileResult $recallCompiler
      * @param null|callable(OutcomeLoggingConfig): string $recallOutcomeCloser
+     * @param null|callable(list<string>, ?TaskContract): array<string, mixed> $targetEvidenceProjector
      */
     public function __construct(
         string $rootPath,
         ?callable $recallCompiler = null,
         ?callable $recallOutcomeCloser = null,
+        ?callable $targetEvidenceProjector = null,
     ) {
         $this->rootPath = $rootPath;
+        $this->targetEvidenceProjector = $targetEvidenceProjector === null
+            ? (new WorkflowTargetEvidenceProjector($rootPath))->project(...)
+            : Closure::fromCallable($targetEvidenceProjector);
         $this->recallCompiler = $recallCompiler === null ? null : Closure::fromCallable($recallCompiler);
         $this->recallOutcomeCloser = $recallOutcomeCloser === null
             ? (new OutcomeCloseOutService())->close(...)
@@ -203,10 +210,13 @@ final readonly class HostFrontDoorCommand
             ? (new WorkflowPrePlanDiscoveryProjector($this->rootPath))->project($request)
             : null;
         $targets = OptionTokens::values($tokens, 'target');
-        $targetEvidence = $targets === []
-            ? null
-            : WorkflowTargetEvidenceProjector::abstainOnFailure(fn (): array => (new WorkflowTargetEvidenceProjector($this->rootPath))
-                ->project($targets, (new TaskContractStore($this->rootPath))->find($taskId->value)));
+        $targetEvidence = null;
+        if ($targets !== []) {
+            // Loop's own Contract store stays outside the agent-map guard: its failure is a Loop
+            // failure and takes enter's agent-loop error path, like the manifest's earlier read.
+            $contract = (new TaskContractStore($this->rootPath))->find($taskId->value);
+            $targetEvidence = WorkflowTargetEvidenceProjector::abstainOnFailure(fn (): array => ($this->targetEvidenceProjector)($targets, $contract));
+        }
         $warnings = [];
         if ($preparationResult?->searchWarning !== null) {
             $warnings[] = [
