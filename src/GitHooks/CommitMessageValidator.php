@@ -39,15 +39,27 @@ final readonly class CommitMessageValidator
      */
     public function validate(string $message): array
     {
+        return $this->verdict($message)->violations;
+    }
+
+    /**
+     * The same rules as {@see validate()}, with the rule that refused the message as a typed kind.
+     *
+     * Only the required-section rules yield {@see CommitMessageVerdictKind::REASON_MISSING}; the header
+     * and forbidden-pattern rules yield {@see CommitMessageVerdictKind::OTHER_REJECTION}.
+     */
+    public function verdict(string $message): CommitMessageVerdict
+    {
+        $section = $this->config->requiredSection;
         $lines = $this->cleanup->committedLines($message);
         $header = trim((string) ($lines[0] ?? ''));
 
         if ($header === '') {
-            return $this->withHint('Empty commit header.');
+            return CommitMessageVerdict::otherRejection($section, $this->withHint('Empty commit header.'));
         }
 
         if ($this->config->headerPattern !== '' && preg_match($this->config->headerPattern, $header) !== 1) {
-            return $this->withHint('Invalid commit header: ' . $header);
+            return CommitMessageVerdict::otherRejection($section, $this->withHint('Invalid commit header: ' . $header));
         }
 
         $committedMessage = implode("\n", $lines);
@@ -58,29 +70,28 @@ final readonly class CommitMessageValidator
             }
         }
         if ($violations !== []) {
-            return $violations;
+            return CommitMessageVerdict::otherRejection($section, $violations);
         }
 
-        $section = $this->config->requiredSection;
         if ($section === null || $this->isTrivial($header)) {
-            return [];
+            return CommitMessageVerdict::accepted($section);
         }
 
         $body = $this->bodyLines($lines);
         if ($body === []) {
-            return ['Missing commit body: a non-trivial commit needs a ' . $section . ' section.'];
+            return CommitMessageVerdict::reasonMissing($section, ['Missing commit body: a non-trivial commit needs a ' . $section . ' section.']);
         }
 
         $sectionContent = $this->sectionContent($body, $section);
         if ($sectionContent === null) {
-            return [
+            return CommitMessageVerdict::reasonMissing($section, [
                 'No ' . $section . ' section found.',
                 'Add what broke, which constraint forced this, the problem behind the ticket, the trade-off, or the revert impact.',
-            ];
+            ]);
         }
 
         if ($sectionContent === []) {
-            return [$section . ' section is empty: add at least one concrete reason.'];
+            return CommitMessageVerdict::reasonMissing($section, [$section . ' section is empty: add at least one concrete reason.']);
         }
 
         $reasons = array_values(array_filter(
@@ -88,13 +99,17 @@ final readonly class CommitMessageValidator
             fn (string $line): bool => !$this->isReferenceOnly($line),
         ));
         if ($reasons === []) {
-            return [
+            return CommitMessageVerdict::reasonMissing($section, [
                 $section . ' section holds only references or trailers (Refs: #1184, Co-Authored-By: ..., a ticket or a link).',
                 'A bare ticket is not a reason: state what broke or why the change was wanted, or ask the developer.',
-            ];
+            ]);
         }
 
-        return $this->vagueSectionViolations($reasons, $section);
+        $vague = $this->vagueSectionViolations($reasons, $section);
+
+        return $vague === []
+            ? CommitMessageVerdict::accepted($section)
+            : CommitMessageVerdict::reasonMissing($section, $vague);
     }
 
     private function isTrivial(string $header): bool
@@ -295,7 +310,7 @@ final readonly class CommitMessageValidator
     }
 
     /**
-     * @return list<string>
+     * @return non-empty-list<string>
      */
     private function withHint(string $violation): array
     {

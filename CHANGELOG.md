@@ -1,5 +1,17 @@
 ## [Unreleased]
 
+### Added
+
+- A headless consumer can now tell, without parsing hook output, that agent-loop's `commit-msg` hook refused a commit because the grounded reason is missing, and what was staged at that moment (#1201 Part B, Loop slice).
+  - `CommitMessageValidator::verdict()` returns a typed `CommitMessageVerdict`, with one of three kinds:
+    - `accepted`;
+    - `reason_missing`: no body, no required section, an empty section, references only, or a vague reason;
+    - `other_rejection`: the header or a forbidden pattern.
+  - On a rejection, `githooks commit-msg` writes a versioned JSON record (`agent-loop.commit-msg-rejection` v1) at `git rev-parse --git-path agent-loop-commit-msg-rejection.json`. The record holds the verdict, the required section, HEAD, `git write-tree` of the index the hook was handed, and the violation lines as evidence. It is never committed, and each linked worktree has its own.
+  - Every `commit-msg` run first removes an earlier record, so an accepted commit leaves none.
+  - `CommitMessageRejectionStore::latest()` returns the typed record, `null`, or `UnreadableCommitMessageRejection` for malformed JSON, an unknown schema or version, or an invalid field. `stagedTreeMatches()` reports whether the current index still has the recorded staged tree.
+  - `validate()`, the hook's exit codes and output, and trust and config semantics are unchanged. Writing the record is best effort and never changes them. See `docs/reference/git-hooks.md`.
+
 ## [0.20.113] - 2026-11-29
 
 ### Added

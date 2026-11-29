@@ -249,6 +249,90 @@ rules apply as soon as the configuration changes; only the pre-commit checks
 need a re-trust. When the project hook configuration changes, review the new
 bytes before re-trusting them with the existing `githooks trust` command.
 
+## Rejection record for headless consumers
+
+A headless consumer, such as agent-loop-runner, sees only that `git commit`
+exited non-zero. So that it does not have to parse the hook output above,
+`githooks commit-msg` leaves a typed record of each refusal:
+
+- **Where.** At `git rev-parse --git-path agent-loop-commit-msg-rejection.json`,
+  inside the Git directory. It is never committed, and each linked worktree has
+  its own record, under `.git/worktrees/<name>/`.
+- **When.** Each `commit-msg` run first removes any earlier record. Only a
+  rejection by the validator writes a new one. An accepted message, a skipped
+  merge commit or a hook error (a missing message file, an invalid config)
+  therefore leaves no record. A commit that never reaches `commit-msg`, such as
+  one that a failing `pre-commit` check stops, leaves an older record in place.
+  Its `head` and `staged_tree` show that it is about other work.
+- **Best effort.** The write is atomic (a temporary file, then a rename), and a
+  failure is silent. It never changes the hook's exit code or output. A consumer
+  that finds no record treats the refusal as unclassified.
+
+The record is version 1 of the schema `agent-loop.commit-msg-rejection`:
+
+```json
+{
+    "schema": "agent-loop.commit-msg-rejection",
+    "schema_version": 1,
+    "verdict": "reason_missing",
+    "required_section": "WHY",
+    "head": "<commit id, or null on an unborn branch>",
+    "staged_tree": "<git write-tree of the index the hook was handed, or null>",
+    "violations": ["WHY section holds only references or trailers (...)", "..."],
+    "recorded_at": "2026-11-29T08:00:00+00:00"
+}
+```
+
+`verdict` comes from `CommitMessageValidator::verdict()`, which applies the same
+rules as `validate()` and returns its exact strings as `violations`:
+
+| `verdict` | Rules |
+| --- | --- |
+| `reason_missing` | The required section: no body, no section, an empty section, a section that holds only references, or a brief and vague one. |
+| `other_rejection` | The header (empty or not matching `header_pattern`) or a `forbidden_patterns` match. |
+
+An accepted message is `accepted` and is never recorded. The kind is
+structural: `reason_missing` means a human has to supply the reason. It never
+says that a stated reason is true, and it authorizes nothing.
+
+`staged_tree` is the exact selection being committed. Inside the hook, Git
+points `GIT_INDEX_FILE` at that index. For `git commit -a` or `git commit
+<path>`, this is a temporary index, so it can differ from the real one. The
+violation lines are evidence for a human only. Branch on `verdict`, never on
+their wording.
+
+Read the record through the typed API, not the file:
+
+```php
+use voku\AgentLoop\GitHooks\CommitMessageRejection;
+use voku\AgentLoop\GitHooks\CommitMessageRejectionStore;
+use voku\AgentLoop\GitHooks\UnreadableCommitMessageRejection;
+
+$latest = CommitMessageRejectionStore::latest($worktreeRoot);
+if ($latest instanceof CommitMessageRejection && $latest->isReasonMissing()) {
+    $unchanged = CommitMessageRejectionStore::stagedTreeMatches($worktreeRoot, $latest);
+    // ...
+}
+```
+
+- `latest()` returns `null` when there is no record, or outside a Git worktree.
+- It returns `UnreadableCommitMessageRejection` for a record it cannot trust,
+  and uses nothing from such a file. Its `reason` is one of:
+  - `unreadable_file`;
+  - `malformed_json`;
+  - `unsupported_schema`, an unknown schema, or a `schema_version` other than
+    the integer `1`;
+  - `invalid_record`, a missing or malformed field.
+- `stagedTreeMatches()` compares `git write-tree` of the caller's current index
+  with `staged_tree`. It returns false when either side is unknown, for example
+  with unmerged entries. It does not compare HEAD: a consumer that needs the
+  same parent compares `head` itself.
+- `currentStagedTree()` returns the current value.
+
+These calls inherit the caller's `GIT_*` environment. `git write-tree` stores
+tree objects in the object database, much as `git commit` does; it changes no
+ref and no index.
+
 ## Limits
 
 - The hook runs only where `core.hooksPath` points at the generated hooks

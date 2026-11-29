@@ -119,6 +119,10 @@ final readonly class GitHooksCli
      */
     private function runCommitMessage(array $tokens): int
     {
+        // The record describes this run only: whatever happens next, an earlier refusal is gone,
+        // and only a rejection verdict below writes a new one.
+        CommitMessageRejectionStore::clear($this->rootPath);
+
         $messageFile = null;
         foreach ($tokens as $token) {
             if (!str_starts_with($token, '--')) {
@@ -158,13 +162,15 @@ final readonly class GitHooksCli
         }
 
         $cleanup = GitCommitCleanup::fromRepository($this->rootPath);
-        $violations = (new CommitMessageValidator($config, $cleanup))->validate($message);
-        if ($violations === []) {
+        $verdict = (new CommitMessageValidator($config, $cleanup))->verdict($message);
+        if ($verdict->isAccepted()) {
             return 0;
         }
 
+        CommitMessageRejectionStore::record($this->rootPath, $verdict);
+
         echo "Commit blocked:\n";
-        foreach ($violations as $violation) {
+        foreach ($verdict->violations as $violation) {
             echo '  - ' . $violation . "\n";
         }
         echo "Describe the actual staged change and its grounded reason.\n";
