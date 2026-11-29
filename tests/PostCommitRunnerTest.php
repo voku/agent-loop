@@ -47,7 +47,7 @@ final class PostCommitRunnerTest extends TestCase
         };
 
         ob_start();
-        $exit = (new PostCommitRunner($this->root, $config, $runner))->run();
+        $exit = (new PostCommitRunner($this->root, $config->postCommitChecks(), $runner))->run();
         $output = (string) ob_get_clean();
 
         self::assertSame(0, $exit);
@@ -66,8 +66,8 @@ final class PostCommitRunnerTest extends TestCase
         ]);
 
         self::assertSame(['pre-cmd'], array_column($config->checks, 'command'));
-        self::assertSame(['post-cmd'], array_column($config->postCommitChecks, 'command'));
-        self::assertSame([], GitHookConfig::fromArray([])->postCommitChecks);
+        self::assertSame(['post-cmd'], array_column($config->postCommitChecks(), 'command'));
+        self::assertSame([], GitHookConfig::fromArray([])->postCommitChecks());
     }
 
     public function testUntrustedPostCommitChecksDoNotRunAndStillExitZero(): void
@@ -115,6 +115,30 @@ final class PostCommitRunnerTest extends TestCase
         }
 
         self::assertSame(0, $exit, 'pre-commit only asserts trust for the pre_commit checks it runs');
+    }
+
+    public function testAnInvalidPostCommitEntryChangesNoOtherHookAndIsReportedAsNotRun(): void
+    {
+        $marker = $this->root . '/pre.marker';
+        $this->writeConfig([
+            'pre_commit' => ['checks' => [['name' => 'pre', 'command' => 'touch ' . escapeshellarg($marker)]]],
+            'post_commit' => ['checks' => [['type' => 'bogus'], ['name' => 'no command']]],
+        ]);
+        $config = GitHookConfig::load($this->root);
+        self::assertSame(['pre'], array_column($config->checks, 'name'), 'pre_commit parsing ignores post_commit entries');
+
+        $cli = $this->cli();
+        ob_start();
+        try {
+            self::assertSame(0, $cli->run(['trust']));
+            $postExit = $cli->run(['post-commit']);
+        } finally {
+            ob_end_clean();
+        }
+
+        self::assertSame(0, $postExit, 'an invalid post_commit entry is reported as not run, never a failing exit');
+        $this->expectException(\InvalidArgumentException::class);
+        $config->postCommitChecks();
     }
 
     public function testWithoutPostCommitChecksTheCommandIsANoOp(): void

@@ -58,7 +58,7 @@ final readonly class GitHooksCli
 
     /**
      * The commit already exists when this runs, so every outcome exits 0: an untrusted or unreadable configuration is
-     * reported on stderr, a failing check by the runner.
+     * reported on stderr, as is an invalid `post_commit` entry, and a failing check by the runner.
      *
      * @param list<string> $tokens
      */
@@ -66,12 +66,12 @@ final readonly class GitHooksCli
     {
         $configPath = $this->resolveConfigPath(OptionTokens::value($tokens, 'config'));
         try {
-            $config = $this->loadTrustedConfig($configPath, postCommit: true);
+            $checks = $this->loadTrustedConfig($configPath, postCommit: true)->postCommitChecks();
         } catch (InvalidArgumentException | RuntimeException $exception) {
             return PostCommitRunner::reportNotRun($exception->getMessage());
         }
 
-        return (new PostCommitRunner($this->rootPath, $config))->run();
+        return (new PostCommitRunner($this->rootPath, $checks))->run();
     }
 
     /**
@@ -109,7 +109,7 @@ final readonly class GitHooksCli
         }
 
         $config = GitHookConfig::fromArray($decoded);
-        $checks = $postCommit ? $config->postCommitChecks : $config->checks;
+        $checks = $postCommit ? $config->postCommitCheckEntries : $config->checks;
         if ($checks !== []) {
             $this->trustStore->assertTrusted($this->rootPath, $configPath, $content);
         }

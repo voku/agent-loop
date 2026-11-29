@@ -15,12 +15,13 @@ namespace voku\AgentLoop\GitHooks;
 final readonly class PostCommitRunner
 {
     /**
+     * @param list<array{name: string, command: string, optional: bool, per_file: bool}> $checks the parsed `post_commit` checks
      * @param \Closure(string): int|null $commandRunner runs one command line and returns its exit status; the default
      *                                                  streams output and passes only the safe hook environment
      */
     public function __construct(
         private string $rootPath,
-        private GitHookConfig $config,
+        private array $checks,
         private ?\Closure $commandRunner = null,
     ) {
     }
@@ -40,7 +41,7 @@ final readonly class PostCommitRunner
     {
         $runner = $this->commandRunner ?? $this->defaultRunner();
         $failed = [];
-        foreach ($this->config->postCommitChecks as $check) {
+        foreach ($this->checks as $check) {
             if ($check['per_file']) {
                 echo 'post-commit: ' . $check['name'] . " skipped (per-file checks need staged files, which a post-commit hook does not have)\n";
                 continue;

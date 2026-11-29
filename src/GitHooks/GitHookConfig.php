@@ -26,7 +26,7 @@ final readonly class GitHookConfig
      * @param list<string>                                                 $vaguePhrases
      * @param list<string>                                                 $sectionHeaders
      * @param array{pass: list<string>, fail: list<string>}                $commitMessageExamples
-     * @param list<array{name: string, command: string, optional: bool, per_file: bool}> $postCommitChecks
+     * @param list<array<string, mixed>>                                   $postCommitCheckEntries raw `post_commit.checks`, parsed only by postCommitChecks()
      * @param int<1, max>                                                  $batchSize
      */
     private function __construct(
@@ -44,7 +44,7 @@ final readonly class GitHookConfig
         public int $vagueWordThreshold,
         public array $commitMessageExamples,
         public array $sectionHeaders,
-        public array $postCommitChecks = [],
+        public array $postCommitCheckEntries = [],
     ) {
     }
 
@@ -97,8 +97,21 @@ final readonly class GitHookConfig
             // it carries text on the same line. Unset means the shipped template's `EVIDENCE`.
             self::stringList($commitMessage['section_headers'] ?? ['EVIDENCE']),
             // Same shape as pre_commit.checks; run once after each commit and only reported.
-            self::checks($postCommit['checks'] ?? []),
+            self::rawEntries($postCommit['checks'] ?? []),
         );
+    }
+
+    /**
+     * The declared post-commit checks, parsed on demand. Only the post-commit hook calls this, so a malformed
+     * `post_commit` entry cannot change what the pre-commit, commit-msg or verify commands read.
+     *
+     * @throws InvalidArgumentException when an entry is not a valid check
+     *
+     * @return list<array{name: string, command: string, optional: bool, per_file: bool}>
+     */
+    public function postCommitChecks(): array
+    {
+        return self::checks($this->postCommitCheckEntries);
     }
 
     /**
@@ -110,7 +123,7 @@ final readonly class GitHookConfig
      */
     public static function declaresPostCommitChecks(string $rootPath): bool
     {
-        return self::load($rootPath)->postCommitChecks !== [];
+        return self::load($rootPath)->postCommitCheckEntries !== [];
     }
 
     /**
@@ -128,6 +141,19 @@ final readonly class GitHookConfig
                 $entries[] = $entry;
             }
         }
+
+        return $entries;
+    }
+
+    /** @return list<array<string, mixed>> the array entries of a check list, unparsed */
+    private static function rawEntries(mixed $value): array
+    {
+        if (!is_array($value)) {
+            return [];
+        }
+
+        /** @var list<array<string, mixed>> $entries */
+        $entries = array_values(array_filter($value, is_array(...)));
 
         return $entries;
     }
