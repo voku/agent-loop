@@ -41,17 +41,31 @@ final class WorkflowPlanChainedValidationTest extends TestCase
     public function testChainedValidationProducesAWarningThatNamesTheEntry(string $validation): void
     {
         $output = $this->plan($validation, 'json');
+        $chainWarnings = self::chainWarnings($output['warnings']);
 
-        self::assertCount(1, $output['warnings']);
-        self::assertStringContainsString('validation #1 chains several commands', $output['warnings'][0]);
-        self::assertStringContainsString($validation, $output['warnings'][0]);
+        self::assertCount(1, $chainWarnings);
+        self::assertStringContainsString('validation #1 chains several commands', $chainWarnings[0]);
+        self::assertStringContainsString($validation, $chainWarnings[0]);
         self::assertSame('decision_required', $output['next_action_kind'], 'the warning must not block the plan');
     }
 
     #[DataProvider('singleCommands')]
     public function testSingleCommandsProduceNoWarning(string $validation): void
     {
-        self::assertSame([], $this->plan($validation, 'json')['warnings']);
+        self::assertSame([], self::chainWarnings($this->plan($validation, 'json')['warnings']));
+    }
+
+    /**
+     * The chain warnings only: whether an executable such as `rg` or `vendor/bin/phpunit` exists on the
+     * machine running the test is ContractValidationGuidance's concern, covered in its own test.
+     *
+     * @param list<string> $warnings
+     *
+     * @return list<string>
+     */
+    private static function chainWarnings(array $warnings): array
+    {
+        return array_values(array_filter($warnings, static fn (string $warning): bool => str_contains($warning, 'chains several commands')));
     }
 
     public function testTextOutputPrintsAWarnLineForTheChainedEntryOnly(): void
