@@ -16,6 +16,7 @@ use voku\AgentLoop\Workflow\DeclaredValidationShell;
 use voku\AgentLoop\Workflow\ExecutionContractStore;
 use voku\AgentLoop\Workflow\TaskContract;
 use voku\AgentLoop\Workflow\TaskContractStore;
+use voku\AgentLoop\Workflow\Transparency\ApprovedScope;
 use voku\AgentLoop\Workflow\WorkflowLearningRoot;
 use voku\AgentLearning\RunLearningDecisionStore;
 use voku\AgentRecallCompiler\Output\CompiledRecallOutputPaths;
@@ -227,13 +228,17 @@ final readonly class ExecutionGateway
      * 'changed_after_learning' (the Run recorded its Learning decision, so the
      * change needs a new Contract revision; no candidate is named) or
      * 'reverts_reviewed_paths' (the workspace puts a path the reviewed candidate
-     * changed back to its base content; no candidate is named) or
+     * changed back to its base content; the returned observed candidate is never a
+     * recovery route, only the candidate an intended revert would recover to) or
+     * 'changed_outside_scope' (a worktree other than the owner checkout changed paths
+     * outside the approved scope, which recovery would refuse; the returned value is
+     * those paths, comma-separated, never a candidate) or
      * 'merged_with_other_work' (the owner checkout's committed HEAD holds every
      * change of the reviewed candidate next to other committed work on the scope,
      * as after a squash merge; the returned value is a commit with exactly the
      * reviewed tree to finish against, never a recovery candidate).
      *
-     * @return array{0: 'none'|'unchanged'|'awaiting_adoption'|'changed'|'changed_with_foreign_files'|'changed_after_learning'|'reverts_reviewed_paths'|'merged_with_other_work', 1: non-empty-string|null}
+     * @return array{0: 'none'|'unchanged'|'awaiting_adoption'|'changed'|'changed_with_foreign_files'|'changed_outside_scope'|'changed_after_learning'|'reverts_reviewed_paths'|'merged_with_other_work', 1: non-empty-string|null}
      */
     public function observeCandidateDrift(string $taskId, ?string $candidateWorkspace = null): array
     {
@@ -295,14 +300,51 @@ final readonly class ExecutionGateway
         if ($observed === '' || hash_equals($observed, $state->candidateRevision)) {
             return ['unchanged', null];
         }
+        // Any other worktree is compared on its whole tree, so recovery would refuse
+        // a change there outside the approved scope; name those paths instead.
+        if ($scope === []) {
+            $outsideScope = $this->changedOutsideApprovedScope($plan, $contract, $state->candidateRevision, $observed);
+            if ($outsideScope !== []) {
+                return ['changed_outside_scope', implode(', ', $outsideScope)];
+            }
+        }
         // Recovering to a candidate that puts a reviewed path back to its base content
         // would reopen build on reverted reviewed work and discard valid reviews, for
         // example an unadopted worktree candidate next to one unrelated owner edit.
+        // The observed candidate is returned only for an intended revert's guidance.
         if ($this->revertsReviewedPaths($plan->baseCommit, $state->candidateRevision, $observed)) {
-            return ['reverts_reviewed_paths', null];
+            return ['reverts_reviewed_paths', $observed];
         }
 
         return ['changed', $observed];
+    }
+
+    /**
+     * The paths between the reviewed and the observed candidate that lie outside the
+     * approved Contract scope, when recovery's own scope check refuses them; empty when
+     * that check accepts the change or refuses it for another reason.
+     *
+     * @return list<string>
+     */
+    private function changedOutsideApprovedScope(ExecutionPlan $plan, TaskContract $contract, string $reviewedCandidate, string $observedCandidate): array
+    {
+        try {
+            (new CompletedPipelineRecovery($this->rootPath))->candidateChangedFilesWithinApprovedScope($plan, $contract, $reviewedCandidate, $observedCandidate);
+
+            return [];
+        } catch (RuntimeException) {
+            // Recovery refuses this candidate; list the paths that lie outside the scope.
+        }
+        // A path only one of the two candidates changed from the base differs between
+        // them. The reviewed candidate was accepted inside the scope, so these are the
+        // out-of-scope paths the change added or reverted.
+        $reviewed = $this->observeChangedCandidateFiles($plan->baseCommit, $reviewedCandidate) ?? [];
+        $observed = $this->observeChangedCandidateFiles($plan->baseCommit, $observedCandidate) ?? [];
+        $changed = array_values(array_unique([...array_diff($observed, $reviewed), ...array_diff($reviewed, $observed)]));
+        $outside = ApprovedScope::fromContract($contract)->partition($changed)['outside'];
+        sort($outside);
+
+        return $outside;
     }
 
     /**
