@@ -425,8 +425,9 @@ final readonly class WorkflowCloseReadinessInspector
                 $missing[] = $command . ' (' . ($latest === null ? 'no current evidence' : $latest->status->value) . ')';
             } else {
                 $passedMessages[] = sprintf(
-                    '[OK] validation: %s (exit %d, Contract revision %d, implementation %s)',
+                    '[OK] validation: %s (%sexit %d, Contract revision %d, implementation %s)',
                     $command,
+                    WorkflowValidationRunner::isReused($latest->recordedBy) ? 'reused, not executed; ' : '',
                     $latest->exitCode,
                     $contract->revision,
                     $boundary->implementation->digest,

@@ -830,7 +830,111 @@ final readonly class ExecutionGateway
      */
     private function reusableValidation(StageExecutionBundle $bundle, ValidationReuseIdentity $identity, string $workspace, string $wholeTree, string $command): array|string
     {
-        $state = (new ExecutionStateStore($this->rootPath))->find($bundle->taskId);
+        return $this->reusableValidationFor(
+            $bundle->taskId,
+            $bundle->runId,
+            $bundle->contractRevision,
+            $bundle->executionPlanDigest,
+            $bundle->candidateRevision,
+            $identity,
+            $workspace,
+            $wholeTree,
+            $command,
+        );
+    }
+
+    /**
+     * For `finish`: the identity receipt under which `$command` may be recorded as passed without executing it again,
+     * or the reason it must execute.
+     *
+     * It applies only after this Run's execution pipeline completed with a verify PASS, in the owner checkout that
+     * still holds that candidate with nothing outside the approved scope, and only through the same content-addressed
+     * receipt verify reuses. A Run without a prepared pipeline (for example the manual profile) is never touched: no
+     * plan or state is created here.
+     *
+     * @return array{reference: non-empty-string, stage_id: string, attempt: int}|non-empty-string
+     */
+    public function finishReusableValidation(string $taskId, string $command): array|string
+    {
+        // observeProjection() and the owner stores throw on stale, drifted or corrupt execution artifacts; for reuse
+        // that means "unavailable", so finish executes the command and its own gates report the state as before.
+        try {
+            $outcome = $this->finishReuseReceipt($taskId, $command);
+        } catch (RuntimeException $unavailable) {
+            $outcome = 'the execution state is unavailable (' . strtok($unavailable->getMessage(), ':') . ')';
+        }
+
+        return $outcome;
+    }
+
+    /**
+     * @return array{reference: non-empty-string, stage_id: string, attempt: int}|non-empty-string
+     */
+    private function finishReuseReceipt(string $taskId, string $command): array|string
+    {
+        $projection = $this->observeProjection($taskId);
+        if ($projection === null || !$projection->complete()) {
+            return 'the execution pipeline of this Run is not complete';
+        }
+        $state = (new ExecutionStateStore($this->rootPath))->find($taskId);
+        $verify = null;
+        foreach (array_reverse($state === null ? [] : $state->history) as $accepted) {
+            if ($accepted->result->stageId === 'verify') {
+                $verify = $accepted->result;
+                break;
+            }
+        }
+        if ($verify === null || $verify->outcome !== StageOutcome::PASS || $verify->candidateRevision !== $projection->candidateRevision) {
+            return 'verify did not pass on the accepted candidate';
+        }
+
+        $plan = (new ExecutionPlanStore($this->rootPath))->load($taskId);
+        $contract = (new TaskContractStore($this->rootPath))->load($taskId);
+        $workspace = $this->repositoryRoot();
+        $identity = new CandidateWorkspaceIdentity();
+        $statePath = $this->relativeStateRoot();
+        $scope = CandidateWorkspaceIdentity::normalizeScope($contract->scope);
+        try {
+            $identity->assertHolds($workspace, $plan->baseCommit, $projection->candidateRevision, $statePath, $scope);
+            $wholeTree = $identity->observe($workspace, $plan->baseCommit, $statePath);
+            $scopedTree = $identity->observe($workspace, $plan->baseCommit, $statePath, $scope);
+            $reason = hash_equals($wholeTree, $scopedTree) ? null : 'the checkout holds changes outside the approved scope';
+        } catch (RuntimeException $mismatch) {
+            $wholeTree = '';
+            $reason = 'the checkout does not hold the accepted candidate (' . strtok($mismatch->getMessage(), ':') . ')';
+        }
+        if ($reason !== null) {
+            return $reason;
+        }
+
+        return $this->reusableValidationFor(
+            $taskId,
+            $projection->runId,
+            $projection->contractRevision,
+            $projection->executionPlanDigest,
+            $projection->candidateRevision,
+            new ValidationReuseIdentity($statePath),
+            $workspace,
+            $wholeTree,
+            $command,
+        );
+    }
+
+    /**
+     * @return array{reference: non-empty-string, stage_id: string, attempt: int}|non-empty-string
+     */
+    private function reusableValidationFor(
+        string $taskId,
+        string $runId,
+        int $contractRevision,
+        string $executionPlanDigest,
+        string $candidateRevision,
+        ValidationReuseIdentity $identity,
+        string $workspace,
+        string $wholeTree,
+        string $command,
+    ): array|string {
+        $state = (new ExecutionStateStore($this->rootPath))->find($taskId);
         $latest = null;
         foreach (array_reverse($state === null ? [] : $state->history) as $accepted) {
             if (ExecutionProfile::isCandidateValidationStage($accepted->result->stageId)) {
@@ -840,10 +944,10 @@ final readonly class ExecutionGateway
         }
         if ($latest === null
             || $latest->outcome !== StageOutcome::PASS
-            || $latest->runId !== $bundle->runId
-            || $latest->contractRevision !== $bundle->contractRevision
-            || !hash_equals($latest->executionPlanDigest, $bundle->executionPlanDigest)
-            || $latest->candidateRevision !== $bundle->candidateRevision) {
+            || $latest->runId !== $runId
+            || $latest->contractRevision !== $contractRevision
+            || !hash_equals($latest->executionPlanDigest, $executionPlanDigest)
+            || $latest->candidateRevision !== $candidateRevision) {
             return 'no passing candidate validation of this candidate in this Run';
         }
         $digest = $identity->digest($workspace, $wholeTree, $command);
@@ -852,20 +956,20 @@ final readonly class ExecutionGateway
         }
         $store = new ExecutionEvidenceStore($this->rootPath);
         $reference = $store->referenceFor(new ExecutionEvidenceClaim(
-            $bundle->taskId,
-            $bundle->runId,
-            $bundle->contractRevision,
-            $bundle->executionPlanDigest,
+            $taskId,
+            $runId,
+            $contractRevision,
+            $executionPlanDigest,
             $latest->stageId,
             $latest->attempt,
-            $bundle->candidateRevision,
+            $candidateRevision,
             ExecutionEvidenceKind::VALIDATION_IDENTITY,
             $command,
             $digest,
         ));
-        [, , $plan] = $this->current($bundle->taskId);
+        [, , $plan] = $this->current($taskId);
         try {
-            $store->assertCurrent($reference, ExecutionEvidenceKind::VALIDATION_IDENTITY, $plan, $latest->stageId, $latest->attempt, $bundle->candidateRevision);
+            $store->assertCurrent($reference, ExecutionEvidenceKind::VALIDATION_IDENTITY, $plan, $latest->stageId, $latest->attempt, $candidateRevision);
             $outcome = ['reference' => $reference, 'stage_id' => $latest->stageId, 'attempt' => $latest->attempt];
         } catch (RuntimeException $receipt) {
             // MISSING_EVIDENCE: the tree or environment differs from the pass, or it recorded no receipt;
