@@ -8,10 +8,14 @@
 
 ### Fixed
 
+- One Run manifest projection now reads the Learning decision once in every case, as the #1340 entry says. The closed-Run check (`ClosedRunRecord::forRun()`) and the completed-candidate drift check (`WorkflowCloseReadinessInspector::pendingRecoveredExecutionFailure()`) take the projection's reader too. Before, a Run whose verification receipt still bound but whose Learning decision no longer did had its decision read again by the Learning reference, and a completed pipeline read it once more for the drift check. Both methods keep reading the decision themselves when no reader is passed (#1350).
+- `docs/execution-runner-boundary.md` now states the validation repair cap in its stage section. Before, that section said a failed pre-review validation always returns to its mutation stage; only the Attention section named the every-third-failure `validation_conflict` exception. It now also states that the human response reaches every later prompt of the mutation stage until that validation passes, never crosses into another Run or Contract revision, and that the bounded command output is untrusted evidence. The retention itself shipped in #1175; new regression tests cover a clarification followed by an ordinary validation failure, repeated clarifications, ordinary failures without another Attention, the hardening repair, consumption on pass, and rejection (`ATTENTION_RESOLUTION_STALE`) of a routed response bound to another Run or Contract revision (#1167).
 - `docs/execution-runner-boundary.md` said that no execution profile selection means `manual`; `ExecutionProfileSelectionStore::resolve()` returns `standard` (#1263).
 
 ### Tests
 
+- Projector-level tests pin the single Learning decision read (#1350). A test fails when the projection's reader stops memoizing or stops reaching close readiness, the closed-Run check or the completed-candidate drift check. `RunManifestProjector` takes an optional Learning decision finder for this.
+- `WorkflowDecisionCardServiceMapTest` classifies every choice id `WorkflowDecisionCardFactory` can project: the `WorkflowHumanDecisionService` method that records it, a choice that records nothing, another owner's command, or a named CLI-only gap (`accept_risk`, `replan`, `retire`, `supersede`). A new choice fails the test until it is classified, so it cannot ship CLI-only unnoticed (#1355).
 - `CarriedRunContinuationTest` covers the continuation, the gateway bundle and recovery under the plan revision, invalidation, chained carries, the Session cases, crash retries, the refusals with `run.json` byte-identical and no new Session, newer human approvals, the Learning decision, a stale Attention card, a dropped Session replacing the Run despite a selected profile, and a re-bound fast-path baseline that drops the carried paths. `FocusedTestScopeExtensionTest` now expects a carried revision to continue an open Run, and a dropped Session to replace it (#1263).
 
 ## [0.21.3] - 2026-11-29

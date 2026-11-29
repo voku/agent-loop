@@ -1245,16 +1245,16 @@
         },
         {
             "name": "voku/agent-recall-compiler",
-            "version": "0.29.15",
+            "version": "0.29.16",
             "source": {
                 "type": "git",
                 "url": "https://github.com/voku/agent-recall-compiler.git",
-                "reference": "2e357e7d5100c8715e24db1b8fc393fe94773fb9"
+                "reference": "0e426e71bd9c3bb8ab7c7d86db8ee85ae8bcda33"
             },
             "dist": {
                 "type": "zip",
-                "url": "https://api.github.com/repos/voku/agent-recall-compiler/zipball/2e357e7d5100c8715e24db1b8fc393fe94773fb9",
-                "reference": "2e357e7d5100c8715e24db1b8fc393fe94773fb9",
+                "url": "https://api.github.com/repos/voku/agent-recall-compiler/zipball/0e426e71bd9c3bb8ab7c7d86db8ee85ae8bcda33",
+                "reference": "0e426e71bd9c3bb8ab7c7d86db8ee85ae8bcda33",
                 "shasum": ""
             },
             "require": {
@@ -1308,20 +1308,21 @@
                     "type": "github"
                 }
             ],
-            "time": "2026-11-29T02:47:24+00:00"
+            "time": "2026-11-29T14:26:51+00:00",
+            "published-time": "2026-11-29T14:31:31+00:00"
         },
         {
             "name": "voku/agent-session",
-            "version": "0.7.2",
+            "version": "0.7.4",
             "source": {
                 "type": "git",
                 "url": "https://github.com/voku/agent-session.git",
-                "reference": "0c485ed53729a533b01d77176ffcbfef4844dfcd"
+                "reference": "97f8b0f462a77e2d3148faa8712679338aa612d2"
             },
             "dist": {
                 "type": "zip",
-                "url": "https://api.github.com/repos/voku/agent-session/zipball/0c485ed53729a533b01d77176ffcbfef4844dfcd",
-                "reference": "0c485ed53729a533b01d77176ffcbfef4844dfcd",
+                "url": "https://api.github.com/repos/voku/agent-session/zipball/97f8b0f462a77e2d3148faa8712679338aa612d2",
+                "reference": "97f8b0f462a77e2d3148faa8712679338aa612d2",
                 "shasum": ""
             },
             "require": {
@@ -1378,7 +1379,8 @@
                     "type": "github"
                 }
             ],
-            "time": "2026-10-24T21:03:23+00:00"
+            "time": "2026-11-29T14:26:48+00:00",
+            "published-time": "2026-11-29T14:31:05+00:00"
         },
         {
             "name": "voku/portable-ascii",
@@ -6264,5 +6266,5 @@
     "platform-overrides": {
         "php": "8.3.0"
     },
-    "plugin-api-version": "2.6.0"
+    "plugin-api-version": "2.11.0"
 }
