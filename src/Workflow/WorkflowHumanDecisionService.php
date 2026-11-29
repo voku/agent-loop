@@ -124,7 +124,12 @@ final readonly class WorkflowHumanDecisionService
             return null;
         }
         $contract = (new TaskContractStore($this->rootPath))->load($task->value);
-        if ($contract->revision !== $execution->contractRevision) {
+        // A Run continued under a carried revision keeps its execution bound to the plan's (anchor) revision.
+        $run = (new GovernedRunStore($this->rootPath))->find($task->value);
+        $anchorRevision = $run !== null && $run->contractRevision === $contract->revision
+            ? $run->executionAnchorRevision()
+            : $contract->revision;
+        if ($anchorRevision !== $execution->contractRevision) {
             throw new RuntimeException('Attention Contract revision is no longer current.');
         }
 

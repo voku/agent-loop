@@ -182,6 +182,11 @@ final class RunManifestProjector
             ],
         ];
 
+        $continuation = $run?->currentContinuation();
+        if ($run !== null && $continuation !== null) {
+            $references['run_continuation'] = $this->runContinuationReference($run, $continuation);
+        }
+
         if ($closedRun !== null) {
             $references['closure'] = [
                 'owner' => 'agent-loop',
@@ -825,9 +830,8 @@ final class RunManifestProjector
             if ($plan instanceof ExecutionPlan) {
                 $bound = $run !== null
                     && $contract !== null
-                    && $plan->runId === $run->runId
-                    && $plan->contractRevision === $contract->revision
-                    && $plan->contractSource === $run->contractSource;
+                    && $run->contractRevision === $contract->revision
+                    && $plan->isBoundToRun($run);
 
                 return [
                     'owner' => 'agent-loop',
@@ -1606,6 +1610,38 @@ final class RunManifestProjector
         }
 
         return $reference;
+    }
+
+    /**
+     * The Run continued under a revision that only carries an earlier human approval (#1263). Its execution
+     * stays bound to the anchor revision; the evidence bound to the Contract revision and implementation
+     * snapshot is gathered again for the grown scope.
+     *
+     * @param array{from_contract_revision: int, to_contract_revision: int, approval: array{revision: int, approved_by: string, approved_at: string, recorded_by: string|null}, scope_added: list<string>, session_id: string, continued_at: string} $continuation
+     * @return array<string, mixed>
+     */
+    private function runContinuationReference(GovernedRun $run, array $continuation): array
+    {
+        return [
+            'owner' => 'agent-loop',
+            'state' => 'continued',
+            'observation_mode' => 'checked',
+            'run_id' => $run->runId,
+            'from_revision' => $continuation['from_contract_revision'],
+            'to_revision' => $continuation['to_contract_revision'],
+            'execution_anchor_revision' => $run->executionAnchorRevision(),
+            'approval' => [
+                'state' => 'carried',
+                'carried_from_revision' => $continuation['approval']['revision'],
+                'approved_by' => $continuation['approval']['approved_by'],
+                'approved_at' => $continuation['approval']['approved_at'],
+                'new_human_approval' => false,
+            ],
+            'scope_added' => $continuation['scope_added'],
+            'session_id' => $continuation['session_id'],
+            'continued_at' => $continuation['continued_at'],
+            'invalidated' => ['implementation_snapshot', 'validation', 'review_acknowledgement'],
+        ];
     }
 
     private function approvedContractSupersedesRun(?GovernedRun $run, ?TaskContract $contract): bool

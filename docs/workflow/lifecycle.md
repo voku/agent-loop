@@ -366,6 +366,39 @@ Recall working state rather than manipulating those stores from host prose.
 
 Resume from persisted lifecycle state, not from an agent's remembered phase.
 
+### Continuing a Run under a carried approval
+
+A revision that only carries the human approval of an open Run (a focused-test
+scope extension, see [humans](humans.md)) continues that Run instead of
+replacing it (#1263). `workflow plan` keeps the Run's Session open, and the next
+`enter` reports `"run_transition": "continued"`: the Run keeps its id, its
+Session and its execution plan, and the execution state keeps its stage,
+attempt and history. `run.json` advances to the carried revision, records the
+revision and source the execution plan stays bound to as `execution_anchor`,
+and appends one `carried_revisions` entry naming the human approval it repeats,
+the scope it added, the globs that admitted it and `new_human_approval: false`.
+The plan, state, StageResults and Attention resolutions are never rewritten; a
+stage bundle carries the plan's revision with the carried revision's scope and
+validation. The Run directory keeps the Contract snapshot and Recall input of
+the revision it left under `carried/rev-NNN/`. The manifest shows the step as
+`references.run_continuation`.
+
+Evidence bound to the Contract revision or the implementation snapshot is
+gathered again for the grown scope: the implementation snapshot, finish
+validation and the review acknowledgement. A pre-review validation pass is
+reused only for an identical candidate and environment identity.
+
+`enter` refuses the carried revision, before it allocates a Session and without
+changing `run.json`, when the Run was retired or closed, when the revision's
+approval or carried-from revision is not the one the Run works under, when its
+intent differs, when it adds a path no committed focused-test glob admits, when
+an intermediate revision does not carry the same approval, when the Run already
+recorded its Learning decision (`workflow plan` then writes an ordinary candidate
+instead), or when a human resolution of its pending Attention is recorded but
+not yet applied. A revision that carries a newer human approval than the Run's,
+a revision with its own approval, and a Run whose Session was dropped are
+replaced as before.
+
 ## Core Invariants
 
 - one semantic owner per decision;

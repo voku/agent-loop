@@ -262,6 +262,9 @@ final readonly class HostFrontDoorCommand
             'manifest' => $manifest->toArray(),
             'context' => $context,
         ];
+        if ($preparationResult !== null) {
+            $payload['run_transition'] = $preparationResult->transition;
+        }
         if ($context['interaction']['question'] !== null) {
             $payload['session_question'] = $context['interaction']['question'];
         }
@@ -297,6 +300,19 @@ final readonly class HostFrontDoorCommand
             echo 'Mode: ' . $manifest->mode . "\n";
             echo 'State: ' . $policy->state . "\n";
             echo 'Mutation: ' . ($policy->mutationAllowed ? 'ready' : 'not_ready') . "\n";
+            $continuation = $preparationResult?->transition === WorkflowRunPreparationResult::CONTINUED
+                ? $preparationResult->run->currentContinuation()
+                : null;
+            if ($continuation !== null) {
+                echo sprintf(
+                    "Governed Run %s continues under revision %d; approval carried from revision %d (by %s at %s); no new human approval was recorded\n",
+                    $preparationResult->run->runId,
+                    $continuation['to_contract_revision'],
+                    $continuation['approval']['revision'],
+                    $continuation['approval']['approved_by'],
+                    $continuation['approval']['approved_at'],
+                );
+            }
             $this->printHumanDecision($taskId->value, $policy, $showDecisionPresentation);
             if ($learningPrecedents !== null) {
                 echo (new WorkflowLearningPrecedentProjector($this->rootPath))->renderText($learningPrecedents);
@@ -833,7 +849,7 @@ final readonly class HostFrontDoorCommand
         $mapReadiness = $preparer->reconcileDiscovery($contract);
         $result = $preparer->prepare($contract, $mapReadiness);
 
-        $this->captureFastPathScopeBaseline($contract);
+        $this->captureFastPathScopeBaseline($contract, $result->run);
 
         return $result;
     }
@@ -909,7 +925,7 @@ final readonly class HostFrontDoorCommand
         return $unexpected;
     }
 
-    private function captureFastPathScopeBaseline(TaskContract $contract): void
+    private function captureFastPathScopeBaseline(TaskContract $contract, GovernedRun $run): void
     {
         if (!in_array('fast_path', $contract->tags, true)) {
             return;
@@ -917,6 +933,8 @@ final readonly class HostFrontDoorCommand
 
         $path = $this->fastPathScopeBaselinePath($contract);
         if (is_file($path)) {
+            $this->rebindContinuedFastPathScopeBaseline($contract, $run, $path);
+
             return;
         }
 
@@ -955,6 +973,30 @@ final readonly class HostFrontDoorCommand
         if (file_put_contents($tmp, $payload) === false || !rename($tmp, $path)) {
             @unlink($tmp);
             throw new RuntimeException('Unable to write fast-path scope baseline: ' . $path);
+        }
+    }
+
+    /**
+     * A Run that continued under a carried approval (#1263) keeps the baseline captured when its work began:
+     * capturing it again would accept every out-of-scope edit made since. Its entries are re-bound to the
+     * carried revision instead; a baseline of any other revision is left alone and stops being usable.
+     */
+    private function rebindContinuedFastPathScopeBaseline(TaskContract $contract, GovernedRun $run, string $path): void
+    {
+        $continuation = $run->currentContinuation();
+        if ($continuation === null) {
+            return;
+        }
+        $contents = file_get_contents($path);
+        $data = is_string($contents) ? json_decode($contents, true) : null;
+        if (!is_array($data) || ($data['contract_revision'] ?? null) !== $continuation['from_contract_revision']) {
+            return;
+        }
+        $data['contract_revision'] = $contract->revision;
+        $tmp = $path . '.tmp.' . bin2hex(random_bytes(6));
+        if (file_put_contents($tmp, CanonicalJson::pretty($data)) === false || !rename($tmp, $path)) {
+            @unlink($tmp);
+            throw new RuntimeException('Unable to re-bind fast-path scope baseline: ' . $path);
         }
     }
 
