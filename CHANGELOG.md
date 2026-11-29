@@ -1,5 +1,9 @@
 ## [Unreleased]
 
+### Changed
+
+- The changelog entry for the `init sync-policy` unreadable-config fix in 0.21.2 understated its reach. `InitConfigLoader` rejecting a top-level JSON list such as `[]` affects everything that fails closed on a config warning, not only `init sync-policy`. `ProjectLayout::recallDocumentManifests()` throws on it, which stops governed Run preparation (`WorkflowRunPreparer`) until the file is fixed, as a JSON syntax error already did. A property name PHP cannot decode into an object (such as one starting with a NUL byte) is now rejected as a whole too; before, the file was half-read without a warning. No code changed after 0.21.2.
+
 ## [0.21.2] - 2026-11-29
 
 ### Added
