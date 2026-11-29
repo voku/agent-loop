@@ -36,6 +36,7 @@ final readonly class WorkflowPlanCommand
      */
     public function run(array $args): int
     {
+        $carryWarnings = [];
         try {
             $taskId = new WorkflowTaskId($args[0] ?? '');
             $options = $this->parse(array_slice($args, 1));
@@ -99,7 +100,7 @@ final readonly class WorkflowPlanCommand
                     $goal = $existing->goal;
                     $scope = [...$existing->scope, ...$additions];
                     $validation = $existing->validation;
-                    $carried = $contracts->carryApprovalForFocusedTests($taskId->value, $existing->revision, $additions, $options['by']);
+                    $carried = $contracts->carryApprovalForFocusedTests($taskId->value, $existing->revision, $additions, $options['by'], $carryWarnings);
                 }
                 $preserveOperatingPrompts = $preserve && $options['operatingPrompts'] === [];
                 $preserveAcceptance = $preserve && $options['acceptanceCriteria'] === [];
@@ -156,7 +157,7 @@ final readonly class WorkflowPlanCommand
             return 1;
         }
 
-        $warnings = self::chainedValidationWarnings($contract->validation);
+        $warnings = [...$carryWarnings, ...self::chainedValidationWarnings($contract->validation)];
         if ($contract->hasCarriedApproval()) {
             return $this->renderCarriedApproval($taskId->value, $contract, $action, $warnings, $options['format']);
         }
@@ -570,34 +571,10 @@ final readonly class WorkflowPlanCommand
     {
         $normalized = [];
         foreach ($scope as $path) {
-            $normalized[] = self::normalizeScopePath($path);
+            $normalized[] = TaskContractStore::normalizeScopePath($path);
         }
 
         return $normalized;
-    }
-
-    private static function normalizeScopePath(string $path): string
-    {
-        $path = trim(str_replace('\\', '/', $path));
-        if (str_starts_with($path, './')) {
-            $path = substr($path, 2);
-        }
-        if ($path === '' || str_starts_with($path, '/') || preg_match('/^[A-Za-z]:/', $path) === 1) {
-            throw new InvalidArgumentException('Workflow scope must be repository-relative: ' . $path);
-        }
-        if (str_ends_with($path, '/')) {
-            $path = substr($path, 0, -1);
-        }
-        if ($path === '') {
-            throw new InvalidArgumentException('Workflow scope must be repository-relative.');
-        }
-        foreach (explode('/', $path) as $segment) {
-            if ($segment === '' || $segment === '.' || $segment === '..') {
-                throw new InvalidArgumentException('Workflow scope escapes or ambiguously addresses the repository: ' . $path);
-            }
-        }
-
-        return $path;
     }
 
     /** @return array{acceptance: string, validations: list<string>} */

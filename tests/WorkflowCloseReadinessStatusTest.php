@@ -15,6 +15,8 @@ use voku\AgentLoop\Execution\ExecutionEvidenceKind;
 use voku\AgentLoop\Execution\ExecutionEvidenceStore;
 use voku\AgentLoop\Execution\ExecutionPlan;
 use voku\AgentLoop\Execution\ExecutionPlanStore;
+use voku\AgentLoop\Execution\ExecutionProfileName;
+use voku\AgentLoop\Execution\ExecutionProfileSelectionStore;
 use voku\AgentLoop\Execution\ExecutionState;
 use voku\AgentLoop\Execution\ExecutionStateStore;
 use voku\AgentLoop\Execution\StageOutcome;
@@ -24,7 +26,9 @@ use RecursiveDirectoryIterator;
 use RecursiveIteratorIterator;
 use voku\AgentLearning\RunLearningDecisionStatus;
 use voku\AgentLearning\RunLearningDecisionStore;
+use voku\AgentLoop\Run\CanonicalJson;
 use voku\AgentLoop\Run\GovernedRunStore;
+use voku\AgentLoop\Run\RunManifestProjector;
 use voku\AgentLoop\Run\RunPolicyEvaluation;
 use voku\AgentLoop\Run\RunPolicyEvaluator;
 use voku\AgentLoop\Workflow\ImplementationSnapshot;
@@ -606,8 +610,410 @@ final class WorkflowCloseReadinessStatusTest extends TestCase
         self::assertStringNotContainsString('workflow status', $action);
     }
 
-    private function prepareGovernedRun(ValidationStatus $validationStatus, int $exitCode): Session
+    /**
+     * GH-1252: a Learning decision bound to an older implementation is the only
+     * stale evidence; it is reported through the integrity gate, not through the
+     * post-execution evidence boundary, and an in-progress stage still goes first.
+     */
+    public function testStaleLearningBindingAloneStaysBehindAnInProgressStage(): void
     {
+        $this->commitFixtureBase();
+        $this->prepareGovernedRun(ValidationStatus::PASSED, 0);
+        $this->writeExecutionState('correctness-review', null);
+        $this->recordLearningDecisionForAnotherImplementation();
+
+        $readiness = $this->inspectReadiness();
+        self::assertNotNull($readiness->boundary);
+        self::assertSame([], $readiness->boundary->integrityFailures());
+        self::assertCount(2, $readiness->nonWaivableFailures);
+        self::assertSame(
+            ['gate' => 'execution_review', 'detail' => 'independent review pipeline is incomplete at stage correctness-review'],
+            $readiness->nonWaivableFailures[0],
+        );
+        self::assertSame('integrity', $readiness->nonWaivableFailures[1]['gate']);
+        self::assertStringStartsWith('stale Learning decision: current Contract revision 1 / implementation ', $readiness->nonWaivableFailures[1]['detail']);
+
+        $this->assertStatusRoutesToPipelineStatus('independent review pipeline is incomplete at stage correctness-review');
+    }
+
+    public function testStaleLearningBindingAloneOutranksANotStartedPipeline(): void
+    {
+        $this->commitFixtureBase();
+        $this->prepareGovernedRun(ValidationStatus::PASSED, 0);
+        $this->prepareExecutionPlan();
+        $this->recordLearningDecisionForAnotherImplementation();
+
+        $readiness = $this->inspectReadiness();
+        self::assertNotNull($readiness->boundary);
+        self::assertSame([], $readiness->boundary->integrityFailures());
+        self::assertCount(2, $readiness->nonWaivableFailures);
+        self::assertSame('integrity', $readiness->nonWaivableFailures[0]['gate']);
+        self::assertStringStartsWith('stale Learning decision: ', $readiness->nonWaivableFailures[0]['detail']);
+        self::assertSame(
+            ['gate' => 'execution_review', 'detail' => 'independent review pipeline has not started'],
+            $readiness->nonWaivableFailures[1],
+        );
+
+        [$manifest, $policy] = $this->projectManifestAndPolicy();
+        $verification = $manifest['verification'];
+        self::assertSame('integrity', $verification['gate'] ?? null);
+        self::assertStringStartsWith('stale Learning decision: ', (string) ($verification['reason'] ?? ''));
+        self::assertNotSame('agent-loop pipeline status ABC-123 --format=json', $policy->nextAction);
+    }
+
+    /**
+     * A plan or state bound to another Run or plan has no pending stage to
+     * resume, so it keeps the established ordering behind integrity failures.
+     */
+    public function testStaleExecutionStateStaysBehindStaleIntegrityEvidence(): void
+    {
+        $this->commitFixtureBase();
+        $this->prepareGovernedRun(ValidationStatus::PASSED, 0);
+        $this->writeExecutionState('correctness-review', null, 'sha256:' . str_repeat('1', 64));
+
+        // Alone, the stale state is the first failure but has no stage to resume.
+        self::assertSame(
+            [['gate' => 'execution_review', 'detail' => 'execution state is stale for the current Run and execution plan']],
+            $this->inspectReadiness()->nonWaivableFailures,
+        );
+        $route = $this->assertStatusDoesNotRouteToPipelineStatus('execution_review');
+        self::assertSame(RunPolicyEvaluation::KIND_HOST_WORK, $route['next_action_kind']);
+        self::assertStringContainsString('resolve the blocked independent execution review', $route['next_action']);
+
+        $this->makeIntegrityEvidenceStale(true, false);
+
+        $readiness = $this->inspectReadiness();
+        $first = $readiness->firstFailure();
+        self::assertNotNull($first);
+        self::assertSame('integrity', $first['gate']);
+        self::assertStringStartsWith("stale validation evidence for 'vendor/bin/phpunit'", $first['detail']);
+        self::assertSame(
+            ['gate' => 'execution_review', 'detail' => 'execution state is stale for the current Run and execution plan'],
+            $readiness->nonWaivableFailures[count($readiness->nonWaivableFailures) - 1],
+        );
+
+        $this->assertStatusRoutesToReviewAcknowledgement();
+    }
+
+    public function testStaleExecutionPlanStaysBehindStaleIntegrityEvidence(): void
+    {
+        $this->commitFixtureBase();
+        $this->prepareGovernedRun(ValidationStatus::PASSED, 0);
+        $this->writeExecutionState('correctness-review', null);
+        $this->rebindExecutionPlanToAnotherRun();
+
+        self::assertSame(
+            [['gate' => 'execution_review', 'detail' => 'execution plan is stale for the current Run and Contract']],
+            $this->inspectReadiness()->nonWaivableFailures,
+        );
+        $route = $this->assertStatusDoesNotRouteToPipelineStatus('execution_review');
+        self::assertSame(RunPolicyEvaluation::KIND_HOST_WORK, $route['next_action_kind']);
+        self::assertStringContainsString('resolve the blocked independent execution review', $route['next_action']);
+
+        $this->makeIntegrityEvidenceStale(true, false);
+
+        $readiness = $this->inspectReadiness();
+        self::assertSame('integrity', $readiness->firstFailure()['gate'] ?? null);
+        self::assertSame(
+            ['gate' => 'execution_review', 'detail' => 'execution plan is stale for the current Run and Contract'],
+            $readiness->nonWaivableFailures[count($readiness->nonWaivableFailures) - 1],
+        );
+
+        $this->assertStatusRoutesToReviewAcknowledgement();
+    }
+
+    public function testManualProfileHasNoExecutionReviewGateAndKeepsIntegrityFirst(): void
+    {
+        $this->commitFixtureBase();
+        $this->prepareGovernedRun(ValidationStatus::PASSED, 0, ExecutionProfileName::MANUAL);
+        self::assertSame(ExecutionProfileName::MANUAL, $this->prepareExecutionPlan()->profile);
+        $this->makeIntegrityEvidenceStale(true, false);
+
+        $readiness = $this->inspectReadiness();
+        self::assertSame('integrity', $readiness->firstFailure()['gate'] ?? null);
+        self::assertSame(
+            [],
+            array_values(array_filter(
+                $readiness->nonWaivableFailures,
+                static fn (array $failure): bool => $failure['gate'] === 'execution_review',
+            )),
+        );
+
+        $this->assertStatusRoutesToReviewAcknowledgement();
+    }
+
+    public function testDeterministicVerifyStageOutranksStaleIntegrityEvidence(): void
+    {
+        $this->commitFixtureBase();
+        $this->prepareGovernedRun(ValidationStatus::PASSED, 0);
+        $this->writeExecutionState('verify', null);
+        $this->makeIntegrityEvidenceStale(true, true);
+
+        $readiness = $this->inspectReadiness();
+        self::assertSame(
+            ['gate' => 'execution_review', 'detail' => 'independent review pipeline is incomplete at stage verify'],
+            $readiness->firstFailure(),
+        );
+        self::assertSame('integrity', $readiness->nonWaivableFailures[1]['gate'] ?? null);
+
+        $this->assertStatusRoutesToPipelineStatus('independent review pipeline is incomplete at stage verify');
+    }
+
+    public function testValidationConflictAttentionOutranksStaleIntegrityWhenSessionValidationPassed(): void
+    {
+        $this->commitFixtureBase();
+        $this->prepareGovernedRun(ValidationStatus::PASSED, 0);
+        $this->writeExecutionState(null, $this->validationConflict());
+        $this->makeIntegrityEvidenceStale(false, true);
+
+        $readiness = $this->inspectReadiness();
+        self::assertSame(
+            ['gate' => 'execution_review', 'detail' => 'independent review pipeline is waiting for Attention'],
+            $readiness->firstFailure(),
+        );
+        self::assertSame('integrity', $readiness->nonWaivableFailures[1]['gate'] ?? null);
+
+        $this->assertStatusRoutesToPipelineStatus('independent review pipeline is waiting for Attention');
+    }
+
+    public function testFailedSessionValidationOutranksValidationConflictAttention(): void
+    {
+        $this->commitFixtureBase();
+        $this->prepareGovernedRun(ValidationStatus::FAILED, 1);
+        $this->writeExecutionState(null, $this->validationConflict());
+
+        $readiness = $this->inspectReadiness();
+        self::assertSame('validation', $readiness->firstFailure()['gate'] ?? null);
+        self::assertSame(
+            ['gate' => 'execution_review', 'detail' => 'independent review pipeline is waiting for Attention'],
+            $readiness->nonWaivableFailures[1] ?? null,
+        );
+
+        $route = $this->assertStatusDoesNotRouteToPipelineStatus('validation');
+        self::assertSame(RunPolicyEvaluation::KIND_HOST_WORK, $route['next_action_kind']);
+        self::assertStringStartsWith('change the implementation so the declared validation passes: ', $route['next_action']);
+    }
+
+    /**
+     * A persisted decision by the reserved standing: actor is an integrity
+     * failure. It is listed behind a pending stage like other close-out
+     * evidence, while the manifest marks the Learning reference invalid.
+     */
+    public function testReservedStandingLearningActorIsListedBehindAPendingStage(): void
+    {
+        $this->commitFixtureBase();
+        $this->prepareGovernedRun(ValidationStatus::PASSED, 0);
+        $this->writeExecutionState('correctness-review', null);
+        $this->writeReservedStandingLearningDecision();
+
+        $readiness = $this->inspectReadiness();
+        self::assertSame(
+            [
+                ['gate' => 'execution_review', 'detail' => 'independent review pipeline is incomplete at stage correctness-review'],
+                ['gate' => 'integrity', 'detail' => 'Persisted Learning decision uses an unverified reserved standing: actor.'],
+            ],
+            $readiness->nonWaivableFailures,
+        );
+
+        [$manifest, $policy] = $this->projectManifestAndPolicy();
+        self::assertSame('invalid', $manifest['learning']['state'] ?? null);
+        self::assertStringContainsString('standing:', (string) ($manifest['learning']['reason'] ?? ''));
+        self::assertSame('execution_review', $manifest['verification']['gate'] ?? null);
+        // The pending stage keeps the route; the Learning template is not offered yet.
+        self::assertSame('agent-loop pipeline status ABC-123 --format=json', $manifest['verification']['action'] ?? null);
+        self::assertSame('agent-loop pipeline status ABC-123 --format=json', $policy->nextAction);
+        self::assertSame(RunPolicyEvaluation::KIND_COMMAND, $policy->nextActionKind);
+    }
+
+    /**
+     * Without a pending stage the reserved-actor integrity failure is first,
+     * and the policy offers the finish --learning template that replaces it.
+     */
+    public function testReservedStandingLearningActorWithoutAPipelineRoutesToTheFinishLearningTemplate(): void
+    {
+        $this->commitFixtureBase();
+        $this->prepareGovernedRun(ValidationStatus::PASSED, 0);
+        $this->writeReservedStandingLearningDecision();
+
+        self::assertSame(
+            [['gate' => 'integrity', 'detail' => 'Persisted Learning decision uses an unverified reserved standing: actor.']],
+            $this->inspectReadiness()->nonWaivableFailures,
+        );
+
+        [$manifest, $policy] = $this->projectManifestAndPolicy();
+        self::assertSame('invalid', $manifest['learning']['state'] ?? null);
+        self::assertSame('integrity', $manifest['verification']['gate'] ?? null);
+        self::assertSame('Persisted Learning decision uses an unverified reserved standing: actor.', $manifest['verification']['reason'] ?? null);
+        // Current behaviour: the verification reference still names workflow
+        // status while the policy routes to the Learning template.
+        self::assertSame('agent-loop workflow status ABC-123 --format=json', $manifest['verification']['action'] ?? null);
+        self::assertSame(RunPolicyEvaluation::KIND_COMMAND_TEMPLATE, $policy->nextActionKind);
+        self::assertSame(
+            'agent-loop finish ABC-123 --learning <no_durable_learning|findings_recorded|follow_up_required> --by <actor> [--finding <finding-id> ...] [--follow-up-ref <follow-up-ref>]',
+            $policy->nextAction,
+        );
+    }
+
+    /** GH-1252: the verification reference and the policy name one command for a recovered pipeline. */
+    public function testProjectedVerificationActionEqualsPolicyNextActionForARecoveredPipeline(): void
+    {
+        $this->commitFixtureBase();
+        $this->prepareGovernedRun(ValidationStatus::PASSED, 0);
+        $this->writeExecutionState('build', null, null, [[
+            'recovered_at' => '2026-10-20T00:05:00+00:00',
+            'previous_candidate_revision' => 'git-tree-v1:fixture:previous',
+            'observed_candidate_revision' => 'git-tree-v1:fixture:fixture',
+            'changed_files' => ['src/Foo.php'],
+            'history_count' => 1,
+            'build_attempt' => 1,
+        ]]);
+
+        [$manifest, $policy] = $this->projectManifestAndPolicy();
+        $verification = $manifest['verification'];
+        self::assertSame('execution_review', $verification['gate'] ?? null);
+        self::assertSame(
+            'recovered execution pipeline: independent review pipeline is incomplete at stage build',
+            $verification['reason'] ?? null,
+        );
+        self::assertSame('agent-loop pipeline status ABC-123 --format=json', $verification['action'] ?? null);
+        self::assertSame($verification['action'], $policy->nextAction);
+        self::assertSame(RunPolicyEvaluation::KIND_COMMAND, $policy->nextActionKind);
+    }
+
+    public function testProjectedVerificationActionEqualsPolicyNextActionForANotStartedPipeline(): void
+    {
+        $this->commitFixtureBase();
+        $this->prepareGovernedRun(ValidationStatus::PASSED, 0);
+        $this->prepareExecutionPlan();
+
+        [$manifest, $policy] = $this->projectManifestAndPolicy();
+        $verification = $manifest['verification'];
+        self::assertSame('execution_review', $verification['gate'] ?? null);
+        self::assertSame('independent review pipeline has not started', $verification['reason'] ?? null);
+        self::assertSame('agent-loop pipeline status ABC-123 --format=json', $verification['action'] ?? null);
+        self::assertSame($verification['action'], $policy->nextAction);
+        self::assertSame(RunPolicyEvaluation::KIND_COMMAND, $policy->nextActionKind);
+    }
+
+    private function validationConflict(): AttentionRequest
+    {
+        return new AttentionRequest(
+            'attention:validation-conflict',
+            'ABC-123',
+            $this->runId(),
+            AttentionKind::VALIDATION_CONFLICT,
+            'Fixture pre-review validation conflicts with the candidate.',
+            'pre-review-validation',
+            '2026-10-20T00:03:00+00:00',
+        );
+    }
+
+    /** Re-record the Learning decision at the same Contract revision for another implementation snapshot. */
+    private function recordLearningDecisionForAnotherImplementation(): void
+    {
+        $contract = (new TaskContractStore($this->root))->load('ABC-123');
+        $run = (new GovernedRunStore($this->root))->findForContract($contract);
+        self::assertNotNull($run);
+        $store = new RunLearningDecisionStore($this->root . '/.agent-loop/learning');
+        $current = $store->find($run->runId);
+        self::assertNotNull($current);
+        $store->record(
+            $run->runId,
+            RunLearningDecisionStatus::NO_DURABLE_LEARNING,
+            'lars',
+            'Decision taken on an earlier implementation.',
+            contractRevision: $contract->revision,
+            implementationSnapshot: 'sha256:' . str_repeat('2', 64),
+            validationEvidenceSha256: $current->validationEvidenceSha256,
+            reviewEvidenceSha256: $current->reviewEvidenceSha256,
+        );
+    }
+
+    /** The owner refuses to record a standing: actor, so model a persisted legacy artifact bound to the current evidence. */
+    private function writeReservedStandingLearningDecision(): void
+    {
+        $contract = (new TaskContractStore($this->root))->load('ABC-123');
+        $run = (new GovernedRunStore($this->root))->findForContract($contract);
+        self::assertNotNull($run);
+        $store = new RunLearningDecisionStore($this->root . '/.agent-loop/learning');
+        $current = $store->find($run->runId);
+        self::assertNotNull($current);
+        file_put_contents($store->path($run->runId), json_encode([
+            'schema_version' => '1.0',
+            'kind' => 'run_learning_decision',
+            'run_id' => $run->runId,
+            'decision' => RunLearningDecisionStatus::NO_DURABLE_LEARNING->value,
+            'decided_by' => 'standing:spoofed',
+            'decided_at' => '2026-10-20T00:04:00+00:00',
+            'reason' => 'Pre-upgrade untrusted actor must not retain authority.',
+            'finding_ids' => [],
+            'follow_up_ref' => null,
+            'contract_revision' => $current->contractRevision,
+            'implementation_snapshot' => $current->implementationSnapshot,
+            'validation_evidence_sha256' => $current->validationEvidenceSha256,
+            'review_evidence_sha256' => $current->reviewEvidenceSha256,
+        ], JSON_THROW_ON_ERROR | JSON_PRETTY_PRINT) . "\n");
+    }
+
+    /** Rewrite the persisted plan, with a matching digest, so it is bound to another Run. */
+    private function rebindExecutionPlanToAnotherRun(): void
+    {
+        $path = (new ExecutionPlanStore($this->root))->path('ABC-123');
+        $plan = json_decode((string) file_get_contents($path), true, 512, JSON_THROW_ON_ERROR);
+        self::assertIsArray($plan);
+        $plan['run_id'] = 'run-from-another-contract';
+        unset($plan['digest']);
+        $plan['digest'] = 'sha256:' . hash('sha256', CanonicalJson::pretty($plan));
+        file_put_contents($path, CanonicalJson::pretty($plan));
+        self::assertSame('run-from-another-contract', (new ExecutionPlanStore($this->root))->load('ABC-123')->runId);
+    }
+
+    /** @return array{0: array<string, mixed>, 1: RunPolicyEvaluation} */
+    private function projectManifestAndPolicy(): array
+    {
+        $manifest = (new RunManifestProjector($this->root))->project('ABC-123');
+
+        return [$manifest->references, (new RunPolicyEvaluator())->evaluateManifest($manifest)];
+    }
+
+    /**
+     * @return array{action: string, next_action: string, next_action_kind: string}
+     */
+    private function assertStatusDoesNotRouteToPipelineStatus(string $expectedGate): array
+    {
+        [, $statusOutput] = $this->runStatus(['--format=json']);
+        $status = json_decode($statusOutput, true, 512, JSON_THROW_ON_ERROR);
+        $verification = $status['manifest']['references']['verification'] ?? [];
+        self::assertSame('blocked', $verification['state'] ?? null);
+        self::assertSame($expectedGate, $verification['gate'] ?? null);
+        $route = [
+            'action' => (string) ($verification['action'] ?? ''),
+            'next_action' => (string) ($status['manifest']['next_action'] ?? ''),
+            'next_action_kind' => (string) ($status['policy']['next_action_kind'] ?? ''),
+        ];
+        self::assertStringNotContainsString('pipeline status', $route['action']);
+        self::assertStringNotContainsString('pipeline status', $route['next_action']);
+
+        return $route;
+    }
+
+    /**
+     * Stale validation evidence rewrites the report to the current snapshot, so
+     * the policy asks for the review acknowledgement first.
+     */
+    private function assertStatusRoutesToReviewAcknowledgement(): void
+    {
+        $route = $this->assertStatusDoesNotRouteToPipelineStatus('integrity');
+        self::assertSame('agent-loop workflow status ABC-123 --format=json', $route['action']);
+        self::assertStringStartsWith('agent-loop finish ABC-123 --reviewed-report-sha256 sha256:', $route['next_action']);
+        self::assertSame(RunPolicyEvaluation::KIND_COMMAND_TEMPLATE, $route['next_action_kind']);
+    }
+
+    private function prepareGovernedRun(
+        ValidationStatus $validationStatus,
+        int $exitCode,
+        ?ExecutionProfileName $profile = null,
+    ): Session {
         $contracts = new TaskContractStore($this->root);
         $contracts->create(
             'ABC-123',
@@ -619,6 +1025,10 @@ final class WorkflowCloseReadinessStatusTest extends TestCase
         );
         $contract = $contracts->approve('ABC-123', 'lars', $contracts->load('ABC-123')->revision);
         $snapshot = ImplementationSnapshot::capture($this->root, $contract);
+        if ($profile !== null) {
+            // The profile is fixed once the governed Run exists.
+            (new ExecutionProfileSelectionStore($this->root))->select('ABC-123', $profile, 'phpunit-fixture');
+        }
 
         $sessions = new SessionStore();
         $session = $sessions->create($this->root . '/.agent-loop/sessions', 'ABC-123', by: 'lars');
@@ -716,8 +1126,22 @@ final class WorkflowCloseReadinessStatusTest extends TestCase
         return $run->runId;
     }
 
-    private function writeExecutionState(?string $currentStageId, ?AttentionRequest $attention): void
-    {
+    /**
+     * @param list<array{
+     *     recovered_at: string,
+     *     previous_candidate_revision: string,
+     *     observed_candidate_revision: string,
+     *     changed_files: list<string>,
+     *     history_count: int,
+     *     build_attempt: int
+     * }> $recoveryHistory
+     */
+    private function writeExecutionState(
+        ?string $currentStageId,
+        ?AttentionRequest $attention,
+        ?string $planDigest = null,
+        array $recoveryHistory = [],
+    ): void {
         $plan = $this->prepareExecutionPlan();
         $candidate = 'git-tree-v1:fixture:fixture';
         $build = new StageResult(
@@ -739,12 +1163,13 @@ final class WorkflowCloseReadinessStatusTest extends TestCase
             $plan->taskId,
             $plan->runId,
             $plan->contractRevision,
-            $plan->digest(),
+            $planDigest ?? $plan->digest(),
             $currentStageId,
             1,
             $candidate,
             $attention,
             [new AcceptedStageResult($build, null, '2026-10-20T00:00:00+00:00')],
+            $recoveryHistory,
         );
         $statePath = (new ExecutionStateStore($this->root))->path('ABC-123');
         if (!is_dir(dirname($statePath))) {

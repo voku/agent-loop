@@ -161,12 +161,16 @@ If implementation changes after the fresh-context reviews passed, either after
 the execution pipeline completed or while it waits at the deterministic `verify`
 stage, recovery keeps the same Run, approved Contract revision and execution
 plan. Loop never carries the earlier reviews over to the changed content:
-`pipeline status` and `pipeline run` report `candidate_changed` with the observed
-`workspace_candidate`, and the close gate (`finish`, `workflow status`) blocks at
+`pipeline status` and `pipeline run` report `"status": "candidate_changed"` in
+their JSON, with the observed `workspace_candidate` when the change can be
+recovered, and the close gate (`finish`, `workflow status`) blocks at
 the execution review gate with a reason naming both candidates and the exact
 recovery command. A Run waiting at `verify` is compared only when `--workspace`
 names where the candidate lives; a completed Run is compared in the owner
-checkout, where it closes. Recovery is never named when it would reopen build on
+checkout, where it closes. A bare `pipeline run` at `verify` compares the owner
+checkout and still fails with `CANDIDATE_MISMATCH` when that checkout does not
+hold the reviewed candidate; the message names `--workspace` for a candidate in
+another worktree and `pipeline status --workspace .` for the recovery route. Recovery is never named when it would reopen build on
 the wrong content; these cases get host work instead:
 
 - The compared workspace still holds the base (the owner checkout on its approved

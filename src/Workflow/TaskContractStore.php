@@ -244,24 +244,31 @@ final class TaskContractStore
      * The approval fields repeat the earlier decision and the extension records who
      * added which paths under which globs; nothing records a new human approval.
      *
+     * Run, retirement, receipt or execution-profile state that cannot be read never carries
+     * the approval: the reason is appended to $warnings and null is returned.
+     *
      * @param list<string> $additions normalized repository-relative paths not yet in scope
+     * @param list<string> $warnings
+     *
+     * @param-out list<string> $warnings
+     *
+     * @throws InvalidArgumentException when an addition is not a normalized repository-relative path
      */
-    public function carryApprovalForFocusedTests(string $taskId, int $expectedRevision, array $additions, string $addedBy): ?TaskContract
+    public function carryApprovalForFocusedTests(string $taskId, int $expectedRevision, array $additions, string $addedBy, array &$warnings = []): ?TaskContract
     {
-        return $this->withOptionalMutation($taskId, function () use ($taskId, $expectedRevision, $additions, $addedBy): ?TaskContract {
+        foreach ($additions as $addition) {
+            if (self::normalizeScopePath($addition) !== $addition) {
+                throw new InvalidArgumentException('Focused test scope additions must be normalized repository-relative paths: ' . $addition);
+            }
+        }
+
+        return $this->withOptionalMutation($taskId, function () use ($taskId, $expectedRevision, $additions, $addedBy, &$warnings): ?TaskContract {
             $addedBy = WorkflowActorAttribution::normalize($addedBy, 'revise a Task Contract');
             $previous = $this->load($taskId);
             if ($previous->revision !== $expectedRevision || !$previous->hasNonReservedApproval() || $additions === []) {
                 return null;
             }
-            if (!$this->runStillOpenFor($previous)) {
-                // A human retired the Run, or it was closed: a successor needs a human approval, and a
-                // carried one must not reopen the task.
-                return null;
-            }
-            if ((new ExecutionProfileSelectionStore($this->rootPath))->resolve($previous) !== ExecutionProfileName::STANDARD) {
-                // A profile selection binds to its exact revision. The replacement Run would silently fall back
-                // to standard, so a human who chose another profile must see it again through workflow approve.
+            if (!$this->ownerStateAllowsCarry($previous, $warnings)) {
                 return null;
             }
             $patterns = (new InitContractSettings($this->rootPath))
@@ -752,6 +759,60 @@ final class TaskContractStore
     {
         $this->makeDirectory(dirname($contract->path));
         $this->atomicWrite($contract->path, CanonicalJson::pretty($contract->toArray()));
+    }
+
+    /**
+     * Whether the Run and execution-profile state let a carried approval stand. State that cannot be
+     * read is not proof that the work is still open, so it refuses the carry and says why.
+     *
+     * @param list<string> $warnings
+     *
+     * @param-out list<string> $warnings
+     */
+    private function ownerStateAllowsCarry(TaskContract $previous, array &$warnings): bool
+    {
+        try {
+            // A human retired the Run, or it was closed: a successor needs a human approval, and a
+            // carried one must not reopen the task. A profile selection binds to its exact revision: the
+            // replacement Run would silently fall back to standard, so a human who chose another profile
+            // must see it again through workflow approve.
+            return $this->runStillOpenFor($previous)
+                && (new ExecutionProfileSelectionStore($this->rootPath))->resolve($previous) === ExecutionProfileName::STANDARD;
+        } catch (RuntimeException $exception) {
+            $warnings[] = 'approval was not carried, so this revision needs a human approval: ' . $exception->getMessage();
+        }
+
+        return false;
+    }
+
+    /**
+     * Normalize one repository-relative scope path, refusing paths that escape or ambiguously address
+     * the repository (absolute, empty, `.` or `..` segments).
+     *
+     * @throws InvalidArgumentException
+     */
+    public static function normalizeScopePath(string $path): string
+    {
+        $path = trim(str_replace('\\', '/', $path));
+        if (str_starts_with($path, './')) {
+            $path = substr($path, 2);
+        }
+        if ($path === '' || str_starts_with($path, '/') || preg_match('/^[A-Za-z]:/', $path) === 1) {
+            throw new InvalidArgumentException('Workflow scope must be repository-relative: ' . $path);
+        }
+        if (str_ends_with($path, '/')) {
+            $path = substr($path, 0, -1);
+        }
+        if ($path === '') {
+            throw new InvalidArgumentException('Workflow scope must be repository-relative.');
+        }
+        foreach (explode('/', $path) as $segment) {
+            if ($segment === '' || $segment === '.' || $segment === '..') {
+                throw new InvalidArgumentException('Workflow scope escapes or ambiguously addresses the repository: ' . $path);
+            }
+        }
+
+        return $path;
     }
 
     /**
