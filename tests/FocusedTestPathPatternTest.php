@@ -27,6 +27,17 @@ final class FocusedTestPathPatternTest extends TestCase
         yield 'regex characters are literal' => ['tests/(a)+/*Test.php', 'tests/(a)+/FooTest.php', true];
         yield 'regex characters do not act' => ['tests/(a)+/*Test.php', 'tests/aa/FooTest.php', false];
         yield 'no suffix extension' => ['tests/**/*Test.php', 'tests/FooTest.php.bak', false];
+        yield 'double star still spans a dot-prefixed directory' => ['tests/**/*Test.php', 'tests/.hidden/FooTest.php', true];
+        yield 'single star still matches one ordinary segment' => ['tests/*/FooTest.php', 'tests/Unit/FooTest.php', true];
+        // #1263: no wildcard stands for an empty, "." or ".." segment.
+        yield 'double star never spans a parent segment' => ['tests/**/*Test.php', 'tests/../src/FooTest.php', false];
+        yield 'double star never spans a current segment' => ['tests/**/*Test.php', 'tests/./FooTest.php', false];
+        yield 'leading double star never spans a parent segment' => ['**/*Test.php', '../FooTest.php', false];
+        yield 'single star segment is never a parent' => ['tests/*/FooTest.php', 'tests/../FooTest.php', false];
+        yield 'single star segment is never current' => ['tests/*/FooTest.php', 'tests/./FooTest.php', false];
+        yield 'single star segment is never empty' => ['tests/*/FooTest.php', 'tests//FooTest.php', false];
+        yield 'star dot segment is never a parent' => ['tests/*./FooTest.php', 'tests/../FooTest.php', false];
+        yield 'star dot segment is never current' => ['tests/*./FooTest.php', 'tests/./FooTest.php', false];
     }
 
     #[DataProvider('matchCases')]

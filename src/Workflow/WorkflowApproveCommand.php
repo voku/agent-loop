@@ -47,6 +47,18 @@ final readonly class WorkflowApproveCommand
                 // than the host being told to run agent-map first.
                 (new WorkflowHookRunner($this->rootPath))->run('approve', $taskId->value);
                 $msg = "[OK] workflow approve: Contract revision {$contract->revision} approved for {$taskId->value}\n";
+            } elseif ($contract->hasCarriedApproval()) {
+                // A carried approval repeats an earlier human decision. Approving again records nothing,
+                // so say that instead of calling this revision approved.
+                $status = 'approval_carried';
+                $notes[] = sprintf(
+                    'Contract revision %d carries the approval of revision %d (approved by %s at %s); no approval was recorded.',
+                    $contract->revision,
+                    $contract->approvalCarriedFromRevision ?? 0,
+                    $contract->approvedBy ?? 'unknown',
+                    $contract->approvedAt ?? 'unknown',
+                );
+                $msg = "[OK] workflow approve: current Contract revision carries an earlier approval; no approval was recorded\n";
             } else {
                 $status = 'already_approved';
                 $msg = "[OK] workflow approve: current Contract revision is already approved\n";

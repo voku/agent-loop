@@ -95,6 +95,19 @@ final class GovernedRunStore
         return $run;
     }
 
+    /**
+     * Refuse, before anything else is allocated for it, a Contract revision that prepare() would refuse
+     * as the successor of the current Run because it only carries an earlier approval and that Run was
+     * retired or closed. prepare() repeats the check; this lets a caller fail before it creates a Session.
+     */
+    public function assertMayPrepare(TaskContract $contract): void
+    {
+        $existing = $this->find($contract->taskId);
+        if ($existing !== null && $contract->revision > $existing->contractRevision) {
+            $this->assertCarriedApprovalMaySucceed($existing, $contract);
+        }
+    }
+
     public function find(string $taskId): ?GovernedRun
     {
         $path = $this->path($taskId);

@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace voku\AgentLoop\Tests;
 
+use InvalidArgumentException;
 use PHPUnit\Framework\TestCase;
 use RecursiveDirectoryIterator;
 use RecursiveIteratorIterator;
@@ -20,7 +21,10 @@ use voku\AgentLoop\Workflow\ImplementationSnapshot;
 use voku\AgentLoop\Workflow\WorkflowHumanDecisionProjector;
 use voku\AgentLoop\Workflow\TaskContract;
 use voku\AgentLoop\Workflow\TaskContractStore;
+use voku\AgentLoop\Workflow\WorkflowApproveCommand;
 use voku\AgentLoop\Workflow\WorkflowPlanCommand;
+use voku\AgentLoop\Workflow\WorkflowRunPreparer;
+use voku\AgentMap\Inspect\MapReadiness;
 use voku\AgentSession\SessionStatus;
 use voku\AgentSession\SessionStore;
 
@@ -521,6 +525,264 @@ final class FocusedTestScopeExtensionTest extends TestCase
         $this->expectException(RuntimeException::class);
         $this->expectExceptionMessage($message);
         $contracts->load(self::TASK);
+    }
+
+    /** @return iterable<string, array{string}> */
+    public static function endedRuns(): iterable
+    {
+        yield 'retired' => ['retired'];
+        yield 'closed' => ['closed'];
+    }
+
+    /**
+     * #1263: the refusal of a carried successor must come before enter allocates a Session, so a
+     * retried enter repeats the same human-approval refusal instead of tripping over its own Session.
+     */
+    #[\PHPUnit\Framework\Attributes\DataProvider('endedRuns')]
+    public function testARetriedEnterRepeatsTheCarriedApprovalRefusalAndLeavesNoActiveSession(string $ending): void
+    {
+        $this->commitConfig(['tests/**/*Test.php']);
+        $contracts = $this->approvedContract();
+        $run = $this->preparedRun($contracts);
+        if ($ending === 'closed') {
+            // Close the Run, but hide the receipt while the carry is planned: a closed Run refuses the carry itself.
+            $receipt = $this->recordClosingReceipt($contracts, $run);
+            rename($receipt, $receipt . '.hidden');
+            $this->planJson('--add-scope', 'tests/FooTest.php');
+            rename($receipt . '.hidden', $receipt);
+        } else {
+            $this->planJson('--add-scope', 'tests/FooTest.php');
+            (new RunRetirementStore($this->root))->record($run, 'abandoned', 'Product decided against this.', 'lars');
+        }
+        $carried = $contracts->load(self::TASK);
+        self::assertTrue($carried->hasCarriedApproval());
+        $sessionsRoot = (new ProjectLayout($this->root))->sessionsRoot();
+
+        $messages = [];
+        for ($attempt = 1; $attempt <= 2; ++$attempt) {
+            try {
+                (new WorkflowRunPreparer($this->root))->prepare($contracts->load(self::TASK), $this->missingMapReadiness());
+                self::fail('a carried approval must not prepare a successor for a ' . $ending . ' Run');
+            } catch (RuntimeException $exception) {
+                $messages[] = $exception->getMessage();
+            }
+            self::assertNull((new SessionStore())->activeForTask($sessionsRoot, self::TASK), 'attempt ' . $attempt . ' left an active Session');
+        }
+
+        self::assertStringContainsString('only carries the approval of revision 1', $messages[0]);
+        self::assertStringContainsString('has been ' . $ending, $messages[0]);
+        self::assertSame($messages[0], $messages[1]);
+        self::assertSame($run->runId, (new GovernedRunStore($this->root))->find(self::TASK)?->runId);
+    }
+
+    /** @return iterable<string, array{string}> */
+    public static function unnormalizedAdditions(): iterable
+    {
+        yield 'parent segment' => ['tests/../FooTest.php'];
+        yield 'current segment' => ['tests/./FooTest.php'];
+        yield 'leading current directory' => ['./tests/FooTest.php'];
+        yield 'empty segment' => ['tests//FooTest.php'];
+        yield 'absolute' => ['/tests/FooTest.php'];
+        yield 'backslash separator' => ['tests\\FooTest.php'];
+        yield 'trailing separator' => ['tests/FooTest.php/'];
+    }
+
+    /**
+     * #1263: the store does not trust its caller to have normalised the additions. A malformed path is a
+     * caller error, as it is for `workflow plan --scope`, so it throws InvalidArgumentException and writes
+     * nothing rather than quietly falling back to a candidate revision.
+     */
+    #[\PHPUnit\Framework\Attributes\DataProvider('unnormalizedAdditions')]
+    public function testADirectCarryRefusesAnUnnormalisedPath(string $addition): void
+    {
+        $this->commitConfig(['tests/**/*Test.php']);
+        $contracts = $this->approvedContract();
+
+        try {
+            $contracts->carryApprovalForFocusedTests(self::TASK, 1, [$addition], 'claude');
+            self::fail('an unnormalised path must not join the scope under a carried approval: ' . $addition);
+        } catch (InvalidArgumentException $exception) {
+            self::assertStringContainsString($addition, $exception->getMessage());
+        }
+        self::assertSame(1, $contracts->load(self::TASK)->revision);
+        self::assertSame([], $contracts->supersededRevisions(self::TASK));
+    }
+
+    /** @return iterable<string, array{string}> */
+    public static function corruptOwnerFiles(): iterable
+    {
+        yield 'run' => ['run'];
+        yield 'retirement' => ['retirement'];
+        yield 'receipt' => ['receipt'];
+        yield 'execution profile' => ['execution profile'];
+    }
+
+    /** #1263: owner state the carry cannot read never carries the approval, and never breaks `workflow plan`. */
+    #[\PHPUnit\Framework\Attributes\DataProvider('corruptOwnerFiles')]
+    public function testACorruptOwnerFileWritesAnOrdinaryCandidateWithAWarning(string $file): void
+    {
+        $this->commitConfig(['tests/**/*Test.php']);
+        $contracts = $this->approvedContract();
+        $layout = new ProjectLayout($this->root);
+        $path = match ($file) {
+            'run' => (new GovernedRunStore($this->root))->path(self::TASK),
+            'retirement' => $layout->runChildFile(self::TASK, 'retirement.json'),
+            'receipt' => (new RunVerificationReceiptStore($this->root))->path(self::TASK),
+            default => (new ExecutionProfileSelectionStore($this->root))->path(self::TASK),
+        };
+        if ($file === 'receipt') {
+            // The receipt is read only once a Run exists that is not retired.
+            $this->preparedRun($contracts);
+        }
+        if (!is_dir(dirname($path))) {
+            mkdir(dirname($path), 0o775, true);
+        }
+        file_put_contents($path, '{not json');
+
+        $result = $this->planJson('--add-scope', 'tests/FooTest.php');
+
+        self::assertSame('decision_required', $result['next_action_kind']);
+        self::assertArrayNotHasKey('approval', $result);
+        $candidate = $contracts->load(self::TASK);
+        self::assertSame(2, $candidate->revision);
+        self::assertSame(TaskContract::CANDIDATE, $candidate->status);
+        self::assertFalse($candidate->hasCarriedApproval());
+        self::assertNull($candidate->approvedBy);
+        self::assertIsArray($result['warnings']);
+        $warnings = implode("\n", array_map(strval(...), $result['warnings']));
+        self::assertStringContainsString('approval was not carried', $warnings);
+        self::assertStringContainsString($path, $warnings);
+    }
+
+    public function testACorruptOwnerFileWarningAppearsInTextOutput(): void
+    {
+        $this->commitConfig(['tests/**/*Test.php']);
+        $this->approvedContract();
+        $path = (new ExecutionProfileSelectionStore($this->root))->path(self::TASK);
+        if (!is_dir(dirname($path))) {
+            mkdir(dirname($path), 0o775, true);
+        }
+        file_put_contents($path, '{not json');
+
+        ob_start();
+        $exit = (new WorkflowPlanCommand($this->root))->run([self::TASK, '--by', 'claude', '--supersede', '--add-scope', 'tests/FooTest.php']);
+        $output = (string) ob_get_clean();
+
+        self::assertSame(0, $exit, $output);
+        self::assertStringContainsString('[WARN] workflow plan: approval was not carried', $output);
+        self::assertStringContainsString('workflow approve ' . self::TASK . ' --revision 2', $output);
+    }
+
+    /** #1263: approving a carried revision records nothing and says so, instead of calling it already approved. */
+    public function testApprovingACarriedRevisionReportsTheCarriedApprovalAndWritesNothing(): void
+    {
+        $this->commitConfig(['tests/**/*Test.php']);
+        $contracts = $this->approvedContract();
+        $this->planJson('--add-scope', 'tests/FooTest.php');
+        $path = $contracts->path(self::TASK);
+        $before = (string) file_get_contents($path);
+        $files = $this->agentLoopFiles();
+
+        [$exit, $output] = $this->approve('--format=json');
+        $result = json_decode($output, true, 512, JSON_THROW_ON_ERROR);
+
+        self::assertSame(0, $exit, $output);
+        self::assertIsArray($result);
+        self::assertSame('approval_carried', $result['status']);
+        self::assertSame(2, $result['revision']);
+        self::assertIsArray($result['notes']);
+        self::assertStringContainsString('no approval was recorded', implode("\n", array_map(strval(...), $result['notes'])));
+        self::assertSame($before, file_get_contents($path));
+        self::assertSame($files, $this->agentLoopFiles());
+
+        [$exit, $output] = $this->approve();
+        self::assertSame(0, $exit, $output);
+        self::assertStringContainsString('carries the approval of revision 1', $output);
+        self::assertStringContainsString('no approval was recorded', $output);
+        self::assertStringNotContainsString('already approved', $output);
+        self::assertSame($before, file_get_contents($path));
+        self::assertSame($files, $this->agentLoopFiles());
+    }
+
+    public function testApprovingAGenuinelyApprovedRevisionStillReportsAlreadyApproved(): void
+    {
+        $this->commitConfig(['tests/**/*Test.php']);
+        $this->approvedContract();
+
+        [$exit, $output] = $this->approve('--format=json', '--revision', '1');
+        $result = json_decode($output, true, 512, JSON_THROW_ON_ERROR);
+
+        self::assertSame(0, $exit, $output);
+        self::assertIsArray($result);
+        self::assertSame('already_approved', $result['status']);
+    }
+
+    /** @return array{int, string} */
+    private function approve(string ...$arguments): array
+    {
+        $revision = in_array('--revision', $arguments, true) ? [] : ['--revision', '2'];
+        ob_start();
+        try {
+            $exit = (new WorkflowApproveCommand($this->root))->run([self::TASK, '--by', 'lars', ...$revision, ...array_values($arguments)]);
+            $output = (string) ob_get_contents();
+        } finally {
+            ob_end_clean();
+        }
+
+        return [$exit, $output];
+    }
+
+    /** @return array<string, string> relative path => sha256 of every file below .agent-loop */
+    private function agentLoopFiles(): array
+    {
+        $files = [];
+        $iterator = new RecursiveIteratorIterator(new RecursiveDirectoryIterator($this->root . '/.agent-loop', RecursiveDirectoryIterator::SKIP_DOTS));
+        foreach ($iterator as $item) {
+            if ($item->isFile()) {
+                $files[$item->getPathname()] = (string) hash_file('sha256', $item->getPathname());
+            }
+        }
+        ksort($files);
+
+        return $files;
+    }
+
+    /** @return string the receipt path */
+    private function recordClosingReceipt(TaskContractStore $contracts, GovernedRun $run): string
+    {
+        $contract = $contracts->load(self::TASK);
+        $session = (new SessionStore())->load((new ProjectLayout($this->root))->sessionsRoot(), $run->sessionId);
+        $receipts = new RunVerificationReceiptStore($this->root);
+        $receipts->record(
+            $run,
+            $contract,
+            $session,
+            ImplementationSnapshot::capture($this->root, $contract)->digest,
+            'satisfied',
+            [[
+                'command' => 'composer ci',
+                'status' => 'passed',
+                'exit_code' => 0,
+                'executed_at' => '2026-11-29T09:00:00+00:00',
+                'recorded_by' => 'fixture',
+                'duration_ms' => 10,
+            ]],
+        );
+
+        return $receipts->path(self::TASK);
+    }
+
+    private function missingMapReadiness(): MapReadiness
+    {
+        return new MapReadiness(
+            mapState: 'missing',
+            mapPath: $this->root . '/.agent-loop/map/php-symbols.json',
+            mapSnapshot: null,
+            staleEntries: [],
+            searchState: 'unavailable',
+            searchPath: $this->root . '/.agent-loop/map/search.sqlite',
+            searchSnapshot: null,
+        );
     }
 
     private function approvedContract(): TaskContractStore
