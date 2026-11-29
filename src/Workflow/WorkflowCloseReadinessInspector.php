@@ -17,6 +17,7 @@ use voku\AgentLoop\Execution\StageResult;
 use voku\AgentLoop\Execution\StageOutcome;
 use voku\AgentLearning\GuidanceOutcomeEventRepository;
 use voku\AgentLearning\RecallSelectionEventRepository;
+use voku\AgentLearning\RunLearningDecision;
 use voku\AgentLearning\RunLearningDecisionStore;
 use voku\AgentLoop\AgentLoopVerifier;
 use voku\AgentLoop\GitWorkTree;
@@ -83,7 +84,8 @@ final readonly class WorkflowCloseReadinessInspector
         foreach ($boundary->integrityFailures() as $detail) {
             $nonWaivable[] = ['gate' => 'integrity', 'detail' => $detail];
         }
-        $learningAuthorityFailure = self::learningAuthorityFailure($run, $learningRoot);
+        $learningDecision = (new RunLearningDecisionStore($learningRoot))->find($run->runId);
+        $learningAuthorityFailure = self::learningAuthorityFailure($learningDecision);
         if ($learningAuthorityFailure !== null) {
             // An authority violation, not stale evidence: no refresh can make
             // this decision current. It keeps the position the integrity entry
@@ -91,9 +93,10 @@ final readonly class WorkflowCloseReadinessInspector
             // is unchanged.
             $nonWaivable[] = ['gate' => 'learning_authority', 'detail' => $learningAuthorityFailure];
         }
-        $learningBindingFailure = self::learningBindingFailure($run, $learningRoot, $boundary);
-        if ($learningBindingFailure !== null) {
-            $nonWaivable[] = ['gate' => 'integrity', 'detail' => $learningBindingFailure];
+        $learningBindingFailure = self::bindingFailure($learningDecision, $boundary);
+        $staleLearningBinding = $learningBindingFailure === null ? null : ['gate' => 'integrity', 'detail' => $learningBindingFailure];
+        if ($staleLearningBinding !== null) {
+            $nonWaivable[] = $staleLearningBinding;
         }
         if ($executionReviewFailure !== null && $executionStageInProgress) {
             // Resume the current execution stage (or its pending Attention),
@@ -121,7 +124,7 @@ final readonly class WorkflowCloseReadinessInspector
                 }
             }
 
-            return new WorkflowCloseReadiness($boundary, $nonWaivable, [], $validation['obligations'], $validation['passed_messages']);
+            return new WorkflowCloseReadiness($boundary, $nonWaivable, [], $validation['obligations'], $validation['passed_messages'], $staleLearningBinding);
         }
 
         $failures = [];
@@ -556,9 +559,8 @@ final readonly class WorkflowCloseReadinessInspector
      * legacy or hand-written artifact. A named actor records the decision again
      * (the owner archives the reserved one at the same evidence boundary).
      */
-    public static function learningAuthorityFailure(GovernedRun $run, string $learningRoot): ?string
+    private static function learningAuthorityFailure(?RunLearningDecision $decision): ?string
     {
-        $decision = (new RunLearningDecisionStore($learningRoot))->find($run->runId);
         if ($decision === null || !str_starts_with($decision->decidedBy, 'standing:')) {
             return null;
         }
@@ -579,7 +581,11 @@ final readonly class WorkflowCloseReadinessInspector
         string $learningRoot,
         PostExecutionEvidenceBoundary $boundary,
     ): ?string {
-        $decision = (new RunLearningDecisionStore($learningRoot))->find($run->runId);
+        return self::bindingFailure((new RunLearningDecisionStore($learningRoot))->find($run->runId), $boundary);
+    }
+
+    private static function bindingFailure(?RunLearningDecision $decision, PostExecutionEvidenceBoundary $boundary): ?string
+    {
         if ($decision === null) {
             return null;
         }
