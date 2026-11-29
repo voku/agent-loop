@@ -45,7 +45,7 @@ hardened
               -> blindspot-review -> verify
 ```
 
-New surgical and standard plans run the approved Contract commands on each accepted build candidate before review. Hardened plans do the same before correctness review and again after the mutating hardening stage before independent verification. Failure returns to the corresponding mutation stage with the command output; a revised candidate is validated again. Final verify still runs independently. Persisted plans retain their original stage graph, and manual has no pipeline.
+New surgical and standard plans run the approved Contract commands on each accepted build candidate before review. Hardened plans do the same before correctness review and again after the mutating hardening stage before independent verification. Failure returns to the corresponding mutation stage with the command output; a revised candidate is validated again. Final verify still runs the consistency check itself; it re-executes a declared command unless it can reuse this Run's pre-review pass of it (see [Reusing a pre-review pass in verify](#reusing-a-pre-review-pass-in-verify)). Persisted plans retain their original stage graph, and manual has no pipeline.
 
 The new pre-review gates check candidate identity before validation and after
 each declared command. Like the existing workspace checks, these are observations
@@ -97,6 +97,56 @@ receipt, every declared command to exit 0, and the candidate to be unchanged
 afterwards (compared as described below in a shared checkout); a failing command opens Attention. A deterministic PASS without the
 consistency receipt is rejected. `finish` remains the task-level validation gate
 for the work the host adopts into the checkout.
+
+### Reusing a pre-review pass in verify
+
+Between a passing candidate validation and `verify` only read-only review stages
+run, so `verify` would execute the same commands on the same tree again. It
+reuses a declared command instead when **all** of these hold, and executes it as
+before otherwise:
+
+- the latest accepted candidate-validation result of this Run
+  (`pre-review-validation`, or `pre-independent-validation` in hardened plans) is
+  a pass on the same candidate, Contract revision and execution plan;
+- both that run and `verify` execute in place in the owner checkout: no export
+  (no files outside the approved scope) and no separate candidate worktree;
+- the identity receipt that the pass recorded for this command (owner evidence of
+  kind `validation_identity`) equals the identity observed now. It binds:
+  - the command and the whole-tree observation of the checkout;
+  - every tracked file under the state root except `runs/` (board cards,
+    Learning records), which the whole-tree observation resets to the base;
+  - `vendor/composer/installed.json` and `node_modules/.package-lock.json`, each
+    by digest or as absent, as they are after the command ran;
+  - the `php` that a command resolves on `PATH` with its version and loaded
+    extensions, the `node` it resolves with its version, and the resolved
+    `composer` and `npm` files by digest, each or its absence.
+
+  A part that cannot be observed makes the identity unknown, and an unknown
+  identity is never reused;
+- every earlier command of this `verify` run was reused too. Once one command
+  executes, the rest execute.
+
+A reused command is recorded as `reused_validation` evidence of the `verify`
+stage that names its receipt, never as `validation`, and the stage summary prints
+`[REUSED] <command> (<stage> attempt <n> passed it on this candidate; <receipt>)`.
+A command that `verify` considered but executes prints
+`[OK] <command> (executed; not reused: <reason>)`, for example a missing or
+unreadable identity receipt.
+Stage-result acceptance checks each such reference against its receipt again and
+refuses a missing, stale or mismatched one. The consistency check always runs.
+`finish` is not changed by this.
+
+Accepted residual risk: `verify` no longer runs a passed command a second time,
+so it no longer acts as a flakiness detector for a pass followed by `verify`.
+Not part of the identity: ignored and untracked files other than the two
+dependency manifests (tool caches, build output, `vendor/` changes that leave
+`installed.json` unchanged such as a regenerated autoloader, other vendored tool
+directories), untracked files under the state root, files outside the checkout
+(global tool configuration such as `~/.composer` or `~/.npmrc`, caches,
+symlinked path repositories), environment variables, `php.ini` beyond the
+loaded extensions, other executables a command starts, system packages, network
+services and time. A receipt is written when its command passes, before the
+stage result is accepted; it always records a real pass on the same tree.
 
 ### Verify in a shared checkout
 
