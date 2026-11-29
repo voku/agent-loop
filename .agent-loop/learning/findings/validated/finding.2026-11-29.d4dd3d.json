@@ -1,0 +1,32 @@
+{
+    "id": "finding.2026-11-29.d4dd3d",
+    "task_id": "GH-1252-AUTH",
+    "session": "2026-11-29-gh-1252-auth-r3-55c9d56b",
+    "created_at": "2026-11-29T10:04:05+00:00",
+    "created_by": "claude:session_01Jpe7RDvStCFo9wLXCCXFzy",
+    "scope": [
+        "CHANGELOG.md",
+        ".release/"
+    ],
+    "observation": "Merging main after a release into PR #1314 auto-resolved CHANGELOG.md without a conflict yet moved the branch's [Unreleased] Fixed and Tests entries inside the just-released [0.20.113] section; git reported success. The release session reported the same risk for 0.21.0, where the merge did conflict. A byte comparison of every released section against main caught it; it printed nothing only after moving the entries back under a fresh [Unreleased].",
+    "evidence": [
+        {
+            "type": "commit",
+            "commit": "f02b1a35185d746ce9ee520b672940899f34cbb0",
+            "summary": "Moved the two #1252 entries back from [0.20.113] to [Unreleased] after a conflict-free merge of main; the released-section diff against origin/main printed nothing afterwards, and again on 83d55465 and 66f3d210."
+        }
+    ],
+    "hypothesis": "After a release cut renames [Unreleased] to a version heading, a branch whose entries sat at the end of [Unreleased] merges cleanly into the released section because the surrounding context still matches.",
+    "validated_conclusion": "After merging main into a branch that adds CHANGELOG entries, verify that every released section is byte-identical to main and that the branch's entries sit under [Unreleased]; a clean git merge is not evidence that the changelog is right.",
+    "confidence": "high",
+    "validation_status": "validated",
+    "status": "validated",
+    "sensitivity": "public",
+    "classification": "ADD_LEARNING_NOTE",
+    "pattern_key": "changelog.merge-main.released-section-unchanged",
+    "validation_case": {
+        "given": "A branch adds CHANGELOG entries under [Unreleased] and main has since cut a release",
+        "when": "main is merged into the branch, with or without a git conflict",
+        "then": "every released section must be byte-identical to main and the branch entries must sit under a fresh [Unreleased]; check with a diff of the file from the released heading onward"
+    }
+}
