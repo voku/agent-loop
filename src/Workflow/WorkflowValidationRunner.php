@@ -6,6 +6,7 @@ namespace voku\AgentLoop\Workflow;
 
 use RuntimeException;
 use voku\AgentLoop\Execution\ExecutionGateway;
+use voku\AgentLoop\Init\InitValidationReuseSettings;
 use voku\AgentLoop\Run\GovernedRun;
 use voku\AgentSession\Session;
 use voku\AgentSession\ValidationEvidenceStore;
@@ -16,6 +17,10 @@ use voku\AgentSession\ValidationStatus;
  *
  * The runner observes exit codes and binds them to the exact implementation snapshot.
  * It never upgrades a failed command, invents a command, or accepts risk.
+ *
+ * A reused pass is normally bound to Git metadata as well, so after a commit only a command declared
+ * Git-metadata-independent at the Contract base (`validation.reuse.git_independent_commands`) can still
+ * be reused, and its note names that declaration.
  */
 final readonly class WorkflowValidationRunner
 {
@@ -86,9 +91,12 @@ final readonly class WorkflowValidationRunner
                     null,
                     self::RECORDED_BY_REUSED,
                     sprintf(
-                        'reused, not executed: %s attempt %d passed it on the accepted candidate and the identity is unchanged (%s)',
+                        'reused, not executed: %s attempt %d passed it on the accepted candidate and the identity is unchanged%s (%s)',
                         $reused['stage_id'],
                         $reused['attempt'],
+                        $reused['git_independent']
+                            ? ' apart from HEAD, the index and the refs, because ' . InitValidationReuseSettings::KEY . ' in .agent-loop/init.json as committed at the Contract base commit declares this command Git-metadata-independent'
+                            : '',
                         $reused['reference'],
                     ),
                     implementationSnapshot: $snapshot->digest,

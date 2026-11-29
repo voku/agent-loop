@@ -15,6 +15,10 @@ namespace voku\AgentLoop\Execution;
  * resolves on PATH from the workspace. Anything it cannot observe makes the identity unknown, and an unknown identity
  * is never reused.
  *
+ * `gitIndependentDigest()` is the same identity without HEAD, the index entries and the refs; `finish` uses it only for
+ * a command that `validation.reuse.git_independent_commands` declares Git-metadata-independent at the Contract base.
+ * `verify` never does.
+ *
  * Not covered, by decision: other ignored or untracked files, files outside the checkout (global tool configuration,
  * caches, symlinked path repositories), environment variables, php.ini beyond the loaded extensions, system packages,
  * network services and time.
@@ -60,6 +64,36 @@ final readonly class ValidationReuseIdentity
             'whole_tree' => $wholeTree,
             'state_root_files' => $stateFiles,
             'git' => $git,
+            'environment' => $environment,
+        ], JSON_UNESCAPED_SLASHES);
+
+        return $json === false ? null : 'sha256:' . hash('sha256', $json);
+    }
+
+    /**
+     * The identity digest of a command that a human declared Git-metadata-independent
+     * (`validation.reuse.git_independent_commands`), or null when part of the environment cannot be observed.
+     *
+     * It binds everything `digest()` binds except HEAD, the index entries and the refs, so it stays the same when the
+     * candidate is committed. The local Git configuration stays bound. A distinct schema keeps the two digests apart.
+     *
+     * @return non-empty-string|null
+     */
+    public function gitIndependentDigest(string $workspace, string $wholeTree, string $command): ?string
+    {
+        $environment = $this->environment($workspace);
+        $stateFiles = $this->trackedStateFiles($workspace);
+        $config = $this->gitConfig($workspace);
+        if ($environment === null || $stateFiles === null || $config === null) {
+            return null;
+        }
+
+        $json = json_encode([
+            'schema' => 'validation-reuse-identity-v3-git-independent',
+            'command' => $command,
+            'whole_tree' => $wholeTree,
+            'state_root_files' => $stateFiles,
+            'git' => ['config' => $config],
             'environment' => $environment,
         ], JSON_UNESCAPED_SLASHES);
 
@@ -115,7 +149,7 @@ final readonly class ValidationReuseIdentity
         $git = 'git -C ' . escapeshellarg($workspace) . ' ';
         $index = $this->probe($git . 'ls-files -s -z');
         $refs = $this->probe($git . "for-each-ref --format='%(refname) %(objectname)'");
-        $config = $this->probe($git . 'config --local --list -z');
+        $config = $this->gitConfig($workspace);
         if ($index === null || $refs === null || $config === null) {
             return null;
         }
@@ -125,8 +159,16 @@ final readonly class ValidationReuseIdentity
             'head' => $head === null || $head === '' ? 'absent' : $head,
             'index' => 'sha256:' . hash('sha256', $index),
             'refs' => 'sha256:' . hash('sha256', $refs),
-            'config' => 'sha256:' . hash('sha256', $config),
+            'config' => $config,
         ];
+    }
+
+    /** The digest of the local Git configuration, or null when it cannot be read. */
+    private function gitConfig(string $workspace): ?string
+    {
+        $config = $this->probe('git -C ' . escapeshellarg($workspace) . ' config --local --list -z');
+
+        return $config === null ? null : 'sha256:' . hash('sha256', $config);
     }
 
     /** @return array<string, mixed>|null */

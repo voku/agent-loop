@@ -10,7 +10,9 @@ use voku\AgentLoop\Execution\ExecutionEvidenceKind;
 use voku\AgentLoop\Execution\ExecutionGateway;
 use voku\AgentLoop\Execution\ExecutionPlanStore;
 use voku\AgentLoop\Execution\ExecutionProfileName;
+use voku\AgentLoop\Execution\StageArtifactObservation;
 use voku\AgentLoop\Execution\StageOutcome;
+use voku\AgentLoop\Execution\StageResult;
 use voku\AgentLoop\ProjectLayout;
 use voku\AgentLoop\Run\GovernedRunStore;
 use voku\AgentLoop\Tests\Support\VerifyStageRunFixture;
@@ -30,6 +32,8 @@ use voku\AgentSession\ValidationStatus;
 /**
  * finish records a declared command as passed without executing it again only after this Run's pipeline completed
  * with a verify PASS on the candidate the owner checkout still holds, through the same identity receipt verify reuses.
+ * After the candidate is committed, only a command declared Git-metadata-independent at the Contract base can be
+ * reused, through its Git-independent receipt.
  */
 final class WorkflowFinishValidationReuseTest extends TestCase
 {
@@ -379,6 +383,370 @@ final class WorkflowFinishValidationReuseTest extends TestCase
         } finally {
             $fixture->remove();
         }
+    }
+
+    public function testAfterACommitOnlyACommandDeclaredGitIndependentAtTheBaseIsReused(): void
+    {
+        $fixture = new VerifyStageRunFixture(inPlace: true);
+        try {
+            [$listed, $unlisted] = [$this->counter(), $this->counter()];
+            $listedCommand = $this->countingCommand($listed);
+            $unlistedCommand = $this->countingCommand($unlisted);
+            $this->declareGitIndependent($fixture, $this->declaration([$listedCommand]), committed: true);
+            $this->completePipeline($fixture, [$listedCommand, $unlistedCommand]);
+            $this->commitCandidate($fixture);
+
+            $this->runFinishValidation($fixture);
+
+            self::assertSame(1, $this->executions($listed), 'the declared command was reused after the commit');
+            $evidence = $this->selection($fixture)->currentFor($listedCommand);
+            self::assertNotNull($evidence);
+            self::assertSame(ValidationStatus::PASSED, $evidence->status);
+            self::assertSame(0, $evidence->exitCode);
+            self::assertSame(WorkflowValidationRunner::RECORDED_BY_REUSED, $evidence->recordedBy);
+            self::assertNull($evidence->durationMs);
+            self::assertIsString($evidence->note);
+            self::assertStringStartsWith('reused, not executed: pre-review-validation attempt 1 passed it on the accepted candidate and the identity is unchanged apart from HEAD, the index and the refs, because validation.reuse.git_independent_commands in .agent-loop/init.json as committed at the Contract base commit declares this command Git-metadata-independent (', $evidence->note);
+            self::assertMatchesRegularExpression('/\(execution-evidence:sha256:[a-f0-9]{64}\)$/', $evidence->note);
+            $receipt = $this->evidence($fixture, (string) preg_replace('/^.*\((execution-evidence:sha256:[a-f0-9]{64})\)$/', '$1', $evidence->note));
+            self::assertSame(ExecutionEvidenceKind::VALIDATION_IDENTITY->value, $receipt['evidence_kind']);
+            self::assertSame('git-independent:' . $listedCommand, $receipt['source_reference']);
+
+            // Reported exactly like any other reuse.
+            $report = (new WorkflowReportCommand($fixture->root))->buildReport('VER-1');
+            self::assertIsArray($report['validation']);
+            $row = $report['validation'][0];
+            self::assertIsArray($row);
+            self::assertTrue($row['reused']);
+
+            self::assertSame(2, $this->executions($unlisted), 'the undeclared command executed');
+            self::assertNotSame(WorkflowValidationRunner::RECORDED_BY_REUSED, $this->selection($fixture)->currentFor($unlistedCommand)?->recordedBy);
+            self::assertNotContains('git-independent:' . $unlistedCommand, $this->identitySources($fixture), 'an undeclared command gets no Git-independent receipt');
+        } finally {
+            $fixture->remove();
+        }
+    }
+
+    /**
+     * Each case prepares the declaration and returns the candidate's extra scope paths besides src/Foo.php.
+     *
+     * @return iterable<string, array{\Closure(VerifyStageRunFixture, string): list<string>, string}>
+     */
+    public static function declarationsThatDoNotApply(): iterable
+    {
+        $miss = 'no matching identity receipt (MISSING_EVIDENCE)';
+        $declare = static fn (array $commands): string => json_encode(['validation' => ['reuse' => ['git_independent_commands' => $commands]]], JSON_THROW_ON_ERROR);
+        yield 'no declaration' => [static fn (VerifyStageRunFixture $fixture, string $command): array => [], $miss];
+        yield 'another command is declared' => [static function (VerifyStageRunFixture $fixture, string $command) use ($declare): array {
+            self::declare($fixture, $declare(['composer ci']), true);
+
+            return [];
+        }, $miss];
+        yield 'declared only in the working tree' => [static function (VerifyStageRunFixture $fixture, string $command) use ($declare): array {
+            self::declare($fixture, $declare([$command]), false);
+
+            return [];
+        }, $miss];
+        yield 'an invalid declaration' => [static function (VerifyStageRunFixture $fixture, string $command): array {
+            self::declare($fixture, json_encode(['validation' => ['reuse' => ['git_independent_commands' => $command]]], JSON_THROW_ON_ERROR), true);
+
+            return [];
+        }, $miss . '; init config: validation.reuse.git_independent_commands must be a list of commands; no command is declared Git-independent'];
+        // init.json is repository configuration a Contract may legitimately change: the candidate lists the command,
+        // is reviewed and committed, yet the declaration at the base still decides.
+        yield 'declared only by the candidate, which changes init.json in scope' => [static function (VerifyStageRunFixture $fixture, string $command) use ($declare): array {
+            self::declare($fixture, $declare(['composer ci']), true);
+            file_put_contents($fixture->root . '/.agent-loop/init.json', $declare(['composer ci', $command]) . "\n");
+            // Keep the candidate's edit out of the fixture's base commit; the candidate observation still sees it.
+            $fixture->git($fixture->root, 'update-index', '--skip-worktree', '.agent-loop/init.json');
+
+            return ['.agent-loop/init.json'];
+        }, $miss];
+    }
+
+    /** @param \Closure(VerifyStageRunFixture, string): list<string> $declare */
+    #[DataProvider('declarationsThatDoNotApply')]
+    public function testACommandNotDeclaredAtTheBaseExecutesAfterACommit(\Closure $declare, string $reason): void
+    {
+        $fixture = new VerifyStageRunFixture(inPlace: true);
+        try {
+            $counter = $this->counter();
+            $command = $this->countingCommand($counter);
+            $extraScope = $declare($fixture, $command);
+            if ($extraScope === []) {
+                $this->completePipeline($fixture, [$command]);
+                $this->commitCandidate($fixture);
+            } else {
+                $this->completePipelineChanging($fixture, [$command], $extraScope);
+                $fixture->git($fixture->root, 'update-index', '--no-skip-worktree', ...$extraScope);
+                $fixture->git($fixture->root, 'add', '-f', 'src/Foo.php', ...$extraScope);
+                $fixture->git($fixture->root, 'commit', '-qm', 'candidate with its configuration change');
+                $committed = json_decode($fixture->git($fixture->root, 'show', 'HEAD:.agent-loop/init.json'), true, 16, JSON_THROW_ON_ERROR);
+                self::assertIsArray($committed);
+                self::assertSame(['composer ci', $command], $committed['validation']['reuse']['git_independent_commands'] ?? null, 'HEAD lists the command');
+            }
+
+            $this->assertFinishExecutes($fixture, $counter, $command, $reason);
+        } finally {
+            $fixture->remove();
+        }
+    }
+
+    /** @return iterable<string, array{\Closure(VerifyStageRunFixture): void, string}> */
+    public static function committedCheckoutsADeclarationDoesNotCover(): iterable
+    {
+        $miss = 'no matching identity receipt (MISSING_EVIDENCE); ';
+        yield 'changed local Git configuration' => [static function (VerifyStageRunFixture $fixture): void {
+            $fixture->git($fixture->root, 'add', 'src/Foo.php');
+            $fixture->git($fixture->root, 'commit', '-qm', 'candidate');
+            $fixture->git($fixture->root, 'config', '--local', 'demo.changed', 'yes');
+        }, $miss . 'Git-independent receipt: no matching identity receipt (MISSING_EVIDENCE)'];
+        yield 'the commit also includes another file' => [static function (VerifyStageRunFixture $fixture): void {
+            file_put_contents($fixture->root . '/notes.txt', "committed, then removed from the checkout\n");
+            $fixture->git($fixture->root, 'add', 'src/Foo.php', 'notes.txt');
+            $fixture->git($fixture->root, 'commit', '-qm', 'candidate and notes');
+            unlink($fixture->root . '/notes.txt');
+        }, $miss . "the Git-independence declaration does not apply: HEAD's tree is not the reviewed candidate"];
+        yield 'the commit holds other content than the candidate' => [static function (VerifyStageRunFixture $fixture): void {
+            $candidate = (string) file_get_contents($fixture->root . '/src/Foo.php');
+            file_put_contents($fixture->root . '/src/Foo.php', "<?php\nfinal class Foo { public int \$x = 2; }\n");
+            $fixture->git($fixture->root, 'add', 'src/Foo.php');
+            $fixture->git($fixture->root, 'commit', '-qm', 'not the candidate');
+            file_put_contents($fixture->root . '/src/Foo.php', $candidate);
+        }, $miss . "the Git-independence declaration does not apply: HEAD's tree is not the reviewed candidate"];
+        yield 'the index differs from HEAD' => [static function (VerifyStageRunFixture $fixture): void {
+            $fixture->git($fixture->root, 'add', 'src/Foo.php');
+            $fixture->git($fixture->root, 'commit', '-qm', 'candidate');
+            $fixture->git($fixture->root, 'update-index', '--chmod=+x', 'prepare.php');
+        }, $miss . 'the Git-independence declaration does not apply: the index differs from HEAD'];
+    }
+
+    /** @param \Closure(VerifyStageRunFixture): void $change */
+    #[DataProvider('committedCheckoutsADeclarationDoesNotCover')]
+    public function testADeclaredCommandExecutesWhenTheCommittedCheckoutIsNotTheReviewedCandidate(\Closure $change, string $reason): void
+    {
+        $fixture = new VerifyStageRunFixture(inPlace: true);
+        try {
+            $counter = $this->counter();
+            $command = $this->countingCommand($counter);
+            $this->declareGitIndependent($fixture, $this->declaration([$command]), committed: true);
+            $this->completePipeline($fixture, [$command]);
+            $change($fixture);
+
+            $this->assertFinishExecutes($fixture, $counter, $command, $reason);
+        } finally {
+            $fixture->remove();
+        }
+    }
+
+    public function testADeclaredCommandThatChangesItsGitIndependentIdentityRecordsNoReceipt(): void
+    {
+        $fixture = new VerifyStageRunFixture(inPlace: true);
+        try {
+            $counter = $this->counter();
+            // The command changes the local Git configuration while it runs, so the identity it started from is gone.
+            $command = 'git config --local demo.ran "$(date +%s%N)" && ' . $this->countingCommand($counter);
+            $this->declareGitIndependent($fixture, $this->declaration([$command]), committed: true);
+            $this->completePipeline($fixture, [$command]);
+            self::assertSame(2, $this->executions($counter), 'verify found no receipt either');
+            self::assertSame('no receipt', $this->receiptState($fixture));
+            $this->commitCandidate($fixture);
+
+            $this->assertFinishExecutes(
+                $fixture,
+                $counter,
+                $command,
+                'no matching identity receipt (MISSING_EVIDENCE); Git-independent receipt: no matching identity receipt (MISSING_EVIDENCE)',
+                3,
+            );
+        } finally {
+            $fixture->remove();
+        }
+    }
+
+    /** @return iterable<string, array{\Closure(VerifyStageRunFixture, string): void, string}> */
+    public static function fallbacksADeclarationDoesNotBypass(): iterable
+    {
+        $bothMiss = 'no matching identity receipt (MISSING_EVIDENCE); Git-independent receipt: no matching identity receipt (MISSING_EVIDENCE)';
+        yield 'the candidate changed' => [static function (VerifyStageRunFixture $fixture, string $command): void {
+            file_put_contents($fixture->root . '/src/Foo.php', "<?php\nfinal class Foo { public int \$y = 2; }\n");
+        }, 'the checkout does not hold the accepted candidate (CANDIDATE_MISMATCH)'];
+        yield 'a foreign file in the checkout' => [static function (VerifyStageRunFixture $fixture, string $command): void {
+            file_put_contents($fixture->root . '/notes.txt', "not part of the candidate\n");
+        }, 'the checkout holds changes outside the approved scope'];
+        yield 'the installed dependencies changed' => [static function (VerifyStageRunFixture $fixture, string $command): void {
+            mkdir($fixture->root . '/vendor/composer', 0o775, true);
+            file_put_contents($fixture->root . '/vendor/composer/installed.json', "{\"packages\":[]}\n");
+        }, $bothMiss];
+        yield 'the identity receipts are missing' => [static function (VerifyStageRunFixture $fixture, string $command): void {
+            foreach (glob($fixture->root . '/.agent-loop/runs/VER-1/execution-evidence/*.json') ?: [] as $path) {
+                $data = json_decode((string) file_get_contents($path), true, 64, JSON_THROW_ON_ERROR);
+                if (is_array($data) && ($data['evidence_kind'] ?? null) === ExecutionEvidenceKind::VALIDATION_IDENTITY->value) {
+                    unlink($path);
+                }
+            }
+        }, $bothMiss];
+    }
+
+    /** @param \Closure(VerifyStageRunFixture, string): void $change */
+    #[DataProvider('fallbacksADeclarationDoesNotBypass')]
+    public function testADeclaredCommandStillExecutesOnEveryEarlierFallback(\Closure $change, string $reason): void
+    {
+        $fixture = new VerifyStageRunFixture(inPlace: true);
+        try {
+            $counter = $this->counter();
+            $command = $this->countingCommand($counter);
+            $this->declareGitIndependent($fixture, $this->declaration([$command]), committed: true);
+            $this->completePipeline($fixture, [$command]);
+            $this->commitCandidate($fixture);
+            $change($fixture, $command);
+
+            $this->assertFinishExecutes($fixture, $counter, $command, $reason);
+        } finally {
+            $fixture->remove();
+        }
+    }
+
+    public function testADeclaredCommandIsNotReusedAfterFinishObservedAFailure(): void
+    {
+        $fixture = new VerifyStageRunFixture(inPlace: true);
+        try {
+            $counter = $this->counter();
+            $command = $this->countingCommand($counter);
+            $this->declareGitIndependent($fixture, $this->declaration([$command]), committed: true);
+            $this->completePipeline($fixture, [$command]);
+            $this->commitCandidate($fixture);
+            self::assertIsArray((new ExecutionGateway($fixture->root))->finishReusableValidation('VER-1', $command), 'the declaration would apply');
+            $contract = (new TaskContractStore($fixture->root))->load('VER-1');
+            (new ValidationEvidenceStore())->record(
+                $this->session($fixture),
+                $contract->revision,
+                $command,
+                ValidationStatus::FAILED,
+                1,
+                10,
+                'agent-loop.finish',
+                implementationSnapshot: ImplementationSnapshot::capture($fixture->root, $contract)->digest,
+            );
+
+            $this->runFinishValidation($fixture);
+
+            self::assertSame(2, $this->executions($counter), 'the command executed again instead of being reused');
+            $current = $this->selection($fixture)->currentFor($command);
+            self::assertSame(ValidationStatus::PASSED, $current?->status);
+            self::assertNotSame(WorkflowValidationRunner::RECORDED_BY_REUSED, $current->recordedBy);
+            self::assertStringNotContainsString('reused', (string) $current->note);
+        } finally {
+            $fixture->remove();
+        }
+    }
+
+    /**
+     * Like completePipeline(), for a candidate that also changes `$extraScope` (already written to the checkout):
+     * the Contract scope includes those paths and the review cites every changed file.
+     *
+     * @param list<string> $validation
+     * @param list<string> $extraScope
+     */
+    private function completePipelineChanging(VerifyStageRunFixture $fixture, array $validation, array $extraScope): void
+    {
+        $fixture->reachPreReviewWith(self::VALID, $validation, additionalScope: ['src/Foo.php', ...$extraScope]);
+        $gateway = new ExecutionGateway($fixture->root);
+        self::assertSame('review', $gateway->runDeterministicStage('VER-1', 'pre-review-validation', $fixture->root)->currentStageId);
+        $candidate = $gateway->projection('VER-1')->candidateRevision;
+        $review = $gateway->prepareStage('VER-1', 'review');
+        $artifacts = [];
+        foreach (['src/Foo.php', ...$extraScope] as $path) {
+            $artifacts[] = $gateway->recordStageArtifact(new StageArtifactObservation(
+                $review->taskId,
+                $review->runId,
+                $review->contractRevision,
+                $review->executionPlanDigest,
+                $review->stageId,
+                $review->attempt,
+                $candidate,
+                'workspace-file:' . $path,
+                'sha256:' . hash('sha256', (string) file_get_contents($fixture->root . '/' . $path)),
+            ));
+        }
+        $gateway->submitStageResult(new StageResult(
+            'submission:review:' . $review->attempt,
+            $review->taskId,
+            $review->runId,
+            $review->contractRevision,
+            $review->executionPlanDigest,
+            $review->stageId,
+            $review->attempt,
+            StageOutcome::PASS,
+            $candidate,
+            $artifacts,
+            [],
+            'review cites every changed file',
+            'ctx:review',
+        ));
+        self::assertTrue($gateway->runDeterministicStage('VER-1', 'verify', $fixture->root)->complete());
+    }
+
+    private function assertFinishExecutes(VerifyStageRunFixture $fixture, string $counter, string $command, string $reason, int $executions = 2): void
+    {
+        self::assertSame($reason, (new ExecutionGateway($fixture->root))->finishReusableValidation('VER-1', $command));
+
+        $this->runFinishValidation($fixture);
+
+        self::assertSame($executions, $this->executions($counter), 'finish executed the command');
+        $evidence = $this->selection($fixture)->currentFor($command);
+        self::assertNotNull($evidence);
+        self::assertNotSame(WorkflowValidationRunner::RECORDED_BY_REUSED, $evidence->recordedBy);
+        self::assertStringNotContainsString('reused', (string) $evidence->note);
+    }
+
+    /** @param list<string> $commands */
+    private function declaration(array $commands): string
+    {
+        return json_encode(['validation' => ['reuse' => ['git_independent_commands' => $commands]]], JSON_THROW_ON_ERROR);
+    }
+
+    private function declareGitIndependent(VerifyStageRunFixture $fixture, string $config, bool $committed): void
+    {
+        self::declare($fixture, $config, $committed);
+    }
+
+    /**
+     * Writes `.agent-loop/init.json` before the fixture's base commit. Committed, it is force-added (the fixture ignores
+     * `/.agent-loop/`) in a seed commit, so the governed base commit still tracks it; otherwise it stays untracked.
+     */
+    private static function declare(VerifyStageRunFixture $fixture, string $config, bool $committed): void
+    {
+        mkdir($fixture->root . '/.agent-loop', 0o775, true);
+        file_put_contents($fixture->root . '/.agent-loop/init.json', $config . "\n");
+        if (!$committed) {
+            return;
+        }
+        $fixture->git($fixture->root, 'init', '-q');
+        $fixture->git($fixture->root, 'config', 'user.email', 'x@y.test');
+        $fixture->git($fixture->root, 'config', 'user.name', 'X');
+        $fixture->git($fixture->root, 'add', '-f', '.agent-loop/init.json');
+        $fixture->git($fixture->root, 'commit', '-qm', 'declare Git-independent validation');
+    }
+
+    private function commitCandidate(VerifyStageRunFixture $fixture): void
+    {
+        $fixture->git($fixture->root, 'add', 'src/Foo.php');
+        $fixture->git($fixture->root, 'commit', '-qm', 'candidate');
+    }
+
+    /** @return list<mixed> */
+    private function identitySources(VerifyStageRunFixture $fixture): array
+    {
+        $sources = [];
+        foreach (glob($fixture->root . '/.agent-loop/runs/VER-1/execution-evidence/*.json') ?: [] as $path) {
+            $data = json_decode((string) file_get_contents($path), true, 64, JSON_THROW_ON_ERROR);
+            if (is_array($data) && ($data['evidence_kind'] ?? null) === ExecutionEvidenceKind::VALIDATION_IDENTITY->value) {
+                $sources[] = $data['source_reference'] ?? null;
+            }
+        }
+
+        return $sources;
     }
 
     /** @param list<string> $validation */

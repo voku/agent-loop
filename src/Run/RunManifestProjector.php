@@ -150,10 +150,14 @@ final class RunManifestProjector
             }
         }
 
-        // One read of the Run's Learning decision per projection (#1340, #1350):
-        // the closed-Run check, the completed-candidate drift check, close
-        // readiness and the Learning reference share it, and a read failure
-        // is rethrown to each so each reports it as before.
+        // One shared read of the Run's Learning decision for this projection's
+        // own checks (#1340, #1350): the closed-Run check, the completed-candidate
+        // drift check, close readiness and the Learning reference share it, and a
+        // read failure is rethrown to each so each reports it as before. One
+        // method still reads it outside this reader: when a drift check compares
+        // a pipeline's reviewed candidate with the workspace,
+        // ExecutionGateway::observeCandidateDrift() reads the decision itself, up
+        // to twice (ClosedRunRecord::find() and its own store).
         $learningDecisionReader = $this->learningDecisionReader($run);
         // A closed Run is frozen (#1237): its references come from the persisted
         // close records, never from the workspace. Only a Run whose Contract

@@ -177,6 +177,71 @@ validation` line show it as `reused, not executed`, and its time as the time
 `finish` recorded it, never as an execution. The agent-ui audit trail does not
 yet distinguish it.
 
+#### Commands declared Git-metadata-independent
+
+The `validation_identity` receipt binds HEAD, the index entries, the refs and
+the local Git configuration, so without a declaration `finish` reuses a command
+only if no Git metadata changed since the pre-review pass: once the candidate is
+committed (or staged, or a ref moved), every command executes. A project may
+declare exact validation commands that read no Git metadata in
+`.agent-loop/init.json` (see
+[project-aware init](reference/project-aware-init.md#declaring-git-independent-validation-commands)):
+
+```json
+{"validation": {"reuse": {"git_independent_commands": ["composer ci"]}}}
+```
+
+The list is read only from `.agent-loop/init.json` as committed at the Contract's
+base commit, never from the working tree, so a Run cannot declare its own
+commands. A command matches only when it equals a listed entry after trimming;
+nothing is inferred from a command's text. A missing file, invalid JSON, any key
+other than `validation.reuse.git_independent_commands`, or an entry that is not
+a non-empty one-line string declares no command at all. The config loader does
+not read this section, so it never becomes a configuration warning that blocks
+a Run.
+
+For a listed command, the in-place candidate-validation pass also records a
+second `validation_identity` receipt whose source reference is
+`git-independent:<command>`. Its identity binds the command, the whole-tree
+observation, the tracked state-root files, the dependency manifests, the
+resolved toolchain and the local Git configuration, but not HEAD, the index
+entries or the refs. Like the ordinary receipt, it is recorded only when that
+identity is the same before and after the command.
+
+When the ordinary receipt does not match, `finish` uses the Git-independent one
+for a listed command only when, in addition to every condition above:
+
+- the command is listed at the Contract base commit;
+- `git rev-parse HEAD^{tree}` is the reviewed candidate's tree, so the commit
+  holds exactly the candidate. A commit that also holds another file, holds
+  other content, or changes a tracked file under the state root (which the
+  candidate resets to the base) does not qualify;
+- the index matches HEAD (`git diff-index --cached --quiet HEAD`);
+- the Git-independent receipt recomputes from the checkout now, which includes
+  an unchanged local Git configuration.
+
+Otherwise the command executes as before, and
+`ExecutionGateway::finishReusableValidation()` names both reasons, for example
+`no matching identity receipt (MISSING_EVIDENCE); the Git-independence
+declaration does not apply: the index differs from HEAD`. A command reused this
+way is recorded and reported exactly like any other `finish` reuse
+(`agent-loop.finish.reused`, no duration); its note reads `reused, not executed:
+<stage> attempt <n> passed it on the accepted candidate and the identity is
+unchanged apart from HEAD, the index and the refs, because
+validation.reuse.git_independent_commands in .agent-loop/init.json as committed
+at the Contract base commit declares this command Git-metadata-independent
+(<receipt>)`. `verify` never uses a Git-independent receipt: it keeps the strict
+Git binding for every command, listed or not, and a `git-independent:` receipt
+names no declared command.
+
+Accepted risk of the declaration: it is a human statement that Loop does not
+check. If a listed command does read HEAD, the index or the refs (for example
+a file enumeration based on `git ls-files`, a commit-message or `git log -1`
+lint, or a changelog check against a tag), `finish` may reuse its pass although
+the commit changed what the command would read. A command such as
+`git diff --exit-code` is not at risk: it fails at pre-review while the
+candidate is still uncommitted, so there is no pass to reuse.
+
 Accepted residual risk: `verify` and `finish` no longer run a passed command a
 second time, so they no longer act as a flakiness detector for a pass followed
 by `verify` or `finish`. With `finish` reuse, the pre-review pass can be the

@@ -7,6 +7,7 @@ namespace voku\AgentLoop\Execution;
 use RuntimeException;
 use Throwable;
 use voku\AgentLoop\AgentLoopVerifier;
+use voku\AgentLoop\Init\InitValidationReuseSettings;
 use voku\AgentLoop\PathResolver;
 use voku\AgentLoop\ProjectLayout;
 use voku\AgentLoop\Run\ClosedRunRecord;
@@ -34,6 +35,11 @@ final readonly class ExecutionGateway
     public const string COMPLETION_MARKER = 'AGENT_LOOP_STAGE_RESULT ';
     /** The summary value the completion-protocol template shows; an unfilled result still carries it. */
     public const string COMPLETION_SUMMARY_PLACEHOLDER = '<brief factual summary>';
+    /**
+     * The source reference prefix of a `validation_identity` receipt recorded under the Git-independent identity. It
+     * names no declared command, so neither verify nor stage-result acceptance can take it for one.
+     */
+    private const string GIT_INDEPENDENT_RECEIPT = 'git-independent:';
 
     public function __construct(private string $rootPath)
     {
@@ -768,6 +774,11 @@ final readonly class ExecutionGateway
             ? ['[export] Validation ran against an exported copy of the accepted candidate (tracked files only) because the shared checkout holds files outside the approved scope. Ignored files such as vendor/ are absent; declare their preparation in the Contract.']
             : [];
         $isPreReviewValidation = ExecutionProfile::isCandidateValidationStage($bundle->stageId);
+        // Commands a human declared Git-metadata-independent at the Contract base also get a Git-independent receipt,
+        // which only finish may use. Read from the base commit only, never from the working tree.
+        $gitIndependent = $isPreReviewValidation && !$exported && $inPlaceTree !== null
+            ? (new InitValidationReuseSettings($this->rootPath))->committedGitIndependentCommands($bundle->baseCommit)['commands']
+            : [];
         foreach ($bundle->requiredValidation as $commandOffset => $command) {
             $commandNumber = $commandOffset + 1;
             $reused = $reuseTree !== null ? $this->reusableValidation($bundle, $reuseIdentity, $workspace, $reuseTree, $command) : null;
@@ -793,6 +804,9 @@ final readonly class ExecutionGateway
             // The identity the command starts from; a receipt is recorded only if the command leaves it unchanged.
             $identityBefore = $isPreReviewValidation && !$exported && $inPlaceTree !== null
                 ? $reuseIdentity->digest($workspace, $inPlaceTree, $command)
+                : null;
+            $gitIndependentBefore = $identityBefore !== null && in_array(trim($command), $gitIndependent, true)
+                ? $reuseIdentity->gitIndependentDigest($workspace, $inPlaceTree, $command)
                 : null;
             $result = $isPreReviewValidation
                 ? $this->executeCandidateValidationCommand($shell, $command, $workspace, $commandNumber, count($bundle->requiredValidation))
@@ -832,7 +846,15 @@ final readonly class ExecutionGateway
                 return ['passed' => false, 'references' => $references, 'summary' => $failureSummary];
             }
             if ($identityBefore !== null) {
-                $this->recordValidationIdentity($bundle, $reuseIdentity, $workspace, $inPlaceTree, $command, $identityBefore);
+                $this->recordValidationIdentity($bundle, $command, $identityBefore, $reuseIdentity->digest($workspace, $inPlaceTree, $command));
+            }
+            if ($gitIndependentBefore !== null) {
+                $this->recordValidationIdentity(
+                    $bundle,
+                    self::GIT_INDEPENDENT_RECEIPT . $command,
+                    $gitIndependentBefore,
+                    $reuseIdentity->gitIndependentDigest($workspace, $inPlaceTree, $command),
+                );
             }
             $summary[] = '[OK] ' . $command . ($notReused === null ? '' : ' (executed; not reused: ' . $notReused . ')');
         }
@@ -845,10 +867,12 @@ final readonly class ExecutionGateway
      * Only an identity that was the same before and after the command is recorded: a change during the command
      * (another task editing a tracked board card, a reinstalled dependency, a commit) means the command may not have
      * read what the receipt would claim, so nothing is recorded and verify executes the command.
+     *
+     * `$sourceReference` is the command, or the command behind the Git-independent prefix for the receipt that only
+     * finish may use.
      */
-    private function recordValidationIdentity(StageExecutionBundle $bundle, ValidationReuseIdentity $identity, string $workspace, string $wholeTree, string $command, string $identityBefore): void
+    private function recordValidationIdentity(StageExecutionBundle $bundle, string $sourceReference, string $identityBefore, ?string $digest): void
     {
-        $digest = $identity->digest($workspace, $wholeTree, $command);
         if ($digest === null || !hash_equals($identityBefore, $digest)) {
             return;
         }
@@ -861,7 +885,7 @@ final readonly class ExecutionGateway
             $bundle->attempt,
             $bundle->candidateRevision,
             ExecutionEvidenceKind::VALIDATION_IDENTITY,
-            $command,
+            $sourceReference,
             $digest,
         ));
     }
@@ -885,10 +909,8 @@ final readonly class ExecutionGateway
             $bundle->contractRevision,
             $bundle->executionPlanDigest,
             $bundle->candidateRevision,
-            $identity,
-            $workspace,
-            $wholeTree,
             $command,
+            static fn (): ?string => $identity->digest($workspace, $wholeTree, $command),
         );
     }
 
@@ -901,7 +923,13 @@ final readonly class ExecutionGateway
      * receipt verify reuses. A Run without a prepared pipeline (for example the manual profile) is never touched: no
      * plan or state is created here.
      *
-     * @return array{reference: non-empty-string, stage_id: string, attempt: int}|non-empty-string
+     * That receipt binds HEAD, the index entries and the refs, so it no longer recomputes once the candidate is
+     * committed. Only for a command that `validation.reuse.git_independent_commands` in `.agent-loop/init.json` as
+     * committed at the plan's base commit lists, and only when that receipt misses, the Git-independent receipt of the
+     * same pass is used instead (`git_independent: true`), and only while HEAD's tree is the candidate tree and the
+     * index matches HEAD. The local Git configuration stays bound in both.
+     *
+     * @return array{reference: non-empty-string, stage_id: string, attempt: int, git_independent: bool}|non-empty-string
      */
     public function finishReusableValidation(string $taskId, string $command): array|string
     {
@@ -917,7 +945,7 @@ final readonly class ExecutionGateway
     }
 
     /**
-     * @return array{reference: non-empty-string, stage_id: string, attempt: int}|non-empty-string
+     * @return array{reference: non-empty-string, stage_id: string, attempt: int, git_independent: bool}|non-empty-string
      */
     private function finishReuseReceipt(string $taskId, string $command): array|string
     {
@@ -956,20 +984,80 @@ final readonly class ExecutionGateway
             return $reason;
         }
 
-        return $this->reusableValidationFor(
+        $reuseIdentity = new ValidationReuseIdentity($statePath);
+        $receipt = fn (string $sourceReference, \Closure $digest): array|string => $this->reusableValidationFor(
             $taskId,
             $projection->runId,
             $projection->contractRevision,
             $projection->executionPlanDigest,
             $projection->candidateRevision,
-            new ValidationReuseIdentity($statePath),
-            $workspace,
-            $wholeTree,
-            $command,
+            $sourceReference,
+            $digest,
         );
+        $reused = $receipt($command, static fn (): ?string => $reuseIdentity->digest($workspace, $wholeTree, $command));
+        if (is_array($reused)) {
+            return $reused + ['git_independent' => false];
+        }
+        $declaration = (new InitValidationReuseSettings($this->rootPath))->committedGitIndependentCommands($plan->baseCommit);
+        if (!in_array(trim($command), $declaration['commands'], true)) {
+            return $declaration['warnings'] === [] ? $reused : $reused . '; ' . self::warningText($declaration['warnings'][0]);
+        }
+        $notCommitted = $plan->baseCommit === null
+            ? 'the execution plan has no base commit'
+            : $this->committedCandidateMismatch($workspace, $plan->baseCommit, $projection->candidateRevision);
+        if ($notCommitted !== null) {
+            return $reused . '; the Git-independence declaration does not apply: ' . $notCommitted;
+        }
+        $gitIndependent = $receipt(
+            self::GIT_INDEPENDENT_RECEIPT . $command,
+            static fn (): ?string => $reuseIdentity->gitIndependentDigest($workspace, $wholeTree, $command),
+        );
+
+        return is_array($gitIndependent)
+            ? $gitIndependent + ['git_independent' => true]
+            : $reused . '; Git-independent receipt: ' . $gitIndependent;
     }
 
     /**
+     * Why the Git metadata of the checkout does not show the reviewed candidate as committed, or null when it does:
+     * HEAD's tree is the candidate tree and the index matches HEAD. A Git-independent receipt is used only then.
+     */
+    private function committedCandidateMismatch(string $workspace, string $baseCommit, string $candidateRevision): ?string
+    {
+        $candidateTree = self::candidateTreeForListing($baseCommit, $candidateRevision);
+        $git = 'git -C ' . escapeshellarg($workspace) . ' --no-replace-objects ';
+        $expected = $candidateTree === null ? null : $this->gitOutput($git . 'rev-parse --verify -q ' . escapeshellarg($candidateTree . '^{tree}'));
+        $head = $this->gitOutput($git . 'rev-parse --verify -q HEAD^{tree}');
+        if ($expected === null || $head === null || !hash_equals($expected, $head)) {
+            return "HEAD's tree is not the reviewed candidate";
+        }
+        $output = [];
+        $exit = 0;
+        exec($git . 'diff-index --cached --quiet HEAD -- 2>/dev/null', $output, $exit);
+
+        return $exit === 0 ? null : 'the index differs from HEAD';
+    }
+
+    private function gitOutput(string $command): ?string
+    {
+        $output = [];
+        $exit = 0;
+        exec($command . ' 2>/dev/null', $output, $exit);
+        $value = trim(implode("\n", $output));
+
+        return $exit === 0 && $value !== '' ? $value : null;
+    }
+
+    private static function warningText(string $warning): string
+    {
+        return str_starts_with($warning, '[WARN] ') ? substr($warning, strlen('[WARN] ')) : $warning;
+    }
+
+    /**
+     * The receipt that the latest accepted candidate-validation pass recorded under `$sourceReference` on
+     * `$candidateRevision`, with the identity `$digest` recomputes from the workspace now, or the reason there is none.
+     *
+     * @param \Closure(): ?string $digest
      * @return array{reference: non-empty-string, stage_id: string, attempt: int}|non-empty-string
      */
     private function reusableValidationFor(
@@ -978,10 +1066,8 @@ final readonly class ExecutionGateway
         int $contractRevision,
         string $executionPlanDigest,
         string $candidateRevision,
-        ValidationReuseIdentity $identity,
-        string $workspace,
-        string $wholeTree,
-        string $command,
+        string $sourceReference,
+        \Closure $digest,
     ): array|string {
         $state = (new ExecutionStateStore($this->rootPath))->find($taskId);
         $latest = null;
@@ -999,8 +1085,8 @@ final readonly class ExecutionGateway
             || $latest->candidateRevision !== $candidateRevision) {
             return 'no passing candidate validation of this candidate in this Run';
         }
-        $digest = $identity->digest($workspace, $wholeTree, $command);
-        if ($digest === null) {
+        $identity = $digest();
+        if ($identity === null) {
             return 'the environment identity cannot be observed';
         }
         $store = new ExecutionEvidenceStore($this->rootPath);
@@ -1013,8 +1099,8 @@ final readonly class ExecutionGateway
             $latest->attempt,
             $candidateRevision,
             ExecutionEvidenceKind::VALIDATION_IDENTITY,
-            $command,
-            $digest,
+            $sourceReference,
+            $identity,
         ));
         [, , $plan] = $this->current($taskId);
         try {
