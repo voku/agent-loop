@@ -170,12 +170,24 @@ final readonly class RunPolicyEvaluator
                 && !($pendingExecutionReview && $disagreement['code'] === 'review.report_invalid'),
         ));
         if ($blockingDisagreements !== []) {
-            if ($blockingDisagreements[0]['code'] === RunManifestProjector::COMPLETED_WITHOUT_GOVERNANCE_EVIDENCE) {
+            $completedWithoutEvidence = null;
+            $otherCodes = [];
+            foreach ($blockingDisagreements as $disagreement) {
+                if ($disagreement['code'] === RunManifestProjector::COMPLETED_WITHOUT_GOVERNANCE_EVIDENCE) {
+                    $completedWithoutEvidence ??= $disagreement;
+                } else {
+                    $otherCodes[] = $disagreement['code'];
+                }
+            }
+            if ($completedWithoutEvidence !== null) {
                 // Finished-looking work without a Contract is neither new work (PLAN)
                 // nor an artifact an agent can repair: keeping it closed or reopening
-                // it is a human decision, like a rejected Contract (GH-1156).
+                // it is a human decision, like a rejected Contract (GH-1156). The
+                // decision wins wherever it sorts, and the blockers it outranks stay
+                // named instead of hidden (GH-1325).
                 return [
-                    'action' => $blockingDisagreements[0]['message'],
+                    'action' => $completedWithoutEvidence['message']
+                        . ($otherCodes === [] ? '' : ' Also blocked by: ' . implode(', ', array_values(array_unique($otherCodes))) . '.'),
                     'kind' => RunPolicyEvaluation::KIND_DECISION_REQUIRED,
                     'invocation' => null,
                 ];

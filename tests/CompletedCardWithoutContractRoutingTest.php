@@ -9,7 +9,9 @@ use RecursiveDirectoryIterator;
 use RecursiveIteratorIterator;
 use voku\AgentLoop\Dispatcher;
 use voku\AgentLoop\Run\RunManifestProjector;
+use voku\AgentLoop\Run\RunPolicyEvaluator;
 use voku\AgentLoop\Workflow\HostFrontDoorApplication;
+use voku\AgentSession\SessionStore;
 
 /**
  * GH-1156: a card that already reached VERIFY without any Contract or Run in
@@ -110,6 +112,51 @@ final class CompletedCardWithoutContractRoutingTest extends TestCase
         self::assertSame([], $planned->disagreements);
         self::assertSame('decision_required', $planned->nextActionKind);
         self::assertSame(['workflow', 'approve', 'ABC-123'], array_slice($planned->nextActionInvocation->arguments ?? [], 0, 3));
+    }
+
+    public function testCompletedDecisionWinsRegardlessOfOrderAndNamesTheBlockersItOutranks(): void
+    {
+        // GH-1325: the decision used to be found only at index 0 of the code-sorted list.
+        $completed = [
+            'code' => RunManifestProjector::COMPLETED_WITHOUT_GOVERNANCE_EVIDENCE,
+            'owner' => 'agent-loop',
+            'message' => 'Card ABC-123 is in VERIFY without governance evidence.',
+        ];
+        $multipleSessions = [
+            'code' => 'session.multiple_active',
+            'owner' => 'agent-session',
+            'message' => 'Two governed sessions are active.',
+            'repair_action' => 'agent-loop session close ABC-123 --status dropped',
+        ];
+
+        foreach ([[$completed, $multipleSessions], [$multipleSessions, $completed]] as $disagreements) {
+            $evaluation = (new RunPolicyEvaluator())->evaluate(
+                'ABC-123',
+                'legacy_inferred',
+                ['contract' => ['owner' => 'agent-loop', 'state' => 'missing']],
+                $disagreements,
+            );
+
+            self::assertSame('decision_required', $evaluation->nextActionKind);
+            self::assertNull($evaluation->nextActionInvocation);
+            self::assertSame(
+                'Card ABC-123 is in VERIFY without governance evidence. Also blocked by: session.multiple_active.',
+                $evaluation->nextAction,
+            );
+        }
+    }
+
+    public function testEphemeralSessionOnAVerifiedCardGetsTheHumanDecisionInsteadOfASessionClose(): void
+    {
+        $this->writeCard('VERIFY', 'Verified');
+        (new SessionStore())->create($this->root . '/.agent-loop/sessions', 'ABC-123', slug: 'experiment', by: 'tester', ephemeral: true);
+
+        $manifest = (new RunManifestProjector($this->root))->project('ABC-123');
+
+        self::assertSame([RunManifestProjector::COMPLETED_WITHOUT_GOVERNANCE_EVIDENCE], array_column($manifest->disagreements, 'code'));
+        self::assertSame('decision_required', $manifest->nextActionKind);
+        self::assertNull($manifest->nextActionInvocation);
+        self::assertStringNotContainsString('session close', $manifest->nextAction);
     }
 
     /** @param list<string> $argv */
