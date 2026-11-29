@@ -434,6 +434,28 @@ final class InitConfigLoaderTest extends TestCase
         );
     }
 
+    /**
+     * The decision-advice integration was removed (#646, agent-decision#4); a project that still
+     * declares interaction.decision_advice keeps loading, and the key is ignored, not projected.
+     */
+    public function testARetiredDecisionAdviceBlockIsIgnored(): void
+    {
+        $root = $this->tempDir();
+        mkdir($root . '/.agent-loop', 0o775, true);
+        file_put_contents($root . '/.agent-loop/init.json', json_encode([
+            'interaction' => [
+                'decision_presentation' => 'html',
+                'decision_advice' => ['mode' => 'assist', 'endpoint' => 'https://example.invalid', 'data_classification' => 'public_metadata'],
+            ],
+        ], JSON_THROW_ON_ERROR));
+
+        $config = (new InitConfigLoader($root))->load('.agent-loop/init.json');
+
+        self::assertSame('html', $config['interaction']['decision_presentation']);
+        self::assertArrayNotHasKey('decision_advice', $config['interaction']);
+        self::assertSame([], $config['warnings']);
+    }
+
     public function testControlPlaneDefaultsToDisabledLoopback(): void
     {
         $root = $this->tempDir();

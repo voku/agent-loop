@@ -19,6 +19,7 @@ use voku\AgentLearning\GuidanceOutcomeEventRepository;
 use voku\AgentLearning\RecallSelectionEventRepository;
 use voku\AgentLearning\RunLearningDecisionStore;
 use voku\AgentLoop\AgentLoopVerifier;
+use voku\AgentLoop\GitWorkTree;
 use voku\AgentLoop\ProjectLayout;
 use voku\AgentLoop\RecallOutputRoot;
 use voku\AgentLoop\Run\GovernedRun;
@@ -242,17 +243,32 @@ final readonly class WorkflowCloseReadinessInspector
         try {
             [$kind, $observed] = (new ExecutionGateway($this->rootPath))->observeCandidateDrift($taskId);
         } catch (RuntimeException $exception) {
-            return 'the current workspace candidate cannot be compared with the reviewed candidate ' . $reviewedCandidate . ': ' . $exception->getMessage();
+            // Close stays blocked; only the reason names the missing base when that is why.
+            return 'the current workspace candidate cannot be compared with the reviewed candidate ' . $reviewedCandidate . ': ' . $exception->getMessage()
+                . $this->missingBaseHint($taskId);
         }
         return self::driftGuidance($kind, $observed, $taskId, $reviewedCandidate);
+    }
+
+    /** How to restore the governed base commit when this repository no longer holds it; empty otherwise. */
+    private function missingBaseHint(string $taskId): string
+    {
+        $base = (new ExecutionPlanStore($this->rootPath))->find($taskId)?->baseCommit;
+        if ($base === null || GitWorkTree::resolveCommit($this->rootPath, $base) !== null) {
+            return '';
+        }
+
+        return '; the governed base commit ' . $base . ' is not in this repository, so the reviewed candidate cannot be compared: fetch it (git fetch origin ' . $base
+            . ') and run agent-loop finish ' . $taskId . ' again';
     }
 
     /**
      * The close-gate reason for an observed candidate drift (see
      * ExecutionGateway::observeCandidateDrift()); null when nothing drifted. Shared
-     * with pipeline status/run so both name the same next step.
+     * with pipeline status/run so both name the same next step. $candidateWorkspace is
+     * the explicitly compared worktree, named in a recovery command for an intended revert.
      */
-    public static function driftGuidance(string $kind, ?string $observed, string $taskId, string $reviewedCandidate): ?string
+    public static function driftGuidance(string $kind, ?string $observed, string $taskId, string $reviewedCandidate, ?string $candidateWorkspace = null): ?string
     {
         if ($kind === 'awaiting_adoption') {
             return 'the workspace still holds the base, not the reviewed candidate ' . $reviewedCandidate
@@ -263,8 +279,18 @@ final readonly class WorkflowCloseReadinessInspector
                 . ' and the Run already recorded its Learning decision; start a new Contract revision (agent-loop workflow plan ' . $taskId . ' ... --supersede) to change the implementation';
         }
         if ($kind === 'reverts_reviewed_paths') {
-            return 'the workspace changed after the reviewed candidate ' . $reviewedCandidate
+            $guidance = 'the workspace changed after the reviewed candidate ' . $reviewedCandidate
                 . ' and holds base content again on a path that candidate changed; adopt the reviewed candidate from its worktree (or restore those paths) before agent-loop pipeline recover ' . $taskId . ' or finish';
+
+            return $observed === null ? $guidance : $guidance . '; if the revert is intended, run agent-loop pipeline recover ' . $taskId . ' --candidate ' . $observed
+                . ($candidateWorkspace === null ? '' : ' --workspace ' . escapeshellarg($candidateWorkspace))
+                . ' to reopen build for fresh reviews of the reverted content';
+        }
+        if ($kind === 'changed_outside_scope' && $observed !== null) {
+            $addScope = implode(' ', array_map(static fn (string $path): string => '--add-scope ' . escapeshellarg($path), explode(', ', $observed)));
+
+            return 'the candidate worktree changed paths outside the approved scope after the reviewed candidate ' . $reviewedCandidate . ': ' . $observed
+                . '; recovery would refuse them, so revert those paths in that worktree, or supersede the Contract with agent-loop workflow plan ' . $taskId . ' --by <actor> --supersede ' . $addScope;
         }
         if ($kind === 'merged_with_other_work' && $observed !== null) {
             return 'the owner checkout\'s HEAD holds the reviewed candidate ' . $reviewedCandidate

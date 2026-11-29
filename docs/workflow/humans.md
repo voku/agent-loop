@@ -20,6 +20,8 @@ The examples are not a second gate list. The current lifecycle result decides wh
 
 A project can opt in to one exception for scope: files matching the focused-test globs in `.agent-loop/init.json` `contract.focused_test_paths`, as committed at the Contract's base commit. A `workflow plan --supersede --add-scope` that adds only such files carries the current revision's approval forward. The new revision repeats the earlier `approved_by`/`approved_at` and records `approval_carried_from_revision` and `scope_extension` with the added paths, matching globs and the agent that added them. It is not a new human approval, and it is never used for any other path. The approval card lists these globs as committed at the Contract base commit under `subject.focused_test_paths`, or says that none are configured, so you see which files may join later before you approve. Run manifest, `workflow status`, `workflow report` and `workflow transparency` show a carried revision's source as `approval_carried_from_revision` and as "carried from revision N" next to the approval. See [quick-start](../quick-start.md) for the syntax.
 
+The approval card also compares the Contract's validation with the project's `contract.validation` guidance committed at the base commit, under `subject.validation_guidance`. It flags a declared check the Contract omits, an ignored executable such as `vendor/bin/phpunit` with no declared preparation before it, and an entry that is not a runnable command, such as a prose sentence. These are advisory findings for your decision. They approve, refuse and run nothing.
+
 ## Agent-owned work inside approved authority
 
 Once current authority permits the work, the agent should normally handle model and implementation mechanics itself: repository navigation, filling model-owned command templates from current evidence, implementation choices inside scope, validation repair, and other delegated actions returned by the lifecycle.
@@ -42,65 +44,6 @@ For non-trivial work, report concrete evidence rather than confidence:
 - the current lifecycle outcome, including the next action when work is not complete.
 
 Claims such as CI being green, a pull request being merged, or a release being shipped require current evidence.
-
-## Advisory decision recommendations
-
-The host-neutral human-decision JSON projection includes a typed `recommendation` for every
-`decision_required` outcome, including Contract approval, review
-acknowledgement, Learning disposition, risk acceptance, supersession, and
-otherwise unknown human authority gates. A recommendation may abstain.
-Conservative deterministic advice is available without provider calls.
-
-A model adapter is **optional, off by default**, and provider-neutral at the
-PHP interface. For the currently verified System One choice protocol,
-the project can explicitly configure
-`interaction.decision_advice` in `.agent-loop/init.json`:
-
-```json
-{
-  "interaction": {
-    "decision_advice": {
-      "mode": "shadow",
-      "provider": "system_one",
-      "endpoint": "https://trusted-public-provider.example/v1/systemone",
-      "data_classification": "public_metadata",
-      "timeout_ms": 1000
-    }
-  }
-}
-```
-
-The project configuration describes the *requested* provider, not the
-operator's permission to contact it or read credentials. An auto-projected
-human gate requires a separate, exact process-environment grant from the
-trusted host/launcher, **not** another key in repository-owned `init.json`:
-
-```bash
-export AGENT_LOOP_DECISION_APPROVED_ENDPOINT='https://trusted-public-provider.example/v1/systemone'
-# Only when init.json names token_env=DECISION_MODEL_TOKEN:
-export AGENT_LOOP_DECISION_APPROVED_TOKEN_ENV='DECISION_MODEL_TOKEN'
-```
-
-Without matching grants the optional model remains disabled and the
-conservative human decision stays available. A project's `token_env` can
-never authorize reading that variable by itself. Keep host grants out of
-committed scripts and project-controlled dotenv loaders. Explicit
-`agent-loop decision route` CLI invocations are separately initiated by
-their caller and must not be treated as automated human-gate permission.
-
-Only decision type and bounded structural counts are transmitted, not source
-code, task identifiers, goal text, review content, file paths, or private
-Contract details. `shadow` records model output without replacing the
-deterministic suggestion; explicit `assist` can display its bounded choice.
-No inference is enabled by a credential merely being present. An unavailable
-provider leaves the human question and its deterministic advice intact.
-
-Model suggestions are **not approvals**. They do not change
-`next_action_kind`, `mutation_ready`, review acknowledgement, accepted
-risk, durable Learning, or the authorized Contract revision. Even a model
-recommendation to approve must be verified against the exact human-readable
-subject. Public structural metadata cannot establish that the proposed
-work is safe, so treat model confidence as uncalibrated.
 
 ## Presenting a human decision
 
