@@ -99,6 +99,14 @@ final readonly class WorkflowHumanDecisionTextRenderer
                 );
                 $this->appendList($lines, $german ? 'Frühere deklarierte Verhaltensanker' : 'Previous declared behavior anchors', $previous['behavior_anchors'], $german);
                 $this->appendList($lines, $german ? 'Frühere Abnahmekriterien' : 'Previous acceptance criteria', $previous['acceptance_criteria'], $german);
+                $unchanged = $card->proposedOutcomes['criteria_unchanged_since_previous_revision'] ?? null;
+                if (is_bool($unchanged)) {
+                    $lines[] = sprintf(
+                        $german ? 'Abnahmekriterien unverändert seit Revision %d: %s' : 'Acceptance criteria unchanged since revision %d: %s',
+                        $previous['revision'],
+                        $unchanged ? ($german ? 'ja' : 'yes') : ($german ? 'nein' : 'no'),
+                    );
+                }
             }
             $this->appendList($lines, $german ? 'Deklarierte Verhaltensanker' : 'Declared behavior anchors', $card->proposedOutcomes['behavior_anchors'], $german);
             $this->appendList($lines, $german ? 'Abnahmekriterien' : 'Acceptance criteria', $card->proposedOutcomes['acceptance_criteria'], $german);
@@ -110,7 +118,7 @@ final readonly class WorkflowHumanDecisionTextRenderer
                     if (!is_array($attribution) || !is_string($attribution['value'] ?? null)) {
                         continue;
                     }
-                    $lines[] = sprintf('  - revision %s %s: %s', $attribution['revision'] ?? '?', $attribution['source'] ?? 'unknown source', $attribution['value']);
+                    $lines[] = sprintf($german ? '  - Revision %s %s: %s' : '  - revision %s %s: %s', $attribution['revision'] ?? '?', $attribution['source'] ?? ($german ? 'unbekannte Quelle' : 'unknown source'), $attribution['value']);
                 }
             }
             $review = $card->proposedOutcomes['owner_note_review'] ?? null;

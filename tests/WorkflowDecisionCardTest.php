@@ -181,6 +181,7 @@ final class WorkflowDecisionCardTest extends TestCase
             '--by', $ownerNote,
         ]);
         self::assertStringContainsString('Previous acceptance criteria:', $text);
+        self::assertStringContainsString('Acceptance criteria unchanged since revision 1: yes', $text);
         self::assertStringContainsString($criterion, $text);
         self::assertStringContainsString('Contract attribution text (self-asserted; identity and intent are not authenticated):', $text);
         self::assertStringContainsString($ownerNote, $text);
