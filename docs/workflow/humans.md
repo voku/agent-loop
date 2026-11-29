@@ -103,6 +103,14 @@ without `--revision` still retires only the Run and changes no Contract; under
 a newer rejected revision it leaves the task blocked, as before. `--by` remains
 self-asserted attribution, not authentication.
 
+An embedding host such as agent-ui records the same decision through
+`WorkflowHumanDecisionService::retireRejectedContract()`, which the CLI also
+uses. While the current revision can be retired,
+`WorkflowHumanDecisionService::availableActions()` projects
+`retire_rejected_contract` (`WorkflowHumanDecisionProjection::RETIRE_REJECTED_CONTRACT`),
+under the same conditions as `TaskContract::isRetirableRejection()`. Re-planning
+has no service method yet; the decision card names its command.
+
 Projects may set `interaction.decision_presentation` to `cli` (the default) or
 `html` in `.agent-loop/init.json`. It prefers the existing agent-ui view for
 Contract approval when the control plane is enabled and reports ready. The

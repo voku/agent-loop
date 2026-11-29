@@ -311,7 +311,7 @@ final readonly class WorkflowHumanDecisionProjector
                 'goal' => $contract->goal,
                 'scope' => $contract->scope,
                 'governed_run_retirable' => $runRetirable,
-                'contract_retirable' => !$contract->isRetired(),
+                'contract_retirable' => $contract->isRetirableRejection(),
             ],
         );
     }
