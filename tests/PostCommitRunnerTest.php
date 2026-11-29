@@ -103,6 +103,20 @@ final class PostCommitRunnerTest extends TestCase
         self::assertStringContainsString('post-commit: broken failed (exit 7)', $output);
     }
 
+    public function testUntrustedPostCommitOnlyChecksNeverBlockThePreCommitHook(): void
+    {
+        $this->writeConfig(['post_commit' => ['checks' => [['name' => 'post', 'command' => 'true']]]]);
+
+        ob_start();
+        try {
+            $exit = $this->cli()->run(['pre-commit']);
+        } finally {
+            ob_end_clean();
+        }
+
+        self::assertSame(0, $exit, 'pre-commit only asserts trust for the pre_commit checks it runs');
+    }
+
     public function testWithoutPostCommitChecksTheCommandIsANoOp(): void
     {
         ob_start();

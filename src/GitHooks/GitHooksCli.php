@@ -51,7 +51,7 @@ final readonly class GitHooksCli
     private function runPreCommit(array $tokens): int
     {
         $configPath = $this->resolveConfigPath(OptionTokens::value($tokens, 'config'));
-        $config = $this->loadTrustedPreCommitConfig($configPath);
+        $config = $this->loadTrustedConfig($configPath, postCommit: false);
 
         return (new PreCommitRunner($this->rootPath, $config))->run();
     }
@@ -66,7 +66,7 @@ final readonly class GitHooksCli
     {
         $configPath = $this->resolveConfigPath(OptionTokens::value($tokens, 'config'));
         try {
-            $config = $this->loadTrustedPreCommitConfig($configPath);
+            $config = $this->loadTrustedConfig($configPath, postCommit: true);
         } catch (InvalidArgumentException | RuntimeException $exception) {
             return PostCommitRunner::reportNotRun($exception->getMessage());
         }
@@ -88,7 +88,11 @@ final readonly class GitHooksCli
         return 0;
     }
 
-    private function loadTrustedPreCommitConfig(string $configPath): GitHookConfig
+    /**
+     * Trust is asserted only for the checks the running hook executes: pre-commit keeps its earlier rule (only
+     * `pre_commit` checks need trust), so an untrusted file with only `post_commit` checks never blocks a commit.
+     */
+    private function loadTrustedConfig(string $configPath, bool $postCommit): GitHookConfig
     {
         if (!is_file($configPath)) {
             return GitHookConfig::fromArray([]);
@@ -105,8 +109,8 @@ final readonly class GitHooksCli
         }
 
         $config = GitHookConfig::fromArray($decoded);
-        // Post-commit checks run commands from the same file, so they sit behind the same trust gate.
-        if ($config->checks !== [] || $config->postCommitChecks !== []) {
+        $checks = $postCommit ? $config->postCommitChecks : $config->checks;
+        if ($checks !== []) {
             $this->trustStore->assertTrusted($this->rootPath, $configPath, $content);
         }
 
