@@ -7,7 +7,7 @@
     ],
     "reason": "A recorded follow-up that named two possible wrong sides was resolved by changing the cheaper one first, and the repository's own test caught it. The scope names composer.json and the document that disagreed with it, plus the two files whose evidence surfaced during the same run; the rule generalises to any dependency a published class depends on.",
     "remaining_uncertainty": [],
-    "status": "approved",
+    "status": "applied",
     "proposed_by": "consolidation",
     "approved_by": "voku",
     "approved_at": "2026-08-14T09:49:11+00:00",
@@ -30,5 +30,20 @@
         "given": "a class shipped in src/ that implements an interface from a dependency",
         "when": "a smoke test over the CLI suggests the dependency can move to require-dev",
         "then": "anything reflecting over the published classes fatals, so the dependency stays in require and the documentation is what changes"
+    },
+    "applied_by": "Lars Moelleken",
+    "applied_at": "2026-11-29T11:16:45+00:00",
+    "commit": "fcc56948b00d565054177124f7795cd2eed75ed2",
+    "applied_validation": {
+        "command": "grep -F <proposal new> MEMORY.md",
+        "status": "passed",
+        "exit_code": 0,
+        "commit": "fcc56948b00d565054177124f7795cd2eed75ed2",
+        "target_source_ref": "MEMORY.md",
+        "target_content_hash": "0ba29a35fba8f91f4ba2dd0e1cfea088aedb375a5ed7fd4922d996c0e97d8f2d",
+        "summary": "Exact approved wording of proposal.2026-08-14.c969ec is present in MEMORY.md as of fcc56948b00d565054177124f7795cd2eed75ed2 (Dream follow-up 2026-11-29, maintainer-approved).",
+        "evidence": [
+            "vendor/bin/agent-loop learn validate"
+        ]
     }
 }

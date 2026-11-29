@@ -7,7 +7,7 @@
     ],
     "reason": "Three defects survived every gate on this branch and were found only by reading the diff against its own removals. The scope names the two files the concrete regressions live in; the rule generalises to any change that replaces a construction-guaranteed invariant with an allocated or computed one, or that swaps a filesystem check for a process call.",
     "remaining_uncertainty": [],
-    "status": "approved",
+    "status": "applied",
     "proposed_by": "consolidation",
     "approved_by": "voku",
     "approved_at": "2026-08-14T09:49:11+00:00",
@@ -31,5 +31,20 @@
         "given": "a change that replaces a mechanism which guaranteed a property by construction",
         "when": "every existing gate passes because no gate encoded that property",
         "then": "the property is asserted explicitly, because it is no longer produced by the mechanism that replaced it"
+    },
+    "applied_by": "Lars Moelleken",
+    "applied_at": "2026-11-29T11:16:45+00:00",
+    "commit": "fcc56948b00d565054177124f7795cd2eed75ed2",
+    "applied_validation": {
+        "command": "grep -F <proposal new> MEMORY.md",
+        "status": "passed",
+        "exit_code": 0,
+        "commit": "fcc56948b00d565054177124f7795cd2eed75ed2",
+        "target_source_ref": "MEMORY.md",
+        "target_content_hash": "0ba29a35fba8f91f4ba2dd0e1cfea088aedb375a5ed7fd4922d996c0e97d8f2d",
+        "summary": "Exact approved wording of proposal.2026-08-14.015 is present in MEMORY.md as of fcc56948b00d565054177124f7795cd2eed75ed2 (Dream follow-up 2026-11-29, maintainer-approved).",
+        "evidence": [
+            "vendor/bin/agent-loop learn validate"
+        ]
     }
 }
