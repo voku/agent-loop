@@ -591,6 +591,8 @@ final class RunManifestProjector
             'contract_revision' => $contract->revision,
             'approved_by' => $contract->approvedBy,
             'approved_at' => $contract->approvedAt,
+            // A carried approval repeats an earlier human decision; null means this revision was approved itself.
+            'approval_carried_from_revision' => $contract->approvalCarriedFromRevision,
             'source' => $this->artifact($contract->path),
         ] + WorkflowActorAttribution::recorderFields($contract->recordedBy);
     }
