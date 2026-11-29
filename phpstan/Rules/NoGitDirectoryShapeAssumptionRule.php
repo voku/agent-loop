@@ -53,7 +53,7 @@ final class NoGitDirectoryShapeAssumptionRule implements Rule
         }
 
         $argument = $node->getArgs()[0]->value ?? null;
-        if ($argument === null || !$this->namesGitMetadata($argument)) {
+        if ($argument === null || !self::namesGitMetadata($argument)) {
             return [];
         }
 
@@ -64,7 +64,7 @@ final class NoGitDirectoryShapeAssumptionRule implements Rule
         ];
     }
 
-    private function namesGitMetadata(Node $node): bool
+    public static function namesGitMetadata(Node $node): bool
     {
         if ($node instanceof String_) {
             $value = rtrim(str_replace('\\', '/', $node->value), '/');
@@ -73,7 +73,7 @@ final class NoGitDirectoryShapeAssumptionRule implements Rule
         }
 
         if ($node instanceof Concat) {
-            return $this->namesGitMetadata($node->right);
+            return self::namesGitMetadata($node->right);
         }
 
         return false;
