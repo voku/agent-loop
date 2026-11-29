@@ -255,6 +255,30 @@ final class WorkflowDecisionCardTest extends TestCase
         self::assertNotSame([], $supersession['unknown'], 'A missing owner reason is reported as unknown.');
     }
 
+    /** GH-1241: the rejection card offers the exact Contract retirement until it is recorded. */
+    public function testRejectionCardOffersTheExactRetirementCommandOnlyWhileRetirable(): void
+    {
+        $this->plan(['--file', 'src/Foo.php']);
+        $factory = WorkflowDecisionCardFactory::forRoot($this->root);
+        $subject = ['rejected_revision' => 3, 'rejected_by' => 'Lars', 'rejection_reason' => 'No.', 'contract_retirable' => true, 'governed_run_retirable' => false];
+
+        $card = $factory->forDecision('contract_rejection', 'DEMO-1', 'gate', $subject)->toArray();
+        $choices = array_column($card['choices'], 'command', 'id');
+        self::assertSame(['replan', 'keep_blocked', 'retire'], array_keys($choices));
+        self::assertSame('agent-loop workflow retire DEMO-1 --revision 3 --status abandoned --reason <reason> --by <named-human>', $choices['retire']);
+        $descriptions = array_column($card['choices'], 'effect', 'id');
+        self::assertStringNotContainsString('Run', (string) $descriptions['retire']);
+
+        $withRun = $factory->forDecision('contract_rejection', 'DEMO-1', 'gate', ['governed_run_retirable' => true] + $subject)->toArray();
+        self::assertStringContainsString('open governed Run is retired too', (string) array_column($withRun['choices'], 'effect', 'id')['retire']);
+
+        $retired = $factory->forDecision('contract_rejection', 'DEMO-1', 'gate', ['contract_retirable' => false] + $subject)->toArray();
+        self::assertSame(['replan', 'keep_blocked'], array_column($retired['choices'], 'id'));
+
+        $advice = (new \voku\AgentLoop\Workflow\WorkflowDecisionAdvisor($this->root))->advise('contract_rejection', $subject);
+        self::assertSame(['replan', 'keep_blocked', 'retire'], $advice['available_choices']);
+    }
+
     public function testAnUnreadableRunDoesNotBreakPlanningOrTheCard(): void
     {
         $this->plan(['--file', 'src/Foo.php']);

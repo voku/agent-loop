@@ -51,7 +51,9 @@ final readonly class RunPolicyEvaluator
     private function state(string $mode, array $references, array $disagreements): string
     {
         if ($this->referenceState($references, 'retirement') === 'retired'
-            && $this->runMatchesCurrentContract($references)) {
+            && (($references['retirement']['scope'] ?? null) === 'contract'
+                ? $this->retiresCurrentContract($references)
+                : $this->runMatchesCurrentContract($references))) {
             return 'retired';
         }
         $blockingDisagreements = array_values(array_filter(
@@ -716,6 +718,20 @@ final readonly class RunPolicyEvaluator
             'owner' => 'agent-loop',
             'message' => 'Lifecycle policy is blocked by current owner facts.',
         ]];
+    }
+
+    /**
+     * A Contract-level retirement ends the task when it retired exactly the current revision, with or
+     * without a Run, and whatever revision an older Run was bound to.
+     *
+     * @param array<string, array<string, mixed>> $references
+     */
+    private function retiresCurrentContract(array $references): bool
+    {
+        $retiredRevision = $references['retirement']['contract_revision'] ?? null;
+
+        return is_int($retiredRevision)
+            && $retiredRevision === ($references['contract']['revision'] ?? null);
     }
 
     /** @param array<string, array<string, mixed>> $references */

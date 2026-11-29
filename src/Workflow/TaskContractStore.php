@@ -18,6 +18,7 @@ use voku\AgentLoop\Init\InitConfigLoader;
 use voku\AgentLoop\Init\InitContractSettings;
 use voku\AgentLoop\Run\CanonicalJson;
 use voku\AgentLoop\Run\GovernedRunStore;
+use voku\AgentLoop\Run\RunRetirement;
 use voku\AgentLoop\Run\RunRetirementStore;
 use voku\AgentLoop\Run\RunVerificationReceiptStore;
 use voku\AgentSession\SessionStatus;
@@ -197,6 +198,16 @@ final class TaskContractStore
     {
         $rejected = $previous->status === TaskContract::REJECTED
             && $previous->rejectionKind !== TaskContract::CHANGE_REQUEST;
+        if ($rejected && $previous->isRetired()) {
+            // Retirement is final: the task ends with the retired revision and is never re-planned.
+            throw new RuntimeException(sprintf(
+                'Contract revision %d of %s was retired by %s at %s; a retired Contract is final and cannot be re-planned.',
+                $previous->revision,
+                $previous->taskId,
+                $previous->retiredBy,
+                $previous->retiredAt,
+            ));
+        }
         if ($rejected && $replanRejectedRevision === null) {
             throw new RuntimeException(code: self::REPLANNING_REQUIRES_HUMAN_DECISION, message: sprintf(
                 'Contract revision %d of %s was rejected, not returned with a change request; only a human may decide to re-plan it. '
@@ -526,6 +537,115 @@ final class TaskContractStore
 
             return $rejected;
         });
+    }
+
+    /**
+     * Retire the current, rejected Contract revision: a human's final, attributed decision that the
+     * declined work ends here, with or without a governed Run (GH-1241). Only `abandoned` applies,
+     * and only to a rejection, never to a change request, candidate, approved or superseded revision.
+     * When a Run for an older revision is still open, its retirement is recorded in the same call,
+     * so no Run is left open under a retired Contract. Checked under the mutation lock; a refusal
+     * writes nothing.
+     *
+     * @return array{contract: TaskContract, run_retirement: ?RunRetirement}
+     */
+    public function retireRejected(
+        string $taskId,
+        int $expectedRevision,
+        string $status,
+        string $reason,
+        string $by,
+        ?string $recordedBy = null,
+    ): array {
+        if ($status !== 'abandoned') {
+            throw new RuntimeException('A rejected Contract revision can only be retired as abandoned; superseded applies to a Run overtaken by later work.');
+        }
+        $by = WorkflowActorAttribution::normalize($by, 'retire a Task Contract');
+        $recordedBy = WorkflowActorAttribution::recorder($recordedBy);
+        $reason = trim($reason);
+        if ($reason === '' || strlen($reason) > 4000) {
+            throw new RuntimeException('Contract retirement requires a reason of at most 4000 bytes.');
+        }
+
+        $handle = $this->acquireMutationLock($taskId);
+        try {
+            $contract = $this->load($taskId);
+            if ($contract->revision !== $expectedRevision) {
+                throw new RuntimeException(sprintf(
+                    '--revision %d does not name the current Contract revision %d of %s; re-read the Contract and decide again.',
+                    $expectedRevision,
+                    $contract->revision,
+                    $taskId,
+                ));
+            }
+            if ($contract->status !== TaskContract::REJECTED) {
+                throw new RuntimeException(sprintf(
+                    'Only a rejected Contract revision can be retired; revision %d of %s is %s.',
+                    $contract->revision,
+                    $taskId,
+                    $contract->status,
+                ));
+            }
+            if ($contract->rejectionKind === TaskContract::CHANGE_REQUEST) {
+                throw new RuntimeException(sprintf(
+                    'Contract revision %d of %s was returned with a change request, not rejected; plan the revised candidate with agent-loop workflow plan %s --supersede ... instead of retiring it.',
+                    $contract->revision,
+                    $taskId,
+                    $taskId,
+                ));
+            }
+            if ($contract->isRetired()) {
+                throw new RuntimeException(sprintf(
+                    'Contract revision %d of %s is already retired by %s at %s.',
+                    $contract->revision,
+                    $taskId,
+                    $contract->retiredBy,
+                    $contract->retiredAt,
+                ));
+            }
+            $run = (new GovernedRunStore($this->rootPath))->find($taskId);
+            $runRetirement = $run !== null && $this->runStillOpenFor($contract)
+                ? (new RunRetirementStore($this->rootPath))->record($run, $status, $reason, $by)
+                : null;
+            $now = $this->now();
+            $retired = new TaskContract(
+                $contract->taskId,
+                $contract->goal,
+                $contract->scope,
+                $contract->nonGoals,
+                $contract->validation,
+                $contract->status,
+                $contract->revision,
+                $contract->createdAt,
+                $now,
+                $contract->path,
+                $contract->plannedBy,
+                $contract->baseCommit,
+                $contract->tags,
+                $contract->behaviorAnchors,
+                $contract->operatingPromptManifest,
+                $contract->operatingPrompts,
+                null,
+                null,
+                $contract->acceptanceCriteria,
+                $contract->acceptanceObservations,
+                $contract->rejectedBy,
+                $contract->rejectedAt,
+                $contract->rejectionReason,
+                $contract->rejectionKind,
+                $contract->recordedBy,
+                retiredBy: $by,
+                retiredAt: $now,
+                retirementReason: $reason,
+                retirementRecordedBy: $recordedBy,
+            );
+            $this->write($retired);
+
+            return ['contract' => $retired, 'run_retirement' => $runRetirement];
+        } finally {
+            flock($handle, LOCK_UN);
+            fclose($handle);
+        }
     }
 
     private function assertExpectedHead(?string $expectedHead): void
@@ -1003,6 +1123,7 @@ final class TaskContractStore
             $status = TaskContract::SUPERSEDED;
         }
         [$carriedFrom, $scopeExtension] = $this->carriedApprovalFields($data, $path, $status, $revision, $scope, $approvedBy, $approvedAt);
+        [$retiredBy, $retiredAt, $retirementReason, $retirementRecordedBy] = $this->retirementFields($data, $path, $status, $rejectionKind);
 
         return new TaskContract(
             $taskId,
@@ -1032,7 +1153,44 @@ final class TaskContractStore
             $recordedBy,
             $carriedFrom,
             $scopeExtension,
+            $retiredBy,
+            $retiredAt,
+            $retirementReason,
+            $retirementRecordedBy,
         );
+    }
+
+    /**
+     * Read a Contract-level retirement, failing closed on any shape `retireRejected()` cannot write:
+     * the fields belong only to a rejected revision whose rejection was not a change request.
+     *
+     * @param array<string, mixed> $data
+     *
+     * @return array{0: ?string, 1: ?string, 2: ?string, 3: ?string}
+     */
+    private function retirementFields(array $data, string $path, string $status, ?string $rejectionKind): array
+    {
+        $keys = ['retired_by', 'retired_at', 'retirement_reason', 'retirement_recorded_by'];
+        if (array_intersect($keys, array_keys($data)) === []) {
+            return [null, null, null, null];
+        }
+        $retiredBy = $this->optionalStringField($data, 'retired_by', $path);
+        $retiredAt = $this->optionalStringField($data, 'retired_at', $path);
+        $reason = $this->optionalStringField($data, 'retirement_reason', $path);
+        $recordedBy = $this->optionalStringField($data, 'retirement_recorded_by', $path);
+        if ($status !== TaskContract::REJECTED || $rejectionKind !== TaskContract::REJECTION
+            || $retiredBy === null || $retiredAt === null || $reason === null
+            || (array_key_exists('retirement_recorded_by', $data) && $recordedBy === null)) {
+            throw new RuntimeException('Contract has invalid or orphaned retirement metadata in ' . $path . '; only a rejected (not change-requested) revision can be retired.');
+        }
+        try {
+            WorkflowActorAttribution::normalize($retiredBy, 'retire a Task Contract');
+            WorkflowActorAttribution::recorder($recordedBy);
+        } catch (RuntimeException $exception) {
+            throw new RuntimeException('Contract has a malformed retirement actor in ' . $path . ': ' . $exception->getMessage(), 0, $exception);
+        }
+
+        return [$retiredBy, $retiredAt, $reason, $recordedBy];
     }
 
     /**

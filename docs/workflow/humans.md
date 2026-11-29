@@ -137,9 +137,27 @@ and why. Only a human may decide to re-plan it, by passing that exact revision:
 `workflow plan <task-id> --supersede --replan-rejected <revision> --by <human> ...`.
 The Contract store refuses any revision of a rejected Contract without that
 revision (also for direct API callers), refuses a stale or mismatched one, and
-writes nothing when it refuses. The new revision is an unapproved candidate. If a
-governed Run exists that was neither retired nor closed, the card also offers `workflow retire`; a rejected
-first revision has no Run, so it simply stays blocked. `--by` remains
+writes nothing when it refuses. The new revision is an unapproved candidate.
+
+The card also offers ending the task instead, with the exact command
+`workflow retire <task-id> --revision <rejected-revision> --status abandoned --reason <reason> --by <human>`
+(optionally `--recorded-by <actor>` when someone else enters it). It works with
+or without a governed Run, so a rejected first revision no longer has to stay
+blocked. The rejected `contract.json` keeps its rejection and gains
+`retired_by`, `retired_at`, `retirement_reason` and, when given,
+`retirement_recorded_by`; no Run is created. If a Run for an older revision is
+still open (neither retired nor closed), the same call also records that Run's
+ordinary retirement. `references.retirement` then carries `scope: contract` and
+the retired `contract_revision`, and `workflow status`, `enter` and `finish`
+report the task as `retired` with next action `none`
+(`workflow status --expect retired` exits 0). Retirement is final:
+`workflow plan --supersede --replan-rejected` is refused afterwards. The owner
+refuses, and writes nothing for, a change request (re-plan it with
+`workflow plan --supersede` instead), a candidate or approved revision, a
+`--revision` that is not the current one, a revision already retired,
+`--status superseded`, and a `standing:` actor or recorder. `workflow retire`
+without `--revision` still retires only the Run and changes no Contract; under
+a newer rejected revision it leaves the task blocked, as before. `--by` remains
 self-asserted attribution, not authentication.
 
 Projects may set `interaction.decision_presentation` to `cli` (the default) or

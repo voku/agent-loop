@@ -311,6 +311,62 @@ final class RunRetirementTest extends TestCase
         self::assertSame(1, @(new WorkflowRetireCommand($this->root))->run(['NOPE-1', '--status', 'abandoned', '--reason', 'x', '--by', 'lars']));
     }
 
+    /**
+     * GH-1241: a rejected revision 2 over a Run still open for revision 1. Retiring the Run alone
+     * leaves the task blocked, as before; retiring the rejected revision retires both, once.
+     */
+    public function testRetiringARejectedRevisionAlsoRetiresTheOpenRunOfAnOlderRevision(): void
+    {
+        $run = $this->preparedRun();
+        $contracts = new TaskContractStore($this->root);
+        $contracts->revise('ABC-123', 'Prove retirement, v2.', ['src/Foo.php'], [], ['vendor/bin/phpunit'], 'lars');
+        $contracts->reject('ABC-123', 'Lars', 2, 'Not v2.');
+        self::assertNotSame('retired', (new RunManifestProjector($this->root))->project('ABC-123')->state);
+
+        ob_start();
+        try {
+            $exit = (new WorkflowRetireCommand($this->root))->run(['ABC-123', '--revision', '2', '--status', 'abandoned', '--reason', 'Ends here.', '--by', 'lars']);
+            $output = (string) ob_get_contents();
+        } finally {
+            ob_end_clean();
+        }
+
+        self::assertSame(0, $exit, $output);
+        self::assertStringContainsString('with its open Run ' . $run->runId, $output);
+        $runRetirement = (new RunRetirementStore($this->root))->findForRun($run);
+        self::assertNotNull($runRetirement);
+        self::assertSame([1, 'abandoned', 'Ends here.', 'lars'], [$runRetirement->contractRevision, $runRetirement->status, $runRetirement->reason, $runRetirement->retiredBy]);
+        self::assertSame('lars', $contracts->load('ABC-123')->retiredBy);
+        $manifest = (new RunManifestProjector($this->root))->project('ABC-123');
+        self::assertSame('retired', $manifest->state);
+        self::assertSame('none', $manifest->nextAction);
+        self::assertSame(['contract', 2, $run->runId], [
+            $manifest->references['retirement']['scope'],
+            $manifest->references['retirement']['contract_revision'],
+            $manifest->references['retirement']['run_id'],
+        ]);
+        self::assertSame('retired', (new RunManifestStore($this->root))->read('ABC-123')['state'] ?? null);
+    }
+
+    public function testAPlainRunRetirementUnderARejectedRevisionStaysRunScopedAndTheRevisionCanStillBeRetired(): void
+    {
+        $run = $this->preparedRun();
+        $contracts = new TaskContractStore($this->root);
+        $contracts->revise('ABC-123', 'Prove retirement, v2.', ['src/Foo.php'], [], ['vendor/bin/phpunit'], 'lars');
+        $contracts->reject('ABC-123', 'Lars', 2, 'Not v2.');
+        $retirement = (new RunRetirementStore($this->root))->record($run, 'superseded', 'Overtaken.', 'lars');
+
+        $manifest = (new RunManifestProjector($this->root))->project('ABC-123');
+        self::assertSame('blocked', $manifest->state, 'A Run retirement alone does not end a task whose current revision is newer.');
+        self::assertArrayNotHasKey('scope', $manifest->references['retirement']);
+        self::assertFalse($contracts->load('ABC-123')->isRetired());
+
+        $result = $contracts->retireRejected('ABC-123', 2, 'abandoned', 'Ends here.', 'lars');
+        self::assertNull($result['run_retirement'], 'An already retired Run is not retired again.');
+        self::assertEquals($retirement, (new RunRetirementStore($this->root))->findForRun($run));
+        self::assertSame('retired', (new RunManifestProjector($this->root))->project('ABC-123')->state);
+    }
+
     private function preparedRun(): GovernedRun
     {
         $contracts = new TaskContractStore($this->root);

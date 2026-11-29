@@ -209,6 +209,7 @@ final readonly class WorkflowDecisionAdvisor
             'contract_rejection' => [
                 'replan' => 'Re-plan only if the human decides the declined work should continue; the new revision needs its own approval.',
                 'keep_blocked' => 'Leave the rejected task blocked.',
+                'retire' => 'Retire the rejected revision as abandoned when the declined work should end; it is final.',
             ],
             'contract_supersession' => [
                 'supersede_contract' => 'Submit a new Contract revision for human approval.',
