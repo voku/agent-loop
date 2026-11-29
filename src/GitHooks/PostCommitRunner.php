@@ -67,7 +67,8 @@ final readonly class PostCommitRunner
     private function defaultRunner(): \Closure
     {
         return function (string $command): int {
-            $process = proc_open($command, [0 => \STDIN, 1 => \STDOUT, 2 => \STDERR], $pipes, $this->rootPath, HookProcessEnvironment::inherited());
+            // A declared check is shell command text, as for pre-commit checks: run it through an explicit shell.
+            $process = proc_open(['/bin/sh', '-c', $command], [0 => \STDIN, 1 => \STDOUT, 2 => \STDERR], $pipes, $this->rootPath, HookProcessEnvironment::inherited());
             if (!is_resource($process)) {
                 return 127;
             }
