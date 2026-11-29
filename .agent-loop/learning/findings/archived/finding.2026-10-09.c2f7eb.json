@@ -30,6 +30,9 @@
     "validated_conclusion": "When adding or changing a guard: (a) run it against a broken copy of the real input and confirm it fails with the specific message for the mistake it targets, then restore the input; (b) confirm the command really ran the check (test count or expected output, not just exit 0), especially for composer scripts and env-gated tests; (c) make input the guard cannot interpret a violation, never a skip; (d) when recorded evidence must match a head, confirm the record changed after the re-run. Reviewers' 'silently skipped' findings are the same class and are best fixed at the root (parse structure, fail closed) rather than pattern by pattern.",
     "confidence": "high",
     "validation_status": "validated",
-    "status": "validated",
-    "sensitivity": "public"
+    "status": "archived",
+    "sensitivity": "public",
+    "status_reason": "Resolved in tooling: tests/Ci/ComposerScriptsShapeTest.php guards the composer script shape (#1122). Dream review 2026-11-29.",
+    "status_changed_by": "Lars Moelleken",
+    "status_changed_at": "2026-11-29T10:44:39+00:00"
 }

@@ -102,6 +102,7 @@ final readonly class WorkflowCloseCommand
                     'contract_binding' => 'accepted risk cannot waive Contract binding; session was not closed.',
                     'execution_contract' => "Run agent-loop workflow status {$taskId->value} --format=json and satisfy or revise the execution contract. Accepted risk does not bypass this contract gate.",
                     'execution_review' => 'independent review must complete before successful close; session was not closed.',
+                    'learning_authority' => 'a Learning decision signed by the reserved standing: actor carries no authority and cannot be accepted as risk; a named actor must record the Learning decision through agent-loop finish ' . $taskId->value . ' --learning; session was not closed.',
                     default => 'stale post-execution evidence cannot be accepted as risk; session was not closed.',
                 };
                 $nextAction = match ($gate) {
@@ -131,6 +132,8 @@ final readonly class WorkflowCloseCommand
                     echo "[ACTION REQUIRED] Run agent-loop workflow status {$taskId->value} --format=json and satisfy or revise the execution contract. Accepted risk does not bypass this contract gate.\n";
                 } elseif ($gate === 'execution_review') {
                     echo "[ACTION REQUIRED] Run agent-loop pipeline status {$taskId->value} --format=json, complete the independent review stages, then close again.\n";
+                } elseif ($gate === 'learning_authority') {
+                    echo "[FAIL] workflow close: {$msg}\n";
                 } else {
                     echo "[FAIL] workflow close: stale post-execution evidence cannot be accepted as risk; session was not closed.\n";
                 }

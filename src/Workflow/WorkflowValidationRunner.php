@@ -50,10 +50,14 @@ final readonly class WorkflowValidationRunner
         // A result finish already observed on this snapshot that is not a pass (a failure, before --revalidate) is
         // newer than any pre-review pass, so nothing is reused in this run: the commands really execute again.
         $observedNonPass = false;
+        // A pass finish itself executed on this snapshot (for example before an interruption) counts as "a command
+        // executed": as within one call, the commands after it execute too, across finish calls.
+        $executedByFinish = false;
         foreach ($contract->validation as $command) {
             $current = $selection->currentFor($command);
             if ($current?->status === ValidationStatus::PASSED) {
                 $currentPasses[$command] = true;
+                $executedByFinish = $executedByFinish || $current->recordedBy === self::RECORDED_BY;
             } elseif ($current !== null) {
                 $observedNonPass = true;
             }
@@ -63,7 +67,7 @@ final readonly class WorkflowValidationRunner
         $gateway = new ExecutionGateway($this->rootPath);
         // Like verify, finish reuses a command only while every earlier one was reused: once one executes, it may
         // change state that the reuse identity does not cover, so the rest execute as well.
-        $mayReuse = !$observedNonPass;
+        $mayReuse = !$observedNonPass && !$executedByFinish;
 
         foreach ($contract->validation as $command) {
             if ($currentPasses[$command] ?? false) {

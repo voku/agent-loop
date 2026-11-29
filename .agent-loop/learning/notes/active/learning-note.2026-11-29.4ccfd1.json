@@ -1,0 +1,48 @@
+{
+    "schema_version": "1.0",
+    "id": "learning-note.2026-11-29.4ccfd1",
+    "pattern_key": "test.negative-assertion.prove-precondition-and-mutation",
+    "status": "active",
+    "scope": [
+        "src/Workflow/HostFrontDoorCommand.php",
+        "tests/CloseReadinessPipelineCompletionTest.php"
+    ],
+    "tags": [
+        "mutation",
+        "testing",
+        "workflow"
+    ],
+    "source_findings": [
+        "finding.2026-11-29.0e6b5c"
+    ],
+    "source_proposals": [],
+    "validation_case": {
+        "given": "An end-to-end test asserts that finish records no validation while a pipeline stage is pending",
+        "when": "the base validation is still current or mutationAllowed is true at that point",
+        "then": "the assertion cannot fail for the intended reason; pin stale validation and mutationAllowed false in the test and prove it with a mutation that must fail it"
+    },
+    "repository_evidence": [
+        {
+            "source_ref": "src/Workflow/HostFrontDoorCommand.php",
+            "sha256": "c5e8dd78a3e99f5eee3cdd31fd748f33ee8350971269b6ce07999501e21156c4"
+        }
+    ],
+    "content": {
+        "title": "Prove a 'does not happen' assertion by pinning its precondition and mutating the guard",
+        "context": "Validated historical finding (#1281/#1314): an end-to-end test asserted that finish records no validation while a pipeline stage is pending. finish re-runs validation when the policy allows mutation or when validation reconciliation is needed (verified current fact: src/Workflow/HostFrontDoorCommand.php, the mutationAllowed || needsValidationReconciliation condition in finish).",
+        "guidance": "In the test, first make the outcome possible and assert that it is: stale validation commands non-empty, policy mutationAllowed false (here by preparing a blind-spot report for the adopted snapshot). Then assert the negative outcome, and prove it with a deliberate mutation of the guard kept outside the commit (build/evidence/<task>/probes/).",
+        "why_it_works": "Pinning the precondition makes the guard the only remaining reason the outcome does not occur, so a mutation of the guard must flip the assertion.",
+        "when_to_apply": "Any regression test whose key assertion is that a recording, mutation or routing step does not happen.",
+        "when_not_to_apply": "Positive assertions whose expected value already distinguishes the correct implementation from plausible wrong ones.",
+        "verification": "Apply the mutation that removes the guard and confirm the test fails, then restore; in GH-1252 two mutations survived the old test and both were killed by the new one.",
+        "symptoms": "The assertion passed but could not fail: the base validation was still current, and two deliberate mutations (pending stage listed behind integrity; reconciliation behind a pending stage) survived.",
+        "failed_approaches": [
+            "Only drifting the root (the review's first suggestion) was not enough: without a blind-spot report mutationAllowed stays true and finish runs validation during a pending stage anyway."
+        ],
+        "root_cause": "The negative assertion's enabling precondition (stale validation and a policy that would otherwise reconcile) was never established, so the guarded path was not the only thing preventing the outcome.",
+        "examples": []
+    },
+    "created_at": "2026-11-29T10:05:09+00:00",
+    "updated_at": "2026-11-29T10:05:09+00:00",
+    "retired_reason": null
+}

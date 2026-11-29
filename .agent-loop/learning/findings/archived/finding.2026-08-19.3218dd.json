@@ -25,6 +25,9 @@
     "validated_conclusion": "Adopt the ownership rule explicitly for measurement surfaces: a gate may aggregate owner results, but it must not deserialize owner state to manufacture an equivalent result. This binds status, verify, release-set dogfood, candidate dogfood, and close/readiness gates, because those surfaces decide whether other evidence is trustworthy. Ordinary display or diagnostic code that re-reads an owner document is a tidiness problem; the same code inside a gate is a correctness problem, and should be treated as one when triaging. The corollary for triage: when an owner publishes a semantic query that a gate already hand-rolls, adopting it is a correctness change and should not wait for a tidiness slice.",
     "confidence": "high",
     "validation_status": "validated",
-    "status": "validated",
-    "sensitivity": "public"
+    "status": "archived",
+    "sensitivity": "public",
+    "status_reason": "Resolved in code: AgentLoopVerifier, WorkflowCloseReadinessInspector and RunManifestProjector consume Recall's typed CompiledRecallOutputReader instead of re-deriving its integrity policy; remaining detection gaps are owned by #1141. Dream review 2026-11-29.",
+    "status_changed_by": "Lars Moelleken",
+    "status_changed_at": "2026-11-29T10:44:39+00:00"
 }
