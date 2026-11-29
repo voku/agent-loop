@@ -387,7 +387,7 @@ final readonly class HostPolicyProjector
                 : ['status' => 'missing', 'path' => $path, 'detail' => 'OpenCode permission object is missing'];
         }
 
-        $bash = self::openCodeBashRulesOrNull($permission['bash'] ?? null);
+        $bash = self::jsonObjectOrNull($permission['bash'] ?? null);
         if ($bash === null) {
             if (array_key_exists('bash', $permission)) {
                 return ['status' => 'conflict', 'path' => $path, 'detail' => 'OpenCode permission.bash is not a JSON object; agent-loop merges granular rules only into an object'];
@@ -900,22 +900,6 @@ final readonly class HostPolicyProjector
     }
 
     /**
-     * JSON object keys that look numeric become integers in PHP arrays. Keep
-     * that runtime possibility visible here because OpenCode rule keys are
-     * strings, and malformed numeric keys must be ignored safely.
-     *
-     * @return array<array-key, mixed>|null
-     */
-    private static function openCodeBashRulesOrNull(mixed $value): ?array
-    {
-        if (!$value instanceof stdClass) {
-            return null;
-        }
-
-        return get_object_vars($value);
-    }
-
-    /**
      * An owner exception carries no guarantee of a non-empty message, so keep a
      * host-specific fallback rather than reporting an inspection failure with
      * an empty detail.
@@ -1059,7 +1043,7 @@ final readonly class HostPolicyProjector
             try {
                 $config = $this->readJsonObject($path);
                 $permission = self::jsonObjectOrNull($config['permission'] ?? null) ?? [];
-                $bash = self::openCodeBashRulesOrNull($permission['bash'] ?? null) ?? [];
+                $bash = self::jsonObjectOrNull($permission['bash'] ?? null) ?? [];
                 foreach (self::PUBLICATION_OPERATIONS as $operation) {
                     if ($modes[$operation] !== 'host_managed') {
                         continue;
@@ -1071,11 +1055,6 @@ final readonly class HostPolicyProjector
                     }
 
                     foreach ($bash as $rule => $decision) {
-                        // PHP may convert numeric JSON object keys such as "0" to ints;
-                        // those keys cannot match any supported publication command pattern.
-                        if (!is_string($rule)) {
-                            continue;
-                        }
                         if ($decision !== 'deny' || $rule === $exactPattern) {
                             continue;
                         }
@@ -1245,8 +1224,12 @@ final readonly class HostPolicyProjector
         };
     }
 
-    private static function openCodePatternMayMatchOperation(string $pattern, string $operation): bool
+    private static function openCodePatternMayMatchOperation(string|int $pattern, string $operation): bool
     {
+        if (is_int($pattern)) {
+            return false;
+        }
+
         $command = match ($operation) {
             'git_push' => 'git push',
             'pr_create' => 'gh pr create',
