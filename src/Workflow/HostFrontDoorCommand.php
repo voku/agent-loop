@@ -32,6 +32,7 @@ use voku\AgentRecallCompiler\OutcomeLoggingConfig;
 use voku\AgentRecallCompiler\RecallRootResolver;
 use voku\AgentSession\Session;
 use voku\AgentSession\SessionStore;
+use voku\AgentSession\UnreadableSessionMetadata;
 use voku\AgentSession\ValidationStatus;
 
 /**
@@ -145,6 +146,27 @@ final readonly class HostFrontDoorCommand
 
             return 1;
         }
+    }
+
+    /**
+     * The Session repair when the close is blocked by the verify gate while Session metadata is unreadable.
+     * The rerun is a plain `finish`: decisions recorded by this call (acknowledgement, Learning) stay recorded.
+     */
+    private function unreadableSessionsBlockingVerify(RunPolicyEvaluation $policy, string $taskId, string $format): ?UnreadableSessionRecovery
+    {
+        if (!in_array('verification.verify', array_column($policy->blockers, 'code'), true)) {
+            return null;
+        }
+        $root = (new ProjectLayout($this->rootPath))->sessionsRoot();
+        $unreadable = is_dir($root) ? (new SessionStore())->unreadable($root) : [];
+        if ($unreadable === []) {
+            return null;
+        }
+
+        return UnreadableSessionRecovery::fromThrowable(
+            new UnreadableSessionMetadata($unreadable),
+            $format === 'json' ? ['agent-loop', 'finish', $taskId, '--format=json'] : ['agent-loop', 'finish', $taskId],
+        );
     }
 
     /** Whether `$exception` is agent-session's unreadable-metadata refusal, which run() turns into its repair. */
@@ -715,6 +737,18 @@ final readonly class HostFrontDoorCommand
         } elseif ($policy->blockers !== []) {
             $payload['blockers'] = $policy->blockers;
         }
+        // The close verify gate lists every Session, so any unreadable one (another task's too) fails it, and
+        // `agent-loop verify` would only fail again: name the Session repair instead.
+        $verifyRecovery = $closeoutFailure === null
+            ? $this->unreadableSessionsBlockingVerify($policy, $taskId->value, $format)
+            : null;
+        if ($verifyRecovery !== null) {
+            $payload['next_action'] = $verifyRecovery->nextAction();
+            $payload['next_action_kind'] = $verifyRecovery->nextActionKind();
+            $payload['next_action_invocation'] = null;
+            $payload['blockers'] = [$verifyRecovery->error(), ...$policy->blockers];
+            $payload['unreadable_sessions'] = $verifyRecovery->unreadableSessions();
+        }
 
         if ($format === 'json') {
             echo json_encode($payload, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE | JSON_THROW_ON_ERROR) . "\n";
@@ -724,8 +758,12 @@ final readonly class HostFrontDoorCommand
             echo 'State: ' . $policy->state . "\n";
             echo 'Complete: ' . ($complete ? 'yes' : 'no') . "\n";
             $this->printHumanDecision($taskId->value, $policy, $showDecisionPresentation);
-            echo ($policy->nextActionKind === RunPolicyEvaluation::KIND_HOST_WORK ? 'Next (your change): ' : 'Next: ')
-                . $policy->nextAction . "\n";
+            if ($verifyRecovery !== null) {
+                echo implode("\n", $verifyRecovery->textLines()) . "\n";
+            } else {
+                echo ($policy->nextActionKind === RunPolicyEvaluation::KIND_HOST_WORK ? 'Next (your change): ' : 'Next: ')
+                    . $policy->nextAction . "\n";
+            }
             foreach ($hookResults as $hookResult) {
                 echo '[HOOK] ' . $hookResult['hook'] . ': exit ' . $hookResult['exit_code'] . "\n";
             }

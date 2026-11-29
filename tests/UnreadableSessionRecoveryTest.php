@@ -11,7 +11,9 @@ use voku\AgentLoop\Run\GovernedRunStore;
 use voku\AgentLoop\Workflow\HostFrontDoorCommand;
 use voku\AgentLoop\Workflow\UnreadableSessionRecovery;
 use voku\AgentLoop\Workflow\WorkflowApproveCommand;
+use voku\AgentLoop\Workflow\TaskContractStore;
 use voku\AgentLoop\Workflow\WorkflowPlanCommand;
+use voku\AgentLoop\Workflow\WorkflowReviewReportReader;
 use voku\AgentSession\SessionStore;
 use voku\AgentSession\UnreadableSessionEntry;
 use voku\AgentSession\UnreadableSessionMetadata;
@@ -200,8 +202,8 @@ final class UnreadableSessionRecoveryTest extends TestCase
         self::assertStringContainsString('rerun agent-loop enter ' . self::TASK . ' once', $stderr);
     }
 
-    /** finish loads the Run-bound Session by id, so another task's unreadable Session does not block it. */
-    public function testFinishIsNotBlockedByAnotherTasksUnreadableSession(): void
+    /** finish loads the Run-bound Session by id, so another task's unreadable Session does not stop it before the close. */
+    public function testFinishBeforeTheCloseIsNotBlockedByAnotherTasksUnreadableSession(): void
     {
         $this->entered();
         $foreign = (new SessionStore())->create($this->sessionsRoot(), 'OTHER-1', by: 'agent');
@@ -211,6 +213,33 @@ final class UnreadableSessionRecoveryTest extends TestCase
 
         self::assertSame('agent-loop pipeline status ' . self::TASK . ' --format=json', $result['next_action']);
         self::assertArrayNotHasKey('unreadable_sessions', $result);
+    }
+
+    /** The close verify gate lists every Session: another task's unreadable one blocks it, and finish names its repair. */
+    public function testTheCloseVerifyGateBlockedByAnotherTasksUnreadableSessionNamesTheRepair(): void
+    {
+        $this->ordinaryReviewedRun();
+        $foreign = (new SessionStore())->create($this->sessionsRoot(), 'OTHER-1', by: 'agent');
+        $metadata = $this->corrupt($foreign->id);
+
+        [$exit, $result] = $this->json(fn (): int => (new HostFrontDoorCommand($this->root))->run('finish', [
+            self::TASK, '--learning', 'no_durable_learning', '--learning-reason', 'Nothing durable.', '--by', 'lars', '--format=json',
+        ]));
+
+        self::assertSame(2, $exit, json_encode($result, JSON_THROW_ON_ERROR));
+        self::assertFalse($result['complete']);
+        self::assertSame('host_work', $result['next_action_kind']);
+        self::assertNull($result['next_action_invocation']);
+        self::assertStringContainsString($metadata, $result['next_action']);
+        self::assertStringEndsWith('Then rerun: agent-loop finish ' . self::TASK . ' --format=json', $result['next_action']);
+        self::assertSame(['session.unreadable', 'verification.verify'], array_column($result['blockers'], 'code'));
+        self::assertSame([$foreign->id], array_column($result['unreadable_sessions'], 'id'));
+
+        // Once the metadata is readable again, the plain rerun closes the Run.
+        exec('rm -rf ' . escapeshellarg(dirname($metadata)));
+        [$rerunExit, $rerun] = $this->json(fn (): int => (new HostFrontDoorCommand($this->root))->run('finish', [self::TASK, '--format=json']));
+        self::assertSame(0, $rerunExit, json_encode($rerun, JSON_THROW_ON_ERROR));
+        self::assertTrue($rerun['complete']);
     }
 
     /** The Run's own unreadable Session is a manifest disagreement, not a failure: finish keeps routing its repair. */
@@ -295,6 +324,34 @@ final class UnreadableSessionRecoveryTest extends TestCase
             $output = (string) ob_get_clean();
         }
         self::assertSame([0, 0], $exits, $output);
+    }
+
+    /** An ordinary Run (no execution pipeline) whose blind-spot review is acknowledged, ready for its Learning decision. */
+    private function ordinaryReviewedRun(): void
+    {
+        mkdir($this->root . '/src', 0o775, true);
+        mkdir($this->root . '/.agent-loop/learning', 0o775, true);
+        file_put_contents($this->root . '/src/Foo.php', "<?php\nreturn 'current';\n");
+        $contracts = new TaskContractStore($this->root);
+        $contracts->create(self::TASK, 'Exercise.', ['src/Foo.php'], [], ['php -r "exit(0);"'], 'planner');
+        $contract = $contracts->approve(self::TASK, 'approver', $contracts->load(self::TASK)->revision);
+        $session = (new SessionStore())->create($this->sessionsRoot(), self::TASK, by: 'agent');
+        (new GovernedRunStore($this->root))->prepare($contract, $session, $this->root . '/.agent-loop/learning');
+        $recall = (new ProjectLayout($this->root))->recallTaskDirectory(self::TASK);
+        mkdir($recall, 0o775, true);
+        file_put_contents($recall . '/meta.json', json_encode([
+            'schema_version' => '1.0', 'task_id' => self::TASK, 'compilation_id' => 'fixture', 'bundle_sha256' => str_repeat('a', 64),
+            'selected_guidance' => [], 'selected_constraints' => [], 'output_hashes' => [],
+        ], JSON_THROW_ON_ERROR));
+        file_put_contents($recall . '/validation-plan.md', "# Validation\n");
+
+        $this->json(fn (): int => (new HostFrontDoorCommand($this->root))->run('finish', [self::TASK, '--format=json']));
+        $sha = (new WorkflowReviewReportReader($this->root))->read(self::TASK)['sha256'];
+        self::assertIsString($sha);
+        [, $acknowledged] = $this->json(fn (): int => (new HostFrontDoorCommand($this->root))->run('finish', [
+            self::TASK, '--format=json', '--reviewed-report-sha256', $sha, '--by', 'lars',
+        ]));
+        self::assertStringContainsString('--learning', (string) $acknowledged['next_action']);
     }
 
     private function entered(): void

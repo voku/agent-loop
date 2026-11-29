@@ -372,8 +372,12 @@ when its work is no longer needed; Loop never repairs or deletes Session files
 itself. Where `finish` reads the Run's own unreadable Session through the
 manifest rather than failing, it keeps the manifest's `session.unreadable`
 repair route. `finish` loads the Run-bound Session by id, so another task's
-unreadable Session does not stop its lifecycle; building the human review page,
-which lists every Session, still fails until the file is repaired.
+unreadable Session does not stop it before the close; building the human review
+page, which lists every Session, still fails until the file is repaired. The
+close verify gate also lists every Session: when it fails while Session
+metadata is unreadable, `finish` names the same repair instead of
+`agent-loop verify`, and its rerun is a plain `agent-loop finish <task>`, because
+the acknowledgement and Learning decision it recorded stay recorded.
 
 ## Supersession And Resumability
 
