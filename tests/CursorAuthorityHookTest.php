@@ -151,6 +151,51 @@ PHP);
         }
     }
 
+    public function testUnknownPolicyKeysAreQuotedInHookDiagnostics(): void
+    {
+        $root = sys_get_temp_dir() . '/agent-loop-cursor-unknown-policy-key-' . bin2hex(random_bytes(6));
+        mkdir($root . '/.agent-loop', 0o775, true);
+
+        try {
+            $unknownSetting = "setting\x1B[31m\u{202E}";
+            $unknownOperation = "operation\x1B[31m\u{202E}";
+            $cases = [
+                [
+                    'policy' => ['publication' => ['git_push' => 'deny'], $unknownSetting => true],
+                    'diagnostic' => 'host_policy contains an unknown setting: ',
+                    'key' => $unknownSetting,
+                ],
+                [
+                    'policy' => ['publication' => [$unknownOperation => 'deny']],
+                    'diagnostic' => 'host_policy.publication contains an unknown operation: ',
+                    'key' => $unknownOperation,
+                ],
+            ];
+
+            foreach ($cases as $case) {
+                file_put_contents($root . '/.agent-loop/init.json', json_encode([
+                    'host_policy' => $case['policy'],
+                ], JSON_THROW_ON_ERROR));
+                $payload = json_encode(['command' => 'composer test', 'cwd' => $root], JSON_THROW_ON_ERROR);
+                $result = $this->runRaw($payload, $root);
+
+                self::assertSame(1, $result['exit']);
+                self::assertSame('', $result['stdout']);
+                self::assertStringNotContainsString("\x1B", $result['stderr']);
+                self::assertStringNotContainsString("\u{202E}", $result['stderr']);
+                self::assertStringContainsString(
+                    $case['diagnostic'] . json_encode($case['key'], JSON_THROW_ON_ERROR | JSON_UNESCAPED_SLASHES),
+                    $result['stderr'],
+                );
+            }
+        } finally {
+            foreach (new RecursiveIteratorIterator(new RecursiveDirectoryIterator($root, RecursiveDirectoryIterator::SKIP_DOTS), RecursiveIteratorIterator::CHILD_FIRST) as $entry) {
+                $entry->isDir() && !$entry->isLink() ? rmdir($entry->getPathname()) : unlink($entry->getPathname());
+            }
+            rmdir($root);
+        }
+    }
+
     public function testMalformedPayloadFailsSoFailClosedCanBlockTheAction(): void
     {
         $result = $this->runRaw('{broken');

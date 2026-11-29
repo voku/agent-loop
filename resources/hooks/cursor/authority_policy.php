@@ -72,13 +72,13 @@ if (is_file($configPath)) {
         }
         foreach (array_keys(get_object_vars($hostPolicy)) as $key) {
             if (!in_array($key, ['publication', 'reason'], true)) {
-                fwrite(STDERR, 'host_policy contains an unknown setting: ' . $key . "\n");
+                fwrite(STDERR, 'host_policy contains an unknown setting: ' . json_encode($key, JSON_THROW_ON_ERROR | JSON_UNESCAPED_SLASHES) . "\n");
                 exit(1);
             }
         }
         foreach (array_keys(get_object_vars($hostPolicy->publication)) as $operation) {
             if (!in_array($operation, ['git_push', 'pr_create', 'pr_merge'], true)) {
-                fwrite(STDERR, 'host_policy.publication contains an unknown operation: ' . $operation . "\n");
+                fwrite(STDERR, 'host_policy.publication contains an unknown operation: ' . json_encode($operation, JSON_THROW_ON_ERROR | JSON_UNESCAPED_SLASHES) . "\n");
                 exit(1);
             }
         }
