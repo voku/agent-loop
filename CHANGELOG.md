@@ -1,5 +1,9 @@
 ## [Unreleased]
 
+### Changed
+
+- The changelog entry for the `init sync-policy` unreadable-config fix in 0.21.2 understated its reach. `InitConfigLoader` rejecting a top-level JSON list such as `[]` affects everything that fails closed on a config warning, not only `init sync-policy`. `ProjectLayout::recallDocumentManifests()` throws on it, which stops governed Run preparation (`WorkflowRunPreparer`) until the file is fixed, as a JSON syntax error already did. A property name PHP cannot decode into an object (such as one starting with a NUL byte) is now rejected as a whole too; before, the file was half-read without a warning. No code changed after 0.21.2.
+
 ### Fixed
 
 - A VERIFY card without a Contract (#1156) can now be kept as completed work, as the maintainer decided for #1325. The decision card offers two choices with their exact commands: `keep_completed` runs `agent-loop board card archive <id> --disposition=completed`, and `reopen` runs `agent-loop board card move <id> --to=DOING`, followed by `workflow plan` and its own approval. A card archived with the `completed` disposition (agent-kanban 0.4.10+) reads as `archived_completed` with `next_action: none`; no Contract, Run, validation or receipt is created. Restoring the card brings the question back. An archive with `dropped`, without a disposition, or with an unreadable disposition is never read as completed. `enter` now reports the same `blockers` as `finish`, so both build the same card. Loop requires `voku/agent-kanban` `^0.4.11` (0.4.11 makes `--disposition` usable from the CLI).
