@@ -9,6 +9,16 @@ use voku\AgentSession\Session;
 
 final readonly class WorkflowRunPreparationResult
 {
+    /** No governed Run existed; one was prepared. */
+    public const string PREPARED = 'prepared';
+    /** The governed Run already bound the approved revision. */
+    public const string REUSED = 'reused';
+    /** The open Run continued under a revision that only carries its approval (#1263). */
+    public const string CONTINUED = 'continued';
+    /** A new governed Run superseded the previous one. */
+    public const string REPLACED = 'replaced';
+
+    /** @param self::PREPARED|self::REUSED|self::CONTINUED|self::REPLACED $transition */
     public function __construct(
         public GovernedRun $run,
         public Session $session,
@@ -16,7 +26,8 @@ final readonly class WorkflowRunPreparationResult
         public string $preparedManifestPath,
         public string $compiledManifestPath,
         public ?string $searchWarning,
-        public ?string $kanbanWarning = null,
+        public ?string $kanbanWarning,
+        public string $transition,
     ) {
     }
 }

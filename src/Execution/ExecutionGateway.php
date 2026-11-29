@@ -9,6 +9,7 @@ use Throwable;
 use voku\AgentLoop\AgentLoopVerifier;
 use voku\AgentLoop\PathResolver;
 use voku\AgentLoop\ProjectLayout;
+use voku\AgentLoop\Run\ClosedRunRecord;
 use voku\AgentLoop\Run\GovernedRun;
 use voku\AgentLoop\Run\GovernedRunStore;
 use voku\AgentLoop\Run\RunRetirementStore;
@@ -16,6 +17,7 @@ use voku\AgentLoop\Workflow\DeclaredValidationShell;
 use voku\AgentLoop\Workflow\ExecutionContractStore;
 use voku\AgentLoop\Workflow\TaskContract;
 use voku\AgentLoop\Workflow\TaskContractStore;
+use voku\AgentLoop\Workflow\Transparency\ApprovedScope;
 use voku\AgentLoop\Workflow\WorkflowLearningRoot;
 use voku\AgentLearning\RunLearningDecisionStore;
 use voku\AgentRecallCompiler\Output\CompiledRecallOutputPaths;
@@ -76,11 +78,31 @@ final readonly class ExecutionGateway
         if ($plan === null) {
             return null;
         }
-        if (!$this->planIsBoundTo($plan, $taskId, $run, $contract)) {
+        if (!$this->planIsBoundTo($plan, $taskId, $run)) {
             throw new RuntimeException('Execution plan is not bound to the current governed Run.');
         }
 
-        return new ExecutionBinding($run->runId, $contract->revision, $plan->digest());
+        return new ExecutionBinding($run->runId, $plan->contractRevision, $plan->digest(), $contract->revision);
+    }
+
+    /**
+     * Observe the current execution projection without preparing a plan or
+     * state: the read-only counterpart of projection() for GET-rendering hosts.
+     *
+     * Null means nothing is prepared to project: the conditions under which
+     * observeCurrentExecutionBinding() is null, or a bound plan whose state was
+     * not written yet. Drifted or corrupt artifacts throw, so a caller must
+     * treat a throw as unavailable, never as "not prepared".
+     */
+    public function observeProjection(string $taskId): ?ExecutionProjection
+    {
+        if ($this->observeCurrentExecutionBinding($taskId) === null) {
+            return null;
+        }
+
+        return (new ExecutionStateStore($this->rootPath))->observeProjection(
+            (new ExecutionPlanStore($this->rootPath))->load($taskId),
+        );
     }
 
     /**
@@ -134,10 +156,10 @@ final readonly class ExecutionGateway
         }
 
         $plan = (new ExecutionPlanStore($this->rootPath))->load($taskId);
-        if (!$this->planIsBoundTo($plan, $taskId, $run, $contract)
+        if (!$this->planIsBoundTo($plan, $taskId, $run)
             || $state->taskId !== $taskId
             || $state->runId !== $run->runId
-            || $state->contractRevision !== $contract->revision
+            || $state->contractRevision !== $plan->contractRevision
             || !hash_equals($state->executionPlanDigest, $plan->digest())) {
             throw new RuntimeException('Pending Attention state is stale for the current governed execution plan.');
         }
@@ -200,20 +222,33 @@ final readonly class ExecutionGateway
 
     /**
      * How the workspace relates to the accepted candidate, for the close gate:
-     * 'none' (nothing to compare), 'unchanged', 'awaiting_adoption', 'changed'
+     * 'none' (nothing to compare, or the Run is closed and therefore frozen), 'unchanged', 'awaiting_adoption', 'changed'
      * (recoverable with the returned candidate), 'changed_with_foreign_files'
      * (an in-scope change in an owner checkout that also holds unrelated files
      * outside the scope, which recovery would refuse; no candidate is named) or
      * 'changed_after_learning' (the Run recorded its Learning decision, so the
      * change needs a new Contract revision; no candidate is named) or
      * 'reverts_reviewed_paths' (the workspace puts a path the reviewed candidate
-     * changed back to its base content; no candidate is named).
+     * changed back to its base content; the returned observed candidate is never a
+     * recovery route, only the candidate an intended revert would recover to) or
+     * 'changed_outside_scope' (a worktree other than the owner checkout changed paths
+     * outside the approved scope, which recovery would refuse; the returned value is
+     * those paths, comma-separated, never a candidate) or
+     * 'merged_with_other_work' (the owner checkout's committed HEAD holds every
+     * change of the reviewed candidate next to other committed work on the scope,
+     * as after a squash merge; the returned value is a commit with exactly the
+     * reviewed tree to finish against, never a recovery candidate).
      *
-     * @return array{0: 'none'|'unchanged'|'awaiting_adoption'|'changed'|'changed_with_foreign_files'|'changed_after_learning'|'reverts_reviewed_paths', 1: non-empty-string|null}
+     * @return array{0: 'none'|'unchanged'|'awaiting_adoption'|'changed'|'changed_with_foreign_files'|'changed_outside_scope'|'changed_after_learning'|'reverts_reviewed_paths'|'merged_with_other_work', 1: non-empty-string|null}
      */
     public function observeCandidateDrift(string $taskId, ?string $candidateWorkspace = null): array
     {
         [$contract, $run, $plan] = $this->current($taskId);
+        if (ClosedRunRecord::find($this->rootPath, $taskId)?->run->runId === $run->runId) {
+            // A closed Run is frozen (#1237): a later workspace change is neither
+            // a recovery of its reviewed candidate nor drift it has to answer for.
+            return ['none', null];
+        }
         $state = (new ExecutionStateStore($this->rootPath))->find($taskId);
         if (!$state instanceof ExecutionState || $plan->baseCommit === null || !$this->hasMutatingAgentStage($plan)) {
             // A plan without a mutating agent stage (the manual profile) never
@@ -234,6 +269,15 @@ final readonly class ExecutionGateway
         } catch (RuntimeException $exception) {
             if (!str_starts_with($exception->getMessage(), 'CANDIDATE_MISMATCH:')) {
                 throw $exception;
+            }
+        }
+        // After a squash merge the owner checkout holds the reviewed change next
+        // to other merged work on the same files. That is not a new candidate, so
+        // no recovery is named: the reviewed content still exists as its own tree.
+        if ($scope !== []) {
+            $merged = $identity->mergedCandidateCommit($workspace, $plan->baseCommit, $state->candidateRevision, $scope);
+            if ($merged !== null && $merged !== '') {
+                return ['merged_with_other_work', $merged];
             }
         }
         // A workspace still holding the base is not where the reviewed candidate
@@ -262,14 +306,51 @@ final readonly class ExecutionGateway
         if ($observed === '' || hash_equals($observed, $state->candidateRevision)) {
             return ['unchanged', null];
         }
+        // Any other worktree is compared on its whole tree, so recovery would refuse
+        // a change there outside the approved scope; name those paths instead.
+        if ($scope === []) {
+            $outsideScope = $this->changedOutsideApprovedScope($plan, $contract, $state->candidateRevision, $observed);
+            if ($outsideScope !== []) {
+                return ['changed_outside_scope', implode(', ', $outsideScope)];
+            }
+        }
         // Recovering to a candidate that puts a reviewed path back to its base content
         // would reopen build on reverted reviewed work and discard valid reviews, for
         // example an unadopted worktree candidate next to one unrelated owner edit.
+        // The observed candidate is returned only for an intended revert's guidance.
         if ($this->revertsReviewedPaths($plan->baseCommit, $state->candidateRevision, $observed)) {
-            return ['reverts_reviewed_paths', null];
+            return ['reverts_reviewed_paths', $observed];
         }
 
         return ['changed', $observed];
+    }
+
+    /**
+     * The paths between the reviewed and the observed candidate that lie outside the
+     * approved Contract scope, when recovery's own scope check refuses them; empty when
+     * that check accepts the change or refuses it for another reason.
+     *
+     * @return list<string>
+     */
+    private function changedOutsideApprovedScope(ExecutionPlan $plan, TaskContract $contract, string $reviewedCandidate, string $observedCandidate): array
+    {
+        try {
+            (new CompletedPipelineRecovery($this->rootPath))->candidateChangedFilesWithinApprovedScope($plan, $contract, $reviewedCandidate, $observedCandidate);
+
+            return [];
+        } catch (RuntimeException) {
+            // Recovery refuses this candidate; list the paths that lie outside the scope.
+        }
+        // A path only one of the two candidates changed from the base differs between
+        // them. The reviewed candidate was accepted inside the scope, so these are the
+        // out-of-scope paths the change added or reverted.
+        $reviewed = $this->observeChangedCandidateFiles($plan->baseCommit, $reviewedCandidate) ?? [];
+        $observed = $this->observeChangedCandidateFiles($plan->baseCommit, $observedCandidate) ?? [];
+        $changed = array_values(array_unique([...array_diff($observed, $reviewed), ...array_diff($reviewed, $observed)]));
+        $outside = ApprovedScope::fromContract($contract)->partition($changed)['outside'];
+        sort($outside);
+
+        return $outside;
     }
 
     /**
@@ -581,11 +662,18 @@ final readonly class ExecutionGateway
                     }
                     $identity->assertHolds($workspace, $bundle->baseCommit, $bundle->candidateRevision, $statePath, $scope);
                 };
+                // Reuse between stages is only ever considered in place, in the owner checkout: an export or a
+                // separate candidate worktree has no whole-tree identity in common with the earlier run.
+                $ownerRoot = realpath($this->rootPath);
+                $inPlaceTree = $exported === null && $ownerRoot !== false && realpath($workspace) === $ownerRoot
+                    ? $treeBeforeValidation
+                    : null;
                 $contract = $this->runContractValidation(
                     $bundle,
                     $exported ?? $workspace,
                     $exported !== null,
                     ExecutionProfile::isCandidateValidationStage($stageId) ? $assertCandidate : null,
+                    $inPlaceTree,
                 );
             } finally {
                 if ($exported !== null) {
@@ -667,9 +755,13 @@ final readonly class ExecutionGateway
      * @param null|callable(): void $assertCandidate
      * @return array{passed: bool, references: list<non-empty-string>, summary: list<string>}
      */
-    private function runContractValidation(StageExecutionBundle $bundle, string $workspace, bool $exported, ?callable $assertCandidate): array
+    private function runContractValidation(StageExecutionBundle $bundle, string $workspace, bool $exported, ?callable $assertCandidate, ?string $inPlaceTree = null): array
     {
         $shell = new DeclaredValidationShell();
+        $reuseIdentity = new ValidationReuseIdentity($this->relativeStateRoot());
+        // verify may reuse a command only while every command before it was reused too: once one executes, it may
+        // change ignored state that the identity does not cover, so the rest execute as well.
+        $reuseTree = $bundle->stageId === 'verify' ? $inPlaceTree : null;
         $references = [];
         $summary = $exported
             ? ['[export] Validation ran against an exported copy of the accepted candidate (tracked files only) because the shared checkout holds files outside the approved scope. Ignored files such as vendor/ are absent; declare their preparation in the Contract.']
@@ -677,6 +769,30 @@ final readonly class ExecutionGateway
         $isPreReviewValidation = ExecutionProfile::isCandidateValidationStage($bundle->stageId);
         foreach ($bundle->requiredValidation as $commandOffset => $command) {
             $commandNumber = $commandOffset + 1;
+            $reused = $reuseTree !== null ? $this->reusableValidation($bundle, $reuseIdentity, $workspace, $reuseTree, $command) : null;
+            if (is_array($reused)) {
+                $references[] = (new ExecutionEvidenceStore($this->rootPath))->record(new ExecutionEvidenceClaim(
+                    $bundle->taskId,
+                    $bundle->runId,
+                    $bundle->contractRevision,
+                    $bundle->executionPlanDigest,
+                    $bundle->stageId,
+                    $bundle->attempt,
+                    $bundle->candidateRevision,
+                    ExecutionEvidenceKind::REUSED_VALIDATION,
+                    'reused:' . $reused['reference'],
+                    'sha256:' . hash('sha256', $command . "\0" . $reused['reference']),
+                ));
+                $summary[] = sprintf('[REUSED] %s (%s attempt %d passed it on this candidate; %s)', $command, $reused['stage_id'], $reused['attempt'], $reused['reference']);
+                continue;
+            }
+            // Once considered, verify states why it executes instead of reusing; after one execution the rest execute.
+            $notReused = is_string($reused) ? $reused : ($bundle->stageId === 'verify' && $inPlaceTree !== null ? 'an earlier command executed' : null);
+            $reuseTree = null;
+            // The identity the command starts from; a receipt is recorded only if the command leaves it unchanged.
+            $identityBefore = $isPreReviewValidation && !$exported && $inPlaceTree !== null
+                ? $reuseIdentity->digest($workspace, $inPlaceTree, $command)
+                : null;
             $result = $isPreReviewValidation
                 ? $this->executeCandidateValidationCommand($shell, $command, $workspace, $commandNumber, count($bundle->requiredValidation))
                 : $shell->executeDeclaredValidationShell($command, $workspace);
@@ -714,10 +830,202 @@ final readonly class ExecutionGateway
 
                 return ['passed' => false, 'references' => $references, 'summary' => $failureSummary];
             }
-            $summary[] = '[OK] ' . $command;
+            if ($identityBefore !== null) {
+                $this->recordValidationIdentity($bundle, $reuseIdentity, $workspace, $inPlaceTree, $command, $identityBefore);
+            }
+            $summary[] = '[OK] ' . $command . ($notReused === null ? '' : ' (executed; not reused: ' . $notReused . ')');
         }
 
         return ['passed' => true, 'references' => $references, 'summary' => $summary];
+    }
+
+    /**
+     * Records, after a candidate-validation command passed in place, the identity under which verify may reuse it.
+     * Only an identity that was the same before and after the command is recorded: a change during the command
+     * (another task editing a tracked board card, a reinstalled dependency, a commit) means the command may not have
+     * read what the receipt would claim, so nothing is recorded and verify executes the command.
+     */
+    private function recordValidationIdentity(StageExecutionBundle $bundle, ValidationReuseIdentity $identity, string $workspace, string $wholeTree, string $command, string $identityBefore): void
+    {
+        $digest = $identity->digest($workspace, $wholeTree, $command);
+        if ($digest === null || !hash_equals($identityBefore, $digest)) {
+            return;
+        }
+        (new ExecutionEvidenceStore($this->rootPath))->record(new ExecutionEvidenceClaim(
+            $bundle->taskId,
+            $bundle->runId,
+            $bundle->contractRevision,
+            $bundle->executionPlanDigest,
+            $bundle->stageId,
+            $bundle->attempt,
+            $bundle->candidateRevision,
+            ExecutionEvidenceKind::VALIDATION_IDENTITY,
+            $command,
+            $digest,
+        ));
+    }
+
+    /**
+     * The identity receipt that lets verify reuse `$command`, or the reason it must execute.
+     *
+     * Reuse needs the latest accepted candidate-validation result of this Run to be a pass on this exact candidate,
+     * under the same Contract revision and plan, and a receipt for this command whose identity (whole tree,
+     * environment, command) equals the one observed now. The receipt is content-addressed, so recomputing its
+     * reference proves the match; a missing, unreadable or different receipt means "execute", and the reason is
+     * reported in the stage summary.
+     *
+     * @return array{reference: non-empty-string, stage_id: string, attempt: int}|non-empty-string
+     */
+    private function reusableValidation(StageExecutionBundle $bundle, ValidationReuseIdentity $identity, string $workspace, string $wholeTree, string $command): array|string
+    {
+        return $this->reusableValidationFor(
+            $bundle->taskId,
+            $bundle->runId,
+            $bundle->contractRevision,
+            $bundle->executionPlanDigest,
+            $bundle->candidateRevision,
+            $identity,
+            $workspace,
+            $wholeTree,
+            $command,
+        );
+    }
+
+    /**
+     * For `finish`: the identity receipt under which `$command` may be recorded as passed without executing it again,
+     * or the reason it must execute.
+     *
+     * It applies only after this Run's execution pipeline completed with a verify PASS, in the owner checkout that
+     * still holds that candidate with nothing outside the approved scope, and only through the same content-addressed
+     * receipt verify reuses. A Run without a prepared pipeline (for example the manual profile) is never touched: no
+     * plan or state is created here.
+     *
+     * @return array{reference: non-empty-string, stage_id: string, attempt: int}|non-empty-string
+     */
+    public function finishReusableValidation(string $taskId, string $command): array|string
+    {
+        // observeProjection() and the owner stores throw on stale, drifted or corrupt execution artifacts; for reuse
+        // that means "unavailable", so finish executes the command and its own gates report the state as before.
+        try {
+            $outcome = $this->finishReuseReceipt($taskId, $command);
+        } catch (RuntimeException $unavailable) {
+            $outcome = 'the execution state is unavailable (' . strtok($unavailable->getMessage(), ':') . ')';
+        }
+
+        return $outcome;
+    }
+
+    /**
+     * @return array{reference: non-empty-string, stage_id: string, attempt: int}|non-empty-string
+     */
+    private function finishReuseReceipt(string $taskId, string $command): array|string
+    {
+        $projection = $this->observeProjection($taskId);
+        if ($projection === null || !$projection->complete()) {
+            return 'the execution pipeline of this Run is not complete';
+        }
+        $state = (new ExecutionStateStore($this->rootPath))->find($taskId);
+        $verify = null;
+        foreach (array_reverse($state === null ? [] : $state->history) as $accepted) {
+            if ($accepted->result->stageId === 'verify') {
+                $verify = $accepted->result;
+                break;
+            }
+        }
+        if ($verify === null || $verify->outcome !== StageOutcome::PASS || $verify->candidateRevision !== $projection->candidateRevision) {
+            return 'verify did not pass on the accepted candidate';
+        }
+
+        $plan = (new ExecutionPlanStore($this->rootPath))->load($taskId);
+        $contract = (new TaskContractStore($this->rootPath))->load($taskId);
+        $workspace = $this->repositoryRoot();
+        $identity = new CandidateWorkspaceIdentity();
+        $statePath = $this->relativeStateRoot();
+        $scope = CandidateWorkspaceIdentity::normalizeScope($contract->scope);
+        try {
+            $identity->assertHolds($workspace, $plan->baseCommit, $projection->candidateRevision, $statePath, $scope);
+            $wholeTree = $identity->observe($workspace, $plan->baseCommit, $statePath);
+            $scopedTree = $identity->observe($workspace, $plan->baseCommit, $statePath, $scope);
+            $reason = hash_equals($wholeTree, $scopedTree) ? null : 'the checkout holds changes outside the approved scope';
+        } catch (RuntimeException $mismatch) {
+            $wholeTree = '';
+            $reason = 'the checkout does not hold the accepted candidate (' . strtok($mismatch->getMessage(), ':') . ')';
+        }
+        if ($reason !== null) {
+            return $reason;
+        }
+
+        return $this->reusableValidationFor(
+            $taskId,
+            $projection->runId,
+            $projection->contractRevision,
+            $projection->executionPlanDigest,
+            $projection->candidateRevision,
+            new ValidationReuseIdentity($statePath),
+            $workspace,
+            $wholeTree,
+            $command,
+        );
+    }
+
+    /**
+     * @return array{reference: non-empty-string, stage_id: string, attempt: int}|non-empty-string
+     */
+    private function reusableValidationFor(
+        string $taskId,
+        string $runId,
+        int $contractRevision,
+        string $executionPlanDigest,
+        string $candidateRevision,
+        ValidationReuseIdentity $identity,
+        string $workspace,
+        string $wholeTree,
+        string $command,
+    ): array|string {
+        $state = (new ExecutionStateStore($this->rootPath))->find($taskId);
+        $latest = null;
+        foreach (array_reverse($state === null ? [] : $state->history) as $accepted) {
+            if (ExecutionProfile::isCandidateValidationStage($accepted->result->stageId)) {
+                $latest = $accepted->result;
+                break;
+            }
+        }
+        if ($latest === null
+            || $latest->outcome !== StageOutcome::PASS
+            || $latest->runId !== $runId
+            || $latest->contractRevision !== $contractRevision
+            || !hash_equals($latest->executionPlanDigest, $executionPlanDigest)
+            || $latest->candidateRevision !== $candidateRevision) {
+            return 'no passing candidate validation of this candidate in this Run';
+        }
+        $digest = $identity->digest($workspace, $wholeTree, $command);
+        if ($digest === null) {
+            return 'the environment identity cannot be observed';
+        }
+        $store = new ExecutionEvidenceStore($this->rootPath);
+        $reference = $store->referenceFor(new ExecutionEvidenceClaim(
+            $taskId,
+            $runId,
+            $contractRevision,
+            $executionPlanDigest,
+            $latest->stageId,
+            $latest->attempt,
+            $candidateRevision,
+            ExecutionEvidenceKind::VALIDATION_IDENTITY,
+            $command,
+            $digest,
+        ));
+        [, , $plan] = $this->current($taskId);
+        try {
+            $store->assertCurrent($reference, ExecutionEvidenceKind::VALIDATION_IDENTITY, $plan, $latest->stageId, $latest->attempt, $candidateRevision);
+            $outcome = ['reference' => $reference, 'stage_id' => $latest->stageId, 'attempt' => $latest->attempt];
+        } catch (RuntimeException $receipt) {
+            // MISSING_EVIDENCE: the tree or environment differs from the pass, or it recorded no receipt;
+            // STALE_EVIDENCE: the receipt is unreadable or does not match. Either way the command executes.
+            $outcome = 'no matching identity receipt (' . strtok($receipt->getMessage(), ':') . ')';
+        }
+
+        return $outcome;
     }
 
     private function validationCommandFailureLabel(
@@ -947,7 +1255,7 @@ final readonly class ExecutionGateway
         if ($resolution !== null && ($resolution->attentionId !== $state->lastAttentionId
             || $resolution->taskId !== $taskId
             || $resolution->runId !== $run->runId
-            || $resolution->contractRevision !== $contract->revision
+            || $resolution->contractRevision !== $plan->contractRevision
             || !hash_equals($resolution->executionPlanDigest, $plan->digest())
             // The resolution resumes its own stage, its review's rework route,
             // or a later stage on the graph path from that route to the review's
@@ -967,7 +1275,7 @@ final readonly class ExecutionGateway
                 $routedResolution = $resolutionStore->load($taskId, $routedAttentionId);
                 if ($routedResolution->taskId !== $taskId
                     || $routedResolution->runId !== $run->runId
-                    || $routedResolution->contractRevision !== $contract->revision
+                    || $routedResolution->contractRevision !== $plan->contractRevision
                     || !hash_equals($routedResolution->executionPlanDigest, $plan->digest())) {
                     throw new RuntimeException('ATTENTION_RESOLUTION_STALE: routed review response does not match the current execution attempt.');
                 }
@@ -992,7 +1300,7 @@ final readonly class ExecutionGateway
                 $routedResolution = $resolutionStore->load($taskId, $routedAttentionId);
                 if ($routedResolution->taskId !== $taskId
                     || $routedResolution->runId !== $run->runId
-                    || $routedResolution->contractRevision !== $contract->revision
+                    || $routedResolution->contractRevision !== $plan->contractRevision
                     || !hash_equals($routedResolution->executionPlanDigest, $plan->digest())) {
                     throw new RuntimeException('ATTENTION_RESOLUTION_STALE: routed validation response does not match the current execution attempt.');
                 }
@@ -1025,7 +1333,8 @@ final readonly class ExecutionGateway
         return new StageExecutionBundle(
             $taskId,
             $run->runId,
-            $contract->revision,
+            // Execution stays bound to the plan's revision; the scope and validation are the current Contract's.
+            $plan->contractRevision,
             $plan->digest(),
             $stage->id,
             $projection->currentAttempt,
@@ -1163,7 +1472,7 @@ final readonly class ExecutionGateway
     ): void {
         $matches = $observation->taskId === $contract->taskId
             && $observation->runId === $run->runId
-            && $observation->contractRevision === $contract->revision
+            && $observation->contractRevision === $plan->contractRevision
             && $observation->executionPlanDigest === $plan->digest()
             && $observation->stageId === $stage->id
             && $observation->attempt === $projection->currentAttempt
@@ -1252,12 +1561,10 @@ final readonly class ExecutionGateway
         return 'sha256:' . hash_final($hash);
     }
 
-    private function planIsBoundTo(ExecutionPlan $plan, string $taskId, GovernedRun $run, TaskContract $contract): bool
+    /** `$run` is the Run bound to the current approved Contract; the plan must be bound to its execution anchor. */
+    private function planIsBoundTo(ExecutionPlan $plan, string $taskId, GovernedRun $run): bool
     {
-        return $plan->taskId === $taskId
-            && $plan->runId === $run->runId
-            && $plan->contractRevision === $contract->revision
-            && $plan->contractSource === $run->contractSource;
+        return $plan->taskId === $taskId && $plan->isBoundToRun($run);
     }
 
     /** @return array{TaskContract, GovernedRun, ExecutionPlan} */
@@ -1592,13 +1899,15 @@ final readonly class ExecutionGateway
         }
 
         $roleCapabilities = $stage->roleId === null ? [] : $plan->role($stage->roleId)->requiredCapabilities;
-        if (in_array('review', $roleCapabilities, true) || in_array('architecture-review', $roleCapabilities, true)) {
+        // The same predicate ExecutionStageResultAuthority uses to accept observations.
+        $mayRecordObservations = in_array('review', $roleCapabilities, true) || in_array('architecture-review', $roleCapabilities, true);
+        if ($mayRecordObservations) {
             $lines[] = '';
             $lines[] = 'Review the complete raw diff against the approved Contract and task evidence.';
             $lines[] = 'Before returning PASS, list every changed candidate file path in artifact_references; the owner checks that this set covers the complete governed diff.';
             $lines[] = 'For CHANGES_REQUIRED, artifact_references must hold at least one file that exists in the current candidate, ideally the files your findings are about (any existing candidate file when the diff only deletes files); a path named only in the summary, an exclusion, or a deleted-file: entry alone is refused as MISSING_EVIDENCE.';
             $lines[] = 'artifact_references entries are workspace-relative paths, not owner evidence IDs; use deleted-file:<path> for a path removed from the candidate. On pipeline submit each entry is one --artifact <path>; a PASS may instead exclude a changed file with --exclude-artifact <path>=<reason>.';
-            $lines[] = 'A PASS summary is not a record: pass each non-blocking finding (known limit, nit, follow-up) as its own --observation on pipeline submit, so finish routes it to Learning or a follow-up.';
+            $lines[] = 'A PASS summary is not a record: pass each non-blocking finding (known limit, nit, follow-up) as its own --observation on pipeline submit, or as one entry of the completion marker\'s observations list, so finish routes it to Learning or a follow-up. Leave observations empty for CHANGES_REQUIRED: a blocking finding is not an observation.';
         }
 
         if ($stage->contextPolicy === ExecutionContextPolicy::FRESH_REQUIRED) {
@@ -1625,7 +1934,7 @@ final readonly class ExecutionGateway
         $lines[] = '# Completion protocol';
         $lines[] = 'Your final non-empty output line must start with the exact marker below and contain one JSON object on the same line.';
         $lines[] = 'Allowed outcomes for this stage: ' . $outcomes;
-        $lines[] = self::COMPLETION_MARKER . '{"outcome":"<allowed-outcome>","summary":"' . self::COMPLETION_SUMMARY_PLACEHOLDER . '","artifact_references":[],"validation_references":[]}';
+        $lines[] = self::COMPLETION_MARKER . '{"outcome":"<allowed-outcome>","summary":"' . self::COMPLETION_SUMMARY_PLACEHOLDER . '","artifact_references":[],"validation_references":[]' . ($mayRecordObservations ? ',"observations":[]' : '') . '}';
         $lines[] = 'Do not place Markdown fences around that final line. The marker is transport syntax, not workflow approval.';
 
         if ($executionContract !== null) {

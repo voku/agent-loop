@@ -117,7 +117,7 @@ final class HostFrontDoorCommandTest extends TestCase
 
         self::assertSame(1, $result['exit'], $result['stderr']);
         $goalOffset = strpos($result['stdout'], "Decision required: Contract approval\nTask: TEXT-1\nRevision: 1\nGoal:\n  " . $goal);
-        $scopeOffset = strpos($result['stdout'], "Scope:\n  - src/Foo.php");
+        $scopeOffset = strpos($result['stdout'], "May change:\n  - src/Foo.php");
         $authorityOffset = strpos($result['stdout'], 'What approval authorizes: work only within the Contract scope. It does not approve the implementation, validation results, or Learning.');
         $nextOffset = strpos($result['stdout'], 'Next: agent-loop workflow approve TEXT-1 --revision 1 --by <named-actor>');
         self::assertNotFalse($goalOffset, $result['stdout']);
@@ -129,6 +129,53 @@ final class HostFrontDoorCommandTest extends TestCase
         self::assertLessThan($nextOffset, $goalOffset, $result['stdout']);
         self::assertStringContainsString('Request changes: Describe what must change.', $result['stdout']);
         self::assertStringContainsString('Reject: Record a rejection and reason.', $result['stdout']);
+    }
+
+    public function testEnterPresentsConflictingAttributionBeforeApprovalAction(): void
+    {
+        if (!mkdir($this->root . '/src', 0o775, true) && !is_dir($this->root . '/src')) {
+            throw new RuntimeException('Unable to create source directory.');
+        }
+        file_put_contents($this->root . '/src/Foo.php', "<?php\nfinal class Foo {}\n");
+
+        $contracts = new TaskContractStore($this->root);
+        $contracts->create(
+            'CARD-CONFLICT',
+            'Keep the prior behavior declaration visible.',
+            ['src/Foo.php'],
+            [],
+            ['vendor/bin/phpunit'],
+            'planner',
+            acceptanceCriteria: ['While listening, the camera stops and the view closes after RECOGNISE_IDLE_MS without a hand seen; a hand seen restarts the wait'],
+        );
+        $contracts->approve('CARD-CONFLICT', 'project-owner', 1);
+        $contracts->revise(
+            'CARD-CONFLICT',
+            'Present the current candidate.',
+            ['src/Foo.php'],
+            [],
+            ['vendor/bin/phpunit'],
+            "Lars Moelleken (owner decisions in session, 2026-11-25: tiles stay on idle, board's voice lines)",
+            acceptanceCriteria: ['While listening, the camera stops and the view closes after RECOGNISE_IDLE_MS without a hand seen; a hand seen restarts the wait'],
+        );
+
+        $result = $this->runBinary(['enter', 'CARD-CONFLICT']);
+
+        self::assertSame(1, $result['exit'], $result['stderr']);
+        $previous = strpos($result['stdout'], 'Previous acceptance criteria:');
+        $ownerNote = strpos($result['stdout'], 'Contract attribution text (self-asserted; identity and intent are not authenticated):');
+        $clarification = strpos($result['stdout'], 'Clarification before approval:');
+        $approval = strpos($result['stdout'], 'Approval action: agent-loop workflow approve CARD-CONFLICT --revision 2 --by <named-actor>');
+        self::assertNotFalse($previous, $result['stdout']);
+        self::assertNotFalse($ownerNote, $result['stdout']);
+        self::assertNotFalse($clarification, $result['stdout']);
+        self::assertNotFalse($approval, $result['stdout']);
+        self::assertLessThan($ownerNote, $previous);
+        self::assertLessThan($clarification, $ownerNote);
+        self::assertLessThan($approval, $clarification);
+        self::assertStringContainsString('While listening, the camera stops and the view closes after RECOGNISE_IDLE_MS without a hand seen; a hand seen restarts the wait', $result['stdout']);
+        self::assertStringContainsString("Lars Moelleken (owner decisions in session, 2026-11-25: tiles stay on idle, board's voice lines)", $result['stdout']);
+        self::assertStringContainsString('pause before approval and ask what behavior is intended', $result['stdout']);
     }
 
     public function testEnterJsonRemainsOneDocumentWhileRecallIsPrepared(): void
@@ -477,6 +524,58 @@ final class HostFrontDoorCommandTest extends TestCase
         self::assertFalse($finishPayload['complete']);
         self::assertArrayNotHasKey('human_finding_capture', $finishPayload);
         self::assertStringContainsString('Fast-path scope violated: modified undeclared file(s): src/Undeclared.php', $finishResult['stdout']);
+    }
+
+    public function testQuickTaskEscalatedThroughSupersedeNoLongerAppliesTheFastPathLineLimit(): void
+    {
+        $sourceDirectory = $this->root . '/src';
+        if (!mkdir($sourceDirectory, 0o775, true) && !is_dir($sourceDirectory)) {
+            throw new RuntimeException('Unable to create source directory.');
+        }
+        file_put_contents($sourceDirectory . '/QuickTarget.php', "<?php\nfinal class QuickTarget {}\n");
+        if (!mkdir($this->root . '/.agent-loop/learning', 0o775, true) && !is_dir($this->root . '/.agent-loop/learning')) {
+            throw new RuntimeException('Unable to create learning directory.');
+        }
+
+        exec('git -C ' . escapeshellarg($this->root) . ' init -b main 2>&1');
+        exec('git -C ' . escapeshellarg($this->root) . ' config user.name "Test" 2>&1');
+        exec('git -C ' . escapeshellarg($this->root) . ' config user.email "test@example.com" 2>&1');
+        exec('git -C ' . escapeshellarg($this->root) . ' add src/QuickTarget.php 2>&1');
+        exec('git -C ' . escapeshellarg($this->root) . ' commit -m "Initial commit" 2>&1');
+
+        $quickResult = $this->runBinary([
+            'quick',
+            'QUICK-ESCALATE-1',
+            'Grow QuickTarget',
+            '--file=src/QuickTarget.php',
+            '--verify=php -r "exit(0);"',
+            '--format=json',
+        ]);
+        self::assertSame(0, $quickResult['exit'], $quickResult['stderr']);
+
+        $lines = '';
+        for ($i = 0; $i < 70; ++$i) {
+            $lines .= "    public const int C{$i} = {$i};\n";
+        }
+        file_put_contents($sourceDirectory . '/QuickTarget.php', "<?php\nfinal class QuickTarget\n{\n{$lines}}\n");
+
+        $refused = $this->runBinary(['finish', 'QUICK-ESCALATE-1', '--format=json']);
+        $refusedOutput = $refused['stdout'] . $refused['stderr'];
+        self::assertStringContainsString('Fast-path line limit exceeded', $refusedOutput);
+        self::assertStringContainsString('agent-loop workflow plan QUICK-ESCALATE-1 --supersede', $refusedOutput);
+
+        $plan = $this->runBinary([
+            'workflow', 'plan', 'QUICK-ESCALATE-1', '--supersede',
+            '--by', 'tester',
+            '--goal', 'Grow QuickTarget as a standard Contract',
+            '--file', 'src/QuickTarget.php',
+            '--validation', 'php -r "exit(0);"',
+        ]);
+        self::assertSame(0, $plan['exit'], $plan['stdout'] . $plan['stderr']);
+        self::assertNotContains('fast_path', (new TaskContractStore($this->root))->load('QUICK-ESCALATE-1')->tags);
+
+        $escalated = $this->runBinary(['finish', 'QUICK-ESCALATE-1', '--format=json']);
+        self::assertStringNotContainsString('Fast-path', $escalated['stdout'] . $escalated['stderr']);
     }
 
     public function testQuickFinishAllowsUntrackedBaselineFilesThatBecomeIgnoredWhenFingerprintUnchanged(): void

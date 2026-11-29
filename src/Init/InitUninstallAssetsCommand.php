@@ -96,7 +96,7 @@ final readonly class InitUninstallAssetsCommand
 
     private function printPlan(ManagedAssetChangePlan $plan): void
     {
-        echo 'agent-loop init uninstall-assets' . "\n\n";
+        echo 'agent-loop setup uninstall-assets' . "\n\n";
         echo 'Plan: ' . $plan->planId() . "\n";
         echo 'Expected state: ' . $plan->expectedState->value . "\n\n";
 
@@ -124,7 +124,7 @@ final readonly class InitUninstallAssetsCommand
                 continue;
             }
             if (!str_starts_with($token, '--')) {
-                return 'Unknown init uninstall-assets argument: ' . $token;
+                return 'Unknown setup uninstall-assets argument: ' . $token;
             }
 
             $normalized = strtok(substr($token, 2), '=');
@@ -132,12 +132,12 @@ final readonly class InitUninstallAssetsCommand
                 continue;
             }
             if (!in_array($normalized, $valueOptions, true)) {
-                return 'Unknown init uninstall-assets option: --' . $normalized;
+                return 'Unknown setup uninstall-assets option: --' . $normalized;
             }
             if (!str_contains($token, '=')) {
                 $candidate = $tokens[$i + 1] ?? null;
                 if (!is_string($candidate) || str_starts_with($candidate, '--')) {
-                    return 'Missing value for init uninstall-assets option: --' . $normalized;
+                    return 'Missing value for setup uninstall-assets option: --' . $normalized;
                 }
                 ++$i;
             }

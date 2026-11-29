@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace voku\AgentLoop\Run;
 
+use voku\AgentLoop\Workflow\TaskContract;
+
 /**
  * Pure lifecycle policy over already-observed owner facts.
  *
@@ -49,7 +51,9 @@ final readonly class RunPolicyEvaluator
     private function state(string $mode, array $references, array $disagreements): string
     {
         if ($this->referenceState($references, 'retirement') === 'retired'
-            && $this->runMatchesCurrentContract($references)) {
+            && (($references['retirement']['scope'] ?? null) === 'contract'
+                ? $this->retiresCurrentContract($references)
+                : $this->runMatchesCurrentContract($references))) {
             return 'retired';
         }
         $blockingDisagreements = array_values(array_filter(
@@ -58,6 +62,10 @@ final readonly class RunPolicyEvaluator
         ));
         if ($blockingDisagreements !== []) {
             return 'blocked';
+        }
+        if ($mode === 'governed' && $this->isClosedRun($references)) {
+            // A closed Run is frozen (#1237): its receipt and Learning decision are final.
+            return 'complete';
         }
         if ($mode === 'ephemeral') {
             return 'experiment';
@@ -144,6 +152,11 @@ final readonly class RunPolicyEvaluator
         if ($state === 'retired') {
             return ['action' => 'none', 'kind' => RunPolicyEvaluation::KIND_NONE, 'invocation' => null];
         }
+        if ($state === 'complete' && $this->isClosedRun($references)) {
+            // Nothing reopens a closed Run; an amendment is a new approved Contract
+            // revision, which references.closure.amendment_action names.
+            return $this->completedRunStep($disagreements);
+        }
         // A disagreement is an unexpected state, and naming the inspection
         // command for it was non-convergent by construction: `workflow manifest
         // --format=json` is read-only, so it can never alter the state that
@@ -166,6 +179,28 @@ final readonly class RunPolicyEvaluator
                 && !($pendingExecutionReview && $disagreement['code'] === 'review.report_invalid'),
         ));
         if ($blockingDisagreements !== []) {
+            $completedWithoutEvidence = null;
+            $otherCodes = [];
+            foreach ($blockingDisagreements as $disagreement) {
+                if ($disagreement['code'] === RunManifestProjector::COMPLETED_WITHOUT_GOVERNANCE_EVIDENCE) {
+                    $completedWithoutEvidence ??= $disagreement;
+                } else {
+                    $otherCodes[] = $disagreement['code'];
+                }
+            }
+            if ($completedWithoutEvidence !== null) {
+                // Finished-looking work without a Contract is neither new work (PLAN)
+                // nor an artifact an agent can repair: keeping it closed or reopening
+                // it is a human decision, like a rejected Contract (GH-1156). The
+                // decision wins wherever it sorts, and the blockers it outranks stay
+                // named instead of hidden (GH-1325).
+                return [
+                    'action' => $completedWithoutEvidence['message']
+                        . ($otherCodes === [] ? '' : ' Also blocked by: ' . implode(', ', array_values(array_unique($otherCodes))) . '.'),
+                    'kind' => RunPolicyEvaluation::KIND_DECISION_REQUIRED,
+                    'invocation' => null,
+                ];
+            }
             foreach ($blockingDisagreements as $disagreement) {
                 $repair = $disagreement['repair_action'] ?? null;
                 if (is_string($repair) && $repair !== '') {
@@ -239,8 +274,7 @@ final readonly class RunPolicyEvaluator
             }
 
             return [
-                'action' => 'perform the approved host-native implementation for ' . $taskId
-                    . ' before calling agent-loop finish ' . $taskId,
+                'action' => $this->hostImplementationAction($taskId, $references),
                 'kind' => RunPolicyEvaluation::KIND_HOST_WORK,
                 'invocation' => null,
             ];
@@ -268,6 +302,62 @@ final readonly class RunPolicyEvaluator
         }
 
         return $step;
+    }
+
+    /**
+     * The post-approval host work, naming the pipeline stages finish will
+     * require. They come from the execution_plan reference of the prepared
+     * plan bound to this Run; a completed pipeline is said to be complete, and
+     * without a usable projection no requirement is invented.
+     *
+     * @param array<string, array<string, mixed>> $references
+     */
+    private function hostImplementationAction(string $taskId, array $references): string
+    {
+        $work = 'perform the approved host-native implementation for ' . $taskId;
+        $finish = ' before calling agent-loop finish ' . $taskId;
+        $plan = $references['execution_plan'] ?? null;
+        if (!is_array($plan) || ($plan['state'] ?? null) !== 'prepared') {
+            return $work . $finish;
+        }
+        $profile = $plan['profile'] ?? null;
+        $stages = $plan['stages'] ?? null;
+        if (!is_string($profile) || $profile === '' || !is_array($stages) || !array_is_list($stages)) {
+            return $work . $finish;
+        }
+        if ($stages === []) {
+            return $work . $finish . '; the approved ' . $profile . ' execution profile requires no independent pipeline stages';
+        }
+        foreach ($stages as $stage) {
+            if (!is_string($stage) || $stage === '') {
+                return $work . $finish;
+            }
+        }
+        $pipeline = $plan['pipeline'] ?? null;
+        $progress = is_array($pipeline) ? ($pipeline['state'] ?? null) : null;
+        if ($progress === 'complete') {
+            return $work . $finish . '; the ' . $profile . ' execution pipeline of this Run is already complete';
+        }
+        if (!in_array($progress, ['not_started', 'in_progress', 'waiting_for_attention'], true)) {
+            return $work . $finish;
+        }
+
+        return $work . ' through the ' . $profile . ' execution pipeline, whose stages finish requires to complete: '
+            . implode(', ', $stages)
+            . ' (agent-loop pipeline status ' . $taskId . ' --format=json names the current stage)'
+            . $finish;
+    }
+
+    /** @param array<string, array<string, mixed>> $references */
+    private function rejectedContractDecision(string $taskId, array $references): string
+    {
+        $revision = $references['contract']['revision'] ?? null;
+        $revisionText = is_int($revision) ? sprintf('%d', $revision) : '<rejected-revision>';
+        $rejectedBy = $references['contract']['rejected_by'] ?? null;
+
+        return 'a human (' . (is_string($rejectedBy) && $rejectedBy !== '' ? $rejectedBy : 'unknown') . ') rejected Contract revision '
+            . $revisionText . ' of ' . $taskId . '; the task stays blocked until a human decides to re-plan it with agent-loop workflow plan '
+            . $taskId . ' --supersede --replan-rejected ' . $revisionText . ' --by <named-human> ... (the new revision still needs its own approval)';
     }
 
     /**
@@ -375,6 +465,14 @@ final readonly class RunPolicyEvaluator
                 ? $this->command('agent-loop', ['session', 'close', $sessionId, '--status', 'dropped'])
                 : $this->command('agent-loop', ['workflow', 'status', $taskId, '--format=json']);
         }
+        if (
+            $this->referenceState($references, 'contract') === 'missing'
+            && $this->referenceState($references, 'board') === RunManifestProjector::ARCHIVED_COMPLETED
+        ) {
+            // A human archived the card as completed work: nothing is left to do, and no
+            // completion is claimed for Loop either (GH-1325). Restoring the card reopens it.
+            return ['action' => 'none', 'kind' => RunPolicyEvaluation::KIND_NONE, 'invocation' => null];
+        }
         if ($this->referenceState($references, 'contract') === 'missing') {
             return $this->command(
                 'agent-loop',
@@ -383,11 +481,22 @@ final readonly class RunPolicyEvaluator
             );
         }
         if ($this->referenceState($references, 'contract') === 'rejected') {
-            return $this->command(
-                'agent-loop',
-                ['workflow', 'plan', $taskId, '--supersede', '--by', '<actor>', '--file', '<path>', '--goal', '<goal>', '--validation', '<validation>'],
-                true,
-            );
+            // A change request asks for a revised candidate, which an agent may prepare (it
+            // still needs its own approval). A rejection declines the work: only a human may
+            // decide to re-plan it, so no agent-fillable invocation is offered (GH-1241).
+            if (($references['contract']['rejection_kind'] ?? null) === TaskContract::CHANGE_REQUEST) {
+                return $this->command(
+                    'agent-loop',
+                    ['workflow', 'plan', $taskId, '--supersede', '--by', '<actor>', '--file', '<path>', '--goal', '<goal>', '--validation', '<validation>'],
+                    true,
+                );
+            }
+
+            return [
+                'action' => $this->rejectedContractDecision($taskId, $references),
+                'kind' => RunPolicyEvaluation::KIND_DECISION_REQUIRED,
+                'invocation' => null,
+            ];
         }
         if ($this->referenceState($references, 'contract') !== 'approved') {
             $repair = $references['approval']['repair_action'] ?? null;
@@ -521,24 +630,9 @@ final readonly class RunPolicyEvaluator
             // Recorded review observations make no_durable_learning a refused
             // choice, so the template does not offer it.
             $observed = ($references['learning']['review_observations'] ?? $references['verification']['learning_disposition']['review_observations'] ?? []) !== [];
+            $invocation = RunLearningDispositionTemplate::invocation($taskId, $observed);
 
-            return $this->command(
-                'agent-loop',
-                [
-                    'finish',
-                    $taskId,
-                    '--learning',
-                    $observed ? '<findings_recorded|follow_up_required>' : '<no_durable_learning|findings_recorded|follow_up_required>',
-                    '--by',
-                    '<actor>',
-                    '[--finding',
-                    '<finding-id>',
-                    '...]',
-                    '[--follow-up-ref',
-                    '<follow-up-ref>]',
-                ],
-                true,
-            );
+            return $this->command($invocation->executable, $invocation->arguments, $invocation->template);
         }
         if ($this->referenceState($references, 'verification') === 'blocked') {
             $action = $this->referenceAction($references, 'verification');
@@ -555,21 +649,36 @@ final readonly class RunPolicyEvaluator
                 return $this->command('agent-loop', ['finish', $taskId]);
             }
 
-            foreach ($disagreements as $disagreement) {
-                if ($disagreement['code'] === 'board.active_after_run_complete') {
-                    return [
-                        'action' => 'reconcile the ' . $disagreement['owner'] . ' task card this completed Run depends on ('
-                            . $disagreement['code'] . '): ' . $disagreement['message'],
-                        'kind' => RunPolicyEvaluation::KIND_HOST_WORK,
-                        'invocation' => null,
-                    ];
-                }
-            }
-
-            return ['action' => 'none', 'kind' => RunPolicyEvaluation::KIND_NONE, 'invocation' => null];
+            return $this->completedRunStep($disagreements);
         }
 
         return $this->command('agent-loop', ['workflow', 'status', $taskId, '--format=json']);
+    }
+
+    /**
+     * @param list<array{code: string, owner: string, message: string, repair_action?: string, repair_invocation?: array{executable: non-empty-string, arguments: list<string>, template: bool}}> $disagreements
+     * @return array{action: string, kind: string, invocation: null}
+     */
+    private function completedRunStep(array $disagreements): array
+    {
+        foreach ($disagreements as $disagreement) {
+            if ($disagreement['code'] === 'board.active_after_run_complete') {
+                return [
+                    'action' => 'reconcile the ' . $disagreement['owner'] . ' task card this completed Run depends on ('
+                        . $disagreement['code'] . '): ' . $disagreement['message'],
+                    'kind' => RunPolicyEvaluation::KIND_HOST_WORK,
+                    'invocation' => null,
+                ];
+            }
+        }
+
+        return ['action' => 'none', 'kind' => RunPolicyEvaluation::KIND_NONE, 'invocation' => null];
+    }
+
+    /** @param array<string, array<string, mixed>> $references */
+    private function isClosedRun(array $references): bool
+    {
+        return $this->referenceState($references, 'closure') === 'closed';
     }
 
     /** @param array<string, array<string, mixed>> $references */
@@ -691,6 +800,20 @@ final readonly class RunPolicyEvaluator
             'owner' => 'agent-loop',
             'message' => 'Lifecycle policy is blocked by current owner facts.',
         ]];
+    }
+
+    /**
+     * A Contract-level retirement ends the task when it retired exactly the current revision, with or
+     * without a Run, and whatever revision an older Run was bound to.
+     *
+     * @param array<string, array<string, mixed>> $references
+     */
+    private function retiresCurrentContract(array $references): bool
+    {
+        $retiredRevision = $references['retirement']['contract_revision'] ?? null;
+
+        return is_int($retiredRevision)
+            && $retiredRevision === ($references['contract']['revision'] ?? null);
     }
 
     /** @param array<string, array<string, mixed>> $references */

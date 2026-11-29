@@ -19,6 +19,7 @@ use voku\AgentLoop\Execution\StageExecutionBundle;
 use voku\AgentLoop\Execution\StageOutcome;
 use voku\AgentLoop\Execution\StageResult;
 use voku\AgentLoop\Execution\ValidationRepairFeedback;
+use voku\AgentLoop\Run\ClosedRunRecord;
 use voku\AgentLoop\Run\GovernedRun;
 use voku\AgentLoop\Run\GovernedRunStore;
 use voku\AgentLoop\Run\RunPolicyEvaluation;
@@ -152,8 +153,7 @@ final readonly class WorkflowPipelineCommand
         $nextActionKind = RunPolicyEvaluation::KIND_HOST_WORK;
         $nextAction = "agent-loop pipeline stage " . $taskId;
 
-        $recoveryCandidate = $this->recoveryCandidate($gateway, $taskId, $projection, OptionTokens::value($tokens, 'workspace'));
-        $driftHostWork = $recoveryCandidate === null ? $this->driftHostWork($gateway, $taskId, $projection, OptionTokens::value($tokens, 'workspace')) : null;
+        [$recoveryCandidate, $driftHostWork] = $this->driftRoute($gateway, $taskId, $projection, OptionTokens::value($tokens, 'workspace'));
         if ($recoveryCandidate !== null) {
             $statusStr = "candidate_changed";
             $nextActionKind = RunPolicyEvaluation::KIND_COMMAND;
@@ -164,8 +164,7 @@ final readonly class WorkflowPipelineCommand
             $nextAction = $driftHostWork;
         } elseif ($isComplete) {
             $statusStr = "complete";
-            $nextActionKind = RunPolicyEvaluation::KIND_COMMAND;
-            $nextAction = "agent-loop finish " . $taskId;
+            [$nextAction, $nextActionKind] = $this->completeStep($taskId);
         } elseif ($projection->attention !== null) {
             $statusStr = "waiting_for_attention";
             $nextActionKind = RunPolicyEvaluation::KIND_DECISION_REQUIRED;
@@ -210,6 +209,7 @@ final readonly class WorkflowPipelineCommand
         ];
 
         if ($format === "json") {
+            $payload = $this->withHumanDecision($payload, $taskId, $nextAction, $nextActionKind);
             echo json_encode($payload, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES | JSON_THROW_ON_ERROR) . "\n";
         } else {
             echo "agent-loop pipeline status " . $taskId . "\n";
@@ -642,35 +642,52 @@ final readonly class WorkflowPipelineCommand
      * recovery command instead of reporting completion or dead-ending at verify.
      * Observation only.
      *
+     * @param array{0: string, 1: non-empty-string|null} $observation
      * @return non-empty-string|null
      */
-    private function recoveryCandidate(ExecutionGateway $gateway, string $taskId, ExecutionProjection $projection, ?string $candidateWorkspace): ?string
+    private function recoveryCandidate(array $observation): ?string
     {
-        [$kind, $observed] = $this->driftObservation($gateway, $taskId, $projection, $candidateWorkspace);
+        [$kind, $observed] = $observation;
 
         return $kind === 'changed' ? $observed : null;
     }
 
     /**
      * For an execution at verify or completed whose drift cannot be recovered (awaiting adoption,
-     * foreign owner-checkout files, after the Learning decision, reverted reviewed
-     * paths), the same host work
+     * foreign owner-checkout files, worktree paths outside the scope, after the Learning
+     * decision, reverted reviewed paths), the same host work
      * the close gate names, so pipeline status and finish do not point at each other.
+     *
+     * @param array{0: string, 1: non-empty-string|null} $observation
      */
-    private function driftHostWork(ExecutionGateway $gateway, string $taskId, ExecutionProjection $projection, ?string $candidateWorkspace): ?string
+    private function driftHostWork(array $observation, string $taskId, ExecutionProjection $projection, ?string $candidateWorkspace): ?string
     {
-        [$kind, $observed] = $this->driftObservation($gateway, $taskId, $projection, $candidateWorkspace);
+        [$kind, $observed] = $observation;
         if (!$projection->complete() && $kind === 'awaiting_adoption') {
             // At verify, a workspace that still holds the base is not where the
             // reviewed candidate lives; name the worktree, never a recovery.
             return 'the workspace ' . escapeshellarg((string) $candidateWorkspace) . ' still holds the base on the approved scope, not the reviewed candidate ' . $projection->candidateRevision
                 . '; run agent-loop pipeline run ' . $taskId . ' --workspace <the worktree that holds the reviewed candidate>';
         }
-        if (!in_array($kind, ['awaiting_adoption', 'changed_with_foreign_files', 'changed_after_learning', 'reverts_reviewed_paths'], true)) {
+        if (!in_array($kind, ['awaiting_adoption', 'changed_with_foreign_files', 'changed_outside_scope', 'changed_after_learning', 'reverts_reviewed_paths', 'merged_with_other_work'], true)) {
             return null;
         }
 
-        return WorkflowCloseReadinessInspector::driftGuidance($kind, $observed, $taskId, $projection->candidateRevision);
+        return WorkflowCloseReadinessInspector::driftGuidance($kind, $observed, $taskId, $projection->candidateRevision, $candidateWorkspace);
+    }
+
+    /**
+     * Observes candidate drift once and derives both routes from that one observation: the
+     * recovery candidate, or else the host work for drift that cannot be recovered.
+     *
+     * @return array{0: non-empty-string|null, 1: string|null}
+     */
+    private function driftRoute(ExecutionGateway $gateway, string $taskId, ExecutionProjection $projection, ?string $candidateWorkspace): array
+    {
+        $observation = $this->driftObservation($gateway, $taskId, $projection, $candidateWorkspace);
+        $recoveryCandidate = $this->recoveryCandidate($observation);
+
+        return [$recoveryCandidate, $recoveryCandidate === null ? $this->driftHostWork($observation, $taskId, $projection, $candidateWorkspace) : null];
     }
 
     /** @return array{0: string, 1: non-empty-string|null} */
@@ -753,11 +770,10 @@ final readonly class WorkflowPipelineCommand
         $projection = $gateway->projection($taskId);
         $planStore = new ExecutionPlanStore($this->rootPath);
 
-        $recoveryCandidate = $this->recoveryCandidate($gateway, $taskId, $projection, $candidateWorkspace);
+        [$recoveryCandidate, $driftHostWork] = $this->driftRoute($gateway, $taskId, $projection, $candidateWorkspace);
         if ($recoveryCandidate !== null) {
             return $this->renderTransition($taskId, $projection, $format, candidateWorkspace: $candidateWorkspace, recoveryCandidate: $recoveryCandidate);
         }
-        $driftHostWork = $this->driftHostWork($gateway, $taskId, $projection, $candidateWorkspace);
         if ($driftHostWork !== null) {
             return $this->renderTransition($taskId, $projection, $format, candidateWorkspace: $candidateWorkspace, driftHostWork: $driftHostWork);
         }
@@ -774,7 +790,7 @@ final readonly class WorkflowPipelineCommand
 
             if ($stage->kind === ExecutionStageKind::DETERMINISTIC) {
                 if ($autoVerify) {
-                    $projection = $gateway->runDeterministicStage($taskId, $stageId, $candidateWorkspace);
+                    $projection = $this->runDeterministicStage($gateway, $taskId, $stageId, $candidateWorkspace);
                 } else {
                     break;
                 }
@@ -785,6 +801,55 @@ final readonly class WorkflowPipelineCommand
         }
 
         return $this->renderTransition($taskId, $projection, $format, candidateWorkspace: $candidateWorkspace);
+    }
+
+    /**
+     * A bare `pipeline run` at verify compares the owner checkout, and a candidate that lives elsewhere or
+     * changed there failed with only CANDIDATE_MISMATCH. The failure stays a failure; it now names the routes.
+     */
+    private function runDeterministicStage(ExecutionGateway $gateway, string $taskId, string $stageId, ?string $candidateWorkspace): ExecutionProjection
+    {
+        try {
+            return $gateway->runDeterministicStage($taskId, $stageId, $candidateWorkspace);
+        } catch (RuntimeException $exception) {
+            if ($candidateWorkspace !== null || $stageId !== 'verify' || !str_starts_with($exception->getMessage(), 'CANDIDATE_MISMATCH:')) {
+                throw $exception;
+            }
+
+            throw new RuntimeException(
+                $exception->getMessage()
+                . ' No --workspace was given, so the owner checkout was compared. If the reviewed candidate lives in another worktree, run agent-loop pipeline run '
+                . $taskId . ' --workspace <that worktree>; if the candidate changed in this checkout, run agent-loop pipeline status '
+                . $taskId . ' --workspace . for the recovery route.',
+                0,
+                $exception,
+            );
+        }
+    }
+
+    /**
+     * Attaches the same human decision projection enter and finish attach, so a host that meets a
+     * stopped pipeline here has the card it must show before asking.
+     *
+     * @param array<string, mixed> $payload
+     * @return array<string, mixed>
+     */
+    private function withHumanDecision(array $payload, string $taskId, string $nextAction, string $nextActionKind): array
+    {
+        if ($nextActionKind !== RunPolicyEvaluation::KIND_DECISION_REQUIRED) {
+            return $payload;
+        }
+        try {
+            $decision = (new WorkflowHumanDecisionProjector($this->rootPath))->project($taskId, $nextAction, $nextActionKind);
+        } catch (Throwable) {
+            // The card is presentation; failing to build it must not hide the gate in next_action.
+            return $payload;
+        }
+        if ($decision !== null) {
+            $payload['human_decision'] = $decision;
+        }
+
+        return $payload;
     }
 
     /** @param list<string>|null $candidateFiles */
@@ -804,8 +869,7 @@ final readonly class WorkflowPipelineCommand
             $nextAction = $driftHostWork;
             $nextActionKind = RunPolicyEvaluation::KIND_HOST_WORK;
         } elseif ($isComplete) {
-            $nextAction = "agent-loop finish " . $taskId;
-            $nextActionKind = RunPolicyEvaluation::KIND_COMMAND;
+            [$nextAction, $nextActionKind] = $this->completeStep($taskId);
         } elseif ($projection->attention !== null) {
             $nextAction = sprintf(
                 "agent-loop workflow attention %s --resolve %s --by <actor>",
@@ -835,6 +899,7 @@ final readonly class WorkflowPipelineCommand
             "command" => "pipeline",
             "task_id" => $taskId,
             "profile" => $projection->profile->value,
+            "status" => $this->transitionStatus($projection, $recoveryCandidate !== null || $driftHostWork !== null),
             "complete" => $isComplete,
             "current_stage" => $currentStage,
             "attempt" => $projection->currentAttempt,
@@ -859,6 +924,7 @@ final readonly class WorkflowPipelineCommand
         }
 
         if ($format === "json") {
+            $payload = $this->withHumanDecision($payload, $taskId, $nextAction, $nextActionKind);
             echo json_encode($payload, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES | JSON_THROW_ON_ERROR) . "\n";
         } else {
             if ($repairFeedback !== null) {
@@ -868,6 +934,32 @@ final readonly class WorkflowPipelineCommand
         }
 
         return $projection->attention !== null || $repairFeedback !== null ? 1 : 0;
+    }
+
+    /**
+     * A complete pipeline is finished through `finish`, unless finish already closed the Run:
+     * a closed Run is frozen (#1237), so nothing is left to do for it.
+     *
+     * @return array{0: string, 1: string}
+     */
+    private function completeStep(string $taskId): array
+    {
+        if (ClosedRunRecord::find($this->rootPath, $taskId) !== null) {
+            return ['none', RunPolicyEvaluation::KIND_NONE];
+        }
+
+        return ['agent-loop finish ' . $taskId, RunPolicyEvaluation::KIND_COMMAND];
+    }
+
+    /** The same status words `pipeline status` reports, so a JSON consumer of `pipeline run` sees drift without the text output. */
+    private function transitionStatus(ExecutionProjection $projection, bool $candidateChanged): string
+    {
+        return match (true) {
+            $candidateChanged => 'candidate_changed',
+            $projection->complete() => 'complete',
+            $projection->attention !== null => 'waiting_for_attention',
+            default => 'in_progress',
+        };
     }
 
     /** @param list<string>|null $candidateFiles */

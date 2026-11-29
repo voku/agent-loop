@@ -1,0 +1,38 @@
+{
+    "id": "finding.2026-11-29.35784e",
+    "task_id": "GH-1225-DIAG",
+    "session": "2026-11-29-gh-1225-diag-r2-d71a84b9",
+    "created_at": "2026-11-29T02:56:29+00:00",
+    "created_by": "claude",
+    "scope": [
+        "src/Init/InitConfigLoader.php",
+        "src/Init/InitMapSettings.php",
+        "src/Workflow/FocusedTestPathPattern.php",
+        "src/Workflow/TaskContractStore.php",
+        "tests/InitConfigLoaderTest.php",
+        "tests/FocusedTestPathPatternTest.php",
+        "tests/FocusedTestScopeExtensionTest.php",
+        "CHANGELOG.md"
+    ],
+    "observation": "Configured .agent-loop/init.json values reached one-line [OK]/[WARN]/[FAIL] CLI output unescaped in five separate places across four changes: recall.document_manifests paths (PR #1224, fixed in #1261), runtime.container keys (#1261 review), contract.focused_test_paths globs (PR #1264 review), map.languages names (GH-1225-DIAG, reproduced on 346b2b3), and paths.* roots printed by setup status/validate (InitStatusCommand.php:191, reproduced by the GH-1225-DIAG blindspot review and still open). Each fix escaped one value at its source; each later reader repeated the raw interpolation.",
+    "evidence": [
+        {
+            "type": "test_result",
+            "command": "composer ci",
+            "summary": "Observed passed with exit code 0 for implementation sha256:9699a201602c160268d663b0687fc7029d2db597a9590a4882b287bb7a324656."
+        },
+        {
+            "type": "manual_verification",
+            "summary": "Exact blind-spot report acknowledged: sha256:30367ac3726dd1a3773fc6a13c4012ca5bb42bb75b343386f3ce10aab1fe81f8."
+        }
+    ],
+    "hypothesis": "Escaping per value at each source does not hold as new config readers and status lines are added; a structural choke point for each output channel prevents the next manifestation.",
+    "validated_conclusion": "Escaping every warning at InitConfigLoader::load() closed the warning channel for current and future readers (probe-verified), while the separate status-line channel (paths.* roots) still forges lines. Treat config-derived text in CLI lines as one defect class: fix it at the channel's single aggregation point, add a forged-line regression test per channel, and do not claim coverage beyond the escaped channel.",
+    "confidence": "high",
+    "validation_status": "validated",
+    "status": "archived",
+    "sensitivity": "public",
+    "status_reason": "Resolved in code: configured paths.* roots are printed as escaped single lines in setup status/validate (#1282 GH-1225-PATHS) and setup doctor/sync commands (#1299 GH-1225-REST). Dream review 2026-11-29.",
+    "status_changed_by": "Lars Moelleken",
+    "status_changed_at": "2026-11-29T10:44:39+00:00"
+}

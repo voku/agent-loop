@@ -65,13 +65,15 @@ eight files per role and an `omitted` count. For a class, references to its
 methods and properties count too. A short class name resolves only when exactly
 one class, interface, trait or enum carries it. A function name resolves to the
 global function of that name; without one it resolves only when exactly one
-namespaced function carries it. Otherwise the row abstains as
-`target_ambiguous`. When the Contract is approved each path carries
-`in_contract_scope`; the Contract is not changed. An unresolved or ambiguous
-target abstains on its own row; a missing or stale Map abstains for the whole
-projection, as does a source edit while the evidence was being read
-(`evidence_became_stale`) or an owner failure (`projection_failed`), and
-neither changes the `enter` result. A file with no recorded references is missing evidence, not proof
+namespaced function carries it. A target that matches several candidates
+abstains on its own row as `target_ambiguous`, one that matches none as
+`target_unresolved`. When the Contract is approved each path carries
+`in_contract_scope`; the Contract is not changed. A missing or stale Map
+(`map_not_current`), a source edit while the evidence was being read
+(`evidence_became_stale`) or an agent-map failure while building it
+(`projection_failed`) abstains for the whole projection; none of these, and no
+per-target abstention, changes the `enter` result. A failure reading Loop's own
+Contract is a Loop error and fails `enter` like any other read of that store. A file with no recorded references is missing evidence, not proof
 that nothing depends on the symbol. The projection has authority `none`: it is
 a list of files to read, and choosing scope or requesting a Contract revision
 stays with the host and the human approval boundary.
@@ -159,12 +161,16 @@ If implementation changes after the fresh-context reviews passed, either after
 the execution pipeline completed or while it waits at the deterministic `verify`
 stage, recovery keeps the same Run, approved Contract revision and execution
 plan. Loop never carries the earlier reviews over to the changed content:
-`pipeline status` and `pipeline run` report `candidate_changed` with the observed
-`workspace_candidate`, and the close gate (`finish`, `workflow status`) blocks at
+`pipeline status` and `pipeline run` report `"status": "candidate_changed"` in
+their JSON, with the observed `workspace_candidate` when the change can be
+recovered, and the close gate (`finish`, `workflow status`) blocks at
 the execution review gate with a reason naming both candidates and the exact
 recovery command. A Run waiting at `verify` is compared only when `--workspace`
 names where the candidate lives; a completed Run is compared in the owner
-checkout, where it closes. Recovery is never named when it would reopen build on
+checkout, where it closes. A bare `pipeline run` at `verify` compares the owner
+checkout and still fails with `CANDIDATE_MISMATCH` when that checkout does not
+hold the reviewed candidate; the message names `--workspace` for a candidate in
+another worktree and `pipeline status --workspace .` for the recovery route. Recovery is never named when it would reopen build on
 the wrong content; these cases get host work instead:
 
 - The compared workspace still holds the base (the owner checkout on its approved
@@ -172,11 +178,40 @@ the wrong content; these cases get host work instead:
   to be adopted from its worktree.
 - The workspace holds base content again on a path the reviewed candidate changed,
   for example an unadopted candidate next to an unrelated owner-checkout edit:
-  adopt the reviewed candidate, or restore those paths, first.
+  adopt the reviewed candidate, or restore those paths, first. The host work
+  still names the observed candidate: when the revert is intended, run the
+  `agent-loop pipeline recover <task-id> --candidate <observed>` command it
+  shows (with `--workspace` when one was compared), which reopens build for
+  fresh reviews of the reverted content.
 - An in-scope change in an owner checkout that also holds unrelated files outside
   the scope: recovery would refuse those files, so set them aside or recover from
   a clean candidate worktree with `--workspace`.
+- A separate candidate worktree changed paths outside the approved scope, next to
+  or instead of an in-scope change (`changed_outside_scope`): the host work lists
+  those paths and names no recovery, which would refuse them. Revert those paths
+  in that worktree, or supersede the Contract with
+  `agent-loop workflow plan <task-id> --by <actor> --supersede --add-scope <path>`.
 - The Run already recorded its Learning decision: start a new Contract revision.
+
+One case is not a changed candidate at all. After a squash merge, the owner
+checkout's committed `HEAD` can hold every reviewed change next to other
+committed work on the same files, such as another task's changelog entry. Loop
+reports `merged_with_other_work` and names no recovery when three things hold:
+the scope has no uncommitted change, every path the candidate changed is in
+scope, and `HEAD`'s version of each such path is the reviewed version with lines
+only inserted. Loop instead names a commit that has exactly the reviewed tree on
+the governed base. It writes that commit itself, and no ref points at it.
+Finish there and switch back:
+
+```bash
+git switch --detach <commit> && agent-loop finish <task-id>
+git switch -
+```
+
+A merge that removes or rewrites a reviewed line is still a changed candidate.
+The canonical order avoids this case altogether. Once verify and the exact-head
+CI of the pull request pass, run `finish` (review acknowledgement and Learning)
+at the reviewed head, then merge.
 
 Loop does not recover on its own; the owner supplies the content-addressed
 candidate to:
@@ -187,7 +222,11 @@ agent-loop pipeline recover <task-id> --candidate <git-tree-v1-revision>
 
 Loop verifies that claim against the current workspace, compares it with the
 accepted candidate and checks every changed path against the approved Contract
-scope. An unchanged candidate leaves the pipeline complete. A changed,
+scope. When the comparison itself cannot run, close stays blocked. If the
+governed base commit is no longer in the repository (for example after a
+shallow clone or rewritten history), the close-readiness detail names that
+commit and how to restore it (`git fetch origin <base-commit>`), then run
+`finish` again. An unchanged candidate leaves the pipeline complete. A changed,
 in-scope candidate appends a recovery record and reopens at a new `build`
 attempt. Historical results remain available for audit, but results accepted
 before recovery cannot satisfy the reopened attempt.
@@ -225,6 +264,25 @@ Examples of the kinds of next step `finish` may expose include:
 The exact gate set and ordering are executable policy and may evolve. Keeping
 that list in prose previously drifted, so this document intentionally does not
 enumerate it.
+
+### A closed Run is final
+
+Once `finish` closed a Run (its verification receipt and durable Learning
+decision record one implementation snapshot of that Run), the Run is frozen. A
+later edit in the owner checkout leaves `workflow status`, `pipeline status` and
+`pipeline run` complete with next action `none`: no recovery, no supersede
+route, no stale receipt. `enter` does not reopen the closed Session or start a
+superseding receipt, and `workflow close` answers `already_closed` without
+inspecting the workspace again. The manifest's `references.closure` names the
+closed Run and, as `amendment_action`, the way to change it: a new Contract
+revision with `workflow plan <task> ... --supersede`, approved like any other
+revision, which gets a new Run and new evidence.
+
+The freeze is a comparison of persisted records only. It no longer applies, and
+the ordinary currentness checks run again, when the Contract revision or digest
+changed after close, a newer Run exists, the Run was retired, its Session is no
+longer done, or the receipt or Learning decision does not bind to the Run id,
+revision, Contract digest and implementation snapshot.
 
 ## Validation Evidence
 
@@ -307,6 +365,50 @@ required authority for that revision; let `enter` reconcile old Run/Session/
 Recall working state rather than manipulating those stores from host prose.
 
 Resume from persisted lifecycle state, not from an agent's remembered phase.
+
+### Continuing a Run under a carried approval
+
+A revision that only carries the human approval of an open Run (a focused-test
+scope extension, see [humans](humans.md)) continues that Run instead of
+replacing it (#1263). `workflow plan` keeps the Run's Session open, and the next
+`enter` reports `"run_transition": "continued"`: the Run keeps its id, its
+Session and its execution plan, and the execution state keeps its stage,
+attempt and history. `run.json` advances to the carried revision, records the
+revision and source the execution plan stays bound to as `execution_anchor`,
+and appends one `carried_revisions` entry naming the human approval it repeats,
+the scope it added, the globs that admitted it and `new_human_approval: false`.
+The plan, state, StageResults and Attention resolutions are never rewritten; a
+stage bundle carries the plan's revision with the carried revision's scope and
+validation. The Run directory keeps the Contract snapshot and Recall input of
+the revision it left under `carried/rev-NNN/`. The manifest shows the step as
+`references.run_continuation`.
+
+Evidence bound to the Contract revision or the implementation snapshot is
+gathered again for the grown scope: the implementation snapshot, finish
+validation and the review acknowledgement. A pre-review validation pass is
+reused only for an identical candidate and environment identity.
+
+`enter` refuses the carried revision, before it allocates a Session and without
+changing `run.json`, when the Run was retired or closed, when the revision's
+approval or carried-from revision is not the one the Run works under, when its
+intent differs, when it adds a path no committed focused-test glob admits, when
+an intermediate revision does not carry the same approval, when the Run already
+recorded its Learning decision (`workflow plan` then writes an ordinary candidate
+instead). While the Run keeps its Session, `enter` also refuses when the kept
+execution plan no longer fits the carried revision: the plan is not bound to the
+Run, an execution profile other than the plan's is selected for the carried
+revision, or a human resolution of its pending Attention is recorded but not yet
+applied. A revision that carries a newer human approval than the Run's, a
+revision with its own approval, and a Run whose Session was dropped are replaced
+as before; a replacement gets a new plan, so the kept-plan refusals never stop it.
+
+An Attention card reviewed before the carry pins the scope it showed: resolving
+it after the continuation fails with `ATTENTION_RESOLUTION_STALE` until the card
+is read again for the grown scope.
+
+A fast-path scope baseline is re-bound to the carried revision without the paths
+the carry added to the scope, so editing a carried test file is not reported as
+an undeclared fast-path change.
 
 ## Core Invariants
 

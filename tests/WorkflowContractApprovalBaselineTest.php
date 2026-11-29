@@ -7,6 +7,7 @@ namespace voku\AgentLoop\Tests;
 use PHPUnit\Framework\TestCase;
 use voku\AgentLoop\Workflow\TaskContract;
 use voku\AgentLoop\Workflow\WorkflowContractApprovalPresentation;
+use voku\AgentLoop\Workflow\WorkflowDecisionCardFactory;
 
 final class WorkflowContractApprovalBaselineTest extends TestCase
 {
@@ -64,7 +65,63 @@ final class WorkflowContractApprovalBaselineTest extends TestCase
         self::assertNull($delta['previous_approved_by'] ?? null);
     }
 
-    private function contract(string $status, ?string $approvedBy, ?string $approvedAt): TaskContract
+    public function testBaseCommitOnlyRevisionNamesBothCommitsInsteadOfClaimingNoChange(): void
+    {
+        $previous = $this->contract(TaskContract::SUPERSEDED, null, null, '74e676e6');
+        $candidate = $this->contract(TaskContract::CANDIDATE, null, null, '5284e3e6');
+        $presentation = new WorkflowContractApprovalPresentation($candidate, $previous, 'approve');
+        $delta = $presentation->revisionDelta();
+
+        self::assertNotNull($delta);
+        self::assertSame(['from' => '74e676e6', 'to' => '5284e3e6'], $delta['base_commit_change']);
+        self::assertFalse($delta['empty']);
+        self::assertSame([], $delta['lists']);
+
+        $root = sys_get_temp_dir() . '/agent-loop-base-commit-' . bin2hex(random_bytes(4));
+        mkdir($root, 0o777, true);
+        $card = WorkflowDecisionCardFactory::forRoot($root)->contractApproval($presentation)->toArray();
+
+        self::assertSame('supersedes_draft', $card['why_now']['kind']);
+        self::assertSame(['Base commit changed: 74e676e6 -> 5284e3e6'], $card['why_now']['changes']);
+        self::assertStringNotContainsString('No Contract field changed', implode("\n", $card['why_now']['changes']));
+    }
+
+    public function testTagsOnlyRevisionNamesTheTagChange(): void
+    {
+        $presentation = new WorkflowContractApprovalPresentation(
+            $this->contract(TaskContract::CANDIDATE, null, null, '74e676e6', ['risk:high']),
+            $this->contract(TaskContract::SUPERSEDED, null, null, '74e676e6', ['fast_path', 'risk:high']),
+            'approve',
+        );
+        $delta = $presentation->revisionDelta();
+
+        self::assertNotNull($delta);
+        self::assertSame(['Tags' => ['added' => [], 'removed' => ['fast_path']]], $delta['lists']);
+        self::assertFalse($delta['empty']);
+
+        $root = sys_get_temp_dir() . '/agent-loop-tags-delta-' . bin2hex(random_bytes(4));
+        mkdir($root, 0o777, true);
+        $card = WorkflowDecisionCardFactory::forRoot($root)->contractApproval($presentation)->toArray();
+
+        self::assertSame(['Tags: - fast_path'], $card['why_now']['changes']);
+    }
+
+    public function testUnchangedBaseCommitIsNotReportedAsAChange(): void
+    {
+        $presentation = new WorkflowContractApprovalPresentation(
+            $this->contract(TaskContract::CANDIDATE, null, null, '74e676e6'),
+            $this->contract(TaskContract::SUPERSEDED, null, null, '74e676e6'),
+            'approve',
+        );
+        $delta = $presentation->revisionDelta();
+
+        self::assertNotNull($delta);
+        self::assertNull($delta['base_commit_change']);
+        self::assertTrue($delta['empty']);
+    }
+
+    /** @param list<string> $tags */
+    private function contract(string $status, ?string $approvedBy, ?string $approvedAt, ?string $baseCommit = null, array $tags = []): TaskContract
     {
         return new TaskContract(
             taskId: 'APPROVAL-BASELINE',
@@ -80,6 +137,8 @@ final class WorkflowContractApprovalBaselineTest extends TestCase
             plannedBy: 'planner',
             approvedBy: $approvedBy,
             approvedAt: $approvedAt,
+            baseCommit: $baseCommit,
+            tags: $tags,
         );
     }
 }

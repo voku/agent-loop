@@ -59,7 +59,7 @@ final class InitWizardCommandTest extends TestCase
         self::assertSame($first, $second);
         $payload = json_decode($first, true, 512, JSON_THROW_ON_ERROR);
         self::assertSame(InitWizardCommand::SCHEMA, $payload['schema']);
-        self::assertSame(2, $payload['version']);
+        self::assertSame(3, $payload['version']);
         $order = array_merge(array_column($payload['questions'], 'order', 'id'), array_column($payload['skipped'], 'order', 'id'));
         asort($order);
         self::assertSame(InitWizardCommand::QUESTION_IDS, array_keys($order), 'Asked and skipped questions keep their fixed positions.');
@@ -122,6 +122,35 @@ final class InitWizardCommandTest extends TestCase
         $questions = array_column($wizard['questions'], null, 'id');
         self::assertSame([], $questions['map.paths']['default']);
         self::assertSame('no_evidence', $questions['map.paths']['default_source']);
+    }
+
+    public function testPersistedMapPathsAreShownAndChangedOnlyAsAReviewedFragment(): void
+    {
+        $this->writePhpProject();
+        mkdir($this->root . '/tests', 0o775, true);
+        mkdir($this->root . '/.agent-loop', 0o775, true);
+        $configPath = $this->root . '/.agent-loop/init.json';
+        file_put_contents($configPath, '{"map":{"paths":["src"]}}');
+
+        $wizard = new InitWizardCommand($this->root);
+        $question = array_column($wizard->inspect()['questions'], null, 'id')['map.paths'];
+        self::assertSame(['src'], $question['current']);
+        self::assertSame('.agent-loop/init.json', $question['current_source']);
+
+        $proposal = $wizard->inspect(['map.paths' => ['src', 'tests']]);
+
+        self::assertSame([[
+            'id' => 'map.paths',
+            'target' => '.agent-loop/init.json',
+            'pointer' => '/map/paths',
+            'before' => ['src'],
+            'before_source' => '.agent-loop/init.json',
+            'after' => ['src', 'tests'],
+            'apply' => ['status' => 'manual_review', 'fragment' => ['map' => ['paths' => ['src', 'tests']]]],
+            'requires_confirmation' => true,
+        ]], $proposal['changes']);
+        self::assertSame('{"map":{"paths":["src"]}}', file_get_contents($configPath), 'The wizard proposes but never writes init.json.');
+        self::assertSame([], $proposal['file_changes']);
     }
 
     public function testAnswersEqualToCurrentValuesProduceNoChanges(): void
@@ -250,23 +279,6 @@ final class InitWizardCommandTest extends TestCase
         self::assertSame(1, $this->runWizard(['--format=text'])[0]);
     }
 
-    public function testPathsOnlyKeepsEffectiveFallbackUntilLanguagesAreAccepted(): void
-    {
-        $this->writePhpProject();
-        $this->writeJavaScriptProject();
-
-        $wizard = new InitWizardCommand($this->root);
-        $paths = $wizard->inspect(['map.paths' => ['src', 'lib']]);
-        self::assertSame([], $paths['changes']);
-        self::assertSame("vendor/bin/agent-loop map build --paths='src,lib'", $paths['next_actions'][0]['command']);
-        self::assertSame(['php', 'typescript'], array_column($paths['questions'], null, 'id')['map.languages']['default']);
-
-        $accepted = $wizard->inspect(['map.paths' => ['src', 'lib'], 'map.languages' => ['action' => 'recommended']]);
-        self::assertSame(['map' => ['languages' => ['php', 'typescript']]], $accepted['changes'][0]['apply']['fragment']);
-        self::assertSame("vendor/bin/agent-loop map build --paths='src,lib' --languages='php,typescript'", $accepted['next_actions'][0]['command']);
-        self::assertDirectoryDoesNotExist($this->root . '/.agent-loop');
-    }
-
     public function testMapBuildCommandKeepsConfiguredLanguagesAndQuotesItsValues(): void
     {
         $this->writePhpProject();
@@ -277,7 +289,8 @@ final class InitWizardCommandTest extends TestCase
 
         $configured = (new InitWizardCommand($this->root))->inspect(['map.paths' => ['src']]);
         self::assertSame("vendor/bin/agent-loop map build --paths='src'", $configured['next_actions'][0]['command'], 'An unanswered language question must not override init.json.');
-        self::assertSame([], $configured['changes']);
+        self::assertSame(['map.paths'], array_column($configured['changes'], 'id'));
+        self::assertSame(['map' => ['paths' => ['src']]], $configured['changes'][0]['apply']['fragment']);
 
         $answered = (new InitWizardCommand($this->root))->inspect(['map.paths' => ['src', 'lib'], 'map.languages' => ['typescript', 'php']]);
         self::assertSame("vendor/bin/agent-loop map build --paths='src,lib' --languages='php,typescript'", $answered['next_actions'][0]['command']);
@@ -285,6 +298,75 @@ final class InitWizardCommandTest extends TestCase
         file_put_contents($this->root . '/.agent-loop/init.json', '{"map": {"languages": ["php", "typescript"]}}');
         $narrowed = (new InitWizardCommand($this->root))->inspect(['map.paths' => ['src'], 'map.languages' => ['php']]);
         self::assertSame("vendor/bin/agent-loop map build --paths='src' --languages='php'", $narrowed['next_actions'][0]['command'], 'Narrowing must be explicit; map build would otherwise add the configured languages.');
+    }
+
+    /**
+     * The emitted command is executed, not only compared as a string: it must
+     * build a PHPStan-backed map of the answered scope (#1217 item 2).
+     */
+    public function testTheEmittedMapBuildCommandBuildsAPhpStanBackedMap(): void
+    {
+        $package = dirname(__DIR__);
+        if (!is_file($package . '/vendor/phpstan/phpstan/phpstan.phar')) {
+            self::markTestSkipped('phpstan/phpstan is not installed.');
+        }
+        mkdir($this->root . '/src', 0o775, true);
+        mkdir($this->root . '/tests', 0o775, true);
+        file_put_contents($this->root . '/composer.json', json_encode(['autoload' => ['psr-4' => ['Fixture\\' => 'src/']]], JSON_THROW_ON_ERROR));
+        file_put_contents($this->root . '/src/Contract.php', "<?php\n\ndeclare(strict_types=1);\n\nnamespace Fixture;\n\nfinal class Contract\n{\n    public function __construct(public ?string \$baseCommit = null)\n    {\n    }\n}\n");
+        file_put_contents($this->root . '/src/Store.php', "<?php\n\ndeclare(strict_types=1);\n\nnamespace Fixture;\n\nfinal class Store\n{\n    public function create(string \$base): Contract\n    {\n        return new Contract(\$base);\n    }\n}\n");
+        file_put_contents($this->root . '/tests/StoreTest.php', "<?php\n\ndeclare(strict_types=1);\n\nnamespace Fixture;\n\nfinal class StoreTest\n{\n    public function run(): ?string\n    {\n        return (new Store())->create('x')->baseCommit;\n    }\n}\n");
+
+        $result = (new InitWizardCommand($this->root))->inspect(['map.paths' => ['src', 'tests']]);
+        $command = $result['next_actions'][0]['command'];
+        self::assertSame("vendor/bin/agent-loop map build --paths='src,tests'", $command);
+
+        // The fixture has no vendor/, so run this package's CLI in its place.
+        $executable = escapeshellarg(PHP_BINARY) . ' ' . escapeshellarg($package . '/bin/agent-loop');
+        self::assertStringStartsWith('vendor/bin/agent-loop ', $command);
+        $process = proc_open(
+            $executable . substr($command, strlen('vendor/bin/agent-loop')),
+            [1 => ['pipe', 'w'], 2 => ['pipe', 'w']],
+            $pipes,
+            $this->root,
+        );
+        self::assertIsResource($process);
+        $stdout = (string) stream_get_contents($pipes[1]);
+        $stderr = (string) stream_get_contents($pipes[2]);
+        fclose($pipes[1]);
+        fclose($pipes[2]);
+        self::assertSame(0, proc_close($process), $stdout . $stderr);
+        self::assertStringContainsString('Wrote 3 file(s)', $stdout);
+
+        $symbols = json_decode((string) file_get_contents($this->root . '/.agent-loop/map/php-symbols.json'), true, 512, JSON_THROW_ON_ERROR);
+        self::assertSame('simple-php-code-parser+phpstan', $symbols['backend']);
+        self::assertSame(['src', 'tests'], $symbols['fingerprint']['semantic_scope']['paths']);
+        $relations = json_decode((string) file_get_contents($this->root . '/.agent-loop/map/php-relations.json'), true, 512, JSON_THROW_ON_ERROR);
+        $resolved = array_values(array_filter(
+            $relations['relations'],
+            static fn (array $relation): bool => $relation['resolution'] === 'phpstan_resolved'
+                && $relation['file'] === 'tests/StoreTest.php',
+        ));
+        self::assertNotSame([], $resolved, 'The cross-file call and property access are resolved by PHPStan.');
+        self::assertContains('property:Fixture\Contract::$baseCommit', array_merge(...array_column($resolved, 'target_ids')));
+    }
+
+    public function testPathsOnlyKeepsEffectiveFallbackUntilLanguagesAreAccepted(): void
+    {
+        $this->writePhpProject();
+        $this->writeJavaScriptProject();
+
+        $wizard = new InitWizardCommand($this->root);
+        $paths = $wizard->inspect(['map.paths' => ['src', 'lib']]);
+        self::assertSame(['map.paths'], array_column($paths['changes'], 'id'));
+        self::assertSame("vendor/bin/agent-loop map build --paths='src,lib'", $paths['next_actions'][0]['command']);
+        self::assertSame(['php', 'typescript'], array_column($paths['questions'], null, 'id')['map.languages']['default']);
+
+        $accepted = $wizard->inspect(['map.paths' => ['src', 'lib'], 'map.languages' => ['action' => 'recommended']]);
+        self::assertSame(['map.languages', 'map.paths'], array_column($accepted['changes'], 'id'));
+        self::assertSame(['map' => ['languages' => ['php', 'typescript']]], $accepted['changes'][0]['apply']['fragment']);
+        self::assertSame("vendor/bin/agent-loop map build --paths='src,lib' --languages='php,typescript'", $accepted['next_actions'][0]['command']);
+        self::assertDirectoryDoesNotExist($this->root . '/.agent-loop');
     }
 
     public function testAnInvalidLanguageDeclarationIsRepairedAndNotTreatedAsPhp(): void
@@ -308,6 +390,51 @@ final class InitWizardCommandTest extends TestCase
         self::assertSame(['map.languages', 'prompting.language'], array_column($withLanguage['changes'], 'id'), 'The repair is still offered next to the blocked language change.');
         self::assertSame('prerequisite_required', $withLanguage['changes'][1]['apply']['status']);
         self::assertStringContainsString('init.json warnings', $withLanguage['changes'][1]['apply']['prerequisite']);
+    }
+
+    public function testAnInvalidPromptingLanguageIsOfferedAsARepairEvenForTheDefault(): void
+    {
+        $this->writePhpProject();
+        mkdir($this->root . '/.agent-loop', 0o775, true);
+        file_put_contents($this->root . '/.agent-loop/init.json', '{"prompting": {"language": "de_DE"}}');
+
+        foreach (['en', ['action' => 'keep'], ['action' => 'recommended'], 'de'] as $answer) {
+            $changes = (new InitWizardCommand($this->root))->inspect(['prompting.language' => $answer])['changes'];
+            self::assertSame(['prompting.language'], array_column($changes, 'id'), 'Before #1217 an answer equal to the built-in default proposed nothing and the bad tag stayed.');
+            self::assertSame('de_DE', $changes[0]['before'], 'The repair names what the file stores, not the built-in default.');
+            self::assertSame('invalid_config', $changes[0]['before_source']);
+            self::assertSame('manual_review', $changes[0]['apply']['status']);
+            self::assertSame(['prompting' => ['language' => $changes[0]['after']]], $changes[0]['apply']['fragment']);
+        }
+
+        file_put_contents($this->root . '/.agent-loop/init.json', '{"prompting": {"language": "en"}}');
+        self::assertSame([], (new InitWizardCommand($this->root))->inspect(['prompting.language' => 'en'])['changes'], 'A valid tag that matches still proposes nothing.');
+    }
+
+    public function testTheNextStepDoesNotCallKeepingAnInvalidPromptingLanguageANoOp(): void
+    {
+        $this->writePhpProject();
+        mkdir($this->root . '/.agent-loop', 0o775, true);
+        file_put_contents($this->root . '/.agent-loop/init.json', '{"prompting": {"language": "de_DE"}}');
+
+        // Answer every earlier question, then read the step a host relays for prompting.language.
+        $answered = [];
+        do {
+            $step = (new InitWizardCommand($this->root))->next($answered)['step'];
+            self::assertIsArray($step);
+            if ($step['id'] !== 'prompting.language') {
+                $answered[$step['id']] = $step['required'] ? ['action' => 'recommended'] : InitWizardCommand::SKIP;
+            }
+        } while ($step['id'] !== 'prompting.language');
+        $effects = array_column($step['actions'], 'effect', 'action');
+
+        self::assertSame($step['consequence'], $effects['keep'], 'Keeping the built-in default repairs init.json, as the answers result proposes.');
+        self::assertSame($step['consequence'], $effects['recommended']);
+
+        file_put_contents($this->root . '/.agent-loop/init.json', '{"prompting": {"language": "en"}}');
+        $valid = (new InitWizardCommand($this->root))->next($answered)['step'];
+        self::assertIsArray($valid);
+        self::assertSame('No change.', array_column($valid['actions'], 'effect', 'action')['keep'], 'A valid stored language that is kept still changes nothing.');
     }
 
     public function testAnUnreadableInitJsonIsReportedAsInvalidNotAsUnconfiguredOrAsItsOwnSource(): void
@@ -337,7 +464,8 @@ final class InitWizardCommandTest extends TestCase
 
         self::assertSame(['php', 'typescript'], array_column($result['questions'], null, 'id')['map.languages']['default'], 'The proposal is still the recommendation.');
         self::assertSame("vendor/bin/agent-loop map build --paths='src,lib'", $result['next_actions'][0]['command'], 'Without a map.languages answer the build indexes what a later plain map build indexes.');
-        self::assertSame([], $result['changes']);
+        self::assertSame(['map.paths'], array_column($result['changes'], 'id'));
+        self::assertSame(['map' => ['paths' => ['src', 'lib']]], $result['changes'][0]['apply']['fragment']);
     }
 
     public function testRepairingAnInvalidLanguageDeclarationShowsTheStoredValueAsBefore(): void
@@ -361,7 +489,8 @@ final class InitWizardCommandTest extends TestCase
         self::assertSame(0, $exit);
         self::assertStringContainsString($warning, implode("\n", json_decode($stdout, true, 512, JSON_THROW_ON_ERROR)['warnings']));
 
-        foreach ([[['personal.language' => 'de'], 2], [['prompting.language' => 'de'], 1]] as [$answers, $version]) {
+        // A skipped answer sets nothing, so it needs no warning (#1217).
+        foreach ([[['personal.language' => 'de'], 2], [['prompting.language' => 'de'], 1], [['personal.language' => ['action' => 'skip']], 1]] as [$answers, $version]) {
             [, $stdout] = $this->runWizard(['--answers=' . $this->answersFile($answers, $version)]);
             self::assertStringNotContainsString($warning, $stdout);
         }
@@ -371,12 +500,29 @@ final class InitWizardCommandTest extends TestCase
     {
         $this->writePhpProject();
         mkdir($this->root . '/my src', 0o775, true);
+        mkdir($this->root . '/.source', 0o775, true);
         symlink(sys_get_temp_dir(), $this->root . '/outside-link');
         foreach (['my src', 'outside-link', 'src;id', '-src'] as $path) {
             [$exit, , $stderr] = $this->runWizard(['--answers=' . $this->answersFile(['map.paths' => [$path]])]);
             self::assertSame(1, $exit, $path);
-            self::assertStringContainsString('is not an existing project-relative directory', $stderr);
+            self::assertStringContainsString('map.paths is invalid', $stderr);
         }
+
+        [$exit, $stdout, $stderr] = $this->runWizard(['--answers=' . $this->answersFile(['map.paths' => ['.source']])]);
+        self::assertSame(0, $exit, $stderr);
+        self::assertSame(['.source'], json_decode($stdout, true, 512, JSON_THROW_ON_ERROR)['answers']['map.paths']);
+    }
+
+    public function testMapPathsRejectAgentMapDefaultExcludedDirectories(): void
+    {
+        $this->writePhpProject();
+        mkdir($this->root . '/vendor', 0o775, true);
+        file_put_contents($this->root . '/vendor/Dependency.php', "<?php\n");
+
+        [$exit, , $stderr] = $this->runWizard(['--answers=' . $this->answersFile(['map.paths' => ['vendor']])]);
+
+        self::assertSame(1, $exit);
+        self::assertStringContainsString('excluded by agent-map default source exclusions', $stderr);
     }
 
     public function testSetupAndInitRouteToTheSameWizard(): void

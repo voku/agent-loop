@@ -68,7 +68,7 @@ final class RepositoryActivationTest extends TestCase
 
         self::assertSame('.githooks', $activation->gitHooksDirectory());
         self::assertSame(
-            'vendor/bin/agent-loop init sync-githooks --hooks-dir=.githooks',
+            'vendor/bin/agent-loop setup sync-githooks --hooks-dir=.githooks',
             $activation->syncGitHooksCommand(),
         );
     }
@@ -83,7 +83,7 @@ final class RepositoryActivationTest extends TestCase
 
         self::assertSame(PackageResources::GIT_HOOKS, $activation->gitHooksDirectory());
         self::assertSame(
-            'bin/agent-loop init sync-githooks --hooks-dir=' . PackageResources::GIT_HOOKS . ' --commit-template=.gitmessage --adopt-existing',
+            'bin/agent-loop setup sync-githooks --hooks-dir=' . PackageResources::GIT_HOOKS . ' --commit-template=.gitmessage --adopt-existing',
             $activation->syncGitHooksCommand(),
         );
     }
@@ -97,7 +97,7 @@ final class RepositoryActivationTest extends TestCase
         );
 
         self::assertSame(
-            'vendor/bin/agent-loop init sync-githooks --hooks-dir=.githooks',
+            'vendor/bin/agent-loop setup sync-githooks --hooks-dir=.githooks',
             (new RepositoryActivation($this->root))->syncGitHooksCommand(),
         );
     }
@@ -184,10 +184,10 @@ final class RepositoryActivationTest extends TestCase
 
         $rendered = $this->renderedChecks(new RepositoryActivation($this->root));
         self::assertStringContainsString(
-            'run bin/agent-loop init sync-githooks --hooks-dir=' . PackageResources::GIT_HOOKS . ' --commit-template=.gitmessage --adopt-existing',
+            'run bin/agent-loop setup sync-githooks --hooks-dir=' . PackageResources::GIT_HOOKS . ' --commit-template=.gitmessage --adopt-existing',
             $rendered,
         );
-        self::assertStringNotContainsString('vendor/bin/agent-loop init sync-githooks', $rendered);
+        self::assertStringNotContainsString('vendor/bin/agent-loop setup sync-githooks', $rendered);
     }
 
     public function testRepositoryWithoutGitHookPolicyReportsNoGitIntegration(): void
@@ -231,6 +231,46 @@ final class RepositoryActivationTest extends TestCase
         $this->gitRepositoryWithHookPolicy();
 
         self::assertStringNotContainsString('Git hook rules:', $this->renderedChecks(new RepositoryActivation($this->root)));
+    }
+
+    public function testDeclaredPostCommitChecksWarnUntilTheManagedHookIsInstalled(): void
+    {
+        $this->gitRepositoryWithHookPolicy();
+        file_put_contents($this->root . '/.agent-loop/githooks.json', (string) json_encode([
+            'post_commit' => ['checks' => [['name' => 'objects', 'command' => 'true']]],
+        ], \JSON_THROW_ON_ERROR));
+        $activation = new RepositoryActivation($this->root);
+
+        // An install from before the wrapper existed: nothing at the hook path.
+        self::assertStringContainsString('post_commit checks are declared but .githooks/post-commit is not installed, so they never run', $this->renderedChecks($activation));
+
+        // A project's own kept hook: the advice must converge, not just repeat sync.
+        mkdir($this->root . '/.githooks', 0o775, true);
+        file_put_contents($this->root . '/.githooks/post-commit', "#!/usr/bin/env bash\necho hand-written\n");
+        $kept = $this->renderedChecks($activation);
+        self::assertStringContainsString('is not the managed hook, so they never run; move its commands to post_commit.checks, delete it, then run', $kept);
+
+        copy(\voku\AgentLoop\PackageResources::gitHooksRoot() . '/post-commit', $this->root . '/.githooks/post-commit');
+        self::assertStringContainsString('Git hooks: post-commit runs 1 post_commit check(s)', $this->renderedChecks($activation));
+    }
+
+    public function testAProjectWithoutPostCommitChecksIsNeverFlaggedForItsOwnHook(): void
+    {
+        $this->gitRepositoryWithHookPolicy();
+        mkdir($this->root . '/.githooks', 0o775, true);
+        file_put_contents($this->root . '/.githooks/post-commit', "#!/usr/bin/env bash\necho hand-written\n");
+
+        self::assertStringNotContainsString('post_commit', $this->renderedChecks(new RepositoryActivation($this->root)));
+    }
+
+    public function testAnInvalidPostCommitEntryIsShownInStatus(): void
+    {
+        $this->gitRepositoryWithHookPolicy();
+        file_put_contents($this->root . '/.agent-loop/githooks.json', (string) json_encode([
+            'post_commit' => ['checks' => [['name' => 'lint', 'type' => 'php-lint']]],
+        ], \JSON_THROW_ON_ERROR));
+
+        self::assertStringContainsString('post_commit is invalid, so no post_commit check runs', $this->renderedChecks(new RepositoryActivation($this->root)));
     }
 
     /**

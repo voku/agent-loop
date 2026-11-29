@@ -1,0 +1,51 @@
+{
+    "id": "proposal.2026-08-14.011",
+    "created_at": "2026-08-14T06:19:13+00:00",
+    "action": "ADD",
+    "source_findings": [
+        "finding.2026-08-14.011"
+    ],
+    "reason": "Running the Learning pipeline for the first time broke the self-dogfood runner, because the runner detected finding evidence by directory rather than by identity and a consolidated finding leaves validated/. The scope is the runner itself, which is the only place this detection exists, and the rule generalises to any evidence check written against a lifecycle-managed artifact's current location.",
+    "remaining_uncertainty": [],
+    "status": "applied",
+    "proposed_by": "consolidation",
+    "approved_by": "voku",
+    "approved_at": "2026-08-14T09:49:11+00:00",
+    "target_type": "memory",
+    "target": "Learning evidence detection",
+    "scope": [
+        "tools/self-shape-dogfood.php"
+    ],
+    "old": null,
+    "new": "Detect learning evidence by finding identity across every findings state directory, not by the directory a finding currently occupies. A MEMORY.md change with no finding evidence fails the gate rather than selecting a status around it.",
+    "boundary": "Applies to gates that infer what a change recorded. It does not change which statuses workflow learn accepts.",
+    "validation": [
+        "php tools/self-shape-dogfood.php"
+    ],
+    "scope_justification": "Running the Learning pipeline for the first time broke the self-dogfood runner, because the runner detected finding evidence by directory rather than by identity and a consolidated finding leaves validated/. The scope is the runner itself, which is the only place this detection exists, and the rule generalises to any evidence check written against a lifecycle-managed artifact's current location.",
+    "learning_decision": "ADD_LEARNING_NOTE",
+    "pattern_key": "evidence.detected.by.identity.not.location",
+    "validation_case": {
+        "given": "a finding that has been consolidated and therefore moved out of findings/validated/",
+        "when": "a gate detects recorded findings by watching only the validated/ directory",
+        "then": "the gate sees no findings for a change whose whole subject was recording them, and selects a status it cannot satisfy"
+    },
+    "applied_by": "Lars Moelleken",
+    "applied_at": "2026-11-29T11:16:45+00:00",
+    "commit": "fcc56948b00d565054177124f7795cd2eed75ed2",
+    "applied_validation": {
+        "command": "grep -F <proposal new> MEMORY.md",
+        "status": "passed",
+        "exit_code": 0,
+        "commit": "fcc56948b00d565054177124f7795cd2eed75ed2",
+        "target_source_ref": "MEMORY.md",
+        "target_content_hash": "b8d503c9fd432588549912ba3af5a09fb6e526bc67584ce371f56b7e124a8231",
+        "summary": "Exact approved wording of proposal.2026-08-14.011 is present in MEMORY.md as of fcc56948b00d565054177124f7795cd2eed75ed2 (Dream follow-up 2026-11-29, maintainer-approved).",
+        "evidence": [
+            "vendor/bin/agent-loop learn validate"
+        ],
+        "reanchored_by": "Lars Moelleken",
+        "reanchored_at": "2026-11-29T14:59:02+00:00",
+        "reanchor_reason": "MEMORY.md row for proposal.2026-08-14.d7d793 rewritten to its corrected wording"
+    }
+}

@@ -1,0 +1,55 @@
+{
+    "id": "proposal.2026-11-29.723d60",
+    "created_at": "2026-11-29T10:45:41+00:00",
+    "action": "ADD",
+    "source_findings": [
+        "finding.2026-11-29.3c6711",
+        "finding.2026-11-29.b3eca7"
+    ],
+    "reason": "Two validated findings from 2026-11-29 governed Runs share one shape: a claim or check was broader than what the code proved. GH-1225-PATHS (3c6711) overstated which printers its escaping covered until a blindspot review asked for an exhaustive probe; GH-1213-UNREADABLE (b3eca7) found a top-level JSON list accepted where an object was required, because the associative decode cannot tell [] from {}.",
+    "remaining_uncertainty": [
+        "Two Runs on one day; the rows are worded as rules, not yet backed by a test or static rule."
+    ],
+    "status": "applied",
+    "proposed_by": "consolidation",
+    "approved_by": "Lars Moelleken",
+    "approved_at": "2026-11-29T11:15:28+00:00",
+    "target_type": "memory",
+    "target": "Claim and check exactly what the code proves",
+    "scope": [
+        "CHANGELOG.md",
+        "src/Init/InitConfigLoader.php"
+    ],
+    "old": null,
+    "new": "State only what a change does, by command or call site, and call any remaining gap non-exhaustive (\"including ...\") unless a probe enumerated every case. Where a JSON document must be an object, check the top-level shape with the non-associative decode (instanceof stdClass) and reuse that decode instead of decoding twice.",
+    "boundary": "Covers change descriptions (CHANGELOG, PR bodies, Contract claims) and JSON shape checks in Loop's own readers. It does not ask for exhaustive probes where a claim is already worded as non-exhaustive.",
+    "validation": [
+        "vendor/bin/agent-loop learn validate"
+    ],
+    "scope_justification": "Two validated findings from 2026-11-29 governed Runs share one shape: a claim or check was broader than what the code proved. GH-1225-PATHS (3c6711) overstated which printers its escaping covered until a blindspot review asked for an exhaustive probe; GH-1213-UNREADABLE (b3eca7) found a top-level JSON list accepted where an object was required, because the associative decode cannot tell [] from {}.",
+    "learning_decision": "ADD_LEARNING_NOTE",
+    "pattern_key": "claim.and.check.exactly.what.the.code.proves",
+    "validation_case": {
+        "given": "a change description or JSON reader in agent-loop",
+        "when": "it claims full coverage without an enumerating probe, or checks object shape through an associative decode",
+        "then": "the claim overstates what was proved, or a top-level JSON list passes as an object"
+    },
+    "applied_by": "Lars Moelleken",
+    "applied_at": "2026-11-29T11:16:45+00:00",
+    "commit": "fcc56948b00d565054177124f7795cd2eed75ed2",
+    "applied_validation": {
+        "command": "grep -F <proposal new> MEMORY.md",
+        "status": "passed",
+        "exit_code": 0,
+        "commit": "fcc56948b00d565054177124f7795cd2eed75ed2",
+        "target_source_ref": "MEMORY.md",
+        "target_content_hash": "b8d503c9fd432588549912ba3af5a09fb6e526bc67584ce371f56b7e124a8231",
+        "summary": "Exact approved wording of proposal.2026-11-29.723d60 is present in MEMORY.md as of fcc56948b00d565054177124f7795cd2eed75ed2 (Dream follow-up 2026-11-29, maintainer-approved).",
+        "evidence": [
+            "vendor/bin/agent-loop learn validate"
+        ],
+        "reanchored_by": "Lars Moelleken",
+        "reanchored_at": "2026-11-29T14:59:02+00:00",
+        "reanchor_reason": "MEMORY.md row for proposal.2026-08-14.d7d793 rewritten to its corrected wording"
+    }
+}

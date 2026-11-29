@@ -54,26 +54,41 @@ final class EditRefactorOwnerBoundaryTest extends TestCase
         }
     }
 
-    public function testAgentEditAndDecisionUseStableReleasedVersionsWithoutRepositoryOverrides(): void
+    public function testAgentEditUsesAStableReleasedVersionWithoutRepositoryOverrides(): void
     {
         $composer = json_decode((string) file_get_contents(dirname(__DIR__) . '/composer.json'), true, 512, JSON_THROW_ON_ERROR);
         self::assertIsArray($composer);
 
-        // Both package-owned libraries use stable Packagist versions. Development VCS
+        // The package-owned library uses a stable Packagist version. Development VCS
         // overrides must not become part of the host project's dependency boundary.
         self::assertMatchesRegularExpression('/\A\^\d+\.\d+\.\d+\z/', (string) $composer['require']['voku/agent-edit']);
-        self::assertSame('^0.1.0', $composer['require']['voku/agent-decision']);
         self::assertArrayNotHasKey('repositories', $composer);
+    }
+
+    /**
+     * The decision-advice integration was removed unproven (#646, agent-decision#4); agent-decision
+     * stays a standalone package, but Loop must not depend on it at runtime again by accident.
+     */
+    public function testLoopHasNoRuntimeDependencyOnAgentDecision(): void
+    {
+        $composer = json_decode((string) file_get_contents(dirname(__DIR__) . '/composer.json'), true, 512, JSON_THROW_ON_ERROR);
+        self::assertIsArray($composer);
+        self::assertArrayNotHasKey('voku/agent-decision', $composer['require']);
 
         $lock = json_decode((string) file_get_contents(dirname(__DIR__) . '/composer.lock'), true, 512, JSON_THROW_ON_ERROR);
         self::assertIsArray($lock);
-        $decisionPackages = array_values(array_filter(
-            $lock['packages'],
+        self::assertSame([], array_values(array_filter(
+            [...$lock['packages'], ...$lock['packages-dev']],
             static fn (array $package): bool => ($package['name'] ?? null) === 'voku/agent-decision',
-        ));
-        self::assertCount(1, $decisionPackages);
-        self::assertSame('0.1.0', $decisionPackages[0]['version']);
-        self::assertMatchesRegularExpression('/\A[0-9a-f]{40}\z/', $decisionPackages[0]['source']['reference']);
+        )));
+
+        $references = [];
+        foreach (new \RecursiveIteratorIterator(new \RecursiveDirectoryIterator(dirname(__DIR__) . '/src', \FilesystemIterator::SKIP_DOTS)) as $file) {
+            if ($file instanceof \SplFileInfo && str_contains((string) file_get_contents($file->getPathname()), 'voku\\AgentDecision\\')) {
+                $references[] = $file->getPathname();
+            }
+        }
+        self::assertSame([], $references);
     }
 
     public function testLoopDoesNotCarryItsOwnCopyOfTheWorkingTreeSnapshotter(): void

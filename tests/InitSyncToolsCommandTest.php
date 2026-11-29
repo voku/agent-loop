@@ -105,7 +105,7 @@ final class InitSyncToolsCommandTest extends TestCase
         self::assertDirectoryDoesNotExist($this->root . '/tools/slop-scan/vendor');
         self::assertStringContainsString('composer install --working-dir=tools/slop-scan', $result['output']);
         self::assertStringContainsString('composer install --working-dir=tools/itp-context', $result['output']);
-        self::assertStringContainsString('agent-loop init tools --refresh', $result['output']);
+        self::assertStringContainsString('agent-loop setup tools --refresh', $result['output']);
     }
 
     public function testDryRunWritesNothing(): void
@@ -204,6 +204,18 @@ final class InitSyncToolsCommandTest extends TestCase
         $result = $this->runSync(['--tools-root=does/not/exist']);
 
         self::assertSame(1, $result['exit']);
+    }
+
+    public function testConfiguredToolsRootIsPrintedOnOneLine(): void
+    {
+        $forged = "t\r\n[OK] forged \u{202E}root";
+        mkdir($this->root . '/' . $forged, 0o775, true);
+        file_put_contents($this->root . '/init.json', json_encode(['paths' => ['tools_root' => $forged]], JSON_THROW_ON_ERROR));
+
+        $result = $this->runSync(['--config=init.json', '--dry-run']);
+
+        self::assertSame(0, $result['exit']);
+        self::assertSame('[WARN] sync tools: no tool projects found under t\r\n[OK] forged \u202eroot' . "\n", $result['output']);
     }
 
     public function testSymlinkedToolsDirectoryIsNotFollowedEvenWithForce(): void

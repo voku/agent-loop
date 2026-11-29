@@ -1,0 +1,294 @@
+<?php
+
+declare(strict_types=1);
+
+namespace voku\AgentLoop\Tests;
+
+use PHPUnit\Framework\TestCase;
+use RuntimeException;
+use voku\AgentLoop\Init\InitConfigLoader;
+use voku\AgentLoop\Workflow\ContractValidationGuidance;
+use voku\AgentLoop\Workflow\HostFrontDoorCommand;
+use voku\AgentLoop\Workflow\WorkflowPlanCommand;
+
+/** GH-1208 slice B: a Contract's validation compared with the project's declared guidance before approval. */
+final class ContractValidationGuidanceTest extends TestCase
+{
+    private const string GUIDANCE = '{"contract": {"validation": {"prepare": ["composer install"], "checks": ["composer ci"]}}}';
+
+    private string $root;
+    private string $bin;
+
+    protected function setUp(): void
+    {
+        $this->root = sys_get_temp_dir() . '/agent-loop-guidance-' . bin2hex(random_bytes(5));
+        $this->bin = $this->root . '-bin';
+        mkdir($this->root . '/src', 0o775, true);
+        mkdir($this->bin, 0o775, true);
+        // A controlled PATH: `composer` exists on it, nothing else does.
+        file_put_contents($this->bin . '/composer', "#!/bin/sh\nexit 0\n");
+        chmod($this->bin . '/composer', 0o755);
+        file_put_contents($this->root . '/src/Foo.php', "<?php\n");
+        file_put_contents($this->root . '/.gitignore', "/vendor/\n");
+    }
+
+    protected function tearDown(): void
+    {
+        exec('rm -rf ' . escapeshellarg($this->root) . ' ' . escapeshellarg($this->bin));
+    }
+
+    public function testADeclaredCheckTheContractOmitsAndAnUnpreparedIgnoredExecutableAreReported(): void
+    {
+        $base = $this->commit(self::GUIDANCE);
+
+        $result = $this->guidance()->evaluate(['vendor/bin/phpunit tests/FooTest.php'], $base);
+
+        self::assertSame(['composer install'], $result['prepare']);
+        self::assertSame(['composer ci'], $result['checks']);
+        self::assertSame([
+            ['code' => 'declared_check_missing', 'entry' => null, 'command' => 'composer ci', 'executable' => null],
+            ['code' => 'preparation_missing', 'entry' => 1, 'command' => 'vendor/bin/phpunit tests/FooTest.php', 'executable' => 'vendor/bin/phpunit'],
+        ], $result['findings']);
+    }
+
+    public function testAContractThatPreparesFirstAndRunsTheDeclaredCheckHasNoFinding(): void
+    {
+        $base = $this->commit(self::GUIDANCE);
+
+        $result = $this->guidance()->evaluate(['composer install', 'vendor/bin/phpunit', ' composer ci '], $base);
+
+        self::assertSame([], $result['findings'], 'Preparation before the ignored executable satisfies it, even though vendor/ is absent now.');
+    }
+
+    public function testLeadingEnvironmentAssignmentsDoNotHideADeclaredCommand(): void
+    {
+        $base = $this->commit(self::GUIDANCE);
+
+        $result = $this->guidance()->evaluate(['COMPOSER_ALLOW_SUPERUSER=1 composer install', 'vendor/bin/phpunit', 'COMPOSER_ALLOW_SUPERUSER=1 XDEBUG_MODE=off composer ci'], $base);
+        self::assertSame([], $result['findings'], 'An environment prefix does not change which command runs.');
+
+        $commented = $this->guidance()->evaluate(['X=1;# composer install', 'vendor/bin/phpunit', 'X=1;# composer ci'], $base);
+        self::assertSame(['declared_check_missing', 'preparation_missing'], array_column($commented['findings'], 'code'), 'A check behind a shell comment does not run.');
+
+        $other = $this->guidance()->evaluate(['composer ci --no-plugins'], $base);
+        self::assertSame(['declared_check_missing'], array_column($other['findings'], 'code'), 'Different arguments are a different command.');
+    }
+
+    public function testPreparationAfterTheIgnoredExecutableDoesNotCount(): void
+    {
+        $base = $this->commit(self::GUIDANCE);
+
+        $codes = array_column($this->guidance()->evaluate(['vendor/bin/phpunit', 'composer install', 'composer ci'], $base)['findings'], 'code');
+
+        self::assertSame(['preparation_missing'], $codes);
+    }
+
+    public function testProseIsNotRunnable(): void
+    {
+        $base = $this->commit('{}');
+
+        $findings = $this->guidance()->evaluate(['Exact-head installed-consumer workflow passes'], $base)['findings'];
+
+        self::assertSame([['code' => 'not_runnable', 'entry' => 1, 'command' => 'Exact-head installed-consumer workflow passes', 'executable' => 'Exact-head']], $findings);
+        self::assertStringContainsString("is not on this machine's PATH or a shell builtin", ContractValidationGuidance::warningLines($findings)[0]);
+    }
+
+    public function testAnIgnoredExecutableIsJudgedByExistenceWhenNoPreparationIsDeclared(): void
+    {
+        $base = $this->commit('{}');
+
+        $missing = $this->guidance()->evaluate(['vendor/bin/phpunit'], $base)['findings'];
+        self::assertSame(['not_runnable'], array_column($missing, 'code'));
+        self::assertStringContainsString('vendor/bin/phpunit does not exist or is not executable', ContractValidationGuidance::warningLines($missing)[0]);
+
+        mkdir($this->root . '/vendor/bin', 0o775, true);
+        file_put_contents($this->root . '/vendor/bin/phpunit', "#!/bin/sh\n");
+        if (DIRECTORY_SEPARATOR === '/') {
+            self::assertSame(['not_runnable'], array_column($this->guidance()->evaluate(['vendor/bin/phpunit'], $base)['findings'], 'code'), 'A file without the execute bit cannot be started.');
+        }
+        chmod($this->root . '/vendor/bin/phpunit', 0o755);
+        self::assertSame([], $this->guidance()->evaluate(['vendor/bin/phpunit', './vendor/bin/phpunit'], $base)['findings']);
+    }
+
+    public function testABackslashInAUnixFileNameIsPartOfTheName(): void
+    {
+        if (DIRECTORY_SEPARATOR !== '/') {
+            self::markTestSkipped('On Windows a backslash is a path separator.');
+        }
+        $base = $this->commit('{}');
+        mkdir($this->root . '/tools/a', 0o775, true);
+        file_put_contents($this->root . '/tools/a/b', "#!/bin/sh\n");
+        chmod($this->root . '/tools/a/b', 0o755);
+
+        $findings = $this->guidance()->evaluate(['./tools/a\\\\b'], $base)['findings'];
+
+        self::assertSame(['not_runnable'], array_column($findings, 'code'), 'tools/a\\b is a different file from tools/a/b.');
+    }
+
+    public function testAssignmentsBuiltinsAndComputedExecutablesAreHandled(): void
+    {
+        $base = $this->commit('{}');
+
+        $result = $this->guidance()->evaluate([
+            'XDEBUG_MODE=off COMPOSER_NO_INTERACTION=1 composer test',
+            'cd src && make',
+            '$PHP -l src/Foo.php',
+            '"composer" validate',
+            'XDEBUG_MODE=off nope-not-installed',
+            '! grep -q forbidden src',
+            'typeset x',
+            'let x=1',
+            '# a comment',
+            '(cd src && make)',
+        ], $base);
+
+        self::assertSame([['code' => 'not_runnable', 'entry' => 5, 'command' => 'XDEBUG_MODE=off nope-not-installed', 'executable' => 'nope-not-installed']], $result['findings']);
+    }
+
+    public function testOnlyTheGuidanceCommittedAtTheBaseCommitApplies(): void
+    {
+        $base = $this->commit('{}');
+        file_put_contents($this->root . '/.agent-loop/init.json', self::GUIDANCE);
+
+        $result = $this->guidance()->evaluate(['composer test'], $base);
+        self::assertSame([], $result['checks'], 'An uncommitted edit must not change what the card for this revision shows.');
+        self::assertSame([], $result['findings']);
+        self::assertSame([], $this->guidance()->evaluate(['composer test'], null)['checks'], 'No base commit, no declared guidance.');
+    }
+
+    public function testInvalidGuidanceIsReportedAndIgnored(): void
+    {
+        $base = $this->commit('{"contract": {"validation": {"checks": "composer ci", "prepare": ["", "composer install"], "extra": 1}}}');
+
+        $result = $this->guidance()->evaluate(['composer test'], $base);
+
+        self::assertSame([], $result['checks']);
+        self::assertSame(['composer install'], $result['prepare']);
+        self::assertSame([
+            '[WARN] init config: contract.validation.extra is not supported (prepare, checks)',
+            '[WARN] init config: contract.validation.prepare entries must be non-empty one-line commands; one ignored',
+            '[WARN] init config: contract.validation.checks must be a list of commands; ignored',
+        ], $result['warnings']);
+        $loaded = (new InitConfigLoader($this->root))->load($this->root . '/.agent-loop/init.json');
+        self::assertSame(['prepare' => ['composer install'], 'checks' => []], $loaded['contract']['validation']);
+        self::assertSame([], $loaded['warnings'], 'Advisory guidance problems must not become config warnings, which make ProjectLayout refuse a Run.');
+    }
+
+    public function testPlanWarnsAndTheApprovalCardShowsTheGuidance(): void
+    {
+        $base = $this->commit(self::GUIDANCE);
+
+        $json = $this->plan(['GUIDE-1', '--by', 'planner', '--file', 'src/Foo.php', '--goal', 'g', '--validation', 'true', '--base-commit', $base, '--format', 'json']);
+        self::assertContains('validation omits the project check declared in contract.validation.checks: composer ci', $json['warnings']);
+        self::assertSame('decision_required', $json['next_action_kind'], 'Guidance is advisory; the plan still routes to approval.');
+        $subject = $json['human_decision']['card']['subject']['validation_guidance'];
+        self::assertSame(['composer ci'], $subject['checks']);
+        self::assertSame('declared_check_missing', $subject['findings'][0]['code']);
+
+        $text = $this->planText(['GUIDE-2', '--by', 'planner', '--file', 'src/Foo.php', '--goal', 'g', '--validation', 'true', '--base-commit', $base]);
+        self::assertStringContainsString('[WARN] workflow plan: validation omits the project check declared in contract.validation.checks: composer ci', $text);
+        self::assertStringContainsString('Validation guidance (contract.validation committed at the Contract base commit; advisory, grants nothing):', $text);
+        self::assertStringContainsString('  - The Contract omits the project check: composer ci', $text);
+    }
+
+    public function testConfigWarningsPrintOnceWithTheirCommittedSourceInPlanAndQuickText(): void
+    {
+        $this->commit('{"contract": {"validation": {"checks": "composer ci"}}}');
+
+        $plan = $this->planText(['GUIDE-4', '--by', 'planner', '--file', 'src/Foo.php', '--goal', 'g', '--validation', 'true', '--base-commit', trim((string) shell_exec('git -C ' . escapeshellarg($this->root) . ' rev-parse HEAD'))]);
+        self::assertStringContainsString('[WARN] workflow plan: init config: contract.validation.checks must be a list of commands; ignored (in .agent-loop/init.json as committed at the Contract base commit)', $plan);
+        self::assertStringNotContainsString('[WARN] workflow plan: [WARN]', $plan);
+
+        // Invalid guidance is advisory: quick still prepares its Run and reports the problem once.
+        ob_start();
+        try {
+            $exit = (new HostFrontDoorCommand($this->root))->run('quick', ['QUICK-TEXT', 'Fix Foo', '--file=src/Foo.php']);
+        } finally {
+            $quick = (string) ob_get_clean();
+        }
+        self::assertSame(0, $exit, $quick);
+        self::assertStringContainsString('[WARN] init config: contract.validation.checks must be a list of commands; ignored (in .agent-loop/init.json as committed at the Contract base commit)', $quick);
+        self::assertStringNotContainsString('[WARN] [WARN]', $quick);
+    }
+
+    public function testTheGermanCardSectionNamesTheOmittedCheck(): void
+    {
+        $base = $this->commit('{"prompting": {"language": "de"}, "contract": {"validation": {"checks": ["composer ci"]}}}');
+
+        $text = $this->planText(['GUIDE-5', '--by', 'planner', '--file', 'src/Foo.php', '--goal', 'g', '--validation', 'true', '--base-commit', $base]);
+
+        self::assertStringContainsString('Validierungsvorgaben (contract.validation im Basis-Commit des Contracts; nur Hinweise, keine Freigabe):', $text);
+        self::assertStringContainsString('  - Der Contract lässt den Projekt-Check aus: composer ci', $text);
+    }
+
+    public function testACardWithoutDeclaredGuidanceOrFindingsPrintsNoGuidanceSection(): void
+    {
+        $base = $this->commit('{}');
+
+        $text = $this->planText(['GUIDE-3', '--by', 'planner', '--file', 'src/Foo.php', '--goal', 'g', '--validation', 'true', '--base-commit', $base]);
+
+        self::assertStringNotContainsString('Validation guidance', $text);
+    }
+
+    public function testQuickReportsTheGuidanceWithoutChangingItsCommands(): void
+    {
+        $this->commit(self::GUIDANCE);
+
+        ob_start();
+        try {
+            (new HostFrontDoorCommand($this->root))->run('quick', ['QUICK-GUIDE', 'Fix Foo', '--file=src/Foo.php', '--format=json']);
+        } finally {
+            $output = (string) ob_get_clean();
+        }
+        $payload = json_decode($output, true, 512, JSON_THROW_ON_ERROR);
+
+        self::assertSame(["php -l 'src/Foo.php'"], $payload['validation'], 'quick keeps its default commands.');
+        $guidance = array_values(array_filter($payload['warnings'], static fn (array $warning): bool => $warning['code'] === 'quick.validation_guidance'));
+        self::assertSame('validation omits the project check declared in contract.validation.checks: composer ci', $guidance[0]['message'] ?? null);
+        self::assertSame('agent-loop', $guidance[0]['owner']);
+    }
+
+    private function guidance(): ContractValidationGuidance
+    {
+        return new ContractValidationGuidance($this->root, $this->bin);
+    }
+
+    private function commit(string $config): string
+    {
+        if (!is_dir($this->root . '/.agent-loop')) {
+            mkdir($this->root . '/.agent-loop', 0o775, true);
+        }
+        file_put_contents($this->root . '/.agent-loop/init.json', $config);
+        $git = 'git -C ' . escapeshellarg($this->root) . ' -c user.email=x@y.test -c user.name=X ';
+        exec('git init -q ' . escapeshellarg($this->root) . ' && ' . $git . 'add -A && ' . $git . 'commit -qm base --allow-empty 2>&1', $output, $exit);
+        if ($exit !== 0) {
+            throw new RuntimeException('Unable to commit the guidance fixture: ' . implode("\n", $output));
+        }
+
+        return trim((string) shell_exec('git -C ' . escapeshellarg($this->root) . ' rev-parse HEAD'));
+    }
+
+    /**
+     * @param list<string> $args
+     *
+     * @return array<string, mixed>
+     */
+    private function plan(array $args): array
+    {
+        return json_decode($this->planText($args), true, 512, JSON_THROW_ON_ERROR);
+    }
+
+    /** @param list<string> $args */
+    private function planText(array $args): string
+    {
+        ob_start();
+        try {
+            $exit = (new WorkflowPlanCommand($this->root))->run($args);
+        } finally {
+            $output = (string) ob_get_clean();
+        }
+        self::assertSame(0, $exit, $output);
+
+        return $output;
+    }
+}

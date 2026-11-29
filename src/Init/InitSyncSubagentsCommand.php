@@ -157,7 +157,10 @@ final readonly class InitSyncSubagentsCommand
     private function syncAgent(string $agent, array $sources, array $retainedNames, array $sourceRoots, bool $dryRun, bool $force, bool $adoptExisting): int
     {
         if ($sources === []) {
-            echo '[WARN] sync subagents: no subagents found under ' . implode(', ', array_map($this->displayPath(...), $sourceRoots)) . "\n";
+            echo '[WARN] sync subagents: no subagents found under ' . implode(', ', array_map(
+                fn (string $root): string => InitConfigLoader::oneLine($this->displayPath($root)),
+                $sourceRoots,
+            )) . "\n";
 
             return 0;
         }
@@ -331,18 +334,18 @@ final readonly class InitSyncSubagentsCommand
         for ($i = 0; $i < $count; ++$i) {
             $token = $tokens[$i];
             if (!str_starts_with($token, '--')) {
-                return 'Unknown init sync-subagents argument: ' . $token;
+                return 'Unknown setup sync-subagents argument: ' . $token;
             }
 
             $normalized = strtok(substr($token, 2), '=');
             if (!in_array($normalized, array_merge($valueOptions, $flagOptions), true)) {
-                return 'Unknown init sync-subagents option: --' . $normalized;
+                return 'Unknown setup sync-subagents option: --' . $normalized;
             }
 
             if (in_array($normalized, $valueOptions, true) && !str_contains($token, '=')) {
                 $candidate = $tokens[$i + 1] ?? null;
                 if (!is_string($candidate) || str_starts_with($candidate, '--')) {
-                    return 'Missing value for init sync-subagents option: --' . $normalized;
+                    return 'Missing value for setup sync-subagents option: --' . $normalized;
                 }
 
                 ++$i;

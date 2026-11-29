@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace voku\AgentLoop\Workflow;
 
+use voku\AgentLoop\Init\InitContractSettings;
+
 /**
  * Typed host projection of the candidate Contract a human is asked to approve.
  * The revision delta is mechanical evidence, not a judgment about the change.
@@ -38,6 +40,25 @@ final readonly class WorkflowContractApprovalPresentation
     }
 
     /**
+     * The `contract.focused_test_paths` globs committed at this revision's base commit:
+     * after approval, files matching one may join through `workflow plan --supersede --add-scope`
+     * without a new approval. The same committed config decides that carry, so the card
+     * shows what the human actually allows, never the working-tree file.
+     *
+     * @return array{base_commit: string|null, patterns: list<string>, warnings: list<string>}
+     */
+    public function committedFocusedTestPaths(string $rootPath): array
+    {
+        $committed = (new InitContractSettings($rootPath))->committedFocusedTestPatterns($this->contract->baseCommit);
+
+        return [
+            'base_commit' => $this->contract->baseCommit,
+            'patterns' => array_map(static fn (FocusedTestPathPattern $pattern): string => $pattern->pattern, $committed['patterns']),
+            'warnings' => $committed['warnings'],
+        ];
+    }
+
+    /**
      * @param list<array{id: string, arguments: array<string, bool|int|string>}> $prompts
      * @return list<string>
      */
@@ -67,6 +88,7 @@ final readonly class WorkflowContractApprovalPresentation
      *     previous_rejection_kind: 'rejection'|'change_request'|null,
      *     previous_rejected_by: string|null,
      *     previous_rejection_reason: string|null,
+     *     base_commit_change: array{from: string|null, to: string|null}|null,
      *     lists: array<string, array{added: list<string>, removed: list<string>}>,
      *     empty: bool
      * }|null
@@ -83,6 +105,11 @@ final readonly class WorkflowContractApprovalPresentation
             ? null
             : $this->previousRevision->goal;
 
+        // A rebase onto a newer main changes only the base commit; it is still a change.
+        $baseCommitChange = $this->previousRevision->baseCommit === $this->contract->baseCommit
+            ? null
+            : ['from' => $this->previousRevision->baseCommit, 'to' => $this->contract->baseCommit];
+
         $wasApproved = $this->previousRevision->hasRecordedNonReservedApproval();
 
         return [
@@ -97,8 +124,9 @@ final readonly class WorkflowContractApprovalPresentation
             'previous_rejection_kind' => $this->previousRevision->rejectedBy === null ? null : $this->previousRevision->rejectionKind,
             'previous_rejected_by' => $this->previousRevision->rejectedBy,
             'previous_rejection_reason' => $this->previousRevision->rejectedBy === null ? null : $this->previousRevision->rejectionReason,
+            'base_commit_change' => $baseCommitChange,
             'lists' => $lists,
-            'empty' => $previousGoal === null && $lists === [],
+            'empty' => $previousGoal === null && $baseCommitChange === null && $lists === [],
         ];
     }
     /**
@@ -114,6 +142,7 @@ final readonly class WorkflowContractApprovalPresentation
             'Non-goals' => [$previous->nonGoals, $this->contract->nonGoals],
             'Acceptance criteria' => [$previous->acceptanceCriteria, $this->contract->acceptanceCriteria],
             'Behavior anchors' => [$previous->behaviorAnchors, $this->contract->behaviorAnchors],
+            'Tags' => [$previous->tags, $this->contract->tags],
             'Operating prompt manifest' => [
                 $previous->operatingPromptManifest === null ? [] : [$previous->operatingPromptManifest],
                 $this->contract->operatingPromptManifest === null ? [] : [$this->contract->operatingPromptManifest],

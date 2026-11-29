@@ -44,4 +44,39 @@ final readonly class HookProcessEnvironment
 
         return $allowed;
     }
+
+    /**
+     * Runs a repository-declared hook command with only the inherited allow-listed environment,
+     * streaming its output, and restores this process's environment afterwards.
+     */
+    public static function passthru(string $command): int
+    {
+        $originalEnvironment = getenv();
+        $hookEnvironment = self::inherited();
+        foreach ($originalEnvironment as $name => $_value) {
+            if (!array_key_exists($name, $hookEnvironment)) {
+                putenv((string) $name);
+            }
+        }
+        foreach ($hookEnvironment as $name => $value) {
+            putenv($name . '=' . $value);
+        }
+
+        try {
+            $exitCode = 0;
+            passthru($command, $exitCode);
+
+            return $exitCode;
+        } finally {
+            $currentEnvironment = getenv();
+            foreach ($currentEnvironment as $name => $_value) {
+                if (!array_key_exists($name, $originalEnvironment)) {
+                    putenv((string) $name);
+                }
+            }
+            foreach ($originalEnvironment as $name => $value) {
+                putenv($name . '=' . $value);
+            }
+        }
+    }
 }

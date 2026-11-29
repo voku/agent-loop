@@ -4,12 +4,6 @@ declare(strict_types=1);
 
 namespace voku\AgentLoop\Workflow;
 
-use voku\AgentLoop\PathResolver;
-use Throwable;
-use voku\AgentLoop\Run\RunManifestProjector;
-use voku\AgentLoop\Run\RunPolicyEvaluator;
-use voku\AgentLoop\Run\RunPolicyEvaluation;
-
 /**
  * Human-readable CLI view of a typed Contract approval projection.
  *
@@ -35,9 +29,7 @@ final readonly class WorkflowHumanDecisionTextRenderer
         $lines[] = $german ? 'Contract-Details:' : 'Contract details:';
         $this->appendList($lines, 'Scope', $contract->scope, $german);
         $this->appendList($lines, $german ? 'Ausgeschlossen' : 'Non-goals', $contract->nonGoals, $german);
-        $this->appendList($lines, $german ? 'Abnahmekriterien' : 'Acceptance criteria', $contract->acceptanceCriteria, $german);
         $this->appendList($lines, $german ? 'Validierung' : 'Validation', $contract->validation, $german);
-        $this->appendList($lines, $german ? 'Verhaltensanker' : 'Behavior anchors', $contract->behaviorAnchors, $german);
         $this->appendList(
             $lines,
             $german ? 'Operating-Prompt-Manifest' : 'Operating prompt manifest',
@@ -51,17 +43,6 @@ final readonly class WorkflowHumanDecisionTextRenderer
             $german,
         );
         $this->appendRevisionDelta($lines, $decision, $german);
-
-        $subject = $decision->subject(PathResolver::relativeTo($this->rootPath, $decision->contract->path));
-        $advice = (new WorkflowDecisionAdvisor($this->rootPath))->advise('contract_approval', $subject);
-        $lines[] = '';
-        $lines[] = $german ? 'Unverbindliche Entscheidungsempfehlung:' : 'Advisory decision recommendation:';
-        $choice = $advice['suggested_choice'];
-        $lines[] = ($german ? '  Vorschlag: ' : '  Suggestion: ') . ($choice === null ? 'abstain' : $choice);
-        $lines[] = '  ' . $advice['reason'];
-        $lines[] = $german
-            ? '  Die Entscheidung und Freigabe verbleiben ausschließlich beim Menschen.'
-            : '  The human retains sole decision and approval authority.';
 
         return implode("\n", $lines) . "\n";
     }
@@ -90,11 +71,57 @@ final readonly class WorkflowHumanDecisionTextRenderer
         foreach ($card->whyNow['changes'] as $change) {
             $lines[] = '  - ' . $change;
         }
+        if ($card->proposedOutcomes !== null) {
+            $lines[] = $german ? 'Vorgeschlagene Ergebnisse (nicht nachgewiesen):' : 'Proposed outcomes (not verified):';
+            $previous = $card->proposedOutcomes['previous_contract_declaration'] ?? null;
+            if ($previous !== null) {
+                $lines[] = sprintf(
+                    $german ? 'Vorherige Contract-Angaben (Revision %d; nicht als Laufzeitverhalten nachgewiesen; Freigabe-Metadaten: %s):' : 'Previous Contract declaration (revision %d; not runtime evidence; approval metadata: %s):',
+                    $previous['revision'],
+                    $previous['recorded_as_approved'] ? ($german ? 'als freigegeben vermerkt' : 'recorded as approved') : ($german ? 'nicht als freigegeben vermerkt' : 'not recorded as approved'),
+                );
+                $this->appendList($lines, $german ? 'Frühere deklarierte Verhaltensanker' : 'Previous declared behavior anchors', $previous['behavior_anchors'], $german);
+                $this->appendList($lines, $german ? 'Frühere Abnahmekriterien' : 'Previous acceptance criteria', $previous['acceptance_criteria'], $german);
+                $unchanged = $card->proposedOutcomes['criteria_unchanged_since_previous_revision'] ?? null;
+                if (is_bool($unchanged)) {
+                    $lines[] = sprintf(
+                        $german ? 'Abnahmekriterien unverändert seit Revision %d: %s' : 'Acceptance criteria unchanged since revision %d: %s',
+                        $previous['revision'],
+                        $unchanged ? ($german ? 'ja' : 'yes') : ($german ? 'nein' : 'no'),
+                    );
+                }
+            }
+            $this->appendList($lines, $german ? 'Deklarierte Verhaltensanker' : 'Declared behavior anchors', $card->proposedOutcomes['behavior_anchors'], $german);
+            $this->appendList($lines, $german ? 'Abnahmekriterien' : 'Acceptance criteria', $card->proposedOutcomes['acceptance_criteria'], $german);
+            if (isset($card->subject['owner_attributions']) && is_array($card->subject['owner_attributions']) && $card->subject['owner_attributions'] !== []) {
+                $lines[] = $german
+                    ? 'Contract-Attributionstext (selbst angegeben; Identität und Absicht sind nicht authentifiziert):'
+                    : 'Contract attribution text (self-asserted; identity and intent are not authenticated):';
+                foreach ($card->subject['owner_attributions'] as $attribution) {
+                    if (!is_array($attribution) || !is_string($attribution['value'] ?? null)) {
+                        continue;
+                    }
+                    $lines[] = sprintf($german ? '  - Revision %s %s: %s' : '  - revision %s %s: %s', $attribution['revision'] ?? '?', $attribution['source'] ?? ($german ? 'unbekannte Quelle' : 'unknown source'), $attribution['value']);
+                }
+            }
+            $review = $card->proposedOutcomes['owner_note_review'] ?? null;
+            if ($review !== null) {
+                $lines[] = $german ? 'Vor der Freigabe klären:' : 'Clarification before approval:';
+                $lines[] = '  ' . $review['guidance'];
+            }
+        }
         if ($card->mayChange !== [] || $card->type === 'contract_approval') {
             $this->appendList($lines, $german ? 'Darf ändern' : 'May change', $card->mayChange, $german);
         }
         if ($card->outOfScope !== [] || $card->type === 'contract_approval') {
             $this->appendList($lines, $german ? 'Nicht enthalten' : 'Out of scope', $card->outOfScope, $german);
+        }
+        if ($card->type === 'contract_approval') {
+            $this->appendFocusedTestPaths($lines, $card->subject['focused_test_paths'] ?? null, $german);
+            $guidance = $card->subject['validation_guidance'] ?? null;
+            if (is_array($guidance)) {
+                $this->appendValidationGuidance($lines, $guidance, $german);
+            }
         }
         $lines[] = $german ? 'Nachweis:' : 'Proof:';
         $validation = $card->proof['validation'];
@@ -125,39 +152,81 @@ final readonly class WorkflowHumanDecisionTextRenderer
     }
 
     /**
-     * Supplemental non-authoritative advice when the HTML link replaces
-     * the larger CLI decision presentation. Never changes approval state.
+     * The focused-test globs from the card subject; a card without them (an older
+     * projection) prints nothing rather than claiming none are configured.
+     *
+     * @param list<string> $lines
      */
-    public function renderHtmlDecisionAdvice(string $taskId): string
+    private function appendFocusedTestPaths(array &$lines, mixed $focused, bool $german): void
     {
-        try {
-            $manifest = (new RunManifestProjector($this->rootPath))->project($taskId);
-            $policy = (new RunPolicyEvaluator())->evaluateManifest($manifest);
-            if ($policy->nextActionKind !== RunPolicyEvaluation::KIND_DECISION_REQUIRED) {
-                return '';
+        if (!is_array($focused) || !is_array($focused['patterns'] ?? null)) {
+            return;
+        }
+        $lines[] = $german
+            ? 'Später ohne neue Freigabe erlaubt (contract.focused_test_paths im Basis-Commit des Contracts):'
+            : 'May join later without a new approval (contract.focused_test_paths committed at the Contract base commit):';
+        $patterns = array_values(array_filter($focused['patterns'], is_string(...)));
+        if ($patterns === []) {
+            $lines[] = '  ' . ($german
+                ? '(keine konfiguriert; jede später hinzugefügte Datei braucht eine neue Freigabe)'
+                : '(none configured; every file added later needs a new approval)');
+        }
+        foreach ($patterns as $pattern) {
+            // A committed glob is repository data: one line per glob, control characters escaped. JSON keeps it as is.
+            $lines[] = '  - ' . \voku\AgentLoop\Init\InitConfigLoader::oneLine($pattern);
+        }
+        foreach (is_array($focused['warnings'] ?? null) ? $focused['warnings'] : [] as $warning) {
+            if (is_string($warning)) {
+                $lines[] = '  ' . $warning;
             }
+        }
+    }
 
-            $decision = (new WorkflowHumanDecisionProjector($this->rootPath))->project(
-                $taskId,
-                $policy->nextAction,
-                $policy->nextActionKind,
-                $policy->blockers,
-            );
-            $recommendation = $decision['recommendation'] ?? null;
-            if (!is_array($recommendation)) {
-                return '';
-            }
-
-            $choice = $recommendation['suggested_choice'] ?? null;
-
-            return "\nAdvisory recommendation: "
-                . (is_string($choice) ? $choice : 'abstain')
-                . "\nReason: "
-                . (string) ($recommendation['reason'] ?? 'Review the exact subject.')
-                . "\nThe decision still requires explicit human approval.\n";
-        } catch (Throwable) {
-            // This optional presentation cannot hide or grant a human gate.
-            return "\n[WARN] Decision advice unavailable; inspect the exact human gate in agent-ui.\n";
+    /**
+     * The Contract's validation compared with the project's declared guidance and this machine. Printed only
+     * when guidance is declared or a finding exists, so a project without `contract.validation` sees no change.
+     *
+     * @param list<string> $lines
+     * @param array<array-key, mixed> $guidance
+     */
+    private function appendValidationGuidance(array &$lines, array $guidance, bool $german): void
+    {
+        $strings = static fn (string $key): array => is_array($guidance[$key] ?? null) ? array_values(array_filter($guidance[$key], is_string(...))) : [];
+        $prepare = $strings('prepare');
+        $checks = $strings('checks');
+        $warnings = $strings('warnings');
+        $findings = is_array($guidance['findings'] ?? null) ? array_values(array_filter($guidance['findings'], is_array(...))) : [];
+        if ($prepare === [] && $checks === [] && $warnings === [] && $findings === []) {
+            return;
+        }
+        $lines[] = $german
+            ? 'Validierungsvorgaben (contract.validation im Basis-Commit des Contracts; nur Hinweise, keine Freigabe):'
+            : 'Validation guidance (contract.validation committed at the Contract base commit; advisory, grants nothing):';
+        if ($checks !== []) {
+            $lines[] = '  ' . ($german ? 'Projekt-Checks: ' : 'Project checks: ') . implode('; ', $checks);
+        }
+        if ($prepare !== []) {
+            $lines[] = '  ' . ($german ? 'Vorbereitung: ' : 'Preparation: ') . implode('; ', $prepare);
+        }
+        foreach ($findings as $finding) {
+            $command = is_string($finding['command'] ?? null) ? $finding['command'] : '';
+            $entry = is_int($finding['entry'] ?? null) ? $finding['entry'] : 0;
+            $executable = is_string($finding['executable'] ?? null) ? $finding['executable'] : '';
+            $lines[] = '  - ' . match ($finding['code'] ?? null) {
+                ContractValidationGuidance::DECLARED_CHECK_MISSING => $german
+                    ? 'Der Contract lässt den Projekt-Check aus: ' . $command
+                    : 'The Contract omits the project check: ' . $command,
+                ContractValidationGuidance::PREPARATION_MISSING => $german
+                    ? sprintf('Validierung #%d nutzt %s aus einem von Git ignorierten Pfad, ohne vorherigen Vorbereitungsbefehl: %s', $entry, $executable, $command)
+                    : sprintf('Validation #%d uses %s from a Git-ignored path with no preparation command before it: %s', $entry, $executable, $command),
+                ContractValidationGuidance::NOT_RUNNABLE => $german
+                    ? sprintf('Validierung #%d beginnt nicht mit einem ausführbaren Befehl (%s): %s', $entry, $executable, $command)
+                    : sprintf('Validation #%d does not start with a runnable command (%s): %s', $entry, $executable, $command),
+                default => $command,
+            };
+        }
+        foreach ($warnings as $warning) {
+            $lines[] = '  ' . $warning;
         }
     }
 
@@ -209,6 +278,11 @@ final readonly class WorkflowHumanDecisionTextRenderer
         if ($delta['previous_goal'] !== null) {
             $lines[] = '  ' . ($german ? 'Vorheriges Ziel: ' : 'Previous goal: ') . $delta['previous_goal'];
         }
+        if ($delta['base_commit_change'] !== null) {
+            $none = $german ? 'keiner' : 'none';
+            $lines[] = '  ' . ($german ? 'Basis-Commit: ' : 'Base commit: ')
+                . ($delta['base_commit_change']['from'] ?? $none) . ' -> ' . ($delta['base_commit_change']['to'] ?? $none);
+        }
 
         foreach ($delta['lists'] as $label => $changes) {
             $lines[] = '  ' . $this->revisionLabel($label, $german) . ':';
@@ -222,8 +296,8 @@ final readonly class WorkflowHumanDecisionTextRenderer
 
         if ($delta['empty']) {
             $lines[] = '  ' . ($german
-                ? 'Ziel, Scope, Validierung, Ausschlüsse, Abnahmekriterien, Verhaltensanker und Operating-Prompts sind unverändert.'
-                : 'Goal, scope, validation, non-goals, acceptance criteria, behavior anchors, and operating prompts are unchanged.');
+                ? 'Ziel, Basis-Commit, Scope, Validierung, Ausschlüsse, Abnahmekriterien, Verhaltensanker, Tags und Operating-Prompts sind unverändert.'
+                : 'Goal, base commit, scope, validation, non-goals, acceptance criteria, behavior anchors, tags, and operating prompts are unchanged.');
         }
     }
 

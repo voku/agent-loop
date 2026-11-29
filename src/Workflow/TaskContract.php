@@ -15,6 +15,10 @@ final readonly class TaskContract
     /** A human asked for a revised version of this revision; like a rejection it is never approved. */
     public const string CHANGE_REQUEST = 'change_request';
     public const array REJECTION_KINDS = [self::REJECTION, self::CHANGE_REQUEST];
+    /** A scope extension that added only files matching the project's committed focused-test globs. */
+    public const string SCOPE_EXTENSION_FOCUSED_TESTS = 'focused_tests';
+    /** Tags `quick` writes; `fast_path` turns on the micro-task ceilings at finish. */
+    public const array FAST_PATH_TAGS = ['fast_path', 'micro_task', 'surgical'];
 
     /**
      * @param list<string> $scope
@@ -56,7 +60,50 @@ final readonly class TaskContract
         public ?string $rejectionKind = null,
         /** Who entered the decision, when it was not the decision-maker; attribution, not authentication. */
         public ?string $recordedBy = null,
+        /**
+         * The earlier revision whose human approval this revision carries, when it only added focused test files.
+         * The approval fields then repeat that revision's decision; no new human approval was recorded.
+         */
+        public ?int $approvalCarriedFromRevision = null,
+        /**
+         * `paths` holds every focused test file added since the carried human approval, across chained carries.
+         *
+         * @var array{kind: string, paths: list<string>, patterns: list<string>, added_by: string}|null
+         */
+        public ?array $scopeExtension = null,
+        /**
+         * Who retired this rejected revision: a final, attributed end of the task's governed work
+         * (`workflow retire --revision`). Only a rejection, never a change request, can be retired.
+         */
+        public ?string $retiredBy = null,
+        public ?string $retiredAt = null,
+        public ?string $retirementReason = null,
+        /** Who entered the retirement, when it was not the decision-maker; attribution, not authentication. */
+        public ?string $retirementRecordedBy = null,
     ) {
+    }
+
+    /** Whether a human retired this rejected revision; a retired revision cannot be re-planned. */
+    public function isRetired(): bool
+    {
+        return $this->retiredBy !== null;
+    }
+
+    /**
+     * Scope entries that are approved as single files only: the focused test files added since the
+     * human approval this revision carries. A directory at one of them is never approved content.
+     *
+     * @return list<string>
+     */
+    public function focusedTestFilePaths(): array
+    {
+        return $this->scopeExtension['paths'] ?? [];
+    }
+
+    /** Whether this revision's approval was carried over from an earlier revision rather than recorded for it. */
+    public function hasCarriedApproval(): bool
+    {
+        return $this->approvalCarriedFromRevision !== null;
     }
 
     /**
@@ -131,6 +178,15 @@ final readonly class TaskContract
             'created_at' => $this->createdAt,
             'updated_at' => $this->updatedAt,
         ] + ($this->rejectionKind === null ? [] : ['rejection_kind' => $this->rejectionKind])
-            + WorkflowActorAttribution::recorderFields($this->recordedBy);
+            + WorkflowActorAttribution::recorderFields($this->recordedBy)
+            + ($this->approvalCarriedFromRevision === null ? [] : [
+                'approval_carried_from_revision' => $this->approvalCarriedFromRevision,
+                'scope_extension' => $this->scopeExtension,
+            ])
+            + ($this->retiredBy === null ? [] : [
+                'retired_by' => $this->retiredBy,
+                'retired_at' => $this->retiredAt,
+                'retirement_reason' => $this->retirementReason,
+            ] + ($this->retirementRecordedBy === null ? [] : ['retirement_recorded_by' => $this->retirementRecordedBy]));
     }
 }

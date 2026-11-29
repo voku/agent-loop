@@ -1,0 +1,32 @@
+{
+    "id": "finding.2026-11-29.0e6b5c",
+    "task_id": "GH-1252-AUTH",
+    "session": "2026-11-29-gh-1252-auth-r3-55c9d56b",
+    "created_at": "2026-11-29T10:03:56+00:00",
+    "created_by": "claude:session_01Jpe7RDvStCFo9wLXCCXFzy",
+    "scope": [
+        "tests/CloseReadinessPipelineCompletionTest.php",
+        "src/Workflow/HostFrontDoorCommand.php"
+    ],
+    "observation": "The #1281 regression test CloseReadinessPipelineCompletionTest asserted 'finish records no validation while a stage is pending', but its base pass was still current, so the assertion could not fail. Two deliberate mutations (pending stage listed behind integrity; finish reconciling behind a pending stage) survived against the old test. Making the root drift alone was not enough: with no blind-spot report yet, mutationAllowed is true and finish runs validation during a pending stage anyway; only after preparing a report for the adopted snapshot (mutationAllowed false) did the phase exercise needsValidationReconciliation. The new test killed both mutations; 12 of 12 mutations overall were killed.",
+    "evidence": [
+        {
+            "type": "test_result",
+            "command": "python3 build/evidence/GH-1252-AUTH/probes/mutations.py M7 M9 (against the #1281 test file)",
+            "summary": "SURVIVED M7 pending stage listed behind integrity; SURVIVED M9 finish reconciles behind a pending stage. Against the PR #1314 test: KILLED both; full probe 12 of 12 killed."
+        }
+    ],
+    "hypothesis": "A negative assertion ('X does not happen') in an end-to-end governance test is only meaningful when the precondition for X is demonstrably true at that point and the code path under test is the only thing preventing it.",
+    "validated_conclusion": "Before trusting a 'does not happen' assertion, assert its enabling precondition in the same test (here: stale validation commands non-empty and policy mutationAllowed false) and prove the assertion with a deliberate mutation that must make it fail; the review's suggested fix (root drift) was itself insufficient until mutationAllowed was pinned.",
+    "confidence": "high",
+    "validation_status": "validated",
+    "status": "validated",
+    "sensitivity": "public",
+    "classification": "ADD_LEARNING_NOTE",
+    "pattern_key": "test.negative-assertion.prove-precondition-and-mutation",
+    "validation_case": {
+        "given": "An end-to-end test asserts that finish records no validation while a pipeline stage is pending",
+        "when": "the base validation is still current or mutationAllowed is true at that point",
+        "then": "the assertion cannot fail for the intended reason; pin stale validation and mutationAllowed false in the test and prove it with a mutation that must fail it"
+    }
+}

@@ -18,6 +18,16 @@ use InvalidArgumentException;
 final readonly class HostCapabilityMatrix
 {
     /**
+     * Successful workflow_dispatch run of .github/workflows/claude-runtime-proof.yml on main: the step
+     * "Prove Claude SessionStart and SubagentStart hook context" produced the evidence and
+     * tools/Dogfood/claude-runtime-proof-analyze.py (run in the PreToolUse step) refuses anything
+     * other than exactly one projected context per hook event.
+     */
+    private const string CLAUDE_CONTEXT_HOOK_RUN_ID = '46238739502';
+    private const string CLAUDE_CONTEXT_HOOK_COMMIT = '8d24d31643faca752f71559acc25597365884141';
+    private const string CLAUDE_CONTEXT_HOOK_VERIFIED_AT = '2026-11-29T07:36:35Z';
+
+    /**
      * @return list<array{
      *     capability: HostCapability,
      *     status: HostCapabilityStatus,
@@ -152,7 +162,11 @@ final readonly class HostCapabilityMatrix
             ];
         }
 
-        if ($canonicalAgent === 'claude' && $capability === HostCapability::PreToolGuardrail) {
+        if ($canonicalAgent === 'claude' && in_array($capability, [
+            HostCapability::SessionBootstrap,
+            HostCapability::SubagentBootstrap,
+            HostCapability::PreToolGuardrail,
+        ], true)) {
             $runtimeEvidence = self::runtimeEvidence('claude', $capability);
             $testedVersion = $runtimeEvidence->hostVersion;
             $verified = $runtimeEvidence->classification($runtimeVersion) === 'exact_verified';
@@ -160,7 +174,7 @@ final readonly class HostCapabilityMatrix
             return [
                 'status' => $verified ? HostCapabilityStatus::Supported : HostCapabilityStatus::Degraded,
                 'mechanism' => self::runtimeVersionMechanism(
-                    'Claude project settings PreToolUse ^Bash$ command hook; Claude 2.1.287 runtime proof observed bounded alternate-publication deny enforcement under bypassPermissions',
+                    self::claudeVerifiedHookMechanism($capability),
                     $testedVersion,
                     $runtimeVersion,
                     $verified,
@@ -241,6 +255,21 @@ final readonly class HostCapabilityMatrix
         };
     }
 
+    /**
+     * Claims stay bounded to what the pinned Claude runtime-proof steps execute.
+     *
+     * @return non-empty-string
+     */
+    private static function claudeVerifiedHookMechanism(HostCapability $capability): string
+    {
+        return match ($capability) {
+            HostCapability::SessionBootstrap => 'Claude project settings SessionStart command hook; projection: adapter-declared; host consumption: Claude 2.1.287 runtime proof observed the projected additionalContext exactly once in a fresh non-interactive claude -p startup request; runtime enforcement: none claimed; unverified: SessionStart and SubagentStart registered together (the proof registered each alone), resume, clear, compact, fork, interactive sessions and workspace trust, MCP authority',
+            HostCapability::SubagentBootstrap => 'Claude project settings SubagentStart command hook; projection: adapter-declared; host consumption: Claude 2.1.287 runtime proof observed the projected additionalContext exactly once in a native foreground Agent child request of a fresh non-interactive claude -p session; runtime enforcement: none claimed, subagent read-only enforcement remains unsupported; unverified: SessionStart and SubagentStart registered together (the proof registered each alone), children of resumed, cleared or compacted sessions, interactive sessions and workspace trust, MCP authority',
+            HostCapability::PreToolGuardrail => 'Claude project settings PreToolUse ^Bash$ command hook; Claude 2.1.287 runtime proof observed bounded alternate-publication deny enforcement under bypassPermissions',
+            default => throw new InvalidArgumentException('Capability has no verified Claude hook runtime mechanism: ' . $capability->value),
+        };
+    }
+
     /** @return non-empty-string */
     private static function hookMechanism(string $canonicalAgent): string
     {
@@ -259,6 +288,18 @@ final readonly class HostCapabilityMatrix
      */
     private static function runtimeEvidence(string $host, HostCapability $capability): HostRuntimeEvidence
     {
+        if ($host === 'claude' && in_array($capability, [HostCapability::SessionBootstrap, HostCapability::SubagentBootstrap], true)) {
+            return new HostRuntimeEvidence(
+                host: $host,
+                capability: $capability,
+                hostVersion: '2.1.287',
+                verifiedAt: new DateTimeImmutable(self::CLAUDE_CONTEXT_HOOK_VERIFIED_AT),
+                evidenceRef: 'https://github.com/voku/agent-loop/actions/runs/' . self::CLAUDE_CONTEXT_HOOK_RUN_ID,
+                verifiedBy: 'GitHub Actions pinned claude runtime proof step "Prove Claude SessionStart and SubagentStart hook context" at '
+                    . self::CLAUDE_CONTEXT_HOOK_COMMIT . ', gated by tools/Dogfood/claude-runtime-proof-analyze.py',
+            );
+        }
+
         return new HostRuntimeEvidence(
             host: $host,
             capability: $capability,

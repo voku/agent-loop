@@ -11,6 +11,7 @@ use RuntimeException;
 use voku\AgentLoop\ProjectLayout;
 use voku\AgentLoop\GitWorkTree;
 use voku\AgentLoop\Run\CanonicalJson;
+use voku\AgentLoop\Run\GovernedRunStore;
 use voku\AgentLoop\Workflow\TaskContract;
 use voku\AgentLoop\Workflow\TaskContractStore;
 
@@ -44,13 +45,33 @@ final readonly class ExecutionStateStore
         return $this->projectionFromState($plan, $this->loadForPlan($plan));
     }
 
+    /**
+     * Project persisted state without preparing it: null when no state exists
+     * yet; state bound to another plan throws, as projection() would refuse it.
+     */
+    public function observeProjection(ExecutionPlan $plan): ?ExecutionProjection
+    {
+        $state = $this->find($plan->taskId);
+        if ($state === null) {
+            return null;
+        }
+        $this->assertBinding($state, $plan);
+
+        return $this->projectionFromState($plan, $state);
+    }
+
     public function assertEvidenceClaim(ExecutionPlan $plan, ExecutionEvidenceClaim $claim): void
     {
         $lock = $this->acquireLock($plan->taskId);
         try {
             $state = $this->find($plan->taskId) ?? $this->prepareUnlocked($plan);
             $this->assertBinding($state, $plan);
-            $this->authority()->assertClaimCurrent($plan, $state, $claim);
+            try {
+                $this->authority()->assertClaimCurrent($plan, $state, $claim);
+            } catch (StageResultRejected $refused) {
+                // StageResultRejected names a refused stage result; an evidence claim keeps the plain type.
+                throw new RuntimeException($refused->getMessage(), 0, $refused);
+            }
         } finally {
             $this->releaseLock($lock);
         }
@@ -68,10 +89,10 @@ final readonly class ExecutionStateStore
                     continue;
                 }
                 if ($accepted->result->toArray() !== $result->toArray()) {
-                    throw new RuntimeException('Stage submission id was already accepted with different content: ' . $result->submissionId);
+                    throw new StageResultRejected('Stage submission id was already accepted with different content: ' . $result->submissionId);
                 }
                 if ($this->isStaleAfterRecovery($state, $index)) {
-                    throw new RuntimeException('STALE_STAGE_RESULT: accepted stage result predates the latest candidate recovery and cannot be replayed.');
+                    throw new StageResultRejected('STALE_STAGE_RESULT: accepted stage result predates the latest candidate recovery and cannot be replayed.');
                 }
 
                 return $this->projectionFromState($plan, $state);
@@ -468,7 +489,7 @@ final readonly class ExecutionStateStore
             || !hash_equals($result->executionPlanDigest, $plan->digest())
             || $result->stageId !== $state->currentStageId
             || $result->attempt !== $state->currentAttempt) {
-            throw new RuntimeException('Stage result does not match the current execution stage binding.');
+            throw new StageResultRejected('Stage result does not match the current execution stage binding.');
         }
     }
 
@@ -962,13 +983,15 @@ final readonly class ExecutionStateStore
             throw new RuntimeException('RECOVERY_BLOCKED: repository root cannot be resolved.');
         }
         $contract = (new TaskContractStore($root))->load($plan->taskId);
-        $contractSha = hash_file('sha256', $contract->path);
-        if ($contract->status !== TaskContract::APPROVED
+        // The Contract must bind the Run and the plan the Run's execution anchor: after a continuation under a
+        // carried approval (#1263) the plan keeps the revision it was prepared for.
+        $run = $contract->status === TaskContract::APPROVED
+            ? (new GovernedRunStore($root))->findForContract($contract)
+            : null;
+        if ($run === null
             || $contract->taskId !== $plan->taskId
-            || $contract->revision !== $plan->contractRevision
-            || ($contract->baseCommit !== null && $contract->baseCommit !== $plan->baseCommit)
-            || !is_string($contractSha)
-            || !hash_equals($plan->contractSource['sha256'], 'sha256:' . $contractSha)) {
+            || !$plan->isBoundToRun($run)
+            || ($contract->baseCommit !== null && $contract->baseCommit !== $plan->baseCommit)) {
             throw new RuntimeException('RECOVERY_BLOCKED: current approved Contract does not match the execution plan.');
         }
         $candidateRoot = realpath($candidateWorkspace ?? $root);

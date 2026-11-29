@@ -55,7 +55,7 @@ final class InitHostStatusCommandTest extends TestCase
             'git_integration' => 'not_declared',
         ], $initial['integration']);
         self::assertSame('command', $initial['next_action_kind']);
-        self::assertSame('vendor/bin/agent-loop init install-assets --agent=opencode', $initial['next_action']);
+        self::assertSame('vendor/bin/agent-loop setup install-assets --agent=opencode', $initial['next_action']);
 
         $this->installAssets('opencode');
 
@@ -68,7 +68,7 @@ final class InitHostStatusCommandTest extends TestCase
             'git_integration' => 'not_declared',
         ], $afterAssets['integration']);
         self::assertSame('command', $afterAssets['next_action_kind']);
-        self::assertSame('vendor/bin/agent-loop init sync-policy --agent=opencode', $afterAssets['next_action']);
+        self::assertSame('vendor/bin/agent-loop setup sync-policy --agent=opencode', $afterAssets['next_action']);
 
         $policy = $this->capture(fn (): int => (new InitSyncPolicyCommand($this->root))->run(['--agent=opencode']));
         self::assertSame(0, $policy['exit'], $policy['output']);
@@ -148,12 +148,35 @@ final class InitHostStatusCommandTest extends TestCase
 
         $status = $this->hostStatus();
         self::assertSame('missing', $status['integration']['policy'] ?? null);
-        self::assertSame('vendor/bin/agent-loop init sync-policy --agent=opencode', $status['next_action']);
+        self::assertSame('vendor/bin/agent-loop setup sync-policy --agent=opencode', $status['next_action']);
         $sync = $this->capture(fn (): int => (new InitSyncPolicyCommand($this->root))->run(['--agent=opencode', '--dry-run']));
         self::assertStringContainsString('host_policy', $sync['output']);
         self::assertStringContainsString('publication deny rules are projected as usual', $sync['output']);
         $warnings = (new InitConfigLoader($this->root))->load('.agent-loop/init.json')['warnings'];
         self::assertNotEmpty(array_filter($warnings, static fn (string $warning): bool => str_contains($warning, 'host_policy')), implode("\n", $warnings));
+    }
+
+    /**
+     * An init.json the loader cannot read hides any waiver it meant to record. Sync
+     * still projects the default deny rules (fail-closed) but says why (adapted from
+     * the superseded codex/gh-1213-publication-progress branch).
+     */
+    #[\PHPUnit\Framework\Attributes\TestWith(['{invalid'])]
+    #[\PHPUnit\Framework\Attributes\TestWith(['"host_managed"'])]
+    #[\PHPUnit\Framework\Attributes\TestWith(['[]'])]
+    #[\PHPUnit\Framework\Attributes\TestWith(['[{"host_policy":{"publication":"host_managed","reason":"wrapped in a list"}}]'])]
+    public function testAnUnreadableInitConfigIsReportedWhileTheDefaultProjectionApplies(string $content): void
+    {
+        if (!is_dir($this->root . '/.agent-loop') && !mkdir($this->root . '/.agent-loop', 0o775, true)) {
+            throw new RuntimeException('Unable to create the init config directory.');
+        }
+        file_put_contents($this->root . '/.agent-loop/init.json', $content);
+        $this->installAssets('opencode');
+
+        $sync = $this->capture(fn (): int => (new InitSyncPolicyCommand($this->root))->run(['--agent=opencode', '--dry-run']));
+        self::assertStringContainsString('[WARN] setup config: invalid JSON', $sync['output']);
+        self::assertStringNotContainsString('waived by project configuration', $sync['output']);
+        self::assertSame('missing', $this->hostStatus()['integration']['policy'] ?? null, 'The default deny projection still applies.');
     }
 
     public function testAnUnrelatedWarningThatMentionsHostPolicyIsNotReportedAsAnIgnoredWaiver(): void
@@ -205,7 +228,7 @@ final class InitHostStatusCommandTest extends TestCase
         self::assertSame('missing', $drifted['integration']['git_integration'] ?? null);
         self::assertSame('command', $drifted['next_action_kind']);
         self::assertIsString($drifted['next_action']);
-        self::assertStringContainsString('init sync-githooks', $drifted['next_action']);
+        self::assertStringContainsString('setup sync-githooks', $drifted['next_action']);
 
         // Obeying the canonical action must advance the state, not repeat it.
         $sync = $this->capture(fn (): int => (new InitSyncGitHooksCommand($this->root))->run([]));
@@ -241,7 +264,7 @@ final class InitHostStatusCommandTest extends TestCase
         self::assertSame('explicit', $initial['selection']);
         self::assertSame('unsupported', $initial['integration']['policy'] ?? null);
         self::assertSame('command', $initial['next_action_kind']);
-        self::assertSame('vendor/bin/agent-loop init install-assets --agent=gemini', $initial['next_action']);
+        self::assertSame('vendor/bin/agent-loop setup install-assets --agent=gemini', $initial['next_action']);
 
         $this->installAssets('gemini');
 
@@ -268,7 +291,7 @@ final class InitHostStatusCommandTest extends TestCase
         self::assertNull($initial['runtime']['command'] ?? null);
         self::assertSame('missing', $initial['integration']['policy'] ?? null);
         self::assertSame('command', $initial['next_action_kind']);
-        self::assertSame('vendor/bin/agent-loop init install-assets --agent=cursor', $initial['next_action']);
+        self::assertSame('vendor/bin/agent-loop setup install-assets --agent=cursor', $initial['next_action']);
 
         $this->installAssets('cursor');
 
@@ -281,7 +304,7 @@ final class InitHostStatusCommandTest extends TestCase
             'git_integration' => 'not_declared',
         ], $afterAssets['integration']);
         self::assertSame('command', $afterAssets['next_action_kind']);
-        self::assertSame('vendor/bin/agent-loop init sync-policy --agent=cursor', $afterAssets['next_action']);
+        self::assertSame('vendor/bin/agent-loop setup sync-policy --agent=cursor', $afterAssets['next_action']);
 
         $policy = $this->capture(fn (): int => (new InitSyncPolicyCommand($this->root))->run(['--agent=cursor']));
         self::assertSame(0, $policy['exit'], $policy['output']);
@@ -329,7 +352,7 @@ final class InitHostStatusCommandTest extends TestCase
         self::assertSame('ready', $afterAssets['integration']['skills'] ?? null);
         self::assertSame('ready', $afterAssets['integration']['subagents'] ?? null);
         self::assertSame('command', $afterAssets['next_action_kind']);
-        self::assertSame('vendor/bin/agent-loop init sync-policy --agent=opencode', $afterAssets['next_action']);
+        self::assertSame('vendor/bin/agent-loop setup sync-policy --agent=opencode', $afterAssets['next_action']);
     }
 
     public function testModifiedManagedSkillReopensAssetRepairInsteadOfClaimingReady(): void
@@ -343,7 +366,7 @@ final class InitHostStatusCommandTest extends TestCase
 
         self::assertSame('missing', $status['integration']['skills'] ?? null);
         self::assertSame('command', $status['next_action_kind']);
-        self::assertSame('vendor/bin/agent-loop init install-assets --agent=opencode', $status['next_action']);
+        self::assertSame('vendor/bin/agent-loop setup install-assets --agent=opencode', $status['next_action']);
     }
 
     public function testStaleManagedRouterReopensInstructionRepairInsteadOfTrustingMarkers(): void
@@ -360,7 +383,7 @@ final class InitHostStatusCommandTest extends TestCase
 
         self::assertSame('missing', $status['integration']['instructions'] ?? null);
         self::assertSame('command', $status['next_action_kind']);
-        self::assertSame('vendor/bin/agent-loop init install-assets --agent=opencode', $status['next_action']);
+        self::assertSame('vendor/bin/agent-loop setup install-assets --agent=opencode', $status['next_action']);
     }
 
     public function testMalformedManagedRouterIsAnInspectionFailureRatherThanMissing(): void
@@ -413,7 +436,7 @@ final class InitHostStatusCommandTest extends TestCase
         file_put_contents($this->root . '/.agent-loop/githooks.json', "{}\n");
 
         $initial = $this->hostStatus();
-        self::assertSame('vendor/bin/agent-loop init install-assets --agent=opencode --skip-git-config', $initial['next_action']);
+        self::assertSame('vendor/bin/agent-loop setup install-assets --agent=opencode --skip-git-config', $initial['next_action']);
 
         // Obeying the asset action registers nothing with Git.
         $install = $this->capture(fn (): int => (new InitInstallAssetsCommand($this->root))->run(['--agent=opencode', '--skip-git-config']));
@@ -425,7 +448,7 @@ final class InitHostStatusCommandTest extends TestCase
         // The Git step is then named on its own, with the detected arguments.
         $gitStep = $this->hostStatus();
         self::assertSame('missing', $gitStep['integration']['git_integration'] ?? null);
-        self::assertSame('vendor/bin/agent-loop init sync-githooks --hooks-dir=.githooks', $gitStep['next_action']);
+        self::assertSame('vendor/bin/agent-loop setup sync-githooks --hooks-dir=.githooks', $gitStep['next_action']);
     }
 
     public function testHooksPathThatRunsOtherHooksIsAnOwnerDecisionNotACommand(): void

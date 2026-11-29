@@ -84,3 +84,37 @@ jobs:
 
       - name: Verify Composer is executable inside image
         run: docker run --rm --entrypoint composer "${{ matrix.image }}" --version --no-ansi
+
+      - name: Verify the dotfiles profile across nested Bash shells and a POSIX sh boundary
+        if: matrix.dockerfile == 'Dockerfile'
+        run: |
+          docker run --rm \
+            --volume "$PWD/docker/test-dotfiles-profile.sh:/tmp/test-dotfiles-profile.sh:ro" \
+            "${{ matrix.image }}" --exec bash /tmp/test-dotfiles-profile.sh
+
+      - name: Negative control - the sh boundary check fails without the restore loop
+        if: matrix.dockerfile == 'Dockerfile'
+        run: |
+          set -euo pipefail
+          mutated="$RUNNER_TEMP/container-bash-env.no-restore.sh"
+          # Drop exactly the block that restores helper functions lost at a POSIX sh boundary.
+          awk '/^_agent_loop_restore_functions=0$/{skip=1} skip{ if (/deactivation\.sh$/) seen=1; if (seen && /^fi$/) {skip=0; seen=0}; next } {print}' \
+            docker/container-bash-env.sh > "$mutated"
+          if cmp -s docker/container-bash-env.sh "$mutated" || grep -q '_agent_loop_restore_functions=0' "$mutated"; then
+            echo 'Negative control did not remove the restore loop; update the mutation.' >&2
+            exit 1
+          fi
+          bash -n "$mutated"
+          set +e
+          docker run --rm \
+            --volume "$mutated:/opt/agent-loop/docker/container-bash-env.sh:ro" \
+            --volume "$PWD/docker/test-dotfiles-profile.sh:/tmp/test-dotfiles-profile.sh:ro" \
+            "${{ matrix.image }}" --exec bash /tmp/test-dotfiles-profile.sh > "$RUNNER_TEMP/negative.out" 2>&1
+          status=$?
+          set -e
+          cat "$RUNNER_TEMP/negative.out"
+          if [ "$status" -eq 0 ]; then
+            echo 'Negative control passed although the restore loop was removed; the sh boundary check cannot fail.' >&2
+            exit 1
+          fi
+          grep -q 'did not survive a POSIX sh boundary' "$RUNNER_TEMP/negative.out"

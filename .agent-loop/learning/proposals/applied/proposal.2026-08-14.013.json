@@ -41,15 +41,15 @@
         "exit_code": 0,
         "commit": "e05cf7d25261bf629b5ae389418399e9c51c228d",
         "target_source_ref": "MEMORY.md",
-        "target_content_hash": "5ba14941081b9e1ea02e1cb09dfceb47111edfdcaa218266c1c6fe702ccc1a1a",
+        "target_content_hash": "b8d503c9fd432588549912ba3af5a09fb6e526bc67584ce371f56b7e124a8231",
         "summary": "481 tests, PHPStan level 8 clean, nine project rule fixtures asserted out of process, context validate and discipline dogfood. composer review:slop reported 0 new findings and php tools/self-shape-dogfood.php governed this diff to PASSED.",
         "evidence": [
             "composer ci",
             "composer review:slop",
             "php tools/self-shape-dogfood.php"
         ],
-        "reanchored_by": "voku",
-        "reanchored_at": "2026-11-21T10:37:32+00:00",
-        "reanchor_reason": "Row 'Tooling test isolation' deleted by approved proposal.2026-11-21.0f8920 (rule removed in ea096397); the reviewed guidance of the re-pinned proofs is unchanged."
+        "reanchored_by": "Lars Moelleken",
+        "reanchored_at": "2026-11-29T14:59:02+00:00",
+        "reanchor_reason": "MEMORY.md row for proposal.2026-08-14.d7d793 rewritten to its corrected wording"
     }
 }

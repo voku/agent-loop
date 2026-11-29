@@ -172,7 +172,7 @@ final readonly class WorkflowReportCommand
     }
 
     /**
-     * @return array{status: string, revision: int|null, goal: string|null, acceptance_criteria: list<string>, behavior_anchors: list<string>, scope: list<string>, non_goals: list<string>, path: string|null, approval: array{revision: int|null, by: string|null, at: string|null}}
+     * @return array{status: string, revision: int|null, goal: string|null, acceptance_criteria: list<string>, behavior_anchors: list<string>, scope: list<string>, non_goals: list<string>, path: string|null, approval: array{revision: int|null, by: string|null, at: string|null, approval_carried_from_revision: int|null}}
      */
     private function contractReport(?TaskContract $contract): array
     {
@@ -186,7 +186,7 @@ final readonly class WorkflowReportCommand
                 'scope' => [],
                 'non_goals' => [],
                 'path' => null,
-                'approval' => ['revision' => null, 'by' => null, 'at' => null],
+                'approval' => ['revision' => null, 'by' => null, 'at' => null, 'approval_carried_from_revision' => null],
             ];
         }
 
@@ -203,6 +203,7 @@ final readonly class WorkflowReportCommand
                 'revision' => $contract->status === TaskContract::APPROVED ? $contract->revision : null,
                 'by' => $contract->approvedBy,
                 'at' => $contract->approvedAt,
+                'approval_carried_from_revision' => $contract->approvalCarriedFromRevision,
             ],
         ];
     }
@@ -223,7 +224,7 @@ final readonly class WorkflowReportCommand
     }
 
     /**
-     * @return list<array{command: string, contract_revision: int, status: 'passed'|'failed'|'stale'|'missing', exit_code: int|null, duration_ms: int|null, executed_at: string|null, source: 'session'|'verification_receipt'}>
+     * @return list<array{command: string, contract_revision: int, status: 'passed'|'failed'|'stale'|'missing', exit_code: int|null, duration_ms: int|null, executed_at: string|null, source: 'session'|'verification_receipt', reused: bool}>
      */
     private function validationReport(string $taskId, ?TaskContract $contract, ?Session $session): array
     {
@@ -253,6 +254,7 @@ final readonly class WorkflowReportCommand
                     'duration_ms' => $latest->durationMs,
                     'executed_at' => $latest->executedAt,
                     'source' => 'session',
+                    'reused' => WorkflowValidationRunner::isReused($latest->recordedBy),
                 ];
                 continue;
             }
@@ -276,6 +278,7 @@ final readonly class WorkflowReportCommand
                     'duration_ms' => $receiptObligation['duration_ms'],
                     'executed_at' => $receiptObligation['executed_at'],
                     'source' => 'verification_receipt',
+                    'reused' => WorkflowValidationRunner::isReused($receiptObligation['recorded_by']),
                 ];
                 continue;
             }
@@ -288,6 +291,7 @@ final readonly class WorkflowReportCommand
                 'duration_ms' => null,
                 'executed_at' => null,
                 'source' => 'session',
+                'reused' => false,
             ];
         }
 
@@ -499,6 +503,9 @@ final readonly class WorkflowReportCommand
             echo "Contract: missing\n";
         } else {
             $approval = $contract['approval']['by'] === null ? 'not approved' : 'approved by ' . $contract['approval']['by'];
+            if (is_int($contract['approval']['approval_carried_from_revision'] ?? null)) {
+                $approval .= ', carried from revision ' . $contract['approval']['approval_carried_from_revision'];
+            }
             echo sprintf("Contract: %s revision %d (%s)\n", $contract['status'], $contract['revision'], $approval);
             if ($contract['acceptance_criteria'] !== []) {
                 echo 'Acceptance criteria (required, not proof): ' . implode('; ', $contract['acceptance_criteria']) . "\n";
@@ -525,7 +532,10 @@ final readonly class WorkflowReportCommand
         foreach ($report['validation'] as $validation) {
             echo '  - [' . $validation['status'] . '] ' . $validation['command'] . ' via ' . $validation['source'];
             if ($validation['executed_at'] !== null) {
-                echo ' (exit ' . $validation['exit_code'] . ', executed ' . $validation['executed_at'] . ')';
+                // A reused pass was executed earlier in the pipeline, not by finish; its time is when finish recorded it.
+                echo $validation['reused']
+                    ? ' (exit ' . $validation['exit_code'] . ', reused, not executed; recorded ' . $validation['executed_at'] . ')'
+                    : ' (exit ' . $validation['exit_code'] . ', executed ' . $validation['executed_at'] . ')';
             }
             echo "\n";
         }

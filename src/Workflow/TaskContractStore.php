@@ -7,15 +7,36 @@ namespace voku\AgentLoop\Workflow;
 use Closure;
 use DateTimeImmutable;
 use DateTimeInterface;
+use InvalidArgumentException;
 use JsonException;
 use RuntimeException;
+use voku\AgentLoop\Execution\ExecutionProfileName;
+use voku\AgentLoop\Execution\ExecutionProfileSelectionStore;
 use voku\AgentLoop\Execution\ExecutionProjection;
 use voku\AgentLoop\GitWorkTree;
+use voku\AgentLoop\Init\InitConfigLoader;
+use voku\AgentLoop\Init\InitContractSettings;
 use voku\AgentLoop\Run\CanonicalJson;
+use voku\AgentLoop\Run\GovernedRun;
+use voku\AgentLoop\Run\GovernedRunStore;
+use voku\AgentLoop\Run\RunRetirement;
+use voku\AgentLoop\Run\RunRetirementStore;
+use voku\AgentLoop\Run\RunVerificationReceiptStore;
+use voku\AgentSession\SessionStatus;
+use voku\AgentSession\SessionStore;
 use voku\AgentLoop\ProjectLayout;
 
 final class TaskContractStore
 {
+    /** Exception code of a refused re-planning after a rejection: only a human may decide it (GH-1241). */
+    public const int REPLANNING_REQUIRES_HUMAN_DECISION = 1241;
+
+    /**
+     * Whole validation values that only ever come from an unfilled command template: `workflow plan` placeholders
+     * and the legacy `...` ellipsis. A command that merely contains one of them stays legitimate.
+     */
+    private const array VALIDATION_PLACEHOLDERS = ['<goal>', '<validation>', '<cmd>', '...'];
+
     public function __construct(private readonly string $rootPath)
     {
     }
@@ -101,6 +122,9 @@ final class TaskContractStore
      * @param list<array{id: string, arguments: array<string, bool|int|string>}> $operatingPrompts
      * @param list<string> $acceptanceCriteria
      * @param list<array{acceptance: string, validations: list<string>}> $acceptanceObservations
+     * @param ?int $replanRejectedRevision the exact revision a human rejected, passed as the explicit
+     *        decision to re-plan after that rejection; required when the current revision was
+     *        rejected (not a change request), refused otherwise (GH-1241)
      */
     public function revise(
         string $taskId,
@@ -116,6 +140,7 @@ final class TaskContractStore
         array $operatingPrompts = [],
         array $acceptanceCriteria = [],
         array $acceptanceObservations = [],
+        ?int $replanRejectedRevision = null,
     ): TaskContract {
         return $this->withMutationLock($taskId, function () use (
             $taskId,
@@ -131,10 +156,12 @@ final class TaskContractStore
             $operatingPrompts,
             $acceptanceCriteria,
             $acceptanceObservations,
+            $replanRejectedRevision,
         ): TaskContract {
             $plannedBy = WorkflowActorAttribution::normalize($plannedBy, 'revise a Task Contract');
             $this->assertClosableScope($scope);
             $previous = $this->load($taskId);
+            $this->assertReplanningAuthority($previous, $replanRejectedRevision);
             $now = $this->now();
             $contract = $this->newContract(
                 $taskId,
@@ -163,8 +190,216 @@ final class TaskContractStore
     }
 
     /**
+     * A rejection (unlike a change request) declines the work, so the next revision may
+     * only be planned when the caller passes the exact rejected revision as the explicit
+     * re-planning decision. Checked under the mutation lock; a stale or mismatched
+     * revision, or the authorization without a rejection, writes nothing (GH-1241).
+     */
+    private function assertReplanningAuthority(TaskContract $previous, ?int $replanRejectedRevision): void
+    {
+        $rejected = $previous->status === TaskContract::REJECTED
+            && $previous->rejectionKind !== TaskContract::CHANGE_REQUEST;
+        if ($rejected && $previous->isRetired()) {
+            // Retirement is final: the task ends with the retired revision and is never re-planned.
+            throw new RuntimeException(sprintf(
+                'Contract revision %d of %s was retired by %s at %s; a retired Contract is final and cannot be re-planned.',
+                $previous->revision,
+                $previous->taskId,
+                $previous->retiredBy,
+                $previous->retiredAt,
+            ));
+        }
+        if ($rejected && $replanRejectedRevision === null) {
+            throw new RuntimeException(code: self::REPLANNING_REQUIRES_HUMAN_DECISION, message: sprintf(
+                'Contract revision %d of %s was rejected, not returned with a change request; only a human may decide to re-plan it. '
+                . 'Pass that decision explicitly: agent-loop workflow plan %s --supersede --replan-rejected %d --by <named-human> ...',
+                $previous->revision,
+                $previous->taskId,
+                $previous->taskId,
+                $previous->revision,
+            ));
+        }
+        if ($replanRejectedRevision === null) {
+            return;
+        }
+        if (!$rejected) {
+            throw new RuntimeException(sprintf(
+                '--replan-rejected applies only to a rejected Contract; revision %d of %s is %s.',
+                $previous->revision,
+                $previous->taskId,
+                $previous->status === TaskContract::REJECTED ? 'a change request' : $previous->status,
+            ));
+        }
+        if ($replanRejectedRevision !== $previous->revision) {
+            throw new RuntimeException(code: self::REPLANNING_REQUIRES_HUMAN_DECISION, message: sprintf(
+                '--replan-rejected %d does not name the current rejected revision %d of %s; re-read the Contract and decide again.',
+                $replanRejectedRevision,
+                $previous->revision,
+                $previous->taskId,
+            ));
+        }
+    }
+
+    /**
+     * Write the next revision with the current revision's human approval carried
+     * over, when the only change is adding focused test files.
+     *
+     * Eligible only when the current revision holds a named, non-reserved human
+     * approval (a carried one counts: it still names that human decision), resolves
+     * to the standard execution profile (another selection binds to that revision and
+     * must be seen again through workflow approve), its Run, if one exists, is neither
+     * retired nor closed and accepts the carried successor (no Learning decision yet, see
+     * GovernedRunStore::carriedContinuation()), and every
+     * added path is a file path, not an existing directory, matching a focused-test glob
+     * declared in `.agent-loop/init.json` as committed at the Contract's base commit.
+     * Returns null, and writes nothing, when the change is not eligible, so the caller
+     * takes the ordinary candidate path that needs a new approval.
+     *
+     * The approval fields repeat the earlier decision and the extension records who
+     * added which paths under which globs; nothing records a new human approval.
+     *
+     * Run, retirement, receipt or execution-profile state that cannot be read never carries
+     * the approval: the reason is appended to $warnings and null is returned. Warnings about
+     * `contract.focused_test_paths` in the committed config are appended whether or not the
+     * approval is carried, once the expected revision matches.
+     *
+     * @param list<string> $additions normalized repository-relative paths not yet in scope
+     * @param list<string> $warnings
+     *
+     * @param-out list<string> $warnings
+     *
+     * @throws InvalidArgumentException when an addition is not a normalized repository-relative path
+     */
+    public function carryApprovalForFocusedTests(string $taskId, int $expectedRevision, array $additions, string $addedBy, array &$warnings = []): ?TaskContract
+    {
+        foreach ($additions as $addition) {
+            if (self::normalizeScopePath($addition) !== $addition) {
+                throw new InvalidArgumentException('Focused test scope additions must be normalized repository-relative paths: ' . $addition);
+            }
+        }
+
+        return $this->withOptionalMutation($taskId, function () use ($taskId, $expectedRevision, $additions, $addedBy, &$warnings): ?TaskContract {
+            $addedBy = WorkflowActorAttribution::normalize($addedBy, 'revise a Task Contract');
+            $previous = $this->load($taskId);
+            if ($previous->revision !== $expectedRevision || $additions === []) {
+                return null;
+            }
+            // Read before any refusal, so a committed pattern warning reaches the planner on the
+            // candidate path too: it explains why a file did or did not qualify.
+            $committed = (new InitContractSettings($this->rootPath))->committedFocusedTestPatterns($previous->baseCommit);
+            foreach ($committed['warnings'] as $warning) {
+                $warnings[] = self::committedConfigWarning($warning);
+            }
+            if (!$previous->hasNonReservedApproval()) {
+                return null;
+            }
+            if (!$this->ownerStateAllowsCarry($previous, $warnings)) {
+                return null;
+            }
+            $patterns = $committed['patterns'];
+            if ($patterns === []) {
+                return null;
+            }
+            $matchedPatterns = [];
+            foreach ($additions as $addition) {
+                if (is_dir($this->rootPath . '/' . $addition)) {
+                    // A scope entry also covers everything below it; a directory is never one test file.
+                    return null;
+                }
+                $matched = FocusedTestPathPattern::matching($patterns, $addition);
+                if ($matched === []) {
+                    return null;
+                }
+                foreach ($matched as $pattern) {
+                    $matchedPatterns[$pattern] = true;
+                }
+            }
+            // A chained carry keeps listing the files added since the human approval, so each stays a
+            // single-file entry; the patterns that admitted them stay recorded with them.
+            foreach ($previous->scopeExtension['patterns'] ?? [] as $pattern) {
+                $matchedPatterns[$pattern] = true;
+            }
+            // A numeric pattern such as "123" becomes an integer array key; persist every pattern as the string it was.
+            $patternList = array_map(strval(...), array_keys($matchedPatterns));
+            sort($patternList, SORT_STRING);
+            $focusedPaths = array_values(array_unique([...$previous->focusedTestFilePaths(), ...$additions]));
+            $scope = [...$previous->scope, ...$additions];
+            $this->assertClosableScope($scope);
+            $now = $this->now();
+            $candidate = $this->newContract(
+                $taskId,
+                $previous->goal,
+                $scope,
+                $previous->nonGoals,
+                $previous->validation,
+                TaskContract::CANDIDATE,
+                $previous->revision + 1,
+                $now,
+                $now,
+                $addedBy,
+                $previous->baseCommit,
+                $previous->tags,
+                $previous->behaviorAnchors,
+                $previous->operatingPromptManifest,
+                $previous->operatingPrompts,
+                $previous->acceptanceCriteria,
+                $previous->acceptanceObservations,
+            );
+            $carried = new TaskContract(
+                $candidate->taskId,
+                $candidate->goal,
+                $candidate->scope,
+                $candidate->nonGoals,
+                $candidate->validation,
+                TaskContract::APPROVED,
+                $candidate->revision,
+                $candidate->createdAt,
+                $candidate->updatedAt,
+                $candidate->path,
+                $candidate->plannedBy,
+                $candidate->baseCommit,
+                $candidate->tags,
+                $candidate->behaviorAnchors,
+                $candidate->operatingPromptManifest,
+                $candidate->operatingPrompts,
+                $previous->approvedBy,
+                $previous->approvedAt,
+                $candidate->acceptanceCriteria,
+                $candidate->acceptanceObservations,
+                recordedBy: $previous->recordedBy,
+                approvalCarriedFromRevision: $previous->approvalCarriedFromRevision ?? $previous->revision,
+                scopeExtension: [
+                    'kind' => TaskContract::SCOPE_EXTENSION_FOCUSED_TESTS,
+                    'paths' => $focusedPaths,
+                    'patterns' => $patternList,
+                    'added_by' => $addedBy,
+                ],
+            );
+            if (!$this->runContinuationAllowsCarry($previous, $carried, $warnings)) {
+                return null;
+            }
+            $this->archive($previous);
+            $this->write($carried);
+
+            return $carried;
+        });
+    }
+
+    /** A config warning as `workflow plan` prints it: its own `[WARN] ` prefix dropped, the committed source named. */
+    private static function committedConfigWarning(string $warning): string
+    {
+        $message = str_starts_with($warning, '[WARN] ') ? substr($warning, strlen('[WARN] ')) : $warning;
+
+        return $message . ' (in ' . ProjectLayout::CONFIG_RELATIVE . ' as committed at the Contract base commit)';
+    }
+
+    /**
      * Keep a human action bound to the approved revision while it records its
      * owner transition. Contract revisions use the same mutation lock.
+     *
+     * `$revision` is the revision the execution is bound to: the current one, or,
+     * for a Run that continued under a carried approval (#1263), the anchor
+     * revision its execution plan keeps.
      *
      * @param callable(TaskContract): ExecutionProjection $operation
      */
@@ -173,8 +408,38 @@ final class TaskContractStore
         $handle = $this->acquireMutationLock($taskId);
         try {
             $contract = $this->load($taskId);
-            if ($contract->revision !== $revision || !$contract->hasNonReservedApproval()) {
+            $boundRevision = $contract->revision === $revision
+                || (new GovernedRunStore($this->rootPath))->findForContract($contract)?->executionAnchorRevision() === $revision;
+            if (!$boundRevision || !$contract->hasNonReservedApproval()) {
                 throw new RuntimeException('ATTENTION_RESOLUTION_STALE: approved Contract revision changed.');
+            }
+
+            return $operation($contract);
+        } finally {
+            flock($handle, LOCK_UN);
+            fclose($handle);
+        }
+    }
+
+    /**
+     * Continue the governed Run through `$operation` on the current revision while holding the Contract
+     * mutation lock, so no other revision can be written until it returns (#1263). Refuses when the current
+     * revision is not `$revision` and approved. `$operation` must not call a method of this store that takes
+     * the lock itself.
+     *
+     * @param Closure(TaskContract): GovernedRun $operation
+     */
+    public function withCurrentRevision(string $taskId, int $revision, Closure $operation): GovernedRun
+    {
+        $handle = $this->acquireMutationLock($taskId);
+        try {
+            $contract = $this->load($taskId);
+            if ($contract->revision !== $revision || !$contract->hasNonReservedApproval()) {
+                throw new RuntimeException(sprintf(
+                    'Contract %s is no longer at approved revision %d; run enter again.',
+                    $taskId,
+                    $revision,
+                ));
             }
 
             return $operation($contract);
@@ -313,6 +578,115 @@ final class TaskContractStore
         });
     }
 
+    /**
+     * Retire the current, rejected Contract revision: a human's final, attributed decision that the
+     * declined work ends here, with or without a governed Run (GH-1241). Only `abandoned` applies,
+     * and only to a rejection, never to a change request, candidate, approved or superseded revision.
+     * When a Run for an older revision is still open, its retirement is recorded in the same call,
+     * so no Run is left open under a retired Contract. Checked under the mutation lock; a refusal
+     * writes nothing.
+     *
+     * @return array{contract: TaskContract, run_retirement: ?RunRetirement}
+     */
+    public function retireRejected(
+        string $taskId,
+        int $expectedRevision,
+        string $status,
+        string $reason,
+        string $by,
+        ?string $recordedBy = null,
+    ): array {
+        if ($status !== 'abandoned') {
+            throw new RuntimeException('A rejected Contract revision can only be retired as abandoned; superseded applies to a Run overtaken by later work.');
+        }
+        $by = WorkflowActorAttribution::normalize($by, 'retire a Task Contract');
+        $recordedBy = WorkflowActorAttribution::recorder($recordedBy);
+        $reason = trim($reason);
+        if ($reason === '' || strlen($reason) > 4000) {
+            throw new RuntimeException('Contract retirement requires a reason of at most 4000 bytes.');
+        }
+
+        $handle = $this->acquireMutationLock($taskId);
+        try {
+            $contract = $this->load($taskId);
+            if ($contract->revision !== $expectedRevision) {
+                throw new RuntimeException(sprintf(
+                    '--revision %d does not name the current Contract revision %d of %s; re-read the Contract and decide again.',
+                    $expectedRevision,
+                    $contract->revision,
+                    $taskId,
+                ));
+            }
+            if ($contract->status !== TaskContract::REJECTED) {
+                throw new RuntimeException(sprintf(
+                    'Only a rejected Contract revision can be retired; revision %d of %s is %s.',
+                    $contract->revision,
+                    $taskId,
+                    $contract->status,
+                ));
+            }
+            if ($contract->rejectionKind === TaskContract::CHANGE_REQUEST) {
+                throw new RuntimeException(sprintf(
+                    'Contract revision %d of %s was returned with a change request, not rejected; plan the revised candidate with agent-loop workflow plan %s --supersede ... instead of retiring it.',
+                    $contract->revision,
+                    $taskId,
+                    $taskId,
+                ));
+            }
+            if ($contract->isRetired()) {
+                throw new RuntimeException(sprintf(
+                    'Contract revision %d of %s is already retired by %s at %s.',
+                    $contract->revision,
+                    $taskId,
+                    $contract->retiredBy,
+                    $contract->retiredAt,
+                ));
+            }
+            $run = (new GovernedRunStore($this->rootPath))->find($taskId);
+            $runRetirement = $run !== null && $this->runStillOpenFor($contract)
+                ? (new RunRetirementStore($this->rootPath))->record($run, $status, $reason, $by)
+                : null;
+            $now = $this->now();
+            $retired = new TaskContract(
+                $contract->taskId,
+                $contract->goal,
+                $contract->scope,
+                $contract->nonGoals,
+                $contract->validation,
+                $contract->status,
+                $contract->revision,
+                $contract->createdAt,
+                $now,
+                $contract->path,
+                $contract->plannedBy,
+                $contract->baseCommit,
+                $contract->tags,
+                $contract->behaviorAnchors,
+                $contract->operatingPromptManifest,
+                $contract->operatingPrompts,
+                null,
+                null,
+                $contract->acceptanceCriteria,
+                $contract->acceptanceObservations,
+                $contract->rejectedBy,
+                $contract->rejectedAt,
+                $contract->rejectionReason,
+                $contract->rejectionKind,
+                $contract->recordedBy,
+                retiredBy: $by,
+                retiredAt: $now,
+                retirementReason: $reason,
+                retirementRecordedBy: $recordedBy,
+            );
+            $this->write($retired);
+
+            return ['contract' => $retired, 'run_retirement' => $runRetirement];
+        } finally {
+            flock($handle, LOCK_UN);
+            fclose($handle);
+        }
+    }
+
     private function assertExpectedHead(?string $expectedHead): void
     {
         if ($expectedHead !== null && (preg_match('/^[a-f0-9]{40,64}$/D', $expectedHead) !== 1 || !hash_equals($expectedHead, \voku\AgentLoop\GitWorkTree::headCommit($this->rootPath) ?? ''))) {
@@ -448,6 +822,8 @@ final class TaskContractStore
             $contract->rejectionReason,
             $contract->rejectionKind,
             $contract->recordedBy,
+            $contract->approvalCarriedFromRevision,
+            $contract->scopeExtension,
         );
         $this->atomicWrite($superseded->path, CanonicalJson::pretty($superseded->toArray()));
     }
@@ -496,6 +872,14 @@ final class TaskContractStore
         }
         if ($validation === []) {
             throw new RuntimeException('A Contract requires at least one validation command.');
+        }
+        foreach ($validation as $command) {
+            if (in_array($command, self::VALIDATION_PLACEHOLDERS, true)) {
+                throw new RuntimeException(sprintf(
+                    'A Contract validation command must be a real command, not the template placeholder %s; replace it with the command that proves the change, for example composer ci.',
+                    $command,
+                ));
+            }
         }
 
         $acceptanceObservations = $this->normalizedAcceptanceObservations(
@@ -553,6 +937,126 @@ final class TaskContractStore
     {
         $this->makeDirectory(dirname($contract->path));
         $this->atomicWrite($contract->path, CanonicalJson::pretty($contract->toArray()));
+    }
+
+    /**
+     * Whether the Run and execution-profile state let a carried approval stand. State that cannot be
+     * read is not proof that the work is still open, so it refuses the carry and says why.
+     *
+     * @param list<string> $warnings
+     *
+     * @param-out list<string> $warnings
+     */
+    private function ownerStateAllowsCarry(TaskContract $previous, array &$warnings): bool
+    {
+        try {
+            // A human retired the Run, or it was closed: a successor needs a human approval, and a
+            // carried one must not reopen the task. A profile selection binds to its exact revision: the
+            // replacement Run would silently fall back to standard, so a human who chose another profile
+            // must see it again through workflow approve.
+            return $this->runStillOpenFor($previous)
+                && (new ExecutionProfileSelectionStore($this->rootPath))->resolve($previous) === ExecutionProfileName::STANDARD;
+        } catch (RuntimeException $exception) {
+            $warnings[] = 'approval was not carried, so this revision needs a human approval: ' . $exception->getMessage();
+        }
+
+        return false;
+    }
+
+    /**
+     * Whether the task's current Run lets `$carried` succeed it (GovernedRunStore::carriedContinuation()): a
+     * Run that recorded its Learning decision, for example, needs a human approval for any successor, so the
+     * planner gets an ordinary candidate instead of a carried revision that enter would refuse.
+     *
+     * @param list<string> $warnings
+     *
+     * @param-out list<string> $warnings
+     */
+    private function runContinuationAllowsCarry(TaskContract $previous, TaskContract $carried, array &$warnings): bool
+    {
+        try {
+            $runs = new GovernedRunStore($this->rootPath);
+            $run = $runs->find($previous->taskId);
+            if ($run !== null) {
+                $runs->carriedContinuation($run, $carried, [...$this->supersededRevisions($previous->taskId), $previous]);
+            }
+
+            return true;
+        } catch (RuntimeException $exception) {
+            $warnings[] = 'approval was not carried, so this revision needs a human approval: ' . $exception->getMessage();
+        }
+
+        return false;
+    }
+
+    /**
+     * Normalize one repository-relative scope path, refusing paths that escape or ambiguously address
+     * the repository (absolute, empty, `.` or `..` segments).
+     *
+     * @throws InvalidArgumentException
+     */
+    public static function normalizeScopePath(string $path): string
+    {
+        $path = trim(str_replace('\\', '/', $path));
+        if (str_starts_with($path, './')) {
+            $path = substr($path, 2);
+        }
+        if ($path === '' || str_starts_with($path, '/') || preg_match('/^[A-Za-z]:/', $path) === 1) {
+            throw new InvalidArgumentException('Workflow scope must be repository-relative: ' . $path);
+        }
+        if (str_ends_with($path, '/')) {
+            $path = substr($path, 0, -1);
+        }
+        if ($path === '') {
+            throw new InvalidArgumentException('Workflow scope must be repository-relative.');
+        }
+        foreach (explode('/', $path) as $segment) {
+            if ($segment === '' || $segment === '.' || $segment === '..') {
+                throw new InvalidArgumentException('Workflow scope escapes or ambiguously addresses the repository: ' . $path);
+            }
+        }
+
+        return $path;
+    }
+
+    /**
+     * Whether the task's governed work is still open: no Run yet and none retired, or a Run that was
+     * neither retired by a human nor closed.
+     *
+     * Closed is read from the durable verification receipt that close writes for that Run. The Session
+     * is working memory and may be pruned after close, so its absence proves nothing; a Session marked
+     * done stays an extra signal.
+     */
+    public function runStillOpenFor(TaskContract $contract): bool
+    {
+        $retirements = new RunRetirementStore($this->rootPath);
+        $run = (new GovernedRunStore($this->rootPath))->find($contract->taskId);
+        if ($run === null) {
+            return $retirements->find($contract->taskId) === null;
+        }
+        if ($retirements->findForRun($run) !== null) {
+            return false;
+        }
+        if ((new RunVerificationReceiptStore($this->rootPath))->find($contract->taskId)?->runId === $run->runId) {
+            return false;
+        }
+        $sessions = new SessionStore();
+        $sessionsRoot = (new ProjectLayout($this->rootPath))->sessionsRoot();
+
+        return !$sessions->exists($sessionsRoot, $run->sessionId)
+            || $sessions->load($sessionsRoot, $run->sessionId)->status !== SessionStatus::DONE;
+    }
+
+    /** @param Closure(): ?TaskContract $operation */
+    private function withOptionalMutation(string $taskId, Closure $operation): ?TaskContract
+    {
+        $handle = $this->acquireMutationLock($taskId);
+        try {
+            return $operation();
+        } finally {
+            flock($handle, LOCK_UN);
+            fclose($handle);
+        }
     }
 
     /**
@@ -623,7 +1127,7 @@ final class TaskContractStore
         }
         $status = $this->requiredString($data, 'status', $path);
         if (!in_array($status, [TaskContract::CANDIDATE, TaskContract::APPROVED, TaskContract::REJECTED, TaskContract::SUPERSEDED], true)) {
-            throw new RuntimeException('Unsupported Contract status in ' . $path . ': ' . $status);
+            throw new RuntimeException('Unsupported Contract status in ' . $path . ': ' . InitConfigLoader::untrustedValue($status));
         }
         $revision = $data['revision'] ?? null;
         if (!is_int($revision) || $revision < 1) {
@@ -683,6 +1187,8 @@ final class TaskContractStore
             // but expose a non-approved state to all direct status consumers.
             $status = TaskContract::SUPERSEDED;
         }
+        [$carriedFrom, $scopeExtension] = $this->carriedApprovalFields($data, $path, $status, $revision, $scope, $approvedBy, $approvedAt);
+        [$retiredBy, $retiredAt, $retirementReason, $retirementRecordedBy] = $this->retirementFields($data, $path, $status, $rejectionKind);
 
         return new TaskContract(
             $taskId,
@@ -710,7 +1216,119 @@ final class TaskContractStore
             $rejectionReason,
             $rejectionKind,
             $recordedBy,
+            $carriedFrom,
+            $scopeExtension,
+            $retiredBy,
+            $retiredAt,
+            $retirementReason,
+            $retirementRecordedBy,
         );
+    }
+
+    /**
+     * Read a Contract-level retirement, failing closed on any shape `retireRejected()` cannot write:
+     * the fields belong only to a rejected revision whose rejection was not a change request.
+     *
+     * @param array<string, mixed> $data
+     *
+     * @return array{0: ?string, 1: ?string, 2: ?string, 3: ?string}
+     */
+    private function retirementFields(array $data, string $path, string $status, ?string $rejectionKind): array
+    {
+        $keys = ['retired_by', 'retired_at', 'retirement_reason', 'retirement_recorded_by'];
+        if (array_intersect($keys, array_keys($data)) === []) {
+            return [null, null, null, null];
+        }
+        $retiredBy = $this->optionalStringField($data, 'retired_by', $path);
+        $retiredAt = $this->optionalStringField($data, 'retired_at', $path);
+        $reason = $this->optionalStringField($data, 'retirement_reason', $path);
+        $recordedBy = $this->optionalStringField($data, 'retirement_recorded_by', $path);
+        if ($status !== TaskContract::REJECTED || $rejectionKind !== TaskContract::REJECTION
+            || $retiredBy === null || $retiredAt === null || $reason === null
+            || (array_key_exists('retirement_recorded_by', $data) && $recordedBy === null)) {
+            throw new RuntimeException('Contract has invalid or orphaned retirement metadata in ' . $path . '; only a rejected (not change-requested) revision can be retired.');
+        }
+        try {
+            WorkflowActorAttribution::normalize($retiredBy, 'retire a Task Contract');
+            WorkflowActorAttribution::recorder($recordedBy);
+        } catch (RuntimeException $exception) {
+            throw new RuntimeException('Contract has a malformed retirement actor in ' . $path . ': ' . $exception->getMessage(), 0, $exception);
+        }
+
+        return [$retiredBy, $retiredAt, $reason, $recordedBy];
+    }
+
+    /**
+     * Read the carried-approval pair and refuse any shape that could make a carried
+     * approval look like more than it is.
+     *
+     * @param array<string, mixed> $data
+     * @param list<string> $scope
+     *
+     * @return array{0: int|null, 1: array{kind: string, paths: list<string>, patterns: list<string>, added_by: string}|null}
+     */
+    private function carriedApprovalFields(array $data, string $path, string $status, int $revision, array $scope, ?string $approvedBy, ?string $approvedAt): array
+    {
+        $hasFrom = array_key_exists('approval_carried_from_revision', $data);
+        $hasExtension = array_key_exists('scope_extension', $data);
+        if (!$hasFrom && !$hasExtension) {
+            return [null, null];
+        }
+        $invalid = static fn (string $why): RuntimeException => new RuntimeException(
+            'Contract has invalid carried-approval metadata (' . $why . ') in ' . $path . '.',
+        );
+        if (!$hasFrom || !$hasExtension) {
+            throw $invalid('approval_carried_from_revision and scope_extension must appear together');
+        }
+        $from = $data['approval_carried_from_revision'];
+        if (!is_int($from) || $from < 1 || $from >= $revision) {
+            throw $invalid('approval_carried_from_revision must name an earlier revision');
+        }
+        if (!in_array($status, [TaskContract::APPROVED, TaskContract::SUPERSEDED], true) || $approvedBy === null || $approvedAt === null) {
+            throw $invalid('only an approved or archived revision can carry an approval');
+        }
+        $extension = $data['scope_extension'];
+        if (!is_array($extension) || ($extension['kind'] ?? null) !== TaskContract::SCOPE_EXTENSION_FOCUSED_TESTS) {
+            throw $invalid('scope_extension.kind must be ' . TaskContract::SCOPE_EXTENSION_FOCUSED_TESTS);
+        }
+        $paths = $extension['paths'] ?? null;
+        $patterns = $extension['patterns'] ?? null;
+        $addedBy = $extension['added_by'] ?? null;
+        $isStringList = static fn (mixed $value): bool => is_array($value) && $value !== [] && array_is_list($value)
+            && array_filter($value, static fn (mixed $item): bool => !is_string($item) || trim($item) === '') === [];
+        if (!$isStringList($paths) || !$isStringList($patterns)) {
+            throw $invalid('scope_extension.paths and scope_extension.patterns must be non-empty string lists');
+        }
+        if (!is_string($addedBy) || trim($addedBy) === '' || str_starts_with(trim($addedBy), 'standing:')) {
+            throw $invalid('scope_extension.added_by must name a non-reserved actor');
+        }
+        /** @var list<string> $paths */
+        /** @var list<string> $patterns */
+        if (array_diff($paths, $scope) !== []) {
+            throw $invalid('every scope_extension path must be an exact scope entry');
+        }
+        foreach ($paths as $extendedPath) {
+            $matched = false;
+            foreach ($patterns as $pattern) {
+                try {
+                    // Parse every recorded pattern, so an unusable one fails wherever it sits in the list.
+                    $patternMatches = FocusedTestPathPattern::fromString($pattern)->matches($extendedPath);
+                } catch (InvalidArgumentException) {
+                    throw $invalid('scope_extension.patterns contains an unusable glob: ' . InitConfigLoader::untrustedValue($pattern));
+                }
+                $matched = $matched || $patternMatches;
+            }
+            if (!$matched) {
+                throw $invalid('scope_extension path ' . InitConfigLoader::untrustedValue($extendedPath) . ' matches none of its recorded patterns');
+            }
+        }
+
+        return [$from, [
+            'kind' => TaskContract::SCOPE_EXTENSION_FOCUSED_TESTS,
+            'paths' => $paths,
+            'patterns' => $patterns,
+            'added_by' => $addedBy,
+        ]];
     }
 
     /**
@@ -832,18 +1450,18 @@ final class TaskContractStore
             $acceptance = trim($observation['acceptance']);
             $validations = $this->normalizedLines($observation['validations']);
             if ($acceptance === '' || !in_array($acceptance, $acceptanceCriteria, true)) {
-                throw new RuntimeException('Contract acceptance observation references an unknown acceptance criterion: ' . $acceptance);
+                throw new RuntimeException('Contract acceptance observation references an unknown acceptance criterion: ' . InitConfigLoader::untrustedValue($acceptance));
             }
             if ($validations === []) {
                 throw new RuntimeException('Contract acceptance observation requires at least one validation command.');
             }
             foreach ($validations as $command) {
                 if (!in_array($command, $validation, true)) {
-                    throw new RuntimeException('Contract acceptance observation references an unknown validation command: ' . $command);
+                    throw new RuntimeException('Contract acceptance observation references an unknown validation command: ' . InitConfigLoader::untrustedValue($command));
                 }
             }
             if (isset($seen[$acceptance])) {
-                throw new RuntimeException('Contract acceptance observation may declare each acceptance criterion only once: ' . $acceptance);
+                throw new RuntimeException('Contract acceptance observation may declare each acceptance criterion only once: ' . InitConfigLoader::untrustedValue($acceptance));
             }
             $result[] = ['acceptance' => $acceptance, 'validations' => $validations];
             $seen[$acceptance] = true;

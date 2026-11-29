@@ -1,0 +1,34 @@
+{
+    "id": "finding.2026-11-29.3c6711",
+    "task_id": "GH-1225-PATHS",
+    "session": "2026-11-29-gh-1225-paths-r1-77dd27a1",
+    "created_at": "2026-11-29T04:02:23+00:00",
+    "created_by": "claude",
+    "scope": [
+        "src/Init/InitStatusCommand.php",
+        "src/Init/InitValidateCommand.php",
+        "tests/InitStatusCommandTest.php",
+        "tests/InitValidateCommandTest.php",
+        "CHANGELOG.md"
+    ],
+    "observation": "In GH-1225-DIAG and GH-1225-PATHS the agent's CHANGELOG coverage claim was broader than the changed call sites three times in a row: 'No configured init.json value can forge a line in command output' (false via paths.* status lines), then 'Status lines that print a configured paths.* root are escaped' (false via setup doctor), then a list naming doctor and sync-tools only (false via sync-hooks and sync-subagents). Each was caught only by a fresh blindspot or correctness review that ran the CLI with crafted input, and each cost a full composer ci revalidation plus two reviews.",
+    "evidence": [
+        {
+            "type": "test_result",
+            "command": "composer ci",
+            "summary": "Observed passed with exit code 0 for implementation sha256:4ea7eb91d2048725d66c7b9591ad3b6d1bafea2a8b8ead7f41feda66c4a2289f."
+        },
+        {
+            "type": "manual_verification",
+            "summary": "Exact blind-spot report acknowledged: sha256:1d1dd12bbaef19956a76ce78a15cb7cae03885cb8eef7b97259a4efde2bb480f."
+        }
+    ],
+    "hypothesis": "When a fix closes one output channel of a recurring defect class, the author generalises the claim from the defect class rather than from the enumerated call sites that were actually changed.",
+    "validated_conclusion": "State only what the diff changes, by command or call site, and describe any remaining gap as non-exhaustive ('including …') unless a probe has enumerated every printer; for output-safety claims, run the crafted-input probe across all sibling subcommands before writing the CHANGELOG, not after review.",
+    "confidence": "high",
+    "validation_status": "validated",
+    "status": "consolidated",
+    "sensitivity": "public",
+    "validated_by": "Lars Moelleken",
+    "validated_at": "2026-11-29T11:16:45+00:00"
+}

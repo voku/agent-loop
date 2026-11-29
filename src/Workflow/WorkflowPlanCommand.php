@@ -11,7 +11,11 @@ use Throwable;
 use voku\AgentLoop\GitWorkTree;
 use voku\AgentLoop\PathResolver;
 use voku\AgentLoop\ProjectLayout;
+use voku\AgentLoop\Run\GovernedRunStore;
+use voku\AgentLoop\Run\RunPolicyEvaluation;
 use voku\AgentLoop\Workflow\Transparency\ApprovedScope;
+use voku\AgentRecallCompiler\OperatingPromptCatalog;
+use voku\AgentRecallCompiler\OperatingPromptRequest;
 use voku\AgentSession\Session;
 use voku\AgentSession\SessionStatus;
 use voku\AgentSession\SessionStore;
@@ -35,6 +39,7 @@ final readonly class WorkflowPlanCommand
      */
     public function run(array $args): int
     {
+        $carryWarnings = [];
         try {
             $taskId = new WorkflowTaskId($args[0] ?? '');
             $options = $this->parse(array_slice($args, 1));
@@ -55,11 +60,17 @@ final readonly class WorkflowPlanCommand
                 );
             }
 
+            if ($options['operatingPrompts'] !== [] && $options['operatingPromptManifest'] !== null) {
+                $this->assertOperatingPromptsResolve($options['operatingPromptManifest'], $options['operatingPrompts']);
+            }
             $defaultBaseCommit = GitWorkTree::headCommit($this->rootPath);
 
             if ($existing === null) {
                 if ($options['supersede']) {
                     throw new RuntimeException('--supersede requires an existing Contract revision.');
+                }
+                if ($options['replanRejected'] !== null) {
+                    throw new RuntimeException('--replan-rejected requires an existing rejected Contract revision.');
                 }
                 $contract = $contracts->create(
                     $taskId->value,
@@ -82,6 +93,7 @@ final readonly class WorkflowPlanCommand
                 $goal = $options['goal'];
                 $scope = $options['scope'];
                 $validation = $options['validation'];
+                $carried = null;
                 if ($options['scopeOnly']) {
                     $approvedScope = ApprovedScope::fromContract($existing);
                     $additions = array_values(array_unique(array_filter(
@@ -94,12 +106,13 @@ final readonly class WorkflowPlanCommand
                     $goal = $existing->goal;
                     $scope = [...$existing->scope, ...$additions];
                     $validation = $existing->validation;
+                    $carried = $contracts->carryApprovalForFocusedTests($taskId->value, $existing->revision, $additions, $options['by'], $carryWarnings);
                 }
                 $preserveOperatingPrompts = $preserve && $options['operatingPrompts'] === [];
                 $preserveAcceptance = $preserve && $options['acceptanceCriteria'] === [];
                 // A plain revision must not lose the original evidence for scoped files deleted since its base.
                 $baseCommit = $options['baseCommit'] ?? $existing->baseCommit ?? $defaultBaseCommit;
-                $contract = $contracts->revise(
+                $contract = $carried ?? $contracts->revise(
                     $taskId->value,
                     $goal,
                     $scope,
@@ -107,17 +120,20 @@ final readonly class WorkflowPlanCommand
                     $validation,
                     $options['by'],
                     $baseCommit,
-                    $preserve && $options['tags'] === [] ? $existing->tags : $options['tags'],
+                    $preserve && $options['tags'] === [] ? self::tagsKeptOnRevision($existing->tags) : $options['tags'],
                     $preserve && $options['behaviorAnchors'] === [] ? $existing->behaviorAnchors : $options['behaviorAnchors'],
                     $preserveOperatingPrompts ? $existing->operatingPromptManifest : $options['operatingPromptManifest'],
                     $preserveOperatingPrompts ? $existing->operatingPrompts : $options['operatingPrompts'],
                     $preserveAcceptance ? $existing->acceptanceCriteria : $options['acceptanceCriteria'],
                     $preserveAcceptance && $options['acceptanceObservations'] === [] ? $existing->acceptanceObservations : $options['acceptanceObservations'],
+                    $options['replanRejected'],
                 );
-                if ($activeSession !== null) {
-                    // Persist the unapproved replacement intent first. If
-                    // retiring working memory then fails, lifecycle policy sees
-                    // a candidate Contract revision and remains fail-closed.
+                if ($activeSession !== null && !$this->continuesInSession($carried, $activeSession)) {
+                    // Persist the replacement intent first. If retiring working
+                    // memory then fails, lifecycle policy sees a candidate revision
+                    // and remains fail-closed; for a carried, already approved
+                    // revision the Run binding no longer matches the Session and
+                    // the next enter drops it.
                     (new SessionStore())->setStatus($activeSession, SessionStatus::DROPPED);
                 }
                 $action = $options['supersede'] ? 'superseded' : 'revised';
@@ -132,7 +148,11 @@ final readonly class WorkflowPlanCommand
                     'task_id' => $taskIdVal,
                     'status' => 'error',
                     'error' => $exception->getMessage(),
-                    'next_action_kind' => 'host_work',
+                    // A refused re-plan after a rejection is a human-only gate, as in status
+                    // and enter; it is never host work an agent may complete (GH-1241).
+                    'next_action_kind' => $exception->getCode() === TaskContractStore::REPLANNING_REQUIRES_HUMAN_DECISION
+                        ? RunPolicyEvaluation::KIND_DECISION_REQUIRED
+                        : 'host_work',
                 ], JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE | JSON_THROW_ON_ERROR) . "\n";
 
                 return 1;
@@ -143,7 +163,15 @@ final readonly class WorkflowPlanCommand
             return 1;
         }
 
-        $warnings = self::chainedValidationWarnings($contract->validation);
+        $guidance = (new ContractValidationGuidance($this->rootPath))->evaluate($contract->validation, $contract->baseCommit);
+        $warnings = [
+            ...$carryWarnings,
+            ...self::chainedValidationWarnings($contract->validation),
+            ...ContractValidationGuidance::outputLines($guidance),
+        ];
+        if ($contract->hasCarriedApproval()) {
+            return $this->renderCarriedApproval($taskId->value, $contract, $action, $warnings, $options['format']);
+        }
         $learningPrecedentProjector = new WorkflowLearningPrecedentProjector($this->rootPath);
         $learningPrecedents = $learningPrecedentProjector->project($taskId->value);
         $nextAction = 'agent-loop workflow approve ' . $taskId->value . ' --revision ' . $contract->revision . ' --by <named-actor>';
@@ -207,6 +235,76 @@ final readonly class WorkflowPlanCommand
         echo (new WorkflowHumanDecisionTextRenderer($this->rootPath))->renderContractApproval($presentation);
         if ($learningPrecedents !== null) {
             echo $learningPrecedentProjector->renderText($learningPrecedents);
+        }
+        echo "Next:\n  " . $nextAction . "\n";
+
+        return 0;
+    }
+
+    /**
+     * Whether enter will continue the governed Run in `$session` under the carried revision (#1263), so
+     * its working memory stays open. A replacing successor drops it as before. The carry already passed
+     * the same check, so a refusal here means the Run changed meanwhile; it is reported as enter would.
+     */
+    private function continuesInSession(?TaskContract $carried, Session $session): bool
+    {
+        if ($carried === null) {
+            return false;
+        }
+        $runs = new GovernedRunStore($this->rootPath);
+
+        return $runs->find($carried->taskId)?->sessionId === $session->id && $runs->continuesCarriedRun($carried);
+    }
+
+    /**
+     * A focused-test scope extension needs no approval decision: say plainly whose
+     * earlier approval it carries and which files joined the scope, then route to enter.
+     *
+     * @param list<string> $warnings
+     */
+    private function renderCarriedApproval(string $taskId, TaskContract $contract, string $action, array $warnings, string $format): int
+    {
+        $extension = $contract->scopeExtension ?? ['paths' => [], 'patterns' => [], 'added_by' => ''];
+        $nextAction = 'agent-loop enter ' . $taskId;
+        if ($format === 'json') {
+            echo json_encode([
+                'schema_version' => '1.0',
+                'command' => 'workflow plan',
+                'task_id' => $taskId,
+                'action' => $action,
+                'revision' => $contract->revision,
+                'path' => PathResolver::relativeTo($this->rootPath, $contract->path),
+                'goal' => $contract->goal,
+                'scope' => $contract->scope,
+                'validation' => $contract->validation,
+                'warnings' => $warnings,
+                'approval' => [
+                    'state' => 'carried',
+                    'carried_from_revision' => $contract->approvalCarriedFromRevision,
+                    'approved_by' => $contract->approvedBy,
+                    'approved_at' => $contract->approvedAt,
+                    'scope_extension' => $extension,
+                    'new_human_approval' => false,
+                ],
+                'next_action' => $nextAction,
+                'next_action_kind' => \voku\AgentLoop\Run\RunPolicyEvaluation::KIND_COMMAND,
+            ], JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE | JSON_THROW_ON_ERROR) . "\n";
+
+            return 0;
+        }
+
+        echo "[OK] workflow plan: Contract {$action} for {$taskId} revision {$contract->revision}\n";
+        echo "[OK] workflow plan: durable source {$contract->path}\n";
+        echo sprintf(
+            "[OK] workflow plan: approval carried from revision %d (approved by %s at %s); no new human approval was recorded\n",
+            $contract->approvalCarriedFromRevision ?? 0,
+            $contract->approvedBy ?? 'unknown',
+            $contract->approvedAt ?? 'unknown',
+        );
+        echo '[OK] workflow plan: focused test files added by ' . $extension['added_by'] . ': ' . implode(', ', $extension['paths'])
+            . ' (matching ' . implode(', ', $extension['patterns']) . " from the committed .agent-loop/init.json)\n";
+        foreach ($warnings as $warning) {
+            echo '[WARN] workflow plan: ' . $warning . "\n";
         }
         echo "Next:\n  " . $nextAction . "\n";
 
@@ -296,8 +394,54 @@ final readonly class WorkflowPlanCommand
     }
 
     /**
+     * Refuse a selection the declared manifest cannot resolve before any Contract is written.
+     *
+     * Recall owns the catalog, the arguments and their validation; `enter` asks Recall the same
+     * question against the same manifest and would refuse only after approval (#1082).
+     *
+     * @param list<array{id: string, arguments: array<string, bool|int|string>}> $operatingPrompts
+     */
+    private function assertOperatingPromptsResolve(string $manifest, array $operatingPrompts): void
+    {
+        // The store keeps the trimmed path, so check that same location.
+        $manifest = trim($manifest);
+        try {
+            $catalog = new OperatingPromptCatalog([PathResolver::join($this->rootPath, $manifest)]);
+        } catch (RuntimeException $exception) {
+            throw new InvalidArgumentException($exception->getMessage() . '. No Contract was written.', 0, $exception);
+        }
+        $errors = [];
+        foreach ($operatingPrompts as $selection) {
+            $result = $catalog->validate(new OperatingPromptRequest($selection['id'], $selection['arguments']));
+            if (!$result->valid) {
+                array_push($errors, ...$result->errors);
+            }
+        }
+        if ($errors !== []) {
+            throw new InvalidArgumentException('Operating prompt selection does not resolve against ' . $manifest . ': ' . implode('; ', $errors) . '. No Contract was written.');
+        }
+    }
+
+    /**
+     * A revision that does not restate its tags keeps them, except the fast-path tags of a `quick` task:
+     * re-planning is how a fast-path task escalates to a standard Contract, so it must leave the
+     * micro-task ceilings behind (#1296). An explicit --tag fast_path keeps the fast path.
+     *
+     * @param list<string> $tags
+     * @return list<string>
+     */
+    private static function tagsKeptOnRevision(array $tags): array
+    {
+        if (!in_array('fast_path', $tags, true)) {
+            return $tags;
+        }
+
+        return array_values(array_diff($tags, TaskContract::FAST_PATH_TAGS));
+    }
+
+    /**
      * @param list<string> $tokens
-     * @return array{by: string, files: list<string>, goal: string, scope: list<string>, scopeOnly: bool, nonGoals: list<string>, validation: list<string>, acceptanceCriteria: list<string>, acceptanceObservations: list<array{acceptance: string, validations: list<string>}>, tags: list<string>, behaviorAnchors: list<string>, operatingPromptManifest: string|null, operatingPrompts: list<array{id: string, arguments: array<string, bool|int|string>}>, baseCommit: string|null, supersede: bool, format: string}
+     * @return array{by: string, files: list<string>, goal: string, scope: list<string>, scopeOnly: bool, nonGoals: list<string>, validation: list<string>, acceptanceCriteria: list<string>, acceptanceObservations: list<array{acceptance: string, validations: list<string>}>, tags: list<string>, behaviorAnchors: list<string>, operatingPromptManifest: string|null, operatingPrompts: list<array{id: string, arguments: array<string, bool|int|string>}>, baseCommit: string|null, supersede: bool, replanRejected: int|null, format: string}
      */
     private function parse(array $tokens): array
     {
@@ -317,6 +461,7 @@ final readonly class WorkflowPlanCommand
         $operatingPromptIds = [];
         $baseCommit = null;
         $supersede = false;
+        $replanRejected = null;
         $format = 'text';
 
         for ($i = 0, $count = count($tokens); $i < $count; ++$i) {
@@ -326,6 +471,18 @@ final readonly class WorkflowPlanCommand
                     throw new InvalidArgumentException('--supersede may be provided only once.');
                 }
                 $supersede = true;
+                continue;
+            }
+            if ($token === '--replan-rejected') {
+                if ($replanRejected !== null) {
+                    throw new InvalidArgumentException('--replan-rejected may be provided only once.');
+                }
+                $value = $tokens[$i + 1] ?? '';
+                if (preg_match('/^[1-9][0-9]*$/', $value) !== 1) {
+                    throw new InvalidArgumentException('--replan-rejected requires the positive rejected Contract revision.');
+                }
+                $replanRejected = (int) $value;
+                ++$i;
                 continue;
             }
             if ($token === '--json') {
@@ -473,6 +630,7 @@ final readonly class WorkflowPlanCommand
             'operatingPrompts' => $operatingPrompts,
             'baseCommit' => $baseCommit,
             'supersede' => $supersede,
+            'replanRejected' => $replanRejected,
             'format' => $format,
         ];
     }
@@ -485,34 +643,10 @@ final readonly class WorkflowPlanCommand
     {
         $normalized = [];
         foreach ($scope as $path) {
-            $normalized[] = self::normalizeScopePath($path);
+            $normalized[] = TaskContractStore::normalizeScopePath($path);
         }
 
         return $normalized;
-    }
-
-    private static function normalizeScopePath(string $path): string
-    {
-        $path = trim(str_replace('\\', '/', $path));
-        if (str_starts_with($path, './')) {
-            $path = substr($path, 2);
-        }
-        if ($path === '' || str_starts_with($path, '/') || preg_match('/^[A-Za-z]:/', $path) === 1) {
-            throw new InvalidArgumentException('Workflow scope must be repository-relative: ' . $path);
-        }
-        if (str_ends_with($path, '/')) {
-            $path = substr($path, 0, -1);
-        }
-        if ($path === '') {
-            throw new InvalidArgumentException('Workflow scope must be repository-relative.');
-        }
-        foreach (explode('/', $path) as $segment) {
-            if ($segment === '' || $segment === '.' || $segment === '..') {
-                throw new InvalidArgumentException('Workflow scope escapes or ambiguously addresses the repository: ' . $path);
-            }
-        }
-
-        return $path;
     }
 
     /** @return array{acceptance: string, validations: list<string>} */

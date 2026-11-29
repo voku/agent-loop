@@ -8,11 +8,13 @@ use Closure;
 use InvalidArgumentException;
 use RuntimeException;
 use Throwable;
+use voku\AgentLoop\AgentLoopVerifier;
 use voku\AgentLoop\Execution\ExecutionProfileName;
 use voku\AgentLoop\Execution\ExecutionProfileSelectionStore;
 use voku\AgentLearning\RunLearningDecisionStore;
 use voku\AgentLoop\Cli\OptionTokens;
 use voku\AgentLoop\GitWorkTree;
+use voku\AgentLoop\Init\InitContractSettings;
 use voku\AgentLoop\PathResolver;
 use voku\AgentLoop\ProjectLayout;
 use voku\AgentLoop\Run\GovernedRun;
@@ -47,16 +49,23 @@ final readonly class HostFrontDoorCommand
 
     private Closure $recallOutcomeCloser;
 
+    private Closure $targetEvidenceProjector;
+
     /**
      * @param null|callable(CompileRequest): CompileResult $recallCompiler
      * @param null|callable(OutcomeLoggingConfig): string $recallOutcomeCloser
+     * @param null|callable(list<string>, ?TaskContract): array<string, mixed> $targetEvidenceProjector
      */
     public function __construct(
         string $rootPath,
         ?callable $recallCompiler = null,
         ?callable $recallOutcomeCloser = null,
+        ?callable $targetEvidenceProjector = null,
     ) {
         $this->rootPath = $rootPath;
+        $this->targetEvidenceProjector = $targetEvidenceProjector === null
+            ? (new WorkflowTargetEvidenceProjector($rootPath))->project(...)
+            : Closure::fromCallable($targetEvidenceProjector);
         $this->recallCompiler = $recallCompiler === null ? null : Closure::fromCallable($recallCompiler);
         $this->recallOutcomeCloser = $recallOutcomeCloser === null
             ? (new OutcomeCloseOutService())->close(...)
@@ -189,10 +198,11 @@ final readonly class HostFrontDoorCommand
         }
 
         if ($preparationFailure !== null) {
-            // Preparation refused deterministically. Re-running `enter` cannot
-            // clear it, so the refusal is carried as a disagreement and routed
-            // by the same canonical rule every other owner-reported breakage
-            // uses, rather than letting the manifest name `enter` again.
+            // Preparation refused deterministically. Re-running `enter` unchanged
+            // cannot clear it, so the refusal is carried as a disagreement and
+            // routed by the same canonical rule every other owner-reported
+            // breakage uses, rather than letting the manifest name `enter` again.
+            // Its message names what to fix first (for example the board).
             $manifest = $this->withPreparationDisagreement($manifest, $preparationFailure);
         }
 
@@ -203,10 +213,13 @@ final readonly class HostFrontDoorCommand
             ? (new WorkflowPrePlanDiscoveryProjector($this->rootPath))->project($request)
             : null;
         $targets = OptionTokens::values($tokens, 'target');
-        $targetEvidence = $targets === []
-            ? null
-            : WorkflowTargetEvidenceProjector::abstainOnFailure(fn (): array => (new WorkflowTargetEvidenceProjector($this->rootPath))
-                ->project($targets, (new TaskContractStore($this->rootPath))->find($taskId->value)));
+        $targetEvidence = null;
+        if ($targets !== []) {
+            // Loop's own Contract store stays outside the agent-map guard: its failure is a Loop
+            // failure and takes enter's agent-loop error path, like the manifest's earlier read.
+            $contract = (new TaskContractStore($this->rootPath))->find($taskId->value);
+            $targetEvidence = WorkflowTargetEvidenceProjector::abstainOnFailure(fn (): array => ($this->targetEvidenceProjector)($targets, $contract));
+        }
         $warnings = [];
         if ($preparationResult?->searchWarning !== null) {
             $warnings[] = [
@@ -249,6 +262,9 @@ final readonly class HostFrontDoorCommand
             'manifest' => $manifest->toArray(),
             'context' => $context,
         ];
+        if ($preparationResult !== null) {
+            $payload['run_transition'] = $preparationResult->transition;
+        }
         if ($context['interaction']['question'] !== null) {
             $payload['session_question'] = $context['interaction']['question'];
         }
@@ -271,6 +287,9 @@ final readonly class HostFrontDoorCommand
                 'owner' => 'agent-loop',
                 'message' => $preparationFailure->getMessage(),
             ]];
+        } elseif ($policy->blockers !== []) {
+            // Same blockers as finish, so both build the same decision card (GH-1325).
+            $payload['blockers'] = $policy->blockers;
         }
 
         if ($format === 'json') {
@@ -281,6 +300,19 @@ final readonly class HostFrontDoorCommand
             echo 'Mode: ' . $manifest->mode . "\n";
             echo 'State: ' . $policy->state . "\n";
             echo 'Mutation: ' . ($policy->mutationAllowed ? 'ready' : 'not_ready') . "\n";
+            $continuation = $preparationResult?->transition === WorkflowRunPreparationResult::CONTINUED
+                ? $preparationResult->run->currentContinuation()
+                : null;
+            if ($continuation !== null) {
+                echo sprintf(
+                    "Governed Run %s continues under revision %d; approval carried from revision %d (by %s at %s); no new human approval was recorded\n",
+                    $preparationResult->run->runId,
+                    $continuation['to_contract_revision'],
+                    $continuation['approval']['revision'],
+                    $continuation['approval']['approved_by'],
+                    $continuation['approval']['approved_at'],
+                );
+            }
             $this->printHumanDecision($taskId->value, $policy, $showDecisionPresentation);
             if ($learningPrecedents !== null) {
                 echo (new WorkflowLearningPrecedentProjector($this->rootPath))->renderText($learningPrecedents);
@@ -383,13 +415,6 @@ final readonly class HostFrontDoorCommand
                     is_array($projection['subject'] ?? null) ? $projection['subject'] : [],
                 );
                 echo "\n" . (new WorkflowHumanDecisionTextRenderer($this->rootPath))->renderCard($card);
-                $recommendation = $projection['recommendation'] ?? null;
-                if (is_array($recommendation)) {
-                    $choice = $recommendation['suggested_choice'] ?? null;
-                    echo "\nAdvisory recommendation: " . (is_string($choice) ? $choice : 'abstain') . "\n";
-                    echo "Reason: " . (string) ($recommendation['reason'] ?? 'Human judgment required.') . "\n";
-                    echo "Only the human can authorize this decision.\n";
-                }
             }
 
             return;
@@ -458,15 +483,17 @@ final readonly class HostFrontDoorCommand
                             // and auto-close safe; unverifiable evidence must not
                             // pass as a clean micro-task.
                             throw new RuntimeException(sprintf(
-                                'Fast-path auto-close requires diff evidence: %s Escalate to standard contract.',
+                                'Fast-path auto-close requires diff evidence: %s %s',
                                 $diff->unavailableReason ?? 'Git diff is unavailable.',
+                                $this->fastPathEscalation($contract),
                             ));
                         }
                         $unexpected = $this->unexpectedFastPathTouchedFiles($contract, $diff);
                         if ($unexpected !== []) {
                             throw new RuntimeException(sprintf(
-                                'Fast-path scope violated: modified undeclared file(s): %s. Escalate to standard contract.',
+                                'Fast-path scope violated: modified undeclared file(s): %s. %s',
                                 implode(', ', $unexpected),
+                                $this->fastPathEscalation($contract),
                             ));
                         }
                         $lineCount = 0;
@@ -480,8 +507,9 @@ final readonly class HostFrontDoorCommand
                         }
                         if ($lineCount > 60) {
                             throw new RuntimeException(sprintf(
-                                'Fast-path line limit exceeded: %d modified lines (limit: 60). Escalate to standard contract.',
+                                'Fast-path line limit exceeded: %d modified lines (limit: 60). %s',
                                 $lineCount,
+                                $this->fastPathEscalation($contract),
                             ));
                         }
 
@@ -815,13 +843,45 @@ final readonly class HostFrontDoorCommand
             throw new RuntimeException('agent-loop enter cannot prepare a Contract that is not approved.');
         }
 
+        $this->assertTaskBoardHolds($taskId);
+
         $preparer = new WorkflowRunPreparer($this->rootPath, $this->recallCompiler);
         $mapReadiness = $preparer->reconcileDiscovery($contract);
         $result = $preparer->prepare($contract, $mapReadiness);
 
-        $this->captureFastPathScopeBaseline($contract);
+        $this->captureFastPathScopeBaseline($contract, $result->run);
 
         return $result;
+    }
+
+    /**
+     * A board card that verify rejects (#1233: a READY card without its Agent Task Brief) cannot be
+     * repaired by the candidate, because board state is not in its scope. Refusing before a Run (and,
+     * for quick, before a Contract) exists lets a human fix the card before any stage is spent.
+     */
+    private function assertTaskBoardHolds(string $taskId): void
+    {
+        ob_start();
+        try {
+            $boardHolds = (new AgentLoopVerifier($this->rootPath))->verifyTaskBoard($taskId);
+        } finally {
+            $boardReport = trim((string) ob_get_clean());
+        }
+        if (!$boardHolds) {
+            throw new RuntimeException(
+                'agent-loop enter refused: the board fails the check verify runs for this task. Fix the board, then run enter again.'
+                . "\n" . $boardReport,
+            );
+        }
+    }
+
+    /** The route that leaves the fast path: a superseding revision that does not restate the fast-path tags (#1296). */
+    private function fastPathEscalation(TaskContract $contract): string
+    {
+        return sprintf(
+            'Escalate to standard contract: agent-loop workflow plan %s --supersede --by <named-actor> --goal <goal> --file <path> --validation <command> drops the fast-path tags; then approve the new revision.',
+            $contract->taskId,
+        );
     }
 
     /** @return list<string> */
@@ -865,7 +925,7 @@ final readonly class HostFrontDoorCommand
         return $unexpected;
     }
 
-    private function captureFastPathScopeBaseline(TaskContract $contract): void
+    private function captureFastPathScopeBaseline(TaskContract $contract, GovernedRun $run): void
     {
         if (!in_array('fast_path', $contract->tags, true)) {
             return;
@@ -873,6 +933,8 @@ final readonly class HostFrontDoorCommand
 
         $path = $this->fastPathScopeBaselinePath($contract);
         if (is_file($path)) {
+            $this->rebindContinuedFastPathScopeBaseline($contract, $run, $path);
+
             return;
         }
 
@@ -911,6 +973,36 @@ final readonly class HostFrontDoorCommand
         if (file_put_contents($tmp, $payload) === false || !rename($tmp, $path)) {
             @unlink($tmp);
             throw new RuntimeException('Unable to write fast-path scope baseline: ' . $path);
+        }
+    }
+
+    /**
+     * A Run that continued under a carried approval (#1263) keeps the baseline captured when its work began:
+     * capturing it again would accept every out-of-scope edit made since. Its entries are re-bound to the
+     * carried revision instead, without the paths the carry added to the scope; a baseline of any other
+     * revision is left alone and stops being usable.
+     */
+    private function rebindContinuedFastPathScopeBaseline(TaskContract $contract, GovernedRun $run, string $path): void
+    {
+        $continuation = $run->currentContinuation();
+        if ($continuation === null) {
+            return;
+        }
+        $contents = file_get_contents($path);
+        $data = is_string($contents) ? json_decode($contents, true) : null;
+        if (!is_array($data) || ($data['contract_revision'] ?? null) !== $continuation['from_contract_revision']) {
+            return;
+        }
+        $data['contract_revision'] = $contract->revision;
+        // A path the carry added to the scope is no longer out of scope, so its pre-carry fingerprint must not
+        // make a later edit of it look like an undeclared change.
+        if (is_array($data['entries'] ?? null)) {
+            $data['entries'] = array_diff_key($data['entries'], array_flip($contract->scope));
+        }
+        $tmp = $path . '.tmp.' . bin2hex(random_bytes(6));
+        if (file_put_contents($tmp, CanonicalJson::pretty($data)) === false || !rename($tmp, $path)) {
+            @unlink($tmp);
+            throw new RuntimeException('Unable to re-bind fast-path scope baseline: ' . $path);
         }
     }
 
@@ -1381,20 +1473,16 @@ final readonly class HostFrontDoorCommand
 
         $validations = OptionTokens::values($tokens, 'verify');
         if ($validations === []) {
-            foreach ($resolvedFiles as $rf) {
-                if (str_ends_with($rf, '.php')) {
-                    $validations[] = 'php -l ' . escapeshellarg($rf);
-                }
-            }
-            if ($validations === []) {
-                $validations[] = 'git status --porcelain';
-            }
+            $validations = $this->defaultQuickValidations($resolvedFiles);
         }
 
         $contractStore = new TaskContractStore($this->rootPath);
         if ($contractStore->find($taskId->value) !== null) {
             throw new InvalidArgumentException('Task ' . $taskId->value . ' already has a Contract.');
         }
+
+        // Checked before the Contract exists, so a refusal leaves nothing behind to block a retry.
+        $this->assertTaskBoardHolds($taskId->value);
 
         $baseCommit = GitWorkTree::headCommit($this->rootPath);
         $contract = $contractStore->create(
@@ -1409,7 +1497,7 @@ final readonly class HostFrontDoorCommand
             validation: $validations,
             plannedBy: $actor,
             baseCommit: $baseCommit,
-            tags: ['fast_path', 'micro_task', 'surgical'],
+            tags: TaskContract::FAST_PATH_TAGS,
             acceptanceCriteria: [
                 'Surgical change applied within declared fast-path scope',
                 'Required verification passes',
@@ -1440,6 +1528,16 @@ final readonly class HostFrontDoorCommand
                 'code' => 'quick.kanban_sync_failed',
                 'owner' => 'agent-kanban',
                 'message' => $preparationResult->kanbanWarning,
+            ];
+        }
+        // quick approves its own Contract, so a gap against the project's declared validation guidance is
+        // reported here, where the host still reads it (GH-1208 slice B, #1142 item 7). It changes no command.
+        $guidance = (new ContractValidationGuidance($this->rootPath))->evaluate($validations, $baseCommit);
+        foreach (ContractValidationGuidance::outputLines($guidance) as $line) {
+            $warnings[] = [
+                'code' => 'quick.validation_guidance',
+                'owner' => 'agent-loop',
+                'message' => $line,
             ];
         }
 
@@ -1477,6 +1575,63 @@ final readonly class HostFrontDoorCommand
         }
 
         return $policy->mutationAllowed ? 0 : 1;
+    }
+
+    /**
+     * The validation `quick` uses when no `--verify` is given (#1142 item 14).
+     *
+     * - A PHP file gets `php -l`.
+     * - Other files get the project's declared `contract.validation.checks`, as committed at HEAD.
+     * - Without declared checks, they get a check of their own: a JSON parse for `.json` (a deleted file
+     *   passes), `git diff --check` against the base commit for a file that commit tracks, with git's
+     *   whitespace rules switched off so it fails only on left-over conflict markers, and for a file it
+     *   does not track a scan for an opening or closing conflict marker line.
+     *
+     * Before this, every non-PHP file got `git status --porcelain`, which proves nothing about the change.
+     *
+     * @param list<string> $files
+     * @return list<string>
+     */
+    private function defaultQuickValidations(array $files): array
+    {
+        $validations = [];
+        $other = [];
+        foreach ($files as $file) {
+            if (str_ends_with($file, '.php')) {
+                $validations[] = 'php -l ' . escapeshellarg($file);
+            } else {
+                $other[] = $file;
+            }
+        }
+        if ($other === []) {
+            return $validations;
+        }
+
+        $baseCommit = GitWorkTree::headCommit($this->rootPath);
+        $declared = (new InitContractSettings($this->rootPath))->committedValidation($baseCommit)['checks'];
+        if ($declared !== []) {
+            return array_values(array_unique([...$validations, ...$declared]));
+        }
+        if ($baseCommit === null) {
+            // Without a commit to compare with, nothing better than the old default can be stated.
+            return [...$validations, 'git status --porcelain'];
+        }
+        foreach ($other as $file) {
+            if (str_ends_with(strtolower($file), '.json')) {
+                // A file deleted by the change has nothing left to parse; that deletion is a valid change.
+                $validations[] = 'php -r ' . escapeshellarg('if (is_file($argv[1])) { json_decode((string) file_get_contents($argv[1]), flags: JSON_THROW_ON_ERROR); }') . ' -- ' . escapeshellarg($file);
+            } elseif (GitWorkTree::tracksPathAt($this->rootPath, $baseCommit, './' . $file)) {
+                // `./` resolves the path from the project root, which can be a repository subdirectory.
+                // Whitespace rules are switched off: a Markdown hard line break or a CRLF file is a valid change.
+                $validations[] = 'git -c core.whitespace=-trailing-space,-space-before-tab,cr-at-eol diff --check ' . escapeshellarg($baseCommit) . ' -- ' . escapeshellarg($file);
+            } else {
+                // git diff never sees a file the base commit does not track, so scan it for an opening or closing
+                // conflict marker. `=======` alone is left out: it is also a Markdown heading underline.
+                $validations[] = 'php -r ' . escapeshellarg('exit(is_file($argv[1]) && preg_match(\'/^(<{7}|>{7})( |\\r?$)/m\', (string) file_get_contents($argv[1])) === 1 ? 1 : 0);') . ' -- ' . escapeshellarg($file);
+            }
+        }
+
+        return $validations;
     }
 
     /**

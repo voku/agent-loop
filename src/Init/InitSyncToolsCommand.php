@@ -62,14 +62,14 @@ final readonly class InitSyncToolsCommand
             $sourceRoot = PackageResources::toolsRoot();
         }
         if (!is_dir($sourceRoot)) {
-            fwrite(\STDERR, 'Tool project root is missing: ' . $paths->toolsRoot() . "\n");
+            fwrite(\STDERR, 'Tool project root is missing: ' . InitConfigLoader::oneLine($paths->toolsRoot()) . "\n");
 
             return 1;
         }
 
         $entries = $this->collectEntries($sourceRoot);
         if ($entries === []) {
-            echo '[WARN] sync tools: no tool projects found under ' . $paths->toolsRoot() . "\n";
+            echo '[WARN] sync tools: no tool projects found under ' . InitConfigLoader::oneLine($paths->toolsRoot()) . "\n";
 
             return 0;
         }
@@ -203,7 +203,7 @@ final readonly class InitSyncToolsCommand
             echo '  composer install --working-dir=' . $toolsDir . '/' . $project . "\n";
         }
 
-        echo '  agent-loop init tools --refresh' . "\n";
+        echo '  agent-loop setup tools --refresh' . "\n";
         echo "\nKeep projected lock files, ignore the vendor directories:\n";
         echo '  /' . $toolsDir . '/*/vendor/' . "\n";
     }
@@ -302,7 +302,7 @@ final readonly class InitSyncToolsCommand
             $token = $tokens[$i];
 
             if (!str_starts_with($token, '--')) {
-                return 'Unknown init sync-tools argument: ' . $token;
+                return 'Unknown setup sync-tools argument: ' . $token;
             }
 
             $normalized = (string) strtok(substr($token, 2), '=');
@@ -312,13 +312,13 @@ final readonly class InitSyncToolsCommand
             }
 
             if (!in_array($normalized, $valueOptions, true)) {
-                return 'Unknown init sync-tools option: --' . $normalized;
+                return 'Unknown setup sync-tools option: --' . $normalized;
             }
 
             if (!str_contains($token, '=')) {
                 $candidate = $tokens[$i + 1] ?? null;
                 if (!is_string($candidate) || str_starts_with($candidate, '--')) {
-                    return 'Missing value for init sync-tools option: --' . $normalized;
+                    return 'Missing value for setup sync-tools option: --' . $normalized;
                 }
 
                 ++$i;

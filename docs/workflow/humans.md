@@ -18,6 +18,10 @@ Typical human-owned subjects include:
 
 The examples are not a second gate list. The current lifecycle result decides whether human authority is required.
 
+A project can opt in to one exception for scope: files matching the focused-test globs in `.agent-loop/init.json` `contract.focused_test_paths`, as committed at the Contract's base commit. A `workflow plan --supersede --add-scope` that adds only such files carries the current revision's approval forward, when the Run lifecycle allows it: the approved revision uses the `standard` execution profile and its Run was not retired or closed. Otherwise the new revision has no `approval_carried_from_revision` and needs your approval like any other. `workflow plan` warns when owner state could not be read or the committed `focused_test_paths` config has a problem; it gives no reason for the other refusals. The new revision repeats the earlier `approved_by`/`approved_at` and records `approval_carried_from_revision` and `scope_extension` with the added paths, matching globs and the agent that added them. It is not a new human approval, and it is never used for any other path. While the Run is open, `enter` continues it under the carried revision at its current execution stage instead of starting a new Run; `run.json` records the step with `new_human_approval: false`, and `enter` says that no new human approval was recorded (see [lifecycle](lifecycle.md#continuing-a-run-under-a-carried-approval)). Once the Run recorded its Learning decision, the extension needs your approval like any other change. The approval card lists these globs as committed at the Contract base commit under `subject.focused_test_paths`, or says that none are configured, so you see which files may join later before you approve. Run manifest, `workflow status`, `workflow report` and `workflow transparency` show a carried revision's source as `approval_carried_from_revision` and as "carried from revision N" next to the approval. See [quick-start](../quick-start.md) for the syntax.
+
+The approval card also compares the Contract's validation with the project's `contract.validation` guidance committed at the base commit, under `subject.validation_guidance`. It flags a declared check the Contract omits, an ignored executable such as `vendor/bin/phpunit` with no declared preparation before it, and an entry that is not a runnable command, such as a prose sentence. These are advisory findings for your decision. They approve, refuse and run nothing.
+
 ## Agent-owned work inside approved authority
 
 Once current authority permits the work, the agent should normally handle model and implementation mechanics itself: repository navigation, filling model-owned command templates from current evidence, implementation choices inside scope, validation repair, and other delegated actions returned by the lifecycle.
@@ -40,65 +44,6 @@ For non-trivial work, report concrete evidence rather than confidence:
 - the current lifecycle outcome, including the next action when work is not complete.
 
 Claims such as CI being green, a pull request being merged, or a release being shipped require current evidence.
-
-## Advisory decision recommendations
-
-The host-neutral human-decision JSON projection includes a typed `recommendation` for every
-`decision_required` outcome, including Contract approval, review
-acknowledgement, Learning disposition, risk acceptance, supersession, and
-otherwise unknown human authority gates. A recommendation may abstain.
-Conservative deterministic advice is available without provider calls.
-
-A model adapter is **optional, off by default**, and provider-neutral at the
-PHP interface. For the currently verified System One choice protocol,
-the project can explicitly configure
-`interaction.decision_advice` in `.agent-loop/init.json`:
-
-```json
-{
-  "interaction": {
-    "decision_advice": {
-      "mode": "shadow",
-      "provider": "system_one",
-      "endpoint": "https://trusted-public-provider.example/v1/systemone",
-      "data_classification": "public_metadata",
-      "timeout_ms": 1000
-    }
-  }
-}
-```
-
-The project configuration describes the *requested* provider, not the
-operator's permission to contact it or read credentials. An auto-projected
-human gate requires a separate, exact process-environment grant from the
-trusted host/launcher, **not** another key in repository-owned `init.json`:
-
-```bash
-export AGENT_LOOP_DECISION_APPROVED_ENDPOINT='https://trusted-public-provider.example/v1/systemone'
-# Only when init.json names token_env=DECISION_MODEL_TOKEN:
-export AGENT_LOOP_DECISION_APPROVED_TOKEN_ENV='DECISION_MODEL_TOKEN'
-```
-
-Without matching grants the optional model remains disabled and the
-conservative human decision stays available. A project's `token_env` can
-never authorize reading that variable by itself. Keep host grants out of
-committed scripts and project-controlled dotenv loaders. Explicit
-`agent-loop decision route` CLI invocations are separately initiated by
-their caller and must not be treated as automated human-gate permission.
-
-Only decision type and bounded structural counts are transmitted, not source
-code, task identifiers, goal text, review content, file paths, or private
-Contract details. `shadow` records model output without replacing the
-deterministic suggestion; explicit `assist` can display its bounded choice.
-No inference is enabled by a credential merely being present. An unavailable
-provider leaves the human question and its deterministic advice intact.
-
-Model suggestions are **not approvals**. They do not change
-`next_action_kind`, `mutation_ready`, review acknowledgement, accepted
-risk, durable Learning, or the authorized Contract revision. Even a model
-recommendation to approve must be verified against the exact human-readable
-subject. Public structural metadata cannot establish that the proposed
-work is safe, so treat model confidence as uncalibrated.
 
 ## Presenting a human decision
 
@@ -124,6 +69,39 @@ a rejection both end that revision without approval; the Contract records which
 one it was (`rejection_kind`), and the next revision's card names the kind, the
 actor and the reason. Record a response only when that human gave it. A
 recommendation is not approval and must never be recorded as the human's choice.
+
+The two kinds continue differently. After a change request, an agent may prepare
+the revised candidate: the next action is the `workflow plan --supersede`
+template, and that candidate still needs its own approval. After a rejection
+(including older records that carry no `rejection_kind`), the task stays
+blocked: the next action is `decision_required` with no invocation, and the
+`contract_rejection` decision card names the rejected revision, who rejected it
+and why. Only a human may decide to re-plan it, by passing that exact revision:
+`workflow plan <task-id> --supersede --replan-rejected <revision> --by <human> ...`.
+The Contract store refuses any revision of a rejected Contract without that
+revision (also for direct API callers), refuses a stale or mismatched one, and
+writes nothing when it refuses. The new revision is an unapproved candidate.
+
+The card also offers ending the task instead, with the exact command
+`workflow retire <task-id> --revision <rejected-revision> --status abandoned --reason <reason> --by <human>`
+(optionally `--recorded-by <actor>` when someone else enters it). It works with
+or without a governed Run, so a rejected first revision no longer has to stay
+blocked. The rejected `contract.json` keeps its rejection and gains
+`retired_by`, `retired_at`, `retirement_reason` and, when given,
+`retirement_recorded_by`; no Run is created. If a Run for an older revision is
+still open (neither retired nor closed), the same call also records that Run's
+ordinary retirement. `references.retirement` then carries `scope: contract` and
+the retired `contract_revision`, and `workflow status`, `enter` and `finish`
+report the task as `retired` with next action `none`
+(`workflow status --expect retired` exits 0). Retirement is final:
+`workflow plan --supersede --replan-rejected` is refused afterwards. The owner
+refuses, and writes nothing for, a change request (re-plan it with
+`workflow plan --supersede` instead), a candidate or approved revision, a
+`--revision` that is not the current one, a revision already retired,
+`--status superseded`, and a `standing:` actor or recorder. `workflow retire`
+without `--revision` still retires only the Run and changes no Contract; under
+a newer rejected revision it leaves the task blocked, as before. `--by` remains
+self-asserted attribution, not authentication.
 
 Projects may set `interaction.decision_presentation` to `cli` (the default) or
 `html` in `.agent-loop/init.json`. It prefers the existing agent-ui view for

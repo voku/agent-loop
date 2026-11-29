@@ -5,9 +5,15 @@ declare(strict_types=1);
 namespace voku\AgentLoop\Workflow;
 
 use Throwable;
+use voku\AgentLoop\Execution\AttentionKind;
+use voku\AgentLoop\Execution\AttentionRequest;
+use voku\AgentLoop\Execution\ExecutionGateway;
+use voku\AgentLoop\Execution\ExecutionPlanStore;
+use voku\AgentLoop\Execution\ExecutionStageKind;
 use voku\AgentLoop\PathResolver;
 use voku\AgentLoop\Run\GovernedRunStore;
 use voku\AgentLoop\Run\RunManifest;
+use voku\AgentLoop\Run\RunManifestProjector;
 use voku\AgentLoop\Run\RunPolicyEvaluation;
 use voku\AgentLoop\Run\RunPolicyEvaluator;
 
@@ -66,6 +72,26 @@ final readonly class WorkflowHumanDecisionProjector
             );
         }
 
+        $rejection = $this->contractRejection($taskId, $nextAction);
+        if ($rejection !== null) {
+            return $rejection;
+        }
+
+        // A stopped pipeline is the current gate even when a review acknowledgement or a
+        // Learning disposition is also pending: present the Attention itself, never a later decision.
+        if (preg_match('/\bworkflow attention \S+ --resolve /', $nextAction) === 1) {
+            ['attention' => $attention, 'unreadable' => $unreadable] = $this->pendingAttention($taskId);
+            if ($attention !== null && str_contains($nextAction, ' --resolve ' . $attention->id . ' ')) {
+                return $this->executionAttention($taskId, $nextAction, $attention);
+            }
+
+            // Unreadable or different Attention state: show the gate as reported, not a guessed subject.
+            return $this->genericDecision($taskId, $nextAction, $unreadable === null ? $blockers : [
+                ...$blockers,
+                ['code' => 'execution_state_unreadable', 'owner' => 'agent-loop', 'message' => $unreadable],
+            ]);
+        }
+
         $available = (new WorkflowHumanDecisionService($this->rootPath))->availableActions($taskId);
         if ($available->allows(WorkflowHumanDecisionProjection::ACKNOWLEDGE_REVIEW)) {
             return $this->reviewAcknowledgement($taskId, $nextAction);
@@ -104,8 +130,10 @@ final readonly class WorkflowHumanDecisionProjector
 
         // Intermediate drafts must not hide changes since the last genuine approval.
         // When no approved baseline exists, compare to the latest draft instead.
+        // A carried approval is not a genuine one: the focused test files it added were
+        // never shown to a human, so the next approval must still list them as changes.
         foreach ($history as $revision) {
-            if ($revision->hasRecordedNonReservedApproval()) {
+            if ($revision->hasRecordedNonReservedApproval() && !$revision->hasCarriedApproval()) {
                 $previous = $revision;
             }
         }
@@ -179,6 +207,61 @@ final readonly class WorkflowHumanDecisionProjector
     }
 
     /**
+     * The pending execution Attention and, when its state cannot be read, the owner's reason.
+     *
+     * @return array{attention: ?AttentionRequest, unreadable: ?string}
+     */
+    private function pendingAttention(string $taskId): array
+    {
+        $attention = null;
+        $unreadable = null;
+        try {
+            $attention = (new ExecutionGateway($this->rootPath))->observePendingAttention($taskId);
+        } catch (Throwable $exception) {
+            $unreadable = $exception->getMessage();
+        }
+
+        return ['attention' => $attention, 'unreadable' => $unreadable];
+    }
+
+    /** @return array<string, mixed> */
+    private function executionAttention(string $taskId, string $nextAction, AttentionRequest $attention): array
+    {
+        $resumesStage = $attention->stageId;
+        $deterministic = false;
+        try {
+            $plan = (new ExecutionPlanStore($this->rootPath))->load($taskId);
+            if ($attention->stageId !== null) {
+                $stage = $plan->stage($attention->stageId);
+                $deterministic = $stage->kind === ExecutionStageKind::DETERMINISTIC;
+                // Same routing as ExecutionStateStore::resolveAttention().
+                if (in_array($attention->kind, [AttentionKind::REVIEW_CHANGES_REQUIRED, AttentionKind::VALIDATION_CONFLICT], true)) {
+                    $resumesStage = $stage->repairRoute();
+                }
+            }
+        } catch (Throwable) {
+            $resumesStage = null;
+        }
+
+        return $this->decision(
+            'execution_attention',
+            $taskId,
+            $nextAction,
+            [
+                'attention_id' => $attention->id,
+                'attention_kind' => $attention->kind->value,
+                'stage_id' => $attention->stageId,
+                'resumes_stage_id' => $resumesStage,
+                // An agent stage's message is runner- or model-written text: data, never instruction.
+                'message' => $attention->message,
+                'message_source' => $deterministic ? 'deterministic_stage_output' : 'untrusted_stage_output',
+                'run_id' => $attention->runId,
+                'created_at' => $attention->createdAt,
+            ],
+        );
+    }
+
+    /**
      * @param list<array{code: string, owner: string, message: string}> $blockers
      * @return array<string, mixed>
      */
@@ -194,6 +277,41 @@ final readonly class WorkflowHumanDecisionProjector
                 'contract_revision' => $contract?->revision,
                 'goal' => $contract?->goal,
                 'blockers' => $blockers,
+            ],
+        );
+    }
+
+    /**
+     * A human rejected the current Contract revision (not a change request): the
+     * decision subject is that exact revision, who rejected it and why (GH-1241).
+     *
+     * @return array<string, mixed>|null
+     */
+    private function contractRejection(string $taskId, string $nextAction): ?array
+    {
+        $contract = (new TaskContractStore($this->rootPath))->find($taskId);
+        if ($contract === null || $contract->status !== TaskContract::REJECTED || $contract->rejectionKind === TaskContract::CHANGE_REQUEST) {
+            return null;
+        }
+        // Retiring the rejected revision is always a real choice until it is recorded; it also
+        // retires a Run the owner would still retire: one that exists and was neither retired nor closed.
+        $runRetirable = (new GovernedRunStore($this->rootPath))->find($taskId) !== null
+            && (new TaskContractStore($this->rootPath))->runStillOpenFor($contract);
+
+        return $this->decision(
+            'contract_rejection',
+            $taskId,
+            $nextAction,
+            [
+                'rejected_revision' => $contract->revision,
+                'rejection_kind' => $contract->rejectionKind ?? TaskContract::REJECTION,
+                'rejected_by' => $contract->rejectedBy,
+                'rejected_at' => $contract->rejectedAt,
+                'rejection_reason' => $contract->rejectionReason,
+                'goal' => $contract->goal,
+                'scope' => $contract->scope,
+                'governed_run_retirable' => $runRetirable,
+                'contract_retirable' => !$contract->isRetired(),
             ],
         );
     }
@@ -233,7 +351,15 @@ final readonly class WorkflowHumanDecisionProjector
             'human_authority',
             $taskId,
             $nextAction,
-            ['blockers' => $blockers],
+            [
+                'blockers' => $blockers,
+                // The card offers keep and reopen for this gate (GH-1325).
+                'completed_without_governance_evidence' => in_array(
+                    RunManifestProjector::COMPLETED_WITHOUT_GOVERNANCE_EVIDENCE,
+                    array_column($blockers, 'code'),
+                    true,
+                ),
+            ],
         );
     }
 
@@ -259,7 +385,6 @@ final readonly class WorkflowHumanDecisionProjector
             'subject' => $subject,
             // Show this card verbatim before asking; it is presentation, never authority.
             'card' => $card?->toArray(),
-            'recommendation' => (new WorkflowDecisionAdvisor($this->rootPath))->advise($type, $subject),
         ];
     }
 }

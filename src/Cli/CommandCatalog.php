@@ -68,13 +68,6 @@ final class CommandCatalog
                 usage: 'agent-loop edit CLASS::METHOD [options] -- INSTRUCTION',
             ),
             new CommandDescriptor(
-                id: CommandId::Decision,
-                group: CommandGroup::Inspection,
-                owner: CommandOwner::Loop,
-                summary: 'Optional, disabled-by-default bounded specialist advice for direct Codex CLI use; never changes workflow authority.',
-                usage: 'agent-loop decision route [--mode=off|rules|shadow|assist] [options] --format=json',
-            ),
-            new CommandDescriptor(
                 id: CommandId::Board,
                 group: CommandGroup::Inspection,
                 owner: CommandOwner::Kanban,
@@ -170,7 +163,7 @@ final class CommandCatalog
                 group: CommandGroup::SetupOps,
                 owner: CommandOwner::Loop,
                 summary: 'Package-owned Git hook entrypoints and commit validation.',
-                usage: 'agent-loop githooks <pre-commit|commit-msg> [options]',
+                usage: 'agent-loop githooks <pre-commit|commit-msg|post-commit|verify|trust> [options]',
             ),
             new CommandDescriptor(
                 id: CommandId::Commands,

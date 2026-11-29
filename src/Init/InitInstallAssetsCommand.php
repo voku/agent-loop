@@ -336,18 +336,18 @@ final readonly class InitInstallAssetsCommand
         for ($i = 0; $i < $count; ++$i) {
             $token = $tokens[$i];
             if (!str_starts_with($token, '--')) {
-                return 'Unknown init install-assets argument: ' . $token;
+                return 'Unknown setup install-assets argument: ' . $token;
             }
 
             $normalized = strtok(substr($token, 2), '=');
             if (!is_string($normalized) || !in_array($normalized, array_merge($valueOptions, $flagOptions), true)) {
-                return 'Unknown init install-assets option: --' . (is_string($normalized) ? $normalized : '');
+                return 'Unknown setup install-assets option: --' . (is_string($normalized) ? $normalized : '');
             }
 
             if (in_array($normalized, $valueOptions, true) && !str_contains($token, '=')) {
                 $candidate = $tokens[$i + 1] ?? null;
                 if (!is_string($candidate) || str_starts_with($candidate, '--')) {
-                    return 'Missing value for init install-assets option: --' . $normalized;
+                    return 'Missing value for setup install-assets option: --' . $normalized;
                 }
 
                 ++$i;

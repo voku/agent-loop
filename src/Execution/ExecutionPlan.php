@@ -7,6 +7,7 @@ namespace voku\AgentLoop\Execution;
 use InvalidArgumentException;
 use RuntimeException;
 use voku\AgentLoop\Run\CanonicalJson;
+use voku\AgentLoop\Run\GovernedRun;
 
 final readonly class ExecutionPlan
 {
@@ -92,6 +93,19 @@ final readonly class ExecutionPlan
     public function toArray(): array
     {
         return $this->payload() + ['digest' => $this->digest()];
+    }
+
+    /**
+     * Whether this plan belongs to `$run` at the Contract revision and source its execution is anchored to:
+     * the Run's own, or, once the Run continued under a carried approval (#1263), the revision this plan was
+     * prepared for. The plan is never rewritten for a continuation.
+     */
+    public function isBoundToRun(GovernedRun $run): bool
+    {
+        return $this->taskId === $run->taskId
+            && $this->runId === $run->runId
+            && $this->contractRevision === $run->executionAnchorRevision()
+            && $this->contractSource === $run->executionAnchorSource();
     }
 
     public function digest(): string

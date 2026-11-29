@@ -114,6 +114,18 @@ final class ReviewObservationCaptureTest extends TestCase
 
         $review = (new ExecutionGateway($this->root))->prepareStage('ABC-123', 'review');
         self::assertStringContainsString('--observation', $review->prompt);
+        // A marker-driven reviewer (agent-loop-runner) gets the same record in its one transport instruction.
+        self::assertStringContainsString("completion marker's observations list", $review->prompt);
+        self::assertStringContainsString(',"validation_references":[],"observations":[]}', $review->prompt);
+    }
+
+    public function testNonReviewPromptMarkerOffersNoObservations(): void
+    {
+        $this->start();
+
+        $investigate = (new ExecutionGateway($this->root))->prepareStage('ABC-123', 'investigate');
+        self::assertStringContainsString(',"validation_references":[]}', $investigate->prompt);
+        self::assertStringNotContainsString('"observations"', $investigate->prompt);
     }
 
     public function testObservationIsRefusedOutsideAPassingReviewStage(): void

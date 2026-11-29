@@ -13,19 +13,24 @@ agent-loop-runner
   agent-loop
 ```
 
-`agent-loop` does not require or invoke the runner. Existing installations keep
-`manual` execution as the default profile.
+`agent-loop` does not require or invoke the runner.
 
 ## Execution profiles
 
 An approved Contract may select `manual`, `surgical`, `standard`, or `hardened`
-before its governed Run exists. No selection means `manual`.
+before its governed Run exists. No selection means `standard`.
 
 When the Run is prepared, `agent-loop` resolves the selected first-party profile
 into a versioned `ExecutionPlan` bound to the exact Run id, Contract revision and
 Contract source digest. The resolved plan is persisted with the Run and is never
 regenerated from a later package version. A stale profile selection or plan
-binding fails closed.
+binding fails closed. When the Run continues under a Contract revision that only
+carries its approval (a focused-test scope extension, #1263), the plan, state,
+StageResults and Attention resolutions stay bound to the revision the plan was
+prepared for, recorded as the Run's `execution_anchor`. Stage bundles then carry
+that revision as `contract_revision` with the carried revision's scope, and
+`ExecutionBinding::$currentContractRevision` names the revision the Run is bound
+to.
 
 The first-party profiles are intentionally small:
 
@@ -45,7 +50,7 @@ hardened
               -> blindspot-review -> verify
 ```
 
-New surgical and standard plans run the approved Contract commands on each accepted build candidate before review. Hardened plans do the same before correctness review and again after the mutating hardening stage before independent verification. Failure returns to the corresponding mutation stage with the command output; a revised candidate is validated again. Final verify still runs independently. Persisted plans retain their original stage graph, and manual has no pipeline.
+New surgical and standard plans run the approved Contract commands on each accepted build candidate before review. Hardened plans do the same before correctness review and again after the mutating hardening stage before independent verification. Failure returns to the corresponding mutation stage with the command output; a revised candidate is validated again. Every `MAX_VALIDATION_FAILURES`-th (3rd) consecutive failure of the same validation stage instead creates `validation_conflict` Attention and stops for a human (see below). Final verify still runs the consistency check itself; it re-executes a declared command unless it can reuse this Run's pre-review pass of it (see [Reusing a pre-review pass in verify](#reusing-a-pre-review-pass-in-verify)). Persisted plans retain their original stage graph, and manual has no pipeline.
 
 The new pre-review gates check candidate identity before validation and after
 each declared command. Like the existing workspace checks, these are observations
@@ -104,6 +109,91 @@ receipt, every declared command to exit 0, and the candidate to be unchanged
 afterwards (compared as described below in a shared checkout); a failing command opens Attention. A deterministic PASS without the
 consistency receipt is rejected. `finish` remains the task-level validation gate
 for the work the host adopts into the checkout.
+
+### Reusing a pre-review pass in verify
+
+Between a passing candidate validation and `verify` only read-only review stages
+run, so `verify` would execute the same commands on the same tree again. It
+reuses a declared command instead when **all** of these hold, and executes it as
+before otherwise:
+
+- the latest accepted candidate-validation result of this Run
+  (`pre-review-validation`, or `pre-independent-validation` in hardened plans) is
+  a pass on the same candidate, Contract revision and execution plan;
+- both that run and `verify` execute in place in the owner checkout: no export
+  (no files outside the approved scope) and no separate candidate worktree;
+- the identity receipt that the pass recorded for this command (owner evidence of
+  kind `validation_identity`) equals the identity observed now. It binds:
+  - the command and the whole-tree observation of the checkout;
+  - every tracked file under the state root except `runs/` (board cards,
+    Learning records), which the whole-tree observation resets to the base;
+  - `vendor/composer/installed.json` and `node_modules/.package-lock.json`, each
+    by digest or as absent;
+  - the Git metadata that the whole-tree observation does not depend on: HEAD,
+    the index entries, the refs and the local configuration, so a commit, a
+    `git add`, a fetch or a branch update between the stages executes commands
+    such as `git diff --exit-code` again;
+  - the `php` that a command resolves on `PATH` from the workspace with its
+    version and loaded extensions, the `node` it resolves with its version, and
+    the resolved `composer` and `npm` files by digest, each or its absence.
+
+  The pass records the receipt only when this identity is the same before and
+  after the command, so a change during the command, for example another task
+  editing a tracked board card, records nothing and `verify` executes.
+
+  A part that cannot be observed makes the identity unknown, and an unknown
+  identity is never reused;
+- every earlier command of this `verify` run was reused too. Once one command
+  executes, the rest execute.
+
+A reused command is recorded as `reused_validation` evidence of the `verify`
+stage that names its receipt, never as `validation`, and the stage summary prints
+`[REUSED] <command> (<stage> attempt <n> passed it on this candidate; <receipt>)`.
+A command that `verify` considered but executes prints
+`[OK] <command> (executed; not reused: <reason>)`, for example a missing or
+unreadable identity receipt.
+Stage-result acceptance checks each such reference against its receipt again and
+refuses a missing, stale or mismatched one. The consistency check always runs.
+`finish` reuses in the same way, after the pipeline: once this Run's execution
+pipeline is complete with a `verify` PASS, `finish` records a declared command
+as passed without executing it when the owner checkout still holds that exact
+candidate with nothing outside the approved scope and the pre-review
+`validation_identity` receipt for the command still matches the identity
+observed now. The Session validation evidence then says
+`reused, not executed: <stage> attempt <n> passed it on the accepted candidate
+and the identity is unchanged (<receipt>)`. A Run without a `verify` result
+(for example the manual profile) is never reused, and once one command
+executes, the rest execute. This holds across `finish` calls too: a current pass
+that `finish` itself executed on the snapshot, for example before an
+interrupted `finish`, disables reuse for the commands after it. When `finish` already recorded a result other than a
+pass on the current snapshot, such as a failure before `finish --revalidate`,
+nothing is reused in that run: the commands execute again and their real
+results are recorded.
+
+A reused `finish` pass is recorded with `recorded_by: agent-loop.finish.reused`
+and no duration. `workflow report` (text and the `reused` field of each JSON
+validation row), the human review page and the close-readiness `[OK]
+validation` line show it as `reused, not executed`, and its time as the time
+`finish` recorded it, never as an execution. The agent-ui audit trail does not
+yet distinguish it.
+
+Accepted residual risk: `verify` and `finish` no longer run a passed command a
+second time, so they no longer act as a flakiness detector for a pass followed
+by `verify` or `finish`. With `finish` reuse, the pre-review pass can be the
+only execution of a command in the whole Run, and nothing bounds the time
+between `verify` and `finish`: what the identity leaves out (below) can drift
+in that window.
+Not part of the identity: ignored and untracked files other than the two
+dependency manifests (tool caches, build output, `vendor/` changes that leave
+`installed.json` unchanged such as a regenerated autoloader, other vendored tool
+directories), untracked files under the state root, files outside the checkout
+(global tool configuration such as `~/.composer` or `~/.npmrc`, caches,
+symlinked path repositories), environment variables, `php.ini` beyond the
+loaded extensions, other executables a command starts, system packages, network
+services and time. A receipt is written when its command passes, before the
+stage result is accepted; it always records a real pass on the same tree and
+identity. `npm` and `composer` are bound by the file they resolve to, not by a
+version probe.
 
 ### Verify in a shared checkout
 

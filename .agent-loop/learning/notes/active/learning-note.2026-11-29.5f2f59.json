@@ -1,0 +1,46 @@
+{
+    "schema_version": "1.0",
+    "id": "learning-note.2026-11-29.5f2f59",
+    "pattern_key": "changelog.merge-main.released-section-unchanged",
+    "status": "active",
+    "scope": [
+        ".release/",
+        "CHANGELOG.md"
+    ],
+    "tags": [
+        "changelog",
+        "merge",
+        "release"
+    ],
+    "source_findings": [
+        "finding.2026-11-29.d4dd3d"
+    ],
+    "source_proposals": [],
+    "validation_case": {
+        "given": "A branch adds CHANGELOG entries under [Unreleased] and main has since cut a release",
+        "when": "main is merged into the branch, with or without a git conflict",
+        "then": "every released section must be byte-identical to main and the branch entries must sit under a fresh [Unreleased]; check with a diff of the file from the released heading onward"
+    },
+    "repository_evidence": [
+        {
+            "source_ref": "AGENTS.md",
+            "sha256": "946423c671dffdea61ac73b35944f5263470540ab9efcfe45faadeda93bc2497"
+        }
+    ],
+    "content": {
+        "title": "After merging main, check that released CHANGELOG sections are unchanged",
+        "context": "Releases are marker-driven and a release marker must point at a commit whose CHANGELOG.md already contains that version (verified current fact: AGENTS.md, Releases). A release cut turns [Unreleased] into a version heading on main.",
+        "guidance": "After every main merge into a branch that adds CHANGELOG entries, compare each released section with main byte for byte, and make sure the branch's entries sit under a fresh [Unreleased]. A clean merge is not evidence that the changelog is right.",
+        "why_it_works": "Released sections are release evidence and must not change; a byte comparison catches silent relocation that a conflict-free merge hides.",
+        "when_to_apply": "Any branch that touches CHANGELOG.md when main has cut a release since the branch was created or last merged.",
+        "when_not_to_apply": "Release-prep branches whose job is to move [Unreleased] under a new version heading.",
+        "verification": "diff <(git show origin/main:CHANGELOG.md | sed -n '/## \\[<latest-version>\\]/,$p') <(sed -n '/## \\[<latest-version>\\]/,$p' CHANGELOG.md) prints nothing.",
+        "symptoms": "Validated historical finding (PR #1314): merging main after the 0.20.113 cut produced no git conflict, yet the branch's [Unreleased] Fixed and Tests entries ended up inside the released [0.20.113] section.",
+        "failed_approaches": [],
+        "root_cause": "The branch's entries sat at the end of the old [Unreleased] block; after the cut the surrounding context still matched, so git's three-way merge placed them under the new version heading.",
+        "examples": []
+    },
+    "created_at": "2026-11-29T10:05:03+00:00",
+    "updated_at": "2026-11-29T10:05:03+00:00",
+    "retired_reason": null
+}

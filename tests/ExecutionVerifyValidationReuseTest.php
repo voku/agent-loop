@@ -1,0 +1,555 @@
+<?php
+
+declare(strict_types=1);
+
+namespace voku\AgentLoop\Tests;
+
+use PHPUnit\Framework\TestCase;
+use RuntimeException;
+use voku\AgentLoop\Execution\ExecutionEvidenceClaim;
+use voku\AgentLoop\Execution\ExecutionEvidenceKind;
+use voku\AgentLoop\Execution\ExecutionEvidenceStore;
+use voku\AgentLoop\Execution\ExecutionGateway;
+use voku\AgentLoop\Execution\ExecutionStateStore;
+use voku\AgentLoop\Execution\StageOutcome;
+use voku\AgentLoop\Execution\StageResult;
+use voku\AgentLoop\Execution\ValidationReuseIdentity;
+use voku\AgentLoop\Tests\Support\VerifyStageRunFixture;
+
+/**
+ * verify reuses a command that this Run's latest candidate validation passed in place on the same candidate, whole
+ * tree and environment; in every other case it executes the command as before.
+ */
+final class ExecutionVerifyValidationReuseTest extends TestCase
+{
+    private const string VALID = "<?php\nfinal class Foo { public int \$x = 1; }\n";
+
+    /** @var list<string> */
+    private array $counters = [];
+
+    protected function tearDown(): void
+    {
+        foreach ($this->counters as $counter) {
+            if (is_file($counter)) {
+                unlink($counter);
+            }
+        }
+    }
+
+    public function testVerifyReusesEveryCommandThePreReviewPassedOnTheSameTree(): void
+    {
+        $fixture = new VerifyStageRunFixture(inPlace: true);
+        try {
+            [$first, $second] = [$this->counter(), $this->counter()];
+            $this->reachVerify($fixture, [$this->countingCommand($first), $this->countingCommand($second)]);
+
+            $projection = (new ExecutionGateway($fixture->root))->runDeterministicStage('VER-1', 'verify', $fixture->root);
+
+            self::assertTrue($projection->complete());
+            self::assertSame(1, $this->executions($first));
+            self::assertSame(1, $this->executions($second));
+            $verify = $this->verifyResult($fixture);
+            self::assertSame(StageOutcome::PASS, $verify->outcome);
+            self::assertSame(
+                [ExecutionEvidenceKind::REUSED_VALIDATION->value, ExecutionEvidenceKind::REUSED_VALIDATION->value],
+                $this->kinds($fixture, $verify->validationReferences),
+            );
+            self::assertSame(2, substr_count($verify->summary, '[REUSED] '));
+            self::assertStringContainsString('pre-review-validation attempt 1 passed it on this candidate', $verify->summary);
+            self::assertCount(1, $verify->consistencyReferences, 'the agent-loop verify consistency check still runs');
+            foreach ($verify->validationReferences as $reference) {
+                $reused = $this->evidence($fixture, $reference);
+                self::assertSame('verify', $reused['stage_id']);
+                self::assertIsString($reused['source_reference']);
+                self::assertStringStartsWith('reused:execution-evidence:sha256:', $reused['source_reference']);
+                $receipt = $this->evidence($fixture, substr($reused['source_reference'], strlen('reused:')));
+                self::assertSame(ExecutionEvidenceKind::VALIDATION_IDENTITY->value, $receipt['evidence_kind']);
+                self::assertSame('pre-review-validation', $receipt['stage_id']);
+                self::assertSame($verify->candidateRevision, $receipt['candidate_revision']);
+            }
+        } finally {
+            $fixture->remove();
+        }
+    }
+
+    public function testForeignUntrackedFileMakesVerifyExecute(): void
+    {
+        $fixture = new VerifyStageRunFixture(inPlace: true);
+        try {
+            $counter = $this->counter();
+            $this->reachVerify($fixture, [$this->countingCommand($counter)]);
+            file_put_contents($fixture->root . '/notes.txt', "not part of the candidate\n");
+
+            self::assertTrue((new ExecutionGateway($fixture->root))->runDeterministicStage('VER-1', 'verify', $fixture->root)->complete());
+
+            self::assertSame(2, $this->executions($counter));
+            self::assertSame([ExecutionEvidenceKind::VALIDATION->value], $this->kinds($fixture, $this->verifyResult($fixture)->validationReferences));
+        } finally {
+            $fixture->remove();
+        }
+    }
+
+    public function testExportedPreReviewValidationLeavesNothingToReuse(): void
+    {
+        $fixture = new VerifyStageRunFixture(inPlace: true);
+        try {
+            $counter = $this->counter();
+            $fixture->reachPreReviewWith(self::VALID, [$this->countingCommand($counter)]);
+            file_put_contents($fixture->root . '/notes.txt', "forces an exported validation\n");
+            $gateway = new ExecutionGateway($fixture->root);
+            self::assertSame('review', $gateway->runDeterministicStage('VER-1', 'pre-review-validation', $fixture->root)->currentStageId);
+            unlink($fixture->root . '/notes.txt');
+            $this->passReview($fixture);
+
+            self::assertTrue($gateway->runDeterministicStage('VER-1', 'verify', $fixture->root)->complete());
+
+            self::assertSame(2, $this->executions($counter));
+            self::assertSame([ExecutionEvidenceKind::VALIDATION->value], $this->kinds($fixture, $this->verifyResult($fixture)->validationReferences));
+        } finally {
+            $fixture->remove();
+        }
+    }
+
+    public function testCandidateWorktreeIsNeverReused(): void
+    {
+        $fixture = new VerifyStageRunFixture();
+        try {
+            $counter = $this->counter();
+            $fixture->reachPreReviewWith(self::VALID, [$this->countingCommand($counter)]);
+            $gateway = new ExecutionGateway($fixture->root);
+            self::assertSame('review', $gateway->runDeterministicStage('VER-1', 'pre-review-validation', $fixture->workspace)->currentStageId);
+            $this->passReview($fixture);
+
+            self::assertTrue($gateway->runDeterministicStage('VER-1', 'verify', $fixture->workspace)->complete());
+
+            self::assertSame(2, $this->executions($counter));
+            self::assertSame([ExecutionEvidenceKind::VALIDATION->value], $this->kinds($fixture, $this->verifyResult($fixture)->validationReferences));
+        } finally {
+            $fixture->remove();
+        }
+    }
+
+    public function testChangedInstalledDependenciesMakeVerifyExecute(): void
+    {
+        $fixture = new VerifyStageRunFixture(inPlace: true);
+        try {
+            $counter = $this->counter();
+            $fixture->reachPreReviewWith(self::VALID, [$this->countingCommand($counter)]);
+            mkdir($fixture->root . '/vendor/composer', 0o775, true);
+            file_put_contents($fixture->root . '/vendor/composer/installed.json', "{\"packages\":[]}\n");
+            $gateway = new ExecutionGateway($fixture->root);
+            self::assertSame('review', $gateway->runDeterministicStage('VER-1', 'pre-review-validation', $fixture->root)->currentStageId);
+            $this->passReview($fixture);
+            file_put_contents($fixture->root . '/vendor/composer/installed.json', "{\"packages\":[{\"name\":\"demo/changed\"}]}\n");
+
+            self::assertTrue($gateway->runDeterministicStage('VER-1', 'verify', $fixture->root)->complete());
+
+            self::assertSame(2, $this->executions($counter));
+            self::assertSame([ExecutionEvidenceKind::VALIDATION->value], $this->kinds($fixture, $this->verifyResult($fixture)->validationReferences));
+        } finally {
+            $fixture->remove();
+        }
+    }
+
+    public function testMissingIdentityReceiptMakesVerifyExecute(): void
+    {
+        $fixture = new VerifyStageRunFixture(inPlace: true);
+        try {
+            $counter = $this->counter();
+            $this->reachVerify($fixture, [$this->countingCommand($counter)]);
+            $this->removeIdentityReceipts($fixture);
+
+            self::assertTrue((new ExecutionGateway($fixture->root))->runDeterministicStage('VER-1', 'verify', $fixture->root)->complete());
+
+            self::assertSame(2, $this->executions($counter));
+            $verify = $this->verifyResult($fixture);
+            self::assertSame([ExecutionEvidenceKind::VALIDATION->value], $this->kinds($fixture, $verify->validationReferences));
+            self::assertStringContainsString('(executed; not reused: no matching identity receipt (MISSING_EVIDENCE))', $verify->summary);
+        } finally {
+            $fixture->remove();
+        }
+    }
+
+    public function testUnreadableIdentityReceiptMakesVerifyExecute(): void
+    {
+        $fixture = new VerifyStageRunFixture(inPlace: true);
+        try {
+            $counter = $this->counter();
+            $this->reachVerify($fixture, [$this->countingCommand($counter)]);
+            foreach ($this->identityReceipts($fixture) as $path) {
+                file_put_contents($path, '{ not json');
+            }
+
+            self::assertTrue((new ExecutionGateway($fixture->root))->runDeterministicStage('VER-1', 'verify', $fixture->root)->complete());
+
+            self::assertSame(2, $this->executions($counter));
+        } finally {
+            $fixture->remove();
+        }
+    }
+
+    public function testChangedTrackedStateRootFileMakesVerifyExecute(): void
+    {
+        $fixture = new VerifyStageRunFixture(inPlace: true);
+        try {
+            $counter = $this->counter();
+            $fixture->reachPreReviewWith(self::VALID, [$this->countingCommand($counter)]);
+            mkdir($fixture->root . '/.agent-loop/todo/cards', 0o775, true);
+            file_put_contents($fixture->root . '/.agent-loop/todo/cards/VER-2.md', "- **Validation:** php -l src/Foo.php\n");
+            $fixture->git($fixture->root, 'add', '-f', '.agent-loop/todo/cards/VER-2.md');
+            $gateway = new ExecutionGateway($fixture->root);
+            self::assertSame('review', $gateway->runDeterministicStage('VER-1', 'pre-review-validation', $fixture->root)->currentStageId);
+            $this->passReview($fixture);
+            // Another task edits a tracked board card that a declared command may read; the candidate is unchanged.
+            file_put_contents($fixture->root . '/.agent-loop/todo/cards/VER-2.md', "- **Validation:** none\n");
+
+            self::assertTrue($gateway->runDeterministicStage('VER-1', 'verify', $fixture->root)->complete());
+
+            self::assertSame(2, $this->executions($counter));
+            $verify = $this->verifyResult($fixture);
+            self::assertSame([ExecutionEvidenceKind::VALIDATION->value], $this->kinds($fixture, $verify->validationReferences));
+            self::assertStringContainsString('not reused: no matching identity receipt', $verify->summary);
+        } finally {
+            $fixture->remove();
+        }
+    }
+
+    /** @return iterable<string, array{\Closure(VerifyStageRunFixture): void}> */
+    public static function gitMetadataChanges(): iterable
+    {
+        yield 'a commit moves HEAD' => [static function (VerifyStageRunFixture $fixture): void {
+            $fixture->git($fixture->root, 'commit', '-q', '--allow-empty', '-m', 'host commits between the stages');
+        }];
+        yield 'an index-only change' => [static function (VerifyStageRunFixture $fixture): void {
+            $fixture->git($fixture->root, 'update-index', '--chmod=+x', 'prepare.php');
+        }];
+        yield 'a new ref' => [static function (VerifyStageRunFixture $fixture): void {
+            $fixture->git($fixture->root, 'update-ref', 'refs/heads/elsewhere', 'HEAD');
+        }];
+    }
+
+    /** @param \Closure(VerifyStageRunFixture): void $change */
+    #[\PHPUnit\Framework\Attributes\DataProvider('gitMetadataChanges')]
+    public function testChangedGitMetadataMakesVerifyExecute(\Closure $change): void
+    {
+        $fixture = new VerifyStageRunFixture(inPlace: true);
+        try {
+            $counter = $this->counter();
+            $this->reachVerify($fixture, [$this->countingCommand($counter)]);
+            // The whole-tree observation does not depend on Git metadata, but `git diff --exit-code` and similar do.
+            $change($fixture);
+
+            self::assertTrue((new ExecutionGateway($fixture->root))->runDeterministicStage('VER-1', 'verify', $fixture->root)->complete());
+
+            self::assertSame(2, $this->executions($counter));
+            $verify = $this->verifyResult($fixture);
+            self::assertSame([ExecutionEvidenceKind::VALIDATION->value], $this->kinds($fixture, $verify->validationReferences));
+            self::assertStringContainsString('not reused: no matching identity receipt', $verify->summary);
+        } finally {
+            $fixture->remove();
+        }
+    }
+
+    public function testStateChangedDuringThePreReviewCommandRecordsNoReceipt(): void
+    {
+        $fixture = new VerifyStageRunFixture(inPlace: true);
+        try {
+            $counter = $this->counter();
+            $card = '.agent-loop/todo/cards/VER-2.md';
+            // The command itself changes a tracked board card while it runs, as a concurrent task could.
+            $command = 'php -r ' . escapeshellarg(
+                'file_put_contents(' . var_export($counter, true) . ', "x", FILE_APPEND);'
+                . ' file_put_contents(' . var_export($card, true) . ', "- **Validation:** changed " . microtime(true) . "\\n");',
+            );
+            $fixture->reachPreReviewWith(self::VALID, [$command]);
+            mkdir($fixture->root . '/.agent-loop/todo/cards', 0o775, true);
+            file_put_contents($fixture->root . '/' . $card, "- **Validation:** php -l src/Foo.php\n");
+            $fixture->git($fixture->root, 'add', '-f', $card);
+            $gateway = new ExecutionGateway($fixture->root);
+            self::assertSame('review', $gateway->runDeterministicStage('VER-1', 'pre-review-validation', $fixture->root)->currentStageId);
+            foreach (glob($fixture->root . '/.agent-loop/runs/VER-1/execution-evidence/*.json') ?: [] as $path) {
+                $data = json_decode((string) file_get_contents($path), true, 64, JSON_THROW_ON_ERROR);
+                self::assertNotSame(ExecutionEvidenceKind::VALIDATION_IDENTITY->value, is_array($data) ? ($data['evidence_kind'] ?? null) : null, 'no receipt for an identity that changed during the command');
+            }
+            $this->passReview($fixture);
+
+            self::assertTrue($gateway->runDeterministicStage('VER-1', 'verify', $fixture->root)->complete());
+
+            self::assertSame(2, $this->executions($counter));
+            self::assertSame([ExecutionEvidenceKind::VALIDATION->value], $this->kinds($fixture, $this->verifyResult($fixture)->validationReferences));
+        } finally {
+            $fixture->remove();
+        }
+    }
+
+    public function testToolsAreResolvedFromTheWorkspace(): void
+    {
+        $workspace = sys_get_temp_dir() . '/agent-loop-reuse-resolve-' . bin2hex(random_bytes(4));
+        mkdir($workspace, 0o775, true);
+        try {
+            $probes = [];
+            $identity = new ValidationReuseIdentity('.agent-loop', static function (string $probe) use (&$probes): string {
+                $probes[] = $probe;
+
+                return str_contains($probe, 'command -v ') || str_contains($probe, ' ls-files ') ? '' : 'v0';
+            });
+            self::assertNotNull($identity->digest($workspace, 'git-tree-v1:a:b', 'composer ci'));
+
+            $resolutions = array_values(array_filter($probes, static fn (string $probe): bool => str_contains($probe, 'command -v ')));
+            self::assertCount(4, $resolutions, 'php, node, composer and npm');
+            foreach ($resolutions as $probe) {
+                self::assertStringStartsWith('cd ' . escapeshellarg($workspace) . ' && command -v ', $probe);
+            }
+        } finally {
+            exec('rm -rf ' . escapeshellarg($workspace));
+        }
+    }
+
+    public function testOnceOneCommandExecutesEveryLaterCommandExecutesToo(): void
+    {
+        $fixture = new VerifyStageRunFixture(inPlace: true);
+        try {
+            [$first, $second] = [$this->counter(), $this->counter()];
+            $firstCommand = $this->countingCommand($first);
+            $this->reachVerify($fixture, [$firstCommand, $this->countingCommand($second)]);
+            foreach ($this->identityReceipts($fixture) as $path) {
+                $data = json_decode((string) file_get_contents($path), true, 64, JSON_THROW_ON_ERROR);
+                if (is_array($data) && ($data['source_reference'] ?? null) === $firstCommand) {
+                    unlink($path);
+                }
+            }
+
+            self::assertTrue((new ExecutionGateway($fixture->root))->runDeterministicStage('VER-1', 'verify', $fixture->root)->complete());
+
+            self::assertSame(2, $this->executions($first));
+            self::assertSame(2, $this->executions($second));
+            self::assertSame(
+                [ExecutionEvidenceKind::VALIDATION->value, ExecutionEvidenceKind::VALIDATION->value],
+                $this->kinds($fixture, $this->verifyResult($fixture)->validationReferences),
+            );
+        } finally {
+            $fixture->remove();
+        }
+    }
+
+    public function testChangedScopeFileIsRefusedAndNeverReused(): void
+    {
+        $fixture = new VerifyStageRunFixture(inPlace: true);
+        try {
+            $counter = $this->counter();
+            $this->reachVerify($fixture, [$this->countingCommand($counter)]);
+            file_put_contents($fixture->root . '/src/Foo.php', "<?php\nfinal class Foo { public int \$y = 2; }\n");
+
+            try {
+                (new ExecutionGateway($fixture->root))->runDeterministicStage('VER-1', 'verify', $fixture->root);
+                self::fail('A changed scope file must be refused before any command runs.');
+            } catch (RuntimeException $exception) {
+                self::assertStringContainsString('CANDIDATE_MISMATCH', $exception->getMessage());
+            }
+            self::assertSame(1, $this->executions($counter), 'the command was neither executed nor reused');
+        } finally {
+            $fixture->remove();
+        }
+    }
+
+    public function testRepairedCandidateReusesOnlyItsOwnPassingValidation(): void
+    {
+        $fixture = new VerifyStageRunFixture(inPlace: true);
+        try {
+            $counter = $this->counter();
+            $fixture->reachPreReviewWith("<?php\nthis is broken\n", ['php -l src/Foo.php', $this->countingCommand($counter)]);
+            $gateway = new ExecutionGateway($fixture->root);
+            self::assertSame('build', $gateway->runDeterministicStage('VER-1', 'pre-review-validation', $fixture->root)->currentStageId);
+            self::assertSame(0, $this->executions($counter), 'the failed first command stops the run before the counter');
+
+            file_put_contents($fixture->root . '/src/Foo.php', self::VALID);
+            $candidate = $fixture->candidate();
+            $build = $gateway->prepareStage('VER-1', 'build');
+            $gateway->recordStageCandidate(new \voku\AgentLoop\Execution\StageCandidateObservation(
+                $build->taskId,
+                $build->runId,
+                $build->contractRevision,
+                $build->executionPlanDigest,
+                $build->stageId,
+                $build->attempt,
+                $build->candidateRevision,
+                $candidate,
+            ));
+            $fixture->submit($gateway, $build, StageOutcome::COMPLETED, $candidate, 'ctx:build');
+            self::assertSame('review', $gateway->runDeterministicStage('VER-1', 'pre-review-validation', $fixture->root)->currentStageId);
+            $this->passReview($fixture);
+
+            self::assertTrue($gateway->runDeterministicStage('VER-1', 'verify', $fixture->root)->complete());
+
+            self::assertSame(1, $this->executions($counter));
+            $verify = $this->verifyResult($fixture);
+            self::assertStringContainsString('pre-review-validation attempt 2 passed it on this candidate', $verify->summary);
+            self::assertStringNotContainsString('attempt 1 passed', $verify->summary);
+        } finally {
+            $fixture->remove();
+        }
+    }
+
+    public function testAcceptanceRefusesReusedEvidenceWithoutAMatchingIdentityReceipt(): void
+    {
+        $fixture = new VerifyStageRunFixture(inPlace: true);
+        try {
+            $command = $this->countingCommand($this->counter());
+            $this->reachVerify($fixture, [$command]);
+            $gateway = new ExecutionGateway($fixture->root);
+            $verify = $gateway->prepareStage('VER-1', 'verify');
+            $forgedIdentity = 'execution-evidence:sha256:' . str_repeat('a', 64);
+            $forged = (new ExecutionEvidenceStore($fixture->root))->record(new ExecutionEvidenceClaim(
+                $verify->taskId,
+                $verify->runId,
+                $verify->contractRevision,
+                $verify->executionPlanDigest,
+                $verify->stageId,
+                $verify->attempt,
+                $verify->candidateRevision,
+                ExecutionEvidenceKind::REUSED_VALIDATION,
+                'reused:' . $forgedIdentity,
+                'sha256:' . hash('sha256', $command . "\0" . $forgedIdentity),
+            ));
+
+            $this->expectException(RuntimeException::class);
+            $this->expectExceptionMessageMatches('/MISSING_EVIDENCE|STALE_EVIDENCE/');
+            $gateway->submitStageResult(new StageResult(
+                'submission:forged-verify',
+                $verify->taskId,
+                $verify->runId,
+                $verify->contractRevision,
+                $verify->executionPlanDigest,
+                $verify->stageId,
+                $verify->attempt,
+                StageOutcome::PASS,
+                $verify->candidateRevision,
+                [],
+                [$forged],
+                'forged reuse',
+            ));
+        } finally {
+            $fixture->remove();
+        }
+    }
+
+    public function testIdentityBindsCommandTreeDependenciesAndKnownToolchain(): void
+    {
+        $workspace = sys_get_temp_dir() . '/agent-loop-reuse-identity-' . bin2hex(random_bytes(4));
+        mkdir($workspace . '/vendor/composer', 0o775, true);
+        try {
+            $identity = new ValidationReuseIdentity('.agent-loop', static fn (string $probe): string => str_contains($probe, 'command -v ') || str_contains($probe, ' ls-files ') ? '' : 'v0');
+            $base = $identity->digest($workspace, 'git-tree-v1:a:b', 'composer ci');
+            self::assertNotNull($base);
+            self::assertSame($base, $identity->digest($workspace, 'git-tree-v1:a:b', 'composer ci'), 'the identity is deterministic');
+            self::assertNotSame($base, $identity->digest($workspace, 'git-tree-v1:a:b', 'composer test'));
+            self::assertNotSame($base, $identity->digest($workspace, 'git-tree-v1:a:c', 'composer ci'));
+            file_put_contents($workspace . '/vendor/composer/installed.json', '{}');
+            self::assertNotSame($base, $identity->digest($workspace, 'git-tree-v1:a:b', 'composer ci'), 'present differs from absent');
+
+            $unknownToolchain = new ValidationReuseIdentity('.agent-loop', static fn (string $probe): string => str_contains($probe, 'command -v ') ? '/no/such/php' : '');
+            self::assertNull($unknownToolchain->digest($workspace, 'git-tree-v1:a:b', 'composer ci'), 'an unresolvable toolchain is never reused');
+            $noStateRoot = new ValidationReuseIdentity(null, static fn (string $probe): string => str_contains($probe, 'command -v ') ? '' : 'v0');
+            self::assertNull($noStateRoot->digest($workspace, 'git-tree-v1:a:b', 'composer ci'), 'a state root outside the workspace leaves the identity unknown');
+        } finally {
+            exec('rm -rf ' . escapeshellarg($workspace));
+        }
+    }
+
+    /** @param list<string> $validation */
+    private function reachVerify(VerifyStageRunFixture $fixture, array $validation): void
+    {
+        $fixture->reachPreReviewWith(self::VALID, $validation);
+        self::assertSame('review', (new ExecutionGateway($fixture->root))->runDeterministicStage('VER-1', 'pre-review-validation', $fixture->root)->currentStageId);
+        $this->passReview($fixture);
+    }
+
+    private function passReview(VerifyStageRunFixture $fixture): void
+    {
+        $gateway = new ExecutionGateway($fixture->root);
+        $candidate = $gateway->projection('VER-1')->candidateRevision;
+        $fixture->submit($gateway, $gateway->prepareStage('VER-1', 'review'), StageOutcome::PASS, $candidate, 'ctx:review');
+        self::assertSame('verify', $gateway->projection('VER-1')->currentStageId);
+    }
+
+    private function verifyResult(VerifyStageRunFixture $fixture): StageResult
+    {
+        $state = (new ExecutionStateStore($fixture->root))->find('VER-1');
+        self::assertNotNull($state);
+        foreach (array_reverse($state->history) as $accepted) {
+            if ($accepted->result->stageId === 'verify') {
+                return $accepted->result;
+            }
+        }
+        self::fail('No accepted verify result.');
+    }
+
+    /**
+     * @param list<string> $references
+     * @return list<string>
+     */
+    private function kinds(VerifyStageRunFixture $fixture, array $references): array
+    {
+        $kinds = [];
+        foreach ($references as $reference) {
+            $path = $fixture->root . '/.agent-loop/runs/VER-1/execution-evidence/' . substr($reference, strlen('execution-evidence:sha256:')) . '.json';
+            $data = json_decode((string) file_get_contents($path), true, 64, JSON_THROW_ON_ERROR);
+            self::assertIsArray($data);
+            self::assertIsString($data['evidence_kind']);
+            $kinds[] = $data['evidence_kind'];
+        }
+
+        return $kinds;
+    }
+
+    /** @return array<string, mixed> */
+    private function evidence(VerifyStageRunFixture $fixture, string $reference): array
+    {
+        $path = $fixture->root . '/.agent-loop/runs/VER-1/execution-evidence/' . substr($reference, strlen('execution-evidence:sha256:')) . '.json';
+        $data = json_decode((string) file_get_contents($path), true, 64, JSON_THROW_ON_ERROR);
+        self::assertIsArray($data);
+
+        /** @var array<string, mixed> $data */
+        return $data;
+    }
+
+    /** @return list<string> */
+    private function identityReceipts(VerifyStageRunFixture $fixture): array
+    {
+        $receipts = [];
+        foreach (glob($fixture->root . '/.agent-loop/runs/VER-1/execution-evidence/*.json') ?: [] as $path) {
+            $data = json_decode((string) file_get_contents($path), true, 64, JSON_THROW_ON_ERROR);
+            if (is_array($data) && ($data['evidence_kind'] ?? null) === ExecutionEvidenceKind::VALIDATION_IDENTITY->value) {
+                $receipts[] = $path;
+            }
+        }
+        self::assertNotSame([], $receipts, 'the in-place pre-review pass recorded identity receipts');
+
+        return $receipts;
+    }
+
+    private function removeIdentityReceipts(VerifyStageRunFixture $fixture): void
+    {
+        foreach ($this->identityReceipts($fixture) as $path) {
+            unlink($path);
+        }
+    }
+
+    private function counter(): string
+    {
+        $counter = sys_get_temp_dir() . '/agent-loop-reuse-counter-' . bin2hex(random_bytes(5));
+        $this->counters[] = $counter;
+
+        return $counter;
+    }
+
+    private function countingCommand(string $counter): string
+    {
+        return 'php -r ' . escapeshellarg('file_put_contents(' . var_export($counter, true) . ', "x", FILE_APPEND);');
+    }
+
+    private function executions(string $counter): int
+    {
+        return is_file($counter) ? strlen((string) file_get_contents($counter)) : 0;
+    }
+}

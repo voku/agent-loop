@@ -10,6 +10,7 @@ use RecursiveIteratorIterator;
 use RuntimeException;
 use voku\AgentLoop\Map\ProjectMapBuilder;
 use voku\AgentLoop\Workflow\HostFrontDoorCommand;
+use voku\AgentLoop\Workflow\TaskContract;
 use voku\AgentLoop\Workflow\TaskContractStore;
 use voku\AgentLoop\Workflow\WorkflowTargetEvidenceProjector;
 use voku\AgentMap\IO\SourceLanguage;
@@ -210,6 +211,9 @@ PHP;
         $reasons = array_map(static fn (array $row): string => $row['reason'] ?? $row['status'], $evidence['targets']);
         self::assertSame(['target_unresolved', 'target_ambiguous', 'target_unresolved', 'resolved', 'target_ambiguous'], $reasons);
 
+        $property = $this->enter('TARGET-UNRESOLVED', ['--target', 'Store::$anything'])['payload']['references']['target_evidence']['targets'][0];
+        self::assertSame('target_ambiguous', $property['reason'], 'A property target whose short class name matches two classes is ambiguous.');
+
         $tooMany = $this->enter('TARGET-UNRESOLVED', array_merge(...array_map(
             static fn (int $index): array => ['--target', 'Fixture\Store::create' . $index],
             range(1, WorkflowTargetEvidenceProjector::MAX_TARGETS + 1),
@@ -298,6 +302,43 @@ PHP;
             'authority' => 'none',
             'detail' => 'owner exploded',
         ], $evidence);
+    }
+
+    public function testAnEmptyExceptionMessageStillYieldsAStringDetail(): void
+    {
+        $evidence = WorkflowTargetEvidenceProjector::abstainOnFailure(static fn (): array => throw new RuntimeException(''));
+
+        self::assertSame('', $evidence['detail']);
+    }
+
+    public function testAProjectionFailureDuringEnterAbstainsAndLeavesTheNextActionUnchanged(): void
+    {
+        $this->writeFixture();
+        $this->buildMap();
+        $baseline = $this->enter('TARGET-FAILING')['payload'];
+        $projected = [];
+        $failing = static function (array $targets, ?TaskContract $contract) use (&$projected): array {
+            $projected = $targets;
+
+            throw new RuntimeException('');
+        };
+
+        ob_start();
+        $exit = (new HostFrontDoorCommand($this->root, targetEvidenceProjector: $failing))
+            ->run('enter', ['TARGET-FAILING', '--target', 'Fixture\Store::create', '--format=json']);
+        $payload = json_decode((string) ob_get_clean(), true, 512, JSON_THROW_ON_ERROR);
+
+        self::assertSame(['Fixture\Store::create'], $projected);
+        self::assertSame($baseline['next_action'], $payload['next_action']);
+        self::assertSame($baseline['next_action_kind'], $payload['next_action_kind']);
+        self::assertSame($this->enter('TARGET-FAILING')['exit'], $exit);
+        self::assertSame([
+            'owner' => 'agent-map',
+            'status' => 'abstained',
+            'reason' => 'projection_failed',
+            'authority' => 'none',
+            'detail' => '',
+        ], $payload['references']['target_evidence']);
     }
 
     public function testReferencesAreBoundedPerRoleAndReportWhatWasOmitted(): void

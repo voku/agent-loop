@@ -1,0 +1,28 @@
+{
+    "id": "finding.2026-11-28.e6cae5",
+    "task_id": "GH-1240",
+    "session": "ungoverned-2026-11-28-agent-ui",
+    "created_at": "2026-11-28T19:28:25+00:00",
+    "created_by": "claude-opus-5.5",
+    "scope": [
+        "src/Run/RunPolicyEvaluator.php",
+        "src/Run/"
+    ],
+    "observation": "In voku/agent-ui, UI-2041952900468846808 and UI-2041953269886275118 (standard profile, Contract revision 1) project two different next steps on both 0.20.108 and main 5284e3e6. workflow status --format=json gives policy.next_action_kind=host_work ('perform the approved host-native implementation ... before calling agent-loop finish'). pipeline status gives Status in_progress, Current stage correctness-review (attempt 1), Next 'agent-loop pipeline stage <task>'. manifest.references.verification is state=blocked, gate=integrity, reason 'stale validation evidence for composer ci: no observation is bound to current implementation snapshot', and its action is 'agent-loop workflow status <task> --format=json', i.e. the command that produced it. The scope files had changed after Run preparation (agent-ui #179, #180).",
+    "evidence": [
+        {
+            "type": "manual_verification",
+            "summary": "workflow status and pipeline status run read-only with vendor 0.20.108 and bin/agent-loop at main 5284e3e6 against voku/agent-ui state; RunPolicyEvaluator.php host_work fallthrough read at the execution_review branch.",
+            "ref": "https://github.com/voku/agent-loop/issues/1240"
+        }
+    ],
+    "hypothesis": "Proposed improvement: when an execution pipeline is in progress, RunPolicyEvaluator should route every verification-blocked state, including gate=integrity, through the pipeline (or the #1232 build re-entry), not only gate=execution_review. A deterministic consistency check, e.g. in agent-loop verify, should assert that the policy next action and the pipeline's current stage do not contradict each other. A reference action should never point back at the command that emitted it.",
+    "validated_conclusion": "Architectural deficiency: RunPolicyEvaluator routes to pipeline status only when references.verification.gate === 'execution_review'. A stale-integrity block mid-pipeline falls through to the generic KIND_HOST_WORK sentence, so the lifecycle projection and the execution projection give contradictory next actions for one Run. finish has routed to pipeline status since 0.20.109, but workflow status still does not. Related to finding.2026-11-26.e61816 (changes after pipeline completion), but a distinct path: here the pipeline is incomplete.",
+    "confidence": "high",
+    "validation_status": "validated",
+    "status": "archived",
+    "sensitivity": "public",
+    "status_reason": "Resolved in code: workflow status routes to pipeline status while an execution pipeline has a current stage or pending Attention, ahead of stale integrity evidence (#1259, #1240). Dream review 2026-11-29.",
+    "status_changed_by": "Lars Moelleken",
+    "status_changed_at": "2026-11-29T10:44:39+00:00"
+}

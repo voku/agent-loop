@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace voku\AgentLoop\Workflow;
 
+use Closure;
 use RuntimeException;
 use voku\AgentLoop\Execution\ExecutionContextPolicy;
 use voku\AgentLoop\Execution\ExecutionEvidenceKind;
@@ -17,8 +18,10 @@ use voku\AgentLoop\Execution\StageResult;
 use voku\AgentLoop\Execution\StageOutcome;
 use voku\AgentLearning\GuidanceOutcomeEventRepository;
 use voku\AgentLearning\RecallSelectionEventRepository;
+use voku\AgentLearning\RunLearningDecision;
 use voku\AgentLearning\RunLearningDecisionStore;
 use voku\AgentLoop\AgentLoopVerifier;
+use voku\AgentLoop\GitWorkTree;
 use voku\AgentLoop\ProjectLayout;
 use voku\AgentLoop\RecallOutputRoot;
 use voku\AgentLoop\Run\GovernedRun;
@@ -36,8 +39,17 @@ final readonly class WorkflowCloseReadinessInspector
     {
     }
 
-    public function inspect(TaskContract $contract, GovernedRun $run, Session $session): WorkflowCloseReadiness
-    {
+    /**
+     * @param (Closure(): ?RunLearningDecision)|null $learningDecisionReader reads the Run's Learning decision;
+     *        a caller that also projects the decision passes its own reader so
+     *        both use one read (#1340). Without one the decision is read here.
+     */
+    public function inspect(
+        TaskContract $contract,
+        GovernedRun $run,
+        Session $session,
+        ?Closure $learningDecisionReader = null,
+    ): WorkflowCloseReadiness {
         $nonWaivable = [];
 
         $bindingFailure = $this->runContractBindingFailure($run, $contract);
@@ -58,7 +70,9 @@ final readonly class WorkflowCloseReadinessInspector
             return new WorkflowCloseReadiness(null, $nonWaivable, [], [], []);
         }
 
-        $recoveredExecutionPending = $this->recoveredExecutionPending($contract, $run);
+        $pendingExecution = $this->pendingExecution($contract, $run);
+        $recoveredExecutionPending = $pendingExecution === 'recovered';
+        $executionStageInProgress = $pendingExecution !== null;
         $executionReviewFailure = $this->independentReviewPipelineFailure($contract, $run);
         if ($recoveredExecutionPending && $executionReviewFailure !== null) {
             $executionReviewFailure = 'recovered execution pipeline: ' . $executionReviewFailure;
@@ -69,7 +83,7 @@ final readonly class WorkflowCloseReadinessInspector
         } catch (ImplementationSnapshotUnavailable $exception) {
             return new WorkflowCloseReadiness(
                 null,
-                $recoveredExecutionPending && $executionReviewFailure !== null
+                $executionStageInProgress && $executionReviewFailure !== null
                     ? [['gate' => 'execution_review', 'detail' => $executionReviewFailure]]
                     : [],
                 [['gate' => 'implementation', 'detail' => $exception->getMessage()]],
@@ -80,17 +94,37 @@ final readonly class WorkflowCloseReadinessInspector
         foreach ($boundary->integrityFailures() as $detail) {
             $nonWaivable[] = ['gate' => 'integrity', 'detail' => $detail];
         }
-        $learningBindingFailure = self::learningBindingFailure($run, $learningRoot, $boundary);
+        $learningDecision = $learningDecisionReader !== null
+            ? $learningDecisionReader()
+            : (new RunLearningDecisionStore($learningRoot))->find($run->runId);
+        $learningAuthorityFailure = self::learningAuthorityFailure($learningDecision);
+        if ($learningAuthorityFailure !== null) {
+            // An authority violation, not stale evidence: no refresh can make
+            // this decision current. It keeps the position the integrity entry
+            // had, so the pipeline-stage and failed-validation ordering below
+            // is unchanged.
+            $nonWaivable[] = ['gate' => 'learning_authority', 'detail' => $learningAuthorityFailure];
+        }
+        $learningBindingFailure = self::bindingFailure($learningDecision, $boundary);
+        // The stale binding is identified by its position, never by its text
+        // (#1340); every array_unshift() below moves it one place back.
+        $staleLearningBindingPosition = null;
         if ($learningBindingFailure !== null) {
+            $staleLearningBindingPosition = count($nonWaivable);
             $nonWaivable[] = ['gate' => 'integrity', 'detail' => $learningBindingFailure];
         }
-        if ($executionReviewFailure !== null && $recoveredExecutionPending) {
-            // Resume the current execution stage before acting on older
-            // close-out evidence, while retaining the full boundary projection.
+        if ($executionReviewFailure !== null && $executionStageInProgress) {
+            // Resume the current execution stage (or its pending Attention),
+            // recovered or not, before acting on older close-out evidence. The
+            // integrity failures stay listed but do not hide the actionable
+            // stage: the pipeline records its own ExecutionEvidenceStore
+            // evidence, and finish refreshes session validation and the
+            // blind-spot report once the pipeline is complete.
             array_unshift($nonWaivable, ['gate' => 'execution_review', 'detail' => $executionReviewFailure]);
+            $staleLearningBindingPosition = $staleLearningBindingPosition === null ? null : $staleLearningBindingPosition + 1;
         } elseif ($executionReviewFailure !== null) {
-            // Preserve the established close ordering for ordinary pipelines;
-            // only recovery makes the current execution stage take priority.
+            // A pipeline that has not started or has no pending stage keeps
+            // the established close ordering behind integrity failures.
             $nonWaivable[] = ['gate' => 'execution_review', 'detail' => $executionReviewFailure];
         }
 
@@ -102,11 +136,12 @@ final readonly class WorkflowCloseReadinessInspector
                         'gate' => 'validation',
                         'detail' => $validation['detail'] ?? 'current validation failed',
                     ]);
+                    $staleLearningBindingPosition = $staleLearningBindingPosition === null ? null : $staleLearningBindingPosition + 1;
                     break;
                 }
             }
 
-            return new WorkflowCloseReadiness($boundary, $nonWaivable, [], $validation['obligations'], $validation['passed_messages']);
+            return new WorkflowCloseReadiness($boundary, $nonWaivable, [], $validation['obligations'], $validation['passed_messages'], $staleLearningBindingPosition);
         }
 
         $failures = [];
@@ -117,7 +152,7 @@ final readonly class WorkflowCloseReadinessInspector
             'validation' => ['detail' => $validation['detail'], 'message' => null],
             'review' => $this->checkReviewGate($contract->taskId),
             'recall_outcomes' => $this->checkRecallOutcomeGate($contract, $learningRoot),
-            'learning_decision' => $this->checkLearningDecisionGate($run, $learningRoot),
+            'learning_decision' => $this->checkLearningDecisionGate($learningDecision),
             'edit_verification' => $this->checkEditVerificationGate($contract->taskId),
             'verify' => $this->checkVerifyGate($contract->taskId),
         ] as $gate => $result) {
@@ -153,23 +188,37 @@ final readonly class WorkflowCloseReadinessInspector
 
     private function recoveredExecutionPending(TaskContract $contract, GovernedRun $run): bool
     {
+        return $this->pendingExecution($contract, $run) === 'recovered';
+    }
+
+    /**
+     * Whether a non-manual pipeline bound to this Run, Contract revision and
+     * plan still has a current stage or pending Attention to act on:
+     * 'recovered' after a pipeline recovery, 'ordinary' otherwise, null when
+     * nothing is pending. Plan and state are loaded once.
+     *
+     * @return 'ordinary'|'recovered'|null
+     */
+    private function pendingExecution(TaskContract $contract, GovernedRun $run): ?string
+    {
         $plan = (new ExecutionPlanStore($this->rootPath))->find($contract->taskId);
         if ($plan === null
-            || $plan->runId !== $run->runId
-            || $plan->contractRevision !== $contract->revision
-            || $plan->contractSource !== $run->contractSource) {
-            return false;
+            || $plan->profile === ExecutionProfileName::MANUAL
+            || !$plan->isBoundToRun($run)) {
+            return null;
         }
 
         $state = (new ExecutionStateStore($this->rootPath))->find($contract->taskId);
+        if ($state === null
+            || $state->taskId !== $contract->taskId
+            || $state->runId !== $run->runId
+            || $state->contractRevision !== $plan->contractRevision
+            || !hash_equals($state->executionPlanDigest, $plan->digest())
+            || ($state->currentStageId === null && $state->attention === null)) {
+            return null;
+        }
 
-        return $state !== null
-            && $state->taskId === $contract->taskId
-            && $state->runId === $run->runId
-            && $state->contractRevision === $contract->revision
-            && hash_equals($state->executionPlanDigest, $plan->digest())
-            && $state->recoveryHistory !== []
-            && ($state->currentStageId !== null || $state->attention !== null);
+        return $state->recoveryHistory !== [] ? 'recovered' : 'ordinary';
     }
 
     private function completedCandidateDriftFailure(TaskContract $contract, GovernedRun $run): ?string
@@ -177,15 +226,13 @@ final readonly class WorkflowCloseReadinessInspector
         $plan = (new ExecutionPlanStore($this->rootPath))->find($contract->taskId);
         if ($plan === null
             || $plan->profile === ExecutionProfileName::MANUAL
-            || $plan->runId !== $run->runId
-            || $plan->contractRevision !== $contract->revision
-            || $plan->contractSource !== $run->contractSource) {
+            || !$plan->isBoundToRun($run)) {
             return null;
         }
         $state = (new ExecutionStateStore($this->rootPath))->find($contract->taskId);
         if ($state === null
             || $state->runId !== $run->runId
-            || $state->contractRevision !== $contract->revision
+            || $state->contractRevision !== $plan->contractRevision
             || !hash_equals($state->executionPlanDigest, $plan->digest())
             || $state->currentStageId !== null
             || $state->attention !== null) {
@@ -212,17 +259,32 @@ final readonly class WorkflowCloseReadinessInspector
         try {
             [$kind, $observed] = (new ExecutionGateway($this->rootPath))->observeCandidateDrift($taskId);
         } catch (RuntimeException $exception) {
-            return 'the current workspace candidate cannot be compared with the reviewed candidate ' . $reviewedCandidate . ': ' . $exception->getMessage();
+            // Close stays blocked; only the reason names the missing base when that is why.
+            return 'the current workspace candidate cannot be compared with the reviewed candidate ' . $reviewedCandidate . ': ' . $exception->getMessage()
+                . $this->missingBaseHint($taskId);
         }
         return self::driftGuidance($kind, $observed, $taskId, $reviewedCandidate);
+    }
+
+    /** How to restore the governed base commit when this repository no longer holds it; empty otherwise. */
+    private function missingBaseHint(string $taskId): string
+    {
+        $base = (new ExecutionPlanStore($this->rootPath))->find($taskId)?->baseCommit;
+        if ($base === null || GitWorkTree::resolveCommit($this->rootPath, $base) !== null) {
+            return '';
+        }
+
+        return '; the governed base commit ' . $base . ' is not in this repository, so the reviewed candidate cannot be compared: fetch it (git fetch origin ' . $base
+            . ') and run agent-loop finish ' . $taskId . ' again';
     }
 
     /**
      * The close-gate reason for an observed candidate drift (see
      * ExecutionGateway::observeCandidateDrift()); null when nothing drifted. Shared
-     * with pipeline status/run so both name the same next step.
+     * with pipeline status/run so both name the same next step. $candidateWorkspace is
+     * the explicitly compared worktree, named in a recovery command for an intended revert.
      */
-    public static function driftGuidance(string $kind, ?string $observed, string $taskId, string $reviewedCandidate): ?string
+    public static function driftGuidance(string $kind, ?string $observed, string $taskId, string $reviewedCandidate, ?string $candidateWorkspace = null): ?string
     {
         if ($kind === 'awaiting_adoption') {
             return 'the workspace still holds the base, not the reviewed candidate ' . $reviewedCandidate
@@ -233,8 +295,23 @@ final readonly class WorkflowCloseReadinessInspector
                 . ' and the Run already recorded its Learning decision; start a new Contract revision (agent-loop workflow plan ' . $taskId . ' ... --supersede) to change the implementation';
         }
         if ($kind === 'reverts_reviewed_paths') {
-            return 'the workspace changed after the reviewed candidate ' . $reviewedCandidate
+            $guidance = 'the workspace changed after the reviewed candidate ' . $reviewedCandidate
                 . ' and holds base content again on a path that candidate changed; adopt the reviewed candidate from its worktree (or restore those paths) before agent-loop pipeline recover ' . $taskId . ' or finish';
+
+            return $observed === null ? $guidance : $guidance . '; if the revert is intended, run agent-loop pipeline recover ' . $taskId . ' --candidate ' . $observed
+                . ($candidateWorkspace === null ? '' : ' --workspace ' . escapeshellarg($candidateWorkspace))
+                . ' to reopen build for fresh reviews of the reverted content';
+        }
+        if ($kind === 'changed_outside_scope' && $observed !== null) {
+            $addScope = implode(' ', array_map(static fn (string $path): string => '--add-scope ' . escapeshellarg($path), explode(', ', $observed)));
+
+            return 'the candidate worktree changed paths outside the approved scope after the reviewed candidate ' . $reviewedCandidate . ': ' . $observed
+                . '; recovery would refuse them, so revert those paths in that worktree, or supersede the Contract with agent-loop workflow plan ' . $taskId . ' --by <actor> --supersede ' . $addScope;
+        }
+        if ($kind === 'merged_with_other_work' && $observed !== null) {
+            return 'the owner checkout\'s HEAD holds the reviewed candidate ' . $reviewedCandidate
+                . ' merged with other committed work on the approved scope, so it is no new candidate and needs no recovery; finish against the reviewed content: git switch --detach ' . $observed
+                . ' && agent-loop finish ' . $taskId . ', then git switch - (commit ' . $observed . ' has exactly the reviewed tree; finish at the reviewed head before merging avoids this)';
         }
         if ($kind === 'changed_with_foreign_files') {
             return 'the owner checkout changed the approved scope after the reviewed candidate ' . $reviewedCandidate
@@ -261,11 +338,7 @@ final readonly class WorkflowCloseReadinessInspector
             // path remain on the legacy/manual close contract.
             return null;
         }
-        if (
-            $plan->runId !== $run->runId
-            || $plan->contractRevision !== $contract->revision
-            || $plan->contractSource !== $run->contractSource
-        ) {
+        if (!$plan->isBoundToRun($run)) {
             return 'execution plan is stale for the current Run and Contract';
         }
         if ($plan->profile === ExecutionProfileName::MANUAL) {
@@ -279,7 +352,7 @@ final readonly class WorkflowCloseReadinessInspector
         if (
             $state->taskId !== $contract->taskId
             || $state->runId !== $run->runId
-            || $state->contractRevision !== $contract->revision
+            || $state->contractRevision !== $plan->contractRevision
             || !hash_equals($state->executionPlanDigest, $plan->digest())
         ) {
             return 'execution state is stale for the current Run and execution plan';
@@ -398,8 +471,9 @@ final readonly class WorkflowCloseReadinessInspector
                 $missing[] = $command . ' (' . ($latest === null ? 'no current evidence' : $latest->status->value) . ')';
             } else {
                 $passedMessages[] = sprintf(
-                    '[OK] validation: %s (exit %d, Contract revision %d, implementation %s)',
+                    '[OK] validation: %s (%sexit %d, Contract revision %d, implementation %s)',
                     $command,
+                    WorkflowValidationRunner::isReused($latest->recordedBy) ? 'reused, not executed; ' : '',
                     $latest->exitCode,
                     $contract->revision,
                     $boundary->implementation->digest,
@@ -475,9 +549,8 @@ final readonly class WorkflowCloseReadinessInspector
     }
 
     /** @return array{detail: string|null, message: string|null} */
-    private function checkLearningDecisionGate(GovernedRun $run, string $learningRoot): array
+    private function checkLearningDecisionGate(?RunLearningDecision $decision): array
     {
-        $decision = (new RunLearningDecisionStore($learningRoot))->find($run->runId);
         if ($decision === null) {
             return ['detail' => 'missing durable Run learning conclusion', 'message' => null];
         }
@@ -489,24 +562,45 @@ final readonly class WorkflowCloseReadinessInspector
     }
 
     /**
+     * A persisted Learning decision signed by the reserved standing: actor was
+     * never authorized; the owner refuses to record one, so it can only be a
+     * legacy or hand-written artifact. A named actor records the decision again
+     * (the owner archives the reserved one at the same evidence boundary).
+     */
+    private static function learningAuthorityFailure(?RunLearningDecision $decision): ?string
+    {
+        if ($decision === null || !str_starts_with($decision->decidedBy, 'standing:')) {
+            return null;
+        }
+
+        return 'Persisted Learning decision uses an unverified reserved standing: actor.';
+    }
+
+    /**
      * A Learning decision is authority for the exact evidence it was taken on.
      *
      * The Run manifest projects the same currentness so a decision bound to a
      * previous implementation is never projected as a current one; keeping a
      * single implementation keeps close readiness and the projection from
-     * drifting apart.
+     * drifting apart. The caller passes the decision it already read, so one
+     * projection reads it once.
      */
     public static function learningBindingFailure(
-        GovernedRun $run,
-        string $learningRoot,
+        RunLearningDecision $decision,
         PostExecutionEvidenceBoundary $boundary,
     ): ?string {
-        $decision = (new RunLearningDecisionStore($learningRoot))->find($run->runId);
+        return self::bindingFailure($decision, $boundary);
+    }
+
+    private static function bindingFailure(?RunLearningDecision $decision, PostExecutionEvidenceBoundary $boundary): ?string
+    {
         if ($decision === null) {
             return null;
         }
         if (str_starts_with($decision->decidedBy, 'standing:')) {
-            return 'Persisted Learning decision uses an unverified reserved standing: actor.';
+            // Reported as learning_authority (learningAuthorityFailure()), not
+            // as a stale binding.
+            return null;
         }
         if (
             $decision->contractRevision !== $boundary->implementation->contractRevision

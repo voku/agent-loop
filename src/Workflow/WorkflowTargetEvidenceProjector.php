@@ -5,11 +5,11 @@ declare(strict_types=1);
 namespace voku\AgentLoop\Workflow;
 
 use Closure;
-use RuntimeException;
 use Throwable;
 use voku\AgentLoop\ProjectLayout;
 use voku\AgentLoop\Workflow\Transparency\ApprovedScope;
 use voku\AgentMap\Index\AgentMapIndex;
+use voku\AgentMap\Index\AmbiguousTargetException;
 use voku\AgentMap\Index\RelationEntry;
 use voku\AgentMap\Index\SymbolEntry;
 use voku\AgentMap\Inspect\MapReadinessInspector;
@@ -43,9 +43,6 @@ final readonly class WorkflowTargetEvidenceProjector
         'overrides',
         'uses_trait',
     ];
-
-    /** Every "is ambiguous" failure, from agent-map's method lookup and from this projector, starts like this. */
-    private const string AMBIGUOUS_PREFIX = '/^[A-Za-z]+ target is ambiguous: /';
 
     public function __construct(private string $rootPath)
     {
@@ -127,7 +124,7 @@ final readonly class WorkflowTargetEvidenceProjector
                 'status' => 'abstained',
                 'reason' => 'projection_failed',
                 'authority' => 'none',
-                'detail' => strtok($exception->getMessage(), "\n"),
+                'detail' => self::firstLine($exception),
             ];
         }
     }
@@ -189,6 +186,12 @@ final readonly class WorkflowTargetEvidenceProjector
         return $path . ($row['in_contract_scope'] === true ? ' [in scope]' : ' [outside scope]');
     }
 
+    /** The exception's first message line; `''` for an empty message, which `strtok()` would turn into `false`. */
+    private static function firstLine(Throwable $exception): string
+    {
+        return explode("\n", $exception->getMessage(), 2)[0];
+    }
+
     /** @SuppressWarnings("PHPMD.StaticAccess") */
     private function mapArtifacts(): MapArtifactPaths
     {
@@ -206,11 +209,12 @@ final readonly class WorkflowTargetEvidenceProjector
         try {
             $resolved = $this->resolve($map, $target);
         } catch (Throwable $exception) {
+            // agent-map's method lookup and this projector's own lookups both throw the owner's typed exception.
             return [
                 'target' => $target,
                 'status' => 'abstained',
-                'reason' => preg_match(self::AMBIGUOUS_PREFIX, $exception->getMessage()) === 1 ? 'target_ambiguous' : 'target_unresolved',
-                'detail' => strtok($exception->getMessage(), "\n"),
+                'reason' => $exception instanceof AmbiguousTargetException ? 'target_ambiguous' : 'target_unresolved',
+                'detail' => self::firstLine($exception),
             ];
         }
         if ($resolved === null) {
@@ -298,7 +302,7 @@ final readonly class WorkflowTargetEvidenceProjector
         }
         $matches = array_values(array_unique($matches));
         if (count($matches) > 1) {
-            throw new RuntimeException('Function target is ambiguous: ' . $name . ' matches ' . implode(', ', $matches));
+            throw new AmbiguousTargetException('Function target is ambiguous: ' . $name . ' matches ' . implode(', ', $matches));
         }
 
         return $matches[0] ?? null;
@@ -323,7 +327,7 @@ final readonly class WorkflowTargetEvidenceProjector
         }
         $matches = array_values(array_unique($matches));
         if (count($matches) > 1) {
-            throw new RuntimeException('Type target is ambiguous: ' . $name . ' matches ' . implode(', ', $matches));
+            throw new AmbiguousTargetException('Type target is ambiguous: ' . $name . ' matches ' . implode(', ', $matches));
         }
 
         return $matches[0] ?? null;
@@ -359,7 +363,7 @@ final readonly class WorkflowTargetEvidenceProjector
         $declarations = $map->incoming($propertyId, 'declares_property');
         $paths = array_values(array_unique(array_map(static fn (RelationEntry $relation): string => $relation->file, $declarations)));
         if (count($paths) > 1) {
-            throw new RuntimeException('Property target is ambiguous: ' . $target);
+            throw new AmbiguousTargetException('Property target is ambiguous: ' . $target);
         }
 
         return $paths === [] ? null : [[$propertyId], $paths[0]];
