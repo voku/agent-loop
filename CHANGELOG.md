@@ -1,5 +1,9 @@
 ## [Unreleased]
 
+### Changed
+
+- New `TaskContract::isRetirableRejection()` (rejected, not a change request, not retired) is the one rule behind the projected `retire_rejected_contract` action and the Contract-rejection card's `contract_retirable` subject, with no behaviour change. A test checks for every Contract state that the projection offers retire exactly when `retireRejectedContract()` accepts it, and `docs/workflow/humans.md` now names the service method and the projected action for embedding hosts (#1362).
+
 ### Fixed
 
 - A hook-config trust refusal now names the digests. Before, `Hook configuration changed since it was trusted` named only the path, so re-trusting needed a separate manual check of which bytes changed and where they came from. Now the refusal names the trusted and current sha256 and, when the file has exactly the bytes of its HEAD blob, the last commit that changed it (otherwise it says the current bytes are not from a commit); a not-yet-trusted refusal names the current sha256. `githooks trust --expect-sha256=<hex>` records trust only when the file has exactly those bytes; a mismatch, a malformed digest or a bare or empty option is refused and records nothing, and the refusal names the current digest. Trust still binds to bytes, never to a commit (#1354).

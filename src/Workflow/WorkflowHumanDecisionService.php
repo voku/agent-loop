@@ -50,12 +50,8 @@ final readonly class WorkflowHumanDecisionService
                 null,
             );
         }
-        if (
-            $contract->status === TaskContract::REJECTED
-            && $contract->rejectionKind !== TaskContract::CHANGE_REQUEST
-            && !$contract->isRetired()
-        ) {
-            // The same conditions TaskContractStore::retireRejected() checks; it still decides.
+        if ($contract->isRetirableRejection()) {
+            // TaskContractStore::retireRejected() still decides.
             return new WorkflowHumanDecisionProjection($task->value, [WorkflowHumanDecisionProjection::RETIRE_REJECTED_CONTRACT], null);
         }
         if (!$contract->hasNonReservedApproval()) {

@@ -145,6 +145,57 @@ final class WorkflowHumanDecisionServiceTest extends TestCase
         }
     }
 
+    /**
+     * GH-1362: the projected retire action and the store's retirement must agree for
+     * every Contract state, so a host never offers a retirement the owner refuses or
+     * hides one it would accept.
+     */
+    public function testTheProjectedRetireActionMatchesWhatTheStoreAccepts(): void
+    {
+        $root = $this->root('retire-agreement');
+        try {
+            $contracts = new TaskContractStore($root);
+            $service = new WorkflowHumanDecisionService($root);
+            $states = [
+                'candidate' => static function (string $task): void {},
+                'approved' => static function (string $task) use ($service): void {
+                    $service->approveContract($task, 'lars', 1);
+                },
+                'rejected' => static function (string $task) use ($service): void {
+                    $service->rejectContract($task, 'lars', 1, 'Wrong scope');
+                },
+                'change request' => static function (string $task) use ($service): void {
+                    $service->requestContractChanges($task, 'lars', 1, 'Narrow it');
+                },
+                'retired' => static function (string $task) use ($service): void {
+                    $service->rejectContract($task, 'lars', 1, 'Wrong scope');
+                    $service->retireRejectedContract($task, 1, 'abandoned', 'Declined', 'lars');
+                },
+            ];
+            $offered = [];
+            $accepted = [];
+            $number = 50;
+            foreach ($states as $state => $reach) {
+                $task = 'UI-' . $number++;
+                $contracts->create($task, 'State ' . $state . '.', ['src/Foo.php'], [], ['php -l src/Foo.php'], 'planner');
+                $reach($task);
+                $offered[$state] = $service->availableActions($task)->allows(WorkflowHumanDecisionProjection::RETIRE_REJECTED_CONTRACT);
+                self::assertSame($offered[$state], $contracts->load($task)->isRetirableRejection(), $state);
+                try {
+                    $service->retireRejectedContract($task, 1, 'abandoned', 'Agreement probe', 'lars');
+                    $accepted[$state] = true;
+                } catch (RuntimeException) {
+                    $accepted[$state] = false;
+                }
+            }
+
+            self::assertSame($accepted, $offered);
+            self::assertSame(['candidate' => false, 'approved' => false, 'rejected' => true, 'change request' => false, 'retired' => false], $offered);
+        } finally {
+            $this->removeDirectory($root);
+        }
+    }
+
     public function testRejectionPreservesReasonAndRequiresNewRevision(): void
     {
         $root = $this->root('reject');
