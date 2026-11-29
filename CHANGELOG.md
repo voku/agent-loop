@@ -3,6 +3,7 @@
 ### Changed
 
 - Validation guidance (#1208 slice B) compares commands without their leading `NAME=value` environment assignments, so `COMPOSER_ALLOW_SUPERUSER=1 composer ci` satisfies a declared `composer ci`. agent-loop's own `.agent-loop/init.json` now declares `contract.validation` (`prepare`: `composer install --no-interaction --no-progress` or plain `composer install`, `checks`: `composer ci`), so its Contracts get the exit-127 and omitted-check warnings. The GH-1252 Run hit exactly that case before the warning existed (#1330).
+- The changelog entry for the `init sync-policy` unreadable-config fix in 0.21.2 understated its reach. `InitConfigLoader` rejecting a top-level JSON list such as `[]` affects everything that fails closed on a config warning, not only `init sync-policy`. `ProjectLayout::recallDocumentManifests()` throws on it, which stops governed Run preparation (`WorkflowRunPreparer`) until the file is fixed, as a JSON syntax error already did. A property name PHP cannot decode into an object (such as one starting with a NUL byte) is now rejected as a whole too; before, the file was half-read without a warning. No code changed after 0.21.2.
 
 ## [0.21.2] - 2026-11-29
 
