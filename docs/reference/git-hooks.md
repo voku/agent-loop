@@ -15,6 +15,7 @@ git commit
 | --- | --- |
 | Change the header format, forbid or require text in a message | `commit_msg` in `.agent-loop/githooks.json` |
 | Change which checks run before a commit | `pre_commit.checks` in `.agent-loop/githooks.json` |
+| Run a check after every commit, report only | `post_commit.checks` in `.agent-loop/githooks.json`, then `init sync-githooks` |
 | Change how the hooks run (container, paths) | `.agent-loop/init.json`, then `init sync-githooks` |
 | Fix a wrapper script in the hooks directory | Nothing by hand: `init sync-githooks` regenerates it |
 | Change the logic that applies the rules | The package (`src/GitHooks/`), with a test |
@@ -25,6 +26,32 @@ Edit the tracked source and re-run the matching `init sync-*` command; see
 [agent-assets.md](agent-assets.md).
 
 Without `.agent-loop/githooks.json` both hooks do nothing.
+
+## `post_commit` checks
+
+`post_commit.checks` uses the same check entries as `pre_commit.checks`. They run
+once, after Git has written the commit, through
+`agent-loop githooks post-commit`. Each prints `ok` or `failed (exit N)`; the
+command always exits 0, because the commit already exists and nothing can be
+blocked any more. Per-file checks (`php-lint`, or `per_file: true`) have no
+staged files after the commit, so they are reported as skipped.
+
+```json
+{
+  "post_commit": {
+    "checks": [
+      { "name": "object store readable", "command": "git fsck --connectivity-only --no-dangling" }
+    ]
+  }
+}
+```
+
+The checks run commands from the same file as the pre-commit checks, so they
+need the same `githooks trust`; untrusted checks are reported as not run.
+`init sync-githooks` (and the declared repository sync) installs the managed
+`post-commit` wrapper only while `post_commit.checks` is non-empty, and removes
+it again once the checks are gone. Without them an existing, unmanaged
+`post-commit` hook in the hooks directory is left alone.
 
 ## `commit_msg` keys
 

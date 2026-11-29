@@ -7,7 +7,7 @@ namespace voku\AgentLoop\GitHooks;
 use InvalidArgumentException;
 
 /**
- * Configuration for the package-owned `pre-commit` and `commit-msg` runners.
+ * Configuration for the package-owned `pre-commit`, `commit-msg` and `post-commit` runners.
  *
  * The mechanics - which files Git staged, how to batch them, when to skip a merge
  * commit, how a commit header is shaped - are the same in every repository and live
@@ -26,6 +26,7 @@ final readonly class GitHookConfig
      * @param list<string>                                                 $vaguePhrases
      * @param list<string>                                                 $sectionHeaders
      * @param array{pass: list<string>, fail: list<string>}                $commitMessageExamples
+     * @param list<array{name: string, command: string, optional: bool, per_file: bool}> $postCommitChecks
      * @param int<1, max>                                                  $batchSize
      */
     private function __construct(
@@ -43,6 +44,7 @@ final readonly class GitHookConfig
         public int $vagueWordThreshold,
         public array $commitMessageExamples,
         public array $sectionHeaders,
+        public array $postCommitChecks = [],
     ) {
     }
 
@@ -75,6 +77,7 @@ final readonly class GitHookConfig
     {
         $preCommit = is_array($data['pre_commit'] ?? null) ? $data['pre_commit'] : [];
         $commitMessage = is_array($data['commit_msg'] ?? null) ? $data['commit_msg'] : [];
+        $postCommit = is_array($data['post_commit'] ?? null) ? $data['post_commit'] : [];
 
         return new self(
             (bool) ($preCommit['skip_merge_commits'] ?? true),
@@ -93,7 +96,23 @@ final readonly class GitHookConfig
             // The other headers of the commit template: one of them ends the required section even when
             // it carries text on the same line. Unset means the shipped template's `EVIDENCE`.
             self::stringList($commitMessage['section_headers'] ?? ['EVIDENCE']),
+            // Same shape as pre_commit.checks; run once after each commit and only reported.
+            self::checks($postCommit['checks'] ?? []),
         );
+    }
+
+    /**
+     * Whether the configuration at the default path declares post-commit checks, which is when the setup commands
+     * install the managed `post-commit` wrapper. An unreadable or invalid configuration declares none: installing
+     * fewer hooks is the safe direction, and the pre-commit and commit-msg hooks still report the broken file.
+     */
+    public static function declaresPostCommitChecks(string $rootPath): bool
+    {
+        try {
+            return self::load($rootPath)->postCommitChecks !== [];
+        } catch (InvalidArgumentException) {
+            return false;
+        }
     }
 
     /**

@@ -6,6 +6,7 @@ namespace voku\AgentLoop\Init;
 
 use InvalidArgumentException;
 use RuntimeException;
+use voku\AgentLoop\GitHooks\GitHookConfig;
 use voku\AgentLoop\GitWorkTree;
 use voku\AgentLoop\PackageResources;
 
@@ -33,6 +34,12 @@ final readonly class RepositoryGitIntegrationSynchronizer
 
     private const string ENV_ENTRY = 'lib/agent-loop-hooks.env';
 
+    /**
+     * Installed only while `.agent-loop/githooks.json` declares post_commit checks. A repository without them keeps
+     * any `post-commit` of its own untouched, and a managed wrapper becomes stale once the checks are removed.
+     */
+    private const string POST_COMMIT_ENTRY = 'post-commit';
+
     public function __construct(private string $rootPath)
     {
     }
@@ -52,7 +59,8 @@ final readonly class RepositoryGitIntegrationSynchronizer
         $hooksDir = $activation->gitHooksDirectory();
         $targetRoot = $this->rootPath . '/' . $hooksDir;
         $manifest = InitSyncManifest::load($targetRoot, 'githooks', 'git');
-        $desiredEntries = [...self::HOOK_ENTRIES, self::ENV_ENTRY];
+        $hookEntries = $this->hookEntries();
+        $desiredEntries = [...$hookEntries, self::ENV_ENTRY];
         sort($desiredEntries, SORT_STRING);
 
         $adoptExisting = is_file($targetRoot . '/lib/agent-loop-hooks.sh')
@@ -78,10 +86,11 @@ final readonly class RepositoryGitIntegrationSynchronizer
             }
         }
 
-        foreach (self::HOOK_ENTRIES as $entry) {
+        foreach ($hookEntries as $entry) {
             $targetPath = $targetRoot . '/' . $entry;
+            $executable = in_array($entry, self::EXECUTABLE_ENTRIES, true) || $entry === self::POST_COMMIT_ENTRY;
             if (isset($adopted[$entry])) {
-                if (in_array($entry, self::EXECUTABLE_ENTRIES, true) && !is_executable($targetPath)) {
+                if ($executable && !is_executable($targetPath)) {
                     if (is_link($targetPath)) {
                         throw new RuntimeException('Refusing to change the mode of a symlinked adopted hook: ' . $targetPath);
                     }
@@ -97,7 +106,7 @@ final readonly class RepositoryGitIntegrationSynchronizer
                 throw new RuntimeException('Unable to read bundled hook: ' . $sourceRoot . '/' . $entry);
             }
             $this->writeFile($targetPath, $content);
-            if (in_array($entry, self::EXECUTABLE_ENTRIES, true) && !chmod($targetPath, 0o755)) {
+            if ($executable && !chmod($targetPath, 0o755)) {
                 throw new RuntimeException('Unable to make Git hook executable: ' . $targetPath);
             }
         }
@@ -179,5 +188,17 @@ final readonly class RepositoryGitIntegrationSynchronizer
                 throw new RuntimeException('Refusing to write through a symlinked path component: ' . $current);
             }
         }
+    }
+
+    /** @return list<string> the hook files to install: the fixed set, plus `post-commit` when checks are declared */
+    private function hookEntries(): array
+    {
+        $entries = self::HOOK_ENTRIES;
+        if (GitHookConfig::declaresPostCommitChecks($this->rootPath)) {
+            $entries[] = self::POST_COMMIT_ENTRY;
+            sort($entries, SORT_STRING);
+        }
+
+        return $entries;
     }
 }

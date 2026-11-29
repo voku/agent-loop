@@ -6,6 +6,7 @@ namespace voku\AgentLoop\Init;
 
 use InvalidArgumentException;
 use voku\AgentLoop\Cli\OptionTokens;
+use voku\AgentLoop\GitHooks\GitHookConfig;
 use voku\AgentLoop\GitWorkTree;
 use voku\AgentLoop\PackageResources;
 use voku\AgentLoop\ProjectLayout;
@@ -51,6 +52,12 @@ final readonly class InitSyncGitHooksCommand
     ];
 
     private const string ENV_ENTRY = 'lib/agent-loop-hooks.env';
+
+    /**
+     * Installed only while `.agent-loop/githooks.json` declares post_commit checks. A repository without them keeps
+     * any `post-commit` of its own untouched, and a managed wrapper becomes stale once the checks are removed.
+     */
+    private const string POST_COMMIT_ENTRY = 'post-commit';
 
     public function __construct(private string $rootPath)
     {
@@ -105,7 +112,8 @@ final readonly class InitSyncGitHooksCommand
             return 1;
         }
 
-        $desiredEntries = array_merge(self::HOOK_ENTRIES, [self::ENV_ENTRY]);
+        $hookEntries = $this->hookEntries();
+        $desiredEntries = array_merge($hookEntries, [self::ENV_ENTRY]);
         sort($desiredEntries);
 
         $adopted = [];
@@ -143,18 +151,19 @@ final readonly class InitSyncGitHooksCommand
             echo '[OK] sync githooks: removed stale ' . $targetPath . "\n";
         }
 
-        foreach (self::HOOK_ENTRIES as $entry) {
+        foreach ($hookEntries as $entry) {
             $targetPath = $targetRoot . '/' . $entry;
             if (isset($adopted[$entry])) {
                 // Adoption keeps whatever the repository already wrote, but a hook
                 // Git cannot execute is not an installed hook. The execute bit is
                 // the one property that decides whether the file runs at all, so it
                 // is enforced even here; the content stays untouched.
-                if (!$dryRun && in_array($entry, self::EXECUTABLE_ENTRIES, true) && !is_executable($targetPath) && is_link($targetPath)) {
+                $executable = in_array($entry, self::EXECUTABLE_ENTRIES, true) || $entry === self::POST_COMMIT_ENTRY;
+                if (!$dryRun && $executable && !is_executable($targetPath) && is_link($targetPath)) {
                     throw new InvalidArgumentException('Refusing to change the mode of a symlinked adopted hook: ' . $targetPath);
                 }
                 $repaired = !$dryRun
-                    && in_array($entry, self::EXECUTABLE_ENTRIES, true)
+                    && $executable
                     && !is_executable($targetPath)
                     && chmod($targetPath, 0o755);
 
@@ -178,7 +187,7 @@ final readonly class InitSyncGitHooksCommand
             }
 
             $this->writeFile($targetPath, $content);
-            if (in_array($entry, self::EXECUTABLE_ENTRIES, true)) {
+            if (in_array($entry, self::EXECUTABLE_ENTRIES, true) || $entry === self::POST_COMMIT_ENTRY) {
                 chmod($targetPath, 0o755);
             }
 
@@ -210,7 +219,7 @@ final readonly class InitSyncGitHooksCommand
             return $gitExit;
         }
 
-        echo '[OK] sync githooks: synced ' . count(self::HOOK_ENTRIES) . ' hook file(s) into ' . $targetRoot . "\n";
+        echo '[OK] sync githooks: synced ' . count($hookEntries) . ' hook file(s) into ' . $targetRoot . "\n";
 
         return 0;
     }
@@ -420,5 +429,17 @@ final readonly class InitSyncGitHooksCommand
         }
 
         return null;
+    }
+
+    /** @return list<string> the hook files to install: the fixed set, plus `post-commit` when checks are declared */
+    private function hookEntries(): array
+    {
+        $entries = self::HOOK_ENTRIES;
+        if (GitHookConfig::declaresPostCommitChecks($this->rootPath)) {
+            $entries[] = self::POST_COMMIT_ENTRY;
+            sort($entries, SORT_STRING);
+        }
+
+        return $entries;
     }
 }

@@ -9,7 +9,7 @@ use RuntimeException;
 use voku\AgentLoop\Cli\OptionTokens;
 
 /**
- * Entry point the installed `pre-commit` and `commit-msg` hooks call.
+ * Entry point the installed `pre-commit`, `commit-msg` and `post-commit` hooks call.
  */
 final readonly class GitHooksCli
 {
@@ -32,6 +32,7 @@ final readonly class GitHooksCli
             return match ($command) {
                 'pre-commit' => $this->runPreCommit($rest),
                 'commit-msg' => $this->runCommitMessage($rest),
+                'post-commit' => $this->runPostCommit($rest),
                 'verify' => $this->runVerify($rest),
                 'trust' => $this->runTrust($rest),
                 'help', '--help', '-h', '' => $this->printUsage(0),
@@ -53,6 +54,26 @@ final readonly class GitHooksCli
         $config = $this->loadTrustedPreCommitConfig($configPath);
 
         return (new PreCommitRunner($this->rootPath, $config))->run();
+    }
+
+    /**
+     * The commit already exists when this runs, so every outcome exits 0: an untrusted or unreadable configuration is
+     * reported on stderr, a failing check by the runner.
+     *
+     * @param list<string> $tokens
+     */
+    private function runPostCommit(array $tokens): int
+    {
+        $configPath = $this->resolveConfigPath(OptionTokens::value($tokens, 'config'));
+        try {
+            $config = $this->loadTrustedPreCommitConfig($configPath);
+        } catch (InvalidArgumentException | RuntimeException $exception) {
+            fwrite(\STDERR, 'post-commit checks not run: ' . $exception->getMessage() . "\n");
+
+            return 0;
+        }
+
+        return (new PostCommitRunner($this->rootPath, $config))->run();
     }
 
     /**
@@ -86,7 +107,8 @@ final readonly class GitHooksCli
         }
 
         $config = GitHookConfig::fromArray($decoded);
-        if ($config->checks !== []) {
+        // Post-commit checks run commands from the same file, so they sit behind the same trust gate.
+        if ($config->checks !== [] || $config->postCommitChecks !== []) {
             $this->trustStore->assertTrusted($this->rootPath, $configPath, $content);
         }
 
@@ -198,11 +220,13 @@ final readonly class GitHooksCli
           agent-loop githooks trust [--config=PATH]
           agent-loop githooks pre-commit [--config=PATH]
           agent-loop githooks commit-msg <message-file> [--config=PATH]
+          agent-loop githooks post-commit [--config=PATH]
           agent-loop githooks verify [--config=PATH]
 
-        Both read their rules from .agent-loop/githooks.json: the staged-file
+        They read their rules from .agent-loop/githooks.json: the staged-file
         filters and check commands for pre-commit, the commit convention for
-        commit-msg. Without that file the hooks are a no-op.
+        commit-msg, and post_commit.checks for post-commit, which only reports
+        and always exits 0. Without that file the hooks are a no-op.
 
         verify runs the commit_msg.examples (messages that must pass and must fail)
         through the same validator and exits non-zero when one behaves differently.

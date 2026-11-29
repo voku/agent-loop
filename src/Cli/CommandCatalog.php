@@ -170,7 +170,7 @@ final class CommandCatalog
                 group: CommandGroup::SetupOps,
                 owner: CommandOwner::Loop,
                 summary: 'Package-owned Git hook entrypoints and commit validation.',
-                usage: 'agent-loop githooks <pre-commit|commit-msg> [options]',
+                usage: 'agent-loop githooks <pre-commit|commit-msg|post-commit> [options]',
             ),
             new CommandDescriptor(
                 id: CommandId::Commands,
