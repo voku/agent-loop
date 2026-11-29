@@ -1,0 +1,114 @@
+<?php
+
+declare(strict_types=1);
+
+namespace voku\AgentLoop\Tests;
+
+use PHPUnit\Framework\TestCase;
+use RuntimeException;
+use voku\AgentLoop\Workflow\HostFrontDoorCommand;
+
+/** #1142 item 14: `quick` without `--verify` derives a real check for non-PHP files instead of `git status --porcelain`. */
+final class QuickDefaultValidationTest extends TestCase
+{
+    private string $root;
+
+    protected function setUp(): void
+    {
+        $this->root = sys_get_temp_dir() . '/agent-loop-quick-default-' . bin2hex(random_bytes(5));
+        mkdir($this->root . '/src', 0o775, true);
+        file_put_contents($this->root . '/src/app.ts', "export const x = 1;\n");
+        file_put_contents($this->root . '/src/config.json', "{\"a\": 1}\n");
+        file_put_contents($this->root . '/src/Foo.php', "<?php\n");
+    }
+
+    protected function tearDown(): void
+    {
+        exec('rm -rf ' . escapeshellarg($this->root));
+    }
+
+    public function testANonPhpFileGetsADiffCheckThatFailsOnAConflictMarker(): void
+    {
+        $base = $this->commit('{}');
+
+        $validation = $this->quick('QUICK-TS', 'src/app.ts')['validation'];
+
+        self::assertSame(['git diff --check ' . escapeshellarg($base) . " -- 'src/app.ts'"], $validation);
+        self::assertSame(0, $this->exitCode($validation[0]), 'An unchanged file passes.');
+        file_put_contents($this->root . '/src/app.ts', "<<<<<<< ours\nexport const x = 1;\n=======\nexport const x = 2;\n>>>>>>> theirs\n");
+        self::assertNotSame(0, $this->exitCode($validation[0]), 'A left-over conflict marker must fail the check.');
+    }
+
+    public function testAJsonFileGetsAParseCheck(): void
+    {
+        $this->commit('{}');
+
+        $validation = $this->quick('QUICK-JSON', 'src/config.json')['validation'];
+
+        self::assertCount(1, $validation);
+        self::assertStringStartsWith('php -r ', $validation[0]);
+        self::assertSame(0, $this->exitCode($validation[0]));
+        file_put_contents($this->root . '/src/config.json', "{\"a\": 1,}\n");
+        self::assertNotSame(0, $this->exitCode($validation[0]), 'Invalid JSON must fail the check.');
+    }
+
+    public function testDeclaredProjectChecksReplaceTheFallbackForNonPhpFilesAndPhpKeepsLint(): void
+    {
+        $this->commit('{"contract": {"validation": {"checks": ["npm test"]}}}');
+
+        $validation = $this->quick('QUICK-MIXED', 'src/Foo.php,src/app.ts')['validation'];
+
+        self::assertSame(["php -l 'src/Foo.php'", 'npm test'], $validation);
+    }
+
+    public function testPhpOnlyScopeIsUnchanged(): void
+    {
+        $this->commit('{"contract": {"validation": {"checks": ["composer ci"]}}}');
+
+        self::assertSame(["php -l 'src/Foo.php'"], $this->quick('QUICK-PHP', 'src/Foo.php')['validation']);
+    }
+
+    public function testExplicitVerifyStillWins(): void
+    {
+        $this->commit('{}');
+
+        self::assertSame(['make lint'], $this->quick('QUICK-VERIFY', 'src/app.ts', ['--verify=make lint'])['validation']);
+    }
+
+    /**
+     * @param list<string> $extra
+     *
+     * @return array<string, mixed>
+     */
+    private function quick(string $taskId, string $files, array $extra = []): array
+    {
+        ob_start();
+        try {
+            (new HostFrontDoorCommand($this->root))->run('quick', [$taskId, 'Change it', '--file=' . $files, '--format=json', ...$extra]);
+        } finally {
+            $output = (string) ob_get_clean();
+        }
+
+        return json_decode($output, true, 512, JSON_THROW_ON_ERROR);
+    }
+
+    private function exitCode(string $command): int
+    {
+        exec('cd ' . escapeshellarg($this->root) . ' && ' . $command . ' >/dev/null 2>&1', $output, $exit);
+
+        return $exit;
+    }
+
+    private function commit(string $config): string
+    {
+        mkdir($this->root . '/.agent-loop', 0o775, true);
+        file_put_contents($this->root . '/.agent-loop/init.json', $config);
+        $git = 'git -C ' . escapeshellarg($this->root) . ' -c user.email=x@y.test -c user.name=X ';
+        exec('git init -q ' . escapeshellarg($this->root) . ' && ' . $git . 'add -A && ' . $git . 'commit -qm base 2>&1', $output, $exit);
+        if ($exit !== 0) {
+            throw new RuntimeException('Unable to commit the quick fixture: ' . implode("\n", $output));
+        }
+
+        return trim((string) shell_exec('git -C ' . escapeshellarg($this->root) . ' rev-parse HEAD'));
+    }
+}

@@ -14,6 +14,7 @@ use voku\AgentLoop\Execution\ExecutionProfileSelectionStore;
 use voku\AgentLearning\RunLearningDecisionStore;
 use voku\AgentLoop\Cli\OptionTokens;
 use voku\AgentLoop\GitWorkTree;
+use voku\AgentLoop\Init\InitContractSettings;
 use voku\AgentLoop\PathResolver;
 use voku\AgentLoop\ProjectLayout;
 use voku\AgentLoop\Run\GovernedRun;
@@ -1428,14 +1429,7 @@ final readonly class HostFrontDoorCommand
 
         $validations = OptionTokens::values($tokens, 'verify');
         if ($validations === []) {
-            foreach ($resolvedFiles as $rf) {
-                if (str_ends_with($rf, '.php')) {
-                    $validations[] = 'php -l ' . escapeshellarg($rf);
-                }
-            }
-            if ($validations === []) {
-                $validations[] = 'git status --porcelain';
-            }
+            $validations = $this->defaultQuickValidations($resolvedFiles);
         }
 
         $contractStore = new TaskContractStore($this->rootPath);
@@ -1537,6 +1531,53 @@ final readonly class HostFrontDoorCommand
         }
 
         return $policy->mutationAllowed ? 0 : 1;
+    }
+
+    /**
+     * The validation `quick` uses when no `--verify` is given (#1142 item 14).
+     *
+     * - A PHP file gets `php -l`.
+     * - Other files get the project's declared `contract.validation.checks`, as committed at HEAD.
+     * - Without declared checks, they get a check of their own: a JSON parse for `.json`, and
+     *   `git diff --check` against the base commit for the rest, which fails on conflict markers and
+     *   whitespace errors in the change.
+     *
+     * Before this, every non-PHP file got `git status --porcelain`, which proves nothing about the change.
+     *
+     * @param list<string> $files
+     * @return list<string>
+     */
+    private function defaultQuickValidations(array $files): array
+    {
+        $validations = [];
+        $other = [];
+        foreach ($files as $file) {
+            if (str_ends_with($file, '.php')) {
+                $validations[] = 'php -l ' . escapeshellarg($file);
+            } else {
+                $other[] = $file;
+            }
+        }
+        if ($other === []) {
+            return $validations;
+        }
+
+        $baseCommit = GitWorkTree::headCommit($this->rootPath);
+        $declared = (new InitContractSettings($this->rootPath))->committedValidation($baseCommit)['checks'];
+        if ($declared !== []) {
+            return array_values(array_unique([...$validations, ...$declared]));
+        }
+        if ($baseCommit === null) {
+            // Without a commit to compare with, nothing better than the old default can be stated.
+            return [...$validations, 'git status --porcelain'];
+        }
+        foreach ($other as $file) {
+            $validations[] = str_ends_with(strtolower($file), '.json')
+                ? 'php -r ' . escapeshellarg('json_decode((string) file_get_contents($argv[1]), flags: JSON_THROW_ON_ERROR);') . ' ' . escapeshellarg($file)
+                : 'git diff --check ' . escapeshellarg($baseCommit) . ' -- ' . escapeshellarg($file);
+        }
+
+        return $validations;
     }
 
     /**

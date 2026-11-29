@@ -7,7 +7,11 @@
   - an entry that runs an executable from a Git-ignored path with no declared preparation before it, which would exit 127 when a Run validates a tracked-files export (the GH-1208-MAP-SCOPE failure);
   - an entry that does not start with a runnable command (not on this machine's `PATH`, not a shell builtin, not an existing file), such as the prose validation entry in that same Contract.
 
-  These are warnings only: nothing is executed, refused or approved because of them, `quick` keeps its default commands, and the approval card prints the section only when guidance is declared or a finding exists. Commands match exactly after trimming.
+  These are warnings only: nothing is executed, refused or approved because of them, and the approval card prints the section only when guidance is declared or a finding exists. Commands match exactly after trimming.
+
+### Changed
+
+- `quick` without `--verify` no longer validates a non-PHP file with `git status --porcelain`, which proves nothing about the change (#1142 item 14). It uses the project's declared `contract.validation.checks`, as committed at HEAD. When none are declared it uses a JSON parse check for `.json` and `git diff --check <base-commit> -- <file>` for any other file; the latter fails on conflict markers and whitespace errors. PHP files keep `php -l`, and an explicit `--verify` still wins.
 
 ### Fixed
 

@@ -234,13 +234,21 @@ then compare the Contract's validation with it and with this machine:
   `PATH`, not a shell builtin and not an existing file, such as a prose sentence.
 
 These are warnings, never authority. Nothing is executed, refused or approved
-because of them, `quick` keeps its default commands, and a Contract still declares
+because of them, and a Contract still declares
 and approves its exact commands. Like the focused-test globs, the guidance is read
 as committed at the Contract's base commit; without it, only the runnable check
 applies. Commands match exactly after trimming, so a Contract entry
 `composer install --no-interaction` does not satisfy a declared `composer install`;
 declare the exact command the Contract should use. The runnable and ignored-path
 checks describe this machine and working tree, so they can differ between machines.
+
+Without `--verify`, `quick` picks its validation from the files it may change:
+`php -l` for each PHP file. For any other file it uses the declared
+`contract.validation.checks`, as committed at HEAD. When none are declared it
+uses a check of the file itself: a JSON parse for `.json`, and otherwise
+`git diff --check <base-commit> -- <file>`, which fails on conflict markers and
+whitespace errors in the change. These are minimal checks; declare the project's
+real checks, or pass `--verify`, for anything stronger.
 
 After PLAN, call `enter --format=json` again. Do **not** manually insert a map
 build or approval because an older quick-start used to list one. Existing PHP
