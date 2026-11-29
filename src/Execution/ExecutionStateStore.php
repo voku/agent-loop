@@ -65,7 +65,12 @@ final readonly class ExecutionStateStore
         try {
             $state = $this->find($plan->taskId) ?? $this->prepareUnlocked($plan);
             $this->assertBinding($state, $plan);
-            $this->authority()->assertClaimCurrent($plan, $state, $claim);
+            try {
+                $this->authority()->assertClaimCurrent($plan, $state, $claim);
+            } catch (StageResultRejected $refused) {
+                // StageResultRejected names a refused stage result; an evidence claim keeps the plain type.
+                throw new RuntimeException($refused->getMessage(), 0, $refused);
+            }
         } finally {
             $this->releaseLock($lock);
         }
@@ -83,10 +88,10 @@ final readonly class ExecutionStateStore
                     continue;
                 }
                 if ($accepted->result->toArray() !== $result->toArray()) {
-                    throw new RuntimeException('Stage submission id was already accepted with different content: ' . $result->submissionId);
+                    throw new StageResultRejected('Stage submission id was already accepted with different content: ' . $result->submissionId);
                 }
                 if ($this->isStaleAfterRecovery($state, $index)) {
-                    throw new RuntimeException('STALE_STAGE_RESULT: accepted stage result predates the latest candidate recovery and cannot be replayed.');
+                    throw new StageResultRejected('STALE_STAGE_RESULT: accepted stage result predates the latest candidate recovery and cannot be replayed.');
                 }
 
                 return $this->projectionFromState($plan, $state);
@@ -483,7 +488,7 @@ final readonly class ExecutionStateStore
             || !hash_equals($result->executionPlanDigest, $plan->digest())
             || $result->stageId !== $state->currentStageId
             || $result->attempt !== $state->currentAttempt) {
-            throw new RuntimeException('Stage result does not match the current execution stage binding.');
+            throw new StageResultRejected('Stage result does not match the current execution stage binding.');
         }
     }
 
