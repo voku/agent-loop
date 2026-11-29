@@ -163,6 +163,8 @@ final class InitHostStatusCommandTest extends TestCase
      */
     #[\PHPUnit\Framework\Attributes\TestWith(['{invalid'])]
     #[\PHPUnit\Framework\Attributes\TestWith(['"host_managed"'])]
+    #[\PHPUnit\Framework\Attributes\TestWith(['[]'])]
+    #[\PHPUnit\Framework\Attributes\TestWith(['[{"host_policy":{"publication":"host_managed","reason":"wrapped in a list"}}]'])]
     public function testAnUnreadableInitConfigIsReportedWhileTheDefaultProjectionApplies(string $content): void
     {
         if (!is_dir($this->root . '/.agent-loop') && !mkdir($this->root . '/.agent-loop', 0o775, true)) {

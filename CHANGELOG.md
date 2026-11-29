@@ -2,7 +2,7 @@
 
 ### Fixed
 
-- `init sync-policy` now says when `.agent-loop/init.json` cannot be read (`[WARN] setup config: invalid JSON`, for example a JSON syntax error or a top-level string, number or boolean). It still projects the default publication deny rules, but before, it did so silently, so a project whose `host_policy.publication: host_managed` waiver sat in a broken file was never told why the deny rules came back. `HostPolicyProjector::publicationWaiverWarnings()` passes on that loader warning next to the `host_policy` ones. A top-level JSON list (such as `[]`) still reads as an empty config without a warning, so a waiver wrapped in a list is still ignored silently; that needs a loader change.
+- `init sync-policy` now says when `.agent-loop/init.json` cannot be read (`[WARN] setup config: invalid JSON`: a JSON syntax error, or a top-level value that is not an object). It still projects the default publication deny rules, but before, it did so silently, so a project whose `host_policy.publication: host_managed` waiver sat in a broken file was never told why the deny rules came back. `HostPolicyProjector::publicationWaiverWarnings()` passes on that loader warning next to the `host_policy` ones. `InitConfigLoader` now also rejects a top-level JSON list such as `[]` or `[{...}]` with that warning; before, it read a list as an empty config without a warning, which silently ignored a waiver wrapped in a list. `{}` still reads as an empty config.
 
 ## [0.20.113] - 2026-11-29
 

@@ -176,8 +176,11 @@ final readonly class InitConfigLoader
             return $result;
         }
 
+        // Only a JSON object is a config. Decoded associatively, a top-level list such as
+        // [] or [{...}] would also be an array and read as an empty config without a warning.
         $decoded = json_decode($content, true);
-        if (!is_array($decoded)) {
+        $decodedShape = json_decode($content);
+        if (!is_array($decoded) || !$decodedShape instanceof stdClass) {
             $result['warnings'][] = '[WARN] setup config: invalid JSON';
 
             return $result;
@@ -299,16 +302,15 @@ final readonly class InitConfigLoader
             }
         }
 
-        $decodedShape = json_decode($content);
-        if ($decodedShape instanceof stdClass && property_exists($decodedShape, 'map')) {
+        if (property_exists($decodedShape, 'map')) {
             $result['map'] = (new InitMapSettings($this->rootPath))->read($decodedShape->map, $result['warnings']);
         }
-        if ($decodedShape instanceof stdClass && property_exists($decodedShape, 'contract')) {
+        if (property_exists($decodedShape, 'contract')) {
             $result['contract'] = (new InitContractSettings($this->rootPath))->read($decodedShape->contract, $result['warnings']);
         }
 
-        $promptingShape = $decodedShape instanceof stdClass ? ($decodedShape->prompting ?? null) : null;
-        if ($decodedShape instanceof stdClass && property_exists($decodedShape, 'prompting')) {
+        $promptingShape = $decodedShape->prompting ?? null;
+        if (property_exists($decodedShape, 'prompting')) {
             if (!$promptingShape instanceof stdClass) {
                 $result['warnings'][] = '[WARN] setup config: prompting must be an object';
             } else {
@@ -342,7 +344,7 @@ final readonly class InitConfigLoader
                 }
             }
         }
-        $hasInteraction = $decodedShape instanceof stdClass && property_exists($decodedShape, 'interaction');
+        $hasInteraction = property_exists($decodedShape, 'interaction');
         $interactionShape = $hasInteraction ? $decodedShape->interaction : null;
         $interaction = $decoded['interaction'] ?? null;
         if ($hasInteraction && !$interactionShape instanceof stdClass) {
@@ -457,7 +459,7 @@ final readonly class InitConfigLoader
             }
         }
 
-        $hasWorkflow = $decodedShape instanceof stdClass && property_exists($decodedShape, 'workflow');
+        $hasWorkflow = property_exists($decodedShape, 'workflow');
         $workflowShape = $hasWorkflow ? $decodedShape->workflow : null;
         $workflow = $decoded['workflow'] ?? null;
         if ($hasWorkflow && !$workflowShape instanceof stdClass) {
@@ -491,7 +493,7 @@ final readonly class InitConfigLoader
             }
         }
 
-        if ($decodedShape instanceof stdClass && property_exists($decodedShape, 'host_policy')) {
+        if (property_exists($decodedShape, 'host_policy')) {
             if ($decodedShape->host_policy instanceof stdClass) {
                 $result['host_policy'] = $this->hostPolicy($decodedShape->host_policy, $result['warnings']);
             } else {
@@ -499,7 +501,7 @@ final readonly class InitConfigLoader
             }
         }
 
-        $hasRuntime = $decodedShape instanceof stdClass && property_exists($decodedShape, 'runtime');
+        $hasRuntime = property_exists($decodedShape, 'runtime');
         $runtimeShape = $hasRuntime ? $decodedShape->runtime : null;
         $runtime = $decoded['runtime'] ?? null;
         if ($hasRuntime && !$runtimeShape instanceof stdClass) {
