@@ -125,6 +125,29 @@ php tools/slop-scan/slop-scan.php scan . --config-file slop-scan.config.json --l
 
 `init recommend` never proposes `contract.focused_test_paths`. Those globs let an agent add matching test files to an approved Contract without a new approval, so only the project's maintainers choose them; see [quick-start](../quick-start.md).
 
+## Declaring Git-independent validation commands
+
+`init recommend` also never proposes `validation.reuse.git_independent_commands`. A maintainer may add it to `.agent-loop/init.json` by hand:
+
+```json
+{
+  "validation": {
+    "reuse": {
+      "git_independent_commands": ["composer ci"]
+    }
+  }
+}
+```
+
+Each entry is an exact declared validation command, compared after trimming, that reads no Git metadata: neither HEAD, the index nor the refs. For a listed command, `finish` may reuse the in-place candidate-validation pass of the reviewed candidate also after that candidate is committed, but only while HEAD's tree is the candidate tree, the index matches HEAD and the local Git configuration is unchanged. Without the declaration, `finish` reuses a pass only if no Git metadata changed since it. `verify` keeps the strict Git binding either way. The full conditions are in [Commands declared Git-metadata-independent](../execution-runner-boundary.md#commands-declared-git-metadata-independent).
+
+- **Read at the Contract base only.** Loop reads the list from the file as committed at the approved Contract's base commit, never from the working tree, so a Run cannot declare its own commands. Commit the declaration before the Contract's base commit.
+- **Fails closed.** The list is empty by default. A missing file, invalid JSON, any key under `validation` other than `reuse.git_independent_commands`, a value that is not a list, or an entry that is not a non-empty one-line string declares no command at all, so `finish` executes the command after a commit (`ExecutionGateway::finishReusableValidation()` names the reason). The config loader does not read this section, so an invalid declaration never blocks a Run.
+- **Nothing is inferred.** Loop does not decide from a command's text whether it reads Git.
+- **Accepted risk.** A wrong declaration lets `finish` reuse a command that does read Git metadata, for example a file enumeration based on `git ls-files`, a commit-message or `git log -1` lint, or a changelog check against a tag, after a commit changed what it would read. List only commands whose every step you know to be independent of HEAD, the index and the refs.
+
+This is a separate top-level `validation` section. `contract.validation` stays guidance only and never decides reuse.
+
 ## Next slices
 
 An LLM can use this bounded JSON and the read-only candidate plan as context. It cannot treat a proposal as an approved configuration. [#947](https://github.com/voku/agent-loop/issues/947) tracks the typed proposal/diff/approval step, optional host-backed guidance, per-tool ignore translation with explicit confirmation, and installed-consumer CI.
