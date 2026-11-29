@@ -241,8 +241,7 @@ final readonly class RunPolicyEvaluator
             }
 
             return [
-                'action' => 'perform the approved host-native implementation for ' . $taskId
-                    . ' before calling agent-loop finish ' . $taskId,
+                'action' => $this->hostImplementationAction($taskId, $references),
                 'kind' => RunPolicyEvaluation::KIND_HOST_WORK,
                 'invocation' => null,
             ];
@@ -270,6 +269,42 @@ final readonly class RunPolicyEvaluator
         }
 
         return $step;
+    }
+
+    /**
+     * The post-approval host work, naming the pipeline stages finish will
+     * require. They come from the execution_plan reference (the prepared plan,
+     * or the selected profile before the plan exists); without a usable
+     * projection no requirement is invented.
+     *
+     * @param array<string, array<string, mixed>> $references
+     */
+    private function hostImplementationAction(string $taskId, array $references): string
+    {
+        $work = 'perform the approved host-native implementation for ' . $taskId;
+        $finish = ' before calling agent-loop finish ' . $taskId;
+        $plan = $references['execution_plan'] ?? null;
+        if (!is_array($plan) || !in_array($plan['state'] ?? null, ['prepared', 'selected'], true)) {
+            return $work . $finish;
+        }
+        $profile = $plan['profile'] ?? null;
+        $stages = $plan['stages'] ?? null;
+        if (!is_string($profile) || $profile === '' || !is_array($stages) || !array_is_list($stages)) {
+            return $work . $finish;
+        }
+        if ($stages === []) {
+            return $work . $finish . '; the approved ' . $profile . ' execution profile requires no independent pipeline stages';
+        }
+        foreach ($stages as $stage) {
+            if (!is_string($stage) || $stage === '') {
+                return $work . $finish;
+            }
+        }
+
+        return $work . ' through the ' . $profile . ' execution pipeline, which finish requires in order: '
+            . implode(', ', $stages)
+            . ' (agent-loop pipeline status ' . $taskId . ' --format=json names the current stage)'
+            . $finish;
     }
 
     /** @param array<string, array<string, mixed>> $references */

@@ -14,11 +14,13 @@ use voku\AgentLoop\Execution\ExecutionEvidenceStore;
 use voku\AgentLoop\Execution\ExecutionGateway;
 use voku\AgentLoop\Execution\AttentionResolutionStore;
 use voku\AgentLoop\Execution\ExecutionPlanStore;
+use voku\AgentLoop\Execution\ExecutionProfile;
 use voku\AgentLoop\Execution\ExecutionProfileName;
 use voku\AgentLoop\Execution\ExecutionStateStore;
 use voku\AgentLoop\Execution\StageOutcome;
 use voku\AgentLoop\Execution\StageResult;
 use voku\AgentLoop\Run\GovernedRunStore;
+use voku\AgentLoop\Run\RunManifestProjector;
 use voku\AgentLoop\Workflow\HostFrontDoorCommand;
 use voku\AgentLoop\Workflow\TaskContractStore;
 use voku\AgentLoop\Workflow\WorkflowApproveCommand;
@@ -67,6 +69,81 @@ final class GovernedExecutionProtocolTest extends TestCase
         self::assertSame(1, $projection->currentAttempt);
         self::assertSame($this->baseCommit, $projection->candidateRevision);
         self::assertFileExists((new ExecutionStateStore($this->root))->path('ABC-123'));
+    }
+
+    /**
+     * GH-1142 item 3: the manifest projects the stages finish will require from
+     * the owner's own topology: the selected profile before the Run exists, the
+     * prepared plan after enter.
+     */
+    public function testManifestProjectsTheExecutionPlanStagesBeforeAndAfterEnter(): void
+    {
+        $this->planAndApprove();
+        ob_start();
+        self::assertSame(0, (new WorkflowExecutionProfileCommand($this->root))->run([
+            'ABC-123', '--profile', 'surgical', '--by', 'lars',
+        ]));
+        ob_end_clean();
+
+        $selected = (new RunManifestProjector($this->root))->project('ABC-123')->references['execution_plan'] ?? null;
+        self::assertIsArray($selected);
+        self::assertSame('selected', $selected['state'] ?? null);
+        self::assertSame('execution_profile', $selected['source'] ?? null);
+        self::assertSame('surgical', $selected['profile'] ?? null);
+        self::assertSame(
+            array_map(static fn ($stage): string => $stage->id, ExecutionProfile::firstParty(ExecutionProfileName::SURGICAL)->stages),
+            $selected['stages'] ?? null,
+        );
+
+        $this->enter();
+        $plan = (new ExecutionPlanStore($this->root))->load('ABC-123');
+        $prepared = (new RunManifestProjector($this->root))->project('ABC-123')->references['execution_plan'] ?? null;
+        self::assertIsArray($prepared);
+        self::assertSame('prepared', $prepared['state'] ?? null);
+        self::assertSame('execution_plan', $prepared['source'] ?? null);
+        self::assertSame('surgical', $prepared['profile'] ?? null);
+        self::assertSame($plan->digest(), $prepared['digest'] ?? null);
+        self::assertSame(array_map(static fn ($stage): string => $stage->id, $plan->stages), $prepared['stages'] ?? null);
+    }
+
+    /**
+     * GH-1142 item 3: enter names the profile's pipeline requirement in its
+     * host work, and the text and JSON results carry the same sentence.
+     */
+    public function testEnterHostWorkStatesTheManualProfilePipelineRequirementInTextAndJson(): void
+    {
+        $this->planAndApprove();
+        ob_start();
+        self::assertSame(0, (new WorkflowExecutionProfileCommand($this->root))->run([
+            'ABC-123', '--profile', 'manual', '--by', 'lars',
+        ]));
+        ob_end_clean();
+
+        $json = $this->enterOutput(['ABC-123', '--format=json']);
+        $payload = json_decode($json, true, 512, JSON_THROW_ON_ERROR);
+        self::assertIsArray($payload);
+        $expected = 'perform the approved host-native implementation for ABC-123 before calling agent-loop finish ABC-123'
+            . '; the approved manual execution profile requires no independent pipeline stages';
+        self::assertSame('host_work', $payload['next_action_kind'] ?? null, $json);
+        self::assertSame($expected, $payload['next_action'] ?? null);
+        self::assertSame([], (new ExecutionPlanStore($this->root))->load('ABC-123')->stages);
+
+        self::assertStringContainsString('Next (your change): ' . $expected . "\n", $this->enterOutput(['ABC-123']));
+    }
+
+    /** @param list<string> $arguments */
+    private function enterOutput(array $arguments): string
+    {
+        ob_start();
+        try {
+            $exit = (new HostFrontDoorCommand($this->root))->run('enter', $arguments);
+            $output = (string) ob_get_contents();
+        } finally {
+            ob_end_clean();
+        }
+        self::assertSame(0, $exit, $output);
+
+        return $output;
     }
 
     public function testSurgicalProfileIsResolvedBeforeRunAndAdvancesOnlyThroughAcceptedOwnerBoundResults(): void

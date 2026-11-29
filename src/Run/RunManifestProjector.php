@@ -14,6 +14,11 @@ use voku\AgentKanban\Repository\BoardContextResolution;
 use voku\AgentKanban\Repository\BoardContextResolver;
 use voku\AgentLearning\RunLearningDecision;
 use voku\AgentLearning\RunLearningDecisionStore;
+use voku\AgentLoop\Execution\ExecutionPlan;
+use voku\AgentLoop\Execution\ExecutionPlanStore;
+use voku\AgentLoop\Execution\ExecutionProfile;
+use voku\AgentLoop\Execution\ExecutionProfileSelectionStore;
+use voku\AgentLoop\Execution\ExecutionStage;
 use voku\AgentLoop\Execution\ExecutionStateStore;
 use voku\AgentLoop\PathResolver;
 use voku\AgentLoop\ProjectLayout;
@@ -139,6 +144,7 @@ final class RunManifestProjector
             'search_index' => $this->searchIndexReference($mapReadiness),
             'recall' => $this->recallReference($taskId, $run, $contract, $disagreements),
             'execution_contract' => $this->executionContractReference($taskId),
+            'execution_plan' => $this->executionPlanReference($taskId, $contract, $run),
             'edit' => $this->editReference($taskId),
             'verification' => $this->verificationReference($taskId, $run, $contract, $session, $disagreements),
             'review' => $this->reviewReference($taskId, $disagreements),
@@ -699,6 +705,73 @@ final class RunManifestProjector
                 'reason' => $exception->getMessage(),
             ];
         }
+    }
+
+    /**
+     * The pipeline topology the approved Contract will be held to. A prepared
+     * execution plan bound to the current Run is authoritative; before a Run
+     * exists, the selected profile's own first-party projection is reported.
+     *
+     * @return array<string, mixed>
+     */
+    private function executionPlanReference(string $taskId, ?TaskContract $contract, ?GovernedRun $run): array
+    {
+        try {
+            $store = new ExecutionPlanStore($this->rootPath);
+            $plan = $store->find($taskId);
+            if ($plan instanceof ExecutionPlan) {
+                $bound = $run !== null
+                    && $contract !== null
+                    && $plan->runId === $run->runId
+                    && $plan->contractRevision === $contract->revision
+                    && $plan->contractSource === $run->contractSource;
+
+                return [
+                    'owner' => 'agent-loop',
+                    'state' => $bound ? 'prepared' : 'stale',
+                    'observation_mode' => 'checked',
+                    'source' => 'execution_plan',
+                    'path' => PathResolver::relativeTo($this->rootPath, $store->path($taskId)),
+                    'digest' => $plan->digest(),
+                    'profile' => $plan->profile->value,
+                    'stages' => self::stageIds($plan->stages),
+                ];
+            }
+            if ($run !== null) {
+                // A Run without a plan predates execution plans; finish holds it
+                // to the legacy close contract, not to a pipeline.
+                return ['owner' => 'agent-loop', 'state' => 'legacy_run', 'observation_mode' => 'checked'];
+            }
+            if ($contract === null || $contract->status !== TaskContract::APPROVED) {
+                return ['owner' => 'agent-loop', 'state' => 'none', 'observation_mode' => 'checked'];
+            }
+            $profile = ExecutionProfile::firstParty((new ExecutionProfileSelectionStore($this->rootPath))->resolve($contract));
+
+            return [
+                'owner' => 'agent-loop',
+                'state' => 'selected',
+                'observation_mode' => 'checked',
+                'source' => 'execution_profile',
+                'profile' => $profile->name->value,
+                'stages' => self::stageIds($profile->stages),
+            ];
+        } catch (Throwable $exception) {
+            return [
+                'owner' => 'agent-loop',
+                'state' => 'invalid',
+                'observation_mode' => 'checked',
+                'reason' => $exception->getMessage(),
+            ];
+        }
+    }
+
+    /**
+     * @param list<ExecutionStage> $stages
+     * @return list<string>
+     */
+    private static function stageIds(array $stages): array
+    {
+        return array_map(static fn (ExecutionStage $stage): string => $stage->id, $stages);
     }
 
     /** @return array<string, mixed> */
