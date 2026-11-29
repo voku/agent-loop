@@ -18,6 +18,7 @@ final readonly class RepositoryGitIntegrationSynchronizer
         'commit-msg',
         'lib/agent-loop-hooks.sh',
         'post-checkout',
+        'post-commit',
         'post-merge',
         'pre-commit',
     ];
@@ -27,6 +28,7 @@ final readonly class RepositoryGitIntegrationSynchronizer
         'agent-map-refresh.sh',
         'commit-msg',
         'post-checkout',
+        'post-commit',
         'post-merge',
         'pre-commit',
     ];

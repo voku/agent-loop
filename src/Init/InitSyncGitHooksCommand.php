@@ -37,6 +37,7 @@ final readonly class InitSyncGitHooksCommand
         'commit-msg',
         'lib/agent-loop-hooks.sh',
         'post-checkout',
+        'post-commit',
         'post-merge',
         'pre-commit',
     ];
@@ -46,6 +47,7 @@ final readonly class InitSyncGitHooksCommand
         'agent-map-refresh.sh',
         'commit-msg',
         'post-checkout',
+        'post-commit',
         'post-merge',
         'pre-commit',
     ];

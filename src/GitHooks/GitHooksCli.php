@@ -32,6 +32,7 @@ final readonly class GitHooksCli
             return match ($command) {
                 'pre-commit' => $this->runPreCommit($rest),
                 'commit-msg' => $this->runCommitMessage($rest),
+                'post-commit' => $this->runPostCommit($rest),
                 'verify' => $this->runVerify($rest),
                 'trust' => $this->runTrust($rest),
                 'help', '--help', '-h', '' => $this->printUsage(0),
@@ -50,9 +51,20 @@ final readonly class GitHooksCli
     private function runPreCommit(array $tokens): int
     {
         $configPath = $this->resolveConfigPath(OptionTokens::value($tokens, 'config'));
-        $config = $this->loadTrustedPreCommitConfig($configPath);
+        $config = $this->loadTrustedConfig($configPath);
 
         return (new PreCommitRunner($this->rootPath, $config))->run();
+    }
+
+    /**
+     * @param list<string> $tokens
+     */
+    private function runPostCommit(array $tokens): int
+    {
+        $configPath = $this->resolveConfigPath(OptionTokens::value($tokens, 'config'));
+        $config = $this->loadTrustedConfig($configPath);
+
+        return (new PostCommitRunner($config))->run();
     }
 
     /**
@@ -69,7 +81,7 @@ final readonly class GitHooksCli
         return 0;
     }
 
-    private function loadTrustedPreCommitConfig(string $configPath): GitHookConfig
+    private function loadTrustedConfig(string $configPath): GitHookConfig
     {
         if (!is_file($configPath)) {
             return GitHookConfig::fromArray([]);
@@ -86,7 +98,8 @@ final readonly class GitHooksCli
         }
 
         $config = GitHookConfig::fromArray($decoded);
-        if ($config->checks !== []) {
+        // Configured checks run shell commands, so their bytes must have been reviewed and trusted.
+        if ($config->checks !== [] || $config->postCommitChecks !== []) {
             $this->trustStore->assertTrusted($this->rootPath, $configPath, $content);
         }
 
@@ -198,11 +211,14 @@ final readonly class GitHooksCli
           agent-loop githooks trust [--config=PATH]
           agent-loop githooks pre-commit [--config=PATH]
           agent-loop githooks commit-msg <message-file> [--config=PATH]
+          agent-loop githooks post-commit [--config=PATH]
           agent-loop githooks verify [--config=PATH]
 
-        Both read their rules from .agent-loop/githooks.json: the staged-file
+        All read their rules from .agent-loop/githooks.json: the staged-file
         filters and check commands for pre-commit, the commit convention for
-        commit-msg. Without that file the hooks are a no-op.
+        commit-msg, and the post_commit checks. Without that file the hooks are a no-op.
+        post-commit runs each post_commit check once and only reports a failure:
+        the commit is already recorded, so it always exits 0.
 
         verify runs the commit_msg.examples (messages that must pass and must fail)
         through the same validator and exits non-zero when one behaves differently.

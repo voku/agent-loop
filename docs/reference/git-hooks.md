@@ -15,6 +15,7 @@ git commit
 | --- | --- |
 | Change the header format, forbid or require text in a message | `commit_msg` in `.agent-loop/githooks.json` |
 | Change which checks run before a commit | `pre_commit.checks` in `.agent-loop/githooks.json` |
+| Run a check after each commit (report only) | `post_commit.checks` in `.agent-loop/githooks.json` |
 | Change how the hooks run (container, paths) | `.agent-loop/init.json`, then `init sync-githooks` |
 | Fix a wrapper script in the hooks directory | Nothing by hand: `init sync-githooks` regenerates it |
 | Change the logic that applies the rules | The package (`src/GitHooks/`), with a test |
@@ -24,7 +25,36 @@ A project skill or instruction file that is installed into an agent directory
 Edit the tracked source and re-run the matching `init sync-*` command; see
 [agent-assets.md](agent-assets.md).
 
-Without `.agent-loop/githooks.json` both hooks do nothing.
+Without `.agent-loop/githooks.json` the hooks do nothing.
+
+## `post_commit` checks
+
+`post_commit.checks` has the same entry shape as `pre_commit.checks` (`name`,
+`type`/`command`, `optional`). The managed `post-commit` wrapper runs
+`agent-loop githooks post-commit` after Git recorded the commit:
+
+- each check runs once, from the repository root, with no file arguments; a
+  per-file check (`php-lint`, `per_file: true`) is refused as a configuration
+  error because there is no staged file list after a commit;
+- a non-zero exit is reported as `[WARN] post-commit: <name> exited with <n>`,
+  and the hook still exits 0, since it cannot undo the commit;
+- like `pre_commit`, configured checks run only after the config bytes were
+  reviewed and trusted (`agent-loop githooks trust`);
+- a project without a `post_commit` key pays nothing: the wrapper exits before
+  starting `agent-loop` or its container.
+
+Example: catch loose objects that a nearly full disk wrote as 0-byte files.
+`git cat-file -e` passes for such a file, so read the type instead:
+
+```json
+{
+  "post_commit": {
+    "checks": [
+      {"name": "commit objects readable", "command": "git rev-list --objects -1 HEAD | cut -d' ' -f1 | xargs -n1 git cat-file -t >/dev/null"}
+    ]
+  }
+}
+```
 
 ## `commit_msg` keys
 
