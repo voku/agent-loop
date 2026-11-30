@@ -82,7 +82,7 @@ final class FocusedTestCoverageClaims
                 throw new InvalidArgumentException('Coverage claim path ' . InitConfigLoader::untrustedValue($claim['path']) . ' is not a carried focused test file.');
             }
             $criterion = self::criterionFor($claim['criterion_sha256'], $acceptanceCriteria)
-                ?? throw new InvalidArgumentException('Coverage claim digest ' . $claim['criterion_sha256'] . ' matches no acceptance criterion.');
+                ?? throw new InvalidArgumentException('Coverage claim digest ' . InitConfigLoader::untrustedValue($claim['criterion_sha256']) . ' matches no acceptance criterion.');
             $key = $claim['path'] . "\0" . $claim['criterion_sha256'];
             if (isset($seen[$key])) {
                 throw new InvalidArgumentException('Coverage claim for ' . InitConfigLoader::untrustedValue($claim['path']) . ' names the same acceptance criterion twice.');

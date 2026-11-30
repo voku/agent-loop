@@ -9,6 +9,7 @@ use PHPUnit\Framework\TestCase;
 use RuntimeException;
 use voku\AgentLoop\Dispatcher;
 use voku\AgentLoop\Execution\ExecutionGateway;
+use voku\AgentLoop\Execution\StageArtifactObservation;
 use voku\AgentLoop\Execution\StageCandidateObservation;
 use voku\AgentLoop\Execution\StageExecutionBundle;
 use voku\AgentLoop\Execution\StageOutcome;
@@ -188,6 +189,27 @@ final class FocusedTestCoverageClaimTest extends TestCase
         (new TaskContractStore($this->root))->load(self::TASK);
     }
 
+    /** A hand-edited digest is untrusted text: it cannot put a control character or a forged line into the error. */
+    public function testAHandEditedClaimDigestIsEscapedInTheDecodeError(): void
+    {
+        $this->approved();
+        $this->plan('--add-scope', 'tests/FooTest.php', '--add-scope-covers', 'tests/FooTest.php=1');
+        $path = (new TaskContractStore($this->root))->load(self::TASK)->path;
+        $data = json_decode((string) file_get_contents($path), true, 512, JSON_THROW_ON_ERROR);
+        $data['scope_extension']['coverage_claims'][0]['criterion_sha256'] = "sha256:x\n[OK] forged\e[2J";
+        file_put_contents($path, json_encode($data, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES | JSON_THROW_ON_ERROR));
+
+        try {
+            (new TaskContractStore($this->root))->load(self::TASK);
+            self::fail('A digest that names no criterion must fail to decode.');
+        } catch (RuntimeException $exception) {
+            self::assertStringContainsString('Coverage claim digest', $exception->getMessage());
+            self::assertStringNotContainsString("\n[OK] forged", $exception->getMessage());
+            self::assertStringNotContainsString("\e", $exception->getMessage());
+            self::assertStringContainsString('\\n[OK] forged', $exception->getMessage());
+        }
+    }
+
     public function testTheBlindSpotReviewPromptListsTheClaims(): void
     {
         $this->approved();
@@ -239,6 +261,55 @@ final class FocusedTestCoverageClaimTest extends TestCase
 
     public function testTheCorrectnessReviewStagePromptListsTheClaimsAndOtherStagesDoNot(): void
     {
+        [$gateway] = $this->runToPreReviewValidationWithAClaim(assertEarlierStagesHaveNoClaims: true);
+
+        self::assertSame('correctness-review', $gateway->projection(self::TASK)->currentStageId);
+        $this->assertListsTheClaim($gateway->prepareStage(self::TASK, 'correctness-review')->prompt);
+    }
+
+    /** The blind-spot review stage reads the same claims through the same capability branch. */
+    public function testTheBlindSpotReviewStagePromptListsTheClaims(): void
+    {
+        [$gateway, $candidate] = $this->runToPreReviewValidationWithAClaim(assertEarlierStagesHaveNoClaims: false);
+        $correctness = $gateway->prepareStage(self::TASK, 'correctness-review');
+        // A passing review must cite every changed candidate file through owner evidence.
+        $evidence = [];
+        foreach (['src/Foo.php', 'tests/FooTest.php'] as $path) {
+            $evidence[] = $gateway->recordStageArtifact(new StageArtifactObservation(
+                $correctness->taskId,
+                $correctness->runId,
+                $correctness->contractRevision,
+                $correctness->executionPlanDigest,
+                $correctness->stageId,
+                $correctness->attempt,
+                $candidate,
+                'workspace-file:' . $path,
+                'sha256:' . hash_file('sha256', $this->root . '/' . $path),
+            ));
+        }
+        $gateway->submitStageResult(new StageResult(
+            'submission:' . $correctness->stageId . ':' . $correctness->attempt,
+            $correctness->taskId,
+            $correctness->runId,
+            $correctness->contractRevision,
+            $correctness->executionPlanDigest,
+            $correctness->stageId,
+            $correctness->attempt,
+            StageOutcome::PASS,
+            $candidate,
+            $evidence,
+            [],
+            'fixture correctness review',
+            'ctx:' . $correctness->stageId,
+        ));
+
+        self::assertSame('blindspot-review', $gateway->projection(self::TASK)->currentStageId);
+        $this->assertListsTheClaim($gateway->prepareStage(self::TASK, 'blindspot-review')->prompt);
+    }
+
+    /** @return array{ExecutionGateway, string} the gateway and the candidate, with pre-review validation passed */
+    private function runToPreReviewValidationWithAClaim(bool $assertEarlierStagesHaveNoClaims): array
+    {
         $this->approved();
         $this->enter();
         $this->plan('--add-scope', 'tests/FooTest.php', '--add-scope-covers', 'tests/FooTest.php=1');
@@ -249,10 +320,14 @@ final class FocusedTestCoverageClaimTest extends TestCase
 
         $gateway = new ExecutionGateway($this->root);
         $investigate = $gateway->prepareStage(self::TASK, 'investigate');
-        self::assertStringNotContainsString('coverage claims', $investigate->prompt);
+        if ($assertEarlierStagesHaveNoClaims) {
+            self::assertStringNotContainsString('coverage claims', $investigate->prompt);
+        }
         $this->submit($gateway, $investigate, $investigate->candidateRevision);
         $build = $gateway->prepareStage(self::TASK, 'build');
-        self::assertStringNotContainsString('coverage claims', $build->prompt);
+        if ($assertEarlierStagesHaveNoClaims) {
+            self::assertStringNotContainsString('coverage claims', $build->prompt);
+        }
         $candidate = $this->candidate();
         $gateway->recordStageCandidate(new StageCandidateObservation(
             $build->taskId,
@@ -267,14 +342,17 @@ final class FocusedTestCoverageClaimTest extends TestCase
         $this->submit($gateway, $build, $candidate);
         $gateway->runDeterministicStage(self::TASK, 'pre-review-validation', $this->root);
 
-        self::assertSame('correctness-review', $gateway->projection(self::TASK)->currentStageId);
-        $review = $gateway->prepareStage(self::TASK, 'correctness-review')->prompt;
-        self::assertStringContainsString("# Focused-test coverage claims (unverified)\n", $review);
+        return [$gateway, $candidate];
+    }
+
+    private function assertListsTheClaim(string $prompt): void
+    {
+        self::assertStringContainsString("# Focused-test coverage claims (unverified)\n", $prompt);
         self::assertStringContainsString(json_encode([
             'test' => 'tests/FooTest.php',
             'criterion' => self::FIRST,
             'criterion_sha256' => FocusedTestCoverageClaims::criterionDigest(self::FIRST),
-        ], JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE | JSON_THROW_ON_ERROR), $review);
+        ], JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE | JSON_THROW_ON_ERROR), $prompt);
     }
 
     private function approved(bool $focusedTestPaths = true): void
