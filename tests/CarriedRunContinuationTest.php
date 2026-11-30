@@ -37,6 +37,7 @@ use voku\AgentLoop\Workflow\TaskContractStore;
 use voku\AgentLoop\Workflow\WorkflowApproveCommand;
 use voku\AgentLoop\Workflow\WorkflowHumanDecisionProjector;
 use voku\AgentLoop\Workflow\WorkflowPlanCommand;
+use voku\AgentLoop\Workflow\WorkflowRunPreparationResult;
 use voku\AgentLoop\Workflow\WorkflowRunPreparer;
 use voku\AgentLoop\Workflow\WorkflowStatusCommand;
 use voku\AgentLoop\Run\RunPolicyEvaluation;
@@ -410,6 +411,160 @@ final class CarriedRunContinuationTest extends TestCase
         self::assertSame(2, $this->governedRun()->contractRevision);
     }
 
+    /**
+     * CodeRabbit finding 2 on #1359: a plan prepared from a Run read before a continuation committed must not bind
+     * the revision the Run has left. A child process reads the Run and Contract, then waits for the Contract
+     * mutation lock this test holds while it commits the continuation; the child must refuse and leave no plan.
+     */
+    public function testAContinuationCommittedWhilePrepareWaitsLeavesNoStalePlan(): void
+    {
+        $this->fixture();
+        $contracts = new TaskContractStore($this->root);
+        $plans = new ExecutionPlanStore($this->root);
+        $layout = new ProjectLayout($this->root);
+        // No plan yet, so the continuation sets no execution anchor and a later plan binds the Run's own revision.
+        unlink($plans->path(self::TASK));
+        unlink($layout->executionStatePath(self::TASK));
+        $marker = $this->root . '/prepare-read-done';
+        $child = null;
+
+        try {
+            $contracts->withExecutionPlanLock(self::TASK, function () use (&$child, $marker, $contracts, $layout): never {
+                // Started only once this process holds the lock, so the child cannot take it first.
+                $child = $this->startChildPrepare($marker);
+                $this->awaitChildWaitingForTheLock($child, $marker);
+
+                $this->planJson('--add-scope', 'tests/FooTest.php');
+                $session = (new SessionStore())->activeForTask($this->sessionsRoot(), self::TASK);
+                self::assertNotNull($session);
+                $continued = (new GovernedRunStore($this->root))->prepare($contracts->load(self::TASK), $session, $layout->learningRoot());
+                self::assertSame(2, $continued->contractRevision);
+                self::assertNull($continued->executionAnchor);
+
+                throw new RuntimeException('continuation committed');
+            });
+        } catch (RuntimeException $exception) {
+            self::assertSame('continuation committed', $exception->getMessage());
+        }
+        self::assertIsArray($child);
+        [$exit, $output] = $this->finishChild($child);
+
+        self::assertSame(3, $exit, $output);
+        self::assertStringContainsString('changed while its execution plan was prepared', $output);
+        self::assertFileDoesNotExist($plans->path(self::TASK));
+
+        $plan = $plans->prepare($this->governedRun(), $contracts->load(self::TASK));
+        self::assertTrue($plan->isBoundToRun($this->governedRun()));
+        self::assertSame(2, $plan->contractRevision);
+    }
+
+    /** A plan written while prepare() waited for the lock is the one it returns; prepare() never rewrites it. */
+    public function testAPlanWrittenWhilePrepareWaitsIsKeptUnchanged(): void
+    {
+        $this->fixture();
+        $contracts = new TaskContractStore($this->root);
+        $plans = new ExecutionPlanStore($this->root);
+        unlink($plans->path(self::TASK));
+        unlink((new ProjectLayout($this->root))->executionStatePath(self::TASK));
+        $marker = $this->root . '/prepare-read-done';
+        $child = null;
+
+        $written = $contracts->withExecutionPlanLock(self::TASK, function () use (&$child, $marker, $plans, $contracts): \voku\AgentLoop\Execution\ExecutionPlan {
+            $child = $this->startChildPrepare($marker);
+            $this->awaitChildWaitingForTheLock($child, $marker);
+
+            return $plans->prepare($this->governedRun(), $contracts->load(self::TASK));
+        });
+        clearstatcache();
+        $inode = fileinode($plans->path(self::TASK));
+        $bytes = file_get_contents($plans->path(self::TASK));
+        self::assertIsString($bytes);
+        self::assertIsArray($child);
+        [$exit, $output] = $this->finishChild($child);
+        self::assertSame(0, $exit, $output);
+        self::assertSame('prepared', $output);
+        clearstatcache();
+        self::assertSame($inode, fileinode($plans->path(self::TASK)), 'the waiting prepare() must not replace the plan');
+        self::assertSame($bytes, file_get_contents($plans->path(self::TASK)));
+        self::assertSame($written->digest(), $plans->load(self::TASK)->digest());
+    }
+
+    /** Execution reads inside withApprovedRevision() prepare a missing plan under the lock they already hold. */
+    public function testAPlanPreparedInsideTheApprovedRevisionLockDoesNotWaitForItself(): void
+    {
+        $this->fixture();
+        $plans = new ExecutionPlanStore($this->root);
+        unlink($plans->path(self::TASK));
+        unlink((new ProjectLayout($this->root))->executionStatePath(self::TASK));
+
+        $projection = (new TaskContractStore($this->root))->withApprovedRevision(
+            self::TASK,
+            1,
+            function (): \voku\AgentLoop\Execution\ExecutionProjection {
+                self::assertFalse($this->mutationLockIsFree(), 'the outer acquisition holds the flock');
+
+                return (new ExecutionGateway($this->root))->projection(self::TASK);
+            },
+        );
+
+        self::assertSame(1, $projection->contractRevision);
+        self::assertTrue($plans->load(self::TASK)->isBoundToRun($this->governedRun()));
+        self::assertTrue($this->mutationLockIsFree());
+    }
+
+    public function testAThrowingOperationReleasesTheReentrantContractMutationLock(): void
+    {
+        $this->fixture();
+        $contracts = new TaskContractStore($this->root);
+        $plan = (new ExecutionPlanStore($this->root))->load(self::TASK);
+
+        try {
+            $contracts->withExecutionPlanLock(
+                self::TASK,
+                static fn (): \voku\AgentLoop\Execution\ExecutionPlan => $contracts->withExecutionPlanLock(
+                    self::TASK,
+                    static fn (): never => throw new RuntimeException('inner failure'),
+                ),
+            );
+            self::fail('The inner failure must propagate.');
+        } catch (RuntimeException $exception) {
+            self::assertSame('inner failure', $exception->getMessage());
+        }
+        self::assertTrue($this->mutationLockIsFree(), 'a failed nested operation must not keep the flock');
+
+        // The depth restarted from zero: one acquisition holds the flock and its release frees it again.
+        self::assertSame($plan, $contracts->withExecutionPlanLock(self::TASK, function () use ($plan): \voku\AgentLoop\Execution\ExecutionPlan {
+            self::assertFalse($this->mutationLockIsFree());
+
+            return $plan;
+        }));
+        self::assertTrue($this->mutationLockIsFree());
+    }
+
+    /**
+     * CodeRabbit finding 7 on #1359: enter may continue the Run to the carried revision before workflow plan
+     * decides whether to drop the Session; that Session is the Run's and stays open.
+     */
+    public function testAPlanKeepsTheSessionOfARunEnterAlreadyContinued(): void
+    {
+        $before = $this->enteredAtBuild();
+        $this->planJson('--add-scope', 'tests/FooTest.php');
+        self::assertSame('continued', $this->enterJson()['run_transition']);
+        $carried = (new TaskContractStore($this->root))->load(self::TASK);
+        $session = (new SessionStore())->load($this->sessionsRoot(), $before->sessionId);
+
+        self::assertTrue($this->continuesInSession($carried, $session));
+        self::assertFalse($this->continuesInSession(null, $session));
+        $other = (new SessionStore())->create($this->sessionsRoot(), 'OTHER-1', by: 'agent');
+        self::assertFalse($this->continuesInSession($carried, $other));
+
+        self::assertSame(SessionStatus::ACTIVE, (new SessionStore())->load($this->sessionsRoot(), $before->sessionId)->status);
+        $enter = $this->enterJson();
+        self::assertSame($before->runId, $enter['manifest']['references']['run_continuation']['run_id']);
+        self::assertSame($before->runId, $this->governedRun()->runId);
+        self::assertSame($before->sessionId, $this->governedRun()->sessionId);
+    }
+
     public function testScopeGrowthInvalidatesTheSnapshotAndTheReviewAcknowledgement(): void
     {
         $run = $this->enteredAtBuild();
@@ -461,6 +616,68 @@ final class CarriedRunContinuationTest extends TestCase
         self::assertSame(1, $later->carriedRevisions[1]['approval']['revision']);
         self::assertSame(1, $later->executionAnchorRevision());
         self::assertSame(['tests/BazTest.php'], $later->carriedRevisions[1]['scope_added']);
+    }
+
+    public function testTwoRealContinuationsLoadAndTheCurrentContinuationIsTheSecond(): void
+    {
+        $this->continuedTwice();
+
+        $run = $this->governedRun();
+        self::assertSame(3, $run->contractRevision);
+        self::assertCount(2, $run->carriedRevisions);
+        self::assertSame($run->carriedRevisions[0]['approval'], $run->carriedRevisions[1]['approval']);
+        self::assertSame($run->carriedRevisions[0]['to_contract_source'], $run->carriedRevisions[1]['from_contract_source']);
+        self::assertSame($run->carriedRevisions[1], $run->currentContinuation());
+    }
+
+    /** @return iterable<string, array{string, string}> */
+    public static function divergingCarriedApprovals(): iterable
+    {
+        yield 'approved_by' => ['approved_by', 'mallory'];
+        yield 'approved_at' => ['approved_at', '2020-01-01T00:00:00+00:00'];
+        yield 'recorded_by' => ['recorded_by', 'mallory'];
+    }
+
+    #[DataProvider('divergingCarriedApprovals')]
+    public function testACarriedEntryUnderAnotherApprovalTupleIsRefusedOnLoad(string $field, string $value): void
+    {
+        $this->continuedTwice();
+        $this->rewriteJson($this->runPath(), static function (array $run) use ($field, $value): array {
+            self::assertNotSame($value, $run['carried_revisions'][1]['approval'][$field]);
+            $run['carried_revisions'][1]['approval'][$field] = $value;
+
+            return $run;
+        });
+
+        $this->expectException(RuntimeException::class);
+        $this->expectExceptionMessage('carried_revisions is invalid (entry 1 does not continue the previous entry under the same approval)');
+        (new GovernedRunStore($this->root))->find(self::TASK);
+    }
+
+    public function testACarriedEntryFromAnotherContractSourceIsRefusedOnLoad(): void
+    {
+        $this->continuedTwice();
+        $this->rewriteJson($this->runPath(), static function (array $run): array {
+            self::assertNotSame('sha256:' . str_repeat('0', 64), $run['carried_revisions'][1]['from_contract_source']['sha256']);
+            $run['carried_revisions'][1]['from_contract_source']['sha256'] = 'sha256:' . str_repeat('0', 64);
+
+            return $run;
+        });
+
+        $this->expectException(RuntimeException::class);
+        $this->expectExceptionMessage('carried_revisions is invalid (entry 1 does not continue from the Contract source the previous entry led to)');
+        (new GovernedRunStore($this->root))->find(self::TASK);
+    }
+
+    /** Two real carries, 1->2 and 2->3, under the human approval of revision 1. */
+    private function continuedTwice(): void
+    {
+        $this->enteredAtBuild();
+        $this->planJson('--add-scope', 'tests/FooTest.php');
+        $first = $this->enterJson();
+        $this->planJson('--add-scope', 'tests/BarTest.php');
+        $second = $this->enterJson();
+        self::assertSame(['continued', 'continued'], [$first['run_transition'], $second['run_transition']]);
     }
 
     public function testAPrunedSessionIsRehydratedWithItsIdentity(): void
@@ -548,6 +765,67 @@ final class CarriedRunContinuationTest extends TestCase
         self::assertSame($before->runId, $this->governedRun()->runId);
         self::assertSame(file_get_contents((new TaskContractStore($this->root))->path(self::TASK)), file_get_contents($this->runFile('contract.json')));
         self::assertSame($snapshot, file_get_contents($this->runFile('carried/rev-001/contract.json')));
+    }
+
+    /** An enter interrupted after run.json leaves the snapshot of revision 1; a further carry still converges. */
+    public function testAFurtherCarryAfterAnEnterInterruptedAfterRunJsonRefreshesTheSnapshot(): void
+    {
+        $this->enteredAtBuild();
+        $revisionOne = (string) file_get_contents($this->runFile('contract.json'));
+        $this->planJson('--add-scope', 'tests/FooTest.php');
+        $this->continueWithoutEnter();
+        self::assertSame($revisionOne, file_get_contents($this->runFile('contract.json')));
+
+        $this->planJson('--add-scope', 'tests/BarTest.php');
+        self::assertSame('continued', $this->enterJson()['run_transition']);
+
+        $revisionThree = (string) file_get_contents((new TaskContractStore($this->root))->path(self::TASK));
+        self::assertSame(3, $this->governedRun()->contractRevision);
+        self::assertSame($revisionThree, file_get_contents($this->runFile('contract.json')));
+        self::assertSame($revisionOne, file_get_contents($this->runFile('carried/rev-001/contract.json')));
+        // The Run never held a snapshot of revision 2, so none is archived under it.
+        self::assertFileDoesNotExist($this->runFile('carried/rev-002/contract.json'));
+        self::assertFileDoesNotExist($this->runFile('carried/rev-002/recall-input.json'));
+
+        // A retried preparation reuses the Run and leaves the snapshot and the archive as they are.
+        $retried = (new WorkflowRunPreparer($this->root))->prepare((new TaskContractStore($this->root))->load(self::TASK), $this->missingMapReadiness());
+        self::assertSame(WorkflowRunPreparationResult::REUSED, $retried->transition);
+        self::assertSame($revisionThree, file_get_contents($this->runFile('contract.json')));
+        self::assertSame($revisionOne, file_get_contents($this->runFile('carried/rev-001/contract.json')));
+        self::assertFileDoesNotExist($this->runFile('carried/rev-002/contract.json'));
+    }
+
+    public function testASnapshotOfNoRevisionTheRunContinuedFromIsStillRefused(): void
+    {
+        $this->enteredAtBuild();
+        $this->planJson('--add-scope', 'tests/FooTest.php');
+        $this->continueWithoutEnter();
+        file_put_contents($this->runFile('contract.json'), "{\"foreign\": true}\n");
+        $this->planJson('--add-scope', 'tests/BarTest.php');
+
+        $this->assertPreparationRefused('does not match the approved Contract source');
+        self::assertSame("{\"foreign\": true}\n", file_get_contents($this->runFile('contract.json')));
+        self::assertFileDoesNotExist($this->runFile('carried/rev-002/contract.json'));
+    }
+
+    /** A chain whose sources do not connect does not vouch for an earlier snapshot. */
+    public function testASnapshotIsNotAcceptedAlongACarriedChainWhoseSourcesDoNotConnect(): void
+    {
+        $this->enteredAtBuild();
+        $revisionOne = (string) file_get_contents($this->runFile('contract.json'));
+        $this->planJson('--add-scope', 'tests/FooTest.php');
+        $this->continueWithoutEnter();
+        $this->planJson('--add-scope', 'tests/BarTest.php');
+        $this->continueWithoutEnter();
+        $this->rewriteJson($this->runPath(), static function (array $run): array {
+            $run['carried_revisions'][1]['from_contract_source']['sha256'] = 'sha256:' . str_repeat('0', 64);
+
+            return $run;
+        });
+
+        // Refused either here or, where the Run store checks source continuity itself, when the Run is read.
+        $this->assertPreparationRefused('Governed Run');
+        self::assertSame($revisionOne, file_get_contents($this->runFile('contract.json')));
     }
 
     public function testALegacyRunDocumentContinuesAndTheRetentionInventoryAcceptsTheResult(): void
@@ -800,6 +1078,68 @@ final class CarriedRunContinuationTest extends TestCase
         $unexpected = (new \ReflectionMethod($command, 'unexpectedFastPathTouchedFiles'))
             ->invoke($command, $contract, (new HumanReviewDiffCollector($this->root))->collect($contract));
         self::assertSame([], $unexpected);
+    }
+
+    /** Baselines left at revision 1 by an enter interrupted after run.json are re-bound by a later continuation. */
+    public function testAFastPathBaselineOfAnEarlierChainRevisionIsReboundAfterAFurtherCarry(): void
+    {
+        $this->fixture(['--tag', 'fast_path'], static function (string $root): void {
+            mkdir($root . '/tests', 0o775, true);
+            file_put_contents($root . '/tests/FooTest.php', "<?php // dirty before the Run\n");
+            file_put_contents($root . '/notes.txt', "outside scope before the Run\n");
+        });
+        $baselinePath = $this->runFile('fast-path-scope-baseline.json');
+        $baseline = json_decode((string) file_get_contents($baselinePath), true, 512, JSON_THROW_ON_ERROR);
+        self::assertSame(1, $baseline['contract_revision']);
+        self::assertArrayHasKey('tests/FooTest.php', $baseline['entries']);
+
+        $this->planJson('--add-scope', 'tests/FooTest.php');
+        $this->continueWithoutEnter();
+        $this->planJson('--add-scope', 'tests/BarTest.php');
+        self::assertSame('continued', $this->enterJson()['run_transition']);
+
+        $rebound = json_decode((string) file_get_contents($baselinePath), true, 512, JSON_THROW_ON_ERROR);
+        self::assertSame(3, $rebound['contract_revision']);
+        self::assertArrayNotHasKey('tests/FooTest.php', $rebound['entries']);
+        self::assertSame($baseline['entries']['notes.txt'], $rebound['entries']['notes.txt']);
+        self::assertSame([], $this->unexpectedFastPathTouchedFiles());
+    }
+
+    public function testAFastPathBaselineOfARevisionOutsideTheCarriedChainStaysUnusable(): void
+    {
+        $this->fixture(['--tag', 'fast_path'], static function (string $root): void {
+            file_put_contents($root . '/notes.txt', "outside scope before the Run\n");
+        });
+        $baselinePath = $this->runFile('fast-path-scope-baseline.json');
+        $this->planJson('--add-scope', 'tests/FooTest.php');
+        $this->continueWithoutEnter();
+        $this->rewriteJson($baselinePath, static function (array $data): array {
+            $data['contract_revision'] = 99;
+
+            return $data;
+        });
+        $this->planJson('--add-scope', 'tests/BarTest.php');
+        self::assertSame('continued', $this->enterJson()['run_transition']);
+
+        self::assertSame(99, json_decode((string) file_get_contents($baselinePath), true, 512, JSON_THROW_ON_ERROR)['contract_revision']);
+        self::assertSame(['notes.txt'], $this->unexpectedFastPathTouchedFiles());
+    }
+
+    /** @return list<string> */
+    private function unexpectedFastPathTouchedFiles(): array
+    {
+        $contract = (new TaskContractStore($this->root))->load(self::TASK);
+        $command = new HostFrontDoorCommand($this->root);
+
+        return (new \ReflectionMethod($command, 'unexpectedFastPathTouchedFiles'))
+            ->invoke($command, $contract, (new HumanReviewDiffCollector($this->root))->collect($contract));
+    }
+
+    /** The carried revision is committed to run.json, then enter stops before it rewrites the Run directory. */
+    private function continueWithoutEnter(): void
+    {
+        $session = (new SessionStore())->load($this->sessionsRoot(), $this->governedRun()->sessionId);
+        (new GovernedRunStore($this->root))->prepare((new TaskContractStore($this->root))->load(self::TASK), $session, $this->root . '/.agent-loop/learning');
     }
 
     private function assertRefusedWithoutChangingTheRun(string $reason): void
@@ -1078,6 +1418,91 @@ final class CarriedRunContinuationTest extends TestCase
         self::assertNotNull($state);
 
         return $state;
+    }
+
+    /**
+     * Start a child process that reads the Run and Contract, touches `$marker`, then calls prepare(); it prints
+     * "prepared" or the refusal and exits 3 on a refusal.
+     *
+     * @return array{resource, array<int, resource>}
+     */
+    private function startChildPrepare(string $marker): array
+    {
+        $script = sprintf(
+            'require %1$s; $c = (new %2$s(%3$s))->load(%4$s); $r = (new %5$s(%3$s))->findForContract($c);'
+            . ' touch(%6$s); try { (new %7$s(%3$s))->prepare($r, $c); echo "prepared"; }'
+            . ' catch (Throwable $e) { echo $e->getMessage(); exit(3); }',
+            var_export(dirname(__DIR__) . '/vendor/autoload.php', true),
+            TaskContractStore::class,
+            var_export($this->root, true),
+            var_export(self::TASK, true),
+            GovernedRunStore::class,
+            var_export($marker, true),
+            ExecutionPlanStore::class,
+        );
+        $process = proc_open([PHP_BINARY, '-r', $script], [1 => ['pipe', 'w'], 2 => ['pipe', 'w']], $pipes);
+        self::assertIsResource($process);
+
+        return [$process, $pipes];
+    }
+
+    /** @param array{resource, array<int, resource>} $child */
+    private function awaitChildWaitingForTheLock(array $child, string $marker): void
+    {
+        [$process] = $child;
+        for ($wait = 0; !is_file($marker) && $wait < 200; ++$wait) {
+            usleep(50_000);
+        }
+        self::assertFileExists($marker, 'the child must read the Run before the lock is released');
+        usleep(500_000);
+        self::assertTrue(proc_get_status($process)['running'], 'prepare() must wait for the Contract mutation lock');
+    }
+
+    /**
+     * @param array{resource, array<int, resource>} $child
+     *
+     * @return array{int, string}
+     */
+    private function finishChild(array $child): array
+    {
+        [$process, $pipes] = $child;
+        $output = stream_get_contents($pipes[1]);
+        stream_get_contents($pipes[2]);
+        fclose($pipes[1]);
+        fclose($pipes[2]);
+        $exit = proc_close($process);
+        self::assertIsString($output);
+
+        return [$exit, $output];
+    }
+
+    private function continuesInSession(?TaskContract $carried, \voku\AgentSession\Session $session): bool
+    {
+        $command = new WorkflowPlanCommand($this->root);
+
+        $continues = (new \ReflectionMethod($command, 'continuesInSession'))->invoke($command, $carried, $session);
+        self::assertIsBool($continues);
+
+        return $continues;
+    }
+
+    /** Whether another open file description can take the Contract mutation lock right now. */
+    private function mutationLockIsFree(): bool
+    {
+        $contractsRoot = realpath((new ProjectLayout($this->root))->contractsRoot());
+        self::assertIsString($contractsRoot);
+        $lock = fopen($contractsRoot . '/.contract-mutation-' . hash('sha256', self::TASK) . '.lock', 'c+b');
+        self::assertIsResource($lock);
+        try {
+            $free = flock($lock, LOCK_EX | LOCK_NB);
+            if ($free) {
+                flock($lock, LOCK_UN);
+            }
+
+            return $free;
+        } finally {
+            fclose($lock);
+        }
     }
 
     private function runPath(): string

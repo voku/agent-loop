@@ -10,7 +10,9 @@ use voku\AgentLoop\GitWorkTree;
 use voku\AgentLoop\ProjectLayout;
 use voku\AgentLoop\Run\CanonicalJson;
 use voku\AgentLoop\Run\GovernedRun;
+use voku\AgentLoop\Run\GovernedRunStore;
 use voku\AgentLoop\Workflow\TaskContract;
+use voku\AgentLoop\Workflow\TaskContractStore;
 
 final readonly class ExecutionPlanStore
 {
@@ -29,13 +31,39 @@ final readonly class ExecutionPlanStore
             throw new RuntimeException('Governed Run does not match the approved Contract for execution planning.');
         }
 
+        // Fast path without the lock: an existing plan is immutable and only ever read back.
         $existing = $this->find($contract->taskId);
         if ($existing !== null) {
-            if (!$existing->isBoundToRun($run)) {
-                throw new RuntimeException('Existing execution plan is not bound to the current governed Run.');
-            }
+            return $this->existingFor($existing, $run);
+        }
 
-            return $existing;
+        return (new TaskContractStore($this->rootPath))->withExecutionPlanLock(
+            $contract->taskId,
+            fn (): ExecutionPlan => $this->prepareLocked($run, $contract),
+        );
+    }
+
+    /**
+     * Re-read the Contract, the Run and the plan under the Contract mutation lock, so a continuation committed
+     * after the caller read `$run` cannot leave a plan bound to the revision the Run has left.
+     */
+    private function prepareLocked(GovernedRun $run, TaskContract $contract): ExecutionPlan
+    {
+        $current = (new TaskContractStore($this->rootPath))->find($contract->taskId);
+        $currentRun = $current === null ? null : (new GovernedRunStore($this->rootPath))->findForContract($current);
+        if ($current === null
+            || $current->toArray() !== $contract->toArray()
+            || $currentRun === null
+            || $currentRun->toArray() !== $run->toArray()) {
+            throw new RuntimeException(sprintf(
+                'Governed Run %s or its Contract changed while its execution plan was prepared; run the command again.',
+                $run->runId,
+            ));
+        }
+
+        $existing = $this->find($contract->taskId);
+        if ($existing !== null) {
+            return $this->existingFor($existing, $run);
         }
         if ($run->executionAnchor !== null) {
             // The plan this Run continued with is gone; a new one would bind a revision nothing anchors to.
@@ -55,6 +83,15 @@ final readonly class ExecutionPlanStore
         $this->write($plan);
 
         return $plan;
+    }
+
+    private function existingFor(ExecutionPlan $existing, GovernedRun $run): ExecutionPlan
+    {
+        if (!$existing->isBoundToRun($run)) {
+            throw new RuntimeException('Existing execution plan is not bound to the current governed Run.');
+        }
+
+        return $existing;
     }
 
     public function find(string $taskId): ?ExecutionPlan

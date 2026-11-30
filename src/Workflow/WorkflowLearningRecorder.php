@@ -115,6 +115,8 @@ final readonly class WorkflowLearningRecorder
         }
 
         $learningRoot = WorkflowLearningRoot::forRun($this->rootPath, $run);
+        // Supplied ids first, so a bad id creates no Finding; the later check still validates the whole root.
+        $this->assertFindingLineage($learningRoot, $findingIds, $run, $session);
         if ($findingInputs !== []) {
             $creator = new FindingCreator();
             $evidence = $this->findingEvidence($boundary, $reviewSha256);

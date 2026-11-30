@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace voku\AgentLoop\Workflow;
 
+use LogicException;
 use Throwable;
 use voku\AgentLoop\PathResolver;
 use voku\AgentLoop\Run\GovernedRunStore;
@@ -20,6 +21,25 @@ final readonly class WorkflowDecisionCardFactory
 {
     public const string NOT_RUN = 'not_run';
     public const string UNKNOWN = 'unknown';
+
+    /**
+     * Every choice id a card can offer, per card (#1355). A choice outside this catalog is refused
+     * when the card is built, so each new choice is declared here, where
+     * WorkflowDecisionCardServiceMapTest requires a typed method or an explicit classification for it.
+     * Any decision type without its own card renders the human_authority choices.
+     *
+     * @var array<string, list<string>>
+     */
+    public const array CHOICE_IDS = [
+        'contract_approval' => ['approve', 'request_changes', 'reject'],
+        'review_acknowledgement' => ['acknowledge', 'inspect', 'gate_action'],
+        'learning_disposition' => ['no_durable_learning', 'findings_recorded', 'follow_up_required', 'gate_action'],
+        'execution_attention' => ['answer_then_resolve', 'resolve_to_rework', 'fix_then_resolve', 'resolve', 'inspect'],
+        'risk_acceptance' => ['accept_risk', 'fix_blocker'],
+        'contract_rejection' => ['replan', 'keep_blocked', 'retire'],
+        'contract_supersession' => ['supersede', 'stop'],
+        'human_authority' => ['keep_completed', 'reopen', 'perform_action'],
+    ];
 
     public function __construct(private string $rootPath, private WorkflowPresentationLanguage $language)
     {
@@ -124,15 +144,15 @@ final readonly class WorkflowDecisionCardFactory
                 'review' => $review,
             ],
             [
-                $this->choice('approve', $this->t('Approve', 'Freigeben'), $this->t(
+                $this->choice('contract_approval', 'approve', $this->t('Approve', 'Freigeben'), $this->t(
                     'Work may begin within the described scope. Without an explicit selection the profile defaults to standard: independent correctness and blindspot reviews. Surgical has one fresh review. After approval, select a different profile before the first enter fixes it; consider technical and user impact and uncertainty.',
                     'Die Arbeit darf innerhalb des beschriebenen Scope beginnen. Ohne ausdrückliche Auswahl gilt standard: unabhängige Correctness- und Blindspot-Reviews. Surgical hat ein Review in frischem Kontext. Ein anderes Profil nach der Freigabe wählen, bevor das erste enter es festlegt; technische Auswirkungen, Auswirkungen auf Nutzer und Unsicherheit berücksichtigen.',
                 ), $presentation->action === '' ? null : $presentation->action),
-                $this->choice('request_changes', $this->t('Request changes', 'Änderungen anfordern'), $this->t(
+                $this->choice('contract_approval', 'request_changes', $this->t('Request changes', 'Änderungen anfordern'), $this->t(
                     'Describe what must change. The Contract remains unapproved until a revised version is presented and explicitly approved.',
                     'Beschreibe die nötigen Änderungen. Der Contract bleibt nicht freigegeben, bis eine neue Revision vorgelegt und ausdrücklich freigegeben wird.',
                 ), 'agent-loop workflow request-changes ' . $contract->taskId . ' --revision ' . $contract->revision . ' --by <actor> --reason <reason>'),
-                $this->choice('reject', $this->t('Reject', 'Ablehnen'), $this->t(
+                $this->choice('contract_approval', 'reject', $this->t('Reject', 'Ablehnen'), $this->t(
                     'Record a rejection and reason. The task stays blocked; only a human may decide to re-plan it.',
                     'Die Ablehnung mit Begründung festhalten. Die Aufgabe bleibt blockiert; nur ein Mensch darf entscheiden, sie neu zu planen.',
                 ), 'agent-loop workflow reject ' . $contract->taskId . ' --revision ' . $contract->revision . ' --by <actor> --reason <reason>'),
@@ -288,8 +308,8 @@ final readonly class WorkflowDecisionCardFactory
                 }
                 // Same template RunPolicyEvaluator routes for an unacknowledged report.
                 $choices = [
-                    $this->choice('acknowledge', $this->t('Acknowledge', 'Bestätigen'), $this->t('Bind the acknowledgement to this report digest.', 'Die Bestätigung an diesen Bericht-Digest binden.'), $digest === null ? null : 'agent-loop finish ' . $taskId . ' --reviewed-report-sha256 ' . $digest . ' --by <actor>'),
-                    $this->choice('inspect', $this->t('Inspect first', 'Erst ansehen'), $this->t('Open the report presentation; no decision is recorded.', 'Die Bericht-Darstellung öffnen; keine Entscheidung wird festgehalten.'), 'agent-loop workflow review ' . $taskId),
+                    $this->choice('review_acknowledgement', 'acknowledge', $this->t('Acknowledge', 'Bestätigen'), $this->t('Bind the acknowledgement to this report digest.', 'Die Bestätigung an diesen Bericht-Digest binden.'), $digest === null ? null : 'agent-loop finish ' . $taskId . ' --reviewed-report-sha256 ' . $digest . ' --by <actor>'),
+                    $this->choice('review_acknowledgement', 'inspect', $this->t('Inspect first', 'Erst ansehen'), $this->t('Open the report presentation; no decision is recorded.', 'Die Bericht-Darstellung öffnen; keine Entscheidung wird festgehalten.'), 'agent-loop workflow review ' . $taskId),
                 ];
                 break;
             case 'learning_disposition':
@@ -317,7 +337,7 @@ final readonly class WorkflowDecisionCardFactory
                 ];
                 $choices = [];
                 foreach ($allowed as $disposition) {
-                    $choices[] = $this->choice($disposition, $disposition, $effects[$disposition] ?? $disposition, $commands[$disposition] ?? null);
+                    $choices[] = $this->choice('learning_disposition', $disposition, $disposition, $effects[$disposition] ?? $disposition, $commands[$disposition] ?? null);
                 }
                 break;
             case 'execution_attention':
@@ -337,7 +357,7 @@ final readonly class WorkflowDecisionCardFactory
                             sprintf('The %s stage needs a clarification. Answer it with --response, then the %s stage runs again with your answer.', $stage, $next),
                             sprintf('Die Stage %s braucht eine Klärung. Beantworte sie mit --response; danach läuft die Stage %s mit deiner Antwort erneut.', $stage, $next),
                         );
-                        $choice = $this->choice('answer_then_resolve', $this->t('Answer, then resolve', 'Antworten, dann auflösen'), $this->t('Record your answer with the resolution; the stage receives it.', 'Deine Antwort mit der Auflösung festhalten; die Stage erhält sie.'), $action . ' --response "<answer>"');
+                        $choice = $this->choice('execution_attention', 'answer_then_resolve', $this->t('Answer, then resolve', 'Antworten, dann auflösen'), $this->t('Record your answer with the resolution; the stage receives it.', 'Deine Antwort mit der Auflösung festhalten; die Stage erhält sie.'), $action . ' --response "<answer>"');
                         break;
                     case 'review_changes_required':
                     case 'validation_conflict':
@@ -345,21 +365,21 @@ final readonly class WorkflowDecisionCardFactory
                             sprintf('The %s stage stopped (%s) after its repair rounds. Resolving returns the pipeline to the %s stage for rework.', $stage, $kind, $next),
                             sprintf('Die Stage %s hat nach ihren Reparaturrunden angehalten (%s). Das Auflösen schickt die Pipeline zur Überarbeitung zurück in die Stage %s.', $stage, $kind, $next),
                         );
-                        $choice = $this->choice('resolve_to_rework', $this->t('Resolve and rework', 'Auflösen und überarbeiten'), $this->t(sprintf('Record the resolution; the pipeline continues at %s.', $next), sprintf('Die Auflösung festhalten; die Pipeline macht bei %s weiter.', $next)), $action);
+                        $choice = $this->choice('execution_attention', 'resolve_to_rework', $this->t('Resolve and rework', 'Auflösen und überarbeiten'), $this->t(sprintf('Record the resolution; the pipeline continues at %s.', $next), sprintf('Die Auflösung festhalten; die Pipeline macht bei %s weiter.', $next)), $action);
                         break;
                     case 'runner_failed':
                         $summary = $this->t(
                             sprintf('The %s stage failed. Fix the reported cause, then resolve; the %s stage runs again.', $stage, $next),
                             sprintf('Die Stage %s ist fehlgeschlagen. Behebe die gemeldete Ursache und löse dann auf; die Stage %s läuft erneut.', $stage, $next),
                         );
-                        $choice = $this->choice('fix_then_resolve', $this->t('Fix the cause, then resolve', 'Ursache beheben, dann auflösen'), $this->t('Repair what the stage reports, then record the resolution.', 'Beheben, was die Stage meldet, und dann die Auflösung festhalten.'), $action);
+                        $choice = $this->choice('execution_attention', 'fix_then_resolve', $this->t('Fix the cause, then resolve', 'Ursache beheben, dann auflösen'), $this->t('Repair what the stage reports, then record the resolution.', 'Beheben, was die Stage meldet, und dann die Auflösung festhalten.'), $action);
                         break;
                     default:
                         $summary = $this->t(
                             sprintf('The %s stage stopped (%s). Resolving records your handling; the %s stage runs again.', $stage, $kind, $next),
                             sprintf('Die Stage %s hat angehalten (%s). Das Auflösen hält deine Bearbeitung fest; die Stage %s läuft erneut.', $stage, $kind, $next),
                         );
-                        $choice = $this->choice('resolve', $this->t('Resolve', 'Auflösen'), $this->t('Record the resolution of this exact Attention.', 'Die Auflösung genau dieser Attention festhalten.'), $action);
+                        $choice = $this->choice('execution_attention', 'resolve', $this->t('Resolve', 'Auflösen'), $this->t('Record the resolution of this exact Attention.', 'Die Auflösung genau dieser Attention festhalten.'), $action);
                 }
                 $message = is_string($subject['message'] ?? null) ? $subject['message'] : '';
                 // Only a deterministic stage's own check output becomes card text; an agent stage's
@@ -379,7 +399,7 @@ final readonly class WorkflowDecisionCardFactory
                 );
                 $choices = [
                     $choice,
-                    $this->choice('inspect', $this->t('Inspect first', 'Erst ansehen'), $this->t('Show the pipeline state and the full Attention message; no decision is recorded.', 'Den Pipeline-Zustand und die vollständige Attention-Meldung zeigen; keine Entscheidung wird festgehalten.'), 'agent-loop pipeline status ' . $taskId . ' --format=json'),
+                    $this->choice('execution_attention', 'inspect', $this->t('Inspect first', 'Erst ansehen'), $this->t('Show the pipeline state and the full Attention message; no decision is recorded.', 'Den Pipeline-Zustand und die vollständige Attention-Meldung zeigen; keine Entscheidung wird festgehalten.'), 'agent-loop pipeline status ' . $taskId . ' --format=json'),
                 ];
                 break;
             case 'risk_acceptance':
@@ -388,8 +408,8 @@ final readonly class WorkflowDecisionCardFactory
                 $outOfScope = [$this->t('Fixing the blocker.', 'Den Blocker beheben.')];
                 $authorizes = $this->t('Accepting records your name and reason for closing despite the blocker.', 'Die Akzeptanz hält deinen Namen und Grund fest, trotz Blocker abzuschließen.');
                 $choices = [
-                    $this->choice('accept_risk', $this->t('Accept risk', 'Risiko akzeptieren'), $this->t('Close with the named risk recorded.', 'Mit festgehaltenem Risiko abschließen.'), $action),
-                    $this->choice('fix_blocker', $this->t('Fix the blocker', 'Blocker beheben'), $this->t('Leave the task open and repair the blocker first.', 'Die Aufgabe offen lassen und zuerst den Blocker beheben.'), null),
+                    $this->choice('risk_acceptance', 'accept_risk', $this->t('Accept risk', 'Risiko akzeptieren'), $this->t('Close with the named risk recorded.', 'Mit festgehaltenem Risiko abschließen.'), $action),
+                    $this->choice('risk_acceptance', 'fix_blocker', $this->t('Fix the blocker', 'Blocker beheben'), $this->t('Leave the task open and repair the blocker first.', 'Die Aufgabe offen lassen und zuerst den Blocker beheben.'), null),
                 ];
                 break;
             case 'contract_rejection':
@@ -413,18 +433,18 @@ final readonly class WorkflowDecisionCardFactory
                     'Neu planen hält fest, dass ein Mensch nach der Ablehnung weitermachen will; es entsteht eine nicht freigegebene Kandidaten-Revision, die eigens freigegeben werden muss.',
                 );
                 $choices = [
-                    $this->choice('replan', $this->t('Re-plan', 'Neu planen'), $this->t(
+                    $this->choice('contract_rejection', 'replan', $this->t('Re-plan', 'Neu planen'), $this->t(
                         'Plan a new candidate revision bound to the rejected revision; nothing is approved.',
                         'Eine neue Kandidaten-Revision planen, gebunden an die abgelehnte Revision; nichts wird freigegeben.',
                     ), $revision === null ? null : 'agent-loop workflow plan ' . $taskId . ' --supersede --replan-rejected ' . $revision . ' --by <named-human> --file <path> --goal <goal> --validation <validation>'),
-                    $this->choice('keep_blocked', $this->t('Keep it blocked', 'Blockiert lassen'), $this->t(
+                    $this->choice('contract_rejection', 'keep_blocked', $this->t('Keep it blocked', 'Blockiert lassen'), $this->t(
                         'Record nothing; the task stays blocked and no agent continues it.',
                         'Nichts festhalten; die Aufgabe bleibt blockiert und kein Agent setzt sie fort.',
                     ), null),
                 ];
                 if ($revision !== null && ($subject['contract_retirable'] ?? null) === true) {
                     $runRetirable = ($subject['governed_run_retirable'] ?? null) === true;
-                    $choices[] = $this->choice('retire', $this->t('Retire the task', 'Die Aufgabe beenden'), $this->t(
+                    $choices[] = $this->choice('contract_rejection', 'retire', $this->t('Retire the task', 'Die Aufgabe beenden'), $this->t(
                         'Retire the rejected revision as abandoned; the task ends here and cannot be re-planned.' . ($runRetirable ? ' The open governed Run is retired too.' : ''),
                         'Die abgelehnte Revision als aufgegeben beenden; die Aufgabe endet hier und kann nicht neu geplant werden.' . ($runRetirable ? ' Der offene governed Run wird mit beendet.' : ''),
                     ), 'agent-loop workflow retire ' . $taskId . ' --revision ' . $revision . ' --status abandoned --reason <reason> --by <named-human>');
@@ -441,8 +461,8 @@ final readonly class WorkflowDecisionCardFactory
                 $mayChange = $this->stringList($subject['scope'] ?? []);
                 $authorizes = $this->t('Superseding creates a new candidate revision that still needs explicit approval.', 'Die Überarbeitung erzeugt eine neue Kandidaten-Revision, die weiterhin ausdrücklich freigegeben werden muss.');
                 $choices = [
-                    $this->choice('supersede', $this->t('Revise', 'Überarbeiten'), $this->t('Plan a new revision; nothing is approved yet.', 'Eine neue Revision planen; noch wird nichts freigegeben.'), $action),
-                    $this->choice('stop', $this->t('Stop', 'Anhalten'), $this->t('Keep the current revision and stop work.', 'Die aktuelle Revision behalten und die Arbeit anhalten.'), null),
+                    $this->choice('contract_supersession', 'supersede', $this->t('Revise', 'Überarbeiten'), $this->t('Plan a new revision; nothing is approved yet.', 'Eine neue Revision planen; noch wird nichts freigegeben.'), $action),
+                    $this->choice('contract_supersession', 'stop', $this->t('Stop', 'Anhalten'), $this->t('Keep the current revision and stop work.', 'Die aktuelle Revision behalten und die Arbeit anhalten.'), null),
                 ];
                 break;
             default:
@@ -461,11 +481,11 @@ final readonly class WorkflowDecisionCardFactory
                     );
                     $outOfScope = [$this->t('Reconstructing a Contract, Run or verification receipt for the earlier work.', 'Einen Contract, Run oder Verifikationsbeleg für die frühere Arbeit nachbauen.')];
                     $choices = [
-                        $this->choice('keep_completed', $this->t('Keep as completed', 'Als erledigt behalten'), $this->t(
+                        $this->choice('human_authority', 'keep_completed', $this->t('Keep as completed', 'Als erledigt behalten'), $this->t(
                             'Archive the card as completed work; agent-loop stops asking about it. Restoring the card reopens the question.',
                             'Die Karte als erledigte Arbeit archivieren; agent-loop fragt nicht mehr danach. Wiederherstellen der Karte öffnet die Frage erneut.',
                         ), 'agent-loop board card archive ' . $taskId . ' --disposition=completed'),
-                        $this->choice('reopen', $this->t('Reopen', 'Wieder öffnen'), $this->t(
+                        $this->choice('human_authority', 'reopen', $this->t('Reopen', 'Wieder öffnen'), $this->t(
                             'Move the card back to DOING, then plan a new Contract with agent-loop workflow plan; it needs its own approval.',
                             'Die Karte zurück nach DOING verschieben, dann mit agent-loop workflow plan einen neuen Contract planen; er braucht eine eigene Freigabe.',
                         ), 'agent-loop board card move ' . $taskId . ' --to=DOING'),
@@ -474,13 +494,13 @@ final readonly class WorkflowDecisionCardFactory
                 }
                 $unknown[] = $this->t('The owner provides no typed subject for this gate.', 'Der Owner liefert für dieses Gate keinen typisierten Gegenstand.');
                 $authorizes = $this->t('Only the action below; nothing else is approved.', 'Nur die Aktion unten; sonst wird nichts genehmigt.');
-                $choices = [$this->choice('perform_action', $this->t('Perform the action', 'Aktion ausführen'), $this->t('Run the owner action as written.', 'Die Owner-Aktion wie angegeben ausführen.'), $action)];
+                $choices = [$this->choice('human_authority', 'perform_action', $this->t('Perform the action', 'Aktion ausführen'), $this->t('Run the owner action as written.', 'Die Owner-Aktion wie angegeben ausführen.'), $action)];
         }
 
         // These two card types can sit behind a decision_required gate that another
         // owner raised (e.g. a stopped execution contract); show that gate's action too.
         if (in_array($type, ['review_acknowledgement', 'learning_disposition'], true) && $action !== '') {
-            $choices[] = $this->choice('gate_action', $this->t('Resolve the reported gate', 'Das gemeldete Gate auflösen'), $this->t('The owner reports this action as the current human gate.', 'Der Owner meldet diese Aktion als aktuelles menschliches Gate.'), $this->commandOrNull($action, $unknown));
+            $choices[] = $this->choice($type, 'gate_action', $this->t('Resolve the reported gate', 'Das gemeldete Gate auflösen'), $this->t('The owner reports this action as the current human gate.', 'Der Owner meldet diese Aktion als aktuelles menschliches Gate.'), $this->commandOrNull($action, $unknown));
         }
         foreach ($choices as $index => $choice) {
             if ($choice['command'] !== null && $choice['command'] === $action) {
@@ -658,8 +678,12 @@ final readonly class WorkflowDecisionCardFactory
     }
 
     /** @return array{id: string, label: string, effect: string, command: string|null} */
-    private function choice(string $id, string $label, string $effect, ?string $command): array
+    private function choice(string $card, string $id, string $label, string $effect, ?string $command): array
     {
+        if (!in_array($id, self::CHOICE_IDS[$card] ?? [], true)) {
+            throw new LogicException(sprintf('Decision card %s offers choice %s, which WorkflowDecisionCardFactory::CHOICE_IDS does not declare.', $card, $id));
+        }
+
         return ['id' => $id, 'label' => $label, 'effect' => $effect, 'command' => $command];
     }
 

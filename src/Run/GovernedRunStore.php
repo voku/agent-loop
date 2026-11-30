@@ -598,14 +598,14 @@ final class GovernedRunStore
     /**
      * Keep the Run-directory Contract snapshot and Recall input of the revision the Run leaves, so the Run
      * stays explainable once both are rewritten for the carried revision. Idempotent for a retried continuation.
+     *
+     * An artifact that is not of the revision the Run leaves is not archived under that revision: an enter
+     * interrupted after run.json leaves the snapshot of an earlier revision, which its own archive already keeps.
      */
     private function archiveContinuedSnapshot(GovernedRun $run): void
     {
         $layout = new ProjectLayout($this->rootPath);
         $directory = $layout->runDirectory($run->taskId, self::continuedSnapshotDirectory($run->contractRevision));
-        if (!is_dir($directory) && !mkdir($directory, 0o775, true) && !is_dir($directory)) {
-            throw new RuntimeException('Unable to create governed Run continuation archive: ' . $directory);
-        }
         foreach (['contract.json', 'recall-input.json'] as $name) {
             $source = $layout->runFile($run->taskId, $name);
             if (!is_file($source)) {
@@ -614,6 +614,12 @@ final class GovernedRunStore
             $contents = file_get_contents($source);
             if (!is_string($contents)) {
                 throw new RuntimeException('Unable to read governed Run artifact for its continuation archive: ' . $source);
+            }
+            if (!hash_equals($run->contractSource['sha256'], self::artifactContractDigest($name, $contents))) {
+                continue;
+            }
+            if (!is_dir($directory) && !mkdir($directory, 0o775, true) && !is_dir($directory)) {
+                throw new RuntimeException('Unable to create governed Run continuation archive: ' . $directory);
             }
             $target = $directory . '/' . $name;
             if (is_file($target)) {
@@ -630,6 +636,21 @@ final class GovernedRunStore
                 throw new RuntimeException('Unable to write governed Run continuation archive: ' . $target);
             }
         }
+    }
+
+    /**
+     * The Contract source digest a Run artifact belongs to: the snapshot's own digest, or the digest the Recall
+     * input names. An empty string for a Recall input that names none, so it matches no source.
+     */
+    private static function artifactContractDigest(string $name, string $contents): string
+    {
+        if ($name === 'contract.json') {
+            return 'sha256:' . hash('sha256', $contents);
+        }
+        $input = json_decode($contents, true);
+        $digest = is_array($input) && is_array($input['contract'] ?? null) ? ($input['contract']['sha256'] ?? null) : null;
+
+        return is_string($digest) ? $digest : '';
     }
 
     /** Run-relative directory that keeps the Run's snapshot of `$revision` after the Run continued past it. */
@@ -811,7 +832,8 @@ final class GovernedRunStore
 
     /**
      * Read the continuation lineage, absent from a Run that never continued. Each entry must lead from the
-     * previous one's revision, the last to the Run's own, and none may claim a new human approval.
+     * previous one's revision and Contract source under the same approval tuple, the last to the Run's own,
+     * and none may claim a new human approval.
      *
      * @param array<string, mixed> $data
      * @param array{path: string, sha256: string} $source
@@ -865,8 +887,18 @@ final class GovernedRunStore
             if (!$isStringList($entry['scope_added'] ?? null) || !$isStringList($entry['patterns'] ?? null)) {
                 throw $invalid('entry ' . $index . ' must list the scope it added and the globs that admitted it');
             }
-            if ($previous !== null && ($previous['to_contract_revision'] !== $from || $previous['approval']['revision'] !== $approvedRevision)) {
+            $fromSource = $this->decodedSource($entry['from_contract_source'] ?? null, 'carried_revisions.' . $index . '.from_contract_source', $path);
+            $entryApproval = [
+                'revision' => $approvedRevision,
+                'approved_by' => PersistedJson::requiredString($approval, 'approved_by', $context . '.approval'),
+                'approved_at' => PersistedJson::requiredString($approval, 'approved_at', $context . '.approval'),
+                'recorded_by' => $recordedBy,
+            ];
+            if ($previous !== null && ($previous['to_contract_revision'] !== $from || $previous['approval'] !== $entryApproval)) {
                 throw $invalid('entry ' . $index . ' does not continue the previous entry under the same approval');
+            }
+            if ($previous !== null && $previous['to_contract_source'] !== $fromSource) {
+                throw $invalid('entry ' . $index . ' does not continue from the Contract source the previous entry led to');
             }
             if (PersistedJson::requiredString($entry, 'session_id', $context) !== $sessionId) {
                 throw $invalid('entry ' . $index . ' names another Session');
@@ -877,15 +909,10 @@ final class GovernedRunStore
             $patterns = $entry['patterns'];
             $previous = [
                 'from_contract_revision' => $from,
-                'from_contract_source' => $this->decodedSource($entry['from_contract_source'] ?? null, 'carried_revisions.' . $index . '.from_contract_source', $path),
+                'from_contract_source' => $fromSource,
                 'to_contract_revision' => $to,
                 'to_contract_source' => $this->decodedSource($entry['to_contract_source'] ?? null, 'carried_revisions.' . $index . '.to_contract_source', $path),
-                'approval' => [
-                    'revision' => $approvedRevision,
-                    'approved_by' => PersistedJson::requiredString($approval, 'approved_by', $context . '.approval'),
-                    'approved_at' => PersistedJson::requiredString($approval, 'approved_at', $context . '.approval'),
-                    'recorded_by' => $recordedBy,
-                ],
+                'approval' => $entryApproval,
                 'scope_added' => $scopeAdded,
                 'patterns' => $patterns,
                 'added_by' => PersistedJson::requiredString($entry, 'added_by', $context),
