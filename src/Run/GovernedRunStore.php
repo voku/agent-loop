@@ -143,6 +143,28 @@ final class GovernedRunStore
     }
 
     /**
+     * Whether the task's governed Run is bound to Session `$sessionId` and either will continue to `$carried`
+     * (see continuesCarriedRun()) or is already bound to it (see findForContract()), because enter continued it.
+     * The decision reads run.json once, so a continuation committed concurrently cannot change it between reads.
+     * This does not read the Session itself.
+     *
+     * @throws RuntimeException when `$carried` only carries an approval and may not succeed the Run
+     */
+    public function continuesInSession(TaskContract $carried, string $sessionId): bool
+    {
+        $run = $this->find($carried->taskId);
+        if ($run === null || $run->sessionId !== $sessionId) {
+            return false;
+        }
+        if ($run->contractRevision === $carried->revision) {
+            return $run->contractSource === $this->contractSource($carried);
+        }
+
+        return $carried->revision > $run->contractRevision
+            && $this->continuation($run, $carried) !== null;
+    }
+
+    /**
      * Whether `$contract`, a revision newer than `$run`'s, continues that open Run (#1263): it only carries
      * the human approval the Run already works under and adds focused test files. Execution stays bound to
      * the Run's plan; nothing records a new human approval.
@@ -766,6 +788,20 @@ final class GovernedRunStore
         }
     }
 
+    /**
+     * Read the run.json at $path - a current or an archived Run - with the same checks find() applies, so a
+     * read-only consumer such as RunRetentionInventory accepts exactly what the store loads.
+     */
+    public function readAt(string $path, string $expectedTaskId): GovernedRun
+    {
+        $contents = file_get_contents($path);
+        if (!is_string($contents)) {
+            throw new RuntimeException('Unable to read governed Run artifact: ' . $path);
+        }
+
+        return $this->decode($contents, $path, $expectedTaskId);
+    }
+
     private function decode(string $json, string $path, string $expectedTaskId): GovernedRun
     {
         try {
@@ -792,13 +828,21 @@ final class GovernedRunStore
         if (array_key_exists('execution_anchor', $data)) {
             $value = $data['execution_anchor'];
             $anchorRevision = is_array($value) ? ($value['contract_revision'] ?? null) : null;
-            if ($carriedRevisions === [] || !is_array($value) || !is_int($anchorRevision) || $anchorRevision < 1 || $anchorRevision > $carriedRevisions[array_key_last($carriedRevisions)]['from_contract_revision']) {
+            // The anchor is the revision some continuation left, which is not necessarily the first (#1358).
+            $anchoredEntries = array_values(array_filter(
+                $carriedRevisions,
+                static fn (array $entry): bool => $entry['from_contract_revision'] === $anchorRevision,
+            ));
+            if (!is_array($value) || $anchoredEntries === []) {
                 throw new RuntimeException('Governed Run execution_anchor must name a revision the Run continued from in ' . $path . '.');
             }
             $anchor = [
-                'contract_revision' => $anchorRevision,
+                'contract_revision' => $anchoredEntries[0]['from_contract_revision'],
                 'contract_source' => $this->decodedSource($value['contract_source'] ?? null, 'execution_anchor.contract_source', $path),
             ];
+            if ($anchor['contract_source'] !== $anchoredEntries[0]['from_contract_source']) {
+                throw new RuntimeException('Governed Run execution_anchor must name a revision the Run continued from with the Contract source it continued from in ' . $path . '.');
+            }
         }
 
         return new GovernedRun(

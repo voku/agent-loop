@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace voku\AgentLoop\Tests;
 
 use DateTimeImmutable;
+use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 use RecursiveDirectoryIterator;
 use RecursiveIteratorIterator;
@@ -165,6 +166,87 @@ final class RunRetentionInventoryTest extends TestCase
         self::assertSame(30, $report['policy']['minimum_age_days']);
         self::assertSame([], $report['records']);
         self::assertSame($before, $this->snapshot());
+    }
+
+    /** @return iterable<string, array{\Closure(array<string, mixed>): array<string, mixed>}> */
+    public static function runDocumentsTheStoreRefuses(): iterable
+    {
+        yield 'explicit null carried_revisions' => [static fn (array $run): array => ['carried_revisions' => null, 'execution_anchor' => null] + $run];
+        yield 'explicit null execution_anchor' => [static fn (array $run): array => ['execution_anchor' => null] + $run];
+        yield 'malformed carried entry' => [static function (array $run): array {
+            $run['carried_revisions'][0]['new_human_approval'] = true;
+
+            return $run;
+        }];
+        yield 'anchor with another source' => [static function (array $run): array {
+            $run['execution_anchor']['contract_source']['sha256'] = 'sha256:' . str_repeat('0', 64);
+
+            return $run;
+        }];
+        yield 'absolute learning_root' => [static fn (array $run): array => ['learning_root' => '/outside/learning'] + $run];
+    }
+
+    /** #1358: the inventory reports invalid exactly what GovernedRunStore refuses to load. */
+    #[DataProvider('runDocumentsTheStoreRefuses')]
+    public function testARunDocumentTheStoreRefusesIsInvalidAsCurrentAndAsHistory(\Closure $change): void
+    {
+        $records = $this->inspectContinuedRun($change($this->continuedRunDocument()));
+
+        self::assertCount(2, $records);
+        foreach ($records as $record) {
+            self::assertSame('invalid', $record['run_document'], $record['scope']);
+            self::assertContains('invalid_run_identity_or_schema', $record['reasons']);
+            self::assertNull($record['run_id']);
+        }
+    }
+
+    public function testAValidContinuedRunDocumentIsValidAsCurrentAndAsHistory(): void
+    {
+        $records = $this->inspectContinuedRun($this->continuedRunDocument());
+
+        self::assertCount(2, $records);
+        foreach ($records as $record) {
+            self::assertSame('valid', $record['run_document'], $record['scope']);
+            self::assertNotContains('invalid_run_identity_or_schema', $record['reasons']);
+            self::assertSame('run:ITP-70:continued', $record['run_id']);
+        }
+    }
+
+    /**
+     * @param array<string, mixed> $document
+     *
+     * @return list<array{scope: string, run_document: string, run_id: string|null, reasons: list<string>}>
+     */
+    private function inspectContinuedRun(array $document): array
+    {
+        $layout = new ProjectLayout($this->root);
+        $this->writeJson($layout->runRoot('ITP-70') . '/run.json', $document);
+        $this->writeJson($layout->runHistoryRoot('ITP-70') . '/old-run/run.json', $document);
+        $records = (new RunRetentionInventory($this->root))->inspect()['records'];
+        self::assertSame(['current', 'history'], array_column($records, 'scope'));
+
+        return $records;
+    }
+
+    /**
+     * A Run continued once, from revision 1 to 2, whose execution stays anchored to revision 1.
+     *
+     * @return array<string, mixed>
+     */
+    private function continuedRunDocument(): array
+    {
+        $from = ['path' => 'contracts/ITP-70/contract.r1.json', 'sha256' => 'sha256:' . str_repeat('a', 64)];
+        $to = ['path' => 'contracts/ITP-70/contract.json', 'sha256' => 'sha256:' . str_repeat('b', 64)];
+
+        return ['contract_revision' => 2, 'contract_source' => $to, 'execution_anchor' => ['contract_revision' => 1, 'contract_source' => $from],
+            'carried_revisions' => [[
+                'from_contract_revision' => 1, 'from_contract_source' => $from,
+                'to_contract_revision' => 2, 'to_contract_source' => $to,
+                'approval' => ['revision' => 1, 'approved_by' => 'lars', 'approved_at' => '2020-01-01T00:00:00+00:00', 'recorded_by' => null],
+                'scope_added' => ['tests/FooTest.php'], 'patterns' => ['tests/**/*Test.php'], 'added_by' => 'planner',
+                'session_id' => 'session:fixture', 'continued_at' => '2020-01-02T00:00:00+00:00', 'new_human_approval' => false,
+            ]],
+        ] + $this->runDocument('ITP-70', 'run:ITP-70:continued');
     }
 
     /** @return array<string, mixed> */

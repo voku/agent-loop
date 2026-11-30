@@ -565,6 +565,50 @@ final class CarriedRunContinuationTest extends TestCase
         self::assertSame($before->sessionId, $this->governedRun()->sessionId);
     }
 
+    /** The keep-the-Session decision is made on one run.json snapshot, before and after enter continues the Run. */
+    public function testTheStoreDecidesWhetherTheRunContinuesInTheSessionFromOneSnapshot(): void
+    {
+        $before = $this->enteredAtBuild();
+        $runs = new GovernedRunStore($this->root);
+        $this->planJson('--add-scope', 'tests/FooTest.php');
+        $carried = (new TaskContractStore($this->root))->load(self::TASK);
+
+        self::assertSame(1, $this->governedRun()->contractRevision);
+        self::assertTrue($runs->continuesInSession($carried, $before->sessionId));
+        self::assertFalse($runs->continuesInSession($carried, 'OTHER-SESSION'));
+
+        self::assertSame('continued', $this->enterJson()['run_transition']);
+        self::assertSame(2, $this->governedRun()->contractRevision);
+        self::assertTrue($runs->continuesInSession($carried, $before->sessionId));
+        self::assertFalse($runs->continuesInSession($carried, 'OTHER-SESSION'));
+
+        // A Run at the carried revision number but from another Contract source is not bound to `$carried`.
+        $this->rewriteJson($this->runPath(), static function (array $run): array {
+            $run['contract_source']['sha256'] = 'sha256:' . str_repeat('0', 64);
+            $run['carried_revisions'][0]['to_contract_source'] = $run['contract_source'];
+
+            return $run;
+        });
+        self::assertSame(2, $this->governedRun()->contractRevision);
+        self::assertFalse($runs->continuesInSession($carried, $before->sessionId));
+
+        unlink($runs->path(self::TASK));
+        self::assertFalse($runs->continuesInSession($carried, $before->sessionId));
+    }
+
+    /** A successor with its own human approval does not continue the Run, so the Session is not kept. */
+    public function testTheStoreDoesNotKeepTheSessionForARevisionThatReplacesTheRun(): void
+    {
+        $before = $this->enteredAtBuild();
+        $this->planJson('--add-scope', 'src/Bar.php');
+        $this->approve(2);
+        $successor = (new TaskContractStore($this->root))->load(self::TASK);
+
+        self::assertFalse($successor->hasCarriedApproval());
+        self::assertSame(1, $this->governedRun()->contractRevision);
+        self::assertFalse((new GovernedRunStore($this->root))->continuesInSession($successor, $before->sessionId));
+    }
+
     public function testScopeGrowthInvalidatesTheSnapshotAndTheReviewAcknowledgement(): void
     {
         $run = $this->enteredAtBuild();
@@ -1541,5 +1585,72 @@ final class CarriedRunContinuationTest extends TestCase
         }
 
         return trim(implode("\n", $output));
+    }
+
+    // #1358: the execution anchor must be the revision and Contract source one continuation left.
+
+    public function testAnExecutionAnchorNamingNoRevisionTheRunContinuedFromIsRefusedOnLoad(): void
+    {
+        $this->enteredAtBuild();
+        $this->planJson('--add-scope', 'tests/FooTest.php');
+        $this->planJson('--add-scope', 'tests/BarTest.php');
+        $this->enterJson();
+        $this->planJson('--add-scope', 'tests/BazTest.php');
+        $this->enterJson();
+        self::assertSame([1, 3], array_column($this->governedRun()->carriedRevisions, 'from_contract_revision'));
+        // Revision 2 lies inside the chain's range, but no continuation left it.
+        $this->rewriteJson($this->runPath(), static function (array $run): array {
+            $run['execution_anchor']['contract_revision'] = 2;
+
+            return $run;
+        });
+
+        $this->expectException(RuntimeException::class);
+        $this->expectExceptionMessage('Governed Run execution_anchor must name a revision the Run continued from in ');
+        (new GovernedRunStore($this->root))->find(self::TASK);
+    }
+
+    public function testAnExecutionAnchorWithAnotherContractSourceIsRefusedOnLoad(): void
+    {
+        $this->continuedTwice();
+        $this->rewriteJson($this->runPath(), static function (array $run): array {
+            self::assertSame($run['carried_revisions'][0]['from_contract_source'], $run['execution_anchor']['contract_source']);
+            $run['execution_anchor']['contract_source']['sha256'] = 'sha256:' . str_repeat('0', 64);
+
+            return $run;
+        });
+
+        $this->expectException(RuntimeException::class);
+        $this->expectExceptionMessage('execution_anchor must name a revision the Run continued from with the Contract source it continued from');
+        (new GovernedRunStore($this->root))->find(self::TASK);
+    }
+
+    /** The first continuation found no plan, so the anchor lands on the revision the second continuation left. */
+    public function testAnExecutionAnchorAtALaterContinuationLoadsAndBindsItsPlan(): void
+    {
+        $this->fixture();
+        $contracts = new TaskContractStore($this->root);
+        $plans = new ExecutionPlanStore($this->root);
+        $layout = new ProjectLayout($this->root);
+        unlink($plans->path(self::TASK));
+        unlink($layout->executionStatePath(self::TASK));
+
+        $this->planJson('--add-scope', 'tests/FooTest.php');
+        $this->continueWithoutEnter();
+        self::assertNull($this->governedRun()->executionAnchor);
+        $plan = $plans->prepare($this->governedRun(), $contracts->load(self::TASK));
+        self::assertSame(2, $plan->contractRevision);
+
+        $this->planJson('--add-scope', 'tests/BarTest.php');
+        $this->continueWithoutEnter();
+
+        $run = $this->governedRun();
+        self::assertSame(3, $run->contractRevision);
+        self::assertSame([1, 2], array_column($run->carriedRevisions, 'from_contract_revision'));
+        self::assertSame([
+            'contract_revision' => 2,
+            'contract_source' => $run->carriedRevisions[1]['from_contract_source'],
+        ], $run->executionAnchor);
+        self::assertTrue($plans->load(self::TASK)->isBoundToRun($run));
     }
 }
