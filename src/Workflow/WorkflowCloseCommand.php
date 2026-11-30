@@ -98,12 +98,16 @@ final readonly class WorkflowCloseCommand
      * with {@see WorkflowHumanDecisionService::acceptRiskAndClose()}. A refusal the CLI reports as an
      * outcome is returned; any other failure is thrown. `$report` receives the progress lines the
      * text CLI prints, in order and when they happen, so a later failure still follows them.
+     * A reporter must not change the workspace.
      *
      * @param (Closure(string): void)|null $report
      * @return CloseOutcome
      */
     public function close(string $taskId, ?string $acceptRisk, ?string $acceptRiskBy, ?Closure $report = null): array
     {
+        if ($acceptRisk !== null && trim($acceptRisk) === '') {
+            throw new RuntimeException('Risk acceptance requires a non-empty reason.');
+        }
         $report ??= static function (string $line): void {
         };
         $contract = (new TaskContractStore($this->rootPath))->load($taskId);

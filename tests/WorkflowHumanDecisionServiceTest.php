@@ -7,15 +7,19 @@ namespace voku\AgentLoop\Tests;
 use PHPUnit\Framework\TestCase;
 use RuntimeException;
 use voku\AgentLearning\FindingCreator;
+use voku\AgentLearning\FindingRepository;
 use voku\AgentLearning\RunLearningDecisionStore;
+use voku\AgentLearning\ValidationException;
 use voku\AgentLoop\Run\GovernedRun;
 use voku\AgentLoop\Run\GovernedRunStore;
 use voku\AgentLoop\Run\RunManifestStore;
 use voku\AgentLoop\Run\RunVerificationReceiptStore;
+use voku\AgentLoop\Workflow\FinishFindingInput;
 use voku\AgentLoop\Workflow\ImplementationSnapshot;
 use voku\AgentLoop\Workflow\ReviewAcknowledgementStore;
 use voku\AgentLoop\Workflow\TaskContract;
 use voku\AgentLoop\Workflow\TaskContractStore;
+use voku\AgentLoop\Workflow\WorkflowCloseCommand;
 use voku\AgentLoop\Workflow\WorkflowHumanDecisionProjection;
 use voku\AgentLoop\Workflow\WorkflowHumanDecisionService;
 use voku\AgentLoop\Workflow\WorkflowReviewReportReader;
@@ -762,6 +766,160 @@ final class WorkflowHumanDecisionServiceTest extends TestCase
         } finally {
             $this->removeDirectory($root);
         }
+    }
+
+    public function testLearningWithAnInvalidFindingIdCreatesNoFindingFromItsInputs(): void
+    {
+        $root = $this->root('learning-invalid-id');
+
+        try {
+            [$run, $session, $sha256] = $this->governedRunWithReview($root, 'ok');
+            $service = new WorkflowHumanDecisionService($root);
+            $service->acknowledgeReview('ABC-123', $sha256, 'lars');
+            $learningRoot = $root . '/.agent-loop/learning';
+            $input = new FinishFindingInput(
+                'An embedding host records a new Finding with existing ids.',
+                'Supplied ids are checked before any Finding is created.',
+                'record() refuses an invalid id before it creates a Finding.',
+                'high',
+                'public',
+            );
+
+            try {
+                $service->recordLearning('ABC-123', 'findings_recorded', 'lars', null, [$input], findingIds: ['finding.2026-01-01.000000']);
+                self::fail('A nonexistent Finding id must be refused.');
+            } catch (RuntimeException $exception) {
+                self::assertSame('Finish finding id is not a validated Finding in the active Learning root: finding.2026-01-01.000000.', $exception->getMessage());
+            }
+            self::assertSame([], (new FindingRepository())->loadValidated($learningRoot), 'No Finding is created from the inputs.');
+            $decisions = new RunLearningDecisionStore($learningRoot);
+            self::assertNull($decisions->find($run->runId), 'No Learning decision is recorded.');
+
+            $existing = (new FindingCreator())->createValidated(
+                root: $learningRoot,
+                taskId: 'ABC-123',
+                session: $session->id,
+                createdBy: 'lars',
+                scope: ['src/Foo.php'],
+                observation: 'An existing Finding of this Run.',
+                evidence: [['type' => 'runtime_observation', 'summary' => 'Fixture evidence.']],
+                hypothesis: 'Existing ids and new inputs record together.',
+                validatedConclusion: 'record() links both.',
+                confidence: 'high',
+                sensitivity: 'public',
+            )->finding->id;
+
+            $service->recordLearning('ABC-123', 'findings_recorded', 'lars', null, [$input], findingIds: [$existing]);
+
+            $decision = (new RunLearningDecisionStore($learningRoot))->find($run->runId);
+            self::assertNotNull($decision);
+            $findings = (new FindingRepository())->loadValidated($learningRoot);
+            self::assertCount(2, $findings);
+            $created = array_values(array_diff(array_keys($findings), [$existing]));
+            self::assertCount(1, $created);
+            self::assertSame($input->observation, $findings[$created[0]]->observation);
+            $expected = [$existing, $created[0]];
+            sort($expected);
+            $recorded = $decision->findingIds;
+            sort($recorded);
+            self::assertSame($expected, $recorded, 'The existing and the created Finding are recorded together.');
+        } finally {
+            $this->removeDirectory($root);
+        }
+    }
+
+    public function testLearningFromFindingInputsStillRefusesAnInvalidValidatedFindingInTheRoot(): void
+    {
+        $root = $this->root('learning-corrupt-root');
+
+        try {
+            [$run, $session, $sha256] = $this->governedRunWithReview($root, 'ok');
+            $service = new WorkflowHumanDecisionService($root);
+            $service->acknowledgeReview('ABC-123', $sha256, 'lars');
+            $learningRoot = $root . '/.agent-loop/learning';
+            $corrupt = (new FindingCreator())->createValidated(
+                root: $learningRoot,
+                taskId: 'ABC-123',
+                session: $session->id,
+                createdBy: 'lars',
+                scope: ['src/Foo.php'],
+                observation: 'A Finding whose evidence is later removed.',
+                evidence: [['type' => 'runtime_observation', 'summary' => 'Fixture evidence.']],
+                hypothesis: 'An invalid validated Finding still fails the Learning root.',
+                validatedConclusion: 'record() validates the root after creating Findings.',
+                confidence: 'high',
+                sensitivity: 'public',
+            )->path;
+            $record = json_decode((string) file_get_contents($corrupt), true, flags: JSON_THROW_ON_ERROR);
+            self::assertIsArray($record);
+            $record['evidence'] = [];
+            file_put_contents($corrupt, json_encode($record, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES | JSON_THROW_ON_ERROR));
+            $input = new FinishFindingInput(
+                'Inputs alone reach the Learning root.',
+                'The whole root is still validated.',
+                'record() refuses a root with an invalid validated Finding.',
+                'high',
+                'public',
+            );
+
+            try {
+                $service->recordLearning('ABC-123', 'findings_recorded', 'lars', null, [$input]);
+                self::fail('An invalid validated Finding in the Learning root must be refused.');
+            } catch (ValidationException $exception) {
+                self::assertStringContainsString('finding requires evidence', $exception->getMessage());
+            }
+            $decisions = new RunLearningDecisionStore($learningRoot);
+            self::assertNull($decisions->find($run->runId), 'No Learning decision is recorded.');
+        } finally {
+            $this->removeDirectory($root);
+        }
+    }
+
+    public function testCloseRefusesABlankRiskReasonBeforeWritingAndKeepsANonBlankReasonUnchanged(): void
+    {
+        $root = $this->root('close-blank-reason');
+
+        try {
+            $this->readyToClose($root);
+            mkdir($root . '/.agent-loop/tasks', 0o775, true);
+            file_put_contents($root . '/.agent-loop/tasks/ABC-123.md', '');
+            $before = $this->workspaceDigests($root);
+            $close = new WorkflowCloseCommand($root);
+            $reported = [];
+            $report = static function (string $line) use (&$reported): void {
+                $reported[] = $line;
+            };
+
+            foreach (['', " \t\n"] as $blank) {
+                try {
+                    $close->close('ABC-123', $blank, 'lars', $report);
+                    self::fail('A blank accept-risk reason must be refused.');
+                } catch (RuntimeException $exception) {
+                    self::assertSame('Risk acceptance requires a non-empty reason.', $exception->getMessage());
+                }
+            }
+            self::assertSame([], $reported);
+            self::assertSame($before, $this->workspaceDigests($root), 'A refused blank reason writes nothing.');
+
+            $result = $close->close('ABC-123', ' Manual review. ', 'lars');
+
+            self::assertSame(['closed', true], [$result['outcome'], $result['accepted_risk'] ?? null]);
+            self::assertStringContainsString("Reason:  Manual review. \n", (string) file_get_contents($root . '/.agent-loop/risks/ABC-123.accepted-risk.md'));
+        } finally {
+            $this->removeDirectory($root);
+        }
+    }
+
+    /** @return array<string, string> */
+    private function workspaceDigests(string $root): array
+    {
+        $digests = [];
+        foreach (new \RecursiveIteratorIterator(new \RecursiveDirectoryIterator($root, \FilesystemIterator::SKIP_DOTS)) as $file) {
+            $digests[(string) $file] = (string) hash_file('sha256', (string) $file);
+        }
+        ksort($digests);
+
+        return $digests;
     }
 
     /**
