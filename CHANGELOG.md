@@ -1,5 +1,9 @@
 ## [Unreleased]
 
+### Dependencies
+
+- Require `voku/agent-learning ^0.23.4` (was `^0.22.0 || ^0.23.0`; locked 0.23.4, was 0.23.0). Dream (`WorkflowDreamService`, `WorkflowDreamAutoRun`) no longer offers an already approved and applied guidance decision for review again: `approved/`, `applied/` and `retired/` proposals now suppress a review decision with the same `decision_key`, so an applied promotion stops reappearing as "Review decisions: 1" on every Dream run. New evidence or a new recurrence changes the key and is still offered (voku/agent-learning#226). The floor also picks up 0.23.1–0.23.3: `agent-learning-note publish` no longer writes an invalid note (voku/agent-learning#213), Dream reports stale guidance scope paths (voku/agent-learning#217), and a lineage rebuild writes `.derived/.gitignore` (voku/agent-loop#1142).
+
 ## [0.21.5] - 2026-11-30
 
 ### Added
