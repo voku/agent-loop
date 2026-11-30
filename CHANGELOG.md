@@ -1,11 +1,21 @@
 ## [Unreleased]
 
+### Added
+
+- Every choice a decision card can offer is declared in `WorkflowDecisionCardFactory::CHOICE_IDS`, per card, and building a card refuses a choice its card does not declare. `WorkflowHumanDecisionService` closes the remaining decision-card gaps of #1362, so an embedding host such as agent-ui needs no CLI for them:
+  - `acceptRiskAndClose()` records a named human's accepted risk and closes the governed Run. It runs `WorkflowCloseCommand::close()`, the non-printing close flow `workflow close` now renders, so it refuses what `workflow close --accept-risk` refuses, with the same message: a non-waivable failure such as a stale Contract binding, or an implementation changed since its evidence. A blank reason or actor is refused, and a Run that is already closed returns its existing receipt, as the CLI answers `already_closed`;
+  - `acknowledgeReview()` accepts an optional `recordedBy`, as `finish --recorded-by` does;
+  - `recordLearning()` accepts existing Finding ids (`findingIds`, as `finish --finding`) and a null reason, as `--learning-reason` is optional.
+
+  New parameters are optional and last, so existing callers are unchanged, and `workflow close` text and JSON output is unchanged (#1355).
+
 ### Fixed
 
 - `docs/workflow/humans.md` and `docs/workflow/lifecycle.md` now say that a done Session, like a dropped one, means a replacement Run; that, while the Run keeps its Session, `workflow plan` also falls back to an ordinary candidate when a human resolution of the pending Attention is recorded but not applied; and that a kept-plan refusal under the Contract mutation lock can follow the rehydration of a pruned Session. `humans.md` also says that `workflow plan` names the reason when the current Run refuses the carry. The `GovernedRunStore::continuesCarriedRun()` docblock no longer claims that it checks the Session, and the `carriedContinuation()` and `assertKeptPlanMayContinue()` docblocks name a done Session too The 0.21.4 entry for #1263 item 10 still says only a dropped Session means a replacement Run and names only the Learning decision as the plan-time fallback; these docs are the corrected statement (#1358, #1375).
 
 ### Tests
 
+- `WorkflowDecisionCardServiceMapTest` classifies every choice id in `WorkflowDecisionCardFactory::CHOICE_IDS`: the `WorkflowHumanDecisionService` method that records it, the owner-store method (`TaskContractStore::revise()` for `replan` and `supersede`), a choice that records nothing, or another owner's command. No choice is a CLI-only gap any more, and the test fails on one. It checks by reflection that each mapped method takes every option its rendered command and its CLI take, with the options the CLI lets a caller omit optional or nullable, renders a card for every factory branch, and scans the factory source so each literal choice is declared for its card. A new choice fails the test until it is classified, so it cannot ship CLI-only unnoticed (#1355).
 - `UnreadableSessionRecoveryTest::testTheCloseVerifyGateThroughTheCliNamesTheRepairInJsonAndText` covers the close verify gate through the real CLI entry point (`bin/agent-loop finish` -> `HostFrontDoorApplication`); the existing test drives it in-process and in JSON only. With another task's Session unreadable, JSON names the Session repair, the plain `finish` rerun, and the `session.unreadable` and `verification.verify` blockers. Text names the repair once and does not suggest `agent-loop verify`. A plain CLI rerun closes the Run after the metadata is repaired. No production code changed (#1368).
 - `CarriedRunContinuationTest` pins the kept-plan refusals for an execution plan not bound to the Run and for a recorded but unapplied Attention resolution (at `enter`, and as the plan-time fallback to a candidate), and proves that neither stops the replacement of a Run whose Session was dropped (#1358).
 
@@ -29,13 +39,6 @@
 
   `verify` keeps the strict Git binding for every command and never uses a `git-independent:` receipt. An invalid `validation.reuse` never becomes a blocking configuration warning. Accepted risk: a wrong declaration lets `finish` reuse a command that does read Git metadata after a commit changed what it reads, for example a file enumeration based on `git ls-files`, a commit-message or `git log -1` lint, or a changelog check against a tag (`docs/execution-runner-boundary.md`).
 
-
-- Every choice a decision card can offer is declared in `WorkflowDecisionCardFactory::CHOICE_IDS`, per card, and building a card refuses a choice its card does not declare. `WorkflowHumanDecisionService` closes the remaining decision-card gaps of #1362, so an embedding host such as agent-ui needs no CLI for them:
-  - `acceptRiskAndClose()` records a named human's accepted risk and closes the governed Run. It runs `WorkflowCloseCommand::close()`, the non-printing close flow `workflow close` now renders, so it refuses what `workflow close --accept-risk` refuses, with the same message: a non-waivable failure such as a stale Contract binding, or an implementation changed since its evidence. A blank reason or actor is refused, and a Run that is already closed returns its existing receipt, as the CLI answers `already_closed`;
-  - `acknowledgeReview()` accepts an optional `recordedBy`, as `finish --recorded-by` does;
-  - `recordLearning()` accepts existing Finding ids (`findingIds`, as `finish --finding`) and a null reason, as `--learning-reason` is optional.
-
-  New parameters are optional and last, so existing callers are unchanged, and `workflow close` text and JSON output is unchanged (#1355).
 
 ### Fixed
 
@@ -73,7 +76,7 @@
 - `FocusedTestCoverageClaimTest` covers recording a claim by number and digest, a chained carry, the unchanged extension without claims, every refusal without a written revision including the 256-claim limit, the warning without a carry, a hand-edited claim that fails to decode, the blind-spot review prompt with and without claims, the governed `review blindspots` and `review code` commands and finish's reuse of their report, and the correctness-review stage prompt (#1263).
 - `UnreadableSessionRecoveryTest` covers `workflow plan`, `enter` (with and without a Run), the `finish` closeout and `finish --finding` failing on an unreadable Session of the task or of another task, the text output, text-mode `enter` with HTML decision presentation, shell quoting of the rerun command, the close verify gate, that `quick` names no rerun of itself, and that a healthy `enter` and a `finish` before the close with another task's unreadable Session are unchanged (#1263).
 - Projector-level tests pin the single Learning decision read (#1350). A test fails when the projection's reader stops memoizing or stops reaching close readiness, the closed-Run check or the completed-candidate drift check. `RunManifestProjector` takes an optional Learning decision finder for this.
-- `WorkflowDecisionCardServiceMapTest` classifies every choice id in `WorkflowDecisionCardFactory::CHOICE_IDS`: the `WorkflowHumanDecisionService` method that records it, the owner-store method (`TaskContractStore::revise()` for `replan` and `supersede`), a choice that records nothing, or another owner's command. No choice is a CLI-only gap any more, and the test fails on one. It checks by reflection that each mapped method takes every option its rendered command and its CLI take, with the options the CLI lets a caller omit optional or nullable, renders a card for every factory branch, and scans the factory source so each literal choice is declared for its card. A new choice fails the test until it is classified, so it cannot ship CLI-only unnoticed (#1355).
+- `WorkflowDecisionCardServiceMapTest` classifies every choice id `WorkflowDecisionCardFactory` can project: the `WorkflowHumanDecisionService` method that records it, a choice that records nothing, another owner's command, or a named CLI-only gap (`accept_risk`, `replan`, `retire`, `supersede`). A new choice fails the test until it is classified, so it cannot ship CLI-only unnoticed (#1355).
 - `CarriedRunContinuationTest` covers the continuation, the gateway bundle and recovery under the plan revision, invalidation, chained carries, the Session cases, crash retries, the refusals with `run.json` byte-identical and no new Session, newer human approvals, the Learning decision, a stale Attention card, a dropped Session replacing the Run despite a selected profile, and a re-bound fast-path baseline that drops the carried paths. `FocusedTestScopeExtensionTest` now expects a carried revision to continue an open Run, and a dropped Session to replace it (#1263).
 
 ## [0.21.3] - 2026-11-29
