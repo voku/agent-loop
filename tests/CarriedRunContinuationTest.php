@@ -669,6 +669,55 @@ final class CarriedRunContinuationTest extends TestCase
         (new GovernedRunStore($this->root))->find(self::TASK);
     }
 
+    /** @return iterable<string, array{\Closure(array<string, mixed>): array<string, mixed>}> */
+    public static function anchorsNoCarriedEntryLeftFrom(): iterable
+    {
+        yield 'a revision no entry left' => [static function (array $anchor): array {
+            $anchor['contract_revision'] = 2;
+
+            return $anchor;
+        }];
+        yield 'another Contract source' => [static function (array $anchor): array {
+            $anchor['contract_source']['sha256'] = 'sha256:' . str_repeat('0', 64);
+
+            return $anchor;
+        }];
+    }
+
+    /** @param \Closure(array<string, mixed>): array<string, mixed> $tamper */
+    #[DataProvider('anchorsNoCarriedEntryLeftFrom')]
+    public function testAnExecutionAnchorThatNoCarriedEntryLeftFromIsRefusedOnLoad(\Closure $tamper): void
+    {
+        $this->continuedTwice();
+        self::assertSame(1, $this->runDocument()['execution_anchor']['contract_revision']);
+        // Each case breaks one half of the pairing: revision 2 is the second entry's origin, but not with the
+        // first entry's source; the first entry's revision with another source matches no entry either.
+        $this->rewriteJson($this->runPath(), static function (array $run) use ($tamper): array {
+            $run['execution_anchor'] = $tamper($run['execution_anchor']);
+
+            return $run;
+        });
+
+        $this->expectException(RuntimeException::class);
+        $this->expectExceptionMessage('execution_anchor must name the revision and Contract source of one carried_revisions entry it continued from');
+        (new GovernedRunStore($this->root))->find(self::TASK);
+    }
+
+    public function testAnExecutionAnchorOnALaterCarriedEntryStillLoads(): void
+    {
+        $this->continuedTwice();
+        $this->rewriteJson($this->runPath(), static function (array $run): array {
+            $run['execution_anchor'] = [
+                'contract_revision' => $run['carried_revisions'][1]['from_contract_revision'],
+                'contract_source' => $run['carried_revisions'][1]['from_contract_source'],
+            ];
+
+            return $run;
+        });
+
+        self::assertSame(2, (new GovernedRunStore($this->root))->find(self::TASK)?->executionAnchor['contract_revision'] ?? null);
+    }
+
     /** Two real carries, 1->2 and 2->3, under the human approval of revision 1. */
     private function continuedTwice(): void
     {

@@ -167,6 +167,44 @@ final class RunRetentionInventoryTest extends TestCase
         self::assertSame($before, $this->snapshot());
     }
 
+    /** @return iterable<string, array{array<string, mixed>}> */
+    public static function lineageGovernedRunStoreRefuses(): iterable
+    {
+        yield 'explicit null execution_anchor' => [['execution_anchor' => null]];
+        yield 'explicit null carried_revisions' => [['carried_revisions' => null]];
+        yield 'empty carried_revisions' => [['carried_revisions' => []]];
+        yield 'an entry that is not an object' => [['carried_revisions' => ['entry']]];
+        yield 'an entry without integer revisions' => [['carried_revisions' => [['from_contract_revision' => '1', 'to_contract_revision' => 2]]]];
+        yield 'an entry without a target revision' => [['carried_revisions' => [['from_contract_revision' => 1]]]];
+    }
+
+    /** @param array<string, mixed> $lineage */
+    #[\PHPUnit\Framework\Attributes\DataProvider('lineageGovernedRunStoreRefuses')]
+    public function testContinuationLineageGovernedRunStoreRefusesIsInvalid(array $lineage): void
+    {
+        $layout = new ProjectLayout($this->root);
+        $this->writeJson($layout->runRoot('ITP-40') . '/run.json', $lineage + $this->runDocument('ITP-40', 'run:ITP-40:new'));
+
+        $record = (new RunRetentionInventory($this->root))->inspect()['records'][0];
+
+        self::assertSame('invalid', $record['run_document']);
+        self::assertContains('invalid_run_identity_or_schema', $record['reasons']);
+    }
+
+    public function testContinuedRunLineageStaysValid(): void
+    {
+        $layout = new ProjectLayout($this->root);
+        $source = ['path' => 'contracts/ITP-50/contract.json', 'sha256' => 'sha256:' . str_repeat('b', 64)];
+        $document = [
+            'contract_revision' => 2,
+            'execution_anchor' => ['contract_revision' => 1, 'contract_source' => $source],
+            'carried_revisions' => [['from_contract_revision' => 1, 'to_contract_revision' => 2]],
+        ] + $this->runDocument('ITP-50', 'run:ITP-50:new');
+        $this->writeJson($layout->runRoot('ITP-50') . '/run.json', $document);
+
+        self::assertSame('valid', (new RunRetentionInventory($this->root))->inspect()['records'][0]['run_document']);
+    }
+
     /** @return array<string, mixed> */
     private function runDocument(string $taskId, string $runId): array
     {

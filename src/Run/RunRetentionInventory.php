@@ -296,12 +296,22 @@ final readonly class RunRetentionInventory
     private function validRun(array $data, string $taskId): bool
     {
         $source = $data['contract_source'] ?? null;
-        $carried = $data['carried_revisions'] ?? [];
-        $anchor = $data['execution_anchor'] ?? null;
+        // GovernedRunStore refuses an explicit null for either key, and lineage that is present but empty.
+        $carried = array_key_exists('carried_revisions', $data) ? $data['carried_revisions'] : [];
+        $hasAnchor = array_key_exists('execution_anchor', $data);
+        $anchor = $hasAnchor ? $data['execution_anchor'] : null;
+        $validEntries = is_array($carried) && array_is_list($carried)
+            && (!array_key_exists('carried_revisions', $data) || $carried !== [])
+            && array_filter(
+                $carried,
+                static fn (mixed $entry): bool => !is_array($entry)
+                    || !is_int($entry['from_contract_revision'] ?? null)
+                    || !is_int($entry['to_contract_revision'] ?? null),
+            ) === [];
 
         return ($data['schema_version'] ?? null) === '1.0'
-            && is_array($carried) && array_is_list($carried)
-            && ($anchor === null || (is_array($anchor) && is_int($anchor['contract_revision'] ?? null) && $carried !== []))
+            && $validEntries
+            && (!$hasAnchor || (is_array($anchor) && is_int($anchor['contract_revision'] ?? null) && $carried !== []))
             && ($data['kind'] ?? null) === 'governed_run'
             && ($data['task_id'] ?? null) === $taskId
             && is_string($data['run_id'] ?? null) && $data['run_id'] !== ''

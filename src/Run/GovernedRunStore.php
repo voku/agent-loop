@@ -799,6 +799,15 @@ final class GovernedRunStore
                 'contract_revision' => $anchorRevision,
                 'contract_source' => $this->decodedSource($value['contract_source'] ?? null, 'execution_anchor.contract_source', $path),
             ];
+            // The plan stays bound to a revision the Run left, so the anchor must be one carried entry's origin.
+            $anchored = array_filter(
+                $carriedRevisions,
+                static fn (array $entry): bool => $entry['from_contract_revision'] === $anchor['contract_revision']
+                    && $entry['from_contract_source'] === $anchor['contract_source'],
+            );
+            if ($anchored === []) {
+                throw new RuntimeException('Governed Run execution_anchor must name the revision and Contract source of one carried_revisions entry it continued from in ' . $path . '.');
+            }
         }
 
         return new GovernedRun(
