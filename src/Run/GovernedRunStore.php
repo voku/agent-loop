@@ -143,6 +143,28 @@ final class GovernedRunStore
     }
 
     /**
+     * Whether the task's governed Run is bound to Session `$sessionId` and either will continue to `$carried`
+     * (see continuesCarriedRun()) or is already bound to it (see findForContract()), because enter continued it.
+     * The decision reads run.json once, so a continuation committed concurrently cannot change it between reads.
+     * This does not read the Session itself.
+     *
+     * @throws RuntimeException when `$carried` only carries an approval and may not succeed the Run
+     */
+    public function continuesInSession(TaskContract $carried, string $sessionId): bool
+    {
+        $run = $this->find($carried->taskId);
+        if ($run === null || $run->sessionId !== $sessionId) {
+            return false;
+        }
+        if ($run->contractRevision === $carried->revision) {
+            return $run->contractSource === $this->contractSource($carried);
+        }
+
+        return $carried->revision > $run->contractRevision
+            && $this->continuation($run, $carried) !== null;
+    }
+
+    /**
      * Whether `$contract`, a revision newer than `$run`'s, continues that open Run (#1263): it only carries
      * the human approval the Run already works under and adds focused test files. Execution stays bound to
      * the Run's plan; nothing records a new human approval.

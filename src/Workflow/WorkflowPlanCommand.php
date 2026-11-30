@@ -280,20 +280,15 @@ final readonly class WorkflowPlanCommand
      * its working memory stays open. A replacing successor drops it as before. The carry already passed
      * the same check, so a refusal here means the Run changed meanwhile; it is reported as enter would. A Run
      * that a concurrent enter already continued in `$session` to the carried revision keeps the Session too.
-     * The order of the two run.json reads matters: a continuation committed between them turns a not-yet-continued
-     * Run into one bound to `$carried`, so the pre-continuation check must come first and the bound check second.
+     * The decision reads run.json once, so such a continuation cannot change it between reads.
      */
     private function continuesInSession(?TaskContract $carried, Session $session): bool
     {
         if ($carried === null) {
             return false;
         }
-        $runs = new GovernedRunStore($this->rootPath);
-        if ($runs->find($carried->taskId)?->sessionId !== $session->id) {
-            return false;
-        }
 
-        return $runs->continuesCarriedRun($carried) || $runs->findForContract($carried) !== null;
+        return (new GovernedRunStore($this->rootPath))->continuesInSession($carried, $session->id);
     }
 
     /**

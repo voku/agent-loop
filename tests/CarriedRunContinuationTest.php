@@ -565,6 +565,50 @@ final class CarriedRunContinuationTest extends TestCase
         self::assertSame($before->sessionId, $this->governedRun()->sessionId);
     }
 
+    /** The keep-the-Session decision is made on one run.json snapshot, before and after enter continues the Run. */
+    public function testTheStoreDecidesWhetherTheRunContinuesInTheSessionFromOneSnapshot(): void
+    {
+        $before = $this->enteredAtBuild();
+        $runs = new GovernedRunStore($this->root);
+        $this->planJson('--add-scope', 'tests/FooTest.php');
+        $carried = (new TaskContractStore($this->root))->load(self::TASK);
+
+        self::assertSame(1, $this->governedRun()->contractRevision);
+        self::assertTrue($runs->continuesInSession($carried, $before->sessionId));
+        self::assertFalse($runs->continuesInSession($carried, 'OTHER-SESSION'));
+
+        self::assertSame('continued', $this->enterJson()['run_transition']);
+        self::assertSame(2, $this->governedRun()->contractRevision);
+        self::assertTrue($runs->continuesInSession($carried, $before->sessionId));
+        self::assertFalse($runs->continuesInSession($carried, 'OTHER-SESSION'));
+
+        // A Run at the carried revision number but from another Contract source is not bound to `$carried`.
+        $this->rewriteJson($this->runPath(), static function (array $run): array {
+            $run['contract_source']['sha256'] = 'sha256:' . str_repeat('0', 64);
+            $run['carried_revisions'][0]['to_contract_source'] = $run['contract_source'];
+
+            return $run;
+        });
+        self::assertSame(2, $this->governedRun()->contractRevision);
+        self::assertFalse($runs->continuesInSession($carried, $before->sessionId));
+
+        unlink($runs->path(self::TASK));
+        self::assertFalse($runs->continuesInSession($carried, $before->sessionId));
+    }
+
+    /** A successor with its own human approval does not continue the Run, so the Session is not kept. */
+    public function testTheStoreDoesNotKeepTheSessionForARevisionThatReplacesTheRun(): void
+    {
+        $before = $this->enteredAtBuild();
+        $this->planJson('--add-scope', 'src/Bar.php');
+        $this->approve(2);
+        $successor = (new TaskContractStore($this->root))->load(self::TASK);
+
+        self::assertFalse($successor->hasCarriedApproval());
+        self::assertSame(1, $this->governedRun()->contractRevision);
+        self::assertFalse((new GovernedRunStore($this->root))->continuesInSession($successor, $before->sessionId));
+    }
+
     public function testScopeGrowthInvalidatesTheSnapshotAndTheReviewAcknowledgement(): void
     {
         $run = $this->enteredAtBuild();
