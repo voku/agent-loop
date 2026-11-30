@@ -145,13 +145,12 @@ final readonly class RunRetentionInventory
                 $status = 'invalid';
                 try {
                     $document = $this->readJson($runFile);
-                    if (!$this->validRun($document, $taskId)) {
-                        $reasons[] = 'invalid_run_identity_or_schema';
-                    } else {
+                    $run = $this->validRun($document, $runFile, $taskId, $reasons);
+                    if ($run !== null) {
                         $status = 'valid';
-                        $runId = (string) $document['run_id'];
+                        $runId = $run->runId;
                         try {
-                            $date = new DateTimeImmutable((string) $document['prepared_at']);
+                            $date = new DateTimeImmutable($run->preparedAt);
                             $difference = $now->getTimestamp() - $date->getTimestamp();
                             if ($difference < 0) {
                                 $reasons[] = 'future_preparation_time';
@@ -288,32 +287,27 @@ final readonly class RunRetentionInventory
     }
 
     /**
-     * The identity fields of run.json. A Run that continued under a carried approval (#1263) also lists its
-     * continuations and the revision its execution stays anchored to; those keys are optional.
+     * The Run the store would load from $runFile, or null, with the reason, when the store refuses it. Only the
+     * strict RFC3339 check of the raw prepared_at is the inventory's own; decode trims it and accepts any non-empty string.
      *
-     * @param array<string, mixed> $data
+     * @param array<string, mixed> $data the document readJson() already read, so malformed JSON stays reported as such
+     * @param list<string> $reasons
      */
-    private function validRun(array $data, string $taskId): bool
+    private function validRun(array $data, string $runFile, string $taskId, array &$reasons): ?GovernedRun
     {
-        $source = $data['contract_source'] ?? null;
-        $carried = $data['carried_revisions'] ?? [];
-        $anchor = $data['execution_anchor'] ?? null;
+        if (!is_string($data['prepared_at'] ?? null) || !$this->validTimestamp($data['prepared_at'])) {
+            $reasons[] = 'invalid_run_identity_or_schema';
 
-        return ($data['schema_version'] ?? null) === '1.0'
-            && is_array($carried) && array_is_list($carried)
-            && ($anchor === null || (is_array($anchor) && is_int($anchor['contract_revision'] ?? null) && $carried !== []))
-            && ($data['kind'] ?? null) === 'governed_run'
-            && ($data['task_id'] ?? null) === $taskId
-            && is_string($data['run_id'] ?? null) && $data['run_id'] !== ''
-            && is_int($data['contract_revision'] ?? null) && $data['contract_revision'] > 0
-            && is_string($data['session_id'] ?? null) && $data['session_id'] !== ''
-            && is_string($data['prepared_at'] ?? null) && $this->validTimestamp($data['prepared_at'])
-            && array_key_exists('learning_root', $data)
-            && ($data['learning_root'] === null || (is_string($data['learning_root']) && $data['learning_root'] !== ''))
-            && is_array($source)
-            && is_string($source['path'] ?? null) && $source['path'] !== ''
-            && is_string($source['sha256'] ?? null)
-            && preg_match('/^sha256:[a-f0-9]{64}$/', $source['sha256']) === 1;
+            return null;
+        }
+        try {
+            // A second read of run.json: readJson() above only separates malformed JSON from an invalid Run.
+            return (new GovernedRunStore($this->rootPath))->readAt($runFile, $taskId);
+        } catch (RuntimeException) {
+            $reasons[] = 'invalid_run_identity_or_schema';
+        }
+
+        return null;
     }
 
     /** @param list<string> $reasons */
