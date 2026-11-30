@@ -117,6 +117,13 @@ final readonly class WorkflowPlanCommand
                         $existing->acceptanceCriteria,
                     );
                     $carried = $contracts->carryApprovalForFocusedTests($taskId->value, $existing->revision, $additions, $options['by'], $carryWarnings, $coverageClaims);
+                    if ($carried === null && $existing->coverageClaims() !== []) {
+                        $carryWarnings[] = sprintf(
+                            'the %d coverage claim(s) of revision %d are not on the new revision: only a revision that carries a focused-test approval records coverage claims',
+                            count($existing->coverageClaims()),
+                            $existing->revision,
+                        );
+                    }
                     if ($carried === null && $coverageClaims !== []) {
                         $carryWarnings[] = 'the --add-scope-covers coverage claims were not recorded: they are recorded only with a revision that carries a focused-test approval';
                     }

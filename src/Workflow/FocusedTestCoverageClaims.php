@@ -17,8 +17,8 @@ use voku\AgentRecallCompiler\Review\ReviewCoverageClaim;
  */
 final class FocusedTestCoverageClaims
 {
-    /** agent-recall-compiler 0.29.16 refuses more claims than this for one review (documented in its CHANGELOG). */
-    public const int MAX_CLAIMS = 256;
+    /** The most claims one review accepts, as agent-recall-compiler (the owner) bounds review preparation. */
+    public const int MAX_CLAIMS = ReviewCoverageClaim::MAX_PER_REVIEW;
 
     /** The digest a claim stores for an acceptance criterion: `sha256:` and the hex SHA-256 of its exact text. */
     public static function criterionDigest(string $criterion): string
