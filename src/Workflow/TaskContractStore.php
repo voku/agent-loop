@@ -205,8 +205,7 @@ final class TaskContractStore
      */
     private function assertReplanningAuthority(TaskContract $previous, ?int $replanRejectedRevision): void
     {
-        $rejected = $previous->status === TaskContract::REJECTED
-            && $previous->rejectionKind !== TaskContract::CHANGE_REQUEST;
+        $rejected = $previous->isRejection();
         if ($rejected && $previous->isRetired()) {
             // Retirement is final: the task ends with the retired revision and is never re-planned.
             throw new RuntimeException(sprintf(

@@ -290,7 +290,7 @@ final readonly class WorkflowHumanDecisionProjector
     private function contractRejection(string $taskId, string $nextAction): ?array
     {
         $contract = (new TaskContractStore($this->rootPath))->find($taskId);
-        if ($contract === null || $contract->status !== TaskContract::REJECTED || $contract->rejectionKind === TaskContract::CHANGE_REQUEST) {
+        if ($contract === null || !$contract->isRejection()) {
             return null;
         }
         // Retiring the rejected revision is always a real choice until it is recorded; it also

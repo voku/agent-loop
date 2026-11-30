@@ -102,15 +102,23 @@ final readonly class TaskContract
     }
 
     /**
-     * Whether a human may still retire this revision (GH-1241): it was rejected, not returned
-     * with a change request, and is not retired yet. TaskContractStore::retireRejected() checks
-     * the same conditions under its lock, each with its own refusal message.
+     * Whether a human declined this revision (GH-1241): it was rejected, not returned with a change
+     * request, whether or not it was retired since. A legacy rejection without a kind is a rejection.
+     */
+    public function isRejection(): bool
+    {
+        return $this->status === self::REJECTED
+            && $this->rejectionKind !== self::CHANGE_REQUEST;
+    }
+
+    /**
+     * Whether a human may still retire this revision (GH-1241): it is a rejection that is not
+     * retired yet. TaskContractStore::retireRejected() checks the same conditions under its lock,
+     * each with its own refusal message.
      */
     public function isRetirableRejection(): bool
     {
-        return $this->status === self::REJECTED
-            && $this->rejectionKind !== self::CHANGE_REQUEST
-            && !$this->isRetired();
+        return $this->isRejection() && !$this->isRetired();
     }
 
     /**

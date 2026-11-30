@@ -8,6 +8,7 @@
   - `recordLearning()` accepts existing Finding ids (`findingIds`, as `finish --finding`) and a null reason, as `--learning-reason` is optional.
 
   New parameters are optional and last, so existing callers are unchanged, and `workflow close` text and JSON output is unchanged (#1355).
+- `TaskContract::isRejection()` says whether a human declined a revision: it was rejected, not returned with a change request, whether or not it was retired since. A legacy rejection without a `rejection_kind` counts. `isRetirableRejection()`, the re-planning authority check in `TaskContractStore` and the rejection decision card now all use it instead of three inline copies of that rule; their messages and cards are unchanged (#1362).
 
 ### Fixed
 
