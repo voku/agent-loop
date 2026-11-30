@@ -276,6 +276,54 @@ final class UnreadableSessionRecoveryTest extends TestCase
         self::assertTrue($rerun['complete']);
     }
 
+    /**
+     * The same verify gate through the real CLI entry point (bin/agent-loop -> HostFrontDoorApplication) instead of
+     * HostFrontDoorCommand in-process: JSON and text name the Session repair and a plain finish rerun.
+     */
+    public function testTheCloseVerifyGateThroughTheCliNamesTheRepairInJsonAndText(): void
+    {
+        $this->ordinaryReviewedRun();
+        $foreign = (new SessionStore())->create($this->sessionsRoot(), 'OTHER-1', by: 'agent');
+        $metadata = $this->corrupt($foreign->id);
+
+        [$exit, $stdout, $stderr] = $this->cli(
+            'finish',
+            self::TASK,
+            '--learning',
+            'no_durable_learning',
+            '--learning-reason',
+            'Nothing durable.',
+            '--by',
+            'lars',
+            '--format=json',
+        );
+        self::assertSame(2, $exit, $stdout . $stderr);
+        $result = json_decode($stdout, true, 512, JSON_THROW_ON_ERROR);
+        self::assertFalse($result['complete']);
+        self::assertSame('host_work', $result['next_action_kind']);
+        self::assertNull($result['next_action_invocation']);
+        self::assertStringContainsString($metadata, $result['next_action']);
+        self::assertStringEndsWith('Then rerun: agent-loop finish ' . self::TASK . ' --format=json', $result['next_action']);
+        self::assertSame(['session.unreadable', 'verification.verify'], array_column($result['blockers'], 'code'));
+        self::assertSame([$foreign->id], array_column($result['unreadable_sessions'], 'id'));
+
+        // The Learning decision is recorded; the text rerun is a plain finish and still names the repair.
+        [$textExit, $textStdout, $textStderr] = $this->cli('finish', self::TASK);
+        self::assertSame(2, $textExit, $textStdout . $textStderr);
+        self::assertStringNotContainsString('Fatal error', $textStdout . $textStderr);
+        self::assertStringContainsString('Complete: no', $textStdout);
+        self::assertSame(1, substr_count($textStdout, 'Unreadable Session metadata (session.unreadable)'), $textStdout);
+        self::assertStringContainsString($metadata . ': Syntax error', $textStdout);
+        self::assertStringContainsString('rerun agent-loop finish ' . self::TASK . ' once', $textStdout);
+        self::assertStringNotContainsString('agent-loop verify', $textStdout, 'The gate would only fail again: name the Session repair, not verify.');
+
+        // Once the metadata is readable again, the plain CLI rerun closes the Run.
+        exec('rm -rf ' . escapeshellarg(dirname($metadata)));
+        [$closeExit, $closeStdout, $closeStderr] = $this->cli('finish', self::TASK);
+        self::assertSame(0, $closeExit, $closeStdout . $closeStderr);
+        self::assertStringContainsString('Complete: yes', $closeStdout);
+    }
+
     /** The Run's own unreadable Session is a manifest disagreement, not a failure: finish keeps routing its repair. */
     public function testFinishKeepsTheManifestRepairOfTheRunsOwnUnreadableSession(): void
     {

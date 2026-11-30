@@ -6,6 +6,7 @@
 
 ### Tests
 
+- `UnreadableSessionRecoveryTest::testTheCloseVerifyGateThroughTheCliNamesTheRepairInJsonAndText` covers the close verify gate through the real CLI entry point (`bin/agent-loop finish` -> `HostFrontDoorApplication`); the existing test drives it in-process and in JSON only. With another task's Session unreadable, JSON names the Session repair, the plain `finish` rerun, and the `session.unreadable` and `verification.verify` blockers. Text names the repair once and does not suggest `agent-loop verify`. A plain CLI rerun closes the Run after the metadata is repaired. No production code changed (#1368).
 - `CarriedRunContinuationTest` pins the kept-plan refusals for an execution plan not bound to the Run and for a recorded but unapplied Attention resolution (at `enter`, and as the plan-time fallback to a candidate), and proves that neither stops the replacement of a Run whose Session was dropped (#1358).
 
 ## [0.21.4] - 2026-11-30
