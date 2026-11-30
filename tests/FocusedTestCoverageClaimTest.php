@@ -175,6 +175,59 @@ final class FocusedTestCoverageClaimTest extends TestCase
         );
     }
 
+    /** #1383: a refused carry writes a plain candidate, which records no claims; the planner learns that earlier ones are gone. */
+    public function testARefusedCarryWarnsThatItDropsTheEarlierClaims(): void
+    {
+        $this->approved();
+        $this->plan('--add-scope', 'tests/FooTest.php', '--add-scope-covers', 'tests/FooTest.php=1');
+
+        [$exit, $result] = $this->plan('--add-scope', 'src/Bar.php');
+
+        self::assertSame(0, $exit, json_encode($result, JSON_THROW_ON_ERROR));
+        self::assertSame('decision_required', $result['next_action_kind']);
+        $candidate = (new TaskContractStore($this->root))->load(self::TASK);
+        self::assertSame(3, $candidate->revision);
+        self::assertSame([], $candidate->coverageClaims());
+        self::assertContains(
+            'the 1 coverage claim(s) of revision 2 are not on the new revision: only a revision that carries a focused-test approval records coverage claims',
+            $result['warnings'],
+        );
+    }
+
+    public function testACarryThatKeepsTheClaimsDoesNotWarnAboutDroppingThem(): void
+    {
+        $this->approved();
+        $this->plan('--add-scope', 'tests/FooTest.php', '--add-scope-covers', 'tests/FooTest.php=1');
+
+        [$exit, $result] = $this->plan('--add-scope', 'tests/BarTest.php');
+
+        self::assertSame(0, $exit, json_encode($result, JSON_THROW_ON_ERROR));
+        self::assertSame('carried', $result['approval']['state']);
+        self::assertCount(1, (new TaskContractStore($this->root))->load(self::TASK)->coverageClaims());
+        foreach ($result['warnings'] ?? [] as $warning) {
+            self::assertStringNotContainsString('coverage claim', (string) $warning);
+        }
+    }
+
+    /**
+     * #1383: the governed review commands now read the Contract for the claims too, so an undecodable Contract must
+     * end them with a named failure rather than an uncaught exception; checked through the real CLI for STDERR.
+     */
+    public function testTheGovernedReviewCommandsFailCleanlyOnAnUndecodableContract(): void
+    {
+        $this->approved();
+        file_put_contents((new TaskContractStore($this->root))->load(self::TASK)->path, '{not json');
+
+        foreach (['blindspots', 'code'] as $command) {
+            [$exit, $stdout, $stderr] = $this->runBinary(['review', $command, self::TASK]);
+
+            self::assertSame(1, $exit, $stdout . $stderr);
+            self::assertStringStartsWith('[FAIL] review ' . $command . ': Invalid Contract JSON in ', $stderr);
+            self::assertStringNotContainsString('Uncaught', $stdout . $stderr);
+            self::assertFileDoesNotExist(dirname($this->blindSpotPromptPath()) . '/' . self::TASK . '.' . $command . '.prompt.md');
+        }
+    }
+
     public function testAHandEditedClaimThatNamesNoCriterionFailsToDecode(): void
     {
         $this->approved();
@@ -403,6 +456,29 @@ final class FocusedTestCoverageClaimTest extends TestCase
         } finally {
             ob_end_clean();
         }
+    }
+
+    /**
+     * @param list<string> $arguments
+     *
+     * @return array{0: int, 1: string, 2: string}
+     */
+    private function runBinary(array $arguments): array
+    {
+        $pipes = [];
+        $process = proc_open(
+            [PHP_BINARY, dirname(__DIR__) . '/bin/agent-loop', ...$arguments],
+            [1 => ['pipe', 'w'], 2 => ['pipe', 'w']],
+            $pipes,
+            $this->root,
+        );
+        self::assertIsResource($process);
+        $stdout = (string) stream_get_contents($pipes[1]);
+        $stderr = (string) stream_get_contents($pipes[2]);
+        fclose($pipes[1]);
+        fclose($pipes[2]);
+
+        return [proc_close($process), $stdout, $stderr];
     }
 
     private function enter(): void
