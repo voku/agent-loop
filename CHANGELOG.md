@@ -5,6 +5,10 @@
 - `TaskContract::isRejection()` says whether a human declined a revision: it was rejected, not returned with a change request, whether or not it was retired since. A legacy rejection without a `rejection_kind` counts. `isRetirableRejection()`, the re-planning authority check in `TaskContractStore` and the rejection decision card now all use it instead of three inline copies of that rule; their messages and cards are unchanged (#1362).
 - Pre-review validation asks a human only when the same declared command failed three times in a row, or after six consecutive failures of any cause (#1518). A failure sequence whose failing command changes, such as an environment fix exposing the next problem and then a candidate defect (UI-242), now keeps repairing without a `validation_conflict` Attention; the absolute bound keeps changing diagnostics from looping forever.
 
+### Fixed
+
+- `--add-scope-covers` is now named in the `agent-loop workflow help` usage line for `workflow plan --supersede --add-scope` and in the carried-approval section of `docs/workflow/lifecycle.md`. Before, only `docs/workflow/humans.md` and the changelog documented it (#1383).
+
 ## [0.21.17] - 2026-12-07
 
 ### Added
