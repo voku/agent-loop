@@ -31,5 +31,12 @@
         "composer ci"
       ]
     }
+  },
+  "validation": {
+    "reuse": {
+      "git_independent_commands": [
+        "composer ci"
+      ]
+    }
   }
 }

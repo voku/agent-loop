@@ -20,6 +20,7 @@ use voku\AgentLoop\Run\GovernedRunStore;
 use voku\AgentLoop\Run\RunManifestProjector;
 use voku\AgentLoop\Run\RunManifestTransitionWriter;
 use voku\AgentLoop\Run\RunRetirement;
+use voku\AgentLoop\Run\RunVerificationReceipt;
 use voku\AgentSession\Session;
 use voku\AgentSession\SessionStore;
 
@@ -238,6 +239,7 @@ final readonly class WorkflowHumanDecisionService
         string $taskId,
         string $reportSha256,
         string $acknowledgedBy,
+        ?string $recordedBy = null,
     ): ReviewAcknowledgement {
         $task = new WorkflowTaskId($taskId);
         if (preg_match('/^sha256:[a-f0-9]{64}$/', $reportSha256) !== 1) {
@@ -275,17 +277,23 @@ final readonly class WorkflowHumanDecisionService
             $boundary->implementation,
             $currentSha256,
             $acknowledgedBy,
+            $recordedBy,
         );
     }
 
-    /** @param list<FinishFindingInput> $findingInputs */
+    /**
+     * @param ?string $reason optional context, as `finish --learning-reason` is
+     * @param list<FinishFindingInput> $findingInputs
+     * @param list<string> $findingIds existing Finding ids, as `finish --finding` records them
+     */
     public function recordLearning(
         string $taskId,
         string $decision,
         string $decidedBy,
-        string $reason,
+        ?string $reason,
         array $findingInputs = [],
         ?string $followUpRef = null,
+        array $findingIds = [],
     ): RunLearningDecision {
         $task = new WorkflowTaskId($taskId);
         if (!$this->availableActions($task->value)->allows(WorkflowHumanDecisionProjection::RECORD_LEARNING)) {
@@ -303,7 +311,37 @@ final readonly class WorkflowHumanDecisionService
             $reason,
             $findingInputs,
             $followUpRef,
+            $findingIds,
         );
+    }
+
+    /**
+     * Record a named human's accepted risk and close the governed Run, as
+     * `workflow close --status done --accept-risk <reason> --accept-risk-by <actor>` does.
+     *
+     * Both run {@see WorkflowCloseCommand::close()}, so the same gates apply: a non-waivable failure
+     * (such as a stale Contract binding) or an implementation changed since its evidence is refused,
+     * and nothing is written. For a Run that is already closed this returns its existing receipt
+     * without recording a risk, as the CLI answers `already_closed` with exit 0; the receipt's
+     * verdict says whether a risk was accepted when it closed.
+     */
+    public function acceptRiskAndClose(string $taskId, string $reason, string $acceptedBy): RunVerificationReceipt
+    {
+        $task = new WorkflowTaskId($taskId);
+        $reason = trim($reason);
+        $acceptedBy = trim($acceptedBy);
+        if ($reason === '' || $acceptedBy === '') {
+            throw new RuntimeException('Risk acceptance requires a non-empty reason and a named actor.');
+        }
+
+        $result = (new WorkflowCloseCommand($this->rootPath))->close($task->value, $reason, $acceptedBy);
+
+        return match ($result['outcome']) {
+            'already_closed', 'closed' => $result['receipt'],
+            'non_waivable' => throw new RuntimeException($result['message']),
+            'implementation_changed' => throw new RuntimeException('implementation changed after post-execution evidence was evaluated; session was not closed.'),
+            default => throw new RuntimeException('Close refused risk acceptance: ' . $result['outcome'] . '.'),
+        };
     }
 
     /** @return array{0: TaskContract, 1: GovernedRun, 2: Session} */

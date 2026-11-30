@@ -148,6 +148,7 @@ final readonly class CompletedPipelineRecovery
                 $previousTree,
                 $candidateTree,
                 $contract->scope,
+                $contract->focusedTestFilePaths(),
                 $path,
                 $directoryScopeEntries,
             )) {
@@ -169,6 +170,7 @@ final readonly class CompletedPipelineRecovery
 
     /**
      * @param list<string> $scopeEntries
+     * @param list<string> $focusedTestFilePaths scope entries a carried approval admits as single files only
      * @param array<string, bool> $directoryScopeEntries
      */
     private function isExactOrInsideApprovedDirectory(
@@ -176,15 +178,21 @@ final readonly class CompletedPipelineRecovery
         string $previousTree,
         string $candidateTree,
         array $scopeEntries,
+        array $focusedTestFilePaths,
         string $changedPath,
         array &$directoryScopeEntries,
     ): bool {
+        $exactFileEntries = array_map(
+            static fn (string $path): string => trim(str_replace('\\', '/', $path), '/'),
+            $focusedTestFilePaths,
+        );
         foreach ($scopeEntries as $scopeEntry) {
             $scopePath = trim(str_replace('\\', '/', $scopeEntry), '/');
             if ($scopePath === '.' || $changedPath === $scopePath) {
                 return true;
             }
-            if (!str_starts_with($changedPath, $scopePath . '/')) {
+            // A carried focused-test entry covers only that one file, so a directory there admits nothing below it.
+            if (in_array($scopePath, $exactFileEntries, true) || !str_starts_with($changedPath, $scopePath . '/')) {
                 continue;
             }
             if (!array_key_exists($scopePath, $directoryScopeEntries)) {

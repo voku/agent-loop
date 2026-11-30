@@ -606,20 +606,32 @@ final readonly class WorkflowRunPreparer
     }
 
     /**
-     * Whether `$snapshot` is the Run's snapshot of the revision it continued from, already kept in the
-     * continuation archive, so the snapshot of the carried revision may replace it.
+     * Whether `$snapshot` is the Run's snapshot of a revision it continued from, already kept in the
+     * continuation archive, so the snapshot of the carried revision may replace it. An enter interrupted after
+     * run.json can leave the snapshot of any earlier revision of the chain, so every revision the Run continued
+     * from counts, but only along a chain whose every entry leads from the source the previous one led to.
      */
     private function snapshotIsArchivedContinuationSource(GovernedRun $run, string $snapshot): bool
     {
-        $continuation = $run->currentContinuation();
-        if ($continuation === null
-            || !hash_equals($continuation['from_contract_source']['sha256'], 'sha256:' . hash('sha256', $snapshot))) {
+        $digest = 'sha256:' . hash('sha256', $snapshot);
+        $layout = new ProjectLayout($this->rootPath);
+        $previous = null;
+        $fromRevision = null;
+        foreach ($run->carriedRevisions as $continuation) {
+            if ($previous !== null && $previous['to_contract_source'] !== $continuation['from_contract_source']) {
+                return false;
+            }
+            if (hash_equals($continuation['from_contract_source']['sha256'], $digest)) {
+                $fromRevision = $continuation['from_contract_revision'];
+            }
+            $previous = $continuation;
+        }
+        if ($fromRevision === null) {
             return false;
         }
-        $layout = new ProjectLayout($this->rootPath);
         $archived = $layout->runDirectory(
             $run->taskId,
-            GovernedRunStore::continuedSnapshotDirectory($continuation['from_contract_revision']),
+            GovernedRunStore::continuedSnapshotDirectory($fromRevision),
         ) . '/contract.json';
         $kept = is_file($archived) ? file_get_contents($archived) : false;
 

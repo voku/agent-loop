@@ -10,6 +10,7 @@ use DateTimeInterface;
 use InvalidArgumentException;
 use JsonException;
 use RuntimeException;
+use voku\AgentLoop\Execution\ExecutionPlan;
 use voku\AgentLoop\Execution\ExecutionProfileName;
 use voku\AgentLoop\Execution\ExecutionProfileSelectionStore;
 use voku\AgentLoop\Execution\ExecutionProjection;
@@ -36,6 +37,13 @@ final class TaskContractStore
      * and the legacy `...` ellipsis. A command that merely contains one of them stays legitimate.
      */
     private const array VALIDATION_PLACEHOLDERS = ['<goal>', '<validation>', '<cmd>', '...'];
+
+    /**
+     * Contract mutation locks this process holds, by lock path, so a nested acquisition does not wait for itself.
+     *
+     * @var array<string, array{handle: resource, depth: int<1, max>}>
+     */
+    private static array $heldMutationLocks = [];
 
     public function __construct(private readonly string $rootPath)
     {
@@ -412,7 +420,7 @@ final class TaskContractStore
      */
     public function withApprovedRevision(string $taskId, int $revision, callable $operation): ExecutionProjection
     {
-        $handle = $this->acquireMutationLock($taskId);
+        $lock = $this->acquireMutationLock($taskId);
         try {
             $contract = $this->load($taskId);
             $boundRevision = $contract->revision === $revision
@@ -423,22 +431,22 @@ final class TaskContractStore
 
             return $operation($contract);
         } finally {
-            flock($handle, LOCK_UN);
-            fclose($handle);
+            $this->releaseMutationLock($lock);
         }
     }
 
     /**
      * Continue the governed Run through `$operation` on the current revision while holding the Contract
      * mutation lock, so no other revision can be written until it returns (#1263). Refuses when the current
-     * revision is not `$revision` and approved. `$operation` must not call a method of this store that takes
-     * the lock itself.
+     * revision is not `$revision` and approved. The lock is re-entrant within this process, but `$operation` may
+     * prepare an execution plan only after it has written the continued Run, since prepare() refuses a Run that
+     * differs from run.json. withExecutionPlanLock() is the intended nesting for plan preparation under this lock.
      *
      * @param Closure(TaskContract): GovernedRun $operation
      */
     public function withCurrentRevision(string $taskId, int $revision, Closure $operation): GovernedRun
     {
-        $handle = $this->acquireMutationLock($taskId);
+        $lock = $this->acquireMutationLock($taskId);
         try {
             $contract = $this->load($taskId);
             if ($contract->revision !== $revision || !$contract->hasNonReservedApproval()) {
@@ -451,8 +459,24 @@ final class TaskContractStore
 
             return $operation($contract);
         } finally {
-            flock($handle, LOCK_UN);
-            fclose($handle);
+            $this->releaseMutationLock($lock);
+        }
+    }
+
+    /**
+     * Prepare an execution plan through `$operation` while holding the Contract mutation lock, so neither a
+     * Contract revision nor a Run continuation (#1263) can be committed between the plan's re-check of the
+     * Run it binds and its write. The lock is re-entrant within this process.
+     *
+     * @param Closure(): ExecutionPlan $operation
+     */
+    public function withExecutionPlanLock(string $taskId, Closure $operation): ExecutionPlan
+    {
+        $lock = $this->acquireMutationLock($taskId);
+        try {
+            return $operation();
+        } finally {
+            $this->releaseMutationLock($lock);
         }
     }
 
@@ -613,7 +637,7 @@ final class TaskContractStore
             throw new RuntimeException('Contract retirement requires a reason of at most 4000 bytes.');
         }
 
-        $handle = $this->acquireMutationLock($taskId);
+        $lock = $this->acquireMutationLock($taskId);
         try {
             $contract = $this->load($taskId);
             if ($contract->revision !== $expectedRevision) {
@@ -689,8 +713,7 @@ final class TaskContractStore
 
             return ['contract' => $retired, 'run_retirement' => $runRetirement];
         } finally {
-            flock($handle, LOCK_UN);
-            fclose($handle);
+            $this->releaseMutationLock($lock);
         }
     }
 
@@ -1057,12 +1080,11 @@ final class TaskContractStore
     /** @param Closure(): ?TaskContract $operation */
     private function withOptionalMutation(string $taskId, Closure $operation): ?TaskContract
     {
-        $handle = $this->acquireMutationLock($taskId);
+        $lock = $this->acquireMutationLock($taskId);
         try {
             return $operation();
         } finally {
-            flock($handle, LOCK_UN);
-            fclose($handle);
+            $this->releaseMutationLock($lock);
         }
     }
 
@@ -1074,17 +1096,20 @@ final class TaskContractStore
      */
     private function withMutationLock(string $taskId, Closure $operation): TaskContract
     {
-        $handle = $this->acquireMutationLock($taskId);
+        $lock = $this->acquireMutationLock($taskId);
         try {
             return $operation();
         } finally {
-            flock($handle, LOCK_UN);
-            fclose($handle);
+            $this->releaseMutationLock($lock);
         }
     }
 
-    /** @return resource */
-    private function acquireMutationLock(string $taskId): mixed
+    /**
+     * Take the Contract mutation lock and return its path, which releaseMutationLock() takes. The flock is held
+     * per open file description, so a second acquisition in the same process would wait for itself: a nested
+     * acquisition (an execution plan prepared inside withApprovedRevision(), for example) only counts a depth.
+     */
+    private function acquireMutationLock(string $taskId): string
     {
         $contractsRoot = (new ProjectLayout($this->rootPath))->contractsRoot();
         $this->makeDirectory($contractsRoot);
@@ -1094,6 +1119,11 @@ final class TaskContractStore
         }
 
         $path = $resolvedContractsRoot . DIRECTORY_SEPARATOR . '.contract-mutation-' . hash('sha256', $taskId) . '.lock';
+        if (isset(self::$heldMutationLocks[$path])) {
+            ++self::$heldMutationLocks[$path]['depth'];
+
+            return $path;
+        }
         $handle = fopen($path, 'c+b');
         if (!is_resource($handle)) {
             throw new RuntimeException('Unable to open Contract mutation lock: ' . $path);
@@ -1114,8 +1144,23 @@ final class TaskContractStore
             fclose($handle);
             throw new RuntimeException('Unable to acquire Contract mutation lock: ' . $path);
         }
+        self::$heldMutationLocks[$path] = ['handle' => $handle, 'depth' => 1];
 
-        return $handle;
+        return $path;
+    }
+
+    /** Release one acquisition of the lock at `$path`; the flock is released with the outermost one. */
+    private function releaseMutationLock(string $path): void
+    {
+        $held = self::$heldMutationLocks[$path] ?? throw new RuntimeException('Contract mutation lock is not held: ' . $path);
+        if ($held['depth'] > 1) {
+            self::$heldMutationLocks[$path] = ['handle' => $held['handle'], 'depth' => $held['depth'] - 1];
+
+            return;
+        }
+        unset(self::$heldMutationLocks[$path]);
+        flock($held['handle'], LOCK_UN);
+        fclose($held['handle']);
     }
 
     private function decode(string $json, string $path, string $expectedTaskId): TaskContract

@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace voku\AgentLoop\Workflow;
 
+use Closure;
 use InvalidArgumentException;
 use RuntimeException;
 use Throwable;
@@ -16,11 +17,21 @@ use voku\AgentLoop\Run\RunManifestProjector;
 use voku\AgentLoop\Run\RunManifestTransitionWriter;
 use voku\AgentLoop\Run\RunPolicyEvaluator;
 use voku\AgentLoop\Run\RunRetirementStore;
+use voku\AgentLoop\Run\RunVerificationReceipt;
 use voku\AgentLoop\Run\RunVerificationReceiptStore;
 use voku\AgentSession\Session;
 use voku\AgentSession\SessionStatus;
 use voku\AgentSession\SessionStore;
 
+/**
+ * @phpstan-type CloseFailures list<array{gate: string, detail: string}>
+ * @phpstan-type CloseOutcome array{outcome: 'already_closed', receipt: RunVerificationReceipt, manifest_path: string, frozen: bool}
+ *     |array{outcome: 'non_waivable', gate: string, route: string, message: string, failures: CloseFailures, next_action: string, next_action_kind: string}
+ *     |array{outcome: 'lifecycle_blocked', state: string, gate_failures: CloseFailures, next_action: string, next_action_kind: string}
+ *     |array{outcome: 'implementation_changed'}
+ *     |array{outcome: 'accept_risk_by_missing'}
+ *     |array{outcome: 'closed', accepted_risk: bool, receipt: RunVerificationReceipt, manifest_path: string}
+ */
 final readonly class WorkflowCloseCommand
 {
     public function __construct(private string $rootPath)
@@ -52,241 +63,12 @@ final readonly class WorkflowCloseCommand
                 return 1;
             }
 
-            $contract = (new TaskContractStore($this->rootPath))->load($taskId->value);
-            if ($contract->status !== TaskContract::APPROVED) {
-                throw new RuntimeException('Successful close requires the current durable Task Contract to be approved.');
-            }
-            $run = (new GovernedRunStore($this->rootPath))->find($taskId->value)
-                ?? throw new RuntimeException('Successful close requires a governed Run.');
-            if ((new RunRetirementStore($this->rootPath))->findForRun($run) !== null) {
-                throw new RuntimeException('Successful close refused: governed Run is retired.');
-            }
-            $session = $this->sessionForRun($run);
-            // A closed Run is frozen (#1237): closing it again re-inspects nothing.
-            $closedReceipt = ClosedRunRecord::forRun($this->rootPath, $run, $contract, $session)?->receipt;
-            if ($session === null || $closedReceipt !== null) {
-                $receipt = $closedReceipt ?? (new RunVerificationReceiptStore($this->rootPath))->find($taskId->value);
-                if ($receipt !== null) {
-                    $manifestPath = $this->refreshCompleteManifest($taskId->value);
-                    if ($options['format'] === 'json') {
-                        echo json_encode([
-                            'schema_version' => '1.0',
-                            'command' => 'workflow close',
-                            'task_id' => $taskId->value,
-                            'status' => 'already_closed',
-                            'receipt_path' => PathResolver::relativeTo($this->rootPath, $receipt->path),
-                            'manifest_path' => PathResolver::relativeTo($this->rootPath, $manifestPath),
-                            'next_action' => 'none',
-                            'next_action_kind' => 'none',
-                        ], JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE | JSON_THROW_ON_ERROR) . "\n";
+            $report = $options['format'] === 'json' ? null : static function (string $line): void {
+                echo $line . "\n";
+            };
+            $result = $this->close($taskId->value, $options['acceptRisk'], $options['acceptRiskBy'], $report);
 
-                        return 0;
-                    }
-
-                    echo $closedReceipt !== null
-                        ? "[OK] workflow close: governed Run is already closed; durable close evidence remains at {$manifestPath}\n"
-                        : "[OK] workflow close: Session already pruned; durable close evidence remains at {$manifestPath}\n";
-
-                    return 0;
-                }
-                throw new RuntimeException('Governed Run Session is missing before final verification evidence was persisted.');
-            }
-
-            $readiness = (new WorkflowCloseReadinessInspector($this->rootPath))->inspect($contract, $run, $session);
-            if ($options['format'] !== 'json') {
-                foreach ($readiness->passedMessages as $message) {
-                    echo $message . "\n";
-                }
-                foreach ($readiness->nonWaivableFailures as $failure) {
-                    echo "[FAIL] {$failure['gate']}: {$failure['detail']}\n";
-                }
-            }
-            if ($readiness->nonWaivableFailures !== []) {
-                $gate = $readiness->nonWaivableFailures[0]['gate'];
-                // The stale Learning binding is reported as an integrity entry
-                // but, unlike other stale evidence, a named actor clears it by
-                // recording the Learning decision again (#1340).
-                $route = $readiness->firstFailureIsStaleLearningBinding() ? 'stale_learning_binding' : $gate;
-                $msg = match ($route) {
-                    'contract_binding' => 'accepted risk cannot waive Contract binding; session was not closed.',
-                    'execution_contract' => "Run agent-loop workflow status {$taskId->value} --format=json and satisfy or revise the execution contract. Accepted risk does not bypass this contract gate.",
-                    'execution_review' => 'independent review must complete before successful close; session was not closed.',
-                    'learning_authority' => "a Learning decision signed by the reserved standing: actor carries no authority and cannot be accepted as risk; a named actor must record the Learning decision again (agent-loop workflow status {$taskId->value} --format=json names the next step); session was not closed.",
-                    'stale_learning_binding' => "the Learning decision was recorded on an older evidence boundary (stale Learning decision) and cannot be accepted as risk; a named actor must record the Learning decision again (agent-loop workflow status {$taskId->value} --format=json names the next step); session was not closed.",
-                    default => 'stale post-execution evidence cannot be accepted as risk; session was not closed.',
-                };
-                $nextAction = match ($route) {
-                    'execution_contract' => "agent-loop workflow status {$taskId->value} --format=json",
-                    'execution_review' => "agent-loop pipeline status {$taskId->value} --format=json",
-                    // The Learning template needs an acknowledged review first;
-                    // workflow status names whichever step comes next.
-                    'learning_authority', 'stale_learning_binding' => "agent-loop workflow status {$taskId->value} --format=json",
-                    default => 'none',
-                };
-
-                if ($options['format'] === 'json') {
-                    echo json_encode([
-                        'schema_version' => '1.0',
-                        'command' => 'workflow close',
-                        'task_id' => $taskId->value,
-                        'status' => 'error',
-                        'error' => $msg,
-                        'non_waivable_failures' => $readiness->nonWaivableFailures,
-                        'next_action' => $nextAction,
-                        'next_action_kind' => in_array($route, ['execution_review', 'learning_authority', 'stale_learning_binding'], true) ? 'command' : 'host_work',
-                    ], JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE | JSON_THROW_ON_ERROR) . "\n";
-
-                    return 1;
-                }
-
-                if ($gate === 'contract_binding') {
-                    echo "[FAIL] workflow close: accepted risk cannot waive Contract binding; session was not closed.\n";
-                } elseif ($gate === 'execution_contract') {
-                    echo "[ACTION REQUIRED] Run agent-loop workflow status {$taskId->value} --format=json and satisfy or revise the execution contract. Accepted risk does not bypass this contract gate.\n";
-                } elseif ($gate === 'execution_review') {
-                    echo "[ACTION REQUIRED] Run agent-loop pipeline status {$taskId->value} --format=json, complete the independent review stages, then close again.\n";
-                } elseif ($route === 'learning_authority' || $route === 'stale_learning_binding') {
-                    echo "[FAIL] workflow close: {$msg}\n";
-                } else {
-                    echo "[FAIL] workflow close: stale post-execution evidence cannot be accepted as risk; session was not closed.\n";
-                }
-
-                return 1;
-            }
-
-            if ($options['format'] !== 'json') {
-                foreach ($readiness->gateFailures as $failure) {
-                    echo "[FAIL] {$failure['gate']}: {$failure['detail']}\n";
-                }
-            }
-
-            $acceptedRisk = $options['acceptRisk'] !== null;
-            if (!$acceptedRisk) {
-                $manifest = (new RunManifestProjector($this->rootPath))->project($taskId->value);
-                $policy = (new RunPolicyEvaluator())->evaluateManifest($manifest);
-                if (!$policy->ordinaryCloseAllowed) {
-                    if ($options['format'] === 'json') {
-                        echo json_encode([
-                            'schema_version' => '1.0',
-                            'command' => 'workflow close',
-                            'task_id' => $taskId->value,
-                            'status' => 'error',
-                            'error' => "lifecycle state is {$policy->state}; session was not closed.",
-                            'gate_failures' => $readiness->gateFailures,
-                            'next_action' => $policy->nextAction,
-                            'next_action_kind' => $policy->nextActionKind,
-                        ], JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE | JSON_THROW_ON_ERROR) . "\n";
-
-                        return 1;
-                    }
-
-                    echo "[FAIL] workflow close: lifecycle state is {$policy->state}; session was not closed.\n";
-                    if ($policy->nextAction !== 'none') {
-                        echo "[ACTION REQUIRED] {$policy->nextAction}\n";
-                    }
-
-                    return 1;
-                }
-                if ($readiness->gateFailures !== []) {
-                    throw new RuntimeException(
-                        'Canonical lifecycle policy authorized ordinary close while close readiness still reported gate failures.',
-                    );
-                }
-            }
-
-            $boundary = $readiness->boundary
-                ?? throw new RuntimeException('Close readiness did not preserve the post-execution evidence boundary.');
-            $currentSnapshot = ImplementationSnapshot::capture($this->rootPath, $contract);
-            if (!hash_equals($boundary->implementation->digest, $currentSnapshot->digest)) {
-                if ($options['format'] === 'json') {
-                    echo json_encode([
-                        'schema_version' => '1.0',
-                        'command' => 'workflow close',
-                        'task_id' => $taskId->value,
-                        'status' => 'error',
-                        'error' => 'implementation changed after post-execution evidence was evaluated; session was not closed.',
-                        'next_action_kind' => 'host_work',
-                    ], JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE | JSON_THROW_ON_ERROR) . "\n";
-
-                    return 1;
-                }
-
-                echo "[FAIL] integrity: implementation changed after post-execution evidence was evaluated.\n";
-                echo "[FAIL] workflow close: session was not closed.\n";
-
-                return 1;
-            }
-
-            if ($acceptedRisk) {
-                if ($options['acceptRiskBy'] === null) {
-                    if ($options['format'] === 'json') {
-                        echo json_encode([
-                            'schema_version' => '1.0',
-                            'command' => 'workflow close',
-                            'task_id' => $taskId->value,
-                            'status' => 'error',
-                            'error' => '--accept-risk also requires --accept-risk-by <name>.',
-                            'next_action_kind' => 'host_work',
-                        ], JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE | JSON_THROW_ON_ERROR) . "\n";
-
-                        return 1;
-                    }
-
-                    echo "[FAIL] workflow close: --accept-risk also requires --accept-risk-by <name>.\n";
-
-                    return 1;
-                }
-                $path = (new AcceptedRiskWriter($this->rootPath))->write(
-                    $taskId->value,
-                    $options['acceptRisk'],
-                    $options['acceptRiskBy'],
-                    $readiness->gateFailures,
-                );
-                if ($options['format'] !== 'json') {
-                    echo "[WARN] workflow close: accepted risk recorded at {$path}\n";
-                }
-            } else {
-                if ($options['format'] !== 'json') {
-                    echo "[OK] workflow close: gates passed\n";
-                }
-            }
-
-            $receipt = (new RunVerificationReceiptStore($this->rootPath))->record(
-                $run,
-                $contract,
-                $session,
-                $boundary->implementation->digest,
-                $readiness->gateFailures === [] ? 'satisfied' : 'accepted_risk',
-                $readiness->validationObligations,
-            );
-
-            if (!$session->status->isClosed()) {
-                (new SessionStore())->setStatus($session, SessionStatus::DONE);
-            }
-
-            $manifestPath = $this->refreshCompleteManifest($taskId->value);
-
-            if ($options['format'] === 'json') {
-                echo json_encode([
-                    'schema_version' => '1.0',
-                    'command' => 'workflow close',
-                    'task_id' => $taskId->value,
-                    'status' => 'closed',
-                    'accepted_risk' => $acceptedRisk,
-                    'receipt_path' => PathResolver::relativeTo($this->rootPath, $receipt->path),
-                    'manifest_path' => PathResolver::relativeTo($this->rootPath, $manifestPath),
-                    'next_action' => 'none',
-                    'next_action_kind' => 'none',
-                ], JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE | JSON_THROW_ON_ERROR) . "\n";
-
-                return 0;
-            }
-
-            echo "[OK] workflow close: durable verification receipt persisted at {$receipt->path}\n";
-            echo "[OK] workflow close: disposable Session marked done\n";
-            echo "[OK] workflow close: final Run projection is complete at {$manifestPath}\n";
-
-            return 0;
+            return $options['format'] === 'json' ? $this->renderJson($taskId->value, $result) : $this->renderText($taskId->value, $result);
         } catch (Throwable $exception) {
             if ($this->isJsonRequested($args)) {
                 $candidate = $args[0] ?? null;
@@ -306,6 +88,249 @@ final readonly class WorkflowCloseCommand
             fwrite(STDERR, '[FAIL] workflow close: ' . $exception->getMessage() . "\n");
 
             return 1;
+        }
+    }
+
+    /**
+     * Close the governed Run of a task, printing nothing.
+     *
+     * This is everything `workflow close --status done` decides after parsing its arguments, shared
+     * with {@see WorkflowHumanDecisionService::acceptRiskAndClose()}. A refusal the CLI reports as an
+     * outcome is returned; any other failure is thrown. `$report` receives the progress lines the
+     * text CLI prints, in order and when they happen, so a later failure still follows them.
+     * A reporter must not change the workspace.
+     *
+     * @param (Closure(string): void)|null $report
+     * @return CloseOutcome
+     */
+    public function close(string $taskId, ?string $acceptRisk, ?string $acceptRiskBy, ?Closure $report = null): array
+    {
+        if ($acceptRisk !== null && trim($acceptRisk) === '') {
+            throw new RuntimeException('Risk acceptance requires a non-empty reason.');
+        }
+        $report ??= static function (string $line): void {
+        };
+        $contract = (new TaskContractStore($this->rootPath))->load($taskId);
+        if ($contract->status !== TaskContract::APPROVED) {
+            throw new RuntimeException('Successful close requires the current durable Task Contract to be approved.');
+        }
+        $run = (new GovernedRunStore($this->rootPath))->find($taskId)
+            ?? throw new RuntimeException('Successful close requires a governed Run.');
+        if ((new RunRetirementStore($this->rootPath))->findForRun($run) !== null) {
+            throw new RuntimeException('Successful close refused: governed Run is retired.');
+        }
+        $session = $this->sessionForRun($run);
+        // A closed Run is frozen (#1237): closing it again re-inspects nothing.
+        $closedReceipt = ClosedRunRecord::forRun($this->rootPath, $run, $contract, $session)?->receipt;
+        if ($session === null || $closedReceipt !== null) {
+            $receipt = $closedReceipt ?? (new RunVerificationReceiptStore($this->rootPath))->find($taskId);
+            if ($receipt !== null) {
+                return [
+                    'outcome' => 'already_closed',
+                    'receipt' => $receipt,
+                    'manifest_path' => $this->refreshCompleteManifest($taskId),
+                    'frozen' => $closedReceipt !== null,
+                ];
+            }
+            throw new RuntimeException('Governed Run Session is missing before final verification evidence was persisted.');
+        }
+
+        $readiness = (new WorkflowCloseReadinessInspector($this->rootPath))->inspect($contract, $run, $session);
+        foreach ($readiness->passedMessages as $message) {
+            $report($message);
+        }
+        foreach ($readiness->nonWaivableFailures as $failure) {
+            $report("[FAIL] {$failure['gate']}: {$failure['detail']}");
+        }
+        if ($readiness->nonWaivableFailures !== []) {
+            $gate = $readiness->nonWaivableFailures[0]['gate'];
+            // The stale Learning binding is reported as an integrity entry
+            // but, unlike other stale evidence, a named actor clears it by
+            // recording the Learning decision again (#1340).
+            $route = $readiness->firstFailureIsStaleLearningBinding() ? 'stale_learning_binding' : $gate;
+
+            return [
+                'outcome' => 'non_waivable',
+                'gate' => $gate,
+                'route' => $route,
+                'message' => match ($route) {
+                    'contract_binding' => 'accepted risk cannot waive Contract binding; session was not closed.',
+                    'execution_contract' => "Run agent-loop workflow status {$taskId} --format=json and satisfy or revise the execution contract. Accepted risk does not bypass this contract gate.",
+                    'execution_review' => 'independent review must complete before successful close; session was not closed.',
+                    'learning_authority' => "a Learning decision signed by the reserved standing: actor carries no authority and cannot be accepted as risk; a named actor must record the Learning decision again (agent-loop workflow status {$taskId} --format=json names the next step); session was not closed.",
+                    'stale_learning_binding' => "the Learning decision was recorded on an older evidence boundary (stale Learning decision) and cannot be accepted as risk; a named actor must record the Learning decision again (agent-loop workflow status {$taskId} --format=json names the next step); session was not closed.",
+                    default => 'stale post-execution evidence cannot be accepted as risk; session was not closed.',
+                },
+                'failures' => $readiness->nonWaivableFailures,
+                'next_action' => match ($route) {
+                    'execution_contract' => "agent-loop workflow status {$taskId} --format=json",
+                    'execution_review' => "agent-loop pipeline status {$taskId} --format=json",
+                    // The Learning template needs an acknowledged review first;
+                    // workflow status names whichever step comes next.
+                    'learning_authority', 'stale_learning_binding' => "agent-loop workflow status {$taskId} --format=json",
+                    default => 'none',
+                },
+                'next_action_kind' => in_array($route, ['execution_review', 'learning_authority', 'stale_learning_binding'], true) ? 'command' : 'host_work',
+            ];
+        }
+
+        foreach ($readiness->gateFailures as $failure) {
+            $report("[FAIL] {$failure['gate']}: {$failure['detail']}");
+        }
+
+        $acceptedRisk = $acceptRisk !== null;
+        if (!$acceptedRisk) {
+            $policy = (new RunPolicyEvaluator())->evaluateManifest((new RunManifestProjector($this->rootPath))->project($taskId));
+            if (!$policy->ordinaryCloseAllowed) {
+                return [
+                    'outcome' => 'lifecycle_blocked',
+                    'state' => $policy->state,
+                    'gate_failures' => $readiness->gateFailures,
+                    'next_action' => $policy->nextAction,
+                    'next_action_kind' => $policy->nextActionKind,
+                ];
+            }
+            if ($readiness->gateFailures !== []) {
+                throw new RuntimeException(
+                    'Canonical lifecycle policy authorized ordinary close while close readiness still reported gate failures.',
+                );
+            }
+        }
+
+        $boundary = $readiness->boundary
+            ?? throw new RuntimeException('Close readiness did not preserve the post-execution evidence boundary.');
+        $currentSnapshot = ImplementationSnapshot::capture($this->rootPath, $contract);
+        if (!hash_equals($boundary->implementation->digest, $currentSnapshot->digest)) {
+            return ['outcome' => 'implementation_changed'];
+        }
+
+        if ($acceptedRisk) {
+            if ($acceptRiskBy === null) {
+                return ['outcome' => 'accept_risk_by_missing'];
+            }
+            $path = (new AcceptedRiskWriter($this->rootPath))->write($taskId, $acceptRisk, $acceptRiskBy, $readiness->gateFailures);
+            $report("[WARN] workflow close: accepted risk recorded at {$path}");
+        } else {
+            $report('[OK] workflow close: gates passed');
+        }
+
+        $receipt = (new RunVerificationReceiptStore($this->rootPath))->record(
+            $run,
+            $contract,
+            $session,
+            $boundary->implementation->digest,
+            $readiness->gateFailures === [] ? 'satisfied' : 'accepted_risk',
+            $readiness->validationObligations,
+        );
+
+        if (!$session->status->isClosed()) {
+            (new SessionStore())->setStatus($session, SessionStatus::DONE);
+        }
+
+        return [
+            'outcome' => 'closed',
+            'accepted_risk' => $acceptedRisk,
+            'receipt' => $receipt,
+            'manifest_path' => $this->refreshCompleteManifest($taskId),
+        ];
+    }
+
+    /** @param CloseOutcome $result */
+    private function renderJson(string $taskId, array $result): int
+    {
+        $payload = ['schema_version' => '1.0', 'command' => 'workflow close', 'task_id' => $taskId];
+        $payload += match ($result['outcome']) {
+            'already_closed' => [
+                'status' => 'already_closed',
+                'receipt_path' => PathResolver::relativeTo($this->rootPath, $result['receipt']->path),
+                'manifest_path' => PathResolver::relativeTo($this->rootPath, $result['manifest_path']),
+                'next_action' => 'none',
+                'next_action_kind' => 'none',
+            ],
+            'non_waivable' => [
+                'status' => 'error',
+                'error' => $result['message'],
+                'non_waivable_failures' => $result['failures'],
+                'next_action' => $result['next_action'],
+                'next_action_kind' => $result['next_action_kind'],
+            ],
+            'lifecycle_blocked' => [
+                'status' => 'error',
+                'error' => "lifecycle state is {$result['state']}; session was not closed.",
+                'gate_failures' => $result['gate_failures'],
+                'next_action' => $result['next_action'],
+                'next_action_kind' => $result['next_action_kind'],
+            ],
+            'implementation_changed' => [
+                'status' => 'error',
+                'error' => 'implementation changed after post-execution evidence was evaluated; session was not closed.',
+                'next_action_kind' => 'host_work',
+            ],
+            'accept_risk_by_missing' => [
+                'status' => 'error',
+                'error' => '--accept-risk also requires --accept-risk-by <name>.',
+                'next_action_kind' => 'host_work',
+            ],
+            'closed' => [
+                'status' => 'closed',
+                'accepted_risk' => $result['accepted_risk'],
+                'receipt_path' => PathResolver::relativeTo($this->rootPath, $result['receipt']->path),
+                'manifest_path' => PathResolver::relativeTo($this->rootPath, $result['manifest_path']),
+                'next_action' => 'none',
+                'next_action_kind' => 'none',
+            ],
+        };
+        echo json_encode($payload, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE | JSON_THROW_ON_ERROR) . "\n";
+
+        return in_array($result['outcome'], ['already_closed', 'closed'], true) ? 0 : 1;
+    }
+
+    /** @param CloseOutcome $result */
+    private function renderText(string $taskId, array $result): int
+    {
+        switch ($result['outcome']) {
+            case 'already_closed':
+                echo $result['frozen']
+                    ? "[OK] workflow close: governed Run is already closed; durable close evidence remains at {$result['manifest_path']}\n"
+                    : "[OK] workflow close: Session already pruned; durable close evidence remains at {$result['manifest_path']}\n";
+
+                return 0;
+            case 'non_waivable':
+                if ($result['gate'] === 'contract_binding') {
+                    echo "[FAIL] workflow close: accepted risk cannot waive Contract binding; session was not closed.\n";
+                } elseif ($result['gate'] === 'execution_contract') {
+                    echo "[ACTION REQUIRED] Run agent-loop workflow status {$taskId} --format=json and satisfy or revise the execution contract. Accepted risk does not bypass this contract gate.\n";
+                } elseif ($result['gate'] === 'execution_review') {
+                    echo "[ACTION REQUIRED] Run agent-loop pipeline status {$taskId} --format=json, complete the independent review stages, then close again.\n";
+                } elseif ($result['route'] === 'learning_authority' || $result['route'] === 'stale_learning_binding') {
+                    echo "[FAIL] workflow close: {$result['message']}\n";
+                } else {
+                    echo "[FAIL] workflow close: stale post-execution evidence cannot be accepted as risk; session was not closed.\n";
+                }
+
+                return 1;
+            case 'lifecycle_blocked':
+                echo "[FAIL] workflow close: lifecycle state is {$result['state']}; session was not closed.\n";
+                if ($result['next_action'] !== 'none') {
+                    echo "[ACTION REQUIRED] {$result['next_action']}\n";
+                }
+
+                return 1;
+            case 'implementation_changed':
+                echo "[FAIL] integrity: implementation changed after post-execution evidence was evaluated.\n";
+                echo "[FAIL] workflow close: session was not closed.\n";
+
+                return 1;
+            case 'accept_risk_by_missing':
+                echo "[FAIL] workflow close: --accept-risk also requires --accept-risk-by <name>.\n";
+
+                return 1;
+            default:
+                echo "[OK] workflow close: durable verification receipt persisted at {$result['receipt']->path}\n";
+                echo "[OK] workflow close: disposable Session marked done\n";
+                echo "[OK] workflow close: final Run projection is complete at {$result['manifest_path']}\n";
+
+                return 0;
         }
     }
 

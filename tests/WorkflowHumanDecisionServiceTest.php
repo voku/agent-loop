@@ -6,11 +6,27 @@ namespace voku\AgentLoop\Tests;
 
 use PHPUnit\Framework\TestCase;
 use RuntimeException;
+use voku\AgentLearning\FindingCreator;
+use voku\AgentLearning\FindingRepository;
+use voku\AgentLearning\RunLearningDecisionStore;
+use voku\AgentLearning\ValidationException;
+use voku\AgentLoop\Run\GovernedRun;
+use voku\AgentLoop\Run\GovernedRunStore;
 use voku\AgentLoop\Run\RunManifestStore;
+use voku\AgentLoop\Run\RunVerificationReceiptStore;
+use voku\AgentLoop\Workflow\FinishFindingInput;
+use voku\AgentLoop\Workflow\ImplementationSnapshot;
+use voku\AgentLoop\Workflow\ReviewAcknowledgementStore;
 use voku\AgentLoop\Workflow\TaskContract;
 use voku\AgentLoop\Workflow\TaskContractStore;
+use voku\AgentLoop\Workflow\WorkflowCloseCommand;
 use voku\AgentLoop\Workflow\WorkflowHumanDecisionProjection;
 use voku\AgentLoop\Workflow\WorkflowHumanDecisionService;
+use voku\AgentLoop\Workflow\WorkflowReviewReportReader;
+use voku\AgentSession\Session;
+use voku\AgentSession\SessionStore;
+use voku\AgentSession\ValidationEvidenceStore;
+use voku\AgentSession\ValidationStatus;
 
 final class WorkflowHumanDecisionServiceTest extends TestCase
 {
@@ -598,6 +614,362 @@ final class WorkflowHumanDecisionServiceTest extends TestCase
         } finally {
             $this->removeDirectory($root);
         }
+    }
+
+    public function testReviewAcknowledgementThroughTheEmbeddingApiKeepsItsRecorder(): void
+    {
+        $root = $this->root('ack-recorder');
+
+        try {
+            [, , $sha256] = $this->governedRunWithReview($root, 'ok');
+
+            (new WorkflowHumanDecisionService($root))->acknowledgeReview('ABC-123', $sha256, 'lars', 'agent-ui');
+
+            $acknowledgement = (new ReviewAcknowledgementStore($root))->find('ABC-123');
+            self::assertNotNull($acknowledgement);
+            self::assertSame(['lars', 'agent-ui'], [$acknowledgement->acknowledgedBy, $acknowledgement->recordedBy]);
+        } finally {
+            $this->removeDirectory($root);
+        }
+    }
+
+    public function testLearningThroughTheEmbeddingApiRecordsExistingFindingIdsWithoutAReason(): void
+    {
+        $root = $this->root('learning-finding-ids');
+
+        try {
+            [$run, $session, $sha256] = $this->governedRunWithReview($root, 'ok');
+            $service = new WorkflowHumanDecisionService($root);
+            $service->acknowledgeReview('ABC-123', $sha256, 'lars');
+            $finding = (new FindingCreator())->createValidated(
+                root: $root . '/.agent-loop/learning',
+                taskId: 'ABC-123',
+                session: $session->id,
+                createdBy: 'lars',
+                scope: ['src/Foo.php'],
+                observation: 'An embedding host links an existing Finding.',
+                evidence: [['type' => 'runtime_observation', 'summary' => 'Fixture evidence.']],
+                hypothesis: 'Existing Finding ids reach the Learning decision.',
+                validatedConclusion: 'recordLearning forwards existing Finding ids.',
+                confidence: 'high',
+                sensitivity: 'public',
+            );
+
+            $service->recordLearning('ABC-123', 'findings_recorded', 'lars', null, findingIds: [$finding->finding->id]);
+
+            $decision = (new RunLearningDecisionStore($root . '/.agent-loop/learning'))->find($run->runId);
+            self::assertNotNull($decision);
+            self::assertSame([$finding->finding->id], $decision->findingIds);
+            self::assertNull($decision->reason);
+        } finally {
+            $this->removeDirectory($root);
+        }
+    }
+
+    public function testAcceptedRiskClosesTheRunWithAWaivableBlockerAndIsIdempotentOnceClosed(): void
+    {
+        $root = $this->root('accept-risk');
+
+        try {
+            $this->readyToClose($root);
+            // A broken cross-package verifier is a waivable gate failure.
+            mkdir($root . '/.agent-loop/tasks', 0o775, true);
+            file_put_contents($root . '/.agent-loop/tasks/ABC-123.md', '');
+            $service = new WorkflowHumanDecisionService($root);
+
+            $receipt = $service->acceptRiskAndClose('ABC-123', ' Manual review. ', 'lars');
+
+            self::assertSame('accepted_risk', $receipt->verdict);
+            self::assertSame($receipt->path, (new RunVerificationReceiptStore($root))->find('ABC-123')?->path);
+            $risk = (string) file_get_contents($root . '/.agent-loop/risks/ABC-123.accepted-risk.md');
+            self::assertStringContainsString('Manual review.', $risk);
+            self::assertStringContainsString('lars', $risk);
+
+            $again = $service->acceptRiskAndClose('ABC-123', 'Another reason.', 'lars');
+            self::assertSame([$receipt->path, $receipt->verifiedAt, 'accepted_risk'], [$again->path, $again->verifiedAt, $again->verdict], 'A closed Run answers with its existing receipt.');
+            self::assertSame($risk, file_get_contents($root . '/.agent-loop/risks/ABC-123.accepted-risk.md'));
+        } finally {
+            $this->removeDirectory($root);
+        }
+    }
+
+    public function testCliRiskAcceptanceThroughTheSharedCloseFlowStillReportsItsProgressInOrder(): void
+    {
+        $root = $this->root('accept-risk-cli');
+
+        try {
+            $this->readyToClose($root);
+            mkdir($root . '/.agent-loop/tasks', 0o775, true);
+            file_put_contents($root . '/.agent-loop/tasks/ABC-123.md', '');
+
+            [$exit, $out, $err] = $this->invokeCli($root, ['workflow', 'close', 'ABC-123', '--status', 'done', '--accept-risk', 'Manual review.', '--accept-risk-by', 'lars']);
+
+            self::assertSame(0, $exit, (string) $err);
+            $lines = array_values(array_filter(
+                explode("\n", (string) $out),
+                static fn (string $line): bool => str_starts_with($line, '[FAIL] verify') || str_starts_with($line, '[WARN]') || str_starts_with($line, '[OK] workflow close'),
+            ));
+            self::assertSame([
+                '[FAIL] verify: agent-loop verify failed',
+                '[WARN] workflow close: accepted risk recorded at .agent-loop/risks/ABC-123.accepted-risk.md',
+                '[OK] workflow close: durable verification receipt persisted at ' . $root . '/.agent-loop/runs/ABC-123/verification.json',
+                '[OK] workflow close: disposable Session marked done',
+                '[OK] workflow close: final Run projection is complete at .agent-loop/runs/ABC-123/manifest.json',
+            ], $lines);
+        } finally {
+            $this->removeDirectory($root);
+        }
+    }
+
+    public function testAcceptedRiskCannotWaiveANonWaivableFailure(): void
+    {
+        $root = $this->root('accept-risk-binding');
+
+        try {
+            $this->readyToClose($root);
+            $contracts = new TaskContractStore($root);
+            $current = $contracts->load('ABC-123');
+            $contracts->revise('ABC-123', $current->goal . ' revised', $current->scope, $current->nonGoals, $current->validation, 'lars');
+            $contracts->approve('ABC-123', 'lars', 2);
+
+            try {
+                (new WorkflowHumanDecisionService($root))->acceptRiskAndClose('ABC-123', 'Manual review.', 'lars');
+                self::fail('A stale Contract binding must not be accepted as risk.');
+            } catch (RuntimeException $exception) {
+                self::assertSame('accepted risk cannot waive Contract binding; session was not closed.', $exception->getMessage());
+            }
+            self::assertFileDoesNotExist($root . '/.agent-loop/risks/ABC-123.accepted-risk.md');
+            self::assertNull((new RunVerificationReceiptStore($root))->find('ABC-123'));
+
+            [$exit, $out] = $this->invokeCli($root, ['workflow', 'close', 'ABC-123', '--status', 'done', '--accept-risk', 'Manual review.', '--accept-risk-by', 'lars', '--format=json']);
+            $cli = json_decode((string) $out, true, flags: JSON_THROW_ON_ERROR);
+            self::assertSame([1, $exception->getMessage()], [$exit, $cli['error'] ?? null], 'The service refuses with the CLI\'s message.');
+            self::assertFileDoesNotExist($root . '/.agent-loop/risks/ABC-123.accepted-risk.md');
+        } finally {
+            $this->removeDirectory($root);
+        }
+    }
+
+    public function testAcceptedRiskRequiresAReasonAndANamedActor(): void
+    {
+        $root = $this->root('accept-risk-blank');
+
+        try {
+            foreach ([[' ', 'lars'], ['Manual review.', ' ']] as [$reason, $actor]) {
+                try {
+                    (new WorkflowHumanDecisionService($root))->acceptRiskAndClose('ABC-123', $reason, $actor);
+                    self::fail('A blank reason or actor must be refused.');
+                } catch (RuntimeException $exception) {
+                    self::assertSame('Risk acceptance requires a non-empty reason and a named actor.', $exception->getMessage());
+                }
+            }
+        } finally {
+            $this->removeDirectory($root);
+        }
+    }
+
+    public function testLearningWithAnInvalidFindingIdCreatesNoFindingFromItsInputs(): void
+    {
+        $root = $this->root('learning-invalid-id');
+
+        try {
+            [$run, $session, $sha256] = $this->governedRunWithReview($root, 'ok');
+            $service = new WorkflowHumanDecisionService($root);
+            $service->acknowledgeReview('ABC-123', $sha256, 'lars');
+            $learningRoot = $root . '/.agent-loop/learning';
+            $input = new FinishFindingInput(
+                'An embedding host records a new Finding with existing ids.',
+                'Supplied ids are checked before any Finding is created.',
+                'record() refuses an invalid id before it creates a Finding.',
+                'high',
+                'public',
+            );
+
+            try {
+                $service->recordLearning('ABC-123', 'findings_recorded', 'lars', null, [$input], findingIds: ['finding.2026-01-01.000000']);
+                self::fail('A nonexistent Finding id must be refused.');
+            } catch (RuntimeException $exception) {
+                self::assertSame('Finish finding id is not a validated Finding in the active Learning root: finding.2026-01-01.000000.', $exception->getMessage());
+            }
+            self::assertSame([], (new FindingRepository())->loadValidated($learningRoot), 'No Finding is created from the inputs.');
+            $decisions = new RunLearningDecisionStore($learningRoot);
+            self::assertNull($decisions->find($run->runId), 'No Learning decision is recorded.');
+
+            $existing = (new FindingCreator())->createValidated(
+                root: $learningRoot,
+                taskId: 'ABC-123',
+                session: $session->id,
+                createdBy: 'lars',
+                scope: ['src/Foo.php'],
+                observation: 'An existing Finding of this Run.',
+                evidence: [['type' => 'runtime_observation', 'summary' => 'Fixture evidence.']],
+                hypothesis: 'Existing ids and new inputs record together.',
+                validatedConclusion: 'record() links both.',
+                confidence: 'high',
+                sensitivity: 'public',
+            )->finding->id;
+
+            $service->recordLearning('ABC-123', 'findings_recorded', 'lars', null, [$input], findingIds: [$existing]);
+
+            $decision = (new RunLearningDecisionStore($learningRoot))->find($run->runId);
+            self::assertNotNull($decision);
+            $findings = (new FindingRepository())->loadValidated($learningRoot);
+            self::assertCount(2, $findings);
+            $created = array_values(array_diff(array_keys($findings), [$existing]));
+            self::assertCount(1, $created);
+            self::assertSame($input->observation, $findings[$created[0]]->observation);
+            $expected = [$existing, $created[0]];
+            sort($expected);
+            $recorded = $decision->findingIds;
+            sort($recorded);
+            self::assertSame($expected, $recorded, 'The existing and the created Finding are recorded together.');
+        } finally {
+            $this->removeDirectory($root);
+        }
+    }
+
+    public function testLearningFromFindingInputsStillRefusesAnInvalidValidatedFindingInTheRoot(): void
+    {
+        $root = $this->root('learning-corrupt-root');
+
+        try {
+            [$run, $session, $sha256] = $this->governedRunWithReview($root, 'ok');
+            $service = new WorkflowHumanDecisionService($root);
+            $service->acknowledgeReview('ABC-123', $sha256, 'lars');
+            $learningRoot = $root . '/.agent-loop/learning';
+            $corrupt = (new FindingCreator())->createValidated(
+                root: $learningRoot,
+                taskId: 'ABC-123',
+                session: $session->id,
+                createdBy: 'lars',
+                scope: ['src/Foo.php'],
+                observation: 'A Finding whose evidence is later removed.',
+                evidence: [['type' => 'runtime_observation', 'summary' => 'Fixture evidence.']],
+                hypothesis: 'An invalid validated Finding still fails the Learning root.',
+                validatedConclusion: 'record() validates the root after creating Findings.',
+                confidence: 'high',
+                sensitivity: 'public',
+            )->path;
+            $record = json_decode((string) file_get_contents($corrupt), true, flags: JSON_THROW_ON_ERROR);
+            self::assertIsArray($record);
+            $record['evidence'] = [];
+            file_put_contents($corrupt, json_encode($record, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES | JSON_THROW_ON_ERROR));
+            $input = new FinishFindingInput(
+                'Inputs alone reach the Learning root.',
+                'The whole root is still validated.',
+                'record() refuses a root with an invalid validated Finding.',
+                'high',
+                'public',
+            );
+
+            try {
+                $service->recordLearning('ABC-123', 'findings_recorded', 'lars', null, [$input]);
+                self::fail('An invalid validated Finding in the Learning root must be refused.');
+            } catch (ValidationException $exception) {
+                self::assertStringContainsString('finding requires evidence', $exception->getMessage());
+            }
+            $decisions = new RunLearningDecisionStore($learningRoot);
+            self::assertNull($decisions->find($run->runId), 'No Learning decision is recorded.');
+        } finally {
+            $this->removeDirectory($root);
+        }
+    }
+
+    public function testCloseRefusesABlankRiskReasonBeforeWritingAndKeepsANonBlankReasonUnchanged(): void
+    {
+        $root = $this->root('close-blank-reason');
+
+        try {
+            $this->readyToClose($root);
+            mkdir($root . '/.agent-loop/tasks', 0o775, true);
+            file_put_contents($root . '/.agent-loop/tasks/ABC-123.md', '');
+            $before = $this->workspaceDigests($root);
+            $close = new WorkflowCloseCommand($root);
+            $reported = [];
+            $report = static function (string $line) use (&$reported): void {
+                $reported[] = $line;
+            };
+
+            foreach (['', " \t\n"] as $blank) {
+                try {
+                    $close->close('ABC-123', $blank, 'lars', $report);
+                    self::fail('A blank accept-risk reason must be refused.');
+                } catch (RuntimeException $exception) {
+                    self::assertSame('Risk acceptance requires a non-empty reason.', $exception->getMessage());
+                }
+            }
+            self::assertSame([], $reported);
+            self::assertSame($before, $this->workspaceDigests($root), 'A refused blank reason writes nothing.');
+
+            $result = $close->close('ABC-123', ' Manual review. ', 'lars');
+
+            self::assertSame(['closed', true], [$result['outcome'], $result['accepted_risk'] ?? null]);
+            self::assertStringContainsString("Reason:  Manual review. \n", (string) file_get_contents($root . '/.agent-loop/risks/ABC-123.accepted-risk.md'));
+        } finally {
+            $this->removeDirectory($root);
+        }
+    }
+
+    /** @return array<string, string> */
+    private function workspaceDigests(string $root): array
+    {
+        $digests = [];
+        foreach (new \RecursiveIteratorIterator(new \RecursiveDirectoryIterator($root, \FilesystemIterator::SKIP_DOTS)) as $file) {
+            $digests[(string) $file] = (string) hash_file('sha256', (string) $file);
+        }
+        ksort($digests);
+
+        return $digests;
+    }
+
+    /**
+     * An approved Contract, its governed Run with passing validation, Recall meta and a review report
+     * of the given status, not yet acknowledged.
+     *
+     * @return array{GovernedRun, Session, string}
+     */
+    private function governedRunWithReview(string $root, string $status): array
+    {
+        mkdir($root . '/src', 0o775, true);
+        file_put_contents($root . '/src/Foo.php', "<?php\nfinal class Foo {}\n");
+        $contracts = new TaskContractStore($root);
+        $contracts->create('ABC-123', 'Keep the task scope reviewable.', ['src/Foo.php'], [], ['vendor/bin/phpunit'], 'lars');
+        $contract = $contracts->approve('ABC-123', 'lars', 1);
+        $snapshot = ImplementationSnapshot::capture($root, $contract);
+        $session = (new SessionStore())->create($root . '/.agent-loop/sessions', 'ABC-123', by: 'lars');
+        $run = (new GovernedRunStore($root))->prepare($contract, $session, $root . '/.agent-loop/learning');
+        (new ValidationEvidenceStore())->record($session, 1, 'vendor/bin/phpunit', ValidationStatus::PASSED, 0, 10, 'lars', implementationSnapshot: $snapshot->digest);
+
+        $recall = $root . '/.agent-loop/recall/ABC-123';
+        mkdir($recall . '/reviews', 0o775, true);
+        file_put_contents($recall . '/meta.json', json_encode([
+            'task_id' => 'ABC-123',
+            'compilation_id' => 'compilation.abc.default',
+            'selected_guidance' => [],
+            'selected_constraints' => [],
+            'output_hashes' => [],
+        ], JSON_THROW_ON_ERROR));
+        file_put_contents($recall . '/reviews/ABC-123.blindspots.json', json_encode([
+            'version' => 2,
+            'task_id' => 'ABC-123',
+            'status' => $status,
+            'contract_revision' => 1,
+            'implementation_snapshot' => $snapshot->digest,
+            'findings' => [],
+        ], JSON_THROW_ON_ERROR));
+        $sha256 = (new WorkflowReviewReportReader($root))->read('ABC-123')['sha256'];
+        self::assertIsString($sha256);
+
+        return [$run, $session, $sha256];
+    }
+
+    /** A governed Run with acknowledged review and a Learning decision: ordinary close would pass. */
+    private function readyToClose(string $root): void
+    {
+        [, , $sha256] = $this->governedRunWithReview($root, 'ok');
+        $service = new WorkflowHumanDecisionService($root);
+        $service->acknowledgeReview('ABC-123', $sha256, 'lars');
+        $service->recordLearning('ABC-123', 'no_durable_learning', 'lars', 'Nothing reusable from this fixture.');
     }
 
     /**
