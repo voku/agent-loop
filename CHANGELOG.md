@@ -1,5 +1,7 @@
 ## [Unreleased]
 
+## [0.21.5] - 2026-11-30
+
 ### Added
 
 - Every choice a decision card can offer is declared in `WorkflowDecisionCardFactory::CHOICE_IDS`, per card, and building a card refuses a choice its card does not declare. `WorkflowHumanDecisionService` closes the remaining decision-card gaps of #1362, so an embedding host such as agent-ui needs no CLI for them:
@@ -15,6 +17,8 @@
 
 ### Fixed
 
+- The shipped Claude Code hook commands resolve their scripts through `${CLAUDE_PROJECT_DIR:-$(git rev-parse --show-toplevel)}` instead of `$(git rev-parse --show-toplevel)` alone. Claude Code runs hooks in the session's current shell directory; after the agent changed into another Git repository (for example an additional working directory), `git rev-parse` named that repository and every Bash call failed with `PreToolUse:Bash hook failed … Could not open input file: <other repository>/.claude/hooks/pre_tool_use_policy.php`. `CLAUDE_PROJECT_DIR` always names the session project; the `git rev-parse` fallback keeps the #584 behaviour when it is unset. `init validate` and `init sync-hooks` accept the new form for the Claude bundle only, since Codex sets no such variable. Run `init sync-hooks --agent=claude` to rewrite an installed `.claude/settings.json`.
+- `init sync-hooks`, `init sync-tools` and `init validate` load the canonical `.agent-loop/init.json` when `--config` is not given, like `install-assets`, `sync-skills`, `sync-subagents`, `doctor` and `status` already do. Before, they silently used the defaults, so a project's `paths.claude_hooks_root`, `paths.codex_hooks_root` or `paths.tools_root` was ignored unless `--config=.agent-loop/init.json` was passed.
 - A hand-edited `contract.json` coverage claim whose `criterion_sha256` names no acceptance criterion is now reported with that digest escaped through `InitConfigLoader::untrustedValue()`, like the claim path in the same messages. Before, the raw value went into the decode error, so a control character or newline in it could forge an output line (#1383).
 - The governed stage prompt lists each Contract validation command on its own line under "Required validation (the verify stage runs each command separately):". It used to join them on one line with ` | `, which reviewers read as a shell pipeline whose exit status only the last command decides, although the verify stage runs and records every command separately. A Contract without validation renders `Required validation: none`. `WorkflowPipelineCommandTest::testStagePromptListsEachRequiredValidationCommandOnItsOwnLine` pins the format.
 - The Composer walkthrough in `docs/quick-start.md` now says that the returned bare `agent-loop …` commands run as `vendor/bin/agent-loop …` in a Composer project, that `finish` accepts a review report with `report_status=warn` like an `ok` one (only `fail` blocks), and that `finish` can record a validated Finding itself through `--finding-observation`, `--finding-hypothesis`, `--finding-conclusion`, `--finding-confidence` and `--finding-sensitivity`, a path the observed run did not use (#1343).

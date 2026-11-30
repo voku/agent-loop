@@ -19,6 +19,9 @@ use RecursiveIteratorIterator;
  */
 final readonly class HooksDefinition
 {
+    /** Client directory => environment variable in which that client passes the session project to its hooks. */
+    private const array PROJECT_DIR_VARIABLES = ['.claude' => 'CLAUDE_PROJECT_DIR'];
+
     /**
      * @param list<string> $scriptNames
      */
@@ -273,6 +276,16 @@ final readonly class HooksDefinition
         $gitRoot = '~\Aphp\s+["\']?\$\(git rev-parse --show-toplevel\)/' . $directory . '/hooks/([A-Za-z0-9_.-]+\.php)["\']?' . $suffix . '\z~';
         if (preg_match($gitRoot, trim($command), $matches) === 1) {
             return $matches[1];
+        }
+
+        // The client exports its session project directory to hooks; that stays right after the session's
+        // shell changed into another Git repository, where `git rev-parse --show-toplevel` names that repository.
+        $projectDirVariable = self::PROJECT_DIR_VARIABLES[trim($clientDirectory, '/')] ?? null;
+        if ($projectDirVariable !== null) {
+            $projectRoot = '~\Aphp\s+["\']?\$\{' . $projectDirVariable . ':-\$\(git rev-parse --show-toplevel\)\}/' . $directory . '/hooks/([A-Za-z0-9_.-]+\.php)["\']?' . $suffix . '\z~';
+            if (preg_match($projectRoot, trim($command), $matches) === 1) {
+                return $matches[1];
+            }
         }
 
         return null;

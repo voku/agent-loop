@@ -410,6 +410,22 @@ final class InitSyncCommandTest extends TestCase
         self::assertSame('[WARN] sync hooks: no hooks found under h\n[OK] forged \u202eroot' . "\n", $claude['output']);
     }
 
+    /** Without --config the canonical .agent-loop/init.json applies, as it does for sync-skills and install-assets. */
+    public function testSyncHooksLoadsTheCanonicalConfigWithoutAConfigOption(): void
+    {
+        mkdir($this->root . '/.agent-loop', 0o775, true);
+        file_put_contents($this->root . '/.agent-loop/init.json', json_encode(['paths' => [
+            'codex_hooks_root' => 'configured-codex-hooks',
+            'claude_hooks_root' => 'configured-claude-hooks',
+        ]], JSON_THROW_ON_ERROR));
+
+        $codex = $this->runSyncHooks(['--agent=codex', '--dry-run']);
+        $claude = $this->runSyncHooks(['--agent=claude', '--dry-run']);
+
+        self::assertSame('[WARN] sync hooks: no hooks found under configured-codex-hooks' . "\n", $codex['output']);
+        self::assertSame('[WARN] sync hooks: no hooks found under configured-claude-hooks' . "\n", $claude['output']);
+    }
+
     public function testSyncSubagentsPrintsConfiguredSubagentsRootOnOneLine(): void
     {
         file_put_contents($this->root . '/init.json', json_encode(['paths' => [

@@ -50,6 +50,10 @@ final class CodexHooksDefinitionTest extends TestCase
         yield 'unexpected argument' => [
             'php .codex/hooks/context.php --event=SessionStart --extra=value',
         ];
+        // Only Claude Code exports CLAUDE_PROJECT_DIR; Codex would silently fall back to the current repository.
+        yield 'claude project directory' => [
+            'php "${CLAUDE_PROJECT_DIR:-$(git rev-parse --show-toplevel)}/.codex/hooks/context.php" --event=SessionStart',
+        ];
     }
 
     #[DataProvider('injectedSuffixProvider')]
