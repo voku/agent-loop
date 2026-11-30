@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace voku\AgentLoop\Workflow;
 
+use LogicException;
 use Throwable;
 use voku\AgentLoop\Execution\AttentionKind;
 use voku\AgentLoop\Execution\AttentionRequest;
@@ -195,11 +196,11 @@ final readonly class WorkflowHumanDecisionProjector
                 'implementation_snapshot' => $review->implementationSnapshot,
                 'review_sha256' => $review->sha256,
                 'review_status' => $review->reportStatus,
-                'allowed_dispositions' => [
-                    ...($observations === [] ? ['no_durable_learning'] : []),
-                    'findings_recorded',
-                    'follow_up_required',
-                ],
+                // The card's own catalog, in its order; gate_action is the card's fallback, not a disposition.
+                'allowed_dispositions' => array_values(array_diff(
+                    WorkflowDecisionCardFactory::CHOICE_IDS['learning_disposition'],
+                    $observations === [] ? ['gate_action'] : ['gate_action', 'no_durable_learning'],
+                )),
                 'review_observations' => $observations,
                 'reason_required' => true,
             ],
@@ -371,6 +372,9 @@ final readonly class WorkflowHumanDecisionProjector
     {
         try {
             $card ??= WorkflowDecisionCardFactory::forRoot($this->rootPath)->forDecision($type, $taskId, $nextAction, $subject);
+        } catch (LogicException $exception) {
+            // A choice the catalog does not declare is a programming error, not an unreadable state.
+            throw $exception;
         } catch (Throwable) {
             // The card is presentation; failing to build it must not hide the gate itself.
             $card = null;

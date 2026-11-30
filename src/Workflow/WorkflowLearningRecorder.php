@@ -115,7 +115,7 @@ final readonly class WorkflowLearningRecorder
         }
 
         $learningRoot = WorkflowLearningRoot::forRun($this->rootPath, $run);
-        // Supplied ids first, so a bad id creates no Finding; the later check still validates the whole root.
+        // Supplied ids first, so a bad id creates no Finding.
         $this->assertFindingLineage($learningRoot, $findingIds, $run, $session);
         if ($findingInputs !== []) {
             $creator = new FindingCreator();
@@ -136,8 +136,9 @@ final readonly class WorkflowLearningRecorder
                 );
                 $findingIds[] = $created->finding->id;
             }
+            // Only created Findings change the ids; this check also validates the whole root after creation.
+            $this->assertFindingLineage($learningRoot, $findingIds, $run, $session);
         }
-        $this->assertFindingLineage($learningRoot, $findingIds, $run, $session);
 
         return (new RunLearningDecisionStore($learningRoot))->record(
             $run->runId,

@@ -9,9 +9,11 @@ use PHPUnit\Framework\TestCase;
 use RecursiveDirectoryIterator;
 use RecursiveIteratorIterator;
 use ReflectionMethod;
+use voku\AgentLearning\RunLearningDecisionStatus;
 use voku\AgentLoop\Workflow\TaskContractStore;
 use voku\AgentLoop\Workflow\WorkflowContractApprovalPresentation;
 use voku\AgentLoop\Workflow\WorkflowDecisionCardFactory;
+use voku\AgentLoop\Workflow\WorkflowHumanDecisionProjector;
 use voku\AgentLoop\Workflow\WorkflowHumanDecisionService;
 
 /**
@@ -275,6 +277,44 @@ final class WorkflowDecisionCardServiceMapTest extends TestCase
         );
         self::assertSame(self::LEARNING_DISPOSITIONS, array_values(array_diff(WorkflowDecisionCardFactory::CHOICE_IDS['learning_disposition'], ['gate_action'])));
         self::assertSame(self::LEARNING_DISPOSITIONS, $this->learningChoiceIds());
+    }
+
+    public function testTheLearningDispositionCatalogIsTheOwnersDecisionStatusSet(): void
+    {
+        $statuses = array_map(static fn (RunLearningDecisionStatus $status): string => $status->value, RunLearningDecisionStatus::cases());
+        $catalog = array_values(array_diff(WorkflowDecisionCardFactory::CHOICE_IDS['learning_disposition'], ['gate_action']));
+        sort($statuses);
+        sort($catalog);
+
+        self::assertSame($statuses, $catalog, 'agent-learning changed RunLearningDecisionStatus; update WorkflowDecisionCardFactory::CHOICE_IDS and the learning card together.');
+    }
+
+    public function testTheProjectorOffersTheCatalogDispositionsInCatalogOrder(): void
+    {
+        $projector = new WorkflowHumanDecisionProjector($this->root);
+        $decision = (new ReflectionMethod($projector, 'learningDisposition'))->invoke($projector, 'DEMO-1', 'agent-loop finish DEMO-1');
+        self::assertIsArray($decision);
+        self::assertIsArray($decision['subject']);
+
+        // A list, not a keyed array: the JSON subject stays a JSON array.
+        self::assertSame(self::LEARNING_DISPOSITIONS, $decision['subject']['allowed_dispositions']);
+        self::assertIsArray($decision['card']);
+        self::assertSame([...self::LEARNING_DISPOSITIONS, 'gate_action'], array_column($decision['card']['choices'], 'id'));
+    }
+
+    public function testAnUndeclaredDispositionFailsTheProjectionInsteadOfDroppingTheCard(): void
+    {
+        $projector = new WorkflowHumanDecisionProjector($this->root);
+
+        $this->expectException(LogicException::class);
+        $this->expectExceptionMessage('offers choice invented_disposition');
+        (new ReflectionMethod($projector, 'decision'))->invoke(
+            $projector,
+            'learning_disposition',
+            'DEMO-1',
+            'agent-loop finish DEMO-1',
+            ['allowed_dispositions' => ['invented_disposition'], 'review_observations' => []],
+        );
     }
 
     /** @return array{class-string, string} */
