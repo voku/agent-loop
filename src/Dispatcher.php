@@ -170,15 +170,16 @@ final class Dispatcher
     /** @param list<string> $rest */
     private function dispatchReview(string $scriptName, array $rest): int
     {
-        $resolved = $this->resolveReviewArgv($rest);
+        $command = $this->resolveReviewArgv($rest);
         try {
-            $contract = $this->governedReviewContract($resolved);
+            $contract = $this->governedReviewContract($command);
+            // Binding captures the implementation snapshot, which refuses unsafe or missing scope by throwing.
+            $resolved = $this->bindGovernedReview($command, $contract);
         } catch (\RuntimeException $exception) {
-            fwrite(STDERR, '[FAIL] review ' . ($resolved[0] ?? '') . ': ' . $exception->getMessage() . "\n");
+            fwrite(STDERR, '[FAIL] review ' . ($command[0] ?? '') . ': ' . $exception->getMessage() . "\n");
 
             return 1;
         }
-        $resolved = $this->bindGovernedReview($resolved, $contract);
         if ($resolved === null) {
             return 1;
         }

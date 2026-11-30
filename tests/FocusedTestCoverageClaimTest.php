@@ -194,6 +194,37 @@ final class FocusedTestCoverageClaimTest extends TestCase
         );
     }
 
+    /** #1383: a plain --supersede writes a revision without the carried approval, so it drops the claims too. */
+    public function testAPlainSupersedeWarnsThatItDropsTheEarlierClaims(): void
+    {
+        $this->approved();
+        $this->plan('--add-scope', 'tests/FooTest.php', '--add-scope-covers', 'tests/FooTest.php=1');
+
+        [$exit, $result] = $this->plan('--file', 'src/Foo.php', '--goal', 'Change Foo again.', '--validation', 'php -l src/Foo.php');
+
+        self::assertSame(0, $exit, json_encode($result, JSON_THROW_ON_ERROR));
+        self::assertSame('decision_required', $result['next_action_kind']);
+        $candidate = (new TaskContractStore($this->root))->load(self::TASK);
+        self::assertSame(3, $candidate->revision);
+        self::assertSame([], $candidate->coverageClaims());
+        self::assertContains(
+            'the 1 coverage claim(s) of revision 2 are not on the new revision: only a revision that carries a focused-test approval records coverage claims',
+            $result['warnings'],
+        );
+    }
+
+    public function testAPlainSupersedeOfARevisionWithoutClaimsDoesNotWarnAboutClaims(): void
+    {
+        $this->approved();
+
+        [$exit, $result] = $this->plan('--file', 'src/Foo.php', '--goal', 'Change Foo again.', '--validation', 'php -l src/Foo.php');
+
+        self::assertSame(0, $exit, json_encode($result, JSON_THROW_ON_ERROR));
+        foreach ($result['warnings'] ?? [] as $warning) {
+            self::assertStringNotContainsString('coverage claim', (string) $warning);
+        }
+    }
+
     public function testACarryThatKeepsTheClaimsDoesNotWarnAboutDroppingThem(): void
     {
         $this->approved();
@@ -226,6 +257,21 @@ final class FocusedTestCoverageClaimTest extends TestCase
             self::assertStringNotContainsString('Uncaught', $stdout . $stderr);
             self::assertFileDoesNotExist(dirname($this->blindSpotPromptPath()) . '/' . self::TASK . '.' . $command . '.prompt.md');
         }
+    }
+
+    /** #1383: binding a governed blind-spot review captures the implementation snapshot, which refuses unsafe scope. */
+    public function testTheGovernedBlindSpotReviewFailsCleanlyWhenTheSnapshotIsRefused(): void
+    {
+        $this->approved();
+        unlink($this->root . '/src/Foo.php');
+        symlink('/etc/hostname', $this->root . '/src/Foo.php');
+
+        [$exit, $stdout, $stderr] = $this->runBinary(['review', 'blindspots', self::TASK]);
+
+        self::assertSame(1, $exit, $stdout . $stderr);
+        self::assertStringStartsWith('[FAIL] review blindspots: Implementation snapshot refuses symlinked scope: src/Foo.php', $stderr);
+        self::assertStringNotContainsString('Uncaught', $stdout . $stderr);
+        self::assertFileDoesNotExist($this->blindSpotPromptPath());
     }
 
     public function testAHandEditedClaimThatNamesNoCriterionFailsToDecode(): void
