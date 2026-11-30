@@ -305,6 +305,21 @@ final class InitValidateCommandTest extends TestCase
         self::assertStringContainsString('[WARN] validate hooks: no hooks found under cl\\n[OK] forged claude hooks', $result['output']);
     }
 
+    /** Without --config the canonical .agent-loop/init.json applies, as it does for doctor and status. */
+    public function testValidateLoadsTheCanonicalConfigWithoutAConfigOption(): void
+    {
+        mkdir($this->root . '/.agent-loop', 0o775, true);
+        file_put_contents($this->root . '/.agent-loop/init.json', json_encode([
+            'version' => 1,
+            'paths' => ['claude_hooks_root' => 'configured-claude-hooks'],
+        ], \JSON_THROW_ON_ERROR));
+
+        $result = $this->runValidate(['--kind=hooks', '--agent=claude']);
+
+        self::assertSame(0, $result['exit']);
+        self::assertStringContainsString('[WARN] validate hooks: no hooks found under configured-claude-hooks', $result['output']);
+    }
+
     public function testValidateSkillsPrintsSkillsRootOnOneLineForADirectoryWithoutSkillFile(): void
     {
         $skillsRoot = "sk\n[OK] forged skills";

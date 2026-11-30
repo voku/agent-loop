@@ -121,6 +121,15 @@ final readonly class WorkflowPlanCommand
                         $carryWarnings[] = 'the --add-scope-covers coverage claims were not recorded: they are recorded only with a revision that carries a focused-test approval';
                     }
                 }
+                if ($carried === null && $existing->coverageClaims() !== []) {
+                    // Any revision that does not carry the focused-test approval, after --add-scope or a plain
+                    // --supersede, records no coverage claims; say so instead of dropping them silently.
+                    $carryWarnings[] = sprintf(
+                        'the %d coverage claim(s) of revision %d are not on the new revision: only a revision that carries a focused-test approval records coverage claims',
+                        count($existing->coverageClaims()),
+                        $existing->revision,
+                    );
+                }
                 $preserveOperatingPrompts = $preserve && $options['operatingPrompts'] === [];
                 $preserveAcceptance = $preserve && $options['acceptanceCriteria'] === [];
                 // A plain revision must not lose the original evidence for scoped files deleted since its base.

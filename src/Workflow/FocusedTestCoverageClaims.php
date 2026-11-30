@@ -17,8 +17,8 @@ use voku\AgentRecallCompiler\Review\ReviewCoverageClaim;
  */
 final class FocusedTestCoverageClaims
 {
-    /** agent-recall-compiler 0.29.16 refuses more claims than this for one review (documented in its CHANGELOG). */
-    public const int MAX_CLAIMS = 256;
+    /** The most claims one review accepts, as agent-recall-compiler (the owner) bounds review preparation. */
+    public const int MAX_CLAIMS = ReviewCoverageClaim::MAX_PER_REVIEW;
 
     /** The digest a claim stores for an acceptance criterion: `sha256:` and the hex SHA-256 of its exact text. */
     public static function criterionDigest(string $criterion): string
@@ -82,7 +82,7 @@ final class FocusedTestCoverageClaims
                 throw new InvalidArgumentException('Coverage claim path ' . InitConfigLoader::untrustedValue($claim['path']) . ' is not a carried focused test file.');
             }
             $criterion = self::criterionFor($claim['criterion_sha256'], $acceptanceCriteria)
-                ?? throw new InvalidArgumentException('Coverage claim digest ' . $claim['criterion_sha256'] . ' matches no acceptance criterion.');
+                ?? throw new InvalidArgumentException('Coverage claim digest ' . InitConfigLoader::untrustedValue($claim['criterion_sha256']) . ' matches no acceptance criterion.');
             $key = $claim['path'] . "\0" . $claim['criterion_sha256'];
             if (isset($seen[$key])) {
                 throw new InvalidArgumentException('Coverage claim for ' . InitConfigLoader::untrustedValue($claim['path']) . ' names the same acceptance criterion twice.');

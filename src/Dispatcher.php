@@ -22,7 +22,6 @@ use voku\AgentLoop\Workflow\TaskContractStore;
 use voku\AgentLoop\Workflow\WorkflowCli;
 use voku\AgentRecallCompiler\Cli as RecallCli;
 use voku\AgentRecallCompiler\Review\ReviewCli as RecallReviewCli;
-use voku\AgentRecallCompiler\Review\ReviewCoverageClaim;
 use voku\AgentLoop\Init\InitConfigLoader;
 use voku\AgentSession\AmbiguousActiveSession;
 use voku\AgentSession\Cli as SessionCli;
@@ -171,7 +170,16 @@ final class Dispatcher
     /** @param list<string> $rest */
     private function dispatchReview(string $scriptName, array $rest): int
     {
-        $resolved = $this->bindGovernedReview($this->resolveReviewArgv($rest));
+        $command = $this->resolveReviewArgv($rest);
+        try {
+            $contract = $this->governedReviewContract($command);
+            // Binding captures the implementation snapshot, which refuses unsafe or missing scope by throwing.
+            $resolved = $this->bindGovernedReview($command, $contract);
+        } catch (\RuntimeException $exception) {
+            fwrite(STDERR, '[FAIL] review ' . ($command[0] ?? '') . ': ' . $exception->getMessage() . "\n");
+
+            return 1;
+        }
         if ($resolved === null) {
             return 1;
         }
@@ -189,31 +197,31 @@ final class Dispatcher
             }
         }
 
+        // The focused-test coverage claims (#1263) come from the same Contract read as the binding above. Recall's
+        // review CLI cannot take them as argv, so the governed review would otherwise write a prompt without them.
         return (new RecallReviewCli($this->rootPath))
-            ->withCoverageClaims($this->coverageClaimsForReview($resolved))
+            ->withCoverageClaims($contract !== null ? FocusedTestCoverageClaims::forContract($contract) : [])
             ->run($this->subArgv($scriptName, $resolved));
     }
 
     /**
-     * The focused-test coverage claims of the task's approved Contract (#1263), for the `blindspots` and `code`
-     * prompts. Recall's review CLI cannot take them as argv, so the governed review would otherwise write a
-     * prompt without them for the same Contract revision. Nothing for other commands or a task without one.
+     * The task's approved Contract for a governed `review blindspots` or `review code`, read once so the blind-spot
+     * binding and the coverage claims describe the same revision. Null for other commands, an unsafe task id, or a
+     * task without an approved Contract.
      *
      * @param list<string> $resolved
      *
-     * @return list<ReviewCoverageClaim>
+     * @throws \RuntimeException when the task's Contract cannot be read or decoded
      */
-    private function coverageClaimsForReview(array $resolved): array
+    private function governedReviewContract(array $resolved): ?TaskContract
     {
         $taskId = $resolved[1] ?? null;
         if (!in_array($resolved[0] ?? null, ['blindspots', 'code'], true) || !is_string($taskId) || !$this->isSafeTaskId($taskId)) {
-            return [];
+            return null;
         }
         $contract = (new TaskContractStore($this->rootPath))->find($taskId);
 
-        return $contract !== null && $contract->status === TaskContract::APPROVED
-            ? FocusedTestCoverageClaims::forContract($contract)
-            : [];
+        return $contract !== null && $contract->status === TaskContract::APPROVED ? $contract : null;
     }
 
     /** @param list<string> $rest */
@@ -346,17 +354,9 @@ final class Dispatcher
      * @param list<string> $rest
      * @return list<string>|null
      */
-    private function bindGovernedReview(array $rest): ?array
+    private function bindGovernedReview(array $rest, ?TaskContract $contract): ?array
     {
-        if (($rest[0] ?? null) !== 'blindspots') {
-            return $rest;
-        }
-        $taskId = $rest[1] ?? null;
-        if (!is_string($taskId) || !$this->isSafeTaskId($taskId)) {
-            return $rest;
-        }
-        $contract = (new TaskContractStore($this->rootPath))->find($taskId);
-        if ($contract === null || $contract->status !== TaskContract::APPROVED) {
+        if (($rest[0] ?? null) !== 'blindspots' || $contract === null) {
             return $rest;
         }
         if ($this->hasOption($rest, 'contract-revision') || $this->hasOption($rest, 'implementation-snapshot')) {

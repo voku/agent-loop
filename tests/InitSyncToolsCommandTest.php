@@ -183,6 +183,21 @@ final class InitSyncToolsCommandTest extends TestCase
         self::assertStringContainsString('composer install --working-dir=dev-tools/slop-scan', $result['output']);
     }
 
+    /** Without --config the canonical .agent-loop/init.json applies, as it does for install-assets. */
+    public function testLoadsTheCanonicalConfigWithoutAConfigOption(): void
+    {
+        mkdir($this->root . '/configured-tools/only-configured', 0o775, true);
+        file_put_contents($this->root . '/configured-tools/only-configured/composer.json', '{}');
+        mkdir($this->root . '/.agent-loop', 0o775, true);
+        file_put_contents($this->root . '/.agent-loop/init.json', '{"paths":{"tools_root":"configured-tools"}}');
+
+        $result = $this->runSync([]);
+
+        self::assertSame(0, $result['exit']);
+        self::assertFileExists($this->root . '/tools/only-configured/composer.json');
+        self::assertFileDoesNotExist($this->root . '/tools/slop-scan/composer.json');
+    }
+
     public function testCustomToolsDirAcceptsTrailingSeparator(): void
     {
         $result = $this->runSync(['--tools-dir=dev-tools/']);
