@@ -22,6 +22,8 @@ complete governed Run with released `voku/agent-loop` 0.20.112, PHP 8.3.6 and
 Claude Code as the host. At every step the host executed the `next_action` the
 previous result returned; your project, host and release can return a different
 step, and the result you have wins over this page.
+Most returned `next_action` strings name a bare `agent-loop`, as in the table
+below. In a Composer project, run them as `vendor/bin/agent-loop …`.
 The commands below are representative of that run: actor names, the workspace
 path and long goal, brief and acceptance values are replaced by placeholders or
 shortened. The exit codes and returned steps are the observed ones.
@@ -131,12 +133,20 @@ vendor/bin/agent-loop finish EMAIL-1 --format=json
 
 1. Acknowledge the review report by its digest:
    `finish EMAIL-1 --reviewed-report-sha256 <sha256> --by <actor>`.
+   The report in this run had `report_status=warn` (`missing_outcome_closeout`,
+   `missing_review_checkpoint`), for markers the standard pipeline had not asked
+   for. `finish` accepts a `warn` report like an `ok` one; only `fail` blocks.
 2. Record the Learning disposition, with `--learning <findings_recorded|follow_up_required>`
    because the reviews recorded observations. `findings_recorded` accepts only
    a validated Learning Finding. The run had only an unvalidated candidate
    (recorded with `vendor/bin/agent-loop learn capture`), so
    `finish` refused it, and the agent used
    `--learning follow_up_required --follow-up-ref <issue>` instead.
+   A shorter path the run did not use: `finish` records a validated Finding
+   itself from one aligned set of `--finding-observation`,
+   `--finding-hypothesis`, `--finding-conclusion`, `--finding-confidence` and
+   `--finding-sensitivity` per Finding, which implies
+   `--learning findings_recorded`.
 3. That last call exited 0 with `complete=true` and `next_action=none`.
 
 `vendor/bin/agent-loop workflow status EMAIL-1 --format=json` then reported

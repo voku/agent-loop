@@ -1809,6 +1809,28 @@ final readonly class ExecutionGateway
         return $result;
     }
 
+    /**
+     * One command per line: joined on one line with " | ", separate commands read like a shell pipeline whose
+     * exit status only the last command decides, although the verify stage runs and records each one alone.
+     *
+     * @param list<string> $validation
+     *
+     * @return list<string>
+     */
+    private function requiredValidationLines(array $validation): array
+    {
+        if ($validation === []) {
+            return ['Required validation: none'];
+        }
+
+        $lines = ['Required validation (the verify stage runs each command separately):'];
+        foreach ($validation as $command) {
+            $lines[] = '- ' . $command;
+        }
+
+        return $lines;
+    }
+
     private function endsInDeterministicVerify(ExecutionPlan $plan): bool
     {
         foreach ($plan->stages as $candidate) {
@@ -1935,7 +1957,7 @@ final readonly class ExecutionGateway
             '',
             'Goal: ' . $contract->goal,
             'Allowed scope: ' . implode(', ', $contract->scope),
-            'Required validation: ' . implode(' | ', $contract->validation),
+            ...$this->requiredValidationLines($contract->validation),
             '',
             'Stay inside the approved Contract and stage role. Repository facts and owner evidence outrank this prose.',
             $stage->kind === ExecutionStageKind::AGENT && $stage->mayMutate

@@ -92,6 +92,23 @@ final class WorkflowPipelineCommandTest extends TestCase
         self::assertStringContainsString("# Governed execution stage", $stage["prompt"]);
     }
 
+    public function testStagePromptListsEachRequiredValidationCommandOnItsOwnLine(): void
+    {
+        // Joined with " | ", separate commands read like one shell pipeline whose exit status only the last decides.
+        $this->prepareSurgicalRun("PIPE-VALIDATION-LINES", validation: ["php -l src/Foo.php", "test -f src/Foo.php"]);
+        $command = new WorkflowPipelineCommand($this->root);
+
+        $stageRes = $this->captureRun($command, ["stage", "PIPE-VALIDATION-LINES", "--format=json"]);
+        self::assertSame(0, $stageRes["exit"]);
+        $stage = json_decode($stageRes["stdout"], true, 512, JSON_THROW_ON_ERROR);
+
+        self::assertStringContainsString(
+            "Required validation (the verify stage runs each command separately):\n- php -l src/Foo.php\n- test -f src/Foo.php\n",
+            $stage["prompt"],
+        );
+        self::assertStringNotContainsString("php -l src/Foo.php | test -f src/Foo.php", $stage["prompt"]);
+    }
+
     public function testMutatingStageGuidesSubmissionFromTheEditedWorkspace(): void
     {
         $this->prepareSurgicalRun("PIPE-WORKSPACE");
