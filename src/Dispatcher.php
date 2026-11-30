@@ -14,6 +14,7 @@ use voku\AgentLoop\Cli\CommandsCommand;
 use voku\AgentLoop\Edit\EditCommand;
 use voku\AgentLoop\GitHooks\GitHooksCli;
 use voku\AgentLoop\Init\InitCli;
+use voku\AgentLoop\Workflow\FocusedTestCoverageClaims;
 use voku\AgentLoop\Workflow\HostFrontDoorApplication;
 use voku\AgentLoop\Workflow\ImplementationSnapshot;
 use voku\AgentLoop\Workflow\TaskContract;
@@ -21,6 +22,7 @@ use voku\AgentLoop\Workflow\TaskContractStore;
 use voku\AgentLoop\Workflow\WorkflowCli;
 use voku\AgentRecallCompiler\Cli as RecallCli;
 use voku\AgentRecallCompiler\Review\ReviewCli as RecallReviewCli;
+use voku\AgentRecallCompiler\Review\ReviewCoverageClaim;
 use voku\AgentLoop\Init\InitConfigLoader;
 use voku\AgentSession\AmbiguousActiveSession;
 use voku\AgentSession\Cli as SessionCli;
@@ -187,7 +189,31 @@ final class Dispatcher
             }
         }
 
-        return (new RecallReviewCli($this->rootPath))->run($this->subArgv($scriptName, $resolved));
+        return (new RecallReviewCli($this->rootPath))
+            ->withCoverageClaims($this->coverageClaimsForReview($resolved))
+            ->run($this->subArgv($scriptName, $resolved));
+    }
+
+    /**
+     * The focused-test coverage claims of the task's approved Contract (#1263), for the `blindspots` and `code`
+     * prompts. Recall's review CLI cannot take them as argv, so the governed review would otherwise write a
+     * prompt without them for the same Contract revision. Nothing for other commands or a task without one.
+     *
+     * @param list<string> $resolved
+     *
+     * @return list<ReviewCoverageClaim>
+     */
+    private function coverageClaimsForReview(array $resolved): array
+    {
+        $taskId = $resolved[1] ?? null;
+        if (!in_array($resolved[0] ?? null, ['blindspots', 'code'], true) || !is_string($taskId) || !$this->isSafeTaskId($taskId)) {
+            return [];
+        }
+        $contract = (new TaskContractStore($this->rootPath))->find($taskId);
+
+        return $contract !== null && $contract->status === TaskContract::APPROVED
+            ? FocusedTestCoverageClaims::forContract($contract)
+            : [];
     }
 
     /** @param list<string> $rest */

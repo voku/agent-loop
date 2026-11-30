@@ -273,12 +273,15 @@ final class TaskContractStore
      *
      * @param list<string> $additions normalized repository-relative paths not yet in scope
      * @param list<string> $warnings
+     * @param list<array{path: string, criterion_sha256: string}> $coverageClaims unverified claims that an added
+     *        focused test covers an acceptance criterion; recorded only with a carried revision
      *
      * @param-out list<string> $warnings
      *
-     * @throws InvalidArgumentException when an addition is not a normalized repository-relative path
+     * @throws InvalidArgumentException when an addition is not a normalized repository-relative path, or a
+     *         coverage claim names no carried focused test or no acceptance criterion
      */
-    public function carryApprovalForFocusedTests(string $taskId, int $expectedRevision, array $additions, string $addedBy, array &$warnings = []): ?TaskContract
+    public function carryApprovalForFocusedTests(string $taskId, int $expectedRevision, array $additions, string $addedBy, array &$warnings = [], array $coverageClaims = []): ?TaskContract
     {
         foreach ($additions as $addition) {
             if (self::normalizeScopePath($addition) !== $addition) {
@@ -286,7 +289,7 @@ final class TaskContractStore
             }
         }
 
-        return $this->withOptionalMutation($taskId, function () use ($taskId, $expectedRevision, $additions, $addedBy, &$warnings): ?TaskContract {
+        return $this->withOptionalMutation($taskId, function () use ($taskId, $expectedRevision, $additions, $addedBy, &$warnings, $coverageClaims): ?TaskContract {
             $addedBy = WorkflowActorAttribution::normalize($addedBy, 'revise a Task Contract');
             $previous = $this->load($taskId);
             if ($previous->revision !== $expectedRevision || $additions === []) {
@@ -331,6 +334,9 @@ final class TaskContractStore
             $patternList = array_map(strval(...), array_keys($matchedPatterns));
             sort($patternList, SORT_STRING);
             $focusedPaths = array_values(array_unique([...$previous->focusedTestFilePaths(), ...$additions]));
+            // A chained carry keeps the claims recorded since the human approval, like the paths they name.
+            $claims = [...$previous->coverageClaims(), ...$coverageClaims];
+            FocusedTestCoverageClaims::assertValid($claims, $focusedPaths, $previous->acceptanceCriteria);
             $scope = [...$previous->scope, ...$additions];
             $this->assertClosableScope($scope);
             $now = $this->now();
@@ -381,6 +387,7 @@ final class TaskContractStore
                     'paths' => $focusedPaths,
                     'patterns' => $patternList,
                     'added_by' => $addedBy,
+                    ...($claims === [] ? [] : ['coverage_claims' => $claims]),
                 ],
             );
             if (!$this->runContinuationAllowsCarry($previous, $carried, $warnings)) {
@@ -1232,7 +1239,7 @@ final class TaskContractStore
             // but expose a non-approved state to all direct status consumers.
             $status = TaskContract::SUPERSEDED;
         }
-        [$carriedFrom, $scopeExtension] = $this->carriedApprovalFields($data, $path, $status, $revision, $scope, $approvedBy, $approvedAt);
+        [$carriedFrom, $scopeExtension] = $this->carriedApprovalFields($data, $path, $status, $revision, $scope, $approvedBy, $approvedAt, $acceptanceCriteria);
         [$retiredBy, $retiredAt, $retirementReason, $retirementRecordedBy] = $this->retirementFields($data, $path, $status, $rejectionKind);
 
         return new TaskContract(
@@ -1309,10 +1316,11 @@ final class TaskContractStore
      *
      * @param array<string, mixed> $data
      * @param list<string> $scope
+     * @param list<string> $acceptanceCriteria
      *
-     * @return array{0: int|null, 1: array{kind: string, paths: list<string>, patterns: list<string>, added_by: string}|null}
+     * @return array{0: int|null, 1: array{kind: string, paths: list<string>, patterns: list<string>, added_by: string, coverage_claims?: list<array{path: string, criterion_sha256: string}>}|null}
      */
-    private function carriedApprovalFields(array $data, string $path, string $status, int $revision, array $scope, ?string $approvedBy, ?string $approvedAt): array
+    private function carriedApprovalFields(array $data, string $path, string $status, int $revision, array $scope, ?string $approvedBy, ?string $approvedAt, array $acceptanceCriteria): array
     {
         $hasFrom = array_key_exists('approval_carried_from_revision', $data);
         $hasExtension = array_key_exists('scope_extension', $data);
@@ -1368,11 +1376,34 @@ final class TaskContractStore
             }
         }
 
+        $claims = [];
+        if (array_key_exists('coverage_claims', $extension)) {
+            $raw = $extension['coverage_claims'];
+            if (!is_array($raw) || $raw === [] || !array_is_list($raw)) {
+                throw $invalid('scope_extension.coverage_claims must be a non-empty list');
+            }
+            foreach ($raw as $claim) {
+                $keys = is_array($claim) ? array_keys($claim) : [];
+                sort($keys);
+                if (!is_array($claim) || $keys !== ['criterion_sha256', 'path']
+                    || !is_string($claim['path']) || !is_string($claim['criterion_sha256'])) {
+                    throw $invalid('every scope_extension.coverage_claims entry must hold exactly path and criterion_sha256 strings');
+                }
+                $claims[] = ['path' => $claim['path'], 'criterion_sha256' => $claim['criterion_sha256']];
+            }
+            try {
+                FocusedTestCoverageClaims::assertValid($claims, $paths, $acceptanceCriteria);
+            } catch (InvalidArgumentException $exception) {
+                throw $invalid('scope_extension.coverage_claims: ' . $exception->getMessage());
+            }
+        }
+
         return [$from, [
             'kind' => TaskContract::SCOPE_EXTENSION_FOCUSED_TESTS,
             'paths' => $paths,
             'patterns' => $patterns,
             'added_by' => $addedBy,
+            ...($claims === [] ? [] : ['coverage_claims' => $claims]),
         ]];
     }
 

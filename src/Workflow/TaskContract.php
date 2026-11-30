@@ -67,8 +67,10 @@ final readonly class TaskContract
         public ?int $approvalCarriedFromRevision = null,
         /**
          * `paths` holds every focused test file added since the carried human approval, across chained carries.
+         * `coverage_claims`, present only when an agent recorded one, lists which added test claims to cover which
+         * acceptance criterion (by its digest); a claim is unverified review input, never evidence or approval.
          *
-         * @var array{kind: string, paths: list<string>, patterns: list<string>, added_by: string}|null
+         * @var array{kind: string, paths: list<string>, patterns: list<string>, added_by: string, coverage_claims?: list<array{path: string, criterion_sha256: string}>}|null
          */
         public ?array $scopeExtension = null,
         /**
@@ -81,6 +83,16 @@ final readonly class TaskContract
         /** Who entered the retirement, when it was not the decision-maker; attribution, not authentication. */
         public ?string $retirementRecordedBy = null,
     ) {
+    }
+
+    /**
+     * The coverage claims recorded with the focused test files this revision carries (#1263).
+     *
+     * @return list<array{path: string, criterion_sha256: string}>
+     */
+    public function coverageClaims(): array
+    {
+        return $this->scopeExtension['coverage_claims'] ?? [];
     }
 
     /** Whether a human retired this rejected revision; a retired revision cannot be re-planned. */

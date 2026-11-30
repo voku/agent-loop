@@ -106,7 +106,20 @@ final readonly class WorkflowPlanCommand
                     $goal = $existing->goal;
                     $scope = [...$existing->scope, ...$additions];
                     $validation = $existing->validation;
-                    $carried = $contracts->carryApprovalForFocusedTests($taskId->value, $existing->revision, $additions, $options['by'], $carryWarnings);
+                    $coverageClaims = [];
+                    foreach ($options['coverageClaims'] as $coverage) {
+                        $coverageClaims[] = FocusedTestCoverageClaims::parse($coverage, $existing->acceptanceCriteria);
+                    }
+                    // Refuse an invalid claim before anything is written, whether or not the approval is carried.
+                    FocusedTestCoverageClaims::assertValid(
+                        [...$existing->coverageClaims(), ...$coverageClaims],
+                        array_values(array_unique([...$existing->focusedTestFilePaths(), ...$additions])),
+                        $existing->acceptanceCriteria,
+                    );
+                    $carried = $contracts->carryApprovalForFocusedTests($taskId->value, $existing->revision, $additions, $options['by'], $carryWarnings, $coverageClaims);
+                    if ($carried === null && $coverageClaims !== []) {
+                        $carryWarnings[] = 'the --add-scope-covers coverage claims were not recorded: they are recorded only with a revision that carries a focused-test approval';
+                    }
                 }
                 $preserveOperatingPrompts = $preserve && $options['operatingPrompts'] === [];
                 $preserveAcceptance = $preserve && $options['acceptanceCriteria'] === [];
@@ -321,6 +334,10 @@ final readonly class WorkflowPlanCommand
         );
         echo '[OK] workflow plan: focused test files added by ' . $extension['added_by'] . ': ' . implode(', ', $extension['paths'])
             . ' (matching ' . implode(', ', $extension['patterns']) . " from the committed .agent-loop/init.json)\n";
+        foreach ($contract->coverageClaims() as $claim) {
+            // An unverified assertion for the reviewers, not evidence.
+            echo '[OK] workflow plan: coverage claim (unverified): ' . $claim['path'] . ' covers acceptance criterion ' . $claim['criterion_sha256'] . "\n";
+        }
         foreach ($warnings as $warning) {
             echo '[WARN] workflow plan: ' . $warning . "\n";
         }
@@ -459,7 +476,7 @@ final readonly class WorkflowPlanCommand
 
     /**
      * @param list<string> $tokens
-     * @return array{by: string, files: list<string>, goal: string, scope: list<string>, scopeOnly: bool, nonGoals: list<string>, validation: list<string>, acceptanceCriteria: list<string>, acceptanceObservations: list<array{acceptance: string, validations: list<string>}>, tags: list<string>, behaviorAnchors: list<string>, operatingPromptManifest: string|null, operatingPrompts: list<array{id: string, arguments: array<string, bool|int|string>}>, baseCommit: string|null, supersede: bool, replanRejected: int|null, format: string}
+     * @return array{by: string, files: list<string>, goal: string, scope: list<string>, scopeOnly: bool, coverageClaims: list<string>, nonGoals: list<string>, validation: list<string>, acceptanceCriteria: list<string>, acceptanceObservations: list<array{acceptance: string, validations: list<string>}>, tags: list<string>, behaviorAnchors: list<string>, operatingPromptManifest: string|null, operatingPrompts: list<array{id: string, arguments: array<string, bool|int|string>}>, baseCommit: string|null, supersede: bool, replanRejected: int|null, format: string}
      */
     private function parse(array $tokens): array
     {
@@ -468,6 +485,7 @@ final readonly class WorkflowPlanCommand
         $goal = null;
         $scope = [];
         $scopeAdditions = [];
+        $coverageClaims = [];
         $nonGoals = [];
         $validation = [];
         $acceptanceCriteria = [];
@@ -522,7 +540,7 @@ final readonly class WorkflowPlanCommand
                 $format = $formatVal;
                 continue;
             }
-            if (!in_array($token, ['--by', '--file', '--goal', '--scope', '--add-scope', '--non-goal', '--validation', '--acceptance', '--acceptance-observation', '--tag', '--behavior-anchor', '--operating-prompt-manifest', '--operating-prompt', '--base-commit'], true)) {
+            if (!in_array($token, ['--by', '--file', '--goal', '--scope', '--add-scope', '--add-scope-covers', '--non-goal', '--validation', '--acceptance', '--acceptance-observation', '--tag', '--behavior-anchor', '--operating-prompt-manifest', '--operating-prompt', '--base-commit'], true)) {
                 throw new InvalidArgumentException('Unknown option: ' . $token);
             }
             if (!isset($tokens[$i + 1]) || str_starts_with($tokens[$i + 1], '--')) {
@@ -549,6 +567,9 @@ final readonly class WorkflowPlanCommand
                     break;
                 case '--add-scope':
                     $scopeAdditions[] = $value;
+                    break;
+                case '--add-scope-covers':
+                    $coverageClaims[] = $value;
                     break;
                 case '--non-goal':
                     $nonGoals[] = $value;
@@ -592,6 +613,9 @@ final readonly class WorkflowPlanCommand
             throw new InvalidArgumentException('--by is required.');
         }
         $scopeOnly = $scopeAdditions !== [];
+        if ($coverageClaims !== [] && !$scopeOnly) {
+            throw new InvalidArgumentException('--add-scope-covers requires --add-scope.');
+        }
         if ($scopeOnly) {
             if (!$supersede) {
                 throw new InvalidArgumentException('--add-scope requires --supersede.');
@@ -638,6 +662,7 @@ final readonly class WorkflowPlanCommand
             'goal' => $goal ?? '',
             'scope' => $normalizedScope,
             'scopeOnly' => $scopeOnly,
+            'coverageClaims' => $coverageClaims,
             'nonGoals' => $nonGoals,
             'validation' => $validation,
             'acceptanceCriteria' => $acceptanceCriteria,

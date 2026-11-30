@@ -9,6 +9,8 @@ use PHPUnit\Framework\TestCase;
 use RuntimeException;
 use voku\AgentLearning\RunLearningDecisionStatus;
 use voku\AgentLearning\RunLearningDecisionStore;
+use voku\AgentLoop\Execution\AttentionResolutionStore;
+use voku\AgentLoop\Execution\ExecutionPlan;
 use voku\AgentLoop\Execution\ExecutionProfileSelectionStore;
 use voku\AgentLoop\Execution\ExecutionProfileName;
 use voku\AgentLoop\Execution\ExecutionGateway;
@@ -242,6 +244,70 @@ final class CarriedRunContinuationTest extends TestCase
         (new ExecutionProfileSelectionStore($this->root))->select(self::TASK, ExecutionProfileName::HARDENED, 'lars');
 
         $this->assertRefusedWithoutChangingTheRun('execution profile hardened is selected for revision 2');
+    }
+
+    /** A kept plan that no longer binds to the Run is never adopted for the carried revision (#1358). */
+    public function testAnExecutionPlanNotBoundToTheRunRefusesTheContinuation(): void
+    {
+        $this->enteredAtBuild();
+        $this->planJson('--add-scope', 'tests/FooTest.php');
+        $this->unbindExecutionPlan();
+
+        $this->assertRefusedWithoutChangingTheRun('its execution plan is not bound to the Run');
+    }
+
+    /** A recorded human resolution the kept plan has not applied yet refuses the continuation at enter (#1358). */
+    public function testAnUnappliedAttentionResolutionRefusesTheContinuation(): void
+    {
+        $this->enteredAtBuild();
+        $this->pendingBuildAttention();
+        $plan = $this->planJson('--add-scope', 'tests/FooTest.php');
+        self::assertSame(1, (new TaskContractStore($this->root))->load(self::TASK)->approvalCarriedFromRevision, (string) json_encode($plan));
+        $attentionId = $this->recordUnappliedResolution();
+
+        $this->assertRefusedWithoutChangingTheRun(sprintf('a human resolution of Attention %s is recorded but not yet applied', $attentionId));
+    }
+
+    /** The same unapplied resolution at plan time yields an ordinary candidate that needs a human approval (#1358). */
+    public function testAnUnappliedAttentionResolutionAtPlanTimeNeedsAHumanApproval(): void
+    {
+        $this->enteredAtBuild();
+        $this->pendingBuildAttention();
+        $attentionId = $this->recordUnappliedResolution();
+
+        $plan = $this->planJson('--add-scope', 'tests/FooTest.php');
+
+        self::assertSame(RunPolicyEvaluation::KIND_DECISION_REQUIRED, $plan['next_action_kind']);
+        self::assertIsArray($plan['warnings']);
+        self::assertStringContainsString(sprintf('a human resolution of Attention %s is recorded but not yet applied', $attentionId), implode("\n", $plan['warnings']));
+        $contract = (new TaskContractStore($this->root))->load(self::TASK);
+        self::assertSame(TaskContract::CANDIDATE, $contract->status);
+        self::assertFalse($contract->hasCarriedApproval());
+    }
+
+    /** The kept-plan binding refusal never stops the replacement of a Run whose Session was dropped (#1358). */
+    public function testADroppedSessionReplacesTheRunDespiteAnUnboundExecutionPlan(): void
+    {
+        $before = $this->enteredAtBuild();
+        $this->planJson('--add-scope', 'tests/FooTest.php');
+        $this->dropSession($before);
+        $this->unbindExecutionPlan();
+
+        self::assertSame('replaced', $this->enterJson()['run_transition']);
+        self::assertNotSame($before->runId, $this->governedRun()->runId);
+    }
+
+    /** The unapplied-resolution refusal never stops the replacement of a Run whose Session was dropped (#1358). */
+    public function testADroppedSessionReplacesTheRunDespiteAnUnappliedAttentionResolution(): void
+    {
+        $before = $this->enteredAtBuild();
+        $this->pendingBuildAttention();
+        $this->planJson('--add-scope', 'tests/FooTest.php');
+        $this->recordUnappliedResolution();
+        $this->dropSession($before);
+
+        self::assertSame('replaced', $this->enterJson()['run_transition']);
+        self::assertNotSame($before->runId, $this->governedRun()->runId);
     }
 
     /**
@@ -1086,6 +1152,58 @@ final class CarriedRunContinuationTest extends TestCase
         self::assertSame($runBytes, file_get_contents($this->runPath()));
         self::assertSame($sessions, glob($this->sessionsRoot() . '/*', GLOB_ONLYDIR) ?: [], 'a refused enter created a Session');
         self::assertDirectoryDoesNotExist($this->runFile('carried'));
+    }
+
+    /** Rewrite the persisted execution plan, with a valid digest, for a Run other than the task's. */
+    private function unbindExecutionPlan(): void
+    {
+        $store = new ExecutionPlanStore($this->root);
+        $plan = $store->load(self::TASK);
+        $foreign = new ExecutionPlan(
+            $plan->taskId,
+            'run:foreign',
+            $plan->contractRevision,
+            $plan->contractSource,
+            $plan->baseCommit,
+            $plan->profile,
+            $plan->roles,
+            $plan->stages,
+            $plan->preparedAt,
+        );
+        file_put_contents($store->path(self::TASK), CanonicalJson::pretty($foreign->toArray()));
+        self::assertNotNull($store->find(self::TASK));
+    }
+
+    private function pendingBuildAttention(): void
+    {
+        $gateway = new ExecutionGateway($this->root);
+        $build = $gateway->prepareStage(self::TASK, 'build');
+        $this->submit($gateway, $build, StageOutcome::NEEDS_CLARIFICATION, $build->candidateRevision);
+        self::assertNotNull($this->state()->attention);
+    }
+
+    /** Record a human resolution of the pending Attention without letting execution apply it. */
+    private function recordUnappliedResolution(): string
+    {
+        $state = $this->state();
+        $attention = $state->attention;
+        self::assertNotNull($attention);
+        (new AttentionResolutionStore($this->root))->record(
+            (new ExecutionPlanStore($this->root))->load(self::TASK),
+            $attention,
+            $state->currentAttempt,
+            'lars',
+            'Proceed.',
+        );
+        self::assertNotNull($this->state()->attention, 'recording the resolution applied it');
+
+        return $attention->id;
+    }
+
+    private function dropSession(GovernedRun $run): void
+    {
+        $sessions = new SessionStore();
+        $sessions->setStatus($sessions->load($this->sessionsRoot(), $run->sessionId), SessionStatus::DROPPED);
     }
 
     private function assertPreparationRefused(string $reason): void
