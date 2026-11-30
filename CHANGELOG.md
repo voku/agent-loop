@@ -2,6 +2,7 @@
 
 ### Fixed
 
+- The Composer walkthrough in `docs/quick-start.md` now says that the returned bare `agent-loop …` commands run as `vendor/bin/agent-loop …` in a Composer project, that `finish` accepts a review report with `report_status=warn` like an `ok` one (only `fail` blocks), and that `finish` can record a validated Finding itself through `--finding-observation`, `--finding-hypothesis`, `--finding-conclusion`, `--finding-confidence` and `--finding-sensitivity`, a path the observed run did not use (#1343).
 - `docs/workflow/humans.md` and `docs/workflow/lifecycle.md` now say that a done Session, like a dropped one, means a replacement Run; that, while the Run keeps its Session, `workflow plan` also falls back to an ordinary candidate when a human resolution of the pending Attention is recorded but not applied; and that a kept-plan refusal under the Contract mutation lock can follow the rehydration of a pruned Session. `humans.md` also says that `workflow plan` names the reason when the current Run refuses the carry. The `GovernedRunStore::continuesCarriedRun()` docblock no longer claims that it checks the Session, and the `carriedContinuation()` and `assertKeptPlanMayContinue()` docblocks name a done Session too The 0.21.4 entry for #1263 item 10 still says only a dropped Session means a replacement Run and names only the Learning decision as the plan-time fallback; these docs are the corrected statement (#1358, #1375).
 
 ### Tests
