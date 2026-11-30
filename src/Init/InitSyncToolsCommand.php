@@ -10,6 +10,7 @@ use RecursiveIteratorIterator;
 use SplFileInfo;
 use voku\AgentLoop\PackageResources;
 use voku\AgentLoop\Cli\OptionTokens;
+use voku\AgentLoop\ProjectLayout;
 
 /**
  * Installs the package-owned isolated tool projects into a host repository.
@@ -45,7 +46,12 @@ final readonly class InitSyncToolsCommand
             return 1;
         }
 
-        $config = (new InitConfigLoader($this->rootPath))->load(OptionTokens::value($tokens, 'config'));
+        $requestedConfig = OptionTokens::value($tokens, 'config');
+        $layout = new ProjectLayout($this->rootPath);
+        $canonicalConfig = $layout->configPath();
+        $config = (new InitConfigLoader($this->rootPath))->load(
+            $requestedConfig ?? (is_file($canonicalConfig) ? $layout->display($canonicalConfig) : null),
+        );
         foreach ($config['warnings'] as $warning) {
             echo $warning . "\n";
         }
