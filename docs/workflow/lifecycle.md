@@ -295,17 +295,23 @@ authority: the card reflects progress, it neither proves it nor grants approval.
 - After a successful close, once the Run's close receipt is persisted and binds
   the Run, `workflow close` (and `finish`, which closes through it) moves the
   card to the board's completed state: a `DONE` lane where the board has one,
-  else `VERIFY` and then the archive with the disposition `completed`. The close
-  call alone never archives anything.
+  else `VERIFY`, followed by the archive with the disposition `completed` where
+  the board has an archive (agent-kanban's inferred and `board.md` boards have
+  none: there `VERIFY` is the end). The close call alone never archives anything.
 - Repeating it changes nothing more. After a crash between the receipt and the
   archive, `workflow close <task> --status done` answers `already_closed` and
   reconciles the card.
 - A board that refuses never changes the closed Run. `workflow close` prints a
-  `[WARN]` line and an `[ACTION REQUIRED]` repair command, and its JSON carries
-  the same as `board.warning`, `board.repair_action` and `next_action`.
-- `workflow status` stays read-only: a completed Run whose card still sits in a
-  board lane is reported as `board.active_after_run_complete` with the repair
-  command.
+  `[WARN]` line and, where an executable command can finish the card (closing
+  again, or `agent-loop board card archive <id> --disposition=completed` for a
+  card someone else holds), an `[ACTION REQUIRED]` line; its JSON carries the
+  same as `board.warning`, `board.repair_action` and `next_action`. A board with
+  no completed state at all gets the warning only: no command is invented.
+- `workflow status` stays read-only: a completed Run whose default-board card is
+  still short of its completed state (in `VERIFY` too where the board has an
+  archive) is reported as `board.active_after_run_complete`. It names
+  `workflow close` as the repair only for a Run that close reconciles, one with
+  a persisted close receipt and Learning decision.
 
 Three identities stay apart. The Contract's approver authorises the work.
 `agent-loop` moves the card and is the actor of those moves. The executing

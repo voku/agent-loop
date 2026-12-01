@@ -100,7 +100,9 @@ final class WorkflowCloseKanbanReconciliationTest extends TestCase
         rename($this->archivePath(), $this->cardPath());
         $this->rewriteLane('DOING');
         $receipt = $this->receiptBytes();
-        self::assertSame('board.active_after_run_complete', $this->statusPayload()['manifest']['disagreements'][0]['code'] ?? null);
+        $reported = $this->statusPayload()['manifest']['disagreements'][0] ?? [];
+        self::assertSame('board.active_after_run_complete', $reported['code'] ?? null);
+        self::assertSame('agent-loop workflow close KAN-1406 --status done', $reported['repair_action'] ?? null, 'a closed Run names the close that reconciles it');
 
         [$exit, $payload] = $this->closeJson();
 
@@ -111,6 +113,51 @@ final class WorkflowCloseKanbanReconciliationTest extends TestCase
         self::assertFileDoesNotExist($this->cardPath());
         self::assertFileExists($this->archivePath());
         self::assertSame($receipt, $this->receiptBytes(), 'the closed Run is not changed');
+    }
+
+    /** With an archive, a VERIFY card of a closed Run is reported and archived by the close the report names. */
+    public function testAVerifyCardOfAClosedRunIsArchivedByTheNamedClose(): void
+    {
+        self::assertSame(0, $this->frontDoor('enter'), 'enter');
+        $this->finish();
+        rename($this->archivePath(), $this->cardPath());
+        $this->rewriteLane('VERIFY');
+        $reported = $this->statusPayload()['manifest']['disagreements'][0] ?? [];
+        self::assertSame('agent-loop workflow close KAN-1406 --status done', $reported['repair_action'] ?? null);
+
+        [$exit, $payload] = $this->closeJson();
+
+        self::assertSame(0, $exit);
+        self::assertTrue($payload['board']['archived']);
+        self::assertSame([], $this->statusPayload()['manifest']['disagreements']);
+    }
+
+    /**
+     * A board without an archive (agent-kanban's inferred and board.md boards have none): VERIFY is the
+     * completed state. The close moves the card there, the Run converges to none, no command is invented.
+     */
+    public function testWithoutAnArchiveTheCardEndsInVerifyAndTheRunConverges(): void
+    {
+        $config = $this->root . '/.agent-loop/todo/kanban.config.json';
+        $data = json_decode((string) file_get_contents($config), true, 512, JSON_THROW_ON_ERROR);
+        self::assertIsArray($data);
+        unset($data['archiveDirectory']);
+        file_put_contents($config, json_encode($data, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES | JSON_THROW_ON_ERROR) . "\n");
+
+        self::assertSame(0, $this->frontDoor('enter'), 'enter');
+        $this->finish();
+
+        self::assertStringContainsString('- **Lane:** VERIFY', (string) file_get_contents($this->cardPath()));
+        self::assertDirectoryDoesNotExist($this->root . '/.agent-loop/todo/archive');
+        $manifest = $this->statusPayload()['manifest'];
+        self::assertSame([], $manifest['disagreements']);
+        self::assertSame('none', $manifest['next_action']);
+
+        [$exit, $payload] = $this->closeJson();
+        self::assertSame(0, $exit);
+        self::assertFalse($payload['board']['mutated'], 'repeating it changes nothing');
+        self::assertNull($payload['board']['warning']);
+        self::assertSame('none', $payload['next_action']);
     }
 
     /** A board that refuses leaves the Run closed and its receipt byte-identical, and says how to finish the card. */

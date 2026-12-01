@@ -504,6 +504,59 @@ CARD
         }
     }
 
+    /** #1406: without an archive, VERIFY is the completed state; repeating it changes nothing. */
+    public function testCompletionWithoutAnArchiveEndsInVerify(): void
+    {
+        $root = $this->defaultBoard(archive: false);
+        try {
+            $this->writeCard('DEF-4', 'DOING', null, $root);
+            $synchronizer = new KanbanLaneSynchronizer($root);
+
+            $result = $synchronizer->synchronizeCompletion($this->contract('DEF-4'));
+            self::assertNotNull($result);
+            self::assertTrue($result->mutated);
+            self::assertFalse($result->archived);
+            self::assertSame('VERIFY', $result->currentLane);
+            self::assertNull($result->warning);
+            self::assertNull($result->repairAction);
+
+            $again = $synchronizer->synchronizeCompletion($this->contract('DEF-4'));
+            self::assertNotNull($again);
+            self::assertFalse($again->mutated);
+            self::assertNull($again->warning);
+            self::assertSame($result->newRevision, $again->newRevision);
+        } finally {
+            $this->removeDirectory($root);
+        }
+    }
+
+    /** #1406: a board with no completed state keeps the card and offers no invented command. */
+    public function testCompletionOnABoardWithoutACompletedStateOffersNoCommand(): void
+    {
+        $root = sys_get_temp_dir() . '/agent-loop-kanban-none-' . bin2hex(random_bytes(8));
+        mkdir($root . '/.agent-loop/todo/cards', 0o775, true);
+        file_put_contents($root . '/.agent-loop/todo/kanban.config.json', json_encode([
+            'projectPrefix' => 'NON',
+            'cardDirectory' => 'todo/cards',
+            'lanes' => ['TODO', 'DOING'],
+            'transitions' => ['TODO' => ['DOING'], 'DOING' => ['TODO']],
+        ], JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES | JSON_THROW_ON_ERROR) . "\n");
+        try {
+            $file = $this->writeCard('NON-1', 'DOING', null, $root);
+            $before = (string) file_get_contents($file);
+
+            $result = (new KanbanLaneSynchronizer($root))->synchronizeCompletion($this->contract('NON-1'));
+
+            self::assertNotNull($result);
+            self::assertFalse($result->mutated);
+            self::assertNotNull($result->warning);
+            self::assertNull($result->repairAction, 'only a human can say what completed means here');
+            self::assertSame($before, file_get_contents($file));
+        } finally {
+            $this->removeDirectory($root);
+        }
+    }
+
     private function contract(string $taskId): TaskContract
     {
         return new TaskContract(
@@ -541,14 +594,14 @@ CARD
     }
 
     /** The default topology: no DONE lane, completed cards go to the archive. */
-    private function defaultBoard(): string
+    private function defaultBoard(bool $archive = true): string
     {
         $root = sys_get_temp_dir() . '/agent-loop-kanban-default-' . bin2hex(random_bytes(8));
         mkdir($root . '/.agent-loop/todo/cards', 0o775, true);
         file_put_contents($root . '/.agent-loop/todo/kanban.config.json', json_encode([
             'projectPrefix' => 'DEF',
             'cardDirectory' => 'todo/cards',
-            'archiveDirectory' => 'todo/archive',
+            ...($archive ? ['archiveDirectory' => 'todo/archive'] : []),
             'lanes' => ['BACKLOG', 'READY', 'DOING', 'VERIFY', 'BLOCKED'],
             'transitions' => [
                 'BACKLOG' => ['READY'],

@@ -173,10 +173,11 @@ final readonly class KanbanLaneSynchronizer
      * After a successful governed close: the linked card reaches the board's completed state (#1406).
      *
      * The caller passes only a Run whose close receipt is persisted (a {@see \voku\AgentLoop\Run\ClosedRunRecord}).
-     * A board with a DONE lane moves the card there along its permitted transitions; a board with an
-     * archive moves it to VERIFY when that lane exists and is reachable, then archives it with the
-     * disposition `completed`. Repeating it changes nothing more: an archived card is left alone.
-     * Nothing here can change the closed Run; a refusal is returned with the command that repeats it.
+     * The completed state of a board: its DONE lane where it has one; else VERIFY, and with an archive
+     * the archive after VERIFY, with the disposition `completed`; else, with an archive only, the archive.
+     * A board with none of these keeps the card and says so. Repeating it changes nothing more: a card
+     * in its completed lane, or archived, is left alone. Nothing here can change the closed Run; a
+     * refusal names an executable repair command, or none when only a human can resolve it.
      *
      * @param string|null $executingActor as for {@see self::synchronizeWorkStart()}
      */
@@ -220,21 +221,22 @@ final readonly class KanbanLaneSynchronizer
         $archive = $config->archiveDirectory !== null;
         if ($config->supportsLane($done)) {
             $target = $done;
-        } elseif ($archive && $config->supportsLane($verify)) {
+        } elseif ($config->supportsLane($verify)) {
             $target = $verify;
         } elseif ($archive) {
             $target = $currentLane;
         } else {
+            // Only a human can say what completed means on this board: no command to offer.
             return new KanbanLaneSyncResult(
                 taskId: $contract->taskId,
                 previousLane: $currentLane->toString(),
                 currentLane: $currentLane->toString(),
                 mutated: false,
-                warning: sprintf('Card %s: the board has neither a DONE lane nor an archive; the completed card stays in %s.', $cardId, $currentLane),
+                warning: sprintf('Card %s: the board has no DONE or VERIFY lane and no archive; the completed card stays in %s.', $cardId, $currentLane),
                 newRevision: $card->revision->toString(),
-                repairAction: sprintf('agent-loop board card move %s --to=<completed lane>', $cardId),
             );
         }
+        $archiveAfter = $archive && !$target->equals($done);
 
         $path = $currentLane->equals($target) ? [] : $this->findTransitionPath($transitionPolicy, $currentLane, $target);
         if ($path === null) {
@@ -245,11 +247,12 @@ final readonly class KanbanLaneSynchronizer
                 mutated: false,
                 warning: sprintf('Card %s cannot transition from %s to %s: no permitted transition path in board configuration.', $cardId, $currentLane, $target),
                 newRevision: $card->revision->toString(),
-                repairAction: $target->equals($done) ? sprintf('agent-loop board card move %s --to=DONE', $cardId) : $byHand,
+                // The archive takes a card from any lane; a lane move needs a permitted path a human must add.
+                repairAction: $archiveAfter ? $byHand : null,
             );
         }
 
-        if ($path === [] && $target->equals($done)) {
+        if ($path === [] && !$archiveAfter) {
             // Already where completed work goes on this board.
             return new KanbanLaneSyncResult(
                 taskId: $contract->taskId,
@@ -266,10 +269,17 @@ final readonly class KanbanLaneSynchronizer
                 $card = $this->satisfyRequiredFields($mutationService, $config, $card, $stepLane, $contract);
                 $card = $this->moveCard($mutationService, $card, $stepLane);
             }
-            if (!$target->equals($done)) {
+            if ($archiveAfter) {
                 $card = $mutationService->archive($cardId, $card->revision, disposition: ArchiveDisposition::COMPLETED)->card;
             }
         } catch (Throwable $exception) {
+            // The archive writes the disposition before it moves the file: report what the board holds.
+            try {
+                $card = $context->repository->load($cardId);
+            } catch (Throwable) {
+                // Gone or unreadable: the last card this run wrote stays the report.
+            }
+
             return $this->refused($contract, $start, $card, sprintf(
                 'Kanban completion synchronization refused for %s: %s. The card stays in %s.',
                 $cardId,
@@ -284,7 +294,7 @@ final readonly class KanbanLaneSynchronizer
             currentLane: $card->lane->toString(),
             mutated: true,
             newRevision: $card->revision->toString(),
-            archived: !$target->equals($done),
+            archived: $archiveAfter,
         );
     }
 

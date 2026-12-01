@@ -292,7 +292,8 @@ MD
         self::assertSame('host_work', $manifest->nextActionKind);
     }
 
-    public function testCompletedRunWithCardInVerifyLaneIsReportedWithTheArchiveRoute(): void
+    /** On a board without an archive, VERIFY is where a completed Run's card belongs (#1406): nothing to report. */
+    public function testCompletedRunWithCardInVerifyLaneConvergesToNone(): void
     {
         $this->writeActiveBoardCard(['projectPrefix' => 'ABC']);
         file_put_contents(
@@ -314,12 +315,11 @@ MD,
         $manifest = (new RunManifestProjector($this->root))->project('ABC-123');
 
         self::assertSame($runId, $manifest->runId);
-        self::assertSame('complete', $manifest->state, 'Completed Run must remain complete.');
+        self::assertSame('complete', $manifest->state);
         self::assertSame('VERIFY', $manifest->references['board']['lane']);
-        // #1406: a completed Run's card belongs in the archive; VERIFY is reported with the route there.
-        self::assertCount(1, $manifest->disagreements);
-        self::assertSame($this->completedCardDisagreement('VERIFY'), $manifest->disagreements[0]);
-        self::assertSame('host_work', $manifest->nextActionKind);
+        self::assertSame([], $manifest->disagreements);
+        self::assertSame('none', $manifest->nextAction);
+        self::assertSame('none', $manifest->nextActionKind);
     }
 
     public function testCompletedRunWithCustomDoingLaneDoesNotEmitDefaultReconciliationDisagreement(): void
@@ -540,17 +540,17 @@ MD,
         self::assertSame('host_work', $manifest->nextActionKind, 'A Run ahead of its Contract is corruption, not a pending approval.');
     }
 
-    /** @return array<string, mixed> #1406: what a completed Run's card in a board lane is reported as. */
+    /**
+     * @return array<string, mixed> #1406: what a completed Run's card in a board lane is reported as when the
+     * Run has no ClosedRunRecord (here: no Learning decision), so workflow close would not reconcile it.
+     */
     private function completedCardDisagreement(string $lane): array
     {
         return [
             'code' => 'board.active_after_run_complete',
             'owner' => 'agent-kanban',
             'message' => 'Default Kanban card ABC-123 is still in ' . $lane . ' while governed Run is complete. '
-                . 'Reconcile cross-owner task state through agent-kanban by moving or archiving the card: '
-                . 'agent-loop workflow close ABC-123 --status done archives it as completed work.',
-            'repair_action' => 'agent-loop workflow close ABC-123 --status done',
-            'repair_invocation' => ['executable' => 'agent-loop', 'arguments' => ['workflow', 'close', 'ABC-123', '--status', 'done'], 'template' => false],
+                . 'Reconcile cross-owner task state through agent-kanban by moving or archiving the card.',
         ];
     }
 
