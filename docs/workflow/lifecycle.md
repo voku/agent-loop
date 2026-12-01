@@ -284,6 +284,35 @@ changed after close, a newer Run exists, the Run was retired, its Session is no
 longer done, or the receipt or Learning decision does not bind to the Run id,
 revision, Contract digest and implementation snapshot.
 
+### The Kanban card follows the Run
+
+A task whose id names a card on the project board (`agent-kanban`) has that card
+moved with the governed lifecycle (#1406). The Run, not the card, is the
+authority: the card reflects progress, it neither proves it nor grants approval.
+
+- `enter`, including one that resumes a Run, moves the card to the active lane
+  (`DOING`), also from `READY`, along the board's permitted transitions only.
+- After a successful close, once the Run's close receipt is persisted and binds
+  the Run, `workflow close` (and `finish`, which closes through it) moves the
+  card to the board's completed state: a `DONE` lane where the board has one,
+  else `VERIFY` and then the archive with the disposition `completed`. The close
+  call alone never archives anything.
+- Repeating it changes nothing more. After a crash between the receipt and the
+  archive, `workflow close <task> --status done` answers `already_closed` and
+  reconciles the card.
+- A board that refuses never changes the closed Run. `workflow close` prints a
+  `[WARN]` line and an `[ACTION REQUIRED]` repair command, and its JSON carries
+  the same as `board.warning`, `board.repair_action` and `next_action`.
+- `workflow status` stays read-only: a completed Run whose card still sits in a
+  board lane is reported as `board.active_after_run_complete` with the repair
+  command.
+
+Three identities stay apart. The Contract's approver authorises the work.
+`agent-loop` moves the card and is the actor of those moves. The executing
+agent claims and works the card. The synchronisation never creates, changes or
+releases a claim, and it never moves or archives a card that someone else holds
+a live claim on; it names the claim instead.
+
 ## Validation Evidence
 
 Validation evidence is owned by Session and bound to the current Contract

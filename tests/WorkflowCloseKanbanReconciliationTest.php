@@ -1,0 +1,272 @@
+<?php
+
+declare(strict_types=1);
+
+namespace voku\AgentLoop\Tests;
+
+use PHPUnit\Framework\Attributes\Group;
+use PHPUnit\Framework\TestCase;
+use RecursiveDirectoryIterator;
+use RecursiveIteratorIterator;
+use voku\AgentLoop\Dispatcher;
+use voku\AgentLoop\Run\ClosedRunRecord;
+use voku\AgentLoop\Run\RunVerificationReceiptStore;
+use voku\AgentLoop\Tests\Support\ManualProfileLifecycleFixture;
+use voku\AgentLoop\Workflow\HostFrontDoorCommand;
+
+/**
+ * #1406: the linked card follows the governed lifecycle through the real front doors. enter moves a
+ * READY card to DOING, a successful close archives it as completed, a close repeated after a crash
+ * between the receipt and the archive reconciles it, and a board that refuses never touches the
+ * closed Run. AmysEcho NG-76 and NG-77 ran from approval to merge with their cards left in READY.
+ */
+#[Group('slow')]
+final class WorkflowCloseKanbanReconciliationTest extends TestCase
+{
+    private const TASK = 'KAN-1406';
+
+    private string $root;
+
+    protected function setUp(): void
+    {
+        $this->root = sys_get_temp_dir() . '/agent-loop-close-kanban-' . bin2hex(random_bytes(6));
+        mkdir($this->root . '/src', 0o775, true);
+        mkdir($this->root . '/.agent-loop/todo/cards', 0o775, true);
+        file_put_contents($this->root . '/.agent-loop/todo/kanban.config.json', json_encode([
+            'projectPrefix' => 'KAN',
+            'cardDirectory' => 'todo/cards',
+            'archiveDirectory' => 'todo/archive',
+            'lanes' => ['BACKLOG', 'READY', 'DOING', 'VERIFY', 'BLOCKED'],
+            'transitions' => [
+                'BACKLOG' => ['READY'],
+                'READY' => ['DOING', 'BLOCKED'],
+                'DOING' => ['VERIFY', 'BLOCKED'],
+                'VERIFY' => ['DOING'],
+                'BLOCKED' => ['READY', 'DOING', 'BACKLOG'],
+            ],
+            'requiredFieldsByLane' => ['READY' => ['taskBrief']],
+        ], JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES | JSON_THROW_ON_ERROR) . "\n");
+        file_put_contents($this->cardPath(), "# " . self::TASK . ": Follow the lifecycle\n\n- **Ticket:** " . self::TASK
+            . "\n- **Lane:** READY\n- **Status:** Selected\n\n## Agent Task Brief\n\nKeep the card with the Run.\n");
+        $this->writeImplementation('Hello ');
+        self::assertSame(0, $this->dispatch([
+            'agent-loop', 'workflow', 'plan', self::TASK,
+            '--by', 'lars',
+            '--file', 'src/Greeter.php',
+            '--goal', 'Keep the Kanban card with the governed lifecycle.',
+            '--validation', 'php -l src/Greeter.php',
+        ]));
+        self::assertSame(0, $this->dispatch(['agent-loop', 'map', 'build', '--paths=src']), 'map build');
+        self::assertSame(0, $this->dispatch(['agent-loop', 'workflow', 'approve', self::TASK, '--revision', '1', '--by', 'lars']), 'approve');
+    }
+
+    protected function tearDown(): void
+    {
+        $this->removeDirectory($this->root);
+    }
+
+    public function testTheCardStartsWithTheRunAndIsArchivedAsCompletedOnClose(): void
+    {
+        self::assertSame(0, $this->frontDoor('enter'), 'enter');
+        $card = (string) file_get_contents($this->cardPath());
+        self::assertStringContainsString('- **Lane:** DOING', $card, 'enter starts a READY card');
+        self::assertStringNotContainsString('Claim', $card, 'agent-loop claims nothing');
+
+        $this->finish();
+
+        self::assertNotNull(ClosedRunRecord::find($this->root, self::TASK));
+        self::assertFileDoesNotExist($this->cardPath());
+        $archived = (string) file_get_contents($this->archivePath());
+        self::assertStringContainsString('- **Lane:** VERIFY', $archived);
+        self::assertStringContainsString('completed', $archived);
+        $manifest = $this->statusPayload()['manifest'];
+        self::assertSame('complete', $manifest['state']);
+        self::assertSame([], $manifest['disagreements']);
+
+        // Repeating close changes nothing more.
+        [$exit, $payload] = $this->closeJson();
+        self::assertSame(0, $exit);
+        self::assertSame('already_closed', $payload['status']);
+        self::assertNull($payload['board']);
+        self::assertSame('none', $payload['next_action']);
+    }
+
+    /** A crash between the persisted receipt and the archive: the card is still active; closing again finishes the job. */
+    public function testARepeatedCloseReconcilesACardLeftBehindByACrash(): void
+    {
+        self::assertSame(0, $this->frontDoor('enter'), 'enter');
+        $this->finish();
+        // As if the process had stopped before the archive: the card back where it was.
+        rename($this->archivePath(), $this->cardPath());
+        $this->rewriteLane('DOING');
+        $receipt = $this->receiptBytes();
+        self::assertSame('board.active_after_run_complete', $this->statusPayload()['manifest']['disagreements'][0]['code'] ?? null);
+
+        [$exit, $payload] = $this->closeJson();
+
+        self::assertSame(0, $exit, json_encode($payload, JSON_THROW_ON_ERROR));
+        self::assertSame('already_closed', $payload['status']);
+        self::assertTrue($payload['board']['archived']);
+        self::assertNull($payload['board']['warning']);
+        self::assertFileDoesNotExist($this->cardPath());
+        self::assertFileExists($this->archivePath());
+        self::assertSame($receipt, $this->receiptBytes(), 'the closed Run is not changed');
+    }
+
+    /** A board that refuses leaves the Run closed and its receipt byte-identical, and says how to finish the card. */
+    public function testABoardRefusalNeverTouchesTheClosedRunAndNamesTheRepair(): void
+    {
+        self::assertSame(0, $this->frontDoor('enter'), 'enter');
+        // Someone else holds the card while the Run closes.
+        file_put_contents($this->cardPath(), str_replace(
+            "- **Status:** Selected\n",
+            "- **Status:** Selected\n- **Claim:** someone-else|claimed=2026-12-01T12:00:00+00:00|expires=-|rev=" . str_repeat('0', 64) . "\n",
+            (string) file_get_contents($this->cardPath()),
+        ));
+        $this->finish();
+        self::assertNotNull(ClosedRunRecord::find($this->root, self::TASK), 'the Run closed');
+        self::assertFileExists($this->cardPath(), 'the held card was not archived');
+        $receipt = $this->receiptBytes();
+        $card = (string) file_get_contents($this->cardPath());
+
+        [$exit, $payload] = $this->closeJson();
+
+        self::assertSame(0, $exit);
+        self::assertSame('already_closed', $payload['status']);
+        self::assertFalse($payload['board']['mutated']);
+        self::assertStringContainsString('someone-else', (string) $payload['board']['warning']);
+        self::assertSame('agent-loop board card archive KAN-1406 --disposition=completed', $payload['board']['repair_action']);
+        self::assertSame('agent-loop board card archive KAN-1406 --disposition=completed', $payload['next_action']);
+        self::assertSame($receipt, $this->receiptBytes());
+        self::assertSame($card, file_get_contents($this->cardPath()), 'the claim is left exactly as it was');
+
+        ob_start();
+        $textExit = (new Dispatcher($this->root))->run(['agent-loop', 'workflow', 'close', self::TASK, '--status', 'done']);
+        $text = (string) ob_get_clean();
+        self::assertSame(0, $textExit);
+        self::assertStringContainsString('[WARN] workflow close:', $text);
+        self::assertStringContainsString('[ACTION REQUIRED] agent-loop board card archive KAN-1406 --disposition=completed', $text);
+    }
+
+    /** No Run closed, no archive: a refused close (nothing validated or reviewed yet) leaves the card alone. */
+    public function testAnUnclosedRunNeverArchivesTheCard(): void
+    {
+        self::assertSame(0, $this->frontDoor('enter'), 'enter');
+        $card = (string) file_get_contents($this->cardPath());
+
+        [$exit, $payload] = $this->closeJson();
+
+        self::assertSame(1, $exit, 'nothing is validated or reviewed yet');
+        self::assertArrayNotHasKey('board', $payload);
+        self::assertSame($card, file_get_contents($this->cardPath()));
+        self::assertNull((new RunVerificationReceiptStore($this->root))->find(self::TASK));
+    }
+
+    private function finish(): void
+    {
+        $this->writeImplementation('Hello ', '!');
+        $this->frontDoor('finish');
+        $this->frontDoor('finish', ['--reviewed-report-sha256', $this->reviewSha256(), '--by', 'lars']);
+        $this->frontDoor('finish', ['--learning', 'no_durable_learning', '--learning-reason', 'none', '--by', 'lars']);
+        self::assertSame('complete', $this->statusPayload()['manifest']['state'], 'finish must close the Run');
+    }
+
+    private function cardPath(): string
+    {
+        return $this->root . '/.agent-loop/todo/cards/' . self::TASK . '.md';
+    }
+
+    private function archivePath(): string
+    {
+        return $this->root . '/.agent-loop/todo/archive/' . self::TASK . '.md';
+    }
+
+    private function rewriteLane(string $lane): void
+    {
+        $content = (string) file_get_contents($this->cardPath());
+        file_put_contents($this->cardPath(), (string) preg_replace('/^- \*\*Lane:\*\* \S+$/m', '- **Lane:** ' . $lane, $content));
+    }
+
+    private function receiptBytes(): string
+    {
+        $receipt = (new RunVerificationReceiptStore($this->root))->find(self::TASK);
+        self::assertNotNull($receipt);
+
+        return (string) file_get_contents($receipt->path);
+    }
+
+    /** @return array{0: int, 1: array<string, mixed>} */
+    private function closeJson(): array
+    {
+        ob_start();
+        $exit = (new Dispatcher($this->root))->run(['agent-loop', 'workflow', 'close', self::TASK, '--status', 'done', '--format=json']);
+        $payload = json_decode((string) ob_get_clean(), true, 512, JSON_THROW_ON_ERROR);
+        self::assertIsArray($payload);
+
+        return [$exit, $payload];
+    }
+
+    private function writeImplementation(string $greeting, string $suffix = ''): void
+    {
+        file_put_contents(
+            $this->root . '/src/Greeter.php',
+            "<?php\n\ndeclare(strict_types=1);\n\nnamespace Consumer;\n\nfinal class Greeter\n{\n    public function greet(string \$name): string\n    {\n        return '" . $greeting . "' . \$name . '" . $suffix . "';\n    }\n}\n",
+        );
+    }
+
+    private function reviewSha256(): string
+    {
+        $sha = $this->statusPayload()['manifest']['references']['review']['source']['sha256'] ?? null;
+        self::assertIsString($sha);
+
+        return $sha;
+    }
+
+    /** @return array<string, mixed> */
+    private function statusPayload(): array
+    {
+        ob_start();
+        (new Dispatcher($this->root))->run(['agent-loop', 'workflow', 'status', self::TASK, '--format=json']);
+        $decoded = json_decode((string) ob_get_clean(), true, 512, JSON_THROW_ON_ERROR);
+        self::assertIsArray($decoded);
+
+        return $decoded;
+    }
+
+    /** @param list<string> $rest */
+    private function frontDoor(string $command, array $rest = []): int
+    {
+        if ($command === 'enter') {
+            ManualProfileLifecycleFixture::beforeEnter($this->root, self::TASK);
+        }
+        ob_start();
+        $exit = (new HostFrontDoorCommand($this->root))->run($command, [self::TASK, ...$rest]);
+        ob_end_clean();
+
+        return $exit;
+    }
+
+    /** @param list<string> $argv */
+    private function dispatch(array $argv): int
+    {
+        ob_start();
+        $exit = (new Dispatcher($this->root))->run($argv);
+        ob_end_clean();
+
+        return $exit;
+    }
+
+    private function removeDirectory(string $directory): void
+    {
+        if (!is_dir($directory)) {
+            return;
+        }
+        foreach (new RecursiveIteratorIterator(
+            new RecursiveDirectoryIterator($directory, RecursiveDirectoryIterator::SKIP_DOTS),
+            RecursiveIteratorIterator::CHILD_FIRST,
+        ) as $file) {
+            $file->isDir() && !$file->isLink() ? rmdir($file->getPathname()) : unlink($file->getPathname());
+        }
+        rmdir($directory);
+    }
+}

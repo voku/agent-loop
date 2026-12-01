@@ -7,6 +7,7 @@ namespace voku\AgentLoop\Workflow;
 use DateTimeImmutable;
 use Throwable;
 use voku\AgentKanban\Config\BoardConfig;
+use voku\AgentKanban\Domain\ArchiveDisposition;
 use voku\AgentKanban\Domain\Card;
 use voku\AgentKanban\Domain\CardId;
 use voku\AgentKanban\Domain\Lane;
@@ -22,16 +23,30 @@ use voku\AgentLoop\ProjectLayout;
  *
  * Loop delegates card mutations to agent-kanban's typed owner APIs and
  * respects the board's configured lanes and transitions.
+ *
+ * Three identities stay apart (#1406): the Contract's approver authorises the work, this
+ * synchronisation moves the card as {@see self::ACTOR}, and the executing agent claims and works
+ * it. The synchronisation never creates, changes or releases a claim, and it never moves a card
+ * that someone else holds a live claim on.
  */
 final readonly class KanbanLaneSynchronizer
 {
     private const string CARD_ID_PATTERN = '/^[A-Z][A-Z0-9]*-[1-9][0-9]*$/';
 
+    /** The actor of every lane move this synchronisation makes: the workflow itself, never the Contract's approver or planner. */
+    public const string ACTOR = 'agent-loop';
+
     public function __construct(private string $rootPath)
     {
     }
 
-    public function synchronizeWorkStart(TaskContract $contract, ?string $actor = null): ?KanbanLaneSyncResult
+    /**
+     * enter/resume: moves a linked card to the board's active lane (DOING) along permitted transitions.
+     *
+     * @param string|null $executingActor the agent executing the Run, when the caller knows it; its own
+     *     live claim does not hold the card back. Any other live claim does.
+     */
+    public function synchronizeWorkStart(TaskContract $contract, ?string $executingActor = null): ?KanbanLaneSyncResult
     {
         $taskId = trim($contract->taskId);
         if (str_contains($taskId, "\0") || preg_match(self::CARD_ID_PATTERN, strtoupper($taskId)) !== 1) {
@@ -70,7 +85,8 @@ final readonly class KanbanLaneSynchronizer
             );
         }
 
-        if (in_array(strtoupper($currentLane->toString()), ['READY', 'VERIFY', 'DONE', 'CLOSED', 'ARCHIVED'], true)) {
+        // READY is where approved work waits: it starts now (#1406). Later lanes are not moved back.
+        if (in_array(strtoupper($currentLane->toString()), ['VERIFY', 'DONE', 'CLOSED', 'ARCHIVED'], true)) {
             return new KanbanLaneSyncResult(
                 taskId: $contract->taskId,
                 previousLane: $currentLane->toString(),
@@ -82,17 +98,19 @@ final readonly class KanbanLaneSynchronizer
 
         $transitionPolicy = new TransitionPolicy($context->config);
         $targetLane = $activeLane;
-        if (!$transitionPolicy->canTransition($currentLane, $activeLane)) {
+        $path = $this->findTransitionPath($transitionPolicy, $currentLane, $activeLane);
+        if ($path === null) {
+            // No way to the active lane: at least to the lane where approved work waits.
             foreach (['READY', 'TODO', 'PLANNED'] as $candidate) {
                 $laneCandidate = Lane::fromString($candidate);
                 if ($context->config->supportsLane($laneCandidate) && $transitionPolicy->canTransition($currentLane, $laneCandidate)) {
                     $targetLane = $laneCandidate;
+                    $path = [$laneCandidate];
                     break;
                 }
             }
         }
 
-        $path = $this->findTransitionPath($transitionPolicy, $currentLane, $targetLane);
         if ($path === null) {
             return new KanbanLaneSyncResult(
                 taskId: $contract->taskId,
@@ -109,98 +127,196 @@ final readonly class KanbanLaneSynchronizer
             );
         }
 
-        $effectiveActor = trim($actor ?? $contract->approvedBy ?? $contract->plannedBy);
-        if ($effectiveActor === '') {
-            $effectiveActor = 'agent-loop';
-        }
-
-        $now = new DateTimeImmutable();
-        if ($card->claim !== null && !$card->claim->isExpired($now) && $card->claim->actor !== $effectiveActor) {
+        $claimWarning = $this->foreignClaim($card, $executingActor);
+        if ($claimWarning !== null) {
             return new KanbanLaneSyncResult(
                 taskId: $contract->taskId,
                 previousLane: $currentLane->toString(),
                 currentLane: $currentLane->toString(),
                 mutated: false,
-                warning: sprintf(
-                    'Card %s is already claimed by "%s". Retaining source lane %s.',
-                    $cardId,
-                    $card->claim->actor,
-                    $currentLane,
-                ),
+                warning: $claimWarning . sprintf(' Retaining source lane %s.', $currentLane),
                 newRevision: $currentRevision->toString(),
             );
         }
 
+        $mutationService = new CardMutationService(
+            $context->rootPath,
+            $context->config,
+            $context->repository,
+            $transitionPolicy,
+        );
+        $start = $card;
         try {
-            $mutationService = new CardMutationService(
-                $context->rootPath,
-                $context->config,
-                $context->repository,
-                $transitionPolicy,
-            );
-
             foreach ($path as $stepLane) {
                 $card = $this->satisfyRequiredFields($mutationService, $context->config, $card, $stepLane, $contract);
-
-                if ($stepLane->equals($activeLane)) {
-                    if ($transitionPolicy->canTransition($card->lane, $activeLane)) {
-                        $claimResult = $mutationService->claim(
-                            $cardId,
-                            $effectiveActor,
-                            moveToDoing: $activeLane->equals(Lane::fromString('DOING')),
-                            expectedRevision: $card->revision,
-                        );
-                        $card = $claimResult->card;
-                        if (!$card->lane->equals($activeLane)) {
-                            $moveResult = $mutationService->move(
-                                $cardId,
-                                $activeLane,
-                                actor: $effectiveActor,
-                                expectedRevision: $card->revision,
-                            );
-                            $card = $moveResult->card;
-                        }
-                    } else {
-                        $moveResult = $mutationService->move(
-                            $cardId,
-                            $stepLane,
-                            actor: $effectiveActor,
-                            expectedRevision: $card->revision,
-                        );
-                        $card = $moveResult->card;
-                    }
-                } else {
-                    $moveResult = $mutationService->move(
-                        $cardId,
-                        $stepLane,
-                        actor: $effectiveActor,
-                        expectedRevision: $card->revision,
-                    );
-                    $card = $moveResult->card;
-                }
+                $card = $this->moveCard($mutationService, $card, $stepLane);
             }
-
-            return new KanbanLaneSyncResult(
-                taskId: $contract->taskId,
-                previousLane: $currentLane->toString(),
-                currentLane: $card->lane->toString(),
-                mutated: true,
-                newRevision: $card->revision->toString(),
-            );
         } catch (Throwable $exception) {
+            return $this->refused($contract, $start, $card, sprintf(
+                'Kanban lane synchronization refused for %s: %s. The card stays in %s.',
+                $cardId,
+                $exception->getMessage(),
+                $card->lane,
+            ), 'agent-loop enter ' . $contract->taskId);
+        }
+
+        return new KanbanLaneSyncResult(
+            taskId: $contract->taskId,
+            previousLane: $currentLane->toString(),
+            currentLane: $card->lane->toString(),
+            mutated: true,
+            newRevision: $card->revision->toString(),
+        );
+    }
+
+    /**
+     * After a successful governed close: the linked card reaches the board's completed state (#1406).
+     *
+     * The caller passes only a Run whose close receipt is persisted (a {@see \voku\AgentLoop\Run\ClosedRunRecord}).
+     * A board with a DONE lane moves the card there along its permitted transitions; a board with an
+     * archive moves it to VERIFY when that lane exists and is reachable, then archives it with the
+     * disposition `completed`. Repeating it changes nothing more: an archived card is left alone.
+     * Nothing here can change the closed Run; a refusal is returned with the command that repeats it.
+     *
+     * @param string|null $executingActor as for {@see self::synchronizeWorkStart()}
+     */
+    public function synchronizeCompletion(TaskContract $contract, ?string $executingActor = null): ?KanbanLaneSyncResult
+    {
+        $taskId = trim($contract->taskId);
+        if (str_contains($taskId, "\0") || preg_match(self::CARD_ID_PATTERN, strtoupper($taskId)) !== 1) {
+            return null;
+        }
+
+        $cardId = CardId::fromString(strtoupper($taskId));
+        $context = $this->resolveBoardContext($cardId);
+        // No board, no card, or the card is archived already: nothing to reconcile.
+        if ($context === null || !$context->repository->exists($cardId)) {
+            return null;
+        }
+
+        $card = $context->repository->load($cardId);
+        $start = $card;
+        $currentLane = $card->lane;
+        $retry = sprintf('agent-loop workflow close %s --status done', $contract->taskId);
+        $byHand = sprintf('agent-loop board card archive %s --disposition=completed', $cardId);
+
+        $claimWarning = $this->foreignClaim($card, $executingActor);
+        if ($claimWarning !== null) {
             return new KanbanLaneSyncResult(
                 taskId: $contract->taskId,
                 previousLane: $currentLane->toString(),
-                currentLane: $card->lane->toString(),
+                currentLane: $currentLane->toString(),
                 mutated: false,
-                warning: sprintf(
-                    'Kanban lane synchronization refused for %s: %s. Source lane retained.',
-                    $cardId,
-                    $exception->getMessage(),
-                ),
+                warning: $claimWarning . ' The completed card was not archived.',
+                newRevision: $card->revision->toString(),
+                repairAction: $byHand,
+            );
+        }
+
+        $config = $context->config;
+        $transitionPolicy = new TransitionPolicy($config);
+        $done = Lane::fromString('DONE');
+        $verify = Lane::fromString('VERIFY');
+        $archive = $config->archiveDirectory !== null;
+        if ($config->supportsLane($done)) {
+            $target = $done;
+        } elseif ($archive && $config->supportsLane($verify)) {
+            $target = $verify;
+        } elseif ($archive) {
+            $target = $currentLane;
+        } else {
+            return new KanbanLaneSyncResult(
+                taskId: $contract->taskId,
+                previousLane: $currentLane->toString(),
+                currentLane: $currentLane->toString(),
+                mutated: false,
+                warning: sprintf('Card %s: the board has neither a DONE lane nor an archive; the completed card stays in %s.', $cardId, $currentLane),
+                newRevision: $card->revision->toString(),
+                repairAction: sprintf('agent-loop board card move %s --to=<completed lane>', $cardId),
+            );
+        }
+
+        $path = $currentLane->equals($target) ? [] : $this->findTransitionPath($transitionPolicy, $currentLane, $target);
+        if ($path === null) {
+            return new KanbanLaneSyncResult(
+                taskId: $contract->taskId,
+                previousLane: $currentLane->toString(),
+                currentLane: $currentLane->toString(),
+                mutated: false,
+                warning: sprintf('Card %s cannot transition from %s to %s: no permitted transition path in board configuration.', $cardId, $currentLane, $target),
+                newRevision: $card->revision->toString(),
+                repairAction: $target->equals($done) ? sprintf('agent-loop board card move %s --to=DONE', $cardId) : $byHand,
+            );
+        }
+
+        if ($path === [] && $target->equals($done)) {
+            // Already where completed work goes on this board.
+            return new KanbanLaneSyncResult(
+                taskId: $contract->taskId,
+                previousLane: $currentLane->toString(),
+                currentLane: $currentLane->toString(),
+                mutated: false,
                 newRevision: $card->revision->toString(),
             );
         }
+
+        $mutationService = new CardMutationService($context->rootPath, $config, $context->repository, $transitionPolicy);
+        try {
+            foreach ($path as $stepLane) {
+                $card = $this->satisfyRequiredFields($mutationService, $config, $card, $stepLane, $contract);
+                $card = $this->moveCard($mutationService, $card, $stepLane);
+            }
+            if (!$target->equals($done)) {
+                $card = $mutationService->archive($cardId, $card->revision, disposition: ArchiveDisposition::COMPLETED)->card;
+            }
+        } catch (Throwable $exception) {
+            return $this->refused($contract, $start, $card, sprintf(
+                'Kanban completion synchronization refused for %s: %s. The card stays in %s.',
+                $cardId,
+                $exception->getMessage(),
+                $card->lane,
+            ), $retry);
+        }
+
+        return new KanbanLaneSyncResult(
+            taskId: $contract->taskId,
+            previousLane: $currentLane->toString(),
+            currentLane: $card->lane->toString(),
+            mutated: true,
+            newRevision: $card->revision->toString(),
+            archived: !$target->equals($done),
+        );
+    }
+
+    /** A live claim of anyone but the executing agent holds the card where it is; it is named, never changed. */
+    private function foreignClaim(Card $card, ?string $executingActor): ?string
+    {
+        $claim = $card->claim;
+        if ($claim === null || $claim->isExpired(new DateTimeImmutable()) || ($executingActor !== null && $claim->actor === $executingActor)) {
+            return null;
+        }
+
+        return sprintf('Card %s is already claimed by "%s"; agent-loop does not move a card someone else holds.', $card->id, $claim->actor);
+    }
+
+    /** One permitted lane step as {@see self::ACTOR}; the card's claim stays exactly as it was. */
+    private function moveCard(CardMutationService $mutationService, Card $card, Lane $to): Card
+    {
+        return $mutationService->move($card->id, $to, actor: self::ACTOR, expectedRevision: $card->revision)->card;
+    }
+
+    /** A refusal after `$start`: anything already persisted (a lane step, a filled field) is reported as a change. */
+    private function refused(TaskContract $contract, Card $start, Card $card, string $warning, string $repairAction): KanbanLaneSyncResult
+    {
+        return new KanbanLaneSyncResult(
+            taskId: $contract->taskId,
+            previousLane: $start->lane->toString(),
+            currentLane: $card->lane->toString(),
+            mutated: !$card->revision->equals($start->revision),
+            warning: $warning,
+            newRevision: $card->revision->toString(),
+            repairAction: $repairAction,
+        );
     }
 
     private function resolveBoardContext(CardId $cardId): ?BoardContext

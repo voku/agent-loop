@@ -2,6 +2,15 @@
 
 ### Fixed
 
+- A linked Kanban card now follows the governed lifecycle (#1406). In AmysEcho, NG-76 and NG-77 ran from approval to merge with their cards left in `READY`, and nothing reported it. Now:
+  - `enter` moves a `READY` card to the active lane too, not only a `BACKLOG` card, which before stopped in `READY`.
+  - After a successful close whose receipt is persisted and binds the Run, `workflow close` and `finish` move the card to a `DONE` lane where the board has one. Otherwise they move it to `VERIFY` and archive it with the disposition `completed`. This is idempotent. After a crash before the archive, `workflow close <task> --status done` reconciles the card.
+  - A board refusal never changes the closed Run. Text output prints `[WARN]` and `[ACTION REQUIRED] <repair command>`; JSON adds `board` (`previous_lane`, `current_lane`, `mutated`, `archived`, `warning`, `repair_action`) and names the repair as `next_action`.
+  - `workflow status` reports a completed Run whose default-board card is still in `BACKLOG`, `READY` or `VERIFY` as `board.active_after_run_complete` (before: only `DOING`/`BLOCKED`), with `repair_action`/`repair_invocation`. A card in `VERIFY` after close was treated as converged before.
+  - The synchronisation moves cards as `agent-loop` instead of the Contract's approver or planner. It no longer claims the card when it moves it to `DOING`. It never moves or archives a card someone else holds a live claim on.
+  - A synchronisation that persisted a step before it failed reports `mutated: true` with the lane and revision the board holds.
+  - `KanbanLaneSynchronizer::synchronizeWorkStart()`'s second parameter is now the executing agent (`$executingActor`), whose own claim does not hold the card back.
+
 - A `run.json` whose `execution_anchor` names no revision a `carried_revisions` entry continued from, or names one with a different `contract_source` than that entry's `from_contract_source`, no longer loads. Before, `GovernedRunStore` checked only that the anchor revision lay between 1 and the last entry's `from_contract_revision` and never compared its source. Every `run.json` a released writer produced passes the check, including one whose anchor lands on a later entry because its first continuation found no execution plan, so only hand-edited documents are newly refused. `GovernedRunStore::readAt()` reads a `run.json` at a given path with those same checks, and `workflow retention report` uses it, so a current or history Run is reported `invalid_run_identity_or_schema` exactly when the store refuses it. Before, the report called `valid` a document with an explicit null `carried_revisions` or `execution_anchor`, an invalid carried entry, an anchor without a matching source, or an absolute `learning_root`. Malformed JSON is still reported as `malformed_run_document`, and the strict RFC3339 check of `prepared_at` stays the report's own (#1358).
 
 ## [0.21.6] - 2026-11-30

@@ -522,18 +522,25 @@ final class RunManifestProjector
                 ];
             } elseif (
                 $usesDefaultTopology
-                && in_array($card->lane->toString(), ['DOING', 'BLOCKED'], true)
+                // Every default lane: a card of a completed Run belongs in the archive (#1406). A READY
+                // card of a Run that ran from approval to close went unreported before.
+                && in_array($card->lane->toString(), ['BACKLOG', 'READY', 'DOING', 'VERIFY', 'BLOCKED'], true)
                 && $this->isRunComplete($taskId, $contract, $run, $session)
             ) {
+                $repair = new RunCommandInvocation('agent-loop', ['workflow', 'close', $taskId, '--status', 'done']);
                 $disagreements[] = [
                     'code' => 'board.active_after_run_complete',
                     'owner' => 'agent-kanban',
                     'message' => sprintf(
                         'Default Kanban card %s is still in %s while governed Run is complete. '
-                        . 'Reconcile cross-owner task state through agent-kanban by moving or archiving the card.',
+                        . 'Reconcile cross-owner task state through agent-kanban by moving or archiving the card: '
+                        . 'agent-loop workflow close %s --status done archives it as completed work.',
                         $taskId,
                         $card->lane->toString(),
+                        $taskId,
                     ),
+                    'repair_action' => 'agent-loop workflow close ' . $taskId . ' --status done',
+                    'repair_invocation' => $repair->toArray(),
                 ];
             } elseif (
                 $usesDefaultTopology

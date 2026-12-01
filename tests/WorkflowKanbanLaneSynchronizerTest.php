@@ -48,7 +48,8 @@ final class WorkflowKanbanLaneSynchronizerTest extends TestCase
         $this->removeDirectory($this->root);
     }
 
-    public function testSynchronizesBacklogToReadyOnWorkStart(): void
+    /** #1406: approved work starts, so the card goes through READY on to DOING (it stopped in READY before). */
+    public function testSynchronizesBacklogThroughReadyToDoingOnWorkStart(): void
     {
         $cardFile = $this->root . '/.agent-loop/todo/cards/ABC-1.md';
         file_put_contents($cardFile, <<<'CARD'
@@ -83,13 +84,14 @@ CARD
         self::assertNotNull($result);
         self::assertTrue($result->mutated);
         self::assertSame('BACKLOG', $result->previousLane);
-        self::assertSame('READY', $result->currentLane);
+        self::assertSame('DOING', $result->currentLane);
         self::assertNull($result->warning);
 
         $cardContent = file_get_contents($cardFile);
         self::assertIsString($cardContent);
-        self::assertStringContainsString('- **Lane:** READY', $cardContent);
+        self::assertStringContainsString('- **Lane:** DOING', $cardContent);
         self::assertStringContainsString('Implement automated kanban sync', $cardContent);
+        self::assertStringNotContainsString('Claim', $cardContent, 'the synchronisation creates no claim');
     }
 
     public function testSynchronizesBacklogToDoingWhenDirectTransitionAllowed(): void
@@ -263,7 +265,7 @@ CARD
         );
 
         $synchronizer = new KanbanLaneSynchronizer($this->root);
-        $result = $synchronizer->synchronizeWorkStart($contract, actor: 'my-agent');
+        $result = $synchronizer->synchronizeWorkStart($contract, executingActor: 'my-agent');
 
         self::assertNotNull($result);
         self::assertFalse($result->mutated);
@@ -349,6 +351,216 @@ CARD
         $synchronizer = new KanbanLaneSynchronizer($this->root);
         $result = $synchronizer->synchronizeWorkStart($contract);
         self::assertNull($result);
+    }
+
+    /** #1406: a card waiting in READY starts with the Run; no claim appears, a repeated enter changes nothing. */
+    public function testReadyCardReachesDoingWithoutAClaimAndARepeatIsIdempotent(): void
+    {
+        $cardFile = $this->writeCard('ABC-20', 'READY');
+        $synchronizer = new KanbanLaneSynchronizer($this->root);
+
+        $result = $synchronizer->synchronizeWorkStart($this->contract('ABC-20'));
+
+        self::assertNotNull($result);
+        self::assertTrue($result->mutated);
+        self::assertSame('READY', $result->previousLane);
+        self::assertSame('DOING', $result->currentLane);
+        self::assertNull($result->warning);
+        $card = $this->load('ABC-20');
+        self::assertNull($card->claim, 'agent-loop moves the card but claims nothing');
+        $content = (string) file_get_contents($cardFile);
+        self::assertStringNotContainsString('test-approver', $content, 'the approver is not the synchronisation actor');
+        self::assertStringNotContainsString('test-planner', $content);
+        self::assertSame('agent-loop', KanbanLaneSynchronizer::ACTOR);
+
+        $again = $synchronizer->synchronizeWorkStart($this->contract('ABC-20'));
+        self::assertNotNull($again);
+        self::assertFalse($again->mutated);
+        self::assertSame($result->newRevision, $again->newRevision, 'a repeated enter keeps the card revision');
+        self::assertSame($content, file_get_contents($cardFile));
+    }
+
+    /** #1406: a claim is never created, changed or released; only another actor's live claim holds the card. */
+    public function testExistingClaimsAreRespectedAndKeptThroughTheMove(): void
+    {
+        $this->writeCard('ABC-21', 'READY', 'executing-agent');
+        $foreign = $this->writeCard('ABC-22', 'READY', 'someone-else');
+        $synchronizer = new KanbanLaneSynchronizer($this->root);
+
+        $own = $synchronizer->synchronizeWorkStart($this->contract('ABC-21'), executingActor: 'executing-agent');
+        self::assertNotNull($own);
+        self::assertSame('DOING', $own->currentLane);
+        self::assertSame('executing-agent', $this->load('ABC-21')->claim?->actor, 'the executing agent keeps its claim');
+
+        $before = (string) file_get_contents($foreign);
+        foreach ([null, 'executing-agent'] as $executing) {
+            $held = $synchronizer->synchronizeWorkStart($this->contract('ABC-22'), executingActor: $executing);
+            self::assertNotNull($held);
+            self::assertFalse($held->mutated);
+            self::assertSame('READY', $held->currentLane);
+            self::assertStringContainsString('someone-else', (string) $held->warning);
+        }
+        self::assertSame($before, file_get_contents($foreign), 'the claimed card is left exactly as it was');
+
+        // Unknown executing agent: any live claim holds the card, also a claim of the would-be executor.
+        $unknown = $synchronizer->synchronizeWorkStart($this->contract('ABC-21'));
+        self::assertNotNull($unknown);
+        self::assertFalse($unknown->mutated);
+    }
+
+    /** #1406: a board with a DONE lane gets the completed card there, along its own transitions; nothing is archived. */
+    public function testCompletionMovesACustomBoardsCardToDoneIdempotently(): void
+    {
+        $this->writeCard('ABC-23', 'DOING');
+        $synchronizer = new KanbanLaneSynchronizer($this->root);
+
+        $result = $synchronizer->synchronizeCompletion($this->contract('ABC-23'));
+
+        self::assertNotNull($result);
+        self::assertTrue($result->mutated);
+        self::assertFalse($result->archived);
+        self::assertSame('DONE', $result->currentLane);
+        self::assertNull($result->repairAction);
+        self::assertNull($this->load('ABC-23')->claim);
+
+        $again = $synchronizer->synchronizeCompletion($this->contract('ABC-23'));
+        self::assertNotNull($again);
+        self::assertFalse($again->mutated);
+        self::assertSame($result->newRevision, $again->newRevision);
+    }
+
+    /** #1406: the default board has no DONE lane; a completed card goes to VERIFY and into the archive as completed. */
+    public function testCompletionArchivesADefaultBoardsCardAsCompletedViaVerify(): void
+    {
+        $root = $this->defaultBoard();
+        try {
+            $this->writeCard('DEF-1', 'READY', null, $root);
+            $synchronizer = new KanbanLaneSynchronizer($root);
+
+            $result = $synchronizer->synchronizeCompletion($this->contract('DEF-1'));
+
+            self::assertNotNull($result);
+            self::assertTrue($result->mutated);
+            self::assertTrue($result->archived);
+            self::assertSame('READY', $result->previousLane);
+            self::assertSame('VERIFY', $result->currentLane);
+            self::assertFileDoesNotExist($root . '/.agent-loop/todo/cards/DEF-1.md');
+            $archived = (string) file_get_contents($root . '/.agent-loop/todo/archive/DEF-1.md');
+            self::assertStringContainsString('- **Lane:** VERIFY', $archived);
+            self::assertMatchesRegularExpression('/completed/', $archived);
+            self::assertStringNotContainsString('Claim', $archived);
+
+            self::assertNull($synchronizer->synchronizeCompletion($this->contract('DEF-1')), 'an archived card is left alone');
+        } finally {
+            $this->removeDirectory($root);
+        }
+    }
+
+    /**
+     * #1406: a failure after a persisted step reports that step: the card moved to VERIFY, then the
+     * archive refused. The result is a change (mutated), names the lane the board holds and the command
+     * that repeats the reconciliation.
+     */
+    public function testAPartialSynchronisationReportsWhatWasPersistedAndTheRepairRoute(): void
+    {
+        $root = $this->defaultBoard();
+        try {
+            $this->writeCard('DEF-2', 'DOING', null, $root);
+            // The archive directory is a file: archiving fails after the move to VERIFY was written.
+            file_put_contents($root . '/.agent-loop/todo/archive', "not a directory\n");
+
+            $result = (new KanbanLaneSynchronizer($root))->synchronizeCompletion($this->contract('DEF-2'));
+
+            self::assertNotNull($result);
+            self::assertTrue($result->mutated, 'the move to VERIFY was persisted');
+            self::assertFalse($result->archived);
+            self::assertSame('DOING', $result->previousLane);
+            self::assertSame('VERIFY', $result->currentLane);
+            self::assertStringContainsString('- **Lane:** VERIFY', (string) file_get_contents($root . '/.agent-loop/todo/cards/DEF-2.md'));
+            self::assertNotNull($result->warning);
+            self::assertSame('agent-loop workflow close DEF-2 --status done', $result->repairAction);
+        } finally {
+            $this->removeDirectory($root);
+        }
+    }
+
+    /** #1406: a completed card someone else holds is not archived; the result names the claim and the human step. */
+    public function testCompletionLeavesAForeignClaimAndNamesTheHumanStep(): void
+    {
+        $root = $this->defaultBoard();
+        try {
+            $file = $this->writeCard('DEF-3', 'DOING', 'someone-else', $root);
+            $before = (string) file_get_contents($file);
+
+            $result = (new KanbanLaneSynchronizer($root))->synchronizeCompletion($this->contract('DEF-3'));
+
+            self::assertNotNull($result);
+            self::assertFalse($result->mutated);
+            self::assertStringContainsString('someone-else', (string) $result->warning);
+            self::assertSame('agent-loop board card archive DEF-3 --disposition=completed', $result->repairAction);
+            self::assertSame($before, file_get_contents($file));
+        } finally {
+            $this->removeDirectory($root);
+        }
+    }
+
+    private function contract(string $taskId): TaskContract
+    {
+        return new TaskContract(
+            taskId: $taskId,
+            goal: 'Synchronise the lifecycle',
+            scope: [],
+            nonGoals: [],
+            validation: [],
+            status: TaskContract::APPROVED,
+            revision: 1,
+            createdAt: '2026-12-01T12:00:00Z',
+            updatedAt: '2026-12-01T12:00:00Z',
+            path: '.agent-loop/contracts/' . $taskId . '/contract-1.json',
+            plannedBy: 'test-planner',
+            approvedBy: 'test-approver',
+            approvedAt: '2026-12-01T12:05:00Z',
+        );
+    }
+
+    private function writeCard(string $id, string $lane, ?string $claimedBy = null, ?string $root = null): string
+    {
+        $file = ($root ?? $this->root) . '/.agent-loop/todo/cards/' . $id . '.md';
+        $claim = $claimedBy === null ? '' : '- **Claim:** ' . $claimedBy . '|claimed=2026-12-01T12:00:00+00:00|expires=-|rev=' . str_repeat('0', 64) . "\n";
+        file_put_contents($file, "# {$id}: Lifecycle task\n\n- **Ticket:** {$id}\n- **Lane:** {$lane}\n- **Status:** Selected\n{$claim}\n## Agent Task Brief\n\nBrief here.\n");
+
+        return $file;
+    }
+
+    private function load(string $id): \voku\AgentKanban\Domain\Card
+    {
+        $context = (new BoardContextResolver())->resolveOptional($this->root . '/.agent-loop');
+        self::assertNotNull($context);
+
+        return $context->repository->load(CardId::fromString($id));
+    }
+
+    /** The default topology: no DONE lane, completed cards go to the archive. */
+    private function defaultBoard(): string
+    {
+        $root = sys_get_temp_dir() . '/agent-loop-kanban-default-' . bin2hex(random_bytes(8));
+        mkdir($root . '/.agent-loop/todo/cards', 0o775, true);
+        file_put_contents($root . '/.agent-loop/todo/kanban.config.json', json_encode([
+            'projectPrefix' => 'DEF',
+            'cardDirectory' => 'todo/cards',
+            'archiveDirectory' => 'todo/archive',
+            'lanes' => ['BACKLOG', 'READY', 'DOING', 'VERIFY', 'BLOCKED'],
+            'transitions' => [
+                'BACKLOG' => ['READY'],
+                'READY' => ['DOING', 'BLOCKED'],
+                'DOING' => ['VERIFY', 'BLOCKED'],
+                'VERIFY' => ['DOING'],
+                'BLOCKED' => ['READY', 'DOING', 'BACKLOG'],
+            ],
+            'requiredFieldsByLane' => ['READY' => ['taskBrief']],
+        ], JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES | JSON_THROW_ON_ERROR) . "\n");
+
+        return $root;
     }
 
     private function removeDirectory(string $path): void
