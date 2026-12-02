@@ -37,7 +37,7 @@ The changes below are recorded so that the first numbers in #457 are not reused.
 
 | Strategy | R@5 all | R@5 holdout | R@10 all | MRR all | R within 1,000 tokens | R within 2,000 tokens |
 |---|---|---|---|---|---|---|
-| production Recall (published notes only) | **0.00** | 0.00 | 0.00 | 0.00 | 0.00 | 0.00 |
+| Recall note provider only (`LearningNoteRecallProvider`) | **0.00** | 0.00 | 0.00 | 0.00 | 0.00 | 0.00 |
 | most recent first | 0.18 | 0.13 | 0.33 | 0.18 | 0.09 | 0.18 |
 | exact scope prefix | 0.09 | 0.06 | 0.18 | 0.15 | 0.09 | 0.18 |
 | code graph, depth 2 | 0.09 | 0.06 | 0.27 | 0.16 | 0.05 | 0.18 |
@@ -54,7 +54,7 @@ The changes below are recorded so that the first numbers in #457 are not reused.
 
 | Strategy | R@5 all | R@5 holdout | R@10 all | MRR all | R within 1,000 tokens | R within 2,000 tokens | paired vs exact scope |
 |---|---|---|---|---|---|---|---|
-| production Recall | **0.00** | 0.00 | 0.00 | 0.00 | 0.00 | 0.00 | 0/7 |
+| Recall note provider only | **0.00** | 0.00 | 0.00 | 0.00 | 0.00 | 0.00 | 0/7 |
 | most recent first | 0.29 | 0.11 | 0.56 | 0.31 | 0.26 | 0.36 | 4/5 |
 | exact scope prefix | 0.25 | 0.06 | 0.32 | 0.24 | 0.18 | 0.30 | baseline |
 | code graph, depth 2 | 0.27 | 0.06 | 0.39 | 0.22 | 0.16 | 0.32 | 1/0 |
@@ -78,9 +78,9 @@ Further run facts:
 
 ## What this means
 
-1. **Production Recall delivered nothing relevant in any measurable case,** under both availability views. It serves published notes only, and no note derived from the relevant findings existed at the query time. The knowledge existed as findings and never reached the agent. The largest gap is the curation path (Finding → Note) and what Recall is allowed to serve, not ranking.
+1. **Recall's note provider delivered nothing relevant in any measurable case,** under both availability views: no note derived from the relevant findings existed at the query time. This is a statement about `LearningNoteRecallProvider` only. Production Recall also serves `MEMORY.md` (`MemoryRecallProvider`) and active guidance from applied proposals (`LearningRecallProvider`), and the lab models neither: memory rows and proposals are never candidates. At least one measured case got its lesson through such a channel: holdout query `B2:25cd95c3be` has `finding.2026-08-14.892b26` as relevant, and that finding's applied `proposal.2026-08-14.d7d793` put "Dogfood runners are orchestration only" into `MEMORY.md` on 2026-08-14 (`e05cf7d2`). How many other queries had their lesson in `MEMORY.md` or active guidance was not measured. So the 0.00 says the note path alone did not carry these findings; it does not say the knowledge never reached the agent, and it does not rank curation against ranking as the larger gap.
 2. **Domain vocabulary beats paths.** Terms of the planned files, or local LSA, find two to five times more relevant learnings than the exact scope prefix. This also holds at a **constant token budget**: within 1,000 tokens, 0.48 against 0.18 (created view). The gain is not just more context.
-3. **Giving exact scope precedence is the worst choice.** "Scope first, then terms" stays at the scope baseline on holdout. Scope is one weak signal and should not be a gate.
+3. **Giving exact scope precedence is the worst choice.** "Scope first, then terms" stays at the scope baseline on holdout in the ref view (0.06) and barely above it in the created view (0.11 against 0.06). Scope is one weak signal and should not be a gate.
 4. **The historically correct code graph adds nothing as a ranking signal** (0.09 or 0.27, equal to scope). Graph-neighbour terms help R@10 and, in the ref view, R@5. The graph's value here is vocabulary widening, not ranking.
 5. **Fusion is robust, not best.** Equal-weight RRF with LSA never loses against scope (9/0), but plain terms or LSA alone rank higher in the ref view. Fusion averages away the stronger signals when the weaker ones are noise. The adaptive cut halves the units at the same recall.
 6. **Negative results:**
@@ -96,9 +96,12 @@ Further run facts:
 - **B2 inputs come after the fact:** they are the commit's change set, not a planned scope.
 - **B1 inputs assume the finding's scope was planned.** The scope is recorded with the finding.
 - **No pretrained embeddings:** `huggingface.co` is refused by this environment's proxy. LSA trained per query on the local corpus is the stand-in, and its similarity stays advisory.
+- **Only one Recall channel modelled.** The Recall baseline is the note provider; `MEMORY.md` and applied-proposal guidance are not candidates, so lessons delivered there count as misses for every strategy.
 - **No effect on later tasks measured.** Whether a retrieved learning changes a later agent's decision or result needs #457 Stage B: a treatment/control run on independent tasks with the oracle written first.
 
 ## Connected-knowledge probes (round 1, same data)
+
+These counts come from ad hoc round 1 queries over the same corpus and code graph. `lab.py` does not compute them, so they are not reproducible with this tool.
 
 - **Enforcement claims:** 44 of 45 "Enforced by `XTest::testY`" claims in archived findings resolve in the current code graph. The other one names a test in agent-learning. There are no stale enforcement claims today.
 - **Recurring patterns without a check:** nine patterns recur across 2 or more tasks without a test-enforced finding, led by `evidence.exit.code.is.not.a.gate` (4 tasks). They are candidates for `agent-hard-constraint-author`, each to be checked for deterministic testability.

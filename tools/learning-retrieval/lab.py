@@ -78,6 +78,8 @@ def first_version(path):
 
 # ------------------------------------------------------------------ corpus (first committed versions)
 def avail(j, first_at):
+    if not j.get('created_at'):
+        return first_at
     created = ts(j['created_at'])
     return max(created, first_at) if args.availability == 'ref' else created
 
@@ -141,7 +143,7 @@ for p in PROPOSALS.values():
             groups[p.get('pattern_key') or p['id']].add(f)
 b1 = {}
 for key, members in groups.items():
-    ms = sorted((UNITS[m] for m in members), key=lambda u: u['t'])
+    ms = sorted((UNITS[m] for m in members), key=lambda u: (u['t'], u['id']))
     for i, u in enumerate(ms):
         earlier = [e for e in ms[:i] if e['task'] != u['task']]
         if not earlier or not u['scope']:
@@ -174,6 +176,8 @@ for block in git('log', args.ref, '--no-merges', '--format=@@%H|%at%n%B').split(
                       base=git('rev-parse', f'{h}^').strip()))
 Q.sort(key=lambda q: (q['t'], q['id']))
 assert len({q['id'] for q in Q}) == len(Q), 'duplicate query ids'
+if not Q:
+    sys.exit(f'no queries: {len(UNITS)} learning units at {args.ref} and no proposal group or citation commit to measure against')
 for i, q in enumerate(Q):
     q['split'] = 'dev' if i < int(len(Q) * (1 - args.holdout)) else 'holdout'
     if 'base' not in q:   # B1: the last commit on the ref before the finding existed
@@ -185,11 +189,15 @@ GRAPHS = {}
 def graph_at(commit):
     if args.no_snapshots:
         commit = 'current'
+    if commit is None:   # no commit on --ref before the query (e.g. shallow history): no graph
+        return {}
     if commit in GRAPHS:
         return GRAPHS[commit]
     cached = os.path.join(CACHE, f'{commit}.json')
     if commit == 'current':
         src = os.path.join(REPO, '.agent-loop/map/php-relations.json')
+        if not os.path.exists(src):
+            sys.exit(f'--no-snapshots needs a built agent-map index at {src}; run agent-loop map build first')
     elif os.path.exists(cached):
         src = cached
     else:
