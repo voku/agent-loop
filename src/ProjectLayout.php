@@ -7,6 +7,7 @@ namespace voku\AgentLoop;
 use InvalidArgumentException;
 use RuntimeException;
 use voku\AgentLoop\Init\InitConfigLoader;
+use voku\AgentLoop\Init\InitWorkflowPaths;
 use voku\AgentMap\IO\SourceLanguage;
 use voku\AgentMap\MapArtifactPaths;
 
@@ -391,7 +392,7 @@ final readonly class ProjectLayout
      */
     public function mapRootForCommandGuard(): string
     {
-        $configured = $this->config()['paths']['map_root'] ?? null;
+        $configured = $this->configuredPaths()['map_root'] ?? null;
         if (!is_string($configured) || $configured === '') {
             return $this->stateDirectory('map');
         }
@@ -588,7 +589,7 @@ final readonly class ProjectLayout
      */
     private function configuredWorkflowPath(string $key): ?string
     {
-        $value = $this->config()['paths'][$key] ?? null;
+        $value = $this->configuredPaths()[$key] ?? null;
         if (!is_string($value) || $value === '') {
             return null;
         }
@@ -967,5 +968,17 @@ final readonly class ProjectLayout
     private function config(): array
     {
         return (new InitConfigLoader($this->projectRoot()))->load(self::CONFIG_RELATIVE);
+    }
+
+    /**
+     * The configured `paths` section alone, parsed once per distinct config content: every state
+     * location resolves through it, so a read projection would otherwise re-run the full config
+     * load thousands of times per request.
+     *
+     * @return array<string, string>
+     */
+    private function configuredPaths(): array
+    {
+        return InitWorkflowPaths::read($this->projectRoot() . '/' . self::CONFIG_RELATIVE);
     }
 }

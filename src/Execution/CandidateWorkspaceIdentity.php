@@ -396,7 +396,7 @@ final readonly class CandidateWorkspaceIdentity
         }
         $environment = ['GIT_INDEX_FILE' => $index];
         try {
-            $this->git($workspace, ['read-tree', $baseCommit], $environment);
+            $this->readBaseIntoPrivateIndex($workspace, $index, $baseCommit, $environment);
             if ($scopePaths === []) {
                 $this->git($workspace, ['add', '-A', '--', '.'], $environment);
             } else {
@@ -426,6 +426,55 @@ final readonly class CandidateWorkspaceIdentity
                 unlink($index);
             }
         }
+    }
+
+    /**
+     * Load exactly the base tree into the private index.
+     *
+     * A cold `read-tree` carries no stat data, so the following `add -A` re-hashes every file of the
+     * checkout (seconds per observation in a large repository). Seeding the private index with a copy
+     * of the workspace index and merging the base with a single-tree `read-tree -i -m` yields the very
+     * same entries while keeping cached stat data for paths whose content matches, so git re-hashes
+     * only files that really changed. The copy is backdated to its source's whole second, which can
+     * only widen git's racy-clean re-checks. Flags that make git trust the index over the files
+     * (assume-unchanged, skip-worktree) or any index shape git refuses fall back to the cold read.
+     *
+     * @param array<string, string> $environment
+     */
+    private function readBaseIntoPrivateIndex(string $workspace, string $index, string $baseCommit, array $environment): void
+    {
+        $workspaceIndex = $this->gitPath($workspace, ['rev-parse', '--path-format=absolute', '--git-path', 'index']);
+        $sourceMtime = is_file($workspaceIndex) ? filemtime($workspaceIndex) : false;
+        if ($sourceMtime !== false && copy($workspaceIndex, $index) && touch($index, $sourceMtime)) {
+            try {
+                // -i: a private index is not the working tree's, so local changes must not refuse the merge.
+                $this->git($workspace, ['read-tree', '-i', '-m', $baseCommit], $environment);
+                if (!$this->indexTrustsFlags($workspace, $environment)) {
+                    return;
+                }
+            } catch (RuntimeException) {
+                // Unmerged entries, a split index or another shape git refuses: read the base cold.
+            }
+        }
+        if (is_file($index)) {
+            unlink($index);
+        }
+
+        $this->git($workspace, ['read-tree', $baseCommit], $environment);
+    }
+
+    /** @param array<string, string> $environment */
+    private function indexTrustsFlags(string $workspace, array $environment): bool
+    {
+        // `ls-files -v` tags assume-unchanged entries in lowercase and skip-worktree entries with S.
+        $listing = $this->git($workspace, ['ls-files', '-v', '-z'], $environment, false);
+        foreach (explode("\0", $listing) as $entry) {
+            if ($entry !== '' && ($entry[0] === 'S' || ctype_lower($entry[0]))) {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     /**

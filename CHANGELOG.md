@@ -1,5 +1,15 @@
 ## [Unreleased]
 
+## [0.21.7] - 2026-12-02
+
+### Performance
+
+Read projections over a long-lived project no longer redo the same work for every task. Measured on a downstream checkout with 236 Runs: `RunManifestProjector::projectMany()` dropped from 13.1 s to 4.0 s, and a single candidate-drift observation from 2–11 s to 1–6 s, with identical results for every task.
+
+- `ProjectLayout` parses the init config's `paths` section once per distinct file content (`InitWorkflowPaths`). Every state location resolves through it, and the full `InitConfigLoader::load()` ran almost 5,000 times per projection. An edited config has different bytes and is parsed again, so no lookup returns a stale answer. `InitConfigLoader` reads the section through the same key list.
+- `RunManifestProjector::projectMany()` resolves the sessions and board roots, including their symbolic-link tree checks, once per batch, as it already did for the Session list and Map readiness. Single-task `project()` calls stay fresh.
+- `CandidateWorkspaceIdentity` seeds its private observation index from a copy of the workspace index and merges the base with a single-tree `git read-tree -i -m`. The entries are the same as with a cold `read-tree`, but cached stat data survives, so `git add -A` re-hashes only files that changed instead of the whole checkout. The copy is backdated to its source's whole second, which only widens git's racy-clean re-checks. An index with assume-unchanged or skip-worktree entries, or one git refuses to merge, falls back to the cold read, so such flags cannot hide a change.
+
 ### Fixed
 
 - A `run.json` whose `execution_anchor` names no revision a `carried_revisions` entry continued from, or names one with a different `contract_source` than that entry's `from_contract_source`, no longer loads. Before, `GovernedRunStore` checked only that the anchor revision lay between 1 and the last entry's `from_contract_revision` and never compared its source. Every `run.json` a released writer produced passes the check, including one whose anchor lands on a later entry because its first continuation found no execution plan, so only hand-edited documents are newly refused. `GovernedRunStore::readAt()` reads a `run.json` at a given path with those same checks, and `workflow retention report` uses it, so a current or history Run is reported `invalid_run_identity_or_schema` exactly when the store refuses it. Before, the report called `valid` a document with an explicit null `carried_revisions` or `execution_anchor`, an invalid carried entry, an anchor without a matching source, or an absolute `learning_root`. Malformed JSON is still reported as `malformed_run_document`, and the strict RFC3339 check of `prepared_at` stays the report's own (#1358).
