@@ -4,11 +4,10 @@
 
 ### Performance
 
-Read projections over a long-lived project no longer redo the same work for every task. Measured on a downstream checkout with 236 Runs: `RunManifestProjector::projectMany()` dropped from 13.1 s to 4.0 s, and a single candidate-drift observation from 2–11 s to 1–6 s, with identical results for every task.
+Read projections over a long-lived project no longer redo the same work for every task. On a downstream checkout with 236 Runs, `RunManifestProjector::projectMany()` dropped from 13.1 s to 5.4 s in one measurement and from 10 s to 8.5 s in a later one; most of what remains is candidate-drift and implementation-snapshot hashing, which this release does not change.
 
 - `ProjectLayout` parses the init config's `paths` section once per distinct file content (`InitWorkflowPaths`). Every state location resolves through it, and the full `InitConfigLoader::load()` ran almost 5,000 times per projection. An edited config has different bytes and is parsed again, so no lookup returns a stale answer. `InitConfigLoader` reads the section through the same key list.
 - `RunManifestProjector::projectMany()` resolves the sessions and board roots, including their symbolic-link tree checks, once per batch, as it already did for the Session list and Map readiness. Single-task `project()` calls stay fresh.
-- `CandidateWorkspaceIdentity` seeds its private observation index from a copy of the workspace index and merges the base with a single-tree `git read-tree -i -m`. The entries are the same as with a cold `read-tree`, but cached stat data survives, so `git add -A` re-hashes only files that changed instead of the whole checkout. The copy is backdated to its source's whole second, which only widens git's racy-clean re-checks. An index with assume-unchanged or skip-worktree entries, or one git refuses to merge, falls back to the cold read, so such flags cannot hide a change.
 
 ### Fixed
 
