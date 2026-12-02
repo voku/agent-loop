@@ -23,6 +23,7 @@
     "voku/agent-map": "^0.26.0",
     "voku/agent-recall-compiler": "^0.29.20",
     "voku/agent-session": "^0.7.4",
+    "voku/agent-skills": "^0.2.0",
     "voku/portable-utf8": "^6.1"
   },
   "require-dev": {

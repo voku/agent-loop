@@ -31,11 +31,11 @@ use voku\AgentMap\IO\SourceLanguage;
 final readonly class InitWizardCommand
 {
     public const string SCHEMA = 'agent-loop.setup-wizard';
-    /** Version 3 adds the reviewed, persistent map.paths proposal to the question result. */
-    public const int VERSION = 3;
+    /** Version 4 adds the optional agent_skills.optional question. */
+    public const int VERSION = 4;
 
-    /** Answers files of both versions share one shape. */
-    private const array ANSWERS_VERSIONS = [1, 2, 3];
+    /** Answers files of every version share one shape. */
+    private const array ANSWERS_VERSIONS = [1, 2, 3, 4];
 
     /** What answering a question touches; nothing runs without confirmation. */
     private const array CONSEQUENCES = [
@@ -45,6 +45,7 @@ final readonly class InitWizardCommand
         'checks.package_scripts' => 'Lists the scripts as Contract validation candidates; nothing is executed.',
         'prompting.language' => 'Changes prompting.language in .agent-loop/init.json through setup apply after confirmation; it applies to everyone working on this project.',
         'personal.language' => 'Changes only your own default language in your user state directory through workflow interaction --default-language after confirmation; never tracked project config.',
+        'agent_skills.optional' => 'Proposes the agent_skills fragment for .agent-loop/init.json (manual review); setup install-assets then projects the selected skills, after confirmation.',
     ];
 
     /** Stable IDs in their fixed order. A new question gets a new ID and a new schema version. */
@@ -55,6 +56,7 @@ final readonly class InitWizardCommand
         'checks.package_scripts',
         'prompting.language',
         'personal.language',
+        'agent_skills.optional',
     ];
 
     /** How a skipped optional question is recorded in the normalized answers. */
@@ -252,7 +254,37 @@ final readonly class InitWizardCommand
                 'session_override' => $preference?->language,
                 'storage' => 'your default language in the user state directory; never tracked project config',
             ]),
+            $this->agentSkillsQuestion($config),
         ];
+    }
+
+    /**
+     * The voku/agent-skills skills beyond the default exports, read from the installed package.
+     *
+     * @param array<string, mixed> $config
+     * @return array<string, mixed>
+     */
+    private function agentSkillsQuestion(array $config): array
+    {
+        if (FirstPartyPackageCatalog::packageRoot('voku/agent-skills') === null && !FirstPartyPackageCatalog::isOwnerRepository($this->rootPath, 'voku/agent-skills')) {
+            return ['id' => 'agent_skills.optional', 'skipped_because' => 'voku/agent-skills is not installed'];
+        }
+        $options = FirstPartyPackageCatalog::optionalAgentSkills($this->rootPath);
+        if ($options === []) {
+            return ['id' => 'agent_skills.optional', 'skipped_because' => 'voku/agent-skills offers no skills beyond the default exports'];
+        }
+        $configured = is_array($config['agent_skills'] ?? null) ? array_values(array_intersect($options, $config['agent_skills'])) : [];
+
+        return $this->question('agent_skills.optional', 'project', 'multi_choice', false, 'Which additional voku/agent-skills skills should be projected for this project? (' . implode(', ', FirstPartyPackageCatalog::AGENT_SKILLS_EXPORTS) . ' are always installed)', [
+            'options' => $options,
+            // Opt-in: every projected skill lands in each host session's skill list.
+            'default' => [],
+            'default_source' => 'opt_in',
+            'current' => $configured === [] ? null : $configured,
+            'current_source' => $configured === [] ? 'not_configured' : '.agent-loop/init.json',
+            // Configured entries the installed package or the default exports made obsolete; they do not block a Run.
+            'ignored' => $config['agent_skills_ignored'] ?? [],
+        ]);
     }
 
     /**
@@ -541,6 +573,26 @@ final readonly class InitWizardCommand
                 'before_source' => $byId['personal.language']['current_source'],
                 'after' => $answers['personal.language'],
                 'apply' => $this->personalLanguageApply($session, $hasSharedDefault, $answers['personal.language']),
+            ];
+        }
+
+        if (isset($answers['agent_skills.optional']) && $answers['agent_skills.optional'] !== ($byId['agent_skills.optional']['current'] ?? [])) {
+            $changes[] = [
+                'id' => 'agent_skills.optional',
+                'target' => '.agent-loop/init.json',
+                'pointer' => '/agent_skills',
+                'before' => $byId['agent_skills.optional']['current'],
+                'before_source' => $byId['agent_skills.optional']['current_source'],
+                'after' => $answers['agent_skills.optional'],
+                // Like map.paths: setup never writes init.json; the host edits it after review.
+                'apply' => ['status' => 'manual_review', 'fragment' => ['agent_skills' => $answers['agent_skills.optional']]],
+            ];
+            $nextActions[] = [
+                'id' => 'agent_skills.optional',
+                'status' => 'prerequisite_required',
+                'prerequisite' => 'Add the agent_skills fragment to .agent-loop/init.json first.',
+                'then' => 'vendor/bin/agent-loop setup install-assets --agent=<agent>',
+                'requires_confirmation' => true,
             ];
         }
 

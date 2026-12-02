@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace voku\AgentLoop\Init;
 
+use Composer\InstalledVersions;
 use ReflectionClass;
 use RuntimeException;
 use voku\AgentKanban\Cli\CliApplication as KanbanCli;
@@ -30,6 +31,27 @@ final readonly class FirstPartyPackageCatalog
         'voku/agent-session',
         'voku/agent-map',
         'voku/agent-kanban',
+        'voku/agent-skills',
+    ];
+
+    /**
+     * The voku/agent-skills skills that Loop guidance references. Only these are
+     * projected by default; the rest of that catalog stays opt-in through
+     * `extra_skills_roots`.
+     *
+     * @var list<string>
+     */
+    public const array AGENT_SKILLS_EXPORTS = [
+        'code-review-architecture',
+        'code-review-error-handling',
+        'code-review-performance',
+        'code-review-security',
+        'code-review-simplicity',
+        'code-review-type-safety',
+        'coding-simplicity',
+        'developer-communication',
+        'engineering-codelight',
+        'requirements-interview',
     ];
 
     /** @var list<string> */
@@ -59,6 +81,7 @@ final readonly class FirstPartyPackageCatalog
             'voku/agent-session' => self::resolveClassRoot(SessionResources::class),
             'voku/agent-map' => self::resolveClassRoot(MapResources::class),
             'voku/agent-kanban' => self::resolveClassRoot(KanbanCli::class),
+            'voku/agent-skills' => self::resolveInstalledPackageRoot('voku/agent-skills'),
             default => null,
         };
     }
@@ -165,9 +188,37 @@ final readonly class FirstPartyPackageCatalog
     }
 
     /**
+     * The voku/agent-skills skills a project may add on top of the default exports, read from
+     * the installed package so a new catalog skill is offered without a Loop change.
+     *
+     * @return list<string> sorted skill ids; empty when the package is not installed
+     */
+    public static function optionalAgentSkills(string $projectRoot): array
+    {
+        $root = self::sourceRootForProject('voku/agent-skills', $projectRoot);
+        if ($root === null || !is_dir($root . '/skills')) {
+            return [];
+        }
+
+        $optional = [];
+        foreach (scandir($root . '/skills') ?: [] as $entry) {
+            if (!str_starts_with($entry, '.')
+                && is_file($root . '/skills/' . $entry . '/SKILL.md')
+                && !in_array($entry, self::AGENT_SKILLS_EXPORTS, true)
+            ) {
+                $optional[] = $entry;
+            }
+        }
+        sort($optional, SORT_STRING);
+
+        return $optional;
+    }
+
+    /**
+     * @param list<string> $agentSkills optional voku/agent-skills ids the project selected; other ids are ignored
      * @return array<string, array{id: string, path: string, owner: string}> skill-id => metadata
      */
-    public static function exportableSkills(string $projectRoot): array
+    public static function exportableSkills(string $projectRoot, array $agentSkills = []): array
     {
         $skills = [];
 
@@ -229,6 +280,18 @@ final readonly class FirstPartyPackageCatalog
             foreach (SessionResources::maintainerSkills() as $id => $path) {
                 if (is_file($path . '/SKILL.md')) {
                     self::registerExportableSkill($skills, $id, $path, 'voku/agent-session', $projectRoot);
+                }
+            }
+        }
+
+        // 5. voku/agent-skills: the skills Loop guidance references, plus the project's selection
+        $agentSkillsRoot = self::sourceRootForProject('voku/agent-skills', $projectRoot);
+        if ($agentSkillsRoot !== null) {
+            $selected = array_intersect($agentSkills, self::optionalAgentSkills($projectRoot));
+            foreach ([...self::AGENT_SKILLS_EXPORTS, ...$selected] as $id) {
+                $path = $agentSkillsRoot . '/skills/' . $id;
+                if (is_file($path . '/SKILL.md')) {
+                    self::registerExportableSkill($skills, $id, $path, 'voku/agent-skills', $projectRoot);
                 }
             }
         }
@@ -376,6 +439,18 @@ final readonly class FirstPartyPackageCatalog
         $file = (new ReflectionClass($className))->getFileName();
 
         return is_string($file) ? self::normalize(dirname($file, 2)) : null;
+    }
+
+    /** For a package without PHP classes to reflect on, such as voku/agent-skills. */
+    private static function resolveInstalledPackageRoot(string $packageName): ?string
+    {
+        if (!class_exists(InstalledVersions::class) || !InstalledVersions::isInstalled($packageName)) {
+            return null;
+        }
+
+        $path = InstalledVersions::getInstallPath($packageName);
+
+        return is_string($path) && is_dir($path) ? self::normalize($path) : null;
     }
 
     private static function inside(string $path, string $root): bool

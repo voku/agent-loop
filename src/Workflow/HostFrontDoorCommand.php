@@ -15,6 +15,7 @@ use voku\AgentLearning\RunLearningDecisionStore;
 use voku\AgentLoop\Cli\OptionTokens;
 use voku\AgentLoop\GitWorkTree;
 use voku\AgentLoop\Init\InitContractSettings;
+use voku\AgentLoop\Init\RepositorySetupService;
 use voku\AgentLoop\PathResolver;
 use voku\AgentLoop\ProjectLayout;
 use voku\AgentLoop\Run\GovernedRun;
@@ -310,6 +311,7 @@ final readonly class HostFrontDoorCommand
                 'message' => $preparationResult->kanbanWarning,
             ];
         }
+        array_push($warnings, ...$this->hostSetupDriftWarnings());
 
         $hookResults = [];
         if ($preparationFailure === null && $policy->mutationAllowed) {
@@ -448,6 +450,52 @@ final readonly class HostFrontDoorCommand
         }
 
         return $policy->mutationAllowed ? 0 : 1;
+    }
+
+    /**
+     * Outdated projected guidance does not change Run state, so drift is reported, never blocking (#1427).
+     *
+     * @return list<array{code:string,owner:string,message:string}>
+     */
+    private function hostSetupDriftWarnings(): array
+    {
+        try {
+            $drift = (new RepositorySetupService($this->rootPath))->projectedHostDrift();
+        } catch (Throwable $exception) {
+            return [[
+                'code' => 'enter.host_setup_unverifiable',
+                'owner' => 'agent-loop',
+                'message' => 'Projected host setup could not be checked: ' . $exception->getMessage(),
+            ]];
+        }
+
+        $warnings = [];
+        foreach ($drift as $host) {
+            if ($host['error'] !== null) {
+                $warnings[] = [
+                    'code' => 'enter.host_setup_unverifiable',
+                    'owner' => 'agent-loop',
+                    'message' => 'Projected ' . $host['host'] . ' setup could not be checked: ' . $host['error']->getMessage(),
+                ];
+
+                continue;
+            }
+
+            $message = 'Projected ' . $host['host'] . ' ' . implode(' and ', $host['kinds'])
+                . ' do not match the installed agent-loop guidance; ';
+            // install-assets has no keep-local mode: name what it replaces, or say when that is unknown.
+            $preview = '`' . $host['action'] . ' --dry-run`';
+            $message .= match (true) {
+                $host['overwrites'] !== [] => '`' . $host['action'] . '` replaces or deletes the local content of '
+                    . implode(', ', $host['overwrites']) . '; keep what you need elsewhere first and preview with ' . $preview . '.',
+                $host['unverified'] => 'local edits cannot be verified for this projection, so preview with ' . $preview
+                    . ' before running `' . $host['action'] . '`.',
+                default => 'run `' . $host['action'] . '`.',
+            };
+            $warnings[] = ['code' => 'enter.host_setup_drift', 'owner' => 'agent-loop', 'message' => $message];
+        }
+
+        return $warnings;
     }
 
     private function isPlanTemplate(RunPolicyEvaluation $policy): bool

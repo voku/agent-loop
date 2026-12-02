@@ -10,6 +10,7 @@ use Throwable;
 use voku\AgentKanban\Config\BoardConfig;
 use voku\AgentKanban\Domain\ArchiveDisposition;
 use voku\AgentKanban\Domain\CardId;
+use voku\AgentKanban\Domain\Lane;
 use voku\AgentKanban\Exception\ValidationException;
 use voku\AgentKanban\Repository\BoardConfigurationMode;
 use voku\AgentKanban\Repository\BoardContextResolution;
@@ -27,6 +28,7 @@ use voku\AgentLoop\ProjectLayout;
 use voku\AgentLoop\RecallOutputRoot;
 use voku\AgentLoop\Workflow\ExecutionContractStore;
 use voku\AgentLoop\Workflow\ImplementationSnapshot;
+use voku\AgentLoop\Workflow\KanbanLaneSynchronizer;
 use voku\AgentLoop\Workflow\PostExecutionEvidenceBoundary;
 use voku\AgentLoop\Workflow\ReviewAcknowledgementStore;
 use voku\AgentLoop\Workflow\TaskContract;
@@ -192,7 +194,7 @@ final class RunManifestProjector
         // reference and the verification alignment guard must agree.
         $reviewDetail = (new WorkflowReviewReportReader($this->rootPath))->detail($taskId);
         $references = [
-            'board' => $this->boardReference($taskId, $contract, $run, $session, $disagreements),
+            'board' => $this->boardReference($taskId, $contract, $run, $session, $disagreements, $closedRun !== null),
             'session' => $this->sessionReference($session, $run),
             'contract' => $this->contractReference($contract, $run),
             'approval' => $this->approvalReference($contract),
@@ -436,6 +438,7 @@ final class RunManifestProjector
         ?GovernedRun $run,
         ?Session $session,
         array &$disagreements,
+        bool $closedRun = false,
     ): array {
         $boardRoot = $this->layoutRoot('board');
         try {
@@ -457,11 +460,14 @@ final class RunManifestProjector
                     'configuration' => $configuration,
                 ];
             }
+            // A card on a second board needs that board named in any command printed for it (#1408).
+            $boardSelector = '';
             if ($context->config->projectPrefix !== $cardId->prefix) {
                 $context = null;
-                foreach ($resolver->resolveAll($boardRoot) as $candidateContext) {
+                foreach ($resolver->resolveAll($boardRoot) as $boardKey => $candidateContext) {
                     if ($candidateContext->config->projectPrefix === $cardId->prefix) {
                         $context = $candidateContext;
+                        $boardSelector = ' --board=' . escapeshellarg((string) $boardKey);
                         break;
                     }
                 }
@@ -543,19 +549,86 @@ final class RunManifestProjector
                 ];
             } elseif (
                 $usesDefaultTopology
-                && in_array($card->lane->toString(), ['DOING', 'BLOCKED'], true)
+                // A completed Run's card belongs in VERIFY, and in the archive where the board has one
+                // (#1406). A READY card of a Run that ran from approval to close went unreported before.
+                && in_array($card->lane->toString(), $context->config->archiveDirectory === null
+                    ? ['BACKLOG', 'READY', 'DOING', 'BLOCKED']
+                    : ['BACKLOG', 'READY', 'DOING', 'VERIFY', 'BLOCKED'], true)
                 && $this->isRunComplete($taskId, $contract, $run, $session)
             ) {
-                $disagreements[] = [
-                    'code' => 'board.active_after_run_complete',
-                    'owner' => 'agent-kanban',
-                    'message' => sprintf(
-                        'Default Kanban card %s is still in %s while governed Run is complete. '
-                        . 'Reconcile cross-owner task state through agent-kanban by moving or archiving the card.',
-                        $taskId,
-                        $card->lane->toString(),
-                    ),
-                ];
+                $message = sprintf(
+                    'Default Kanban card %s is still in %s while governed Run is complete. '
+                    . 'Reconcile cross-owner task state through agent-kanban by moving or archiving the card',
+                    $taskId,
+                    $card->lane->toString(),
+                );
+                $claim = $card->claim;
+                $held = $claim !== null && !$claim->isExpired(new \DateTimeImmutable());
+                $duplicate = $closedRun
+                    && $context->config->archiveDirectory !== null
+                    && !$context->config->supportsLane(Lane::fromString('DONE'))
+                    && file_exists($context->rootPath . '/' . $context->config->archiveDirectory . '/' . $cardId->toString() . '.md');
+                if ($duplicate) {
+                    // Close would archive the card, and the archive already holds a card with this id: the archive
+                    // refuses every time (KanbanLaneSynchronizer), so close is no repair here (#1408),
+                    // whoever holds the card: the synchronizer checks the duplicate before the claim.
+                    $disagreements[] = [
+                        'code' => 'board.active_after_run_complete',
+                        'owner' => 'agent-kanban',
+                        'message' => $message . sprintf(
+                            ': an archived card with this id already exists in %s, so archiving this card would fail; '
+                            . 'a human decides which card file is the real one.',
+                            $context->config->archiveDirectory,
+                        ),
+                    ];
+                } elseif ($held) {
+                    // workflow close never moves a card someone holds (#1406): the holder's step comes first.
+                    // Close only reconciles a closed Run (#1408): it is named only then.
+                    $disagreements[] = [
+                        'code' => 'board.active_after_run_complete',
+                        'owner' => 'agent-kanban',
+                        'message' => $message . sprintf(
+                            ': the card is claimed by %s, who releases it (agent-loop board card release %s%s --by=%s)%s.',
+                            json_encode($claim->actor, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE | JSON_INVALID_UTF8_SUBSTITUTE | JSON_THROW_ON_ERROR),
+                            $taskId,
+                            $boardSelector,
+                            escapeshellarg($claim->actor),
+                            $closedRun ? sprintf(' before agent-loop workflow close %s --status done moves it on', $taskId) : '',
+                        ),
+                    ];
+                } elseif ($closedRun && ($refusal = KanbanLaneSynchronizer::completionRefusal($context->config, $card)) !== null) {
+                    // agent-kanban's verifier refuses the card on a lane of the way, beyond the task brief close fills,
+                    // so close would refuse the same way every time: no command (#1408).
+                    $disagreements[] = [
+                        'code' => 'board.active_after_run_complete',
+                        'owner' => 'agent-kanban',
+                        'message' => $message . sprintf(
+                            ': the board refuses the move on the way (%s); once the card meets it, agent-loop workflow '
+                            . 'close %s --status done moves it on, otherwise a human completes it through agent-kanban.',
+                            rtrim($refusal, '.'),
+                            $taskId,
+                        ),
+                    ];
+                } elseif ($closedRun) {
+                    // workflow close reconciles the card of exactly such a closed Run (WorkflowCloseCommand).
+                    $repair = new RunCommandInvocation('agent-loop', ['workflow', 'close', $taskId, '--status', 'done']);
+                    $disagreements[] = [
+                        'code' => 'board.active_after_run_complete',
+                        'owner' => 'agent-kanban',
+                        'message' => $message . sprintf(
+                            ': agent-loop workflow close %s --status done moves it to its completed state.',
+                            $taskId,
+                        ),
+                        'repair_action' => 'agent-loop workflow close ' . $taskId . ' --status done',
+                        'repair_invocation' => $repair->toArray(),
+                    ];
+                } else {
+                    $disagreements[] = [
+                        'code' => 'board.active_after_run_complete',
+                        'owner' => 'agent-kanban',
+                        'message' => $message . '.',
+                    ];
+                }
             } elseif (
                 $usesDefaultTopology
                 && $card->lane->toString() === 'BACKLOG'

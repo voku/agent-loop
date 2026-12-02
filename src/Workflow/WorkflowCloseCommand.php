@@ -25,12 +25,12 @@ use voku\AgentSession\SessionStore;
 
 /**
  * @phpstan-type CloseFailures list<array{gate: string, detail: string}>
- * @phpstan-type CloseOutcome array{outcome: 'already_closed', receipt: RunVerificationReceipt, manifest_path: string, frozen: bool}
+ * @phpstan-type CloseOutcome array{outcome: 'already_closed', receipt: RunVerificationReceipt, manifest_path: string, frozen: bool, board: KanbanLaneSyncResult|null}
  *     |array{outcome: 'non_waivable', gate: string, route: string, message: string, failures: CloseFailures, next_action: string, next_action_kind: string}
  *     |array{outcome: 'lifecycle_blocked', state: string, gate_failures: CloseFailures, next_action: string, next_action_kind: string}
  *     |array{outcome: 'implementation_changed'}
  *     |array{outcome: 'accept_risk_by_missing'}
- *     |array{outcome: 'closed', accepted_risk: bool, receipt: RunVerificationReceipt, manifest_path: string}
+ *     |array{outcome: 'closed', accepted_risk: bool, receipt: RunVerificationReceipt, manifest_path: string, board: KanbanLaneSyncResult|null}
  */
 final readonly class WorkflowCloseCommand
 {
@@ -125,11 +125,15 @@ final readonly class WorkflowCloseCommand
         if ($session === null || $closedReceipt !== null) {
             $receipt = $closedReceipt ?? (new RunVerificationReceiptStore($this->rootPath))->find($taskId);
             if ($receipt !== null) {
+                // A crash between the receipt and the card (#1406): closing again reconciles it.
+                $board = $this->reconcileBoard($run, $contract);
+
                 return [
                     'outcome' => 'already_closed',
                     'receipt' => $receipt,
                     'manifest_path' => $this->refreshCompleteManifest($taskId),
                     'frozen' => $closedReceipt !== null,
+                    'board' => $board,
                 ];
             }
             throw new RuntimeException('Governed Run Session is missing before final verification evidence was persisted.');
@@ -226,13 +230,73 @@ final readonly class WorkflowCloseCommand
         if (!$session->status->isClosed()) {
             (new SessionStore())->setStatus($session, SessionStatus::DONE);
         }
+        $board = $this->reconcileBoard($run, $contract);
 
         return [
             'outcome' => 'closed',
             'accepted_risk' => $acceptedRisk,
             'receipt' => $receipt,
             'manifest_path' => $this->refreshCompleteManifest($taskId),
+            'board' => $board,
         ];
+    }
+
+    /**
+     * The linked card follows a provably completed Run (#1406): only when the close receipt of this
+     * Run is persisted and binds it ({@see ClosedRunRecord}), never on the close call alone. The
+     * closed Run is never changed here: a board that cannot be read or refuses is reported with the
+     * command that repeats the reconciliation.
+     */
+    private function reconcileBoard(GovernedRun $run, TaskContract $contract): ?KanbanLaneSyncResult
+    {
+        if (ClosedRunRecord::forRun($this->rootPath, $run, $contract, $this->sessionForRun($run)) === null) {
+            return null;
+        }
+        try {
+            return (new KanbanLaneSynchronizer($this->rootPath))->synchronizeCompletion($contract);
+        } catch (Throwable $exception) {
+            return new KanbanLaneSyncResult(
+                taskId: $contract->taskId,
+                previousLane: 'unknown',
+                currentLane: 'unknown',
+                mutated: false,
+                warning: sprintf('Kanban completion synchronization for %s could not read the board: %s', $contract->taskId, $exception->getMessage()),
+                repairAction: sprintf('agent-loop workflow close %s --status done', $contract->taskId),
+            );
+        }
+    }
+
+    /** @return array{previous_lane: string, current_lane: string, mutated: bool, archived: bool, warning: string|null, repair_action: string|null}|null */
+    private function boardPayload(?KanbanLaneSyncResult $board): ?array
+    {
+        return $board === null ? null : [
+            'previous_lane' => $board->previousLane,
+            'current_lane' => $board->currentLane,
+            'mutated' => $board->mutated,
+            'archived' => $board->archived,
+            'warning' => $board->warning,
+            'repair_action' => $board->repairAction,
+        ];
+    }
+
+    private function renderBoard(string $taskId, ?KanbanLaneSyncResult $board): void
+    {
+        if ($board === null) {
+            return;
+        }
+        if ($board->warning === null) {
+            if ($board->archived) {
+                echo "[OK] workflow close: Kanban card {$taskId} archived as completed\n";
+            } elseif ($board->mutated) {
+                echo "[OK] workflow close: Kanban card {$taskId} moved to {$board->currentLane}\n";
+            }
+
+            return;
+        }
+        echo "[WARN] workflow close: {$board->warning}\n";
+        if ($board->repairAction !== null) {
+            echo "[ACTION REQUIRED] {$board->repairAction}\n";
+        }
     }
 
     /** @param CloseOutcome $result */
@@ -244,8 +308,9 @@ final readonly class WorkflowCloseCommand
                 'status' => 'already_closed',
                 'receipt_path' => PathResolver::relativeTo($this->rootPath, $result['receipt']->path),
                 'manifest_path' => PathResolver::relativeTo($this->rootPath, $result['manifest_path']),
-                'next_action' => 'none',
-                'next_action_kind' => 'none',
+                'board' => $this->boardPayload($result['board']),
+                'next_action' => $result['board']->repairAction ?? 'none',
+                'next_action_kind' => $result['board']?->repairAction === null ? 'none' : 'command',
             ],
             'non_waivable' => [
                 'status' => 'error',
@@ -276,8 +341,9 @@ final readonly class WorkflowCloseCommand
                 'accepted_risk' => $result['accepted_risk'],
                 'receipt_path' => PathResolver::relativeTo($this->rootPath, $result['receipt']->path),
                 'manifest_path' => PathResolver::relativeTo($this->rootPath, $result['manifest_path']),
-                'next_action' => 'none',
-                'next_action_kind' => 'none',
+                'board' => $this->boardPayload($result['board']),
+                'next_action' => $result['board']->repairAction ?? 'none',
+                'next_action_kind' => $result['board']?->repairAction === null ? 'none' : 'command',
             ],
         };
         echo json_encode($payload, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE | JSON_THROW_ON_ERROR) . "\n";
@@ -293,6 +359,7 @@ final readonly class WorkflowCloseCommand
                 echo $result['frozen']
                     ? "[OK] workflow close: governed Run is already closed; durable close evidence remains at {$result['manifest_path']}\n"
                     : "[OK] workflow close: Session already pruned; durable close evidence remains at {$result['manifest_path']}\n";
+                $this->renderBoard($taskId, $result['board']);
 
                 return 0;
             case 'non_waivable':
@@ -329,6 +396,7 @@ final readonly class WorkflowCloseCommand
                 echo "[OK] workflow close: durable verification receipt persisted at {$result['receipt']->path}\n";
                 echo "[OK] workflow close: disposable Session marked done\n";
                 echo "[OK] workflow close: final Run projection is complete at {$result['manifest_path']}\n";
+                $this->renderBoard($taskId, $result['board']);
 
                 return 0;
         }
