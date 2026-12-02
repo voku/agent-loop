@@ -8,6 +8,7 @@ use InvalidArgumentException;
 use RecursiveDirectoryIterator;
 use RecursiveIteratorIterator;
 use RuntimeException;
+use Throwable;
 use voku\AgentLoop\PackageResources;
 use voku\AgentLoop\ProjectLayout;
 
@@ -619,6 +620,56 @@ final readonly class RepositorySetupService
         ];
     }
 
+    /**
+     * Hosts this project already projected (a skills or subagents manifest written for that host exists) whose
+     * managed skills or subagents are not ready, by the same manifest check `setup host-status` uses. No runtime
+     * probe and no other integration check; it never installs anything. A host whose inspection fails carries
+     * the failure in `error` instead of hiding the other hosts' drift.
+     *
+     * @return list<array{host:non-empty-string,kinds:list<'skills'|'subagents'>,action:non-empty-string,overwrites:list<string>,unverified:bool,error:Throwable|null}>
+     */
+    public function projectedHostDrift(): array
+    {
+        $sources = $this->configuredAssetSources();
+        $skillEntries = null;
+        $drift = [];
+        foreach (InitAgent::canonicalNames() as $host) {
+            $roots = ['skills' => $this->skillsRoot($host), 'subagents' => $this->subagentsRoot($host)];
+            if (!$this->manifestNamesHost($roots['skills'], $host) && !$this->manifestNamesHost($roots['subagents'], $host)) {
+                continue;
+            }
+
+            $action = $this->installAssetsCommand($host);
+            try {
+                $skillEntries ??= $this->expectedSkillEntries($sources['paths'], $sources['packageSkills']);
+                $desired = [
+                    'skills' => $skillEntries,
+                    'subagents' => $this->expectedSubagentEntries($sources['paths'], $host, $sources['packageSubagents']),
+                ];
+                $kinds = [];
+                $overwrites = [];
+                $unverified = false;
+                foreach ($desired as $kind => $entries) {
+                    $state = $this->manifestState($roots[$kind], $kind, $host, $entries);
+                    if (!$state['ready']) {
+                        $kinds[] = $kind;
+                    }
+                    array_push($overwrites, ...$state['overwrites']);
+                    $unverified = $unverified || $state['unverified'];
+                }
+            } catch (Throwable $exception) {
+                $drift[] = ['host' => $host, 'kinds' => [], 'action' => $action, 'overwrites' => [], 'unverified' => false, 'error' => $exception];
+
+                continue;
+            }
+            if ($kinds !== []) {
+                $drift[] = ['host' => $host, 'kinds' => $kinds, 'action' => $action, 'overwrites' => $overwrites, 'unverified' => $unverified, 'error' => null];
+            }
+        }
+
+        return $drift;
+    }
+
     public function overview(?string $requestedAgent = null): RepositorySetupProjection
     {
         $sources = $this->configuredAssetSources();
@@ -764,32 +815,60 @@ final readonly class RepositorySetupService
     /** @param list<string> $desiredEntries */
     private function manifestReady(string $targetRoot, string $kind, string $agent, array $desiredEntries): bool
     {
+        return $this->manifestState($targetRoot, $kind, $agent, $desiredEntries)['ready'];
+    }
+
+    /**
+     * @param list<string> $desiredEntries
+     *
+     * `overwrites` names local content install-assets would replace or delete: locally edited entries (also stale or
+     * incompatible ones, which the inspector classifies before it compares digests) and adopted project-owned
+     * entries. `unverified` is true when some local content cannot be compared at all.
+     *
+     * @return array{ready:bool,overwrites:list<string>,unverified:bool}
+     */
+    private function manifestState(string $targetRoot, string $kind, string $agent, array $desiredEntries): array
+    {
         if ($desiredEntries === []) {
             throw new RuntimeException('Expected managed ' . $kind . ' entries are unavailable for host inspection.');
         }
 
         $manifestPath = rtrim($targetRoot, '/') . '/' . InitSyncManifest::fileName();
         if (!is_file($manifestPath)) {
-            return false;
+            return ['ready' => false, 'overwrites' => [], 'unverified' => false];
         }
 
         $manifest = InitSyncManifest::load($targetRoot, $kind, $agent);
         if (!$manifest->hasDriftEvidence()) {
-            return false;
-        }
-
-        foreach ($desiredEntries as $entry) {
-            if (!$manifest->isManaged($entry)) {
-                return false;
-            }
+            return ['ready' => false, 'overwrites' => [], 'unverified' => $manifest->managedEntries() !== []];
         }
 
         $states = ManagedAssetDriftInspector::inspect($manifest, $targetRoot, $agent, $desiredEntries);
+        $allManaged = array_filter($desiredEntries, static fn (string $entry): bool => !$manifest->isManaged($entry)) === [];
+        $overwrites = $states['locally_modified'];
+        foreach ([...$states['stale'], ...$states['incompatible'], ...$states['project_owned']] as $entry) {
+            $metadata = $manifest->entry($entry);
+            if ($metadata === null) {
+                continue; // unmanaged existing target: install-assets refuses it instead of overwriting
+            }
+            $current = InitSyncManifest::representationDigest($targetRoot, $entry);
+            $edited = $metadata['representation_sha256'] !== null && $current !== null
+                && !hash_equals($metadata['representation_sha256'], $current);
+            if ($metadata['adopted'] || $edited) {
+                $overwrites[] = $entry;
+            }
+        }
+        $overwrites = array_values(array_unique($overwrites));
 
-        return $states['locally_modified'] === []
-            && $states['stale'] === []
-            && $states['incompatible'] === []
-            && $states['unverifiable'] === [];
+        return [
+            'ready' => $allManaged
+                && $states['locally_modified'] === []
+                && $states['stale'] === []
+                && $states['incompatible'] === []
+                && $states['unverifiable'] === [],
+            'overwrites' => array_map(static fn (string $entry): string => $kind . '/' . $entry, $overwrites),
+            'unverified' => $states['unverifiable'] !== [],
+        ];
     }
 
     /** @return list<string> */
@@ -841,11 +920,7 @@ final readonly class RepositorySetupService
             || $integration->skills === RepositorySetupIntegrationState::MISSING
             || $integration->subagents === RepositorySetupIntegrationState::MISSING
         ) {
-            return [
-                'kind' => RepositorySetupNextActionKind::COMMAND,
-                'action' => (new RepositoryActivation($this->rootPath))->cliPath() . ' setup install-assets --agent=' . $host
-                    . (new RepositoryActivation($this->rootPath))->installAssetsGitSuffix(),
-            ];
+            return ['kind' => RepositorySetupNextActionKind::COMMAND, 'action' => $this->installAssetsCommand($host)];
         }
 
         if ($integration->policy === RepositorySetupIntegrationState::MISSING) {
@@ -926,6 +1001,26 @@ final readonly class RepositorySetupService
             'cursor' => 'agent-loop projects AGENTS.md, native Cursor skills and agents, read-only role metadata, and a fail-closed beforeShellExecution shell authority guard in .cursor/hooks.json. Cursor CLI policy and MCP authority coverage are separate and unclaimed. Runtime auto-detection and live hook/read-only enforcement remain unverified; select Cursor explicitly until Slice 3 supplies runtime evidence.',
             default => throw new InvalidArgumentException('Unsupported self-discovery host: ' . $host),
         };
+    }
+
+    /** @return non-empty-string */
+    private function installAssetsCommand(string $host): string
+    {
+        $activation = new RepositoryActivation($this->rootPath);
+
+        return $activation->cliPath() . ' setup install-assets --agent=' . $host . $activation->installAssetsGitSuffix();
+    }
+
+    /** A manifest another host wrote into a shared target root (environment overrides) does not count as projected. */
+    private function manifestNamesHost(string $targetRoot, string $host): bool
+    {
+        $path = rtrim($targetRoot, '/') . '/' . InitSyncManifest::fileName();
+        if (!is_file($path)) {
+            return false;
+        }
+        $decoded = json_decode((string) file_get_contents($path), true);
+
+        return !is_array($decoded) || ($decoded['agent'] ?? null) === $host;
     }
 
     private function skillsRoot(string $host): string
