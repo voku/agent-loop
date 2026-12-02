@@ -228,6 +228,43 @@ final class WorkflowCloseKanbanReconciliationTest extends TestCase
         self::assertStringContainsString('[ACTION REQUIRED] agent-loop board card archive KAN-1406 --disposition=completed', $text);
     }
 
+    /**
+     * A card whose id the archive already holds cannot be archived: close refuses every time. Status reports
+     * the card for a human and names no close, so the next action never loops on a command that cannot work.
+     */
+    public function testADuplicateOfAnArchivedCardNamesNoCloseThatCannotWork(): void
+    {
+        self::assertSame(0, $this->frontDoor('enter'), 'enter');
+        $this->finish();
+        copy($this->archivePath(), $this->cardPath());
+        $this->rewriteLane('VERIFY');
+
+        $disagreement = $this->activeAfterRunComplete();
+        self::assertArrayNotHasKey('repair_action', $disagreement);
+        self::assertArrayNotHasKey('repair_invocation', $disagreement);
+        self::assertStringContainsString('an archived card with this id already exists', $disagreement['message']);
+        self::assertStringNotContainsString('workflow close', $disagreement['message']);
+
+        [$exit, $payload] = $this->closeJson();
+        self::assertSame(0, $exit);
+        self::assertNull($payload['board']['repair_action']);
+        self::assertSame('none', $payload['next_action']);
+        self::assertFileExists($this->cardPath(), 'the duplicate stays for a human');
+        self::assertStringNotContainsString('workflow close', $this->activeAfterRunComplete()['message']);
+    }
+
+    /** @return array<string, mixed> */
+    private function activeAfterRunComplete(): array
+    {
+        $matches = array_values(array_filter(
+            $this->statusPayload()['manifest']['disagreements'],
+            static fn (array $disagreement): bool => $disagreement['code'] === 'board.active_after_run_complete',
+        ));
+        self::assertCount(1, $matches);
+
+        return $matches[0];
+    }
+
     /** No Run closed, no archive: a refused close (nothing validated or reviewed yet) leaves the card alone. */
     public function testAnUnclosedRunNeverArchivesTheCard(): void
     {

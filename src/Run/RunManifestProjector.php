@@ -10,6 +10,7 @@ use Throwable;
 use voku\AgentKanban\Config\BoardConfig;
 use voku\AgentKanban\Domain\ArchiveDisposition;
 use voku\AgentKanban\Domain\CardId;
+use voku\AgentKanban\Domain\Lane;
 use voku\AgentKanban\Exception\ValidationException;
 use voku\AgentKanban\Repository\BoardConfigurationMode;
 use voku\AgentKanban\Repository\BoardContextResolution;
@@ -575,6 +576,23 @@ final class RunManifestProjector
                             $boardSelector,
                             escapeshellarg($claim->actor),
                             $closedRun ? sprintf(' before agent-loop workflow close %s --status done moves it on', $taskId) : '',
+                        ),
+                    ];
+                } elseif (
+                    $closedRun
+                    && $context->config->archiveDirectory !== null
+                    && !$context->config->supportsLane(Lane::fromString('DONE'))
+                    && file_exists($context->rootPath . '/' . $context->config->archiveDirectory . '/' . $cardId->toString() . '.md')
+                ) {
+                    // Close would archive the card, and the archive already holds a card with this id: the archive
+                    // refuses every time (KanbanLaneSynchronizer), so close is no repair here (#1408).
+                    $disagreements[] = [
+                        'code' => 'board.active_after_run_complete',
+                        'owner' => 'agent-kanban',
+                        'message' => $message . sprintf(
+                            ': an archived card with this id already exists in %s, so archiving this card would fail; '
+                            . 'a human decides which card file is the real one.',
+                            $context->config->archiveDirectory,
                         ),
                     ];
                 } elseif ($closedRun) {
