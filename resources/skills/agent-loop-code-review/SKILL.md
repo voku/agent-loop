@@ -64,4 +64,6 @@ STATUS: blocked
 UNKNOWN: <exact material evidence gap that prevents the default review>.
 ```
 
+Write any prose around the result with `developer-communication` when it is installed. Where it meets this contract, this contract wins: the status block, every `OBSERVATION:`, `UNKNOWN:` and `HANDOFF:` line, `path:line` evidence and fixes stay complete and verbatim. Without the skill this contract is unchanged.
+
 Correctness comes from the guaranteed first-draft falsification contract plus exact source evidence. An installed engineering capability may deepen one concern, but its absence is not a failure of the default path. `agent-loop` owns scope, routing, persistence, and workflow progression.

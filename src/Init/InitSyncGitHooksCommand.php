@@ -299,11 +299,31 @@ final readonly class InitSyncGitHooksCommand
      */
     private function renderEnvironment(array $tokens, string $existingEnvironmentPath): string
     {
-        $declared = (new InitConfigLoader($this->rootPath))
-            ->load((new ProjectLayout($this->rootPath))->configPath())['runtime']['container'];
+        $layout = new ProjectLayout($this->rootPath);
+        $config = (new InitConfigLoader($this->rootPath))->load($layout->configPath());
+        $declared = $config['runtime']['container'];
+        $hasConfiguredMapRoot = isset($config['paths']['map_root']) || isset($config['paths']['state_root']);
+        $declaredMapIndex = $hasConfiguredMapRoot ? $layout->display($layout->mapIndex()) : null;
+        $declaredSearchDatabase = $hasConfiguredMapRoot ? $layout->display($layout->mapSearchIndex()) : null;
+
         $existing = $this->existingEnvironment($existingEnvironmentPath);
         $resolve = static fn (string $option, string $variable, ?string $declaredValue = null): string
             => OptionTokens::value($tokens, $option) ?? $declaredValue ?? $existing[$variable] ?? '';
+        $resolveMap = static function (string $option, string $variable, ?string $default) use ($tokens, $existing): array {
+            $explicit = OptionTokens::value($tokens, $option);
+            $previous = $existing[$variable] ?? '';
+            $previousDefault = $existing[$variable . '_DEFAULT'] ?? null;
+            if ($explicit !== null) {
+                return [$explicit, ''];
+            }
+            if ($previous !== '' && ($previousDefault === null || $previous !== $previousDefault)) {
+                return [$previous, ''];
+            }
+
+            return [$default ?? '', $default ?? ''];
+        };
+        [$mapIndex, $mapIndexDefault] = $resolveMap('map-index', 'AGENT_LOOP_MAP_INDEX', $declaredMapIndex);
+        [$mapSearch, $mapSearchDefault] = $resolveMap('map-search-database', 'AGENT_LOOP_MAP_SEARCH_DATABASE', $declaredSearchDatabase);
 
         $values = [
             // The hooks fall back to `vendor/bin/agent-loop`, which does not exist
@@ -316,8 +336,10 @@ final readonly class InitSyncGitHooksCommand
             'AGENT_LOOP_CONTAINER_IMAGE' => $resolve('container-image', 'AGENT_LOOP_CONTAINER_IMAGE', $declared['image'] ?? null),
             'AGENT_LOOP_CONTAINER_WORKDIR' => $resolve('container-workdir', 'AGENT_LOOP_CONTAINER_WORKDIR', $declared['workdir'] ?? null),
             'AGENT_LOOP_CONTAINER_USER' => $resolve('container-user', 'AGENT_LOOP_CONTAINER_USER', $declared['user'] ?? null),
-            'AGENT_LOOP_MAP_INDEX' => $resolve('map-index', 'AGENT_LOOP_MAP_INDEX'),
-            'AGENT_LOOP_MAP_SEARCH_DATABASE' => $resolve('map-search-database', 'AGENT_LOOP_MAP_SEARCH_DATABASE'),
+            'AGENT_LOOP_MAP_INDEX' => $mapIndex,
+            'AGENT_LOOP_MAP_INDEX_DEFAULT' => $mapIndexDefault,
+            'AGENT_LOOP_MAP_SEARCH_DATABASE' => $mapSearch,
+            'AGENT_LOOP_MAP_SEARCH_DATABASE_DEFAULT' => $mapSearchDefault,
         ];
 
         $lines = [

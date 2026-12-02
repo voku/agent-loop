@@ -12,6 +12,22 @@
   - Upgrade note: a task closed before this version whose card sits in `VERIFY` on such a board with an archive is now reported, and `workflow status`/`finish` name the close that archives it (`host_work`) where they said `none` before. `finish` closes through `workflow close` but does not print its board lines; a refusal shows up through `workflow status`.
   - `KanbanLaneSynchronizer::synchronizeWorkStart()`'s second parameter is now the executing agent (`$executingActor`), whose own claim does not hold the card back.
 
+## [0.21.9] - 2026-12-02
+
+### Dependencies
+
+- Require `voku/agent-map ^0.26.0`, `voku/agent-edit ^0.8.3`, and `voku/agent-recall-compiler ^0.29.20` so the upstream single-command `refresh --if-exists --with-search --backend=existing` contract and compatible owner constraints are installed together.
+
+### Changed
+
+- `resources/githooks/agent-map-refresh.sh` now runs a single `vendor/bin/agent-map refresh --root=. --index=... --database=... --backend=existing --if-exists --with-search` call instead of booting PHP twice (`refresh` + `search-index refresh`), safely quotes paths with `printf '%q'`, checks for `vendor/bin/agent-map` in the selected runtime, and triggers on `*.phtml`, `phpstan.neon`, and `phpstan.neon.dist` changes in addition to `*.php` and `composer.lock`.
+- `init sync-githooks` / `setup sync-githooks` defaults `AGENT_LOOP_MAP_INDEX` and `AGENT_LOOP_MAP_SEARCH_DATABASE` from a configured non-default `paths.map_root` in `.agent-loop/init.json` when no explicit hook flags or overrides are set.
+- `agent-loop-code-review`, the `agent-loop-code-reviewer` and `agent-loop-blindspot-reviewer` subagents and the decision card guidance in `agent-loop-workflow` write their surrounding prose with `developer-communication` from `voku/agent-skills` v0.2.0 when it is installed. Reviews and decision questions wrapped the few lines a developer acts on in recaps, bold headings and closing summaries. The skill shapes only that prose: status blocks, card fields, commands and evidence stay complete and verbatim, and without the skill nothing changes (#1417).
+
+### Fixed
+
+- The bare-verify route hint now also reaches `pipeline submit --auto-verify` and no longer attaches to unrelated mismatches. Before, an auto-verify after the last review without `--workspace` failed with only `CANDIDATE_MISMATCH`, because it called verify directly instead of through the hint wrapper. Separately, a bare `pipeline run` whose declared validation command edited the candidate got the "another worktree" hint, although the candidate lived in the checkout it compared. Now the hint (`pipeline run <task> --workspace <that worktree>` / `pipeline status <task> --workspace .`) is attached only when the compared workspace holds another tree than the governed candidate. The failure stays a failure either way (#1237).
+
 ## [0.21.8] - 2026-12-02
 
 ### Added
