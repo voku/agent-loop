@@ -536,7 +536,22 @@ final class RunManifestProjector
                     $taskId,
                     $card->lane->toString(),
                 );
-                if ($closedRun) {
+                $claim = $card->claim;
+                $held = $claim !== null && !$claim->isExpired(new \DateTimeImmutable());
+                if ($held) {
+                    // workflow close never moves a card someone holds (#1406): the holder's step comes first.
+                    $disagreements[] = [
+                        'code' => 'board.active_after_run_complete',
+                        'owner' => 'agent-kanban',
+                        'message' => $message . sprintf(
+                            ': the card is claimed by "%s", who releases it (agent-loop board card release %s --by=%s) before agent-loop workflow close %s --status done moves it on.',
+                            $claim->actor,
+                            $taskId,
+                            $claim->actor,
+                            $taskId,
+                        ),
+                    ];
+                } elseif ($closedRun) {
                     // workflow close reconciles the card of exactly such a closed Run (WorkflowCloseCommand).
                     $repair = new RunCommandInvocation('agent-loop', ['workflow', 'close', $taskId, '--status', 'done']);
                     $disagreements[] = [

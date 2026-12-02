@@ -201,19 +201,6 @@ final readonly class KanbanLaneSynchronizer
         $retry = sprintf('agent-loop workflow close %s --status done', $contract->taskId);
         $byHand = sprintf('agent-loop board card archive %s --disposition=completed', $cardId);
 
-        $claimWarning = $this->foreignClaim($card, $executingActor);
-        if ($claimWarning !== null) {
-            return new KanbanLaneSyncResult(
-                taskId: $contract->taskId,
-                previousLane: $currentLane->toString(),
-                currentLane: $currentLane->toString(),
-                mutated: false,
-                warning: $claimWarning . ' The completed card was not archived.',
-                newRevision: $card->revision->toString(),
-                repairAction: $byHand,
-            );
-        }
-
         $config = $context->config;
         $transitionPolicy = new TransitionPolicy($config);
         $done = Lane::fromString('DONE');
@@ -253,13 +240,35 @@ final readonly class KanbanLaneSynchronizer
         }
 
         if ($path === [] && !$archiveAfter) {
-            // Already where completed work goes on this board.
+            // Already where completed work goes on this board, claimed or not.
             return new KanbanLaneSyncResult(
                 taskId: $contract->taskId,
                 previousLane: $currentLane->toString(),
                 currentLane: $currentLane->toString(),
                 mutated: false,
                 newRevision: $card->revision->toString(),
+            );
+        }
+
+        $claimWarning = $this->foreignClaim($card, $executingActor);
+        if ($claimWarning !== null) {
+            // The holder decides. Where the board has an archive, a human can archive the card as it is;
+            // otherwise the holder releases the claim and closing again moves the card on.
+            return new KanbanLaneSyncResult(
+                taskId: $contract->taskId,
+                previousLane: $currentLane->toString(),
+                currentLane: $currentLane->toString(),
+                mutated: false,
+                warning: $claimWarning . ($archiveAfter
+                    ? ' The completed card was not archived.'
+                    : sprintf(
+                        ' The completed card stays in %s until the claim is released (agent-loop board card release %s --by=<holder>); then %s moves it on.',
+                        $currentLane,
+                        $cardId,
+                        $retry,
+                    )),
+                newRevision: $card->revision->toString(),
+                repairAction: $archiveAfter ? $byHand : null,
             );
         }
 

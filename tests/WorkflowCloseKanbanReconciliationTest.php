@@ -160,6 +160,39 @@ final class WorkflowCloseKanbanReconciliationTest extends TestCase
         self::assertSame('none', $payload['next_action']);
     }
 
+    /**
+     * Without an archive, a card someone holds cannot be finished by any command agent-loop could run:
+     * close names the release in its warning and offers no command, and status names the holder's step.
+     */
+    public function testAHeldCardWithoutAnArchiveNamesTheReleaseAndNoUnusableCommand(): void
+    {
+        $config = $this->root . '/.agent-loop/todo/kanban.config.json';
+        $data = json_decode((string) file_get_contents($config), true, 512, JSON_THROW_ON_ERROR);
+        self::assertIsArray($data);
+        unset($data['archiveDirectory']);
+        file_put_contents($config, json_encode($data, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES | JSON_THROW_ON_ERROR) . "\n");
+        self::assertSame(0, $this->frontDoor('enter'), 'enter');
+        // The executing agent claims its card; agent-loop does not know who executes.
+        file_put_contents($this->cardPath(), str_replace(
+            "- **Status:** Selected\n",
+            "- **Status:** Selected\n- **Claim:** claude|claimed=2026-12-01T12:00:00+00:00|expires=-|rev=" . str_repeat('0', 64) . "\n",
+            (string) file_get_contents($this->cardPath()),
+        ));
+        $this->finish();
+        self::assertStringContainsString('- **Lane:** DOING', (string) file_get_contents($this->cardPath()), 'a held card is not moved');
+
+        [$exit, $payload] = $this->closeJson();
+
+        self::assertSame(0, $exit);
+        self::assertNull($payload['board']['repair_action'], 'board card archive fails without an archive');
+        self::assertStringContainsString('agent-loop board card release KAN-1406', (string) $payload['board']['warning']);
+        self::assertSame('none', $payload['next_action']);
+        $reported = $this->statusPayload()['manifest']['disagreements'][0] ?? [];
+        self::assertSame('board.active_after_run_complete', $reported['code'] ?? null);
+        self::assertArrayNotHasKey('repair_action', $reported, 'close cannot move a held card: no close is offered');
+        self::assertStringContainsString('claimed by "claude"', (string) ($reported['message'] ?? ''));
+    }
+
     /** A board that refuses leaves the Run closed and its receipt byte-identical, and says how to finish the card. */
     public function testABoardRefusalNeverTouchesTheClosedRunAndNamesTheRepair(): void
     {

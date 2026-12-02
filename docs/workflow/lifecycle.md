@@ -304,14 +304,18 @@ authority: the card reflects progress, it neither proves it nor grants approval.
 - A board that refuses never changes the closed Run. `workflow close` prints a
   `[WARN]` line and, where an executable command can finish the card (closing
   again, or `agent-loop board card archive <id> --disposition=completed` for a
-  card someone else holds), an `[ACTION REQUIRED]` line; its JSON carries the
-  same as `board.warning`, `board.repair_action` and `next_action`. A board with
-  no completed state at all gets the warning only: no command is invented.
+  card someone else holds on a board with an archive), an `[ACTION REQUIRED]`
+  line; its JSON carries the same as `board.warning`, `board.repair_action` and
+  `next_action`. A held card on a board without an archive, or a board with no
+  completed state at all, gets the warning only (for a held card it names the
+  release and the close that follows): no command is invented that cannot work.
+  A held card already in its completed lane is left alone without a warning.
 - `workflow status` stays read-only: a completed Run whose default-board card is
   still short of its completed state (in `VERIFY` too where the board has an
   archive) is reported as `board.active_after_run_complete`. It names
   `workflow close` as the repair only for a Run that close reconciles, one with
-  a persisted close receipt and Learning decision.
+  a persisted close receipt and Learning decision, and a card nobody holds; for
+  a held card it names the holder's release first.
 
 Three identities stay apart. The Contract's approver authorises the work.
 `agent-loop` moves the card and is the actor of those moves. The executing

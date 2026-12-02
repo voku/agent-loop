@@ -557,6 +557,37 @@ CARD
         }
     }
 
+    /**
+     * #1406: without an archive no archive command can help a held card: the result names the release
+     * and the close, offers no command, and a held card already in its completed lane is simply done.
+     */
+    public function testAHeldCardOnABoardWithoutAnArchiveGetsNoUnusableCommand(): void
+    {
+        $root = $this->defaultBoard(archive: false);
+        try {
+            $doing = $this->writeCard('DEF-5', 'DOING', 'someone-else', $root);
+            $before = (string) file_get_contents($doing);
+            $synchronizer = new KanbanLaneSynchronizer($root);
+
+            $held = $synchronizer->synchronizeCompletion($this->contract('DEF-5'));
+            self::assertNotNull($held);
+            self::assertFalse($held->mutated);
+            self::assertNull($held->repairAction, 'board card archive fails without an archive');
+            self::assertStringContainsString('agent-loop board card release DEF-5', (string) $held->warning);
+            self::assertStringContainsString('agent-loop workflow close DEF-5 --status done', (string) $held->warning);
+            self::assertSame($before, file_get_contents($doing));
+
+            $this->writeCard('DEF-6', 'VERIFY', 'someone-else', $root);
+            $done = $synchronizer->synchronizeCompletion($this->contract('DEF-6'));
+            self::assertNotNull($done);
+            self::assertFalse($done->mutated);
+            self::assertNull($done->warning, 'a held card already in VERIFY is where it belongs');
+            self::assertNull($done->repairAction);
+        } finally {
+            $this->removeDirectory($root);
+        }
+    }
+
     private function contract(string $taskId): TaskContract
     {
         return new TaskContract(
