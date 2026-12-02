@@ -10,6 +10,10 @@
 - `init sync-githooks` / `setup sync-githooks` defaults `AGENT_LOOP_MAP_INDEX` and `AGENT_LOOP_MAP_SEARCH_DATABASE` from a configured non-default `paths.map_root` in `.agent-loop/init.json` when no explicit hook flags or overrides are set.
 - `agent-loop-code-review`, the `agent-loop-code-reviewer` and `agent-loop-blindspot-reviewer` subagents and the decision card guidance in `agent-loop-workflow` write their surrounding prose with `developer-communication` from `voku/agent-skills` v0.2.0 when it is installed. Reviews and decision questions wrapped the few lines a developer acts on in recaps, bold headings and closing summaries. The skill shapes only that prose: status blocks, card fields, commands and evidence stay complete and verbatim, and without the skill nothing changes (#1417).
 
+### Fixed
+
+- The bare-verify route hint now also reaches `pipeline submit --auto-verify` and no longer attaches to unrelated mismatches. Before, an auto-verify after the last review without `--workspace` failed with only `CANDIDATE_MISMATCH`, because it called verify directly instead of through the hint wrapper. Separately, a bare `pipeline run` whose declared validation command edited the candidate got the "another worktree" hint, although the candidate lived in the checkout it compared. Now the hint (`pipeline run <task> --workspace <that worktree>` / `pipeline status <task> --workspace .`) is attached only when the compared workspace holds another tree than the governed candidate. The failure stays a failure either way (#1237).
+
 ## [0.21.8] - 2026-12-02
 
 ### Added
