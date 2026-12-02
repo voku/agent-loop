@@ -280,6 +280,29 @@ final class WorkflowCloseKanbanReconciliationTest extends TestCase
         self::assertSame('none', $payload['next_action']);
     }
 
+    /** A lane field agent-loop does not fill: status names no close as a repair, and close offers no retry. */
+    public function testARequiredFieldTheSyncDoesNotFillNamesNoRepair(): void
+    {
+        self::assertSame(0, $this->frontDoor('enter'), 'enter');
+        $configPath = $this->root . '/.agent-loop/todo/kanban.config.json';
+        $config = json_decode((string) file_get_contents($configPath), true, 512, JSON_THROW_ON_ERROR);
+        $config['requiredFieldsByLane'] = ['READY' => ['taskBrief'], 'VERIFY' => ['validation']];
+        file_put_contents($configPath, json_encode($config, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES | JSON_THROW_ON_ERROR) . "\n");
+        $this->finish();
+        self::assertFileExists($this->cardPath(), 'the card stays on the board');
+
+        $disagreement = $this->activeAfterRunComplete();
+        self::assertArrayNotHasKey('repair_action', $disagreement);
+        self::assertArrayNotHasKey('repair_invocation', $disagreement);
+        self::assertStringContainsString('requires fields or a status', $disagreement['message']);
+
+        [$exit, $payload] = $this->closeJson();
+        self::assertSame(0, $exit);
+        self::assertStringContainsString('validation', (string) $payload['board']['warning']);
+        self::assertNull($payload['board']['repair_action']);
+        self::assertSame('none', $payload['next_action']);
+    }
+
     /** @return array<string, mixed> */
     private function activeAfterRunComplete(): array
     {

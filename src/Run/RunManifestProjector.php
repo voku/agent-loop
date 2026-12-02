@@ -9,6 +9,7 @@ use RuntimeException;
 use Throwable;
 use voku\AgentKanban\Config\BoardConfig;
 use voku\AgentKanban\Domain\ArchiveDisposition;
+use voku\AgentKanban\Domain\Card;
 use voku\AgentKanban\Domain\CardId;
 use voku\AgentKanban\Domain\Lane;
 use voku\AgentKanban\Exception\ValidationException;
@@ -595,6 +596,19 @@ final class RunManifestProjector
                             $closedRun ? sprintf(' before agent-loop workflow close %s --status done moves it on', $taskId) : '',
                         ),
                     ];
+                } elseif ($closedRun && !$this->closeCanMoveCard($context->config, $card)) {
+                    // The board asks more of the lanes on the way than the synchronisation fills (only the task
+                    // brief), so close would refuse the same way every time: no command (#1408).
+                    $disagreements[] = [
+                        'code' => 'board.active_after_run_complete',
+                        'owner' => 'agent-kanban',
+                        'message' => $message . sprintf(
+                            ': the board requires fields or a status for the lanes up to VERIFY that agent-loop does not '
+                            . 'fill; once the card meets them, agent-loop workflow close %s --status done moves it on, '
+                            . 'otherwise a human completes it through agent-kanban.',
+                            $taskId,
+                        ),
+                    ];
                 } elseif ($closedRun) {
                     // workflow close reconciles the card of exactly such a closed Run (WorkflowCloseCommand).
                     $repair = new RunCommandInvocation('agent-loop', ['workflow', 'close', $taskId, '--status', 'done']);
@@ -674,6 +688,25 @@ final class RunManifestProjector
             'mode' => $mode,
             'source' => $this->artifact($resolution->configurationSourcePath),
         ];
+    }
+
+    /**
+     * Whether close's synchronisation can pass the default lanes up to VERIFY: it fills only the task brief and
+     * keeps the card's status, so any other required field, or a status the lane does not allow, refuses it.
+     */
+    private function closeCanMoveCard(BoardConfig $config, Card $card): bool
+    {
+        foreach (['READY', 'DOING', 'VERIFY'] as $lane) {
+            if (array_diff($config->requiredFieldsByLane[$lane] ?? [], ['taskBrief']) !== []) {
+                return false;
+            }
+            $allowed = $config->statusToLane[$lane] ?? null;
+            if ($allowed !== null && !in_array($card->status->toString(), $allowed, true)) {
+                return false;
+            }
+        }
+
+        return true;
     }
 
     private function usesDefaultBoardTopology(BoardConfig $config): bool

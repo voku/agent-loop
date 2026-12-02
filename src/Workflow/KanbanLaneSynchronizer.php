@@ -12,6 +12,7 @@ use voku\AgentKanban\Domain\Card;
 use voku\AgentKanban\Domain\CardId;
 use voku\AgentKanban\Domain\Lane;
 use voku\AgentKanban\Exception\AgentKanbanException;
+use voku\AgentKanban\Exception\ConflictException;
 use voku\AgentKanban\Mutation\CardMutationService;
 use voku\AgentKanban\Repository\BoardContext;
 use voku\AgentKanban\Repository\BoardContextResolver;
@@ -312,12 +313,14 @@ final readonly class KanbanLaneSynchronizer
                 // Gone or unreadable: the last card this run wrote stays the report.
             }
 
+            // Only a lost race (another write changed the card or took its place) can pass on a retry; a
+            // board rule, missing field or unwritable path refuses the same close again, so no command.
             return $this->refused($contract, $start, $card, sprintf(
-                'Kanban completion synchronization refused for %s: %s. The card stays in %s.',
+                'Kanban completion synchronization refused for %s: %s The card stays in %s.',
                 $cardId,
-                $exception->getMessage(),
+                rtrim($exception->getMessage(), '.') . '.',
                 $card->lane,
-            ), $retry);
+            ), $exception instanceof ConflictException ? $retry : null);
         }
 
         return new KanbanLaneSyncResult(
@@ -348,7 +351,7 @@ final readonly class KanbanLaneSynchronizer
     }
 
     /** A refusal after `$start`: anything already persisted (a lane step, a filled field) is reported as a change. */
-    private function refused(TaskContract $contract, Card $start, Card $card, string $warning, string $repairAction): KanbanLaneSyncResult
+    private function refused(TaskContract $contract, Card $start, Card $card, string $warning, ?string $repairAction): KanbanLaneSyncResult
     {
         return new KanbanLaneSyncResult(
             taskId: $contract->taskId,

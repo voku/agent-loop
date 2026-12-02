@@ -478,7 +478,33 @@ CARD
             self::assertSame('VERIFY', $result->currentLane);
             self::assertStringContainsString('- **Lane:** VERIFY', (string) file_get_contents($root . '/.agent-loop/todo/cards/DEF-2.md'));
             self::assertNotNull($result->warning);
-            self::assertSame('agent-loop workflow close DEF-2 --status done', $result->repairAction);
+            // Closing again fails the same way until a human fixes the board: no command (#1408).
+            self::assertNull($result->repairAction);
+        } finally {
+            $this->removeDirectory($root);
+        }
+    }
+
+    /** #1408: a lane field agent-loop does not fill refuses every close the same way: no retry command, no write. */
+    public function testARequiredFieldTheSyncDoesNotFillOffersNoRetry(): void
+    {
+        $root = $this->defaultBoard();
+        try {
+            $configPath = $root . '/.agent-loop/todo/kanban.config.json';
+            $config = json_decode((string) file_get_contents($configPath), true, 512, JSON_THROW_ON_ERROR);
+            $config['requiredFieldsByLane'] = ['READY' => ['taskBrief'], 'VERIFY' => ['validation']];
+            file_put_contents($configPath, json_encode($config, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES | JSON_THROW_ON_ERROR) . "\n");
+            $file = $this->writeCard('DEF-9', 'DOING', null, $root);
+            $before = (string) file_get_contents($file);
+
+            $result = (new KanbanLaneSynchronizer($root))->synchronizeCompletion($this->contract('DEF-9'));
+
+            self::assertNotNull($result);
+            self::assertFalse($result->mutated);
+            self::assertStringContainsString('validation', (string) $result->warning);
+            self::assertStringNotContainsString('..', (string) $result->warning);
+            self::assertNull($result->repairAction);
+            self::assertSame($before, file_get_contents($file));
         } finally {
             $this->removeDirectory($root);
         }
