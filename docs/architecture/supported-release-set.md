@@ -31,11 +31,11 @@ consumption, behavioral compliance, or engineering benefit.
 
 ```json
 {
-  "voku/agent-edit": "^0.8.2",
+  "voku/agent-edit": "^0.8.3",
   "voku/agent-kanban": "^0.4.11",
   "voku/agent-learning": "^0.23.4",
-  "voku/agent-map": "^0.25.4",
-  "voku/agent-recall-compiler": "^0.29.18",
+  "voku/agent-map": "^0.26.0",
+  "voku/agent-recall-compiler": "^0.29.20",
   "voku/agent-session": "^0.7.4"
 }
 ```

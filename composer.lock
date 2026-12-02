@@ -4,7 +4,7 @@
         "Read more about it at https://getcomposer.org/doc/01-basic-usage.md#installing-dependencies",
         "This file is @generated automatically"
     ],
-    "content-hash": "5c586c40d6428a81d4489517814277b6",
+    "content-hash": "f002b09740aafd5430bbaf52473c417b",
     "packages": [
         {
             "name": "doctrine/deprecations",
@@ -56,16 +56,16 @@
         },
         {
             "name": "fidry/cpu-core-counter",
-            "version": "1.4.1",
+            "version": "1.5.0",
             "source": {
                 "type": "git",
                 "url": "https://github.com/theofidry/cpu-core-counter.git",
-                "reference": "d384a7d0d6e67aa497327260ca95023e92dc2032"
+                "reference": "89ae8704b52a5a762789503878ed632fc172b3cc"
             },
             "dist": {
                 "type": "zip",
-                "url": "https://api.github.com/repos/theofidry/cpu-core-counter/zipball/d384a7d0d6e67aa497327260ca95023e92dc2032",
-                "reference": "d384a7d0d6e67aa497327260ca95023e92dc2032",
+                "url": "https://api.github.com/repos/theofidry/cpu-core-counter/zipball/89ae8704b52a5a762789503878ed632fc172b3cc",
+                "reference": "89ae8704b52a5a762789503878ed632fc172b3cc",
                 "shasum": ""
             },
             "require": {
@@ -106,7 +106,7 @@
             ],
             "support": {
                 "issues": "https://github.com/theofidry/cpu-core-counter/issues",
-                "source": "https://github.com/theofidry/cpu-core-counter/tree/1.4.1"
+                "source": "https://github.com/theofidry/cpu-core-counter/tree/1.5.0"
             },
             "funding": [
                 {
@@ -114,7 +114,7 @@
                     "type": "github"
                 }
             ],
-            "time": "2026-09-29T22:11:39+00:00"
+            "time": "2026-12-02T09:50:32+00:00"
         },
         {
             "name": "helgesverre/toon",
@@ -184,16 +184,16 @@
         },
         {
             "name": "nikic/php-parser",
-            "version": "v5.9.0",
+            "version": "v5.10.0",
             "source": {
                 "type": "git",
                 "url": "https://github.com/nikic/PHP-Parser.git",
-                "reference": "9e33da9553fe7786f0962b35f4e4ecf01be89def"
+                "reference": "95d3450d7b8421795182fb4e310aa3c949423fa7"
             },
             "dist": {
                 "type": "zip",
-                "url": "https://api.github.com/repos/nikic/PHP-Parser/zipball/9e33da9553fe7786f0962b35f4e4ecf01be89def",
-                "reference": "9e33da9553fe7786f0962b35f4e4ecf01be89def",
+                "url": "https://api.github.com/repos/nikic/PHP-Parser/zipball/95d3450d7b8421795182fb4e310aa3c949423fa7",
+                "reference": "95d3450d7b8421795182fb4e310aa3c949423fa7",
                 "shasum": ""
             },
             "require": {
@@ -235,9 +235,9 @@
             ],
             "support": {
                 "issues": "https://github.com/nikic/PHP-Parser/issues",
-                "source": "https://github.com/nikic/PHP-Parser/tree/v5.9.0"
+                "source": "https://github.com/nikic/PHP-Parser/tree/v5.10.0"
             },
-            "time": "2026-09-13T18:51:52+00:00"
+            "time": "2026-11-28T17:47:43+00:00"
         },
         {
             "name": "phpdocumentor/reflection-common",
@@ -422,16 +422,16 @@
         },
         {
             "name": "phpstan/phpdoc-parser",
-            "version": "2.4.1",
+            "version": "2.6.0",
             "source": {
                 "type": "git",
                 "url": "https://github.com/phpstan/phpdoc-parser.git",
-                "reference": "af8e840551031d254cfdb3a18a62c3470a309c10"
+                "reference": "516c0ce982f41343e4bb18dd6aa503a2d1fa72d0"
             },
             "dist": {
                 "type": "zip",
-                "url": "https://api.github.com/repos/phpstan/phpdoc-parser/zipball/af8e840551031d254cfdb3a18a62c3470a309c10",
-                "reference": "af8e840551031d254cfdb3a18a62c3470a309c10",
+                "url": "https://api.github.com/repos/phpstan/phpdoc-parser/zipball/516c0ce982f41343e4bb18dd6aa503a2d1fa72d0",
+                "reference": "516c0ce982f41343e4bb18dd6aa503a2d1fa72d0",
                 "shasum": ""
             },
             "require": {
@@ -463,9 +463,9 @@
             "description": "PHPDoc parser with support for nullable, intersection and generic types",
             "support": {
                 "issues": "https://github.com/phpstan/phpdoc-parser/issues",
-                "source": "https://github.com/phpstan/phpdoc-parser/tree/2.4.1"
+                "source": "https://github.com/phpstan/phpdoc-parser/tree/2.6.0"
             },
-            "time": "2026-10-30T19:36:28+00:00"
+            "time": "2026-12-01T16:31:50+00:00"
         },
         {
             "name": "psr/simple-cache",
@@ -921,28 +921,28 @@
         },
         {
             "name": "voku/agent-edit",
-            "version": "0.8.2",
+            "version": "0.8.3",
             "source": {
                 "type": "git",
                 "url": "https://github.com/voku/agent-edit.git",
-                "reference": "65b56d26e3a83eb0e17ed45549144443ba69fbd2"
+                "reference": "b89438494437b0e3c3f4ff7d1f6e09c2d3849ad6"
             },
             "dist": {
                 "type": "zip",
-                "url": "https://api.github.com/repos/voku/agent-edit/zipball/65b56d26e3a83eb0e17ed45549144443ba69fbd2",
-                "reference": "65b56d26e3a83eb0e17ed45549144443ba69fbd2",
+                "url": "https://api.github.com/repos/voku/agent-edit/zipball/b89438494437b0e3c3f4ff7d1f6e09c2d3849ad6",
+                "reference": "b89438494437b0e3c3f4ff7d1f6e09c2d3849ad6",
                 "shasum": ""
             },
             "require": {
                 "helgesverre/toon": "^3.1",
                 "nikic/php-parser": "^5.2",
                 "php": "^8.3",
-                "voku/agent-map": "^0.20.0 || ^0.21.0 || ^0.22.0 || ^0.23.0 || ^0.24.0 || ^0.25.0",
+                "voku/agent-map": "^0.20.0 || ^0.21.0 || ^0.22.0 || ^0.23.0 || ^0.24.0 || ^0.25.0 || ^0.26.0",
                 "voku/simple-php-code-parser": "^0.22.14"
             },
             "require-dev": {
                 "phpstan/phpstan": "^2.1",
-                "phpunit/phpunit": "^11.5"
+                "phpunit/phpunit": "^12.0"
             },
             "bin": [
                 "bin/agent-edit"
@@ -967,9 +967,11 @@
             "homepage": "https://github.com/voku/agent-edit",
             "keywords": [
                 "Agent",
+                "agent-loop",
                 "agent-map",
                 "ai",
                 "coding-agent",
+                "deterministic",
                 "llm",
                 "php",
                 "refactoring",
@@ -979,7 +981,7 @@
                 "issues": "https://github.com/voku/agent-edit/issues",
                 "source": "https://github.com/voku/agent-edit"
             },
-            "time": "2026-11-22T10:27:34+00:00"
+            "time": "2026-12-01T10:08:23+00:00"
         },
         {
             "name": "voku/agent-graph",
@@ -1173,16 +1175,16 @@
         },
         {
             "name": "voku/agent-map",
-            "version": "0.25.4",
+            "version": "0.26.1",
             "source": {
                 "type": "git",
                 "url": "https://github.com/voku/agent-map.git",
-                "reference": "59de1d6752cd66f031cf7453409ae7ff5eb26f19"
+                "reference": "ad5b5043f5ab2c628e3b53f324b55a28033ca05d"
             },
             "dist": {
                 "type": "zip",
-                "url": "https://api.github.com/repos/voku/agent-map/zipball/59de1d6752cd66f031cf7453409ae7ff5eb26f19",
-                "reference": "59de1d6752cd66f031cf7453409ae7ff5eb26f19",
+                "url": "https://api.github.com/repos/voku/agent-map/zipball/ad5b5043f5ab2c628e3b53f324b55a28033ca05d",
+                "reference": "ad5b5043f5ab2c628e3b53f324b55a28033ca05d",
                 "shasum": ""
             },
             "require": {
@@ -1220,15 +1222,17 @@
                     "homepage": "https://github.com/voku"
                 }
             ],
-            "description": "Compact PHP repository symbol maps for coding-agent navigation.",
+            "description": "Compact repository symbol maps for coding-agent navigation: PHP by default, TypeScript/JavaScript declarations opt-in.",
             "homepage": "https://github.com/voku/agent-map",
             "keywords": [
                 "Agent",
                 "PHPStan",
+                "agent-loop",
                 "ai",
                 "ast",
                 "code-index",
                 "coding-agent",
+                "deterministic",
                 "llm",
                 "php",
                 "static-analysis",
@@ -1244,25 +1248,25 @@
                     "type": "github"
                 }
             ],
-            "time": "2026-11-29T06:04:28+00:00"
+            "time": "2026-12-02T10:02:10+00:00"
         },
         {
             "name": "voku/agent-recall-compiler",
-            "version": "0.29.18",
+            "version": "0.29.21",
             "source": {
                 "type": "git",
                 "url": "https://github.com/voku/agent-recall-compiler.git",
-                "reference": "86210dc963607e934cd0a1d1021862dfadb10c4b"
+                "reference": "b94d7f8a3a7f6526f4818f96785a1c289487de2c"
             },
             "dist": {
                 "type": "zip",
-                "url": "https://api.github.com/repos/voku/agent-recall-compiler/zipball/86210dc963607e934cd0a1d1021862dfadb10c4b",
-                "reference": "86210dc963607e934cd0a1d1021862dfadb10c4b",
+                "url": "https://api.github.com/repos/voku/agent-recall-compiler/zipball/b94d7f8a3a7f6526f4818f96785a1c289487de2c",
+                "reference": "b94d7f8a3a7f6526f4818f96785a1c289487de2c",
                 "shasum": ""
             },
             "require": {
                 "php": "^8.3",
-                "voku/agent-map": "^0.20.0 || ^0.21.0 || ^0.22.0 || ^0.23.0 || ^0.24.0 || ^0.25.0"
+                "voku/agent-map": "^0.20.0 || ^0.21.0 || ^0.22.0 || ^0.23.0 || ^0.24.0 || ^0.25.0 || ^0.26.0"
             },
             "require-dev": {
                 "phpstan/phpstan": "^2.1",
@@ -1314,7 +1318,7 @@
                     "type": "github"
                 }
             ],
-            "time": "2026-11-30T08:56:36+00:00"
+            "time": "2026-12-01T10:42:19+00:00"
         },
         {
             "name": "voku/agent-session",

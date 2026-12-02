@@ -1,5 +1,14 @@
 ## [Unreleased]
 
+### Dependencies
+
+- Require `voku/agent-map ^0.26.0`, `voku/agent-edit ^0.8.3`, and `voku/agent-recall-compiler ^0.29.20` so the upstream single-command `refresh --if-exists --with-search --backend=existing` contract and compatible owner constraints are installed together.
+
+### Changed
+
+- `resources/githooks/agent-map-refresh.sh` now runs a single `vendor/bin/agent-map refresh --root=. --index=... --database=... --backend=existing --if-exists --with-search` call instead of booting PHP twice (`refresh` + `search-index refresh`), safely quotes paths with `printf '%q'`, checks for `vendor/bin/agent-map` in the selected runtime, and triggers on `*.phtml`, `phpstan.neon`, and `phpstan.neon.dist` changes in addition to `*.php` and `composer.lock`.
+- `init sync-githooks` / `setup sync-githooks` defaults `AGENT_LOOP_MAP_INDEX` and `AGENT_LOOP_MAP_SEARCH_DATABASE` from a configured non-default `paths.map_root` in `.agent-loop/init.json` when no explicit hook flags or overrides are set.
+
 ## [0.21.8] - 2026-12-02
 
 ### Added
