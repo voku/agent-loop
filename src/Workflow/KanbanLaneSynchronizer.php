@@ -199,7 +199,9 @@ final readonly class KanbanLaneSynchronizer
         $start = $card;
         $currentLane = $card->lane;
         $retry = sprintf('agent-loop workflow close %s --status done', $contract->taskId);
-        $byHand = sprintf('agent-loop board card archive %s --disposition=completed', $cardId);
+        // A card on a second board needs that board named, or the CLI looks on the default board (#1408).
+        $board = $this->boardSelector($cardId);
+        $byHand = sprintf('agent-loop board card archive %s%s --disposition=completed', $cardId, $board);
 
         $config = $context->config;
         $transitionPolicy = new TransitionPolicy($config);
@@ -262,9 +264,10 @@ final readonly class KanbanLaneSynchronizer
                 warning: $claimWarning . ($archiveAfter
                     ? ' The completed card was not archived.'
                     : sprintf(
-                        ' The completed card stays in %s until the claim is released (agent-loop board card release %s --by=<holder>); then %s moves it on.',
+                        ' The completed card stays in %s until the claim is released (agent-loop board card release %s%s --by=<holder>); then %s moves it on.',
                         $currentLane,
                         $cardId,
+                        $board,
                         $retry,
                     )),
                 newRevision: $card->revision->toString(),
@@ -356,6 +359,27 @@ final readonly class KanbanLaneSynchronizer
         }
 
         return $context;
+    }
+
+    /**
+     * ` --board=<id>` when the card's board is not the one agent-kanban resolves by default, else ''.
+     * The id is the key agent-kanban resolves the board under (its configured id, else its key).
+     */
+    private function boardSelector(CardId $cardId): string
+    {
+        $boardRoot = (new ProjectLayout($this->rootPath))->boardRoot();
+        $resolver = new BoardContextResolver();
+        $default = $resolver->resolveOptional($boardRoot);
+        if ($default !== null && $default->config->projectPrefix === $cardId->prefix) {
+            return '';
+        }
+        foreach ($resolver->resolveAll($boardRoot) as $key => $context) {
+            if ($context->config->projectPrefix === $cardId->prefix) {
+                return ' --board=' . escapeshellarg((string) $key);
+            }
+        }
+
+        return '';
     }
 
     /** @param array<string, BoardContext> $contexts */

@@ -540,15 +540,16 @@ final class RunManifestProjector
                 $held = $claim !== null && !$claim->isExpired(new \DateTimeImmutable());
                 if ($held) {
                     // workflow close never moves a card someone holds (#1406): the holder's step comes first.
+                    // Close only reconciles a closed Run (#1408): it is named only then.
                     $disagreements[] = [
                         'code' => 'board.active_after_run_complete',
                         'owner' => 'agent-kanban',
                         'message' => $message . sprintf(
-                            ': the card is claimed by "%s", who releases it (agent-loop board card release %s --by=%s) before agent-loop workflow close %s --status done moves it on.',
-                            $claim->actor,
+                            ': the card is claimed by %s, who releases it (agent-loop board card release %s --by=%s)%s.',
+                            json_encode($claim->actor, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE | JSON_THROW_ON_ERROR),
                             $taskId,
-                            $claim->actor,
-                            $taskId,
+                            escapeshellarg($claim->actor),
+                            $closedRun ? sprintf(' before agent-loop workflow close %s --status done moves it on', $taskId) : '',
                         ),
                     ];
                 } elseif ($closedRun) {

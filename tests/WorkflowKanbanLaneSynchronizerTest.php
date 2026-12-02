@@ -588,6 +588,45 @@ CARD
         }
     }
 
+    /** #1408: the human archive step names the card's board when it is not the default one. */
+    public function testTheArchiveRepairNamesASecondBoard(): void
+    {
+        $root = sys_get_temp_dir() . '/agent-loop-kanban-multi-' . bin2hex(random_bytes(8));
+        mkdir($root . '/.agent-loop/todo/cards', 0o775, true);
+        mkdir($root . '/.agent-loop/todo/side', 0o775, true);
+        $board = static fn (string $prefix, string $cards, string $archive): array => [
+            'projectPrefix' => $prefix,
+            'cardDirectory' => $cards,
+            'archiveDirectory' => $archive,
+            'lanes' => ['BACKLOG', 'READY', 'DOING', 'VERIFY', 'BLOCKED'],
+            'transitions' => [
+                'BACKLOG' => ['READY'], 'READY' => ['DOING', 'BLOCKED'], 'DOING' => ['VERIFY', 'BLOCKED'],
+                'VERIFY' => ['DOING'], 'BLOCKED' => ['READY', 'DOING', 'BACKLOG'],
+            ],
+        ];
+        file_put_contents($root . '/.agent-loop/todo/kanban.config.json', json_encode(['boards' => [
+            'main' => $board('MAI', 'todo/cards', 'todo/archive'),
+            'side' => $board('SID', 'todo/side', 'todo/side-archive'),
+        ]], JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES | JSON_THROW_ON_ERROR) . "\n");
+        try {
+            file_put_contents($root . '/.agent-loop/todo/side/SID-1.md', "# SID-1: Side task\n\n- **Ticket:** SID-1\n- **Lane:** DOING\n- **Status:** Selected\n"
+                . '- **Claim:** someone-else|claimed=2026-12-01T12:00:00+00:00|expires=-|rev=' . str_repeat('0', 64) . "\n\n## Agent Task Brief\n\nBrief here.\n");
+            file_put_contents($root . '/.agent-loop/todo/cards/MAI-1.md', "# MAI-1: Main task\n\n- **Ticket:** MAI-1\n- **Lane:** DOING\n- **Status:** Selected\n"
+                . '- **Claim:** someone-else|claimed=2026-12-01T12:00:00+00:00|expires=-|rev=' . str_repeat('0', 64) . "\n\n## Agent Task Brief\n\nBrief here.\n");
+            $synchronizer = new KanbanLaneSynchronizer($root);
+
+            $side = $synchronizer->synchronizeCompletion($this->contract('SID-1'));
+            self::assertNotNull($side);
+            self::assertSame("agent-loop board card archive SID-1 --board='side' --disposition=completed", $side->repairAction);
+
+            $main = $synchronizer->synchronizeCompletion($this->contract('MAI-1'));
+            self::assertNotNull($main);
+            self::assertStringStartsWith('agent-loop board card archive MAI-1', (string) $main->repairAction);
+        } finally {
+            $this->removeDirectory($root);
+        }
+    }
+
     private function contract(string $taskId): TaskContract
     {
         return new TaskContract(

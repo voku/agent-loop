@@ -269,6 +269,29 @@ MD
         self::assertSame($before, file_get_contents($card), 'the projection changes nothing');
     }
 
+    /** #1408: a held card of a Run close would not reconcile names the release, never a close that refuses. */
+    public function testAHeldCardOfARunWithoutCloseRecordNamesNoClose(): void
+    {
+        $this->writeActiveBoardCard(['projectPrefix' => 'ABC'], 'READY');
+        $card = $this->root . '/.agent-loop/todo/cards/ABC-123.md';
+        file_put_contents($card, str_replace(
+            "- **Lane:** READY\n",
+            "- **Lane:** READY\n- **Claim:** jane doe|claimed=2026-12-01T12:00:00+00:00|expires=-|rev=" . str_repeat('0', 64) . "\n",
+            (string) file_get_contents($card),
+        ));
+        [$sessions, $session] = $this->preparedRun('ok', withReceipt: true);
+        $sessions->setStatus($session, SessionStatus::DONE);
+
+        $manifest = (new RunManifestProjector($this->root))->project('ABC-123');
+
+        self::assertSame('complete', $manifest->state);
+        self::assertCount(1, $manifest->disagreements);
+        $message = $manifest->disagreements[0]['message'];
+        self::assertStringContainsString("agent-loop board card release ABC-123 --by='jane doe'", $message, 'the holder is quoted for the shell');
+        self::assertStringNotContainsString('workflow close', $message, 'close refuses a Run without a close record');
+        self::assertArrayNotHasKey('repair_action', $manifest->disagreements[0]);
+    }
+
     public function testCompletedRunLeavesBlockedDefaultCardSurfacedForReconciliationWithoutWeakeningRunCompletion(): void
     {
         $this->writeActiveBoardCard(['projectPrefix' => 'ABC'], 'BLOCKED');
