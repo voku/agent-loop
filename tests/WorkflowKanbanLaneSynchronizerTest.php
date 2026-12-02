@@ -510,6 +510,30 @@ CARD
         }
     }
 
+    /** The check judges the card as each move writes it, with a fresh Updated timestamp, not the one it had. */
+    public function testCompletionRefusalJudgesTheCardAsTheMoveWritesIt(): void
+    {
+        $root = $this->defaultBoard();
+        $previous = $this->root;
+        $this->root = $root;
+        try {
+            $file = $this->writeCard('DEF-8', 'DOING', null, $root);
+            file_put_contents($file, str_replace("- **Status:** Selected\n", "- **Status:** Selected\n- **Updated:** not a date\n", (string) file_get_contents($file)));
+            $card = $this->load('DEF-8');
+            self::assertNull($card->updatedAt, 'the parser keeps an unparseable Updated bullet');
+            $config = (new BoardContextResolver())->resolveOptional($root . '/.agent-loop')?->config;
+            self::assertNotNull($config);
+
+            self::assertNull(KanbanLaneSynchronizer::completionRefusal($config, $card), 'move() writes a fresh timestamp');
+            $result = (new KanbanLaneSynchronizer($root))->synchronizeCompletion($this->contract('DEF-8'));
+            self::assertNotNull($result);
+            self::assertTrue($result->archived, 'and close does complete the card');
+        } finally {
+            $this->root = $previous;
+            $this->removeDirectory($root);
+        }
+    }
+
     /** #1406: a completed card someone else holds is not archived; the result names the claim and the human step. */
     public function testCompletionLeavesAForeignClaimAndNamesTheHumanStep(): void
     {

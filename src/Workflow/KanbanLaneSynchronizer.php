@@ -456,7 +456,8 @@ final readonly class KanbanLaneSynchronizer
 
         $verifier = new BoardVerifier();
         foreach ($path as $stepLane) {
-            $step = $card->withLane($stepLane);
+            // As move() persists it: the new lane and a fresh Updated timestamp.
+            $step = $card->with(lane: $stepLane, updatedAt: new DateTimeImmutable());
             $report = $verifier->verify(new Board($config, CardCollection::fromArray([$step]), $config->cardDirectory));
             foreach ($report->errors() as $violation) {
                 if ($violation->cardId === $card->id->toString() && $violation->field !== 'taskBrief') {
