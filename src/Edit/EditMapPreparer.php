@@ -6,6 +6,8 @@ namespace voku\AgentLoop\Edit;
 
 use RuntimeException;
 use Throwable;
+use voku\AgentLoop\Map\ProjectMapBuilder;
+use voku\AgentLoop\ProjectLayout;
 use voku\AgentMap\Index\AgentMapBuilder;
 use voku\AgentMap\Index\AgentMapIndex;
 use voku\AgentMap\Index\IndexReader;
@@ -64,9 +66,16 @@ final readonly class EditMapPreparer implements EditMapProvider
     /**
      * Full rebuild of the requested scope through the Map owner; the shared index is only replaced
      * after the new map was built completely.
+     *
+     * Without a selected configuration (--phpstan-config or `map.phpstan_config`) a map built on an
+     * explicit PHPStan configuration is refused instead of being rebuilt on the default one.
      */
     private function build(EditRequest $request): AgentMapIndex
     {
+        if ($request->phpStanConfiguration === null) {
+            $this->assertDefaultConfigurationRebuildAllowed($request->mapIndex);
+        }
+
         try {
             return $this->maps->rebuild(new MapPreparationRequest(
                 root: $request->mapRoot,
@@ -87,6 +96,34 @@ final readonly class EditMapPreparer implements EditMapProvider
         } catch (MapPreparationException $exception) {
             throw new RuntimeException($exception->getMessage() . ' Recovery: ' . $exception->recoveryCommand, 0, $exception);
         }
+    }
+
+    private function assertDefaultConfigurationRebuildAllowed(string $mapIndex): void
+    {
+        if (!is_file($mapIndex)) {
+            return;
+        }
+        try {
+            $existing = $this->reader->readSections($mapIndex, ['fingerprint']);
+        } catch (Throwable) {
+            return; // An unreadable map records no configuration; the rebuild reports what it can.
+        }
+
+        $configuration = ProjectMapBuilder::explicitPhpStanConfiguration($existing);
+        if ($configuration === null) {
+            return;
+        }
+
+        throw new RuntimeException(
+            'Cannot rebuild ' . $mapIndex . ' on the default PHPStan configuration: the map was built with '
+            . ($configuration === '<original-phpstan-config>'
+                ? 'an explicit or unknown PHPStan configuration it does not name'
+                : 'the PHPStan configuration ' . $configuration)
+            . ', and Loop never selects a configuration on its own. Existing map was left untouched.'
+            . ' Recovery: rerun the edit with --phpstan-config=' . escapeshellarg($configuration)
+            . ' (if you trust that configuration), or set map.phpstan_config in ' . ProjectLayout::CONFIG_RELATIVE
+            . ' so the edit selects it.',
+        );
     }
 
     /**

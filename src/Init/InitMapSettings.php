@@ -9,11 +9,16 @@ use stdClass;
 use voku\AgentMap\IO\SourceLanguage;
 
 /**
- * The `map` section of init config: the source languages and project-relative map scope.
+ * The `map` section of init config: the source languages, project-relative map scope and the
+ * PHPStan configuration selected for the map.
  *
  * The allowed values and their meaning are agent-map's (`SourceLanguage`); nothing is listed
  * here. An invalid language declaration or path scope is recorded as an error and refused by the
  * ProjectLayout accessors, so a typo cannot silently index less than the project asked for.
+ *
+ * An invalid `map.phpstan_config` is only warned about and ignored instead: without a selected
+ * configuration agent-map and Loop refuse to rebuild a map built with an explicit configuration,
+ * so ignoring it can never replace such a map with a default-configuration one.
  *
  * The config loader also runs inside dependency-free host hooks, which stage `src/` without
  * `vendor/`. There the owner cannot be asked; the declared names are passed on unjudged and
@@ -77,13 +82,16 @@ final readonly class InitMapSettings
      *   languages: list<string>|null,
      *   languages_error: string|null,
      *   paths: list<string>|null,
-     *   paths_error: string|null
+     *   paths_error: string|null,
+     *   phpstan_config: string|null
      * }
      */
     public function read(mixed $shape, array &$warnings): array
     {
         $paths = null;
         $pathsError = null;
+        $phpStanConfig = null;
+        $phpStanConfigError = null;
         $languages = [];
         $languagesError = null;
         if (!$shape instanceof stdClass) {
@@ -108,6 +116,14 @@ final readonly class InitMapSettings
             if (property_exists($shape, 'paths')) {
                 [$paths, $pathsError] = $this->paths($shape->paths);
             }
+
+            if (property_exists($shape, 'phpstan_config')) {
+                $phpStanConfig = $this->phpStanConfig($shape->phpstan_config);
+                if ($phpStanConfig === null) {
+                    $phpStanConfigError = 'map.phpstan_config must be a plain project-relative path to an existing file'
+                        . ' inside the project; the setting is ignored';
+                }
+            }
         }
 
         if ($languagesError === null && $languages !== [] && class_exists(SourceLanguage::class)) {
@@ -124,13 +140,39 @@ final readonly class InitMapSettings
         if ($pathsError !== null) {
             $warnings[] = '[WARN] setup config: ' . $pathsError;
         }
+        if ($phpStanConfigError !== null) {
+            $warnings[] = '[WARN] setup config: ' . $phpStanConfigError;
+        }
 
         return [
             'languages' => $languagesError === null && $languages !== [] ? $languages : null,
             'languages_error' => $languagesError,
             'paths' => $pathsError === null ? $paths : null,
             'paths_error' => $pathsError,
+            'phpstan_config' => $phpStanConfig,
         ];
+    }
+
+    /**
+     * The PHPStan configuration file selected for map builds, as written, or null when the value is
+     * not a plain project-relative path (no absolute path, `..` segment or backslash) to an existing
+     * file inside the project. Loop only names it to agent-map; it never reads or executes it.
+     */
+    private function phpStanConfig(mixed $value): ?string
+    {
+        if (!is_string($value) || $value === '' || str_starts_with($value, '/') || str_contains($value, '\\')
+            || preg_match('/[\x00-\x1F\x7F]/', $value) === 1
+            || in_array('..', explode('/', $value), true)) {
+            return null;
+        }
+
+        $root = realpath($this->rootPath);
+        $resolved = realpath(rtrim($this->rootPath, '/') . '/' . $value);
+        if ($root === false || $resolved === false || !is_file($resolved) || !self::isWithinProjectRoot($root, $resolved)) {
+            return null;
+        }
+
+        return $value;
     }
 
     /**
