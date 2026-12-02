@@ -255,7 +255,12 @@ final class WorkflowFinishValidationConvergenceTest extends TestCase
         self::assertSame('invalid', $result['payload']['manifest']['references']['review']['state'] ?? null);
     }
 
-    public function testFinishWithActiveCardLeavesRunCompleteWhileRequiringBoardReconciliation(): void
+    /**
+     * #1406: finish closes the Run and the close moves the card on; before, an active card stayed in DOING
+     * and finish asked for a manual reconciliation. This board (only a prefix configured) has no archive,
+     * so VERIFY is the completed state and nothing is left to do.
+     */
+    public function testFinishWithActiveCardCompletesTheRunAndMovesTheCardToVerify(): void
     {
         mkdir($this->root . '/.agent-loop/todo/cards', 0o775, true);
         file_put_contents(
@@ -284,9 +289,11 @@ final class WorkflowFinishValidationConvergenceTest extends TestCase
 
         self::assertSame(0, $learned['exit'], json_encode($learned['payload'], JSON_THROW_ON_ERROR));
         self::assertTrue($learned['payload']['complete'] ?? false, 'Run must be complete.');
-        self::assertSame('host_work', $learned['payload']['next_action_kind'] ?? null);
-        self::assertStringContainsString('board.active_after_run_complete', (string) ($learned['payload']['next_action'] ?? ''));
-        self::assertStringContainsString('agent-kanban', (string) ($learned['payload']['next_action'] ?? ''));
+        self::assertSame('none', $learned['payload']['next_action_kind'] ?? null);
+        self::assertStringContainsString(
+            '- **Lane:** VERIFY',
+            (string) file_get_contents($this->root . '/.agent-loop/todo/cards/FINISH-1.md'),
+        );
     }
 
     /** @param string|list<string> $validation */
