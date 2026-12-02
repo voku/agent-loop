@@ -352,8 +352,7 @@ never from the working tree, so a pattern added during the task cannot approve
 itself. The list is empty by default; any other added path still needs approval.
 A revision whose execution profile was set to anything but `standard` is not
 carried either: that selection binds to the exact revision, so the human sees it
-again through `workflow approve` instead of the replacement Run silently using
-`standard`. Nor is a revision whose Run a human retired (`workflow retire`) or
+again through `workflow approve` instead of the Run silently using `standard`. Nor is a revision whose Run a human retired (`workflow retire`) or
 that was closed: a successor needs a human approval, and a carried one must not
 reopen the task. The same holds when the retirement comes after the carry: `enter`
 refuses to prepare a successor Run for a carried revision once the Run it would
@@ -364,8 +363,15 @@ writes an ordinary candidate revision that needs `workflow approve` and prints a
 warning naming the unreadable file. A carried revision also runs no `approve` workflow hook,
 because no approval was recorded; `workflow approve` on it reports status
 `approval_carried`, says no approval was recorded and writes nothing.
-The working Session is still retired and `enter` prepares a replacement Run, as
-for any approved revision.
+While the Run is open and keeps its Session, `workflow plan` leaves that Session
+open and `enter` continues the Run under the carried revision at its current
+execution stage (`"run_transition": "continued"`): it keeps its id, Session and
+execution plan, and no new human approval is recorded. A Run whose Session is
+done or dropped is replaced by a new Run, as for any approved revision. When the
+current Run refuses the carry, for example because it already recorded its
+Learning decision, `workflow plan` writes an ordinary candidate and a warning
+names the reason. See
+[lifecycle](workflow/lifecycle.md#continuing-a-run-under-a-carried-approval).
 
 A project can also declare its own validation guidance in the same section, so
 a Contract that skips the project's checks, or depends on files it never
