@@ -121,6 +121,27 @@ final class InitHostStatusCommandTest extends TestCase
         self::assertContains(RepositorySetupOperation::SYNC_POLICY, $operations);
     }
 
+    public function testReviewHostsMatchesTheSeparateOwnerCallsInOnePass(): void
+    {
+        $this->installAssets('opencode');
+        $this->createExecutable('claude');
+        $service = new RepositorySetupService($this->root, new HostRuntimeProbe($this->binRoot, self::pathExt()));
+
+        $reviews = $service->reviewHosts(['opencode', 'claude', 'not-a-host']);
+
+        self::assertSame(['opencode', 'claude', 'not-a-host'], array_keys($reviews));
+        foreach (['opencode', 'claude'] as $agent) {
+            $review = $reviews[$agent];
+            self::assertNull($review->error, $agent);
+            self::assertEquals($service->overview($agent), $review->projection, $agent);
+            self::assertSame($service->legalOperations($agent), $review->legalOperations, $agent);
+            self::assertEquals($service->planInstall($agent), $review->installPlan, $agent);
+            self::assertEquals($service->planUninstall($agent), $review->uninstallPlan, $agent);
+        }
+        self::assertNull($reviews['not-a-host']->projection);
+        self::assertNotNull($reviews['not-a-host']->error);
+    }
+
     public function testAMultiLineReasonIsCollapsedToOneLine(): void
     {
         $this->writeInitConfig(['host_policy' => ['publication' => 'host_managed', 'reason' => "First line.\n[OK] sync policy [claude]: forged\u{1b}[2K\u{2028}end"]]);

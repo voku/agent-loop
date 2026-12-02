@@ -1,5 +1,11 @@
 ## [Unreleased]
 
+## [0.21.8] - 2026-12-02
+
+### Added
+
+- `RepositorySetupService::reviewHosts(list<string>)` returns a `RepositorySetupHostReview` for each requested host: the projection, the legal operations, and the install and uninstall plans (without hooks), or the owner's refusal for that host. It reads the managed-asset drift once for all hosts and computes each plan once, and the legal operations derive from exactly those plans. A setup page that called `overview()`, `legalOperations()`, `planInstall()` and `planUninstall()` per host computed the host-independent drift 24 times for six hosts, because `legalOperations()` builds both plans internally. On a downstream checkout the six-host review dropped from 1.86 s to 0.70 s, or from 2.78 s to 1.15 s under Xdebug. The separate methods return the same values as before.
+
 ## [0.21.7] - 2026-12-02
 
 ### Performance
