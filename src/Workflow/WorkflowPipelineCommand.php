@@ -529,7 +529,7 @@ final readonly class WorkflowPipelineCommand
             $plan = (new ExecutionPlanStore($this->rootPath))->load($taskId);
             $nextStage = $plan->stage($newProjection->currentStageId);
             if ($nextStage->kind === ExecutionStageKind::DETERMINISTIC) {
-                $newProjection = $gateway->runDeterministicStage($taskId, $nextStage->id, $candidateWorkspace);
+                $newProjection = $this->runDeterministicStage($gateway, $taskId, $nextStage->id, $candidateWorkspace);
             }
         }
 
@@ -804,15 +804,17 @@ final readonly class WorkflowPipelineCommand
     }
 
     /**
-     * A bare `pipeline run` at verify compares the owner checkout, and a candidate that lives elsewhere or
-     * changed there failed with only CANDIDATE_MISMATCH. The failure stays a failure; it now names the routes.
+     * A bare `pipeline run` (or `submit --auto-verify`) at verify compares the owner checkout, and a candidate that
+     * lives elsewhere or changed there failed with only CANDIDATE_MISMATCH. The failure stays a failure; it now names the routes.
      */
     private function runDeterministicStage(ExecutionGateway $gateway, string $taskId, string $stageId, ?string $candidateWorkspace): ExecutionProjection
     {
         try {
             return $gateway->runDeterministicStage($taskId, $stageId, $candidateWorkspace);
         } catch (RuntimeException $exception) {
-            if ($candidateWorkspace !== null || $stageId !== 'verify' || !str_starts_with($exception->getMessage(), 'CANDIDATE_MISMATCH:')) {
+            // Only a workspace that holds another tree than the candidate is a candidate living elsewhere; other
+            // mismatches (a validation command that edited the candidate) get no worktree hint.
+            if ($candidateWorkspace !== null || $stageId !== 'verify' || !str_starts_with($exception->getMessage(), 'CANDIDATE_MISMATCH: verify workspace ') || !str_contains($exception->getMessage(), ' holds git-tree-v1:')) {
                 throw $exception;
             }
 
