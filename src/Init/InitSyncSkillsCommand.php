@@ -245,7 +245,7 @@ final readonly class InitSyncSkillsCommand
         foreach ($manifest->staleEntries($retainedEntries) as $staleEntry) {
             $targetPath = $targetRoot . '/' . $staleEntry;
             if ($dryRun) {
-                echo '[DRY-RUN] sync skills: remove stale ' . $targetPath . "\n";
+                echo '[DRY-RUN] sync skills: remove stale ' . $targetPath . InitSyncManifest::lossNote($manifest->localContentAtRisk($targetRoot, $staleEntry)) . "\n";
 
                 continue;
             }
@@ -265,7 +265,9 @@ final readonly class InitSyncSkillsCommand
             }
 
             if ($dryRun) {
-                echo '[DRY-RUN] sync skills: install ' . $entry . ' -> ' . $targetDir . "\n";
+                $risk = $manifest->localContentAtRisk($targetRoot, $entry);
+                $verb = !$this->pathExists($targetDir) ? 'install' : ($risk === null ? 'update' : 'replace');
+                echo '[DRY-RUN] sync skills: ' . $verb . ' ' . $entry . ' -> ' . $targetDir . InitSyncManifest::lossNote($risk) . "\n";
 
                 continue;
             }
