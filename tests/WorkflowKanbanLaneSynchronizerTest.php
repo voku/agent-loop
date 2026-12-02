@@ -627,6 +627,75 @@ CARD
         }
     }
 
+    /** #1408 blindspot review: a READY card with no way to the active lane is left alone, with a warning, every time. */
+    public function testAReadyCardWithoutAPathToTheActiveLaneIsNotRewritten(): void
+    {
+        $root = sys_get_temp_dir() . '/agent-loop-kanban-noway-' . bin2hex(random_bytes(8));
+        mkdir($root . '/.agent-loop/todo/cards', 0o775, true);
+        file_put_contents($root . '/.agent-loop/todo/kanban.config.json', json_encode([
+            'projectPrefix' => 'NOW', 'cardDirectory' => 'todo/cards',
+            'lanes' => ['BACKLOG', 'READY', 'DOING', 'VERIFY'],
+            'transitions' => ['BACKLOG' => ['READY'], 'READY' => ['BACKLOG'], 'DOING' => ['VERIFY'], 'VERIFY' => ['DOING']],
+        ], JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES | JSON_THROW_ON_ERROR) . "\n");
+        try {
+            $file = $this->writeCard('NOW-1', 'READY', null, $root);
+            $before = (string) file_get_contents($file);
+            $synchronizer = new KanbanLaneSynchronizer($root);
+            foreach ([1, 2] as $attempt) {
+                $result = $synchronizer->synchronizeWorkStart($this->contract('NOW-1'));
+                self::assertNotNull($result);
+                self::assertFalse($result->mutated, "enter {$attempt} does not rewrite the card");
+                self::assertSame('READY', $result->currentLane);
+                self::assertStringContainsString('no permitted transition path', (string) $result->warning);
+            }
+            self::assertSame($before, file_get_contents($file));
+        } finally {
+            $this->removeDirectory($root);
+        }
+    }
+
+    /** #1408: DONE out of reach but an archive configured: the archive command can still finish the card. */
+    public function testAnUnreachableDoneLaneStillOffersTheArchive(): void
+    {
+        $root = sys_get_temp_dir() . '/agent-loop-kanban-done-' . bin2hex(random_bytes(8));
+        mkdir($root . '/.agent-loop/todo/cards', 0o775, true);
+        file_put_contents($root . '/.agent-loop/todo/kanban.config.json', json_encode([
+            'projectPrefix' => 'DNE', 'cardDirectory' => 'todo/cards', 'archiveDirectory' => 'todo/archive',
+            'lanes' => ['DOING', 'DONE'], 'transitions' => ['DOING' => [], 'DONE' => []],
+        ], JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES | JSON_THROW_ON_ERROR) . "\n");
+        try {
+            $this->writeCard('DNE-1', 'DOING', null, $root);
+            $result = (new KanbanLaneSynchronizer($root))->synchronizeCompletion($this->contract('DNE-1'));
+            self::assertNotNull($result);
+            self::assertFalse($result->mutated);
+            self::assertSame('agent-loop board card archive DNE-1 --disposition=completed', $result->repairAction);
+        } finally {
+            $this->removeDirectory($root);
+        }
+    }
+
+    /** #1408: an archived card with the same id makes every archive refuse; no retry command is offered and nothing is written. */
+    public function testAnExistingArchiveFileStopsBeforeAnyWriteAndOffersNoRetry(): void
+    {
+        $root = $this->defaultBoard();
+        try {
+            $file = $this->writeCard('DEF-7', 'DOING', null, $root);
+            mkdir($root . '/.agent-loop/todo/archive', 0o775, true);
+            file_put_contents($root . '/.agent-loop/todo/archive/DEF-7.md', "# DEF-7: older card\n");
+            $before = (string) file_get_contents($file);
+
+            $result = (new KanbanLaneSynchronizer($root))->synchronizeCompletion($this->contract('DEF-7'));
+
+            self::assertNotNull($result);
+            self::assertFalse($result->mutated);
+            self::assertNull($result->repairAction, 'closing again would refuse the same way');
+            self::assertStringContainsString('already exists', (string) $result->warning);
+            self::assertSame($before, file_get_contents($file), 'not even moved to VERIFY');
+        } finally {
+            $this->removeDirectory($root);
+        }
+    }
+
     private function contract(string $taskId): TaskContract
     {
         return new TaskContract(

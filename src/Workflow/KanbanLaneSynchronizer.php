@@ -103,6 +103,11 @@ final readonly class KanbanLaneSynchronizer
             // No way to the active lane: at least to the lane where approved work waits.
             foreach (['READY', 'TODO', 'PLANNED'] as $candidate) {
                 $laneCandidate = Lane::fromString($candidate);
+                // Never the card's own lane: agent-kanban allows a "move" to the same lane, which would
+                // rewrite the card on every enter without moving it on (#1408).
+                if ($laneCandidate->equals($currentLane)) {
+                    continue;
+                }
                 if ($context->config->supportsLane($laneCandidate) && $transitionPolicy->canTransition($currentLane, $laneCandidate)) {
                     $targetLane = $laneCandidate;
                     $path = [$laneCandidate];
@@ -237,7 +242,20 @@ final readonly class KanbanLaneSynchronizer
                 warning: sprintf('Card %s cannot transition from %s to %s: no permitted transition path in board configuration.', $cardId, $currentLane, $target),
                 newRevision: $card->revision->toString(),
                 // The archive takes a card from any lane; a lane move needs a permitted path a human must add.
-                repairAction: $archiveAfter ? $byHand : null,
+                repairAction: $archive ? $byHand : null,
+            );
+        }
+
+        if ($archiveAfter
+            && file_exists($context->rootPath . '/' . $config->archiveDirectory . '/' . $cardId->toString() . '.md')) {
+            // Archiving would refuse every time; a human decides which card file is the real one.
+            return new KanbanLaneSyncResult(
+                taskId: $contract->taskId,
+                previousLane: $currentLane->toString(),
+                currentLane: $currentLane->toString(),
+                mutated: false,
+                warning: sprintf('Card %s: an archived card with this id already exists in %s; the completed card stays in %s until a human resolves the duplicate.', $cardId, $config->archiveDirectory, $currentLane),
+                newRevision: $card->revision->toString(),
             );
         }
 

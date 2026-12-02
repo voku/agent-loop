@@ -304,7 +304,8 @@ authority: the card reflects progress, it neither proves it nor grants approval.
 - A board that refuses never changes the closed Run. `workflow close` prints a
   `[WARN]` line and, where an executable command can finish the card (closing
   again, or `agent-loop board card archive <id> --disposition=completed` for a
-  card someone else holds on a board with an archive), an `[ACTION REQUIRED]`
+  card someone else holds on a board with an archive, with `--board=<id>` for a
+  card on a second board), an `[ACTION REQUIRED]`
   line; its JSON carries the same as `board.warning`, `board.repair_action` and
   `next_action`. A held card on a board without an archive, or a board with no
   completed state at all, gets the warning only (for a held card it names the
