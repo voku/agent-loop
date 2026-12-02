@@ -171,7 +171,7 @@ final class HostLearningNoteFollowUpProjectorTest extends TestCase
             'kind' => 'finding_classify',
             'finding_ids' => ['finding.2026-12-02.011'],
             'requires' => ['classification'],
-            'command' => 'agent-loop learn finding-classify <finding-id>',
+            'command_template' => 'agent-loop learn finding-classify <finding-id> <classification> [--pattern-key KEY --given TEXT --when TEXT --then TEXT | --from-proposal ID]',
             'skill' => 'agent-learning-consumer',
         ]], (new HostLearningNoteFollowUpProjector($this->root))->project('LEARN-457'));
     }
@@ -194,7 +194,7 @@ final class HostLearningNoteFollowUpProjectorTest extends TestCase
                 'kind' => 'finding_classify',
                 'finding_ids' => ['finding.2026-12-02.021', 'finding.2026-12-02.022'],
                 'requires' => ['classification'],
-                'command' => 'agent-loop learn finding-classify <finding-id>',
+                'command_template' => 'agent-loop learn finding-classify <finding-id> <classification> [--pattern-key KEY --given TEXT --when TEXT --then TEXT | --from-proposal ID]',
                 'skill' => 'agent-learning-consumer',
             ],
             [

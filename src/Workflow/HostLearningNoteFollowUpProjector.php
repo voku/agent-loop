@@ -30,7 +30,7 @@ final readonly class HostLearningNoteFollowUpProjector
     }
 
     /**
-     * @return list<array{kind: 'finding_classify', finding_ids: list<non-empty-string>, requires: list<string>, command: string, skill: 'agent-learning-consumer'}|array{kind: 'learning_note', finding_ids: list<non-empty-string>, skill: 'agent-learning-note'}>
+     * @return list<array{kind: 'finding_classify', finding_ids: list<non-empty-string>, requires: list<string>, command_template: string, skill: 'agent-learning-consumer'}|array{kind: 'learning_note', finding_ids: list<non-empty-string>, skill: 'agent-learning-note'}>
      */
     public function project(string $taskId): array
     {
@@ -83,7 +83,7 @@ final readonly class HostLearningNoteFollowUpProjector
                 'kind' => 'finding_classify',
                 'finding_ids' => $classifyIds,
                 'requires' => $classifyRequires,
-                'command' => 'agent-loop learn finding-classify <finding-id>',
+                'command_template' => 'agent-loop learn finding-classify <finding-id> <classification> [--pattern-key KEY --given TEXT --when TEXT --then TEXT | --from-proposal ID]',
                 'skill' => 'agent-learning-consumer',
             ];
         }

@@ -103,7 +103,7 @@ final class HostLearningNoteFollowUpApplicationTest extends TestCase
             'kind' => 'finding_classify',
             'finding_ids' => $decisionIds,
             'requires' => ['classification'],
-            'command' => 'agent-loop learn finding-classify <finding-id>',
+            'command_template' => 'agent-loop learn finding-classify <finding-id> <classification> [--pattern-key KEY --given TEXT --when TEXT --then TEXT | --from-proposal ID]',
             'skill' => 'agent-learning-consumer',
         ]], $closed['payload']['optional_follow_ups'] ?? null);
 
