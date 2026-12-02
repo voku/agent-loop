@@ -6,9 +6,11 @@ namespace voku\AgentLoop\Workflow;
 
 use DateTimeImmutable;
 use Throwable;
+use voku\AgentKanban\Board;
 use voku\AgentKanban\Config\BoardConfig;
 use voku\AgentKanban\Domain\ArchiveDisposition;
 use voku\AgentKanban\Domain\Card;
+use voku\AgentKanban\Domain\CardCollection;
 use voku\AgentKanban\Domain\CardId;
 use voku\AgentKanban\Domain\Lane;
 use voku\AgentKanban\Exception\AgentKanbanException;
@@ -17,6 +19,7 @@ use voku\AgentKanban\Mutation\CardMutationService;
 use voku\AgentKanban\Repository\BoardContext;
 use voku\AgentKanban\Repository\BoardContextResolver;
 use voku\AgentKanban\Transition\TransitionPolicy;
+use voku\AgentKanban\Verification\BoardVerifier;
 use voku\AgentLoop\ProjectLayout;
 
 /**
@@ -99,7 +102,7 @@ final readonly class KanbanLaneSynchronizer
 
         $transitionPolicy = new TransitionPolicy($context->config);
         $targetLane = $activeLane;
-        $path = $this->findTransitionPath($transitionPolicy, $currentLane, $activeLane);
+        $path = self::findTransitionPath($transitionPolicy, $currentLane, $activeLane);
         if ($path === null) {
             // No way to the active lane: at least to the lane where approved work waits.
             foreach (['READY', 'TODO', 'PLANNED'] as $candidate) {
@@ -235,7 +238,7 @@ final readonly class KanbanLaneSynchronizer
 
         $archivedDuplicate = $archive
             && file_exists($context->rootPath . '/' . $config->archiveDirectory . '/' . $cardId->toString() . '.md');
-        $path = $currentLane->equals($target) ? [] : $this->findTransitionPath($transitionPolicy, $currentLane, $target);
+        $path = $currentLane->equals($target) ? [] : self::findTransitionPath($transitionPolicy, $currentLane, $target);
         if ($path === null) {
             return new KanbanLaneSyncResult(
                 taskId: $contract->taskId,
@@ -433,9 +436,42 @@ final readonly class KanbanLaneSynchronizer
     }
 
     /**
+     * Why completing this card would refuse every time, judged by agent-kanban's own verifier as each move of the
+     * completion persists it: the card in each lane on the permitted path to the board's completed lane. A missing
+     * task brief does not count, since the synchronisation fills it from the Contract goal. Null when the moves pass,
+     * or when only the archive is left, which runs no verifier (#1408).
+     */
+    public static function completionRefusal(BoardConfig $config, Card $card): ?string
+    {
+        $target = $config->supportsLane(Lane::fromString('DONE'))
+            ? Lane::fromString('DONE')
+            : ($config->supportsLane(Lane::fromString('VERIFY')) ? Lane::fromString('VERIFY') : null);
+        if ($target === null || $card->lane->equals($target)) {
+            return null;
+        }
+        $path = self::findTransitionPath(new TransitionPolicy($config), $card->lane, $target);
+        if ($path === null) {
+            return sprintf('no permitted transition path from %s to %s', $card->lane, $target);
+        }
+
+        $verifier = new BoardVerifier();
+        foreach ($path as $stepLane) {
+            $step = $card->withLane($stepLane);
+            $report = $verifier->verify(new Board($config, CardCollection::fromArray([$step]), $config->cardDirectory));
+            foreach ($report->errors() as $violation) {
+                if ($violation->cardId === $card->id->toString() && $violation->field !== 'taskBrief') {
+                    return $violation->message;
+                }
+            }
+        }
+
+        return null;
+    }
+
+    /**
      * @return list<Lane>|null
      */
-    private function findTransitionPath(TransitionPolicy $policy, Lane $from, Lane $to): ?array
+    private static function findTransitionPath(TransitionPolicy $policy, Lane $from, Lane $to): ?array
     {
         if ($policy->canTransition($from, $to)) {
             return [$to];
