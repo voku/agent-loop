@@ -49,7 +49,15 @@ final readonly class RepositorySetupService
             throw new InvalidArgumentException('Executable host hooks are only supported for codex or claude.');
         }
 
-        $drift = $this->managedAssetDrift($resolved);
+        return $this->installPlanFor($host, $withHooks, $resolved, $this->managedAssetDrift($resolved));
+    }
+
+    /**
+     * @param non-empty-string                  $host
+     * @param list<ManagedAssetDriftProjection> $drift
+     */
+    private function installPlanFor(string $host, bool $withHooks, AgentAssetSourcePaths $resolved, array $drift): ManagedAssetChangePlan
+    {
         $assetPlan = (new ManagedAssetPlanner())->planInstall($host, $withHooks, $drift);
         $instructionPlan = (new RepositoryInstructionSynchronizer($this->rootPath))->plan($host);
         $operations = $assetPlan->operations;
@@ -120,7 +128,15 @@ final readonly class RepositorySetupService
     {
         $resolved = $paths ?? $this->defaultSourcePaths();
         $host = $this->requireSupportedHost($agent);
-        $drift = $this->managedAssetDrift($resolved);
+        return $this->uninstallPlanFor($host, $withHooks, $this->managedAssetDrift($resolved));
+    }
+
+    /**
+     * @param non-empty-string                  $host
+     * @param list<ManagedAssetDriftProjection> $drift
+     */
+    private function uninstallPlanFor(string $host, bool $withHooks, array $drift): ManagedAssetChangePlan
+    {
         $assetPlan = (new ManagedAssetPlanner())->planUninstall($host, $withHooks, $drift);
         $instructionPlan = (new RepositoryInstructionSynchronizer($this->rootPath))->planUninstall($host);
         $operations = $assetPlan->operations;
@@ -387,10 +403,69 @@ final readonly class RepositorySetupService
             return [RepositorySetupOperation::HOST_USER_ACTION];
         }
 
+        $host = $this->requireSupportedHost($host);
         $resolved = $paths ?? $this->defaultSourcePaths();
+        $drift = $this->managedAssetDrift($resolved);
+
+        return $this->operationsFor(
+            $projection,
+            $this->installPlanFor($host, false, $resolved, $drift),
+            $this->uninstallPlanFor($host, false, $drift),
+        );
+    }
+
+    /**
+     * Everything a setup review shows for each requested host, in one pass: the managed-asset drift
+     * is read once for all hosts, each host's install and uninstall plans (without hooks) once, and
+     * its legal operations derive from exactly those plans. A host the owner refuses carries the
+     * refusal instead of a projection.
+     *
+     * @param list<string> $agents
+     *
+     * @return array<string, RepositorySetupHostReview> keyed by the requested agent
+     */
+    public function reviewHosts(array $agents, ?AgentAssetSourcePaths $paths = null): array
+    {
+        $resolved = $paths ?? $this->defaultSourcePaths();
+        $drift = null;
+        $reviews = [];
+        foreach ($agents as $agent) {
+            try {
+                $projection = $this->overview($agent);
+                $host = $this->requireSupportedHost($agent);
+                $drift ??= $this->managedAssetDrift($resolved);
+                $install = $this->installPlanFor($host, false, $resolved, $drift);
+                $uninstall = $this->uninstallPlanFor($host, false, $drift);
+                $legal = match (true) {
+                    $projection->host === null || $projection->integration === null => [RepositorySetupOperation::HOST_USER_ACTION],
+                    $projection->host === $host => $this->operationsFor($projection, $install, $uninstall),
+                    default => $this->operationsFor(
+                        $projection,
+                        $this->installPlanFor($this->requireSupportedHost($projection->host), false, $resolved, $drift),
+                        $this->uninstallPlanFor($this->requireSupportedHost($projection->host), false, $drift),
+                    ),
+                };
+                $reviews[$agent] = new RepositorySetupHostReview($agent, $projection, $legal, $install, $uninstall);
+            } catch (InvalidArgumentException $exception) {
+                $reviews[$agent] = new RepositorySetupHostReview($agent, error: $exception->getMessage());
+            }
+        }
+
+        return $reviews;
+    }
+
+    /** @return list<RepositorySetupOperation> */
+    private function operationsFor(
+        RepositorySetupProjection $projection,
+        ManagedAssetChangePlan $installPlan,
+        ManagedAssetChangePlan $uninstallPlan,
+    ): array {
+        $integration = $projection->integration;
+        if ($integration === null) {
+            return [RepositorySetupOperation::HOST_USER_ACTION];
+        }
         $operations = [];
 
-        $installPlan = $this->planInstall($host, false, $resolved);
         foreach ($installPlan->operations as $operation) {
             if ($operation->operation === ManagedAssetOperationKind::ADD) {
                 $operations[] = RepositorySetupOperation::INSTALL_ASSETS;
@@ -403,24 +478,24 @@ final readonly class RepositorySetupService
                 break;
             }
         }
-        if ($this->planUninstall($host, false, $resolved)->mutates()) {
+        if ($uninstallPlan->mutates()) {
             $operations[] = RepositorySetupOperation::REMOVE_ASSETS;
         }
         if ($installPlan->blocked !== []) {
             $operations[] = RepositorySetupOperation::REVIEW_CONFLICT;
         }
 
-        if ($projection->integration->policy === RepositorySetupIntegrationState::MISSING) {
+        if ($integration->policy === RepositorySetupIntegrationState::MISSING) {
             $operations[] = RepositorySetupOperation::SYNC_POLICY;
         }
         if (in_array(
-            $projection->integration->policy,
+            $integration->policy,
             [RepositorySetupIntegrationState::CONFLICT, RepositorySetupIntegrationState::MANUAL],
             true,
         )) {
             $operations[] = RepositorySetupOperation::REVIEW_CONFLICT;
         }
-        if ($projection->integration->gitIntegration === RepositorySetupIntegrationState::MISSING) {
+        if ($integration->gitIntegration === RepositorySetupIntegrationState::MISSING) {
             $operations[] = RepositorySetupOperation::SYNC_GIT_INTEGRATION;
         }
         if ($projection->runtimeBoundary !== null) {
