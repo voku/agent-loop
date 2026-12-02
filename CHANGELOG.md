@@ -1,5 +1,7 @@
 ## [Unreleased]
 
+## [0.21.9] - 2026-12-02
+
 ### Dependencies
 
 - Require `voku/agent-map ^0.26.0`, `voku/agent-edit ^0.8.3`, and `voku/agent-recall-compiler ^0.29.20` so the upstream single-command `refresh --if-exists --with-search --backend=existing` contract and compatible owner constraints are installed together.
