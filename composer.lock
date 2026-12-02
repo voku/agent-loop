@@ -4,7 +4,7 @@
         "Read more about it at https://getcomposer.org/doc/01-basic-usage.md#installing-dependencies",
         "This file is @generated automatically"
     ],
-    "content-hash": "f002b09740aafd5430bbaf52473c417b",
+    "content-hash": "dc3cd9630d4a881b1afcc313b5a6da4c",
     "packages": [
         {
             "name": "doctrine/deprecations",
@@ -1391,6 +1391,47 @@
                 }
             ],
             "time": "2026-11-29T14:26:48+00:00"
+        },
+        {
+            "name": "voku/agent-skills",
+            "version": "v0.2.0",
+            "source": {
+                "type": "git",
+                "url": "https://github.com/voku/agent-skills.git",
+                "reference": "2bdc9f039b88147ea439e2207f136df6df10a766"
+            },
+            "dist": {
+                "type": "zip",
+                "url": "https://api.github.com/repos/voku/agent-skills/zipball/2bdc9f039b88147ea439e2207f136df6df10a766",
+                "reference": "2bdc9f039b88147ea439e2207f136df6df10a766",
+                "shasum": ""
+            },
+            "type": "library",
+            "notification-url": "https://packagist.org/downloads/",
+            "license": [
+                "MIT"
+            ],
+            "description": "Portable, tool-neutral engineering skills for coding agents.",
+            "homepage": "https://github.com/voku/agent-skills",
+            "keywords": [
+                "agent-loop",
+                "agent-skills",
+                "ai-agents",
+                "coding-agents",
+                "developer-tools",
+                "engineering"
+            ],
+            "support": {
+                "issues": "https://github.com/voku/agent-skills/issues",
+                "source": "https://github.com/voku/agent-skills"
+            },
+            "funding": [
+                {
+                    "url": "https://github.com/voku",
+                    "type": "github"
+                }
+            ],
+            "time": "2026-12-02T12:14:06+00:00"
         },
         {
             "name": "voku/portable-ascii",

@@ -17,6 +17,8 @@ use voku\AgentLoop\PathResolver;
  *     package_skills: bool,
  *     package_subagents: bool,
  *     extra_skills_roots: list<string>,
+ *     agent_skills: list<string>,
+ *     agent_skills_ignored: list<string>,
  *     recall: array{document_manifests: list<string>},
  *     map: array{languages: list<string>|null, languages_error: string|null, paths: list<string>|null, paths_error: string|null},
  *     contract: array{focused_test_paths: list<string>, validation: array{prepare: list<string>, checks: list<string>}},
@@ -114,6 +116,9 @@ final readonly class InitConfigLoader
             'package_skills' => true,
             'package_subagents' => true,
             'extra_skills_roots' => [],
+            'agent_skills' => [],
+            // Install-dependent, so advisory: never added to the warnings that make ProjectLayout refuse a Run.
+            'agent_skills_ignored' => [],
             'recall' => ['document_manifests' => []],
             'map' => ['languages' => null, 'languages_error' => null, 'paths' => null, 'paths_error' => null],
             'contract' => ['focused_test_paths' => [], 'validation' => ['prepare' => [], 'checks' => []]],
@@ -227,6 +232,35 @@ final readonly class InitConfigLoader
                     $result['extra_skills_roots'][] = $extraSkillRoot;
                 }
                 $result['extra_skills_roots'] = array_values(array_unique($result['extra_skills_roots']));
+            }
+        }
+
+        if (array_key_exists('agent_skills', $decoded)) {
+            $agentSkills = $decoded['agent_skills'];
+            if (!is_array($agentSkills) || !array_is_list($agentSkills)) {
+                $result['warnings'][] = '[WARN] setup config: agent_skills must be a list of voku/agent-skills skill ids';
+            } else {
+                $optional = FirstPartyPackageCatalog::optionalAgentSkills($this->rootPath);
+                foreach ($agentSkills as $agentSkill) {
+                    if (!is_string($agentSkill) || trim($agentSkill) === '') {
+                        $result['warnings'][] = '[WARN] setup config: agent_skills must contain only non-empty strings';
+
+                        continue;
+                    }
+                    $agentSkill = trim($agentSkill);
+                    if (in_array($agentSkill, FirstPartyPackageCatalog::AGENT_SKILLS_EXPORTS, true)) {
+                        $result['agent_skills_ignored'][] = '[INFO] setup config: agent_skills entry ' . self::untrustedValue($agentSkill) . ' is installed by default; ignored, remove it';
+
+                        continue;
+                    }
+                    if (!in_array($agentSkill, $optional, true)) {
+                        $result['agent_skills_ignored'][] = '[INFO] setup config: agent_skills entry ' . self::untrustedValue($agentSkill) . ' is not a skill in the installed voku/agent-skills package; ignored';
+
+                        continue;
+                    }
+                    $result['agent_skills'][] = $agentSkill;
+                }
+                $result['agent_skills'] = array_values(array_unique($result['agent_skills']));
             }
         }
 

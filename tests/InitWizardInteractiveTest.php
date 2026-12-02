@@ -21,7 +21,7 @@ final class InitWizardInteractiveTest extends TestCase
     private const array ENVIRONMENT = ['AGENT_LOOP_HOST_SESSION_ID', 'CLAUDE_CODE_SESSION_ID', 'AGENT_LOOP_INTERACTION_DIR'];
 
     /** Line answers for the polyglot fixture, in contract order. */
-    private const string SCRIPT = "php,typescript\n\ns\ntest\nde\n\n";
+    private const string SCRIPT = "php,typescript\n\ns\ntest\nde\n\ns\n";
 
     /** The same answers as an answers document. */
     private const array EQUIVALENT = [
@@ -31,6 +31,7 @@ final class InitWizardInteractiveTest extends TestCase
         'checks.package_scripts' => ['test'],
         'prompting.language' => 'de',
         'personal.language' => ['action' => 'keep'],
+        'agent_skills.optional' => ['action' => 'skip'],
     ];
 
     private string $root;
@@ -134,13 +135,13 @@ final class InitWizardInteractiveTest extends TestCase
         $stdout = '';
         $stderr = '';
         try {
-            self::assertTrue($this->waitFor($pipes[2], $stderr, '[1/6] map.languages'));
+            self::assertTrue($this->waitFor($pipes[2], $stderr, '[1/7] map.languages'));
             foreach (explode("\n", substr(self::SCRIPT, 0, -1)) as $index => $line) {
                 // stdin stays open: the wizard must not need the next line to show the next question.
                 fwrite($pipes[0], $line . "\n");
                 fflush($pipes[0]);
-                if ($index < 5) {
-                    self::assertTrue($this->waitFor($pipes[2], $stderr, sprintf('[%d/6] %s', $index + 2, InitWizardCommand::QUESTION_IDS[$index + 1])), 'Prompt ' . ($index + 2) . ' did not appear: ' . $stderr);
+                if ($index < 6) {
+                    self::assertTrue($this->waitFor($pipes[2], $stderr, sprintf('[%d/7] %s', $index + 2, InitWizardCommand::QUESTION_IDS[$index + 1])), 'Prompt ' . ($index + 2) . ' did not appear: ' . $stderr);
                 }
             }
             self::assertTrue($this->waitFor($pipes[1], $stdout, '"answers_document"'), 'The result must not wait for the end of input.');
@@ -158,7 +159,7 @@ final class InitWizardInteractiveTest extends TestCase
 
         $first = $wizard->next([]);
         self::assertSame('map.languages', $first['step']['id']);
-        self::assertSame(['position' => 1, 'total' => 6, 'answered' => []], $first['progress']);
+        self::assertSame(['position' => 1, 'total' => 7, 'answered' => []], $first['progress']);
         self::assertSame(['recommended', 'change'], array_column($first['step']['actions'], 'action'), 'Nothing to keep yet, and a required question cannot be skipped.');
 
         $partial = ['map.languages' => ['php'], 'map.paths' => ['src']];

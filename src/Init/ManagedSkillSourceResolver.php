@@ -24,7 +24,7 @@ final readonly class ManagedSkillSourceResolver
         $sources = [];
 
         if ($includeFirstParty) {
-            foreach (FirstPartyPackageCatalog::exportableSkills($this->rootPath) as $entry => $metadata) {
+            foreach (FirstPartyPackageCatalog::exportableSkills($this->rootPath, $paths->agentSkills()) as $entry => $metadata) {
                 $this->register(
                     $sources,
                     $entry,
