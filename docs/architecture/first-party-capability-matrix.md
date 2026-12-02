@@ -13,6 +13,7 @@ This is the current ownership map for first-party agent behavior. Historical mig
 | Implementation-time simplicity | `voku/agent-skills/coding-simplicity` | Select/project it for coding, bug fixing, and refactoring; do not copy its rules into session bootstrap |
 | PHP static-analysis, testing, security, performance, type, architecture, and runtime-diagnostic guidance | `voku/agent-skills` | Select/project the relevant retained skill; generic framework/language knowledge stays with repository evidence and current semantic-owner documentation |
 | Engineering review lenses | `voku/agent-skills/code-review-*` | Provide exact scope/evidence, select one dominant lens, persist the lens-local result, allow at most one evidence-backed handoff |
+| Developer-facing prose shape for review results, questions and decision requests | `voku/agent-skills/developer-communication` | Reference it as optional from the review skill, reviewer subagents and the decision card guidance; never copy its rules, and never let it shorten status blocks, card fields, commands or evidence |
 | Workflow phases, approval, review gate, learning decision, verify, close | `voku/agent-loop` | Canonical owner |
 | Process/evidence blind-spot review | `voku/agent-loop` | Deterministic lifecycle check, separate from engineering review |
 | Task assumptions, decisions, checkpoints, validation evidence | `voku/agent-session` | Orchestrate through typed package APIs |

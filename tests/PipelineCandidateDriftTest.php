@@ -673,6 +673,43 @@ final class PipelineCandidateDriftTest extends TestCase
         self::assertSame($state, file_get_contents($statePath), 'The failed comparison records nothing.');
     }
 
+    /** `pipeline submit --auto-verify` runs verify too: without --workspace it names the same routes as a bare `pipeline run`. */
+    public function testAutoVerifyAfterTheLastReviewNamesTheWorkspaceAndStatusRoutes(): void
+    {
+        $this->run->remove();
+        $this->run = new VerifyStageRunFixture();
+        $this->run->reachPreReviewWith("<?php\nfinal class Foo { public const int VALUE = 1; }\n", legacyPlan: true);
+        $candidate = (new ExecutionGateway($this->run->root))->projection('VER-1')->candidateRevision;
+
+        [$exit, $payload] = $this->pipeline(['submit', 'VER-1', '--outcome', 'pass', '--context-id', 'ctx:review', '--candidate', $candidate, '--artifact', 'src/Foo.php', '--auto-verify']);
+
+        self::assertNotSame(0, $exit, 'A mismatched candidate at verify still fails.');
+        $message = (string) ($payload['message'] ?? json_encode($payload, JSON_THROW_ON_ERROR));
+        self::assertStringStartsWith('CANDIDATE_MISMATCH: verify workspace ', $message);
+        self::assertStringContainsString('agent-loop pipeline run VER-1 --workspace <that worktree>', $message);
+        self::assertStringContainsString('agent-loop pipeline status VER-1 --workspace .', $message);
+    }
+
+    /** A validation command that edits the candidate is not a candidate that lives elsewhere: no worktree hint. */
+    public function testAValidationCommandThatChangesTheCandidateGetsNoWorktreeHint(): void
+    {
+        $this->run->remove();
+        $this->run = new VerifyStageRunFixture();
+        $this->run->reachVerifyWith(
+            "<?php\nfinal class Foo { public const int VALUE = 1; }\n",
+            ["php -r \"file_put_contents('src/Foo.php', PHP_EOL, FILE_APPEND);\""],
+        );
+        $this->copyWorkspaceSourceIntoRoot();
+
+        [$exit, $payload] = $this->pipeline(['run', 'VER-1']);
+
+        self::assertNotSame(0, $exit);
+        $message = (string) ($payload['message'] ?? json_encode($payload, JSON_THROW_ON_ERROR));
+        self::assertStringStartsWith('CANDIDATE_MISMATCH: a declared validation command changed', $message);
+        self::assertStringNotContainsString('No --workspace was given', $message);
+        self::assertStringNotContainsString('--workspace <that worktree>', $message);
+    }
+
     public function testAManualRunIsNeverRoutedToRecovery(): void
     {
         $manual = new VerifyStageRunFixture();

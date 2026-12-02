@@ -62,6 +62,44 @@ final class InitSyncGitHooksCommandTest extends TestCase
         self::assertStringContainsString("AGENT_LOOP_CONTAINER_USER='www-data'", $environment);
     }
 
+    public function testDeclaredCustomMapRootFlowsIntoHookEnvironment(): void
+    {
+        mkdir($this->root . '/.agent-loop', 0o775, true);
+        file_put_contents(
+            $this->root . '/.agent-loop/init.json',
+            json_encode(['paths' => ['map_root' => 'var/map']], JSON_THROW_ON_ERROR),
+        );
+
+        self::assertSame(0, $this->runGitHooksSync([])['exit']);
+
+        $environment = $this->environment();
+        self::assertStringContainsString("AGENT_LOOP_MAP_INDEX='var/map/php-symbols.json'", $environment);
+        self::assertStringContainsString("AGENT_LOOP_MAP_SEARCH_DATABASE='var/map/search.sqlite'", $environment);
+    }
+
+    public function testStateRootAndAbsoluteMapRootUseProjectLayout(): void
+    {
+        mkdir($this->root . '/.agent-loop', 0o775, true);
+        file_put_contents($this->root . '/.agent-loop/init.json', json_encode(['paths' => ['state_root' => 'var/state']], JSON_THROW_ON_ERROR));
+        self::assertSame(0, $this->runGitHooksSync([])['exit']);
+        self::assertStringContainsString("AGENT_LOOP_MAP_INDEX='var/state/map/php-symbols.json'", $this->environment());
+
+        file_put_contents($this->root . '/.agent-loop/init.json', json_encode(['paths' => ['map_root' => $this->root . '/var/other']], JSON_THROW_ON_ERROR));
+        self::assertSame(0, $this->runGitHooksSync([])['exit']);
+        self::assertStringContainsString("AGENT_LOOP_MAP_INDEX='var/other/php-symbols.json'", $this->environment());
+        self::assertStringContainsString("AGENT_LOOP_MAP_SEARCH_DATABASE='var/other/search.sqlite'", $this->environment());
+    }
+
+    public function testResyncPreservesExplicitMapPathsWithConfiguredMapRoot(): void
+    {
+        mkdir($this->root . '/.agent-loop', 0o775, true);
+        file_put_contents($this->root . '/.agent-loop/init.json', json_encode(['paths' => ['map_root' => 'var/map']], JSON_THROW_ON_ERROR));
+        self::assertSame(0, $this->runGitHooksSync(['--map-index=custom/index.json', '--map-search-database=custom/search.sqlite'])['exit']);
+        self::assertSame(0, $this->runGitHooksSync([])['exit']);
+        self::assertStringContainsString("AGENT_LOOP_MAP_INDEX='custom/index.json'", $this->environment());
+        self::assertStringContainsString("AGENT_LOOP_MAP_SEARCH_DATABASE='custom/search.sqlite'", $this->environment());
+    }
+
     public function testExplicitFlagOverridesTheDeclaredRuntime(): void
     {
         $this->declareRuntimeContainer(['service' => 'php', 'user' => 'www-data']);

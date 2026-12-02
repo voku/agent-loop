@@ -98,6 +98,58 @@ PHP);
         self::assertSame(1, $this->refreshCount());
     }
 
+    public function testPhtmlAndPhpStanConfigTransitionsTriggerRefresh(): void
+    {
+        $old = $this->revision();
+        file_put_contents($this->root . '/src/view.phtml', "<div><?= 'hi' ?></div>\n");
+        $this->commit('phtml template change');
+
+        self::assertSame(0, $this->runHook($old, $this->revision()));
+        self::assertSame(1, $this->refreshCount());
+
+        $beforeNeon = $this->revision();
+        file_put_contents($this->root . '/phpstan.neon.dist', "parameters:\n  level: 8\n");
+        $this->commit('phpstan config change');
+
+        self::assertSame(0, $this->runHook($beforeNeon, $this->revision()));
+        self::assertSame(2, $this->refreshCount());
+
+        $beforeNested = $this->revision();
+        mkdir($this->root . '/config');
+        file_put_contents($this->root . '/config/phpstan.neon', "parameters:\n  level: 7\n");
+        $this->commit('nested phpstan config change');
+
+        self::assertSame(0, $this->runHook($beforeNested, $this->revision()));
+        self::assertSame(3, $this->refreshCount());
+    }
+
+    public function testPathsWithSpacesAreQuotedForRefreshAndSearch(): void
+    {
+        mkdir($this->root . '/map dir', 0o775, true);
+        $index = 'map dir/php symbols.json';
+        $database = 'map dir/search db.sqlite';
+        file_put_contents($this->root . '/' . $index, "{}\n");
+        file_put_contents($this->root . '/' . $database, "");
+
+        $old = $this->revision();
+        file_put_contents($this->root . '/src/Example.php', "<?php\nclass Example { public function spaced(): void {} }\n");
+        $this->commit('spaced path change');
+
+        self::assertSame(0, $this->runHook($old, $this->revision(), [
+            'AGENT_LOOP_MAP_INDEX' => $index,
+            'AGENT_LOOP_MAP_SEARCH_DATABASE' => $database,
+        ]));
+
+        $lines = file($this->logPath, FILE_IGNORE_NEW_LINES | FILE_SKIP_EMPTY_LINES);
+        self::assertIsArray($lines);
+        self::assertCount(1, $lines);
+        self::assertStringContainsString('--index=' . $index, $lines[0]);
+        self::assertStringContainsString('--database=' . $database, $lines[0]);
+        self::assertStringContainsString('--if-exists', $lines[0]);
+        self::assertStringContainsString('--with-search', $lines[0]);
+        self::assertStringContainsString('--backend=existing', $lines[0]);
+    }
+
     public function testUnrelatedOnlyTransitionDoesNotRefresh(): void
     {
         $old = $this->revision();
@@ -125,6 +177,29 @@ PHP);
 
         self::assertSame(0, $this->runHook($old, $this->revision()));
         self::assertSame(0, $this->refreshCount());
+    }
+
+    public function testContainerRuntimeIsSelectedWhenVendorIsAbsentOnHost(): void
+    {
+        $old = $this->revision();
+        file_put_contents($this->root . '/src/Example.php', "<?php\nclass Example { public function go(): void {} }\n");
+        $this->commit('change PHP source');
+        unlink($this->root . '/vendor/bin/agent-map');
+        mkdir($this->root . '/fake-bin');
+        file_put_contents($this->root . '/fake-bin/docker', <<<'SH'
+#!/usr/bin/env bash
+if [[ "$1 $2" == 'compose ps' ]]; then
+    echo container
+elif [[ "$1 $2" == 'compose exec' ]]; then
+    printf '%s\n' "$*" >> "$MAP_HOOK_TEST_LOG"
+fi
+SH);
+        chmod($this->root . '/fake-bin/docker', 0o755);
+        file_put_contents($this->root . '/.githooks/lib/agent-loop-hooks.env', "AGENT_LOOP_CONTAINER_SERVICE='php'\nAGENT_LOOP_CONTAINER_WORKDIR='/container/project'\n");
+
+        self::assertSame(0, $this->runHook($old, $this->revision(), ['PATH' => $this->root . '/fake-bin:' . getenv('PATH')]));
+        self::assertStringContainsString('compose exec', (string) file_get_contents($this->logPath));
+        self::assertStringContainsString('vendor/bin/agent-map refresh', (string) file_get_contents($this->logPath));
     }
 
     public function testOptOutSkipsLockOnlyRefresh(): void
@@ -183,6 +258,9 @@ PHP);
         foreach ($lines as $line) {
             self::assertStringContainsString(' refresh ', $line);
             self::assertStringContainsString('--index=.agent-loop/map/php-symbols.json', $line);
+            self::assertStringContainsString('--if-exists', $line);
+            self::assertStringContainsString('--with-search', $line);
+            self::assertStringContainsString('--backend=existing', $line);
         }
 
         return count($lines);

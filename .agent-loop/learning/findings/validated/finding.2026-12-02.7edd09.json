@@ -1,0 +1,33 @@
+{
+    "id": "finding.2026-12-02.7edd09",
+    "task_id": "GH-1417",
+    "session": "2026-12-02-gh-1417-r1-adad0070",
+    "created_at": "2026-12-02T13:15:43+00:00",
+    "created_by": "claude",
+    "scope": [
+        "resources/skills/agent-loop-code-review/SKILL.md",
+        "resources/subagents/agent-loop-code-reviewer.md",
+        "resources/subagents/agent-loop-blindspot-reviewer.md",
+        "resources/skills/agent-loop-workflow/SKILL.md",
+        "docs/architecture/first-party-capability-matrix.md",
+        "CHANGELOG.md"
+    ],
+    "observation": "Three fresh reviews of GH-1417 each found the same gap on a different surface: a one-line optional reference to the developer-communication prose skill did not say which side wins. Concrete collisions: the skill's clean-review example inlines an observation (Loop requires one OBSERVATION: line each), its 'leave the decision open' could drop Loop's required 'no option is recommended' sentence (agent-loop-workflow SKILL.md:95), and its tone rules could override prompting blindspots.tone.",
+    "evidence": [
+        {
+            "type": "test_result",
+            "command": "composer ci",
+            "summary": "Reused, not executed: recorded passed with exit code 0 for implementation sha256:ca58e9284ad7e6714115177f0e558e743c683d30919e33bad1eaf9826cc6d605 by agent-loop.finish.reused. reused, not executed: pre-review-validation attempt 3 passed it on the accepted candidate and the identity is unchanged (execution-evidence:sha256:927618cf8f4d49b490c545361b5d144cfb87d805c27e37dd3745607304d0ebaa)"
+        },
+        {
+            "type": "manual_verification",
+            "summary": "Exact blind-spot report acknowledged: sha256:cbd94a399db143dfe3d5db95e583fb63436adf05c666ba3506e41540fb7eaea9."
+        }
+    ],
+    "hypothesis": "Any optional reference from a Loop output contract to an external style or prose skill reopens that contract unless the reference itself states precedence and names the protected lines.",
+    "validated_conclusion": "When a Loop skill or subagent references an optional external prose/style skill, write the precedence into the same sentence: 'Where it meets this contract, this contract wins', and name the protected tokens (status block, OBSERVATION/UNKNOWN/HANDOFF lines, card fields, recommendation rules, prompting settings). 'It only shapes prose' is not enough.",
+    "confidence": "medium",
+    "validation_status": "validated",
+    "status": "validated",
+    "sensitivity": "internal"
+}
