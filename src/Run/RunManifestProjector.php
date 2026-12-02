@@ -437,11 +437,14 @@ final class RunManifestProjector
                     'configuration' => $configuration,
                 ];
             }
+            // A card on a second board needs that board named in any command printed for it (#1408).
+            $boardSelector = '';
             if ($context->config->projectPrefix !== $cardId->prefix) {
                 $context = null;
-                foreach ($resolver->resolveAll($boardRoot) as $candidateContext) {
+                foreach ($resolver->resolveAll($boardRoot) as $boardKey => $candidateContext) {
                     if ($candidateContext->config->projectPrefix === $cardId->prefix) {
                         $context = $candidateContext;
+                        $boardSelector = ' --board=' . escapeshellarg((string) $boardKey);
                         break;
                     }
                 }
@@ -545,9 +548,10 @@ final class RunManifestProjector
                         'code' => 'board.active_after_run_complete',
                         'owner' => 'agent-kanban',
                         'message' => $message . sprintf(
-                            ': the card is claimed by %s, who releases it (agent-loop board card release %s --by=%s)%s.',
-                            json_encode($claim->actor, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE | JSON_THROW_ON_ERROR),
+                            ': the card is claimed by %s, who releases it (agent-loop board card release %s%s --by=%s)%s.',
+                            json_encode($claim->actor, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE | JSON_INVALID_UTF8_SUBSTITUTE | JSON_THROW_ON_ERROR),
                             $taskId,
+                            $boardSelector,
                             escapeshellarg($claim->actor),
                             $closedRun ? sprintf(' before agent-loop workflow close %s --status done moves it on', $taskId) : '',
                         ),

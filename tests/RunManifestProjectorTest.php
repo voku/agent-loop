@@ -292,6 +292,26 @@ MD
         self::assertArrayNotHasKey('repair_action', $manifest->disagreements[0]);
     }
 
+    /** #1408: the release command for a held card on a second board names that board. */
+    public function testAHeldCardOnASecondBoardNamesTheBoardInTheRelease(): void
+    {
+        mkdir($this->root . '/.agent-loop/todo/cards', 0o775, true);
+        mkdir($this->root . '/.agent-loop/todo/side', 0o775, true);
+        file_put_contents($this->root . '/.agent-loop/todo/kanban.config.json', json_encode(['boards' => [
+            'main' => ['projectPrefix' => 'MAI', 'cardDirectory' => 'todo/cards'],
+            'side' => ['projectPrefix' => 'ABC', 'cardDirectory' => 'todo/side'],
+        ]], JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES | JSON_THROW_ON_ERROR) . "\n");
+        file_put_contents($this->root . '/.agent-loop/todo/side/ABC-123.md', "# ABC-123: Held\n\n- **Ticket:** ABC-123\n- **Lane:** DOING\n- **Status:** Selected\n"
+            . '- **Claim:** jane|claimed=2026-12-01T12:00:00+00:00|expires=-|rev=' . str_repeat('0', 64) . "\n\n## Agent Task Brief\nBrief.\n");
+        [$sessions, $session] = $this->preparedRun('ok', withReceipt: true);
+        $sessions->setStatus($session, SessionStatus::DONE);
+
+        $manifest = (new RunManifestProjector($this->root))->project('ABC-123');
+
+        self::assertCount(1, $manifest->disagreements, json_encode($manifest->disagreements, JSON_THROW_ON_ERROR));
+        self::assertStringContainsString("agent-loop board card release ABC-123 --board='side' --by='jane'", $manifest->disagreements[0]['message']);
+    }
+
     public function testCompletedRunLeavesBlockedDefaultCardSurfacedForReconciliationWithoutWeakeningRunCompletion(): void
     {
         $this->writeActiveBoardCard(['projectPrefix' => 'ABC'], 'BLOCKED');

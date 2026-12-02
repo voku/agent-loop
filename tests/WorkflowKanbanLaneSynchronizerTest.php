@@ -621,7 +621,7 @@ CARD
 
             $main = $synchronizer->synchronizeCompletion($this->contract('MAI-1'));
             self::assertNotNull($main);
-            self::assertStringStartsWith('agent-loop board card archive MAI-1', (string) $main->repairAction);
+            self::assertSame('agent-loop board card archive MAI-1 --disposition=completed', $main->repairAction, 'the default board needs no selector');
         } finally {
             $this->removeDirectory($root);
         }
