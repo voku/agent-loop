@@ -674,6 +674,32 @@ CARD
         }
     }
 
+    /** With no path and an archived card of the same id, the archive by hand would fail too: no command, nothing written. */
+    public function testNoPathAndAnArchivedDuplicateOfferNoArchive(): void
+    {
+        $root = sys_get_temp_dir() . '/agent-loop-kanban-done-' . bin2hex(random_bytes(8));
+        mkdir($root . '/.agent-loop/todo/archive', 0o775, true);
+        mkdir($root . '/.agent-loop/todo/cards', 0o775, true);
+        file_put_contents($root . '/.agent-loop/todo/kanban.config.json', json_encode([
+            'projectPrefix' => 'DNE', 'cardDirectory' => 'todo/cards', 'archiveDirectory' => 'todo/archive',
+            'lanes' => ['DOING', 'VERIFY'], 'transitions' => ['DOING' => [], 'VERIFY' => []],
+        ], JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES | JSON_THROW_ON_ERROR) . "\n");
+        try {
+            $file = $this->writeCard('DNE-1', 'DOING', null, $root);
+            file_put_contents($root . '/.agent-loop/todo/archive/DNE-1.md', "# DNE-1: older card\n");
+            $before = (string) file_get_contents($file);
+
+            $result = (new KanbanLaneSynchronizer($root))->synchronizeCompletion($this->contract('DNE-1'));
+
+            self::assertNotNull($result);
+            self::assertFalse($result->mutated);
+            self::assertNull($result->repairAction, 'board card archive would refuse the duplicate');
+            self::assertSame($before, file_get_contents($file));
+        } finally {
+            $this->removeDirectory($root);
+        }
+    }
+
     /** #1408: an archived card with the same id makes every archive refuse; no retry command is offered and nothing is written. */
     public function testAnExistingArchiveFileStopsBeforeAnyWriteAndOffersNoRetry(): void
     {

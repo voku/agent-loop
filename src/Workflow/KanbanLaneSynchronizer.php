@@ -232,6 +232,8 @@ final readonly class KanbanLaneSynchronizer
         }
         $archiveAfter = $archive && !$target->equals($done);
 
+        $archivedDuplicate = $archive
+            && file_exists($context->rootPath . '/' . $config->archiveDirectory . '/' . $cardId->toString() . '.md');
         $path = $currentLane->equals($target) ? [] : $this->findTransitionPath($transitionPolicy, $currentLane, $target);
         if ($path === null) {
             return new KanbanLaneSyncResult(
@@ -242,12 +244,12 @@ final readonly class KanbanLaneSynchronizer
                 warning: sprintf('Card %s cannot transition from %s to %s: no permitted transition path in board configuration.', $cardId, $currentLane, $target),
                 newRevision: $card->revision->toString(),
                 // The archive takes a card from any lane; a lane move needs a permitted path a human must add.
-                repairAction: $archive ? $byHand : null,
+                // An archived card with the same id makes that archive fail too (after it wrote the disposition).
+                repairAction: $archive && !$archivedDuplicate ? $byHand : null,
             );
         }
 
-        if ($archiveAfter
-            && file_exists($context->rootPath . '/' . $config->archiveDirectory . '/' . $cardId->toString() . '.md')) {
+        if ($archiveAfter && $archivedDuplicate) {
             // Archiving would refuse every time; a human decides which card file is the real one.
             return new KanbanLaneSyncResult(
                 taskId: $contract->taskId,
