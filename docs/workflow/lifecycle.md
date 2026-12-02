@@ -284,6 +284,46 @@ changed after close, a newer Run exists, the Run was retired, its Session is no
 longer done, or the receipt or Learning decision does not bind to the Run id,
 revision, Contract digest and implementation snapshot.
 
+### The Kanban card follows the Run
+
+A task whose id names a card on the project board (`agent-kanban`) has that card
+moved with the governed lifecycle (#1406). The Run, not the card, is the
+authority: the card reflects progress, it neither proves it nor grants approval.
+
+- `enter`, including one that resumes a Run, moves the card to the active lane
+  (`DOING`), also from `READY`, along the board's permitted transitions only.
+- After a successful close, once the Run's close receipt is persisted and binds
+  the Run, `workflow close` (and `finish`, which closes through it) moves the
+  card to the board's completed state: a `DONE` lane where the board has one,
+  else `VERIFY`, followed by the archive with the disposition `completed` where
+  the board has an archive (agent-kanban's inferred and `board.md` boards have
+  none: there `VERIFY` is the end). The close call alone never archives anything.
+- Repeating it changes nothing more. After a crash between the receipt and the
+  archive, `workflow close <task> --status done` answers `already_closed` and
+  reconciles the card.
+- A board that refuses never changes the closed Run. `workflow close` prints a
+  `[WARN]` line and, where an executable command can finish the card (closing
+  again, or `agent-loop board card archive <id> --disposition=completed` for a
+  card someone else holds on a board with an archive, with `--board=<id>` for a
+  card on a second board), an `[ACTION REQUIRED]`
+  line; its JSON carries the same as `board.warning`, `board.repair_action` and
+  `next_action`. A held card on a board without an archive, or a board with no
+  completed state at all, gets the warning only (for a held card it names the
+  release and the close that follows): no command is invented that cannot work.
+  A held card already in its completed lane is left alone without a warning.
+- `workflow status` stays read-only: a completed Run whose default-board card is
+  still short of its completed state (in `VERIFY` too where the board has an
+  archive) is reported as `board.active_after_run_complete`. It names
+  `workflow close` as the repair only for a Run that close reconciles, one with
+  a persisted close receipt and Learning decision, and a card nobody holds; for
+  a held card it names the holder's release first.
+
+Three identities stay apart. The Contract's approver authorises the work.
+`agent-loop` moves the card and is the actor of those moves. The executing
+agent claims and works the card. The synchronisation never creates, changes or
+releases a claim, and it never moves or archives a card that someone else holds
+a live claim on; it names the claim instead.
+
 ## Validation Evidence
 
 Validation evidence is owned by Session and bound to the current Contract
