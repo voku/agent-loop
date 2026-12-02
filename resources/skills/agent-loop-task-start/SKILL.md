@@ -43,7 +43,9 @@ Once you can name the changed symbol, list its structural readers from the curre
 For a required **scope-only** expansion after approval, batch paths with
 `workflow plan TASK --by ACTOR --supersede --add-scope PATH` (repeat
 `--add-scope` for each path). This preserves the Goal, validation,
-acceptance and other Contract intent and retires any active working Session.
+acceptance and other Contract intent. A revision that needs a new approval
+drops any active working Session; a carried revision (below) keeps the Session
+of an open Run.
 When every added path is a file matching the project's
 `contract.focused_test_paths` globs, as committed at the Contract base commit,
 the new revision carries the current approval only when the Run lifecycle
@@ -51,11 +53,15 @@ allows it: the approved revision uses the `standard` execution profile and its
 Run was not retired or closed. Decide from the `workflow plan` result, not
 from the file names. A carried revision reports `approval.state: "carried"`
 with `approval.carried_from_revision` (text: "approval carried from revision N")
-and routes to `enter`, with no new human approval recorded. Any other result
+and routes to `enter`, with no new human approval recorded; `enter` then
+continues the open Run at its current stage (`"run_transition": "continued"`).
+A Run whose Session is done or dropped is replaced instead. Any other result
 routes to `decision_required`: it is an unapproved revision, so present the
 revised scope for named human approval before resuming. A `[WARN]` line names
-the reason when owner state could not be read or the committed
-`focused_test_paths` config has a problem; a retired or closed Run, a
+the reason when owner state could not be read, the committed
+`focused_test_paths` config has a problem, or the current Run refuses the carry
+(for example a recorded Learning decision or an unapplied Attention resolution);
+a retired or closed Run, a
 non-standard profile or a path that does not match is refused without one.
 Never exempt scripts, documentation or tests from scope authority
 automatically.

@@ -2,6 +2,7 @@
 
 ### Fixed
 
+- `docs/quick-start.md` and the `agent-loop-task-start` skill still said that a carried focused-test revision retires the working Session and that `enter` prepares a replacement Run. Since #1359 an open Run that keeps its Session continues under the carried revision, and only a done or dropped Session means a replacement Run. The skill's `[WARN]` list now also names the reason `workflow plan` gives when the current Run refuses the carry (#1358).
 - A linked Kanban card now follows the governed lifecycle (#1406). In a consuming project, two tasks ran from approval to merge with their cards left in `READY`, and nothing reported it. Now:
   - `enter` moves a `READY` card to the active lane too, not only a `BACKLOG` card, which before stopped in `READY`.
   - After a successful close whose receipt is persisted and binds the Run, `workflow close` and `finish` move the card to a `DONE` lane where the board has one. Otherwise they move it to `VERIFY`, and archive it with the disposition `completed` where the board has an archive. This is idempotent. After a crash before the archive, `workflow close <task> --status done` reconciles the card.
