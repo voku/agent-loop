@@ -22,6 +22,8 @@ STATUS: findings|clean|blocked
 
 For `findings`, keep exact path/line evidence and the concrete fix. `STATUS: clean` is valid after concrete falsification attempts find no evidence-backed defect. A clean review still lists each non-blocking finding it saw (known limit, nit, follow-up) as its own `OBSERVATION: <path:line> <finding>` line after the status; do not fold them into the clean summary. In a governed pipeline, pass each one as its own `--observation` on `pipeline submit --outcome pass`. Use `blocked` only for an exact material evidence gap or contradiction that prevents the default review itself; keep that gap as `UNKNOWN:`. The result does not grant workflow approval.
 
+Write any prose around the result with `developer-communication` when it is installed. Where it meets this contract, this contract wins: the status block, every `OBSERVATION:`, `UNKNOWN:` and `HANDOFF:` line, `path:line` evidence and fixes stay complete and verbatim. Without the skill this contract is unchanged.
+
 Keep `review blindspots` separate; it is process/evidence analysis, not correctness review.
 
 Read-only. Do not apply fixes or invent large refactors when a local fix exists.

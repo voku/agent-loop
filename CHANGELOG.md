@@ -8,6 +8,7 @@
 
 - `resources/githooks/agent-map-refresh.sh` now runs a single `vendor/bin/agent-map refresh --root=. --index=... --database=... --backend=existing --if-exists --with-search` call instead of booting PHP twice (`refresh` + `search-index refresh`), safely quotes paths with `printf '%q'`, checks for `vendor/bin/agent-map` in the selected runtime, and triggers on `*.phtml`, `phpstan.neon`, and `phpstan.neon.dist` changes in addition to `*.php` and `composer.lock`.
 - `init sync-githooks` / `setup sync-githooks` defaults `AGENT_LOOP_MAP_INDEX` and `AGENT_LOOP_MAP_SEARCH_DATABASE` from a configured non-default `paths.map_root` in `.agent-loop/init.json` when no explicit hook flags or overrides are set.
+- `agent-loop-code-review`, the `agent-loop-code-reviewer` and `agent-loop-blindspot-reviewer` subagents and the decision card guidance in `agent-loop-workflow` write their surrounding prose with `developer-communication` from `voku/agent-skills` v0.2.0 when it is installed. Reviews and decision questions wrapped the few lines a developer acts on in recaps, bold headings and closing summaries. The skill shapes only that prose: status blocks, card fields, commands and evidence stay complete and verbatim, and without the skill nothing changes (#1417).
 
 ## [0.21.8] - 2026-12-02
 
