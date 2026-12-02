@@ -224,7 +224,7 @@ final readonly class InitSyncSubagentsCommand
         foreach ($manifest->staleEntries($retainedEntries) as $staleEntry) {
             $targetPath = $targetRoot . '/' . $staleEntry;
             if ($dryRun) {
-                echo '[DRY-RUN] sync subagents: remove stale ' . $targetPath . "\n";
+                echo '[DRY-RUN] sync subagents: remove stale ' . $targetPath . InitSyncManifest::lossNote($manifest->localContentAtRisk($targetRoot, $staleEntry)) . "\n";
 
                 continue;
             }
@@ -245,7 +245,9 @@ final readonly class InitSyncSubagentsCommand
             }
 
             if ($dryRun) {
-                echo '[DRY-RUN] sync subagents: install ' . basename($targetFile) . ' -> ' . $targetFile . "\n";
+                $risk = $manifest->localContentAtRisk($targetRoot, $entry);
+                $verb = !$this->pathExists($targetFile) ? 'install' : ($risk === null ? 'update' : 'replace');
+                echo '[DRY-RUN] sync subagents: ' . $verb . ' ' . basename($targetFile) . ' -> ' . $targetFile . InitSyncManifest::lossNote($risk) . "\n";
 
                 continue;
             }
