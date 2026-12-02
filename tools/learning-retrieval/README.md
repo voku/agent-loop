@@ -16,7 +16,10 @@ There is no network access and no external model.
 
 ## Inputs, read at `--ref`
 
-- **Learning units.** Every finding (except `candidate`) and every LearningNote, each in the version **first committed**. Later edits, such as archive reasons, are not visible to queries. Proposals are read at `--ref`, but only to build the ground truth.
+- **Learning units.** Every finding (except `candidate`) and every LearningNote, each in the version **first committed**, following renames (archive and consolidate moves). Later edits, such as archive reasons or redactions, are not visible to queries.
+  - A unit is **available** from the moment it was committed on `--ref`, or from its `created_at` if that is later (`--availability=ref`, the default; this is an agent working on the ref).
+  - `--availability=created` uses `created_at` alone, which models a workspace that already holds the unit.
+  - Proposals are read at `--ref`, only to build the ground truth. Rejected proposals are left out, because a rejected consolidation is no evidence that its findings share a lesson.
 - **Git history.** Used for co-change, citations and the commit just before each query.
 - **Code graph.** agent-map PHP relations, rebuilt **per query at the last commit before the query time**. The tool uses a temporary worktree, `bin/agent-loop map build --paths=src,tests` and caches the result in `build/learning-retrieval-cache`. `--no-snapshots` uses the current map instead and is marked as leaking future code.
 
@@ -24,10 +27,13 @@ There is no network access and no external model.
 
 **B1, pattern recurrence.** A proposal groups findings of different tasks under one `pattern_key`, a consolidation made by a person or a review.
 - For each later task's finding, the earlier group members from other tasks are relevant, plus notes created from them before the query time.
+- A finding in several groups is one query, and its relevant units are the union over those groups. Query ids are unique, and the tool asserts that.
 - Input: that finding's `scope` only, which is the planned files of its task. Commits made during the task are not used.
 
 **B2, explicit citation.** A commit on `--ref` cites a finding, note or proposal id that existed at least an hour before it. A proposal counts as its source findings.
 - Input: the commit's code/doc files. These are known only after the fact, so B2 is reported separately.
+- The commit's own tasks are the known task ids its message names. Units of those tasks are neither candidates nor relevant.
+- The code graph is taken at the citing commit's first parent.
 - The commit subject and body are **never** used as input, because the citing text repeats the cited learning (measured leakage: Recall@5 0.58 from the subject alone).
 
 **Candidates.** Units created before the query time, from other tasks.
@@ -47,7 +53,7 @@ There is no network access and no external model.
 | `cochange` | files changed together with the planned files in earlier commits |
 | `terms` | BM25 of the domain terms in the planned file names (camel case split) over the learning text, with statistics from the corpus available at query time |
 | `terms_graph` | `terms` plus terms of the 15 strongest graph neighbours, at half weight |
-| `lsa` | TF-IDF + SVD trained per query on the corpus available then |
+| `lsa` | TF-IDF + SVD trained per query on the corpus available then (left out of the run, with a note, without numpy/scikit-learn) |
 | `scope_first_then_terms` | exact scope first, then `terms` |
 | `rrf_equal`, `rrf_equal_lsa`, `rrf_equal_lsa_recency` | reciprocal rank fusion with equal weights, no tuning |
 | `rrf_lsa_mmr` | the fusion with maximal-marginal-relevance diversity |
@@ -58,7 +64,8 @@ There is no network access and no external model.
 - Ranking: Recall@5 and @10, Precision@5, false positives in the top 5, MRR, nDCG@10.
 - Cost: recall within a **constant token budget** (1,000 and 2,000 tokens, text length / 4), approximate tokens of the top 5, number of units returned.
 - Uncertainty: bootstrap 95% confidence interval of Recall@5, and paired wins/losses against `exact_scope`.
-- Determinism: each strategy runs twice on the same inputs and the rankings are compared.
+- Determinism: every strategy runs a second time on independently recomputed signals, and the rankings are compared.
+- Explainability: the share of top-5 results that carry a stated reason.
 - Runtime per query, including all shared signals.
 
 Queries are split by time. The newest `--holdout` share (default 40%) is reported apart. No strategy is tuned on it, and the fusions use equal weights on purpose (a grid tuned on dev overfit in round 1).

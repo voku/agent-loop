@@ -18,6 +18,7 @@ production Recall serves today, with its own matching as the baseline).
 Probabilistic similarity (LSA) is a ranking signal only, never evidence or authority.
 """
 import argparse, collections, glob, hashlib, json, math, os, random, re, shutil, subprocess, sys, tempfile, time
+sys.dont_write_bytecode = True
 
 ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
 ap.add_argument('--repo', default='.', help='repository with .agent-loop/learning committed at --ref')
@@ -26,6 +27,9 @@ ap.add_argument('--cache', default=None, help='cache dir for per-query agent-map
 ap.add_argument('--agent-loop', default=None, help='agent-loop executable used for map build (default: <repo>/bin/agent-loop)')
 ap.add_argument('--map-paths', default='src,tests')
 ap.add_argument('--holdout', type=float, default=0.4, help='newest share of queries kept for holdout')
+ap.add_argument('--availability', choices=('ref', 'created'), default='ref',
+                help="when a unit counts as available: 'ref' = once committed on --ref (an agent working on the ref); "
+                     "'created' = its created_at (a workspace that already holds it locally)")
 ap.add_argument('--json', action='store_true')
 ap.add_argument('--no-snapshots', action='store_true', help='use the current .agent-loop/map instead of per-query snapshots (leaks future code)')
 args = ap.parse_args()
@@ -55,12 +59,32 @@ CODE = re.compile(r'^(src|tests|bin|resources|tools|docs)/')
 LEARN = '.agent-loop/learning/'
 
 def first_version(path):
-    out = git('log', args.ref, '--diff-filter=A', '--format=%H', '--', path).split()
-    return json.loads(git('show', f'{out[-1]}:{path}')) if out else None
+    """The unit as first committed (following renames: archive/consolidate moves) and that commit's time."""
+    log = git('log', args.ref, '--follow', '--name-status', '--format=@@%H|%at', '--', path)
+    entries = []
+    for block in log.split('@@')[1:]:
+        head, _, rest = block.partition('\n')
+        h, at = head.split('|')
+        names = [l.split('\t')[-1] for l in rest.splitlines() if l.strip()]
+        if names:
+            entries.append((h, int(at), names[-1]))
+    if not entries:
+        return None, None
+    h, at, old_path = entries[-1]
+    try:
+        return json.loads(git('show', f'{h}:{old_path}')), at
+    except (subprocess.CalledProcessError, json.JSONDecodeError):
+        return None, None
 
 # ------------------------------------------------------------------ corpus (first committed versions)
+def avail(j, first_at):
+    created = ts(j['created_at'])
+    return max(created, first_at) if args.availability == 'ref' else created
+
 def norm(p):
-    p = re.sub(r'^repo:[^:]+:', '', p.strip()).lstrip('./')
+    p = re.sub(r'^repo:[^:]+:', '', p.strip())
+    while p.startswith('./'):
+        p = p[2:]
     return p.rstrip('/')
 
 UNITS, PROPOSALS = {}, {}
@@ -71,7 +95,7 @@ for p in paths:
     kind = p[len(LEARN):].split('/')[0]
     if kind not in ('findings', 'notes', 'proposals'):
         continue
-    j = first_version(p)
+    j, first_at = first_version(p)
     if not isinstance(j, dict) or 'id' not in j:
         continue
     if kind == 'proposals':
@@ -83,12 +107,12 @@ for p in paths:
             continue
         text = ' '.join(str(j.get(k) or '') for k in ('observation', 'hypothesis', 'validated_conclusion'))
         ev = [norm(e['path']) for e in j.get('evidence', []) if e.get('type') == 'file_reference' and e.get('path')]
-        UNITS[j['id']] = dict(id=j['id'], kind='finding', task=j.get('task_id'), t=ts(j['created_at']),
+        UNITS[j['id']] = dict(id=j['id'], kind='finding', task=j.get('task_id'), t=avail(j, first_at),
                               scope=[norm(s) for s in j.get('scope', []) if s], ev=ev, text=text, tags=[])
     else:
         c = j.get('content')
         text = c if isinstance(c, str) else json.dumps(c, ensure_ascii=False)
-        UNITS[j['id']] = dict(id=j['id'], kind='note', task=None, t=ts(j['created_at']), scope=[norm(s) for s in j.get('scope', [])],
+        UNITS[j['id']] = dict(id=j['id'], kind='note', task=None, t=avail(j, first_at), scope=[norm(s) for s in j.get('scope', [])],
                               ev=[], text=text, tags=[t.lower() for t in j.get('tags', [])], src=j.get('source_findings', []),
                               status=j.get('status', 'active'))
 
@@ -110,9 +134,12 @@ for u in UNITS.values():
         note_of[f].add(u['id'])
 groups = collections.defaultdict(set)
 for p in PROPOSALS.values():
+    if p.get('status') == 'rejected':
+        continue    # a rejected consolidation is no evidence that the findings share a lesson
     for f in p.get('source_findings', []):
         if f in UNITS:
             groups[p.get('pattern_key') or p['id']].add(f)
+b1 = {}
 for key, members in groups.items():
     ms = sorted((UNITS[m] for m in members), key=lambda u: u['t'])
     for i, u in enumerate(ms):
@@ -122,7 +149,10 @@ for key, members in groups.items():
         rel = {e['id'] for e in earlier}
         for e in earlier:
             rel |= {n for n in note_of[e['id']] if UNITS[n]['t'] < u['t']}
-        Q.append(dict(id='B1:' + u['id'], bench='B1', t=u['t'], task=u['task'], files=sorted(set(u['scope'])), rel=rel))
+        q = b1.setdefault(u['id'], dict(id='B1:' + u['id'], bench='B1', t=u['t'], tasks={u['task']}, files=sorted(set(u['scope'])), rel=set()))
+        q['rel'] |= rel
+Q.extend(b1.values())
+KNOWN_TASKS = {u['task'] for u in UNITS.values() if u.get('task')}
 ID_RE = re.compile(r'(finding\.20\d\d-\d\d-\d\d\.[0-9a-f]+|learning-note\.20\d\d-\d\d-\d\d\.[0-9a-f]+|proposal\.20\d\d-\d\d-\d\d\.[0-9a-f]+)')
 by_hash = {c['h']: c for c in COMMITS}
 for block in git('log', args.ref, '--no-merges', '--format=@@%H|%at%n%B').split('@@')[1:]:
@@ -133,16 +163,21 @@ for block in git('log', args.ref, '--no-merges', '--format=@@%H|%at%n%B').split(
     if not cited or not c:
         continue
     files = sorted(f for f in c['files'] if CODE.match(f) and not f.startswith('docs/dogfood'))
+    # The citing commit's own task(s): units of those tasks are neither candidates nor relevant.
+    tasks = {t for t in KNOWN_TASKS if re.search(r'(?<![A-Za-z0-9-])' + re.escape(t) + r'(?![A-Za-z0-9])', body)}
     rel = set()
     for cid in cited:
         ids = [f for f in PROPOSALS.get(cid, {}).get('source_findings', [])] if cid.startswith('proposal.') else [cid]
-        rel |= {i for i in ids if i in UNITS and UNITS[i]['t'] < at - 3600}
+        rel |= {i for i in ids if i in UNITS and UNITS[i]['t'] < at - 3600 and UNITS[i]['task'] not in tasks}
     if files and rel:
-        Q.append(dict(id='B2:' + h[:10], bench='B2', t=at, task=None, files=files, rel=rel))
-Q.sort(key=lambda q: q['t'])
+        Q.append(dict(id='B2:' + h[:10], bench='B2', t=at, tasks=tasks, files=files, rel=rel,
+                      base=git('rev-parse', f'{h}^').strip()))
+Q.sort(key=lambda q: (q['t'], q['id']))
+assert len({q['id'] for q in Q}) == len(Q), 'duplicate query ids'
 for i, q in enumerate(Q):
     q['split'] = 'dev' if i < int(len(Q) * (1 - args.holdout)) else 'holdout'
-    q['base'] = next((c['h'] for c in reversed(COMMITS) if c['t'] < q['t']), None)
+    if 'base' not in q:   # B1: the last commit on the ref before the finding existed
+        q['base'] = next((c['h'] for c in reversed(COMMITS) if c['t'] < q['t']), None)
 
 # ------------------------------------------------------------------ per-query code graph (agent-map snapshot)
 KIND_W = dict(extends=1.0, implements=1.0, overrides=0.9, instantiates=0.8, calls=0.7, references_type=0.6, property_access=0.4)
@@ -209,7 +244,7 @@ def neighbours(q, depth):
 def corpus(q, curated):
     out = []
     for u in UNITS.values():
-        if u['t'] >= q['t'] or (q['task'] and u['task'] == q['task']):
+        if u['t'] >= q['t'] or (u['task'] and u['task'] in q['tasks']):
             continue
         if curated and (u['kind'] != 'note' or u.get('status') not in (None, 'active')):
             continue
@@ -387,6 +422,9 @@ STRATEGIES = {
     'rrf_lsa_adaptive': lambda S, q, U: adaptive(rrf(S, ['exact_scope', 'graph_d2', 'cochange', 'terms', 'lsa'])),
 }
 
+if not HAVE_LSA:
+    STRATEGIES = {k: v for k, v in STRATEGIES.items() if 'lsa' not in k}
+
 def metrics(rank, rel, budget_tokens=(1000, 2000)):
     ids = [x[1] for x in rank]
     out = {}
@@ -423,11 +461,10 @@ def run(curated):
         if not rel:
             continue
         t0 = time.perf_counter(); S = signals(q, units); tsig = time.perf_counter() - t0
+        S2 = signals(q, units)   # a second, independent computation for the determinism check
         for name, fn in STRATEGIES.items():
-            if name.startswith('baseline_production') and not curated and False:
-                continue
             t1 = time.perf_counter(); r = fn(S, q, units); dt = time.perf_counter() - t1 + tsig
-            r2 = fn(signals(q, units), q, units) if name in ('terms', 'rrf_equal_lsa', 'graph_d2') else r
+            r2 = fn(S2, q, units)
             hashes[name].append([x[1] for x in r] == [x[1] for x in r2])
             m = metrics(r, rel)
             timings[name] += dt
@@ -452,9 +489,11 @@ def bootstrap(per_q, name, metric='r5', n=2000):
     rng = random.Random(1); bs = sorted(sum(v[rng.randrange(len(v))] for _ in v) / len(v) for _ in range(n))
     return sum(v) / len(v), bs[int(0.025 * n)], bs[int(0.975 * n)]
 
-report = dict(ref=args.ref, units=len(UNITS), queries=len(Q), lsa=HAVE_LSA, snapshots=not args.no_snapshots, corpora={},
+report = dict(ref=args.ref, availability=args.availability, units=len(UNITS), queries=len(Q), b1=sum(q['bench'] == 'B1' for q in Q), b2=sum(q['bench'] == 'B2' for q in Q),
+              dev=sum(q['split'] == 'dev' for q in Q), holdout=sum(q['split'] == 'holdout' for q in Q),
+              lsa=HAVE_LSA, snapshots=not args.no_snapshots, corpora={},
               curated_notes=sum(1 for u in UNITS.values() if u['kind'] == 'note'))
-cols = ['r5', 'r10', 'p5', 'fp5', 'mrr', 'ndcg10', 'r@1000tok', 'r@2000tok', 'tok5', 'returned']
+cols = ['r5', 'r10', 'p5', 'fp5', 'mrr', 'ndcg10', 'r@1000tok', 'r@2000tok', 'tok5', 'returned', 'explained']
 for corpus_name, curated in (('raw', False), ('curated', True)):
     results, per_q, timings, hashes = run(curated)
     c = report['corpora'][corpus_name] = {}
@@ -470,7 +509,8 @@ for corpus_name, curated in (('raw', False), ('curated', True)):
 if args.json:
     print(json.dumps(report, indent=1, default=str))
     sys.exit(0)
-print(f"ref={args.ref} units={report['units']} queries={report['queries']} lsa={'on' if HAVE_LSA else 'off (numpy/scikit-learn missing)'} "
+print(f"ref={args.ref} availability={args.availability} units={report['units']} queries={report['queries']} (B1 {report['b1']}, B2 {report['b2']}; "
+      f"dev {report['dev']}, holdout {report['holdout']}) lsa={'on' if HAVE_LSA else 'off (numpy/scikit-learn missing)'} "
       f"snapshots={'per query' if report['snapshots'] else 'OFF (current map: leaks future code)'}")
 for corpus_name, c in report['corpora'].items():
     if not c['all']:

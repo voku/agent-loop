@@ -1,82 +1,102 @@
-# Learning-retrieval lab, rounds 1 and 2 (2026-12-02, #457, GH-457-G)
+# Learning-retrieval lab (2026-12-02, #457, GH-457-G)
 
 **Question:** which strategy finds the past learnings that matter for a planned change, and how does today's Recall compare? The maintainer asked for graph-based learning discovery to be explored against alternatives, with temporal leakage removed and negative results recorded.
 
 **Reproduce:**
 
 ```bash
-python3 tools/learning-retrieval/lab.py --repo . --ref 531a13d039c615e1635f4c8518b42dcfd58d688c
+python3 tools/learning-retrieval/lab.py --repo . --ref 531a13d039c615e1635f4c8518b42dcfd58d688c                         # availability=ref
+python3 tools/learning-retrieval/lab.py --repo . --ref 531a13d039c615e1635f4c8518b42dcfd58d688c --availability created  # local workspace view
 ```
 
-- Round 2 below ran at `origin/main` = `531a13d0`, with numpy 2.1.3 and scikit-learn 1.5.2 for LSA.
-- The first run builds one agent-map snapshot per query, about 10 s each; later runs read the cache and take about 20 s.
+- Both ran at `origin/main` = `531a13d0`, with numpy 2.1.3 and scikit-learn 1.5.2 for LSA.
+- The first run builds one agent-map snapshot per query (about 10 s each). With a warm cache a run takes about 20 s, plus the Git history walk.
 - `tools/learning-retrieval/README.md` defines the inputs, the ground truths and the metrics.
 
-## Data
+## How the numbers changed while the lab was hardened
 
-- **Learning units:** 111 (findings and notes, each in its first committed version).
-- **Queries:** 28.
-  - **B1, pattern recurrence (15):** findings of different tasks that a proposal groups under one `pattern_key`. Input is the later finding's scope only.
-  - **B2, citation (13):** commits citing an existing learning id. Input is the commit's changed files.
-- **Split by time:** dev 16, holdout 12.
-- **Code graph:** per query, at the commit before the query time.
-- **Production comparison:** 8 published notes, the corpus production Recall serves.
+The changes below are recorded so that the first numbers in #457 are not reused.
 
-## Round 1 (issue comment 7336489632): leakage found
+| Round | Change | Effect |
+|---|---|---|
+| 1 (issue comment 7336489632) | **Leakage:** citing commit subjects were input; the subject alone finds the cited unit at R@5 0.58. | Subjects removed. |
+| 1 | **Leakage:** the code graph was today's map. | Rebuilt per query at the commit before the query. |
+| 1 | **Overfitting:** fusion weights tuned on dev scored R@5 0.19 on holdout, against 0.36 with equal weights. | Only untuned fusions are kept. |
+| 2 (correctness review) | **Duplicate B1 queries:** a finding in several proposal groups became several queries, one of them in both dev and holdout. 28 queries were really 24. | One query per finding, ids asserted unique. |
+| 2 | **Old unit versions:** units were read at their post-move version, 47 of 112 of them, with redacted text and a renamed task id. | First committed version, following renames. |
+| 2 | **Same-task citations:** B2 citing commits could cite their own task's findings. | The commit's tasks are excluded. |
+| 2 | **Hollow determinism check:** 13 of 16 strategies were not really rechecked. | Every strategy now reruns on independently recomputed signals. |
+| 2 | **Rejected proposals** counted as ground truth. | Left out. |
+| 3 | **Availability:** a finding counted as available from its `created_at`, but many findings reached `main` days to weeks later. | Default now: available once committed on the ref. |
 
-- **Citing subjects leak.** A citing commit's subject alone found the cited unit at Recall@5 0.58, because the subject repeats the learning. Subjects and bodies are no longer input.
-- **The graph came from today's map.** Round 1 used the current map, which leaks future code into past queries. Round 2 rebuilds the graph per query.
-- **B1 inputs included later commits.** Round 1 added commits made during the task. Round 2 uses the planned scope only.
-- **Dev-tuned weights overfit.** A fusion grid-tuned on dev scored Recall@5 0.19 on holdout against 0.36 with equal weights. Round 2 uses no tuned weights.
+## Results
 
-## Round 2 results (raw corpus)
+`all` = all measurable queries. A query is measurable when at least one relevant unit was available at its time. Holdout is the newest 40%.
 
-| Strategy | R@5 all (holdout) | R@10 all | MRR all | R within 1,000 tokens | R within 2,000 tokens | paired vs exact scope (wins/losses) |
+**Corpus `raw` (findings + notes), `--availability=ref`.** 19 queries (B1 10, B2 9), of which 11 are measurable (B1 2, B2 9); holdout 8.
+
+| Strategy | R@5 all | R@5 holdout | R@10 all | MRR all | R within 1,000 tokens | R within 2,000 tokens |
 |---|---|---|---|---|---|---|
-| production Recall (notes only) | **0.00 (0.00)** | 0.00 | 0.00 | 0.00 | 0.00 | 0/13 |
-| random | 0.15 (0.10) | 0.46 | 0.13 | 0.01 | 0.25 | 5/10 |
-| most recent first | 0.31 (0.31) | 0.52 | 0.42 | 0.30 | 0.37 | 8/10 |
-| exact scope prefix | 0.35 (0.19) | 0.39 | 0.31 | 0.26 | 0.38 | baseline |
-| code graph, depth 2 | 0.36 (0.19) | 0.45 | 0.31 | 0.24 | 0.39 | 1/0 |
-| co-change | 0.41 (0.28) | 0.54 | 0.32 | 0.24 | 0.45 | 4/0 |
-| **domain terms of planned files (BM25)** | **0.62 (0.42)** | 0.72 | 0.52 | **0.52** | **0.64** | 12/2 |
-| terms widened by graph neighbours | 0.58 (0.47) | 0.79 | 0.52 | 0.52 | 0.59 | 11/3 |
-| local LSA | 0.59 (0.44) | **0.80** | 0.55 | 0.46 | 0.60 | 13/3 |
-| exact scope first, then terms | 0.51 (0.19) | 0.67 | 0.42 | 0.33 | 0.54 | 5/0 |
-| RRF, equal weights (scope, graph, co-change, terms) | 0.58 (0.40) | 0.67 | 0.49 | 0.35 | 0.59 | 9/0 |
-| **RRF, equal weights + LSA** | **0.63 (0.49)** | 0.69 | **0.57** | 0.46 | 0.64 | **11/0** |
-| RRF + LSA + recency | 0.60 (0.47) | 0.73 | 0.54 | 0.49 | 0.62 | 10/0 |
-| RRF + LSA, MMR diversity | 0.50 (0.26) | 0.65 | 0.55 | 0.42 | 0.51 | 6/0 |
-| RRF + LSA, adaptive cut | 0.63 (0.49) | 0.69 | 0.57 | 0.46 | 0.64 | 11/0, **half the units returned** (21 vs 40) |
+| production Recall (published notes only) | **0.00** | 0.00 | 0.00 | 0.00 | 0.00 | 0.00 |
+| most recent first | 0.18 | 0.13 | 0.33 | 0.18 | 0.09 | 0.18 |
+| exact scope prefix | 0.09 | 0.06 | 0.18 | 0.15 | 0.09 | 0.18 |
+| code graph, depth 2 | 0.09 | 0.06 | 0.27 | 0.16 | 0.05 | 0.18 |
+| co-change | 0.14 | 0.13 | 0.35 | 0.16 | 0.05 | 0.23 |
+| domain terms of planned files (BM25) | 0.38 | 0.46 | 0.44 | 0.28 | 0.33 | 0.41 |
+| terms + graph-neighbour terms | **0.52** | 0.58 | 0.62 | 0.33 | 0.33 | 0.46 |
+| local LSA | 0.50 | **0.63** | **0.68** | **0.36** | 0.33 | 0.44 |
+| exact scope first, then terms | 0.09 | 0.06 | 0.35 | 0.20 | 0.09 | 0.18 |
+| RRF equal weights + LSA | 0.38 | 0.46 | 0.62 | 0.28 | 0.24 | 0.41 |
+| RRF + LSA + recency | 0.44 | 0.42 | 0.62 | 0.24 | 0.23 | 0.50 |
+| RRF + LSA, MMR diversity | 0.12 | 0.10 | 0.50 | 0.24 | 0.09 | 0.20 |
 
-- **Bootstrap 95% CI of R@5:**
-  - exact scope: [0.20, 0.51]
-  - terms: [0.46, 0.77]
-  - RRF + LSA: [0.47, 0.77]
-  - random: [0.04, 0.27]
-- **Determinism:** every strategy gives identical rankings on a second run. LSA uses a fixed seed.
-- **Runtime:** about 40 ms per query for all signals together, in Python, with a warm snapshot cache.
+**Corpus `raw`, `--availability=created`.** 21 measurable queries (B1 10, B2 11); holdout 9.
+
+| Strategy | R@5 all | R@5 holdout | R@10 all | MRR all | R within 1,000 tokens | R within 2,000 tokens | paired vs exact scope |
+|---|---|---|---|---|---|---|---|
+| production Recall | **0.00** | 0.00 | 0.00 | 0.00 | 0.00 | 0.00 | 0/7 |
+| most recent first | 0.29 | 0.11 | 0.56 | 0.31 | 0.26 | 0.36 | 4/5 |
+| exact scope prefix | 0.25 | 0.06 | 0.32 | 0.24 | 0.18 | 0.30 | baseline |
+| code graph, depth 2 | 0.27 | 0.06 | 0.39 | 0.22 | 0.16 | 0.32 | 1/0 |
+| co-change | 0.29 | 0.11 | 0.47 | 0.23 | 0.16 | 0.34 | 2/0 |
+| **domain terms (BM25)** | **0.61** | 0.46 | 0.71 | 0.48 | **0.48** | **0.63** | 10/1 |
+| terms + graph-neighbour terms | 0.54 | 0.46 | **0.80** | 0.48 | 0.48 | 0.56 | 9/2 |
+| local LSA | 0.58 | **0.50** | 0.75 | **0.51** | 0.44 | 0.60 | 11/2 |
+| exact scope first, then terms | 0.47 | n/a | n/a | n/a | n/a | n/a | 5/0 |
+| **RRF equal weights + LSA** | 0.59 | 0.46 | 0.67 | 0.49 | 0.47 | 0.62 | **9/0** |
+| RRF + LSA, adaptive cut | 0.59 | 0.46 | 0.67 | 0.49 | 0.47 | 0.62 | 9/0, **21 units instead of 38** |
+| RRF + LSA, MMR diversity | 0.45 | 0.19 | 0.64 | 0.49 | 0.39 | 0.47 | 6/0 |
+
+Further run facts:
+- **Bootstrap 95% CI of R@5 (created):**
+  - exact scope: [0.10, 0.44]
+  - terms: [0.43, 0.79]
+  - RRF + LSA: [0.39, 0.78]
+  - random: [0.02, 0.28]
+- **Determinism:** every strategy ranks identically when rerun on independently recomputed signals, and three full runs with different `PYTHONHASHSEED` values gave byte-identical JSON apart from the timings.
+- **Runtime:** about 35–45 ms per query for all signals together, in Python, with a warm snapshot cache.
 
 ## What this means
 
-1. **Production Recall delivered nothing relevant in all 28 cases.** It serves only published notes, and at each query time no note existed that was derived from the relevant findings. The knowledge was there, as findings, but never reached the agent. This is the largest gap, and it is about the curation path (findings → notes), not ranking.
-2. **The path scope is a weak primary key.** Domain terms of the planned files nearly double recall at top 5, and also at a **constant token budget** (0.52 against 0.26 within 1,000 tokens), so the gain is not just more context.
-3. **Giving exact scope precedence hurts.** "Scope first, then terms" falls back to the scope baseline on holdout (0.19). Scope should be one signal in an equal fusion, not a gate.
-4. **The code graph adds almost nothing as a ranking signal once it is historically correct** (0.36 against 0.35). The small gain in round 1 came partly from future code. Graph-widened vocabulary helps R@10 and holdout R@5 a little; otherwise the graph is not worth a dependency for this purpose.
-5. **Equal-weight fusion with local LSA is the most robust choice.** It never loses against exact scope (11/0) and has the best MRR. The adaptive cut keeps its recall with half the units, so it cuts context without losing relevant learnings.
+1. **Production Recall delivered nothing relevant in any measurable case,** under both availability views. It serves published notes only, and no note derived from the relevant findings existed at the query time. The knowledge existed as findings and never reached the agent. The largest gap is the curation path (Finding → Note) and what Recall is allowed to serve, not ranking.
+2. **Domain vocabulary beats paths.** Terms of the planned files, or local LSA, find two to five times more relevant learnings than the exact scope prefix. This also holds at a **constant token budget**: within 1,000 tokens, 0.48 against 0.18 (created view). The gain is not just more context.
+3. **Giving exact scope precedence is the worst choice.** "Scope first, then terms" stays at the scope baseline on holdout. Scope is one weak signal and should not be a gate.
+4. **The historically correct code graph adds nothing as a ranking signal** (0.09 or 0.27, equal to scope). Graph-neighbour terms help R@10 and, in the ref view, R@5. The graph's value here is vocabulary widening, not ranking.
+5. **Fusion is robust, not best.** Equal-weight RRF with LSA never loses against scope (9/0), but plain terms or LSA alone rank higher in the ref view. Fusion averages away the stronger signals when the weaker ones are noise. The adaptive cut halves the units at the same recall.
 6. **Negative results:**
-   - MMR diversity reduces recall.
-   - Recency helps citations (B2) and hurts pattern recurrence (B1), so it is roughly neutral overall.
-   - Reverse dependencies alone, and exact class names in learning text, were useless (round 1).
+   - MMR diversity lowers recall in both views.
+   - Recency helps citations and hurts pattern recurrence.
    - Dev-tuned weights overfit (round 1).
+   - Exact class names and reverse dependencies alone were useless (round 1).
 
 ## Limits
 
-- **Small sample:** 28 queries from one repository; the confidence intervals overlap partly.
-- **Bias towards text strategies:** B1 groups were formed by people or reviews reading the texts. B2 citations are independent of that and point the same way (terms 0.33 against scope 0.19 at R@5).
-- **B2 inputs come after the fact:** they are the commit's own change set, not a planned scope.
-- **No pretrained embeddings:** `huggingface.co` is refused by this environment's proxy. LSA trained on the local corpus is the stand-in.
-- **No effect measured on later tasks:** whether a retrieved learning changes a later agent's decision or result needs #457 Stage B, a treatment/control run on independent tasks with the oracle written first.
+- **Very small sample.** 11 or 21 measurable queries from one repository, with wide intervals; in the ref view only 2 B1 queries remain. This shows a consistent direction, not a size of effect.
+- **Bias towards text strategies.** B1 groups were formed by people or reviews reading the texts. B2 citations are independent and point the same way.
+- **B2 inputs come after the fact:** they are the commit's change set, not a planned scope.
+- **B1 inputs assume the finding's scope was planned.** The scope is recorded with the finding.
+- **No pretrained embeddings:** `huggingface.co` is refused by this environment's proxy. LSA trained per query on the local corpus is the stand-in, and its similarity stays advisory.
+- **No effect on later tasks measured.** Whether a retrieved learning changes a later agent's decision or result needs #457 Stage B: a treatment/control run on independent tasks with the oracle written first.
 
 ## Connected-knowledge probes (round 1, same data)
 
