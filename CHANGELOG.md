@@ -1,5 +1,14 @@
 ## [Unreleased]
 
+## [0.21.7] - 2026-12-02
+
+### Performance
+
+Read projections over a long-lived project no longer redo the same work for every task. On a downstream checkout with 236 Runs, `RunManifestProjector::projectMany()` dropped from 13.1 s to 5.4 s in one measurement and from 10 s to 8.5 s in a later one; most of what remains is candidate-drift and implementation-snapshot hashing, which this release does not change.
+
+- `ProjectLayout` parses the init config's `paths` section once per distinct file content (`InitWorkflowPaths`). Every state location resolves through it, and the full `InitConfigLoader::load()` ran almost 5,000 times per projection. An edited config has different bytes and is parsed again, so no lookup returns a stale answer. `InitConfigLoader` reads the section through the same key list.
+- `RunManifestProjector::projectMany()` resolves the sessions and board roots, including their symbolic-link tree checks, once per batch, as it already did for the Session list and Map readiness. Single-task `project()` calls stay fresh.
+
 ### Fixed
 
 - A `run.json` whose `execution_anchor` names no revision a `carried_revisions` entry continued from, or names one with a different `contract_source` than that entry's `from_contract_source`, no longer loads. Before, `GovernedRunStore` checked only that the anchor revision lay between 1 and the last entry's `from_contract_revision` and never compared its source. Every `run.json` a released writer produced passes the check, including one whose anchor lands on a later entry because its first continuation found no execution plan, so only hand-edited documents are newly refused. `GovernedRunStore::readAt()` reads a `run.json` at a given path with those same checks, and `workflow retention report` uses it, so a current or history Run is reported `invalid_run_identity_or_schema` exactly when the store refuses it. Before, the report called `valid` a document with an explicit null `carried_revisions` or `execution_anchor`, an invalid carried entry, an anchor without a matching source, or an absolute `learning_root`. Malformed JSON is still reported as `malformed_run_document`, and the strict RFC3339 check of `prepared_at` stays the report's own (#1358).

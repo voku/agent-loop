@@ -71,6 +71,9 @@ final class RunManifestProjector
 
     private ?MapReadiness $batchMapReadiness = null;
 
+    /** @var array<'sessions'|'board', string>|null layout roots (and their symlink checks) resolved once per batch */
+    private ?array $batchLayoutRoots = null;
+
     /**
      * @param (Closure(GovernedRun): ?RunLearningDecision)|null $learningDecisionFinder reads the Run's
      *        Learning decision from its store; a test passes its own to count the reads (#1350)
@@ -100,6 +103,7 @@ final class RunManifestProjector
         $this->batchArtifactCache = [];
         $this->batchSessionsByTask = null;
         $this->batchMapReadiness = null;
+        $this->batchLayoutRoots = [];
 
         try {
             $manifests = [];
@@ -113,7 +117,24 @@ final class RunManifestProjector
             $this->batchArtifactCache = null;
             $this->batchSessionsByTask = null;
             $this->batchMapReadiness = null;
+            $this->batchLayoutRoots = null;
         }
+    }
+
+    /** @param 'sessions'|'board' $kind */
+    private function layoutRoot(string $kind): string
+    {
+        if ($this->batchProjectionActive && isset($this->batchLayoutRoots[$kind])) {
+            return $this->batchLayoutRoots[$kind];
+        }
+
+        $layout = new ProjectLayout($this->rootPath);
+        $root = $kind === 'sessions' ? $layout->sessionsRoot() : $layout->boardRoot();
+        if ($this->batchProjectionActive) {
+            $this->batchLayoutRoots[$kind] = $root;
+        }
+
+        return $root;
     }
 
     public function project(string $taskId): RunManifest
@@ -293,7 +314,7 @@ final class RunManifestProjector
      */
     private function sessionForTask(string $taskId, ?GovernedRun $run, array &$disagreements): ?Session
     {
-        $root = (new ProjectLayout($this->rootPath))->sessionsRoot();
+        $root = $this->layoutRoot('sessions');
         if (!is_dir($root)) {
             return null;
         }
@@ -416,7 +437,7 @@ final class RunManifestProjector
         ?Session $session,
         array &$disagreements,
     ): array {
-        $boardRoot = (new ProjectLayout($this->rootPath))->boardRoot();
+        $boardRoot = $this->layoutRoot('board');
         try {
             $resolver = new BoardContextResolver();
             $resolution = $resolver->resolveOptionalWithProvenance($boardRoot);
