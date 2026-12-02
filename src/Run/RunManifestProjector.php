@@ -563,7 +563,24 @@ final class RunManifestProjector
                 );
                 $claim = $card->claim;
                 $held = $claim !== null && !$claim->isExpired(new \DateTimeImmutable());
-                if ($held) {
+                $duplicate = $closedRun
+                    && $context->config->archiveDirectory !== null
+                    && !$context->config->supportsLane(Lane::fromString('DONE'))
+                    && file_exists($context->rootPath . '/' . $context->config->archiveDirectory . '/' . $cardId->toString() . '.md');
+                if ($duplicate) {
+                    // Close would archive the card, and the archive already holds a card with this id: the archive
+                    // refuses every time (KanbanLaneSynchronizer), so close is no repair here (#1408),
+                    // whoever holds the card: the synchronizer checks the duplicate before the claim.
+                    $disagreements[] = [
+                        'code' => 'board.active_after_run_complete',
+                        'owner' => 'agent-kanban',
+                        'message' => $message . sprintf(
+                            ': an archived card with this id already exists in %s, so archiving this card would fail; '
+                            . 'a human decides which card file is the real one.',
+                            $context->config->archiveDirectory,
+                        ),
+                    ];
+                } elseif ($held) {
                     // workflow close never moves a card someone holds (#1406): the holder's step comes first.
                     // Close only reconciles a closed Run (#1408): it is named only then.
                     $disagreements[] = [
@@ -576,23 +593,6 @@ final class RunManifestProjector
                             $boardSelector,
                             escapeshellarg($claim->actor),
                             $closedRun ? sprintf(' before agent-loop workflow close %s --status done moves it on', $taskId) : '',
-                        ),
-                    ];
-                } elseif (
-                    $closedRun
-                    && $context->config->archiveDirectory !== null
-                    && !$context->config->supportsLane(Lane::fromString('DONE'))
-                    && file_exists($context->rootPath . '/' . $context->config->archiveDirectory . '/' . $cardId->toString() . '.md')
-                ) {
-                    // Close would archive the card, and the archive already holds a card with this id: the archive
-                    // refuses every time (KanbanLaneSynchronizer), so close is no repair here (#1408).
-                    $disagreements[] = [
-                        'code' => 'board.active_after_run_complete',
-                        'owner' => 'agent-kanban',
-                        'message' => $message . sprintf(
-                            ': an archived card with this id already exists in %s, so archiving this card would fail; '
-                            . 'a human decides which card file is the real one.',
-                            $context->config->archiveDirectory,
                         ),
                     ];
                 } elseif ($closedRun) {

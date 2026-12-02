@@ -253,6 +253,33 @@ final class WorkflowCloseKanbanReconciliationTest extends TestCase
         self::assertStringNotContainsString('workflow close', $this->activeAfterRunComplete()['message']);
     }
 
+    /** The duplicate comes first, as in the synchronizer: a release would not let the close archive it either. */
+    public function testAHeldDuplicateOfAnArchivedCardNamesNoReleaseBeforeACloseThatCannotWork(): void
+    {
+        self::assertSame(0, $this->frontDoor('enter'), 'enter');
+        $this->finish();
+        copy($this->archivePath(), $this->cardPath());
+        $this->rewriteLane('VERIFY');
+        file_put_contents($this->cardPath(), preg_replace(
+            '/^(- \*\*Status:\*\* [^\n]*\n)/m',
+            "$1- **Claim:** someone-else|claimed=2026-12-01T12:00:00+00:00|expires=-|rev=" . str_repeat('0', 64) . "\n",
+            (string) file_get_contents($this->cardPath()),
+            1,
+        ));
+        self::assertStringContainsString('someone-else', (string) file_get_contents($this->cardPath()));
+
+        $disagreement = $this->activeAfterRunComplete();
+        self::assertArrayNotHasKey('repair_action', $disagreement);
+        self::assertStringContainsString('an archived card with this id already exists', $disagreement['message']);
+        self::assertStringNotContainsString('workflow close', $disagreement['message']);
+
+        [$exit, $payload] = $this->closeJson();
+        self::assertSame(0, $exit);
+        self::assertStringContainsString('an archived card with this id already exists', (string) $payload['board']['warning']);
+        self::assertNull($payload['board']['repair_action']);
+        self::assertSame('none', $payload['next_action']);
+    }
+
     /** @return array<string, mixed> */
     private function activeAfterRunComplete(): array
     {
