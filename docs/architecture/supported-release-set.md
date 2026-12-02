@@ -15,6 +15,13 @@ run; this page is its human projection.
 
 ## Portable engineering skills consumer
 
+`voku/agent-loop` now requires `voku/agent-skills` and projects the skills its
+guidance references by default (`FirstPartyPackageCatalog::AGENT_SKILLS_EXPORTS`,
+#1423). The rest of the catalog is opt-in through the setup wizard (`init.json`
+`agent_skills`). The release-set dogfood now requires and expects `v0.2.0`
+(`2bdc9f039b88147ea439e2207f136df6df10a766`); the paragraph below is the earlier
+`v0.1.0` evidence for the optional setup.
+
 The installed release-set dogfood now resolves optional `voku/agent-skills`
 through Packagist as a real stable package. The consumer configures
 `vendor/voku/agent-skills/skills` through the existing `extra_skills_roots`
@@ -36,7 +43,8 @@ consumption, behavioral compliance, or engineering benefit.
   "voku/agent-learning": "^0.23.4",
   "voku/agent-map": "^0.26.0",
   "voku/agent-recall-compiler": "^0.29.20",
-  "voku/agent-session": "^0.7.4"
+  "voku/agent-session": "^0.7.4",
+  "voku/agent-skills": "^0.2.0"
 }
 ```
 

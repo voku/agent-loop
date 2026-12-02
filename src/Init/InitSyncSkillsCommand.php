@@ -35,7 +35,7 @@ final readonly class InitSyncSkillsCommand
         $config = (new InitConfigLoader($this->rootPath))->load(
             $requestedConfig ?? (is_file($canonicalConfig) ? $layout->display($canonicalConfig) : null),
         );
-        foreach ($config['warnings'] as $warning) {
+        foreach ([...$config['warnings'], ...$config['agent_skills_ignored']] as $warning) {
             echo $warning . "\n";
         }
 

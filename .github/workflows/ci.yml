@@ -252,13 +252,6 @@ jobs:
       - name: Assert exact source checkout
         shell: bash
         run: test "$(git rev-parse HEAD)" = "$CI_EXACT_HEAD"
-      - name: Checkout pinned first-party engineering skills
-        uses: actions/checkout@v7
-        with:
-          repository: voku/agent-skills
-          ref: 2d90a9d2a755ee6dd53f5f4ed892655528170e84
-          path: build/agent-skills-source
-          persist-credentials: false
       - uses: shivammathur/setup-php@v2
         with:
           php-version: '8.3'
@@ -418,14 +411,14 @@ jobs:
           cd "${consumer}"
           php vendor/bin/agent-loop init install-assets \
             --agent=all \
-            --extra-skills-root="${GITHUB_WORKSPACE}/build/agent-skills-source/skills"
+            --extra-skills-root=vendor/voku/agent-skills/skills
           test ! -e .codex/hooks/context.php
           relocated_claude_config="${RUNNER_TEMP}/agent-loop-assets-user-claude"
           rm -rf "${relocated_claude_config}"
           CLAUDE_CONFIG_DIR="${relocated_claude_config}" php vendor/bin/agent-loop init install-assets \
             --agent=claude \
             --with-hooks \
-            --extra-skills-root="${GITHUB_WORKSPACE}/build/agent-skills-source/skills"
+            --extra-skills-root=vendor/voku/agent-skills/skills
           test -f .claude/settings.json
           test -f .claude/hooks/context.php
           test -f .claude/hooks/pre_tool_use_policy.php
@@ -486,7 +479,7 @@ jobs:
           php vendor/bin/agent-loop init install-assets \
             --agent=codex \
             --with-hooks \
-            --extra-skills-root="${GITHUB_WORKSPACE}/build/agent-skills-source/skills"
+            --extra-skills-root=vendor/voku/agent-skills/skills
           test -f .codex/hooks/context.php
           test -f .codex/skills/php-static-analysis/SKILL.md
           test -f .codex/skills/linux-strace/SKILL.md
