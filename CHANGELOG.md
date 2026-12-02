@@ -12,6 +12,8 @@
   - Upgrade note: a task closed before this version whose card sits in `VERIFY` on such a board with an archive is now reported, and `workflow status`/`finish` name the close that archives it (`host_work`) where they said `none` before. `finish` closes through `workflow close` but does not print its board lines; a refusal shows up through `workflow status`.
   - `KanbanLaneSynchronizer::synchronizeWorkStart()`'s second parameter is now the executing agent (`$executingActor`), whose own claim does not hold the card back.
 
+- `finish` now names the next Learning step for a new Finding that is not classified yet (#457). For a Run whose Learning decision is `findings_recorded`, `optional_follow_ups` lists a `finding_classify` entry (`finding_ids`, `requires`, `command_template: agent-loop learn finding-classify <finding-id> <classification> [--pattern-key KEY --given TEXT --when TEXT --then TEXT | --from-proposal ID]`, a template the host fills, since the classification and its promotion metadata are a judgement, `skill: agent-learning-consumer`) for each Finding of that decision for which agent-learning's `FindingIntakeProjector` offers the `classify` action. Before, such a Finding got no follow-up, so the path from a Finding to a LearningNote ended silently (observed in AmysEcho). Findings classified `ADD_LEARNING_NOTE` keep the `learning_note` follow-up; other classifications and other decisions get none. Nothing is classified automatically.
+
 ## [0.21.9] - 2026-12-02
 
 ### Dependencies
