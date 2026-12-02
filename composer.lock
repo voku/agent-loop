@@ -1031,7 +1031,8 @@
                 "issues": "https://github.com/voku/agent-graph/issues",
                 "source": "https://github.com/voku/agent-graph"
             },
-            "time": "2026-11-18T22:31:35+00:00"
+            "time": "2026-11-18T22:31:35+00:00",
+            "published-time": "2026-11-18T22:38:11+00:00"
         },
         {
             "name": "voku/agent-kanban",
@@ -1102,16 +1103,16 @@
         },
         {
             "name": "voku/agent-learning",
-            "version": "0.23.4",
+            "version": "0.23.6",
             "source": {
                 "type": "git",
                 "url": "https://github.com/voku/agent-learning.git",
-                "reference": "2cfe3588815f8e040f42d4c527ae78678bb3dee0"
+                "reference": "d0a0587e92dc619b105a5cb9d3343243aa94b286"
             },
             "dist": {
                 "type": "zip",
-                "url": "https://api.github.com/repos/voku/agent-learning/zipball/2cfe3588815f8e040f42d4c527ae78678bb3dee0",
-                "reference": "2cfe3588815f8e040f42d4c527ae78678bb3dee0",
+                "url": "https://api.github.com/repos/voku/agent-learning/zipball/d0a0587e92dc619b105a5cb9d3343243aa94b286",
+                "reference": "d0a0587e92dc619b105a5cb9d3343243aa94b286",
                 "shasum": ""
             },
             "require": {
@@ -1169,7 +1170,8 @@
                     "type": "github"
                 }
             ],
-            "time": "2026-11-30T11:05:43+00:00"
+            "time": "2026-12-02T10:09:14+00:00",
+            "published-time": "2026-12-02T10:12:19+00:00"
         },
         {
             "name": "voku/agent-map",
@@ -6270,5 +6272,5 @@
     "platform-overrides": {
         "php": "8.3.0"
     },
-    "plugin-api-version": "2.9.0"
+    "plugin-api-version": "2.11.0"
 }
