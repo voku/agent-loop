@@ -94,7 +94,18 @@ final class HostLearningNoteFollowUpApplicationTest extends TestCase
         self::assertSame(0, $closed['exit'], json_encode($closed['payload'], JSON_THROW_ON_ERROR));
         self::assertTrue($closed['payload']['complete'] ?? false);
         self::assertSame('none', $closed['payload']['next_action'] ?? null);
-        self::assertSame([], $closed['payload']['optional_follow_ups'] ?? null);
+        $recorded = (new RunLearningDecisionStore(WorkflowLearningRoot::forRun($this->root, $run)))->find($run->runId);
+        self::assertNotNull($recorded);
+        $decisionIds = $recorded->findingIds;
+        self::assertCount(1, $decisionIds);
+        // #457: the new, still unclassified Finding names Learning's classify step instead of ending silently.
+        self::assertSame([[
+            'kind' => 'finding_classify',
+            'finding_ids' => $decisionIds,
+            'requires' => ['classification'],
+            'command' => 'agent-loop learn finding-classify <finding-id>',
+            'skill' => 'agent-learning-consumer',
+        ]], $closed['payload']['optional_follow_ups'] ?? null);
 
         $decision = (new RunLearningDecisionStore($learningRoot))->find($run->runId);
         self::assertNotNull($decision);
@@ -105,7 +116,7 @@ final class HostLearningNoteFollowUpApplicationTest extends TestCase
         self::assertNull($finding->classification);
         self::assertNull($finding->patternKey);
         self::assertNull($finding->validationCase);
-        self::assertSame([], (new HostLearningNoteFollowUpProjector($this->root))->project($taskId));
+        self::assertSame('finding_classify', (new HostLearningNoteFollowUpProjector($this->root))->project($taskId)[0]['kind']);
         (new FindingClassifier())->classify(
             root: $learningRoot,
             findingId: $findingId,

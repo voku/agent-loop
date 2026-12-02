@@ -1,5 +1,9 @@
 ## [Unreleased]
 
+### Fixed
+
+- `finish` now names the next Learning step for a new Finding that is not classified yet (#457). For a Run whose Learning decision is `findings_recorded`, `optional_follow_ups` lists a `finding_classify` entry (`finding_ids`, `requires`, `command: agent-loop learn finding-classify <finding-id>`, `skill: agent-learning-consumer`) for each Finding of that decision for which agent-learning's `FindingIntakeProjector` offers the `classify` action. Before, such a Finding got no follow-up, so the path from a Finding to a LearningNote ended silently (observed in AmysEcho). Findings classified `ADD_LEARNING_NOTE` keep the `learning_note` follow-up; other classifications and other decisions get none. Nothing is classified automatically.
+
 ## [0.21.8] - 2026-12-02
 
 ### Added
