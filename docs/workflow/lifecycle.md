@@ -199,7 +199,8 @@ A candidate can also change after build and pre-review validation accepted it,
 before a review has seen it (#1407). While a Run waits at a review stage,
 `pipeline status`, `pipeline stage` and `pipeline run` compare the workspace
 that `--workspace` names. Hosts that know the workspace the Run uses should pass
-it to both `status` and `stage`:
+it to both `status` and `stage`; after `status`, `run` or `submit` with
+`--workspace`, the next `pipeline stage` command carries the same workspace:
 
 - When that workspace no longer holds the governed candidate, `pipeline stage`
   prints no review prompt and exits non-zero, and `pipeline status` reports
@@ -207,8 +208,8 @@ it to both `status` and `stage`:
 - For an in-scope change (`workspace_candidate` set) the next step is
   `agent-loop pipeline recover <task-id> --candidate <observed> --workspace <path>`.
   Recovery reopens build once, as it does at `verify`. A repeated identical
-  recover returns the same reopened build. Pre-review validation and both
-  reviews then run again for the new candidate.
+  recover returns the same reopened build. Pre-review validation and every
+  review stage of the profile then run again for the new candidate.
 - For any other difference (the base, foreign files, reverted reviewed paths,
   paths outside the scope) the next step is host work: restore the candidate in
   that workspace, or name the workspace that holds it. No recovery is named.

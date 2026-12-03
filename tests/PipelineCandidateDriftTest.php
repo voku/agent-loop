@@ -787,7 +787,10 @@ final class PipelineCandidateDriftTest extends TestCase
         ));
         $this->run->submit($gateway, $build, StageOutcome::COMPLETED, $this->run->candidate(), 'ctx:build-after-review-recovery');
         self::assertSame('pre-review-validation', $this->state()->currentStageId, 'Pre-review validation runs again for the new candidate.');
-        self::assertSame('correctness-review', $gateway->runDeterministicStage('VER-1', 'pre-review-validation', $this->run->workspace)->currentStageId);
+        [$exit, $validated] = $this->pipeline(['run', 'VER-1', '--workspace=' . $this->run->workspace]);
+        self::assertSame(0, $exit, json_encode($validated, JSON_THROW_ON_ERROR));
+        self::assertSame('correctness-review', $validated['current_stage']);
+        self::assertSame('agent-loop pipeline stage VER-1 --workspace ' . escapeshellarg($this->run->workspace), $validated['next_action'], 'pipeline run hands the named workspace on to the review stage.');
         self::assertSame($changed, $this->state()->candidateRevision);
         [$exit, $fresh] = $this->pipeline(['stage', 'VER-1', '--workspace=' . $this->run->workspace]);
         self::assertSame(0, $exit, 'The reviews run again on the recovered candidate.');
@@ -856,6 +859,7 @@ final class PipelineCandidateDriftTest extends TestCase
 
         [, $named] = $this->pipeline(['status', 'VER-1', '--workspace=' . $this->run->workspace]);
         self::assertSame('in_progress', $named['status']);
+        self::assertSame('agent-loop pipeline stage VER-1 --workspace ' . escapeshellarg($this->run->workspace), $named['next_action'], 'The next stage command keeps the named workspace.');
         self::assertNull($named['workspace_candidate']);
         self::assertNull($named['workspace_hint']);
         [$exit, $namedStage] = $this->pipeline(['stage', 'VER-1', '--workspace=' . $this->run->workspace]);

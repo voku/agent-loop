@@ -177,6 +177,8 @@ final readonly class WorkflowPipelineCommand
         } elseif ($currentStageKind === ExecutionStageKind::DETERMINISTIC->value) {
             $nextActionKind = RunPolicyEvaluation::KIND_COMMAND_TEMPLATE;
             $nextAction = "agent-loop pipeline run " . $taskId . ' --workspace "<workspace-with-candidate>"';
+        } else {
+            $nextAction = $this->stageCommand($gateway, $taskId, OptionTokens::value($tokens, 'workspace'));
         }
 
         $contextGuidance = $contextPolicy === "fresh_required" && $projection->attention === null
@@ -756,6 +758,20 @@ final readonly class WorkflowPipelineCommand
             . '; that shows no drift in the workspace the Run uses, which was not compared. ' . $check;
     }
 
+    /**
+     * The next `pipeline stage` command. At a review stage it keeps a workspace the host
+     * already named, so following next_action compares that workspace again instead of
+     * falling back to the owner-checkout hint (#1407).
+     */
+    private function stageCommand(ExecutionGateway $gateway, string $taskId, ?string $candidateWorkspace): string
+    {
+        $command = 'agent-loop pipeline stage ' . $taskId;
+
+        return $candidateWorkspace !== null && $gateway->waitsAtReviewStage($taskId)
+            ? $command . ' --workspace ' . escapeshellarg($candidateWorkspace)
+            : $command;
+    }
+
     private function refuseDriftedStage(string $taskId, string $stageId, ExecutionProjection $projection, string $candidateWorkspace, ?string $recoveryCandidate, ?string $driftHostWork, string $format): int
     {
         $nextAction = $recoveryCandidate !== null ? $this->recoverCommand($taskId, $recoveryCandidate, $candidateWorkspace) : (string) $driftHostWork;
@@ -1004,7 +1020,7 @@ final readonly class WorkflowPipelineCommand
                     $nextActionKind = RunPolicyEvaluation::KIND_COMMAND;
                 }
             } else {
-                $nextAction = "agent-loop pipeline stage " . $taskId;
+                $nextAction = $this->stageCommand(new ExecutionGateway($this->rootPath), $taskId, $candidateWorkspace);
                 $nextActionKind = RunPolicyEvaluation::KIND_HOST_WORK;
             }
         }
