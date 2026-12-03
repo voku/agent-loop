@@ -193,6 +193,35 @@ the wrong content; these cases get host work instead:
   `agent-loop workflow plan <task-id> --by <actor> --supersede --add-scope <path>`.
 - The Run already recorded its Learning decision: start a new Contract revision.
 
+### Before a review stage
+
+A candidate can also change after build and pre-review validation accepted it,
+before a review has seen it (#1407). While a Run waits at a review stage,
+`pipeline status`, `pipeline stage` and `pipeline run` compare the workspace
+that `--workspace` names. Hosts that know the workspace the Run uses should pass
+it to both `status` and `stage`:
+
+- When that workspace no longer holds the governed candidate, `pipeline stage`
+  prints no review prompt and exits non-zero, and `pipeline status` reports
+  `candidate_changed`. Text and JSON of both name the same next step.
+- For an in-scope change (`workspace_candidate` set) the next step is
+  `agent-loop pipeline recover <task-id> --candidate <observed> --workspace <path>`.
+  Recovery reopens build once, as it does at `verify`. A repeated identical
+  recover returns the same reopened build. Pre-review validation and both
+  reviews then run again for the new candidate.
+- For any other difference (the base, foreign files, reverted reviewed paths,
+  paths outside the scope) the next step is host work: restore the candidate in
+  that workspace, or name the workspace that holds it. No recovery is named.
+- Recovery at a review stage is refused while Attention is pending, and when the
+  claimed candidate is not the one the workspace holds.
+
+Without `--workspace` nothing is blocked. The owner checkout can differ from a
+Run worktree that still holds the candidate, so a difference there is only a
+`workspace_hint`. The hint asks for the Run's workspace and names no recovery;
+`status` stays `in_progress` and `stage` still prints the prompt. Such a
+candidate is not checked before the review. `verify` stays the last gate, and
+`pipeline submit` of a review stage does not compare the workspace.
+
 One case is not a changed candidate at all. After a squash merge, the owner
 checkout's committed `HEAD` can hold every reviewed change next to other
 committed work on the same files, such as another task's changelog entry. Loop

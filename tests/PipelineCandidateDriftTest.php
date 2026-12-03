@@ -737,6 +737,199 @@ final class PipelineCandidateDriftTest extends TestCase
         }
     }
 
+    public function testDriftBeforeTheCorrectnessReviewStopsTheStageAndRecoveryReopensBuildOnce(): void
+    {
+        $gateway = $this->reachCorrectnessReview();
+        $reviewed = $this->state()->candidateRevision;
+        file_put_contents($this->run->workspace . '/src/Foo.php', "<?php\nfinal class Foo { public const int VALUE = 2; }\n");
+        $changed = $this->candidate($this->run->workspace);
+        $recover = 'agent-loop pipeline recover VER-1 --candidate ' . $changed . ' --workspace ' . escapeshellarg($this->run->workspace);
+        $statePath = (new ExecutionStateStore($this->run->root))->path('VER-1');
+        $state = file_get_contents($statePath);
+
+        [, $status] = $this->pipeline(['status', 'VER-1', '--workspace=' . $this->run->workspace]);
+        self::assertSame('candidate_changed', $status['status']);
+        self::assertSame($changed, $status['workspace_candidate']);
+        self::assertSame($recover, $status['next_action']);
+        self::assertSame('command', $status['next_action_kind']);
+
+        [$exit, $stage] = $this->pipeline(['stage', 'VER-1', '--workspace=' . $this->run->workspace]);
+        self::assertSame(1, $exit, 'A confirmed drift hands out no review.');
+        self::assertSame('candidate_changed', $stage['status']);
+        self::assertArrayNotHasKey('prompt', $stage);
+        self::assertSame($status['next_action'], $stage['next_action']);
+        self::assertSame($status['next_action_kind'], $stage['next_action_kind']);
+        [$textExit, $text] = $this->pipelineText(['stage', 'VER-1', '--workspace=' . $this->run->workspace]);
+        self::assertSame(1, $textExit);
+        self::assertStringContainsString('Next: ' . $recover, $text, 'Text names the same next step as JSON.');
+        self::assertStringNotContainsString('Stage Prompt', $text);
+        self::assertSame($state, file_get_contents($statePath), 'Routing alone never changes execution state.');
+
+        [$exit, $recovered] = $this->pipeline(['recover', 'VER-1', '--candidate', $changed, '--workspace=' . $this->run->workspace]);
+        self::assertSame(0, $exit, json_encode($recovered, JSON_THROW_ON_ERROR));
+        self::assertSame('build', $recovered['current_stage']);
+        [$exit, $again] = $this->pipeline(['recover', 'VER-1', '--candidate', $changed, '--workspace=' . $this->run->workspace]);
+        self::assertSame(0, $exit);
+        self::assertSame('build', $again['current_stage']);
+        self::assertCount(1, $this->state()->recoveryHistory, 'Repeating the same recovery reopens build once.');
+        self::assertSame($reviewed, $this->state()->recoveryHistory[0]['previous_candidate_revision']);
+
+        $build = $gateway->prepareStage('VER-1', 'build');
+        $gateway->recordStageCandidate(new StageCandidateObservation(
+            $build->taskId,
+            $build->runId,
+            $build->contractRevision,
+            $build->executionPlanDigest,
+            $build->stageId,
+            $build->attempt,
+            $build->candidateRevision,
+            $this->run->candidate(),
+        ));
+        $this->run->submit($gateway, $build, StageOutcome::COMPLETED, $this->run->candidate(), 'ctx:build-after-review-recovery');
+        self::assertSame('pre-review-validation', $this->state()->currentStageId, 'Pre-review validation runs again for the new candidate.');
+        self::assertSame('correctness-review', $gateway->runDeterministicStage('VER-1', 'pre-review-validation', $this->run->workspace)->currentStageId);
+        self::assertSame($changed, $this->state()->candidateRevision);
+        [$exit, $fresh] = $this->pipeline(['stage', 'VER-1', '--workspace=' . $this->run->workspace]);
+        self::assertSame(0, $exit, 'The reviews run again on the recovered candidate.');
+        self::assertSame('correctness-review', $fresh['stage_id']);
+    }
+
+    public function testDriftBeforeTheBlindspotReviewStopsTheStage(): void
+    {
+        $gateway = $this->reachCorrectnessReview();
+        $candidate = $gateway->projection('VER-1')->candidateRevision;
+        $this->run->submit($gateway, $gateway->prepareStage('VER-1', 'correctness-review'), StageOutcome::PASS, $candidate, 'ctx:correctness-before-drift');
+        self::assertSame('blindspot-review', $this->state()->currentStageId);
+        file_put_contents($this->run->workspace . '/src/Foo.php', "<?php\nfinal class Foo { public const int VALUE = 5; }\n");
+        $changed = $this->candidate($this->run->workspace);
+
+        [$exit, $stage] = $this->pipeline(['stage', 'VER-1', '--workspace=' . $this->run->workspace]);
+        self::assertSame(1, $exit);
+        self::assertSame('candidate_changed', $stage['status']);
+        self::assertArrayNotHasKey('prompt', $stage);
+        self::assertSame('agent-loop pipeline recover VER-1 --candidate ' . $changed . ' --workspace ' . escapeshellarg($this->run->workspace), $stage['next_action']);
+
+        [$exit, $recovered] = $this->pipeline(['recover', 'VER-1', '--candidate', $changed, '--workspace=' . $this->run->workspace]);
+        self::assertSame(0, $exit, json_encode($recovered, JSON_THROW_ON_ERROR));
+        self::assertSame('build', $recovered['current_stage']);
+    }
+
+    public function testAnOutOfScopeDriftBeforeAReviewStopsTheStageWithoutANewRecoveryRoute(): void
+    {
+        $this->reachCorrectnessReview();
+        file_put_contents($this->run->workspace . '/README.md', "Unrelated change.\n");
+
+        [, $status] = $this->pipeline(['status', 'VER-1', '--workspace=' . $this->run->workspace]);
+        self::assertSame('candidate_changed', $status['status']);
+        self::assertSame('host_work', $status['next_action_kind']);
+        self::assertStringContainsString('README.md', $status['next_action']);
+        self::assertStringNotContainsString('pipeline recover', $status['next_action']);
+
+        [$exit, $stage] = $this->pipeline(['stage', 'VER-1', '--workspace=' . $this->run->workspace]);
+        self::assertSame(1, $exit);
+        self::assertArrayNotHasKey('prompt', $stage);
+        self::assertSame($status['next_action'], $stage['next_action']);
+        self::assertSame('host_work', $stage['next_action_kind']);
+    }
+
+    public function testAChangedOwnerCheckoutNextToAnUnchangedRunWorktreeIsOnlyAHint(): void
+    {
+        $this->reachCorrectnessReview();
+        file_put_contents($this->run->root . '/src/Foo.php', "<?php\nfinal class Foo { public const int VALUE = 9; }\n");
+        $statePath = (new ExecutionStateStore($this->run->root))->path('VER-1');
+        $state = file_get_contents($statePath);
+
+        [, $status] = $this->pipeline(['status', 'VER-1']);
+        self::assertSame('in_progress', $status['status']);
+        self::assertSame('agent-loop pipeline stage VER-1', $status['next_action']);
+        self::assertNull($status['workspace_candidate']);
+        self::assertIsString($status['workspace_hint']);
+        self::assertStringContainsString('agent-loop pipeline status VER-1 --workspace', $status['workspace_hint']);
+        self::assertStringNotContainsString('pipeline recover', json_encode($status, JSON_THROW_ON_ERROR));
+
+        [$exit, $stage] = $this->pipeline(['stage', 'VER-1']);
+        self::assertSame(0, $exit, 'Without a named workspace the review is not blocked.');
+        self::assertSame('correctness-review', $stage['stage_id']);
+        self::assertArrayHasKey('prompt', $stage);
+        self::assertSame($status['workspace_hint'], $stage['workspace_hint']);
+        self::assertStringNotContainsString('pipeline recover', $stage['next_action']);
+
+        [, $named] = $this->pipeline(['status', 'VER-1', '--workspace=' . $this->run->workspace]);
+        self::assertSame('in_progress', $named['status']);
+        self::assertNull($named['workspace_candidate']);
+        self::assertNull($named['workspace_hint']);
+        [$exit, $namedStage] = $this->pipeline(['stage', 'VER-1', '--workspace=' . $this->run->workspace]);
+        self::assertSame(0, $exit, 'The unchanged Run worktree lets the review start.');
+        self::assertSame('correctness-review', $namedStage['stage_id']);
+        self::assertArrayHasKey('prompt', $namedStage);
+        self::assertSame($state, file_get_contents($statePath));
+    }
+
+    public function testRecoveryAtAReviewStageWaitsForPendingAttention(): void
+    {
+        $gateway = $this->reachCorrectnessReview();
+        $candidate = $gateway->projection('VER-1')->candidateRevision;
+        $this->run->submit($gateway, $gateway->prepareStage('VER-1', 'correctness-review'), StageOutcome::BLOCKED, $candidate, 'ctx:correctness-blocked');
+        self::assertNotNull($this->state()->attention);
+        file_put_contents($this->run->workspace . '/src/Foo.php', "<?php\nfinal class Foo { public const int VALUE = 6; }\n");
+        $statePath = (new ExecutionStateStore($this->run->root))->path('VER-1');
+        $state = file_get_contents($statePath);
+
+        [, $status] = $this->pipeline(['status', 'VER-1', '--workspace=' . $this->run->workspace]);
+        self::assertSame('waiting_for_attention', $status['status']);
+        [$exit, $payload] = $this->pipeline(['recover', 'VER-1', '--candidate', $this->candidate($this->run->workspace), '--workspace=' . $this->run->workspace]);
+        self::assertSame(1, $exit);
+        self::assertStringContainsString('RECOVERY_BLOCKED', $payload['message']);
+        self::assertSame($state, file_get_contents($statePath));
+    }
+
+    public function testRecoveryAtAReviewStageRefusesACandidateTheWorkspaceNoLongerHolds(): void
+    {
+        $this->reachCorrectnessReview();
+        file_put_contents($this->run->workspace . '/src/Foo.php', "<?php\nfinal class Foo { public const int VALUE = 2; }\n");
+        $stale = $this->candidate($this->run->workspace);
+        file_put_contents($this->run->workspace . '/src/Foo.php', "<?php\nfinal class Foo { public const int VALUE = 3; }\n");
+        $statePath = (new ExecutionStateStore($this->run->root))->path('VER-1');
+        $state = file_get_contents($statePath);
+
+        [$exit, $payload] = $this->pipeline(['recover', 'VER-1', '--candidate', $stale, '--workspace=' . $this->run->workspace]);
+        self::assertSame(1, $exit);
+        self::assertStringContainsString('CANDIDATE_MISMATCH', $payload['message']);
+        self::assertSame($state, file_get_contents($statePath));
+        self::assertSame('correctness-review', $this->state()->currentStageId);
+    }
+
+    private function reachCorrectnessReview(): ExecutionGateway
+    {
+        $this->run->remove();
+        $this->run = new VerifyStageRunFixture();
+        $this->run->reachPreReviewWith("<?php\nfinal class Foo { public const int VALUE = 1; }\n", profile: ExecutionProfileName::STANDARD);
+        $gateway = new ExecutionGateway($this->run->root);
+        self::assertSame('correctness-review', $gateway->runDeterministicStage('VER-1', 'pre-review-validation', $this->run->workspace)->currentStageId);
+
+        return $gateway;
+    }
+
+    /**
+     * @param list<string> $arguments
+     * @return array{0: int, 1: string}
+     */
+    private function pipelineText(array $arguments): array
+    {
+        $level = ob_get_level();
+        ob_start();
+        try {
+            $exit = (new WorkflowPipelineCommand($this->run->root))->run($arguments);
+            $output = (string) ob_get_clean();
+        } finally {
+            while (ob_get_level() > $level) {
+                ob_end_clean();
+            }
+        }
+
+        return [$exit, $output];
+    }
+
     /** @return array{gate: string, detail: string} */
     private function closeFailure(): array
     {
