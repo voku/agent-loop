@@ -38,6 +38,24 @@ Add the project-relative directories that should be indexed to the same `map` ob
 
 `map.paths` must be a non-empty list of existing directories inside the checkout. Absolute paths, traversal, missing directories, symlinks that resolve outside the project, and scopes under Agent Map's default-excluded `vendor`, `.git`, `node_modules` and `var/cache` subtrees are refused. With no setting, map commands keep agent-map's existing default. A regular `agent-loop map build` uses the configured paths unless that invocation supplies `--paths` explicitly. The setup wizard and `init recommend` expose a reviewable fragment; neither writes `.agent-loop/init.json`.
 
+## Select the PHPStan configuration
+
+A PHP map built with PHPStan records the configuration it was built with. agent-map never selects a configuration on its own, because a PHPStan configuration is executable project input: it can load bootstrap files and extensions. A map built with `--phpstan-config` is therefore refreshed or rebuilt only when that configuration is selected again. Declare it in the same `map` object:
+
+```json
+{
+  "version": 1,
+  "map": {
+    "phpstan_config": "phpstan.neon.dist"
+  }
+}
+```
+
+- The value is a plain project-relative path to an existing file inside the checkout. An absolute path, a `..` segment, a backslash, a missing file or a symlink that resolves outside the project is a `[WARN] setup config: map.phpstan_config ...` warning, and map builds ignore the setting. Like every setup config warning, it stops governed Run preparation until it is fixed.
+- With the setting, `enter`, `agent-loop edit` without `--phpstan-config` and the map Git hook pass it to agent-map as `--phpstan-config`. The map keeps the recorded configuration path and hash. agent-map cannot prove an explicitly selected configuration unchanged, so each of these refreshes rebuilds a PHPStan map. A structural build, including the one that creates a missing map, selects no configuration.
+- Without the setting, a PHPStan map whose recorded configuration hash is not PHPStan's default is never rebuilt on the default configuration. `enter` and `edit` refuse, leave the map unchanged and name a recovery with `--phpstan-config=<recorded path>`, or `<original-phpstan-config>` when the map records no path or the file is gone. The map Git hook prints agent-map's refusal and recovery as a warning on stderr and still exits 0.
+- Loop only names the recorded path in these messages. It never selects it.
+
 ## Requirements
 
 The `typescript` map language needs Node.js on `PATH` and the `typescript` npm package. agent-map takes the compiler from `AGENT_MAP_TYPESCRIPT_PATH` when that is set, and otherwise from the project's own `node_modules/typescript` (run `npm ci` first). **Loading the project's copy executes code from the project.** Set `AGENT_MAP_TYPESCRIPT_PATH` to a compiler you trust when you do not trust the project's dependencies.
@@ -58,7 +76,7 @@ agent-map's incremental `refresh`, `prepare` and `watch` cover PHP-only maps and
 - A missing map is built from the configured `map.paths` plus the existing Contract scope.
 - An existing map is rebuilt from the paths and excludes it recorded, plus the configured map scope and Contract scope, so existing coverage is kept.
 
-`agent-loop map refresh` on such a map is refused by agent-map, which names the `build --languages=...` command to run instead. The package Git hook that refreshes the map after `git pull` or a checkout only reacts to PHP changes and only refreshes; it leaves a TypeScript map as it is, and the next `enter` rebuilds it when it is stale.
+`agent-loop map refresh` on such a map is refused by agent-map, which names the `build --languages=...` command to run instead. The package Git hook that refreshes the map after `git pull` or a checkout only reacts to PHP changes and only refreshes; it leaves a TypeScript map as it is, and the next `enter` rebuilds it when it is stale. When agent-map refuses a refresh, it leaves the map unchanged and the hook prints `agent-loop: agent-map refresh did not complete (exit N); the Git operation continues. agent-map reported:` with agent-map's refusal on stderr; it does not fail the Git operation. Any other failed refresh is shown with the same warning, which claims nothing about the map, because a search refresh can fail after the map was written.
 
 ## What does not work
 

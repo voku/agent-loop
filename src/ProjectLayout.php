@@ -457,6 +457,18 @@ final readonly class ProjectLayout
         return $map['paths'] ?? [];
     }
 
+    /**
+     * The PHPStan configuration selected for map builds (`map.phpstan_config` in init config): a
+     * project-relative path to an existing file inside the project, or null when it is not set.
+     *
+     * An invalid value is a setup warning and reads as unset. That is safe because a map built
+     * with an explicit configuration is then refused a rebuild instead of rebuilt on the default.
+     */
+    public function mapPhpStanConfig(): ?string
+    {
+        return $this->config()['map']['phpstan_config'];
+    }
+
     public function mapIndex(): string
     {
         return $this->mapArtifacts()->indexJson();
@@ -962,7 +974,7 @@ final readonly class ProjectLayout
      *     paths: array<string, string>,
      *     agents: array<string, array<string, string>>,
      *     recall: array{document_manifests: list<string>},
-     *     map: array{languages: list<string>|null, languages_error: string|null, paths: list<string>|null, paths_error: string|null}
+     *     map: array{languages: list<string>|null, languages_error: string|null, paths: list<string>|null, paths_error: string|null, phpstan_config: string|null}
      * }
      */
     private function config(): array
