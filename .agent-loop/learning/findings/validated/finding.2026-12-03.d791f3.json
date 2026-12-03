@@ -1,0 +1,46 @@
+{
+    "id": "finding.2026-12-03.d791f3",
+    "task_id": "GH-1403",
+    "session": "2026-12-02-gh-1403-r2-ea642772",
+    "created_at": "2026-12-03T00:37:56+00:00",
+    "created_by": "claude",
+    "scope": [
+        "composer.json",
+        "composer.lock",
+        "src/Init/InitMapSettings.php",
+        "src/Init/InitConfigLoader.php",
+        "src/ProjectLayout.php",
+        "src/Workflow/WorkflowRunPreparer.php",
+        "src/Map/ProjectMapBuilder.php",
+        "src/Edit/EditMapPreparer.php",
+        "src/Edit/EditRequestParser.php",
+        "resources/githooks/agent-map-refresh.sh",
+        "docs/reference/non-php-projects.md",
+        "CHANGELOG.md",
+        "tests",
+        ".github/workflows/installed-class-constant-refactor.yml",
+        ".github/workflows/installed-class-constant-removal-refactor.yml",
+        ".github/workflows/installed-edit-lifecycle.yml",
+        ".github/workflows/installed-method-removal-refactor.yml",
+        ".github/workflows/installed-property-removal-refactor.yml",
+        "docs/architecture/supported-release-set.md"
+    ],
+    "observation": "GH-1403 passes map.phpstan_config through enter, the full owner build, edit and the map Git hook, but Dispatcher::withDeclaredMapOptions (src/Dispatcher.php:254-276) adds only map.paths and map.languages to 'agent-loop map build/refresh'; both reviews of GH-1403 confirmed this, and the PHP-only discovery blocker still recommends a bare 'agent-loop map refresh'.",
+    "evidence": [
+        {
+            "type": "test_result",
+            "command": "composer ci",
+            "summary": "Reused, not executed: recorded passed with exit code 0 for implementation sha256:a08ee8ce43c97e39c42fb47b271ad4b13ff790ffa3471d29429209bbabad1af0 by agent-loop.finish.reused. reused, not executed: pre-review-validation attempt 2 passed it on the accepted candidate and the identity is unchanged (execution-evidence:sha256:a1fb85ef1a641bd5d9c305fe5b340d0599383836eeca516aada9ea11af7f607b)"
+        },
+        {
+            "type": "manual_verification",
+            "summary": "Exact blind-spot report acknowledged: sha256:f883c15d795cca1a84a06e105b77cde8d7c96e550be5e20fa6852b2ca4e97b7b."
+        }
+    ],
+    "hypothesis": "A plain 'agent-loop map build' can still rebuild a map built with an explicit PHPStan configuration on the default configuration even when the project declared map.phpstan_config, and the PHP-only recovery costs one refused step before agent-map names --phpstan-config.",
+    "validated_conclusion": "Follow-up: make Dispatcher map build/refresh and the discovery-blocker recovery pass the declared map.phpstan_config, with a regression test, so every Loop map entry point honours the setting.",
+    "confidence": "high",
+    "validation_status": "validated",
+    "status": "validated",
+    "sensitivity": "internal"
+}
