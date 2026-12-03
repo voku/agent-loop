@@ -573,6 +573,7 @@ final readonly class HostFrontDoorCommand
         $format = $this->format($tokens);
         $options = $this->finishOptions($tokens);
         $closeoutFailure = null;
+        $board = null;
 
         $manifest = (new RunManifestProjector($this->rootPath))->project($taskId->value);
         $policy = (new RunPolicyEvaluator())->evaluateManifest($manifest);
@@ -758,7 +759,7 @@ final readonly class HostFrontDoorCommand
                 }
 
                 if ($policy->ordinaryCloseAllowed && $policy->state !== 'complete') {
-                    $this->closeOrdinaryRun($taskId->value);
+                    $board = $this->closeOrdinaryRun($taskId->value);
                     $manifest = (new RunManifestProjector($this->rootPath))->project($taskId->value);
                     $policy = (new RunPolicyEvaluator())->evaluateManifest($manifest);
                 }
@@ -804,7 +805,17 @@ final readonly class HostFrontDoorCommand
             'next_action_kind' => $policy->nextActionKind,
             'next_action_invocation' => $policy->nextActionInvocation?->toArray(),
             'manifest' => $manifest->toArray(),
+            // What the board did when this finish closed the Run; null when it closed nothing.
+            'board' => WorkflowCloseCommand::boardPayload($board),
         ];
+        // A board warning never changes the closed Run. Its repair is the next step only when the
+        // lifecycle has none, as `workflow close` names it.
+        $boardRepair = $complete && $policy->nextActionKind === RunPolicyEvaluation::KIND_NONE ? $board?->repairAction : null;
+        if ($boardRepair !== null) {
+            $payload['next_action'] = $boardRepair;
+            $payload['next_action_kind'] = RunPolicyEvaluation::KIND_COMMAND;
+            $payload['next_action_invocation'] = null;
+        }
         if ($hookResults !== []) {
             $payload['hooks'] = $hookResults;
         }
@@ -842,8 +853,13 @@ final readonly class HostFrontDoorCommand
             echo 'State: ' . $policy->state . "\n";
             echo 'Complete: ' . ($complete ? 'yes' : 'no') . "\n";
             $this->printHumanDecision($taskId->value, $policy, $showDecisionPresentation);
+            foreach (WorkflowCloseCommand::boardLines($taskId->value, $board) as $line) {
+                echo $line . "\n";
+            }
             if ($verifyRecovery !== null) {
                 echo implode("\n", $verifyRecovery->textLines()) . "\n";
+            } elseif ($boardRepair !== null) {
+                echo 'Next: ' . $boardRepair . "\n";
             } else {
                 echo ($policy->nextActionKind === RunPolicyEvaluation::KIND_HOST_WORK ? 'Next (your change): ' : 'Next: ')
                     . $policy->nextAction . "\n";
@@ -1332,20 +1348,19 @@ final readonly class HostFrontDoorCommand
         ));
     }
 
-    private function closeOrdinaryRun(string $taskId): void
+    /**
+     * Close the Run as `workflow close --status done` does and return what the board did.
+     *
+     * The board result is reported, never routed: a card the board refused leaves the Run closed.
+     */
+    private function closeOrdinaryRun(string $taskId): ?KanbanLaneSyncResult
     {
-        $level = ob_get_level();
-        ob_start(static fn (string $buffer): string => '');
-        try {
-            $exitCode = (new WorkflowCloseCommand($this->rootPath))->run([$taskId, '--status', 'done']);
-        } finally {
-            while (ob_get_level() > $level) {
-                ob_end_clean();
-            }
-        }
-        if ($exitCode !== 0) {
-            throw new RuntimeException('Canonical ordinary close failed after lifecycle policy reported ready_to_close.');
-        }
+        $result = (new WorkflowCloseCommand($this->rootPath))->close($taskId, null, null);
+
+        return match ($result['outcome']) {
+            'closed', 'already_closed' => $result['board'],
+            default => throw new RuntimeException('Canonical ordinary close failed after lifecycle policy reported ready_to_close: ' . $result['outcome'] . '.'),
+        };
     }
 
     /**

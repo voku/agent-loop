@@ -266,8 +266,12 @@ final readonly class WorkflowCloseCommand
         }
     }
 
-    /** @return array{previous_lane: string, current_lane: string, mutated: bool, archived: bool, warning: string|null, repair_action: string|null}|null */
-    private function boardPayload(?KanbanLaneSyncResult $board): ?array
+    /**
+     * The board result of a close as `workflow close` and `finish` report it in JSON.
+     *
+     * @return array{previous_lane: string, current_lane: string, mutated: bool, archived: bool, warning: string|null, repair_action: string|null}|null
+     */
+    public static function boardPayload(?KanbanLaneSyncResult $board): ?array
     {
         return $board === null ? null : [
             'previous_lane' => $board->previousLane,
@@ -279,23 +283,35 @@ final readonly class WorkflowCloseCommand
         ];
     }
 
-    private function renderBoard(string $taskId, ?KanbanLaneSyncResult $board): void
+    /**
+     * The lines `workflow close` and `finish` print for the board result of a close.
+     *
+     * @return list<string>
+     */
+    public static function boardLines(string $taskId, ?KanbanLaneSyncResult $board): array
     {
         if ($board === null) {
-            return;
+            return [];
         }
         if ($board->warning === null) {
             if ($board->archived) {
-                echo "[OK] workflow close: Kanban card {$taskId} archived as completed\n";
-            } elseif ($board->mutated) {
-                echo "[OK] workflow close: Kanban card {$taskId} moved to {$board->currentLane}\n";
+                return ["[OK] workflow close: Kanban card {$taskId} archived as completed"];
             }
 
-            return;
+            return $board->mutated ? ["[OK] workflow close: Kanban card {$taskId} moved to {$board->currentLane}"] : [];
         }
-        echo "[WARN] workflow close: {$board->warning}\n";
+        $lines = ["[WARN] workflow close: {$board->warning}"];
         if ($board->repairAction !== null) {
-            echo "[ACTION REQUIRED] {$board->repairAction}\n";
+            $lines[] = "[ACTION REQUIRED] {$board->repairAction}";
+        }
+
+        return $lines;
+    }
+
+    private function renderBoard(string $taskId, ?KanbanLaneSyncResult $board): void
+    {
+        foreach (self::boardLines($taskId, $board) as $line) {
+            echo $line . "\n";
         }
     }
 
@@ -308,7 +324,7 @@ final readonly class WorkflowCloseCommand
                 'status' => 'already_closed',
                 'receipt_path' => PathResolver::relativeTo($this->rootPath, $result['receipt']->path),
                 'manifest_path' => PathResolver::relativeTo($this->rootPath, $result['manifest_path']),
-                'board' => $this->boardPayload($result['board']),
+                'board' => self::boardPayload($result['board']),
                 'next_action' => $result['board']->repairAction ?? 'none',
                 'next_action_kind' => $result['board']?->repairAction === null ? 'none' : 'command',
             ],
@@ -341,7 +357,7 @@ final readonly class WorkflowCloseCommand
                 'accepted_risk' => $result['accepted_risk'],
                 'receipt_path' => PathResolver::relativeTo($this->rootPath, $result['receipt']->path),
                 'manifest_path' => PathResolver::relativeTo($this->rootPath, $result['manifest_path']),
-                'board' => $this->boardPayload($result['board']),
+                'board' => self::boardPayload($result['board']),
                 'next_action' => $result['board']->repairAction ?? 'none',
                 'next_action_kind' => $result['board']?->repairAction === null ? 'none' : 'command',
             ],
