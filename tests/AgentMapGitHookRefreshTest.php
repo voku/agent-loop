@@ -268,11 +268,34 @@ SH);
         self::assertSame(0, $result['exit']);
         self::assertSame(1, $this->refreshCount());
         self::assertSame(
-            "agent-loop: agent-map refresh refused; the map was left unchanged:\n" . $refusal,
+            "agent-loop: agent-map refresh did not complete (exit 1); the Git operation continues. agent-map reported:\n" . $refusal,
             $result['stderr'],
         );
         self::assertSame('', $result['stdout']);
         self::assertSame($before, file_get_contents($this->root . '/.agent-loop/map/php-symbols.json'));
+    }
+
+    public function testAFailureAfterTheMapWasWrittenIsNotReportedAsAnUnchangedMap(): void
+    {
+        // agent-map `refresh --with-search` writes the refreshed map, then exits 1 when only the
+        // search refresh fails: the hook must not claim that the map was left unchanged.
+        $old = $this->revision();
+        file_put_contents($this->root . '/src/Example.php', "<?php\nclass Example { public function searched(): void {} }\n");
+        $this->commit('change PHP source');
+
+        $result = $this->runHookWithOutput($old, $this->revision(), [
+            'MAP_HOOK_TEST_STDOUT' => "Refreshed 1 changed and dropped 0 removed file(s)\n",
+            'MAP_HOOK_TEST_STDERR' => "[FAIL] search index stale\n",
+            'MAP_HOOK_TEST_EXIT' => '1',
+        ]);
+
+        self::assertSame(0, $result['exit']);
+        self::assertSame("Refreshed 1 changed and dropped 0 removed file(s)\n", $result['stdout']);
+        self::assertSame(
+            "agent-loop: agent-map refresh did not complete (exit 1); the Git operation continues. agent-map reported:\n[FAIL] search index stale\n",
+            $result['stderr'],
+        );
+        self::assertStringNotContainsString('unchanged', $result['stderr']);
     }
 
     public function testSuccessfulRefreshOutputIsPassedThroughUnchanged(): void

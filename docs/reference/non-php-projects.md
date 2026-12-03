@@ -76,7 +76,7 @@ agent-map's incremental `refresh`, `prepare` and `watch` cover PHP-only maps and
 - A missing map is built from the configured `map.paths` plus the existing Contract scope.
 - An existing map is rebuilt from the paths and excludes it recorded, plus the configured map scope and Contract scope, so existing coverage is kept.
 
-`agent-loop map refresh` on such a map is refused by agent-map, which names the `build --languages=...` command to run instead. The package Git hook that refreshes the map after `git pull` or a checkout only reacts to PHP changes and only refreshes; it leaves a TypeScript map as it is, and the next `enter` rebuilds it when it is stale. When agent-map refuses a refresh, the hook leaves the map unchanged, prints `agent-loop: agent-map refresh refused; the map was left unchanged:` with agent-map's refusal on stderr, and does not fail the Git operation.
+`agent-loop map refresh` on such a map is refused by agent-map, which names the `build --languages=...` command to run instead. The package Git hook that refreshes the map after `git pull` or a checkout only reacts to PHP changes and only refreshes; it leaves a TypeScript map as it is, and the next `enter` rebuilds it when it is stale. When agent-map refuses a refresh, it leaves the map unchanged and the hook prints `agent-loop: agent-map refresh did not complete (exit N); the Git operation continues. agent-map reported:` with agent-map's refusal on stderr; it does not fail the Git operation. Any other failed refresh is shown with the same warning, which claims nothing about the map, because a search refresh can fail after the map was written.
 
 ## What does not work
 

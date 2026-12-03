@@ -15,10 +15,15 @@
 #   4. Never change which PHPStan configuration the map is built with. A map built with an
 #      explicit configuration is refreshed only with the file `map.phpstan_config` in
 #      .agent-loop/init.json names (a plain project-relative path to an existing file; any
-#      other value is ignored), passed as --phpstan-config. Without it agent-map refuses to
-#      rebuild such a map: the map is left unchanged and this hook prints agent-map's refusal,
-#      with the command that selects the configuration, as a warning on stderr. It still
-#      exits 0.
+#      other value is ignored), passed as --phpstan-config. agent-map cannot prove an explicitly
+#      selected configuration unchanged, so with it every refresh here is a full PHPStan rebuild
+#      of the map, an opt-in exception to rule 2's cost concern. Without it agent-map refuses to
+#      rebuild such a map and leaves it unchanged.
+#   5. Show a failed refresh instead of hiding it. When agent-map exits non-zero (a refusal
+#      such as the one above, with the command that selects the configuration, or any other
+#      failure, including a search refresh that failed after the map was written), this hook
+#      prints agent-map's stderr under a neutral warning and still exits 0. The exit status
+#      does not say whether the map was written, so the warning claims nothing about it.
 #
 # Opt out with AGENT_LOOP_SKIP_MAP_REFRESH=1.
 #
@@ -90,7 +95,7 @@ refresh="if [ -f vendor/bin/agent-map ]; then phpstan_config=\"\$(php -r $q_read
 # even though the hook itself never fails the Git operation.
 { refresh_errors="$(agent_loop_hooks_run "$refresh" 2>&1 1>&3 3>&-)"; refresh_status=$?; } 3>&1
 if [[ "$refresh_status" -ne 0 ]]; then
-    printf 'agent-loop: agent-map refresh refused; the map was left unchanged:\n%s\n' "$refresh_errors" >&2
+    printf 'agent-loop: agent-map refresh did not complete (exit %d); the Git operation continues. agent-map reported:\n%s\n' "$refresh_status" "$refresh_errors" >&2
 elif [[ -n "$refresh_errors" ]]; then
     printf '%s\n' "$refresh_errors" >&2
 fi
