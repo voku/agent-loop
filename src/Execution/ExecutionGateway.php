@@ -217,6 +217,19 @@ final readonly class ExecutionGateway
     }
 
     /**
+     * Whether the execution waits at a review stage on an accepted candidate, the
+     * point at which a changed workspace can still be reported before the review
+     * runs. Owned by the execution state; see ExecutionStateStore::waitsAtReviewStage().
+     */
+    public function waitsAtReviewStage(string $taskId): bool
+    {
+        [, , $plan] = $this->current($taskId);
+        $state = (new ExecutionStateStore($this->rootPath))->find($taskId);
+
+        return $state instanceof ExecutionState && ExecutionStateStore::waitsAtReviewStage($plan, $state);
+    }
+
+    /**
      * True when the implicit owner checkout holds the unchanged base on the approved
      * scope while the accepted candidate differs: the reviewed candidate still lives
      * in another worktree and must be adopted before close. Not a recovery case,

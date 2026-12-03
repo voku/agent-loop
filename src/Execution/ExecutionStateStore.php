@@ -256,8 +256,12 @@ final readonly class ExecutionStateStore
             $verifyPending = $state->currentStageId === 'verify'
                 && $state->attention === null
                 && $plan->stage('verify')->kind === ExecutionStageKind::DETERMINISTIC;
-            if (($state->currentStageId !== null && !$verifyPending) || $state->attention !== null) {
-                throw new RuntimeException('RECOVERY_BLOCKED: only a completed execution, or one waiting at verify after its reviews passed, can recover a changed candidate.');
+            // A run waiting at a review stage has an accepted candidate that no
+            // review has seen yet; a changed workspace makes that review stale before
+            // it starts, so recovery reopens build the same way (#1407).
+            $reviewPending = !$verifyPending && self::waitsAtReviewStage($plan, $state);
+            if (($state->currentStageId !== null && !$verifyPending && !$reviewPending) || $state->attention !== null) {
+                throw new RuntimeException('RECOVERY_BLOCKED: only a completed execution, or one waiting at a review stage or at verify after its candidate passed, can recover a changed candidate.');
             }
             if (!hash_equals($state->candidateRevision, $previousCandidateRevision)) {
                 throw new RuntimeException('STALE_CANDIDATE: completed execution candidate changed while recovery was being evaluated.');
@@ -286,11 +290,11 @@ final readonly class ExecutionStateStore
                     || !hash_equals($lastAccepted->result->candidateRevision, $state->candidateRevision)) {
                     throw new RuntimeException('RECOVERY_BLOCKED: execution waiting at verify has no final agent-stage PASS bound to its accepted candidate.');
                 }
-            } elseif (!$lastAccepted instanceof AcceptedStageResult
+            } elseif (!$reviewPending && (!$lastAccepted instanceof AcceptedStageResult
                 || $lastAccepted->result->stageId !== 'verify'
                 || $lastAccepted->result->outcome !== StageOutcome::PASS
                 || !hash_equals($lastAccepted->result->candidateRevision, $state->candidateRevision)
-                || $plan->stage('verify')->kind !== ExecutionStageKind::DETERMINISTIC) {
+                || $plan->stage('verify')->kind !== ExecutionStageKind::DETERMINISTIC)) {
                 throw new RuntimeException('RECOVERY_BLOCKED: completed execution has no final PASS verification bound to its accepted candidate.');
             }
 
@@ -334,6 +338,28 @@ final readonly class ExecutionStateStore
         } finally {
             $this->releaseLock($lock);
         }
+    }
+
+    /**
+     * Whether the execution waits, without Attention, at a read-only agent stage
+     * (a review) whose predecessor passed on the accepted candidate. That review
+     * has not started yet; a workspace that no longer holds the candidate would
+     * spend it on content that is not governed.
+     */
+    public static function waitsAtReviewStage(ExecutionPlan $plan, ExecutionState $state): bool
+    {
+        if ($state->currentStageId === null || $state->attention !== null) {
+            return false;
+        }
+        $stage = $plan->stage($state->currentStageId);
+        if ($stage->kind !== ExecutionStageKind::AGENT || $stage->mayMutate) {
+            return false;
+        }
+        $lastAccepted = $state->history[array_key_last($state->history)] ?? null;
+
+        return $lastAccepted instanceof AcceptedStageResult
+            && $lastAccepted->result->outcome === StageOutcome::PASS
+            && hash_equals($lastAccepted->result->candidateRevision, $state->candidateRevision);
     }
 
     public function resolveAttention(ExecutionPlan $plan, string $attentionId, ?string $actor = null, ?string $response = null, ?\voku\AgentLoop\Workflow\WorkflowAttentionProjection $reviewed = null): ExecutionProjection
