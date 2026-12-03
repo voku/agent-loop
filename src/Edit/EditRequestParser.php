@@ -126,7 +126,7 @@ final readonly class EditRequestParser
         $mapPaths = $this->splitList($values['map-paths'] ?? '.');
         $phpStanConfiguration = isset($values['phpstan-config']) && trim($values['phpstan-config']) !== ''
             ? trim($values['phpstan-config'])
-            : null;
+            : $this->declaredPhpStanConfiguration($layout, $realProjectRoot, $mapRoot);
         $phpStanMemoryLimit = isset($values['phpstan-memory-limit'])
             ? $this->memoryLimit($values['phpstan-memory-limit'])
             : null;
@@ -160,6 +160,21 @@ final readonly class EditRequestParser
             replacementNew: $values['replace-new'] ?? null,
             replacementMethod: $values['rename-method'] ?? null,
         );
+    }
+
+    /**
+     * `map.phpstan_config` from init config, used when the edit names no --phpstan-config: the map
+     * rebuild then keeps the configuration the project selected. The setting is project-relative;
+     * a separate map root receives it as an absolute path.
+     */
+    private function declaredPhpStanConfiguration(ProjectLayout $layout, string $projectRoot, string $mapRoot): ?string
+    {
+        $configuration = $layout->mapPhpStanConfig();
+        if ($configuration === null || $mapRoot === $projectRoot) {
+            return $configuration;
+        }
+
+        return $projectRoot . '/' . $configuration;
     }
 
     /**

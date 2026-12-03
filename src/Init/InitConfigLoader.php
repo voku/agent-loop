@@ -20,7 +20,7 @@ use voku\AgentLoop\PathResolver;
  *     agent_skills: list<string>,
  *     agent_skills_ignored: list<string>,
  *     recall: array{document_manifests: list<string>},
- *     map: array{languages: list<string>|null, languages_error: string|null, paths: list<string>|null, paths_error: string|null},
+ *     map: array{languages: list<string>|null, languages_error: string|null, paths: list<string>|null, paths_error: string|null, phpstan_config: string|null},
  *     contract: array{focused_test_paths: list<string>, validation: array{prepare: list<string>, checks: list<string>}},
  *     prompting: array{language: string, blindspots: array{tone: 'measured'|'direct'|'unflinching'}},
  *     interaction: array{
@@ -120,7 +120,7 @@ final readonly class InitConfigLoader
             // Install-dependent, so advisory: never added to the warnings that make ProjectLayout refuse a Run.
             'agent_skills_ignored' => [],
             'recall' => ['document_manifests' => []],
-            'map' => ['languages' => null, 'languages_error' => null, 'paths' => null, 'paths_error' => null],
+            'map' => ['languages' => null, 'languages_error' => null, 'paths' => null, 'paths_error' => null, 'phpstan_config' => null],
             'contract' => ['focused_test_paths' => [], 'validation' => ['prepare' => [], 'checks' => []]],
             'prompting' => [
                 'language' => 'en',
