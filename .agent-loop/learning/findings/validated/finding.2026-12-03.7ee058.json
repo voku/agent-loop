@@ -1,0 +1,24 @@
+{
+    "id": "finding.2026-12-03.7ee058",
+    "task_id": "GH-1406",
+    "session": "2026-12-03-gh-1406-r4-1666dd87",
+    "created_at": "2026-12-03T08:52:32+00:00",
+    "created_by": "claude",
+    "scope": [
+        "src/Workflow/HostFrontDoorCommand.php",
+        "src/Workflow/WorkflowHumanDecisionService.php"
+    ],
+    "observation": "The passing reviews of GH-1406 rev 4 noted: finish reports the close's board result only once (a later finish gives board null and workflow status does not check custom topologies, so only a repeated workflow close shows a missed warning); acceptRiskAndCloseWithBoard() has no consumer yet, so risk-acceptance hosts such as agent-ui still drop the board result; finish prints the board lines with the 'workflow close:' prefix; no test covers a risk-accepted close whose board refusal has no repair action.",
+    "evidence": [
+        {
+            "type": "manual_verification",
+            "summary": "Fresh correctness and blindspot reviews of GH-1406 revision 4 passed with these observations; verify passed on candidate ccff7ea."
+        }
+    ],
+    "hypothesis": "A board warning on a custom-topology board can still go unnoticed after the first finish, and UI risk acceptance stays silent about the board until a host adopts the new method.",
+    "validated_conclusion": "Follow-ups: consider reporting custom-topology board state in workflow status or a re-check, adopt acceptRiskAndCloseWithBoard in agent-ui, and add a risk-acceptance test for a refusal without repair.",
+    "confidence": "high",
+    "validation_status": "validated",
+    "status": "validated",
+    "sensitivity": "internal"
+}
