@@ -784,8 +784,9 @@ final readonly class ExecutionGateway
      * Executes the approved Contract's validation commands in the candidate workspace, stopping at the first failure.
      *
      * @param null|callable(): void $assertCandidate
-     * @param null|callable(): string $observeWholeTree observes the whole tree in place after a command, so a reuse
-     *                                                 receipt is only recorded when no file changed while it ran
+     * @param null|callable(): string $observeWholeTree observes the whole tree in place just before and after a
+     *                                                 command and before each reuse lookup, so a receipt binds the
+     *                                                 tree its command saw and a lookup never uses a stale tree
      * @return array{passed: bool, references: list<non-empty-string>, summary: list<string>}
      */
     private function runContractValidation(StageExecutionBundle $bundle, string $workspace, bool $exported, ?callable $assertCandidate, ?string $inPlaceTree = null, ?callable $observeWholeTree = null): array
@@ -807,7 +808,11 @@ final readonly class ExecutionGateway
             : [];
         foreach ($bundle->requiredValidation as $commandOffset => $command) {
             $commandNumber = $commandOffset + 1;
-            $reused = $reuseTree !== null ? $this->reusableValidation($bundle, $reuseIdentity, $workspace, $reuseTree, $command) : null;
+            // Look up a receipt against the whole tree as it is now, not as it was at stage start: an out-of-scope
+            // edit made meanwhile no longer fails the stage, so a stale tree could reuse a command whose input changed.
+            $reused = $reuseTree !== null
+                ? $this->reusableValidation($bundle, $reuseIdentity, $workspace, $observeWholeTree !== null ? $observeWholeTree() : $reuseTree, $command)
+                : null;
             if (is_array($reused)) {
                 $references[] = (new ExecutionEvidenceStore($this->rootPath))->record(new ExecutionEvidenceClaim(
                     $bundle->taskId,
@@ -827,12 +832,14 @@ final readonly class ExecutionGateway
             // Once considered, verify states why it executes instead of reusing; after one execution the rest execute.
             $notReused = is_string($reused) ? $reused : ($bundle->stageId === 'verify' && $inPlaceTree !== null ? 'an earlier command executed' : null);
             $reuseTree = null;
-            // The identity the command starts from; a receipt is recorded only if the command leaves it unchanged.
-            $identityBefore = $isPreReviewValidation && !$exported && $inPlaceTree !== null
-                ? $reuseIdentity->digest($workspace, $inPlaceTree, $command)
+            // The identity the command starts from, observed just before it runs; a receipt is recorded only if the
+            // command leaves it unchanged.
+            $treeBefore = $isPreReviewValidation && !$exported && $inPlaceTree !== null
+                ? ($observeWholeTree !== null ? $observeWholeTree() : $inPlaceTree)
                 : null;
-            $gitIndependentBefore = $identityBefore !== null && in_array(trim($command), $gitIndependent, true)
-                ? $reuseIdentity->gitIndependentDigest($workspace, $inPlaceTree, $command)
+            $identityBefore = $treeBefore !== null ? $reuseIdentity->digest($workspace, $treeBefore, $command) : null;
+            $gitIndependentBefore = $treeBefore !== null && $identityBefore !== null && in_array(trim($command), $gitIndependent, true)
+                ? $reuseIdentity->gitIndependentDigest($workspace, $treeBefore, $command)
                 : null;
             $result = $isPreReviewValidation
                 ? $this->executeCandidateValidationCommand($shell, $command, $workspace, $commandNumber, count($bundle->requiredValidation))

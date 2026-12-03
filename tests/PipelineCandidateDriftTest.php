@@ -8,6 +8,7 @@ use PHPUnit\Framework\TestCase;
 use RuntimeException;
 use voku\AgentLearning\RunLearningDecision;
 use voku\AgentLearning\RunLearningDecisionStore;
+use voku\AgentLoop\Execution\CandidateWorkspaceIdentity;
 use voku\AgentLoop\Execution\ExecutionEvidenceKind;
 use voku\AgentLoop\Execution\ExecutionGateway;
 use voku\AgentLoop\Execution\ExecutionProfileName;
@@ -981,6 +982,67 @@ final class PipelineCandidateDriftTest extends TestCase
         }
     }
 
+    /**
+     * A receipt binds the whole tree its own command started from, not the tree at stage start: a command that runs
+     * after an earlier one changed an out-of-scope file, and changes nothing itself, still records its receipt.
+     */
+    public function testACommandAfterAnOutOfScopeChangeRecordsAReceiptForTheTreeItStartedFrom(): void
+    {
+        $shared = new VerifyStageRunFixture(inPlace: true);
+        try {
+            $shared->reachPreReviewWith("<?php\nfinal class Foo { public const int VALUE = 1; }\n", [self::WRITE_FOREIGN, 'php -l src/Foo.php']);
+            $gateway = new ExecutionGateway($shared->root);
+            $gateway->runDeterministicStage('VER-1', 'pre-review-validation', $shared->root);
+            self::assertSame(StageOutcome::PASS->value, $this->lastResult($shared)['outcome']);
+
+            self::assertSame(['php -l src/Foo.php'], $this->validationReceipts($shared));
+        } finally {
+            $shared->remove();
+        }
+    }
+
+    /**
+     * verify looks a receipt up against the whole tree as it is just before the lookup: an out-of-scope edit made
+     * after the stage started (which no longer fails the stage) must not let a command be reused on a changed input.
+     */
+    public function testVerifyLooksUpReuseAgainstTheCurrentWholeTreeNotTheStageStartTree(): void
+    {
+        $shared = new VerifyStageRunFixture(inPlace: true);
+        try {
+            $shared->reachPreReviewWith("<?php\nfinal class Foo { public const int VALUE = 1; }\n", ['php -l src/Foo.php']);
+            $gateway = new ExecutionGateway($shared->root);
+            $gateway->runDeterministicStage('VER-1', 'pre-review-validation', $shared->root);
+            self::assertSame(['php -l src/Foo.php'], $this->validationReceipts($shared));
+            $candidate = $gateway->projection('VER-1')->candidateRevision;
+            $shared->submit($gateway, $gateway->prepareStage('VER-1', 'review'), StageOutcome::PASS, $candidate, 'ctx:review');
+
+            $bundle = $gateway->prepareStage('VER-1', 'verify');
+            $statePath = (new \ReflectionMethod($gateway, 'relativeStateRoot'))->invoke($gateway);
+            self::assertTrue($statePath === null || is_string($statePath));
+            $identity = new CandidateWorkspaceIdentity();
+            // The tree verify observed when it started; another task then edits an out-of-scope file.
+            $stageStartTree = $identity->observe($shared->root, $bundle->baseCommit, $statePath);
+            file_put_contents($shared->root . '/foreign.txt', 'written by another task' . PHP_EOL);
+
+            $result = (new \ReflectionMethod($gateway, 'runContractValidation'))->invoke(
+                $gateway,
+                $bundle,
+                $shared->root,
+                false,
+                null,
+                $stageStartTree,
+                static fn (): string => $identity->observe($shared->root, $bundle->baseCommit, $statePath),
+            );
+            self::assertIsArray($result);
+            self::assertTrue($result['passed']);
+            $summary = implode("\n", $result['summary']);
+            self::assertStringNotContainsString('[REUSED] php -l src/Foo.php', $summary);
+            self::assertStringContainsString('[OK] php -l src/Foo.php', $summary);
+        } finally {
+            $shared->remove();
+        }
+    }
+
     /** A change to the Run's own scope while validation runs invalidates the evidence: no PASS, no reuse receipt. */
     public function testAnInScopeEditWhileInPlaceValidationRunsFailsTheStage(): void
     {
@@ -1316,6 +1378,21 @@ final class PipelineCandidateDriftTest extends TestCase
         $relative = is_string($stateRoot) && is_string($root) && str_starts_with($stateRoot, $root . '/') ? substr($stateRoot, strlen($root) + 1) : null;
 
         return (new \voku\AgentLoop\Execution\CandidateWorkspaceIdentity())->observe($workspace, $plan->baseCommit, $relative, $scope);
+    }
+
+    /** @return list<string> the commands that recorded a validation-reuse receipt */
+    private function validationReceipts(VerifyStageRunFixture $fixture): array
+    {
+        $receipts = [];
+        foreach (glob($fixture->root . '/.agent-loop/runs/VER-1/execution-evidence/*.json') ?: [] as $path) {
+            $evidence = json_decode((string) file_get_contents($path), true, 64, JSON_THROW_ON_ERROR);
+            if (is_array($evidence) && ($evidence['evidence_kind'] ?? null) === ExecutionEvidenceKind::VALIDATION_IDENTITY->value && is_string($evidence['source_reference'] ?? null)) {
+                $receipts[] = $evidence['source_reference'];
+            }
+        }
+        sort($receipts);
+
+        return $receipts;
     }
 
     /** @return array<string, mixed> */

@@ -291,6 +291,11 @@ the state lock all use it:
   stage and leaves no PASS and no reuse receipt for it. A change outside the
   scope while the commands run does not fail the stage; its summary says so,
   and that command records no reuse receipt, so `verify` executes it again.
+  A reuse receipt binds the whole tree observed just before and just after its
+  command, and `verify` looks a receipt up against the whole tree as it is just
+  before that lookup, so a file another task changed in the meantime makes the
+  command execute instead of being reused. These are observations at those
+  moments, not isolation.
 - When files outside the scope already differ before validation starts, the
   declared commands run on an export of the accepted tree (tracked files only);
   see [Verify in a shared checkout](../execution-runner-boundary.md#verify-in-a-shared-checkout).
