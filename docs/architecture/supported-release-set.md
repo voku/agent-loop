@@ -42,7 +42,7 @@ consumption, behavioral compliance, or engineering benefit.
   "voku/agent-kanban": "^0.4.11",
   "voku/agent-learning": "^0.23.4",
   "voku/agent-map": "^0.26.3",
-  "voku/agent-recall-compiler": "^0.29.20",
+  "voku/agent-recall-compiler": "^0.29.22",
   "voku/agent-session": "^0.7.4",
   "voku/agent-skills": "^0.2.0"
 }

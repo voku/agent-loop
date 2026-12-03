@@ -23,7 +23,11 @@ use voku\AgentRecallCompiler\RecallCompilationBlockedException;
  * briefing renders. Selection, ranking and budget stay Recall's. This is
  * historical precedent, not an instruction, and changes no lifecycle state.
  *
- * @phpstan-type PrecedentItem array{note_id: string, pattern_key: string|null, title: string|null, guidance: string|null, matching_task_files: list<string>}
+ * Each item carries the note's root cause next to its guidance: in the
+ * 2026-12-03 dogfood runs E5c/E5d, agents given a note's title and guidance
+ * reached the correct design 0 of 3 times, and 2 of 3 with the full note.
+ *
+ * @phpstan-type PrecedentItem array{note_id: string, pattern_key: string|null, title: string|null, guidance: string|null, root_cause: string|null, matching_task_files: list<string>}
  * @phpstan-type PrecedentProjection array{source: 'candidate_contract'|'compiled_recall', status: 'selected'|'eligible'|'blocked'|'unavailable', use: 'historical_precedent_not_instruction', message: string, precedents: list<PrecedentItem>}
  */
 final readonly class WorkflowLearningPrecedentProjector
@@ -89,6 +93,9 @@ final readonly class WorkflowLearningPrecedentProjector
             if ($precedent['guidance'] !== null) {
                 $text .= '  ' . $precedent['guidance'] . "\n";
             }
+            if ($precedent['root_cause'] !== null) {
+                $text .= '  Root cause in the earlier case: ' . $precedent['root_cause'] . "\n";
+            }
         }
 
         return $text;
@@ -133,6 +140,7 @@ final readonly class WorkflowLearningPrecedentProjector
                 'pattern_key' => $p->patternKey,
                 'title' => $p->title,
                 'guidance' => $p->guidance,
+                'root_cause' => $p->rootCause,
                 'matching_task_files' => $p->matchingTaskFiles,
             ], $precedents),
         ];

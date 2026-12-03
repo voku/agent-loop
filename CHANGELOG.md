@@ -1,5 +1,9 @@
 ## [Unreleased]
 
+### Added
+
+- `workflow plan` and `enter` show each Learning precedent's root cause next to its title and guidance: JSON `learning_precedents.precedents[].root_cause` (`null` when the note has none), and in text a `Root cause in the earlier case:` line after the guidance. In the 2026-12-03 dogfood runs (E5c/E5d), agents given a precedent's title and guidance reached the correct design 0 of 3 times; given the full note, including its root cause, 2 of 3. Requires `voku/agent-recall-compiler` `^0.29.22`, whose `RenderedLearningPrecedent::$rootCause` carries it. The projection is still historical precedent, not an instruction (#457).
+
 ### Fixed
 
 - A changed candidate is now reported before a review stage starts, not only when `verify` fails after both reviews ran on content that is not governed (#1407). While a Run waits at a review stage, `pipeline status`, `pipeline stage` and `pipeline run` compare the workspace that `--workspace` names (`pipeline stage` accepts `--workspace` now):
