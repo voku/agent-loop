@@ -24,6 +24,8 @@
   - Loop never selects a configuration on its own: a recorded path is only shown in messages.
   - With the setting, each hook refresh and each `enter` repair of a PHPStan map is a full PHPStan rebuild: agent-map cannot prove an explicitly selected configuration unchanged, because it may load further files.
 
+- `setup host-status`, `enter` and `quick` now give a fix that works when a desired skill or subagent target already exists without a manifest record (#1431, #1429). This happens, for example, when agent-skills skills that Loop now projects were copied in by hand (`cp -r` / `npx skills add`). `install-assets` refuses such a target (`unmanaged target already exists`), but `host-status` and the `enter` drift warning still advised the plain command. `host-status` now names `install-assets … --adopt-existing` as `next_action`, also when no manifest exists yet. The drift warning names the unmanaged entries and says that this command records them without touching their content and that a later `install-assets` replaces them. `--force` is not suggested: `install-assets` forwards it to every sync it runs, also those the check does not inspect. `quick` now reports the same drift as `quick.host_setup_drift` / `quick.host_setup_unverifiable`; it never blocks.
+
 ### Dependencies
 
 - Require `voku/agent-map ^0.26.3` (locked 0.26.3), which records the selected PHPStan configuration in the map fingerprint and refuses to refresh a map built with an explicit configuration without `--phpstan-config` (`phpstan_config_required`); the installed-consumer workflows and the supported release set pin it too (#1403).

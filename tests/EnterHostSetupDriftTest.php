@@ -10,6 +10,7 @@ use RecursiveIteratorIterator;
 use RuntimeException;
 use voku\AgentLoop\Init\HostRuntimeProbe;
 use voku\AgentLoop\Init\InitInstallAssetsCommand;
+use voku\AgentLoop\Init\RepositorySetupProjection;
 use voku\AgentLoop\Init\RepositorySetupService;
 use voku\AgentLoop\RecallOutputRoot;
 use voku\AgentLoop\Workflow\HostFrontDoorCommand;
@@ -82,10 +83,89 @@ final class EnterHostSetupDriftTest extends TestCase
             'kinds' => ['skills'],
             'action' => $hostStatus->nextAction,
             'overwrites' => [],
+            'unmanaged' => [],
             'unverified' => false,
             'error' => null,
         ]], $drift);
         self::assertSame('vendor/bin/agent-loop setup install-assets --agent=opencode', $hostStatus->nextAction);
+    }
+
+    /** An agent-skills export copied by hand (`cp -r` / `npx skills add`) before Loop projected it (#1429). */
+    public function testAnUnmanagedCopyOfADesiredSkillIsAdoptedInsteadOfPlainlyReinstalled(): void
+    {
+        $this->installAssets('opencode');
+        $this->dropManagedSkill('opencode', '.opencode/skills', 'coding-simplicity', keepTarget: true);
+
+        $drift = (new RepositorySetupService($this->root))->projectedHostDrift();
+        $hostStatus = $this->hostStatus();
+
+        self::assertCount(1, $drift);
+        self::assertSame(['skills/coding-simplicity'], $drift[0]['unmanaged']);
+        self::assertSame('vendor/bin/agent-loop setup install-assets --agent=opencode --adopt-existing', $drift[0]['action']);
+        self::assertSame($drift[0]['action'], $hostStatus->nextAction);
+
+        $this->approvedContract();
+        $warnings = $this->warnings($this->enter()['payload'], 'enter.host_setup_drift');
+        self::assertCount(1, $warnings);
+        self::assertSame(
+            'Projected opencode skills do not match the installed agent-loop guidance; `vendor/bin/agent-loop setup install-assets --agent=opencode --adopt-existing` records the unmanaged existing skills/coding-simplicity without touching their content (install-assets stops at them without `--adopt-existing`; a later install-assets replaces them); run `vendor/bin/agent-loop setup install-assets --agent=opencode --adopt-existing`.',
+            $warnings[0]['message'],
+        );
+        self::assertStringNotContainsString('--force', $warnings[0]['message']);
+    }
+
+    public function testTheAdviceForAnUnmanagedCopyIsAOneStepFix(): void
+    {
+        mkdir($this->root . '/.opencode/skills/coding-simplicity', 0o775, true);
+        file_put_contents($this->root . '/.opencode/skills/coding-simplicity/SKILL.md', "# Copied by hand\n");
+
+        $before = $this->hostStatus()->nextAction;
+        self::assertSame('vendor/bin/agent-loop setup install-assets --agent=opencode --adopt-existing', $before, 'also without any manifest yet');
+        self::assertNotSame(0, $this->runInstallAssets(['--agent=opencode']), 'the plain command refuses the unmanaged copy');
+        self::assertSame(0, $this->runInstallAssets(['--agent=opencode', '--adopt-existing']));
+
+        self::assertSame("# Copied by hand\n", file_get_contents($this->root . '/.opencode/skills/coding-simplicity/SKILL.md'));
+        self::assertNotSame($before, $this->hostStatus()->nextAction);
+        self::assertSame([], (new RepositorySetupService($this->root))->projectedHostDrift());
+    }
+
+    public function testQuickReportsHostSetupDriftWithoutBlocking(): void
+    {
+        $this->installAssets('opencode');
+        $this->dropManagedSkill('opencode', '.opencode/skills');
+        mkdir($this->root . '/src', 0o775, true);
+        file_put_contents($this->root . '/src/Foo.php', "<?php\nfinal class Foo {}\n");
+        file_put_contents($this->root . '/.gitignore', "/.agent-loop/\n/.opencode/\n");
+        foreach ([['init', '-q'], ['config', 'user.email', 'x@y.test'], ['config', 'user.name', 'X'], ['add', '.'], ['commit', '-qm', 'base']] as $arguments) {
+            exec('git -C ' . escapeshellarg($this->root) . ' ' . implode(' ', array_map('escapeshellarg', $arguments)) . ' 2>&1', $gitOutput, $gitExit);
+            self::assertSame(0, $gitExit, implode("\n", $gitOutput));
+        }
+        $compiler = function (CompileRequest $request): CompileResult {
+            $this->writeRecallMeta();
+
+            return new CompileResult($request->outputDirectory, 'ABC-123-001', str_repeat('a', 64));
+        };
+
+        ob_start();
+        try {
+            $exit = (new HostFrontDoorCommand($this->root, recallCompiler: $compiler))
+                ->run('quick', ['ABC-123', 'Edit Foo', '--file=src/Foo.php', '--actor=lars', '--format=json']);
+            $output = (string) ob_get_contents();
+        } finally {
+            ob_end_clean();
+        }
+
+        self::assertSame(0, $exit, $output);
+        $payload = json_decode($output, true, 512, JSON_THROW_ON_ERROR);
+        self::assertIsArray($payload);
+        self::assertTrue($payload['mutation_ready'] ?? false, 'Drift must not take mutation authority away.');
+        self::assertSame([], $this->warnings($payload, 'enter.host_setup_drift'));
+        $drift = $this->warnings($payload, 'quick.host_setup_drift');
+        self::assertCount(1, $drift);
+        self::assertSame(
+            'Projected opencode skills do not match the installed agent-loop guidance; run `vendor/bin/agent-loop setup install-assets --agent=opencode`.',
+            $drift[0]['message'],
+        );
     }
 
     public function testAManifestAnotherHostWroteIntoASharedRootDoesNotCountAsProjected(): void
@@ -262,8 +342,11 @@ final class EnterHostSetupDriftTest extends TestCase
         self::assertSame(0, $exit, $output);
     }
 
-    /** Stands in for a skill a newer agent-loop adds to the desired set: the old manifest does not manage it. */
-    private function dropManagedSkill(string $agent, string $relativeRoot, string $skill = 'agent-loop-discipline'): void
+    /**
+     * Stands in for a skill a newer agent-loop adds to the desired set: the old manifest does not manage it and its
+     * target does not exist. With $keepTarget the target stays, as an unmanaged copy placed by hand.
+     */
+    private function dropManagedSkill(string $agent, string $relativeRoot, string $skill = 'agent-loop-discipline', bool $keepTarget = false): void
     {
         $path = $this->root . '/' . $relativeRoot . '/.agent-loop-manifest.json';
         $manifest = json_decode((string) file_get_contents($path), true, 512, JSON_THROW_ON_ERROR);
@@ -276,6 +359,25 @@ final class EnterHostSetupDriftTest extends TestCase
         ));
         self::assertSame($before - 1, count($manifest['entries']), 'The fixture must drop exactly one managed skill.');
         file_put_contents($path, json_encode($manifest, JSON_THROW_ON_ERROR));
+        if (!$keepTarget) {
+            $this->rm($this->root . '/' . $relativeRoot . '/' . $skill);
+        }
+    }
+
+    private function hostStatus(): RepositorySetupProjection
+    {
+        return (new RepositorySetupService($this->root, new HostRuntimeProbe($this->root . '/no-bin', '')))->overview('opencode');
+    }
+
+    /** @param list<string> $arguments */
+    private function runInstallAssets(array $arguments): int
+    {
+        ob_start();
+        try {
+            return (new InitInstallAssetsCommand($this->root))->run($arguments);
+        } finally {
+            ob_end_clean();
+        }
     }
 
     private function approvedContract(): void
