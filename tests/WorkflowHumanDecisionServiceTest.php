@@ -693,6 +693,40 @@ final class WorkflowHumanDecisionServiceTest extends TestCase
         }
     }
 
+    /** #1406: the board result of the close reaches the caller; a refused card leaves the Run closed. */
+    public function testAcceptedRiskReturnsTheBoardWarningOfTheClose(): void
+    {
+        $root = $this->root('accept-risk-board');
+
+        try {
+            $this->readyToClose($root);
+            mkdir($root . '/.agent-loop/tasks', 0o775, true);
+            file_put_contents($root . '/.agent-loop/tasks/ABC-123.md', '');
+            mkdir($root . '/.agent-loop/todo/cards', 0o775, true);
+            file_put_contents($root . '/.agent-loop/todo/kanban.config.json', json_encode([
+                'projectPrefix' => 'ABC',
+                'cardDirectory' => 'todo/cards',
+                'archiveDirectory' => 'todo/archive',
+            ], JSON_THROW_ON_ERROR) . "\n");
+            $card = "# ABC-123: Hold the card\n\n- **Ticket:** ABC-123\n- **Lane:** DOING\n- **Status:** Selected\n"
+                . '- **Claim:** someone-else|claimed=2026-12-01T12:00:00+00:00|expires=-|rev=' . str_repeat('0', 64) . "\n";
+            file_put_contents($root . '/.agent-loop/todo/cards/ABC-123.md', $card);
+            $service = new WorkflowHumanDecisionService($root);
+
+            $result = $service->acceptRiskAndCloseWithBoard('ABC-123', 'Manual review.', 'lars');
+
+            self::assertSame('accepted_risk', $result->receipt->verdict);
+            self::assertSame($result->receipt->path, (new RunVerificationReceiptStore($root))->find('ABC-123')?->path, 'the Run closed');
+            self::assertNotNull($result->board);
+            self::assertFalse($result->board->mutated);
+            self::assertStringContainsString('someone-else', (string) $result->board->warning);
+            self::assertSame('agent-loop board card archive ABC-123 --disposition=completed', $result->board->repairAction);
+            self::assertSame($card, file_get_contents($root . '/.agent-loop/todo/cards/ABC-123.md'), 'the claim is left exactly as it was');
+        } finally {
+            $this->removeDirectory($root);
+        }
+    }
+
     public function testCliRiskAcceptanceThroughTheSharedCloseFlowStillReportsItsProgressInOrder(): void
     {
         $root = $this->root('accept-risk-cli');

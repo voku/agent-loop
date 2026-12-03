@@ -290,8 +290,10 @@ A task whose id names a card on the project board (`agent-kanban`) has that card
 moved with the governed lifecycle (#1406). The Run, not the card, is the
 authority: the card reflects progress, it neither proves it nor grants approval.
 
-- `enter`, including one that resumes a Run, moves the card to the active lane
-  (`DOING`), also from `READY`, along the board's permitted transitions only.
+- `enter` moves the card to the active lane (`DOING`), also from `READY`, along
+  the board's permitted transitions only, when it prepares a Run: a new Run, a
+  replacement, or one whose Session or compiled Recall it has to restore. An
+  `enter` that finds the Run already prepared does not touch the board.
 - After a successful close, once the Run's close receipt is persisted and binds
   the Run, `workflow close` (and `finish`, which closes through it) moves the
   card to the board's completed state: a `DONE` lane where the board has one,
@@ -307,7 +309,11 @@ authority: the card reflects progress, it neither proves it nor grants approval.
   card someone else holds on a board with an archive, with `--board=<id>` for a
   card on a second board), an `[ACTION REQUIRED]`
   line; its JSON carries the same as `board.warning`, `board.repair_action` and
-  `next_action`. A held card on a board without an archive, or a board with no
+  `next_action`. A `finish` that performs the close reports the same: the same
+  lines in its text output and the same `board` object in its JSON (`null`
+  when that `finish` closed nothing, for example on a Run already closed). Its
+  `next_action` becomes the board's repair only when the lifecycle has no step
+  left. A held card on a board without an archive, or a board with no
   completed state at all, gets the warning only (for a held card it names the
   release and the close that follows): no command is invented that cannot work.
   A held card already in its completed lane is left alone without a warning.
