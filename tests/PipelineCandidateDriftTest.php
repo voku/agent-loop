@@ -817,6 +817,33 @@ final class PipelineCandidateDriftTest extends TestCase
         self::assertSame('build', $recovered['current_stage']);
     }
 
+    public function testFollowingNextActionFromANamedWorkspaceStopsTheNextReviewOnDrift(): void
+    {
+        $gateway = $this->reachCorrectnessReview();
+        $workspace = ' --workspace ' . escapeshellarg($this->run->workspace);
+
+        [$exit, $stage] = $this->pipeline(['stage', 'VER-1', '--workspace=' . $this->run->workspace]);
+        self::assertSame(0, $exit);
+        self::assertStringStartsWith('agent-loop pipeline submit VER-1 ', $stage['next_action']);
+        self::assertStringEndsWith($workspace, $stage['next_action'], 'The review submit template keeps the named workspace.');
+
+        $bundle = $gateway->prepareStage('VER-1', 'correctness-review');
+        $artifacts = [];
+        foreach ($gateway->expectedArtifactCitations($bundle) as $citation) {
+            $artifacts[] = '--artifact=' . $citation;
+        }
+        [$exit, $submitted] = $this->pipeline(['submit', 'VER-1', '--outcome=pass', '--summary=Reviewed.', '--context-id=ctx:correctness-chain', ...$artifacts, '--workspace=' . $this->run->workspace]);
+        self::assertSame(0, $exit, json_encode($submitted, JSON_THROW_ON_ERROR));
+        self::assertSame('blindspot-review', $this->state()->currentStageId);
+        self::assertSame('agent-loop pipeline stage VER-1' . $workspace, $submitted['next_action'], 'submit hands the named workspace on to the next review.');
+
+        file_put_contents($this->run->workspace . '/src/Foo.php', "<?php\nfinal class Foo { public const int VALUE = 11; }\n");
+        [$exit, $next] = $this->pipeline(['stage', 'VER-1', '--workspace=' . $this->run->workspace]);
+        self::assertSame(1, $exit, 'Following next_action reaches the drift check before the blindspot review.');
+        self::assertSame('candidate_changed', $next['status']);
+        self::assertArrayNotHasKey('prompt', $next);
+    }
+
     public function testAnOutOfScopeDriftBeforeAReviewStopsTheStageWithoutANewRecoveryRoute(): void
     {
         $this->reachCorrectnessReview();

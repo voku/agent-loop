@@ -200,8 +200,9 @@ before a review has seen it (#1407). While a Run waits at a review stage
 (also one resumed after a resolved Attention),
 `pipeline status`, `pipeline stage` and `pipeline run` compare the workspace
 that `--workspace` names. Hosts that know the workspace the Run uses should pass
-it to both `status` and `stage`; after `status`, `run` or `submit` with
-`--workspace`, the next `pipeline stage` command carries the same workspace:
+it to both `status` and `stage`. After `status`, `run` or `submit` with
+`--workspace`, the next `pipeline stage` command carries the same workspace,
+and so does the review submit template of `pipeline stage --workspace`:
 
 - When that workspace no longer holds the governed candidate, `pipeline stage`
   prints no review prompt and exits non-zero, and `pipeline status` reports

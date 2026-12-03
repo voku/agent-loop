@@ -287,7 +287,8 @@ final readonly class WorkflowPipelineCommand
         }
 
         $candidateWorkspace = OptionTokens::value($tokens, 'workspace');
-        if ($candidateWorkspace !== null && $gateway->waitsAtReviewStage($taskId)) {
+        $namedReviewWorkspace = $candidateWorkspace !== null && $gateway->waitsAtReviewStage($taskId) ? $candidateWorkspace : null;
+        if ($namedReviewWorkspace !== null) {
             // A named workspace that no longer holds the governed candidate would
             // spend the review on content no stage accepted (#1407).
             [$recoveryCandidate, $driftHostWork] = $this->driftRoute($gateway, $taskId, $projection, $candidateWorkspace);
@@ -327,7 +328,9 @@ final readonly class WorkflowPipelineCommand
                 $outcomeArgument,
                 $bundle->contextIdRequired ? ' --context-id "<host-context-id>"' : '',
                 $bundle->mayMutate ? ' --workspace "<workspace-with-edits>"' : '',
-                $artifactArguments,
+                // A review submit ignores the workspace for the candidate; it carries it so the
+                // next review stage it names compares the same workspace again (#1407).
+                $artifactArguments . ($namedReviewWorkspace === null ? '' : ' --workspace ' . escapeshellarg($namedReviewWorkspace)),
             );
 
         $payload = [
@@ -755,7 +758,7 @@ final readonly class WorkflowPipelineCommand
         }
 
         return 'the owner checkout does not hold the governed candidate ' . $projection->candidateRevision
-            . '; that shows no drift in the workspace the Run uses, which was not compared. ' . $check;
+            . '. This does not show whether the workspace the Run uses changed: that workspace was not compared. ' . $check;
     }
 
     /**
