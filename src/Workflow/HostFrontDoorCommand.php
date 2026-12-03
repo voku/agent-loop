@@ -311,7 +311,7 @@ final readonly class HostFrontDoorCommand
                 'message' => $preparationResult->kanbanWarning,
             ];
         }
-        array_push($warnings, ...$this->hostSetupDriftWarnings());
+        array_push($warnings, ...$this->hostSetupDriftWarnings('enter'));
 
         $hookResults = [];
         if ($preparationFailure === null && $policy->mutationAllowed) {
@@ -453,17 +453,20 @@ final readonly class HostFrontDoorCommand
     }
 
     /**
-     * Outdated projected guidance does not change Run state, so drift is reported, never blocking (#1427).
+     * Outdated projected guidance does not change Run state, so drift is reported, never blocking (#1427); `enter`
+     * and `quick` report it under their own warning-code prefix (#1431).
+     *
+     * @param 'enter'|'quick' $command
      *
      * @return list<array{code:string,owner:string,message:string}>
      */
-    private function hostSetupDriftWarnings(): array
+    private function hostSetupDriftWarnings(string $command): array
     {
         try {
             $drift = (new RepositorySetupService($this->rootPath))->projectedHostDrift();
         } catch (Throwable $exception) {
             return [[
-                'code' => 'enter.host_setup_unverifiable',
+                'code' => $command . '.host_setup_unverifiable',
                 'owner' => 'agent-loop',
                 'message' => 'Projected host setup could not be checked: ' . $exception->getMessage(),
             ]];
@@ -473,7 +476,7 @@ final readonly class HostFrontDoorCommand
         foreach ($drift as $host) {
             if ($host['error'] !== null) {
                 $warnings[] = [
-                    'code' => 'enter.host_setup_unverifiable',
+                    'code' => $command . '.host_setup_unverifiable',
                     'owner' => 'agent-loop',
                     'message' => 'Projected ' . $host['host'] . ' setup could not be checked: ' . $host['error']->getMessage(),
                 ];
@@ -483,6 +486,12 @@ final readonly class HostFrontDoorCommand
 
             $message = 'Projected ' . $host['host'] . ' ' . implode(' and ', $host['kinds'])
                 . ' do not match the installed agent-loop guidance; ';
+            if ($host['unmanaged'] !== []) {
+                // install-assets refuses these without --adopt-existing, which the action then carries (#1431).
+                $message .= '`' . $host['action'] . '` records the unmanaged existing ' . implode(', ', $host['unmanaged'])
+                    . ' without touching their content (install-assets stops at them without `--adopt-existing`;'
+                    . ' a later install-assets replaces them); ';
+            }
             // install-assets has no keep-local mode: name what it replaces, or say when that is unknown.
             $preview = '`' . $host['action'] . ' --dry-run`';
             $message .= match (true) {
@@ -492,7 +501,7 @@ final readonly class HostFrontDoorCommand
                     . ' before running `' . $host['action'] . '`.',
                 default => 'run `' . $host['action'] . '`.',
             };
-            $warnings[] = ['code' => 'enter.host_setup_drift', 'owner' => 'agent-loop', 'message' => $message];
+            $warnings[] = ['code' => $command . '.host_setup_drift', 'owner' => 'agent-loop', 'message' => $message];
         }
 
         return $warnings;
@@ -1682,6 +1691,7 @@ final readonly class HostFrontDoorCommand
                 'message' => $line,
             ];
         }
+        array_push($warnings, ...$this->hostSetupDriftWarnings('quick'));
 
         $nextAction = 'Apply surgical edit within declared scope and run agent-loop finish ' . $taskId->value;
         $payload = [

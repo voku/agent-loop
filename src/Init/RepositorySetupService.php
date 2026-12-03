@@ -624,9 +624,10 @@ final readonly class RepositorySetupService
      * Hosts this project already projected (a skills or subagents manifest written for that host exists) whose
      * managed skills or subagents are not ready, by the same manifest check `setup host-status` uses. No runtime
      * probe and no other integration check; it never installs anything. A host whose inspection fails carries
-     * the failure in `error` instead of hiding the other hosts' drift.
+     * the failure in `error` instead of hiding the other hosts' drift. `unmanaged` names desired targets that exist
+     * without a manifest record; install-assets refuses them unless `action` carries `--adopt-existing`.
      *
-     * @return list<array{host:non-empty-string,kinds:list<'skills'|'subagents'>,action:non-empty-string,overwrites:list<string>,unverified:bool,error:Throwable|null}>
+     * @return list<array{host:non-empty-string,kinds:list<'skills'|'subagents'>,action:non-empty-string,overwrites:list<string>,unmanaged:list<string>,unverified:bool,error:Throwable|null}>
      */
     public function projectedHostDrift(): array
     {
@@ -639,7 +640,6 @@ final readonly class RepositorySetupService
                 continue;
             }
 
-            $action = $this->installAssetsCommand($host);
             try {
                 $skillEntries ??= $this->expectedSkillEntries($sources['paths'], $sources['packageSkills']);
                 $desired = [
@@ -648,6 +648,7 @@ final readonly class RepositorySetupService
                 ];
                 $kinds = [];
                 $overwrites = [];
+                $unmanaged = [];
                 $unverified = false;
                 foreach ($desired as $kind => $entries) {
                     $state = $this->manifestState($roots[$kind], $kind, $host, $entries);
@@ -655,15 +656,24 @@ final readonly class RepositorySetupService
                         $kinds[] = $kind;
                     }
                     array_push($overwrites, ...$state['overwrites']);
+                    array_push($unmanaged, ...$state['unmanaged']);
                     $unverified = $unverified || $state['unverified'];
                 }
             } catch (Throwable $exception) {
-                $drift[] = ['host' => $host, 'kinds' => [], 'action' => $action, 'overwrites' => [], 'unverified' => false, 'error' => $exception];
+                $drift[] = ['host' => $host, 'kinds' => [], 'action' => $this->installAssetsCommand($host, false), 'overwrites' => [], 'unmanaged' => [], 'unverified' => false, 'error' => $exception];
 
                 continue;
             }
             if ($kinds !== []) {
-                $drift[] = ['host' => $host, 'kinds' => $kinds, 'action' => $action, 'overwrites' => $overwrites, 'unverified' => $unverified, 'error' => null];
+                $drift[] = [
+                    'host' => $host,
+                    'kinds' => $kinds,
+                    'action' => $this->installAssetsCommand($host, $unmanaged !== []),
+                    'overwrites' => $overwrites,
+                    'unmanaged' => $unmanaged,
+                    'unverified' => $unverified,
+                    'error' => null,
+                ];
             }
         }
 
@@ -695,30 +705,34 @@ final readonly class RepositorySetupService
         $runtime = $probe->probe($host);
         $policy = $this->policyStatus($host);
         $git = $this->gitIntegration();
+        $skills = $this->manifestState(
+            $this->skillsRoot($host),
+            'skills',
+            $host,
+            $this->expectedSkillEntries($sources['paths'], $sources['packageSkills']),
+        );
+        $subagents = $this->manifestState(
+            $this->subagentsRoot($host),
+            'subagents',
+            $host,
+            $this->expectedSubagentEntries($sources['paths'], $host, $sources['packageSubagents']),
+        );
         $integration = new RepositorySetupIntegration(
             instructions: (new InitSyncInstructionsCommand($this->rootPath))->isCurrentFor($host)
                 ? RepositorySetupIntegrationState::READY
                 : RepositorySetupIntegrationState::MISSING,
-            skills: $this->manifestReady(
-                $this->skillsRoot($host),
-                'skills',
-                $host,
-                $this->expectedSkillEntries($sources['paths'], $sources['packageSkills']),
-            )
-                ? RepositorySetupIntegrationState::READY
-                : RepositorySetupIntegrationState::MISSING,
-            subagents: $this->manifestReady(
-                $this->subagentsRoot($host),
-                'subagents',
-                $host,
-                $this->expectedSubagentEntries($sources['paths'], $host, $sources['packageSubagents']),
-            )
-                ? RepositorySetupIntegrationState::READY
-                : RepositorySetupIntegrationState::MISSING,
+            skills: $skills['ready'] ? RepositorySetupIntegrationState::READY : RepositorySetupIntegrationState::MISSING,
+            subagents: $subagents['ready'] ? RepositorySetupIntegrationState::READY : RepositorySetupIntegrationState::MISSING,
             policy: RepositorySetupIntegrationState::from($policy['status']),
             gitIntegration: RepositorySetupIntegrationState::from($git['status']),
         );
-        $next = $this->nextAction($host, $integration, $policy, $git['action']);
+        $next = $this->nextAction(
+            $host,
+            $integration,
+            $policy,
+            $git['action'],
+            $skills['unmanaged'] !== [] || $subagents['unmanaged'] !== [],
+        );
 
         return new RepositorySetupProjection(
             host: $host,
@@ -812,20 +826,16 @@ final readonly class RepositorySetupService
         return (new HostPolicyProjector($this->rootPath))->inspect($host);
     }
 
-    /** @param list<string> $desiredEntries */
-    private function manifestReady(string $targetRoot, string $kind, string $agent, array $desiredEntries): bool
-    {
-        return $this->manifestState($targetRoot, $kind, $agent, $desiredEntries)['ready'];
-    }
-
     /**
      * @param list<string> $desiredEntries
      *
      * `overwrites` names local content install-assets would replace or delete: locally edited entries (also stale or
      * incompatible ones, which the inspector classifies before it compares digests) and adopted project-owned
-     * entries. `unverified` is true when some local content cannot be compared at all.
+     * entries. `unverified` is true when some local content cannot be compared at all. `unmanaged` names desired
+     * targets that exist without a manifest record (also without a manifest): install-assets refuses those unless it
+     * runs with `--adopt-existing`, which records them without touching their content.
      *
-     * @return array{ready:bool,overwrites:list<string>,unverified:bool}
+     * @return array{ready:bool,overwrites:list<string>,unmanaged:list<string>,unverified:bool}
      */
     private function manifestState(string $targetRoot, string $kind, string $agent, array $desiredEntries): array
     {
@@ -834,13 +844,20 @@ final readonly class RepositorySetupService
         }
 
         $manifestPath = rtrim($targetRoot, '/') . '/' . InitSyncManifest::fileName();
-        if (!is_file($manifestPath)) {
-            return ['ready' => false, 'overwrites' => [], 'unverified' => false];
+        $manifest = is_file($manifestPath) ? InitSyncManifest::load($targetRoot, $kind, $agent) : null;
+        $unmanaged = [];
+        foreach ($desiredEntries as $entry) {
+            $targetPath = rtrim($targetRoot, '/') . '/' . $entry;
+            // The same existence test the sync commands use before they refuse an unmanaged target.
+            if (($manifest === null || !$manifest->isManaged($entry)) && (file_exists($targetPath) || is_link($targetPath))) {
+                $unmanaged[] = $kind . '/' . $entry;
+            }
         }
-
-        $manifest = InitSyncManifest::load($targetRoot, $kind, $agent);
+        if ($manifest === null) {
+            return ['ready' => false, 'overwrites' => [], 'unmanaged' => $unmanaged, 'unverified' => false];
+        }
         if (!$manifest->hasDriftEvidence()) {
-            return ['ready' => false, 'overwrites' => [], 'unverified' => $manifest->managedEntries() !== []];
+            return ['ready' => false, 'overwrites' => [], 'unmanaged' => $unmanaged, 'unverified' => $manifest->managedEntries() !== []];
         }
 
         $states = ManagedAssetDriftInspector::inspect($manifest, $targetRoot, $agent, $desiredEntries);
@@ -867,6 +884,7 @@ final readonly class RepositorySetupService
                 && $states['incompatible'] === []
                 && $states['unverifiable'] === [],
             'overwrites' => array_map(static fn (string $entry): string => $kind . '/' . $entry, $overwrites),
+            'unmanaged' => $unmanaged,
             'unverified' => $states['unverifiable'] !== [],
         ];
     }
@@ -907,6 +925,7 @@ final readonly class RepositorySetupService
     /**
      * @param array{status:'ready'|'missing'|'conflict'|'manual'|'waived'|'unsupported',path:non-empty-string|null,detail:non-empty-string} $policy
      * @param non-empty-string|null $gitIntegrationAction
+     * @param bool $adoptExisting a desired skill or subagent target exists unmanaged, which install-assets refuses without --adopt-existing
      * @return array{kind:RepositorySetupNextActionKind,action:non-empty-string|null}
      */
     private function nextAction(
@@ -914,13 +933,14 @@ final readonly class RepositorySetupService
         RepositorySetupIntegration $integration,
         array $policy,
         ?string $gitIntegrationAction,
+        bool $adoptExisting,
     ): array {
         if (
             $integration->instructions === RepositorySetupIntegrationState::MISSING
             || $integration->skills === RepositorySetupIntegrationState::MISSING
             || $integration->subagents === RepositorySetupIntegrationState::MISSING
         ) {
-            return ['kind' => RepositorySetupNextActionKind::COMMAND, 'action' => $this->installAssetsCommand($host)];
+            return ['kind' => RepositorySetupNextActionKind::COMMAND, 'action' => $this->installAssetsCommand($host, $adoptExisting)];
         }
 
         if ($integration->policy === RepositorySetupIntegrationState::MISSING) {
@@ -1003,12 +1023,18 @@ final readonly class RepositorySetupService
         };
     }
 
-    /** @return non-empty-string */
-    private function installAssetsCommand(string $host): string
+    /**
+     * `--adopt-existing` keeps unmanaged content and only records it; `--force` is never offered here, because
+     * install-assets forwards it to every sync it runs, also those this inspection does not cover.
+     *
+     * @return non-empty-string
+     */
+    private function installAssetsCommand(string $host, bool $adoptExisting): string
     {
         $activation = new RepositoryActivation($this->rootPath);
 
-        return $activation->cliPath() . ' setup install-assets --agent=' . $host . $activation->installAssetsGitSuffix();
+        return $activation->cliPath() . ' setup install-assets --agent=' . $host
+            . ($adoptExisting ? ' --adopt-existing' : '') . $activation->installAssetsGitSuffix();
     }
 
     /** A manifest another host wrote into a shared target root (environment overrides) does not count as projected. */
