@@ -958,6 +958,29 @@ final class PipelineCandidateDriftTest extends TestCase
         self::assertSame('correctness-review', $this->state()->currentStageId);
     }
 
+    public function testRecoveryAtAReviewStageKeepsPendingRoutedResponses(): void
+    {
+        $this->reachCorrectnessReview();
+        // A human response routed to a review stays pending until that review passes
+        // (ExecutionStateStore::routedReviewAttentionIdsAfterAccept); the Run can wait
+        // at the review with it. Recovery reopens build and must carry it on.
+        $statePath = (new ExecutionStateStore($this->run->root))->path('VER-1');
+        $data = json_decode((string) file_get_contents($statePath), true, 512, JSON_THROW_ON_ERROR);
+        self::assertIsArray($data);
+        $data['routed_review_attention_ids'] = ['attention-review-routed'];
+        $data['routed_validation_attention_ids'] = ['attention-validation-routed'];
+        file_put_contents($statePath, json_encode($data, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES | JSON_THROW_ON_ERROR) . "\n");
+        self::assertSame(['attention-review-routed'], $this->state()->routedReviewAttentionIds);
+
+        file_put_contents($this->run->workspace . '/src/Foo.php', "<?php\nfinal class Foo { public const int VALUE = 4; }\n");
+        $changed = $this->candidate($this->run->workspace);
+        [$exit, $recovered] = $this->pipeline(['recover', 'VER-1', '--candidate', $changed, '--workspace=' . $this->run->workspace]);
+        self::assertSame(0, $exit, json_encode($recovered, JSON_THROW_ON_ERROR));
+        self::assertSame('build', $this->state()->currentStageId);
+        self::assertSame(['attention-review-routed'], $this->state()->routedReviewAttentionIds, 'A routed review response still reaches that review after recovery.');
+        self::assertSame(['attention-validation-routed'], $this->state()->routedValidationAttentionIds, 'A routed validation response survives recovery too.');
+    }
+
     private function reachCorrectnessReview(): ExecutionGateway
     {
         $this->run->remove();

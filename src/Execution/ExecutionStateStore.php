@@ -331,6 +331,10 @@ final readonly class ExecutionStateStore
                 null,
                 $state->history,
                 $recoveryHistory,
+                // A human response routed to a review or validation stays pending until that
+                // stage passes; recovery from a review stage reopens build before it did.
+                routedReviewAttentionIds: $state->routedReviewAttentionIds,
+                routedValidationAttentionIds: $state->routedValidationAttentionIds,
             );
             $this->write($next);
 
