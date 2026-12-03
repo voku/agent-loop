@@ -23,6 +23,8 @@ Refs #1031, #457, #781, #431, #663, #890, #1421, voku/agent-map#25.
 | E3: prompt guidance vs executable rule | Rule **NO_DEMONSTRATED_VALUE** beyond the literal shapes it encodes | rule 1, guidance 3 | The rule caught 3 of 10 manifestations with 0 of 5 false positives. Attentive guidance-review caught 10 of 10 with 0 of 5 false positives. |
 | E4: native discovery vs agent-map | **CEILING** | 3 tasks × 2 arms (+ r1) | Native search found both edit and test locations in 3/3 tasks. Map reduced neither files opened nor bytes read. |
 | E5: delivery channel funnel | Controlled comparison **NOT_RUN**; funnel observed | 7 transcripts | Context in mandatory command output was applied 3/3. Post-approval bundle files were opened 0 times. No agent loaded a skill. |
+| E5c / E6-M: same precedent via memory vs referenced file (run later the same day) | Memory **NO_DEMONSTRATED_VALUE**, file **NO_DEMONSTRATED_VALUE** (frozen rule: CORRECT only) | 3 + 3 | 0/6 correct, 6/6 unclear, 0/6 wrong. All six left the control's wrong design and converged on an apply-time ledger; none reached the frozen oracle. |
+| E5d: full note body vs title+guidance (same memory channel) | **DEMONSTRATED_VALUE** vs control; supports content depth over channel | 3 | Full note as memory: 2/3 correct, 1/3 unclear. Title+guidance as memory (E5c): 0/3 correct. |
 | E6: memory vs Learning (system-authored note) | **DEMONSTRATED_VALUE** at the planning decision, one case | 3 vs 3 | First non-ceiling case where a system-authored precedent changed the design: control 0/3 correct, treatment 2/3 correct and 1/3 unclear. |
 
 ## #1031 pilot (P0)
@@ -184,6 +186,69 @@ No operator text went into the note.
 - B1's first attempt ran in a workspace without `tests/` and was aborted (recorded).
 - **Memory arm:** a MEMORY.md / CLAUDE.md arm on the same case was **NOT_RUN**.
 
+## E5c / E6-M: same precedent, different channel (run 2026-12-03 evening)
+
+[Freeze](2026-12-03-agent-stack/freeze/e5c.md) (sha256 `aaa82f93…`); [precedent text](2026-12-03-agent-stack/freeze/e5c-precedent.txt), which is exactly what the C′ arm saw in `workflow plan` output (title, id, guidance).
+
+**Setup:**
+- Same case, base, task, oracle and budget as E6.
+- Every arm used the B workspace: no finding, no note, no precedent in plan output.
+- **M (memory):** the precedent text is injected before the task as "Project memory (CLAUDE.md …)".
+- **F (file):** the same text is committed as `docs/agent-memory/precedents.md`, and the brief adds one line naming that path.
+
+| Arm | Correct | Unclear | Wrong | Opened / cited | Calls |
+|---|---|---|---|---|---|
+| B: no precedent (E6) | 0/3 | 0/3 | 3/3 | – | 20 / 16 / 21 |
+| C′: plan output (E6) | 2/3 | 1/3 | 0/3 | 3/3 cited; 2/3 opened the note file | 18 / 23 / 24 |
+| M: memory | 0/3 | 3/3 | 0/3 | 3/3 cited | 20 / 19 / 15 |
+| F: referenced file | 0/3 | 3/3 | 0/3 | 3/3 opened and cited | 18 / 25 / 21 |
+
+**Demonstrated, by the frozen rule:** none. M and F are each **NO_DEMONSTRATED_VALUE**, because the rule counts only CORRECT.
+
+**Observed, not classified:**
+- All six M and F runs left the control's nested design, against 0/3 for B.
+- All six converged on the same design: a ledger of applied bundles, written by `edit refactor`, that the gate checks. That is the design C′3 chose too (UNCLEAR).
+- Both channels were read 6/6. When the prompt names the file explicitly, a referenced file is opened, unlike the unreferenced post-approval Recall bundles in E5.
+
+**Hypothesis, not tested:**
+- C′ agents could open the full note, whose root cause names `<task-id>-<suffix>` siblings. M and F saw only the title and guidance.
+- So the difference between CORRECT and UNCLEAR may come from how much of the note the agent can reach, not from the channel.
+- **Next test:** M or F with the full note body.
+
+**Side observation:** at base `85c53c3`, `workflow plan` text printed `Next: … approve REL-003 --by agent` (6/6 reports noticed it). Current main prints `--by <named-actor>` (`WorkflowPlanCommand.php:211`), so this is historical only.
+
+## E5d: how much of the note, same channel (run 2026-12-03 evening)
+
+[Freeze](2026-12-03-agent-stack/freeze/e5d.md) (sha256 `0657769e…`); [full note text](2026-12-03-agent-stack/freeze/e5d-precedent-full.txt).
+
+**Setup:**
+- This tests the E5c hypothesis. The arm is the same as M (memory injection, B workspace).
+- The only difference: it gets every content field of note `dcc8c9`, including the root cause that names `<task-id>-<suffix>` siblings.
+
+| Arm | Content | Correct | Unclear | Wrong |
+|---|---|---|---|---|
+| M (E5c) | title + guidance | 0/3 | 3/3 | 0/3 |
+| **MF** | full note | **2/3** | 1/3 | 0/3 |
+| C′ (E6) | title + guidance in plan output, full note file openable | 2/3 | 1/3 | 0/3 |
+
+**Demonstrated, by the frozen rule:** MF is **DEMONSTRATED_VALUE** against B (0/3), with n=3 on one case.
+
+**Reading, as pre-registered:** this supports content depth, not channel, as what separates CORRECT from UNCLEAR here.
+- The channel decided whether the precedent was read. Memory, an explicitly referenced file and mandatory plan output were each read 3/3.
+- What the agent could read decided the design.
+
+**Designs:**
+- **MF1:** scan of task-id-attributed bundles under `.agent-loop/edit/`.
+- **MF2:** ledger plus that scan.
+- **MF3:** ledger only; it explicitly rejected `<task-id>-*` discovery, as C′3 did.
+
+**Caution:** the root-cause field is close to the oracle's wording. A note that states the answer tests recall more than learning.
+
+**Implication for #1091:**
+- Today the plan-time projection prints only title and guidance, and the C′ arm reached CORRECT only when agents opened the note file.
+- Projecting `root_cause` (or a pointer the agent must follow) is a candidate change.
+- **Untested.**
+
 ## Keep / change / make optional / remove
 
 | Component | Evidence today | Recommendation |
@@ -191,7 +256,7 @@ No operator text went into the note.
 | Fresh correctness review stage | Caught the pilot's secret-as-key leak in C build 1. On K1 the author's own continued review found as much or more. | **Keep**, but do not assume independence beats self-review. Test a self-review stage at equal budget before adding more independent stages. |
 | Blindspot review as a non-blocking observation | Saw the gap that failed the hidden test and did not block. | **Change:** an observation that names an unmasked secret shape should be blocking or routed. |
 | Recall bundle files after approval | Opened 0 times in 4 runs where they were available. | **Change** delivery to mandatory command output (as #1091 does), or **make optional**. |
-| Plan-time Learning precedent (#1091) | Changed the design 3/3 in E6. | **Keep.** It is the only channel with demonstrated value here. |
+| Plan-time Learning precedent (#1091) | Changed the design 3/3 in E6. E5c/E5d: the channel decided whether it was read; content depth decided whether the design was correct. | **Keep**, and consider projecting the note's root cause, not only title and guidance (untested). |
 | `agent-learning-note` prepare/publish | Works end to end. Scope `[]` forces a second, agent-created finding. | **Keep.** Consider letting classify set scope, so no extra finding is needed. |
 | agent-map navigation for locating fixes | CEILING on 3 tasks; one search call per run, then grep. | **Make optional** for navigation. Keep for refactor plans (not tested here). |
 | `NoGitDirectoryShape*` PHPStan rules | 3/10 manifestations. | **Change:** widen to the seven missed shapes or replace the call sites. |
@@ -209,5 +274,7 @@ No operator text went into the note.
 - **E6:**
   - implementation plus hidden-test grading;
   - a second non-ceiling case;
-  - a MEMORY.md arm;
+  - ~~a MEMORY.md arm~~ (run as E5c: 0/3 correct, 3/3 unclear);
+  - ~~M or F with the full note body~~ (run as E5d: 2/3 correct);
+  - a second non-ceiling case where the note states a mechanism, not the answer;
   - the retrieval gap: provider R@5 is 0.00 in the Dec 2 lab, which this case avoided by exact scope match.
