@@ -958,27 +958,73 @@ final class PipelineCandidateDriftTest extends TestCase
         self::assertSame('correctness-review', $this->state()->currentStageId);
     }
 
-    public function testRecoveryAtAReviewStageKeepsPendingRoutedResponses(): void
+    public function testRecoveryAtAReviewStageKeepsAClarificationAnswerForTheRebuiltReview(): void
     {
-        $this->reachCorrectnessReview();
-        // A human response routed to a review stays pending until that review passes
-        // (ExecutionStateStore::routedReviewAttentionIdsAfterAccept); the Run can wait
-        // at the review with it. Recovery reopens build and must carry it on.
-        $statePath = (new ExecutionStateStore($this->run->root))->path('VER-1');
-        $data = json_decode((string) file_get_contents($statePath), true, 512, JSON_THROW_ON_ERROR);
-        self::assertIsArray($data);
-        $data['routed_review_attention_ids'] = ['attention-review-routed'];
-        $data['routed_validation_attention_ids'] = ['attention-validation-routed'];
-        file_put_contents($statePath, json_encode($data, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES | JSON_THROW_ON_ERROR) . "\n");
-        self::assertSame(['attention-review-routed'], $this->state()->routedReviewAttentionIds);
+        $gateway = $this->reachCorrectnessReview();
+        $candidate = $gateway->projection('VER-1')->candidateRevision;
+        $this->run->submit($gateway, $gateway->prepareStage('VER-1', 'correctness-review'), StageOutcome::NEEDS_CLARIFICATION, $candidate, 'ctx:correctness-question');
+        $attention = $this->state()->attention;
+        self::assertNotNull($attention);
+        (new WorkflowHumanDecisionService($this->run->root))->resolveAttention('VER-1', $attention->id, 'reviewer', 'Invented answer: the constant stays public.');
+        self::assertStringContainsString('Invented answer', $gateway->prepareStage('VER-1', 'correctness-review')->prompt, 'Without drift the resumed review receives the answer.');
 
-        file_put_contents($this->run->workspace . '/src/Foo.php', "<?php\nfinal class Foo { public const int VALUE = 4; }\n");
-        $changed = $this->candidate($this->run->workspace);
-        [$exit, $recovered] = $this->pipeline(['recover', 'VER-1', '--candidate', $changed, '--workspace=' . $this->run->workspace]);
+        $this->recoverAndRebuild($gateway, 9);
+
+        self::assertStringContainsString('Invented answer', $gateway->prepareStage('VER-1', 'correctness-review')->prompt, 'Recovery before the resumed review ran keeps the answer for its next run.');
+    }
+
+    public function testRecoveryAtAReviewStageKeepsACappedReviewResponseForTheRebuiltReview(): void
+    {
+        $gateway = $this->reachCorrectnessReview();
+        for ($round = 0; $this->state()->attention === null; ++$round) {
+            self::assertLessThan(5, $round, 'The review cap raises an Attention.');
+            $this->run->submit($gateway, $gateway->prepareStage('VER-1', 'correctness-review'), StageOutcome::CHANGES_REQUIRED, $this->state()->candidateRevision, 'ctx:correctness-' . $round);
+            if ($this->state()->attention === null) {
+                $this->rebuild($gateway, 20 + $round);
+            }
+        }
+        $attention = $this->state()->attention;
+        self::assertNotNull($attention);
+        (new WorkflowHumanDecisionService($this->run->root))->resolveAttention('VER-1', $attention->id, 'reviewer', 'Invented ruling: keep the value object final.');
+        $this->rebuild($gateway, 40);
+        self::assertSame('correctness-review', $this->state()->currentStageId);
+        self::assertSame([$attention->id], $this->state()->routedReviewAttentionIds);
+
+        $this->recoverAndRebuild($gateway, 41);
+
+        self::assertStringContainsString('Invented ruling', $gateway->prepareStage('VER-1', 'correctness-review')->prompt, 'A routed review response survives recovery.');
+    }
+
+    private function recoverAndRebuild(ExecutionGateway $gateway, int $value): void
+    {
+        file_put_contents($this->run->workspace . '/src/Foo.php', "<?php\nfinal class Foo { public const int VALUE = {$value}; }\n");
+        [$exit, $recovered] = $this->pipeline(['recover', 'VER-1', '--candidate', $this->candidate($this->run->workspace), '--workspace=' . $this->run->workspace]);
         self::assertSame(0, $exit, json_encode($recovered, JSON_THROW_ON_ERROR));
         self::assertSame('build', $this->state()->currentStageId);
-        self::assertSame(['attention-review-routed'], $this->state()->routedReviewAttentionIds, 'A routed review response still reaches that review after recovery.');
-        self::assertSame(['attention-validation-routed'], $this->state()->routedValidationAttentionIds, 'A routed validation response survives recovery too.');
+        $this->submitBuild($gateway);
+    }
+
+    private function rebuild(ExecutionGateway $gateway, int $value): void
+    {
+        file_put_contents($this->run->workspace . '/src/Foo.php', "<?php\nfinal class Foo { public const int VALUE = {$value}; }\n");
+        $this->submitBuild($gateway);
+    }
+
+    private function submitBuild(ExecutionGateway $gateway): void
+    {
+        $build = $gateway->prepareStage('VER-1', 'build');
+        $gateway->recordStageCandidate(new StageCandidateObservation(
+            $build->taskId,
+            $build->runId,
+            $build->contractRevision,
+            $build->executionPlanDigest,
+            $build->stageId,
+            $build->attempt,
+            $build->candidateRevision,
+            $this->run->candidate(),
+        ));
+        $this->run->submit($gateway, $build, StageOutcome::COMPLETED, $this->run->candidate(), 'ctx:build-' . $build->attempt);
+        self::assertSame('correctness-review', $gateway->runDeterministicStage('VER-1', 'pre-review-validation', $this->run->workspace)->currentStageId);
     }
 
     private function reachCorrectnessReview(): ExecutionGateway

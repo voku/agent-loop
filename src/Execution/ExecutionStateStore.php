@@ -320,6 +320,23 @@ final readonly class ExecutionStateStore
                 'history_count' => count($state->history),
                 'build_attempt' => $attempt,
             ];
+            $routedReviewAttentionIds = $state->routedReviewAttentionIds;
+            if ($reviewPending && $state->lastAttentionId !== null) {
+                // A review resumed after a resolved Attention holds the human's answer
+                // only as last_attention_id. Recovery reopens build before that review
+                // ran, so the answer is routed on to the rebuilt build and the review's
+                // next run, as a capped review's response is.
+                $resolution = (new AttentionResolutionStore($this->rootPath))->load($plan->taskId, $state->lastAttentionId);
+                if ($resolution->taskId !== $plan->taskId
+                    || $resolution->runId !== $plan->runId
+                    || $resolution->contractRevision !== $plan->contractRevision
+                    || !hash_equals($resolution->executionPlanDigest, $plan->digest())) {
+                    throw new RuntimeException('ATTENTION_RESOLUTION_STALE: the review response being recovered does not match the current execution.');
+                }
+                if ($resolution->stageId === $state->currentStageId) {
+                    $routedReviewAttentionIds = $this->appendRoutedReviewAttentionId($routedReviewAttentionIds, $resolution->attentionId);
+                }
+            }
             $next = new ExecutionState(
                 $state->taskId,
                 $state->runId,
@@ -333,7 +350,7 @@ final readonly class ExecutionStateStore
                 $recoveryHistory,
                 // A human response routed to a review or validation stays pending until that
                 // stage passes; recovery from a review stage reopens build before it did.
-                routedReviewAttentionIds: $state->routedReviewAttentionIds,
+                routedReviewAttentionIds: $routedReviewAttentionIds,
                 routedValidationAttentionIds: $state->routedValidationAttentionIds,
             );
             $this->write($next);
