@@ -426,7 +426,7 @@ final class PipelineCandidateDriftTest extends TestCase
         $this->run->submit($gateway, $gateway->prepareStage('VER-1', 'blindspot-review'), StageOutcome::PASS, $candidate, 'ctx:blindspot-' . $round);
     }
 
-    public function testAnInScopeEditNextToForeignFilesAtVerifyNamesHostWorkInsteadOfDeadEnding(): void
+    public function testAnInScopeEditNextToForeignFilesAtVerifyRecoversOnlyTheApprovedScope(): void
     {
         $statePath = (new ExecutionStateStore($this->run->root))->path('VER-1');
         $this->copyWorkspaceSourceIntoRoot();
@@ -434,14 +434,24 @@ final class PipelineCandidateDriftTest extends TestCase
         file_put_contents($this->run->root . '/foreign.txt', "unrelated\n");
         $state = file_get_contents($statePath);
 
+        $this->run->git($this->run->root, 'add', 'foreign.txt');
+        $indexBefore = $this->run->git($this->run->root, 'write-tree');
+        $changed = $this->candidate($this->run->root, ['src/Foo.php']);
+        self::assertNotSame($changed, $this->candidate($this->run->root));
         foreach (['status', 'run'] as $command) {
             [$exit, $payload] = $this->pipeline([$command, 'VER-1', '--workspace=' . $this->run->root]);
             self::assertSame(0, $exit, $command . ': ' . json_encode($payload, JSON_THROW_ON_ERROR));
-            self::assertSame('host_work', $payload['next_action_kind'], $command);
-            self::assertStringContainsString('also holds unrelated changes outside the scope', $payload['next_action'], $command);
-            self::assertSame('candidate_changed', $payload['status'], $command . ': drift that cannot be recovered is marked in JSON too.');
+            self::assertSame('command', $payload['next_action_kind'], $command);
+            self::assertSame($changed, $payload['workspace_candidate'], $command);
+            self::assertSame('candidate_changed', $payload['status'], $command);
         }
         self::assertSame($state, file_get_contents($statePath), 'Routing alone never changes execution state.');
+        [$exit, $recovered] = $this->pipeline(['recover', 'VER-1', '--candidate', $changed, '--workspace=' . $this->run->root]);
+        self::assertSame(0, $exit, json_encode($recovered, JSON_THROW_ON_ERROR));
+        self::assertSame('build', $recovered['current_stage']);
+        self::assertSame(['src/Foo.php'], $this->state()->recoveryHistory[0]['changed_files']);
+        self::assertSame("unrelated\n", file_get_contents($this->run->root . '/foreign.txt'));
+        self::assertSame($indexBefore, $this->run->git($this->run->root, 'write-tree'));
     }
 
     public function testAForeignOutOfScopeEditDoesNotTurnAnUnadoptedCandidateIntoRecovery(): void
@@ -474,7 +484,7 @@ final class PipelineCandidateDriftTest extends TestCase
         self::assertStringContainsString('still holds the base, not the reviewed candidate', $this->closeFailure()['detail']);
     }
 
-    public function testAnInScopeEditNextToForeignOwnerCheckoutFilesNamesNoRecoveryThatWouldFail(): void
+    public function testAnInScopeEditNextToForeignOwnerCheckoutFilesCanRecoverAfterVerify(): void
     {
         $gateway = new ExecutionGateway($this->run->root);
         self::assertTrue($gateway->runDeterministicStage('VER-1', 'verify', $this->run->workspace)->complete());
@@ -484,12 +494,16 @@ final class PipelineCandidateDriftTest extends TestCase
 
         file_put_contents($this->run->root . '/src/Foo.php', "<?php\nfinal class Foo { public const int VALUE = 7; }\n");
 
-        self::assertSame(['changed_with_foreign_files', null], $gateway->observeCandidateDrift('VER-1'));
-        self::assertNull($gateway->candidateDrift('VER-1'));
+        $changed = $this->candidate($this->run->root, ['src/Foo.php']);
+        self::assertSame(['changed', $changed], $gateway->observeCandidateDrift('VER-1'));
+        self::assertSame($changed, $gateway->candidateDrift('VER-1'));
         $failure = $this->closeFailure();
         self::assertSame('execution_review', $failure['gate']);
-        self::assertStringContainsString('also holds unrelated changes outside the scope; set those aside', $failure['detail']);
-        self::assertStringNotContainsString('--candidate git-tree-v1:', $failure['detail']);
+        self::assertStringContainsString('--candidate ' . $changed, $failure['detail']);
+        [$exit, $recovered] = $this->pipeline(['recover', 'VER-1', '--candidate', $changed]);
+        self::assertSame(0, $exit, json_encode($recovered, JSON_THROW_ON_ERROR));
+        self::assertSame('build', $recovered['current_stage']);
+        self::assertSame("Unrelated owner-checkout change.\n", file_get_contents($this->run->root . '/README.md'));
     }
 
     public function testARunThatResumedVerifyAfterAResolvedFailureCanStillRecoverItsRepairedCandidate(): void
@@ -862,6 +876,26 @@ final class PipelineCandidateDriftTest extends TestCase
         self::assertSame('host_work', $stage['next_action_kind']);
     }
 
+    public function testUnrelatedDirtyAndCommittedOwnerFilesDoNotBlockReview(): void
+    {
+        $this->reachCorrectnessReview();
+        $this->copyWorkspaceSourceIntoRoot();
+        file_put_contents($this->run->root . '/foreign.txt', "unrelated\n");
+
+        foreach ([false, true] as $commitForeign) {
+            if ($commitForeign) {
+                $this->run->git($this->run->root, 'add', 'foreign.txt');
+                $this->run->git($this->run->root, 'commit', '-qm', 'unrelated task');
+            }
+            [, $status] = $this->pipeline(['status', 'VER-1', '--workspace=' . $this->run->root]);
+            self::assertSame('in_progress', $status['status']);
+            [$exit, $stage] = $this->pipeline(['stage', 'VER-1', '--workspace=' . $this->run->root]);
+            self::assertSame(0, $exit, json_encode($stage, JSON_THROW_ON_ERROR));
+            self::assertArrayHasKey('prompt', $stage);
+        }
+        self::assertSame([], $this->state()->recoveryHistory);
+    }
+
     public function testAChangedOwnerCheckoutNextToAnUnchangedRunWorktreeIsOnlyAHint(): void
     {
         $this->reachCorrectnessReview();
@@ -1102,7 +1136,8 @@ final class PipelineCandidateDriftTest extends TestCase
         self::assertNotFalse(file_put_contents($this->run->root . '/src/Foo.php', $source));
     }
 
-    private function candidate(string $workspace): string
+    /** @param list<string> $scope */
+    private function candidate(string $workspace, array $scope = []): string
     {
         $plan = (new ExecutionPlanStore($this->run->root))->load('VER-1');
         if ($plan->baseCommit === null) {
@@ -1112,7 +1147,7 @@ final class PipelineCandidateDriftTest extends TestCase
         $root = realpath($this->run->root);
         $relative = is_string($stateRoot) && is_string($root) && str_starts_with($stateRoot, $root . '/') ? substr($stateRoot, strlen($root) + 1) : null;
 
-        return (new \voku\AgentLoop\Execution\CandidateWorkspaceIdentity())->observe($workspace, $plan->baseCommit, $relative);
+        return (new \voku\AgentLoop\Execution\CandidateWorkspaceIdentity())->observe($workspace, $plan->baseCommit, $relative, $scope);
     }
 
     private function state(): ExecutionState

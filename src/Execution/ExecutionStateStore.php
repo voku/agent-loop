@@ -1057,18 +1057,20 @@ final readonly class ExecutionStateStore
         }
         $identity = new CandidateWorkspaceIdentity();
         $identity->assertSameRepository($root, $candidateRoot);
-        $identity->assertHolds(
-            $candidateRoot,
-            $plan->baseCommit,
-            $observedCandidateRevision,
-            $this->relativeStateRoot($root),
-        );
         $verifiedChangedFiles = (new CompletedPipelineRecovery($root))->candidateChangedFilesWithinApprovedScope(
             $plan,
             $contract,
             $previousCandidateRevision,
             $observedCandidateRevision,
             'RECOVERY_BLOCKED',
+        );
+        $scope = $candidateRoot === $root ? CandidateWorkspaceIdentity::normalizeScope($contract->scope) : [];
+        $identity->assertHolds(
+            $candidateRoot,
+            $plan->baseCommit,
+            $observedCandidateRevision,
+            $this->relativeStateRoot($root),
+            $scope,
         );
         if ($verifiedChangedFiles !== $changedFiles) {
             throw new RuntimeException(

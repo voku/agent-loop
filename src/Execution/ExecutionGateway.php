@@ -311,18 +311,14 @@ final readonly class ExecutionGateway
         )) {
             return ['awaiting_adoption', null];
         }
-        // Recovery claims the whole tree and refuses changed files outside the
-        // scope, so naming it for an owner checkout with foreign files would
-        // route to a command that is bound to fail.
+        // Recovery uses the same scoped identity in the shared owner checkout.
+        // Linked candidate worktrees retain their exact whole-tree identity.
         if ($learningDecided) {
             // recoverCompletedPipeline() refuses after the Learning decision: the
             // change needs a new Contract revision, so no recovery is named.
             return ['changed_after_learning', null];
         }
-        if ($scope !== [] && $identity->differsOutsideScope($workspace, $plan->baseCommit, $statePath, $scope)) {
-            return ['changed_with_foreign_files', null];
-        }
-        $observed = $identity->observe($workspace, $plan->baseCommit, $statePath);
+        $observed = $identity->observe($workspace, $plan->baseCommit, $statePath, $scope);
         if ($observed === '' || hash_equals($observed, $state->candidateRevision)) {
             return ['unchanged', null];
         }
