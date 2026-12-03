@@ -869,6 +869,34 @@ final class PipelineCandidateDriftTest extends TestCase
         self::assertSame($state, file_get_contents($statePath));
     }
 
+    public function testDriftBeforeAReviewStageResumedAfterAttentionStillStopsTheStage(): void
+    {
+        $gateway = $this->reachCorrectnessReview();
+        $candidate = $gateway->projection('VER-1')->candidateRevision;
+        $this->run->submit($gateway, $gateway->prepareStage('VER-1', 'correctness-review'), StageOutcome::BLOCKED, $candidate, 'ctx:correctness-blocked');
+        $attention = $this->state()->attention;
+        self::assertNotNull($attention);
+        (new WorkflowHumanDecisionService($this->run->root))->resolveAttention('VER-1', $attention->id, 'reviewer', 'Continue the review.');
+        self::assertSame('correctness-review', $this->state()->currentStageId);
+        self::assertNull($this->state()->attention);
+
+        file_put_contents($this->run->workspace . '/src/Foo.php', "<?php\nfinal class Foo { public const int VALUE = 7; }\n");
+        $changed = $this->candidate($this->run->workspace);
+        $recover = 'agent-loop pipeline recover VER-1 --candidate ' . $changed . ' --workspace ' . escapeshellarg($this->run->workspace);
+
+        [, $status] = $this->pipeline(['status', 'VER-1', '--workspace=' . $this->run->workspace]);
+        self::assertSame('candidate_changed', $status['status']);
+        self::assertSame($recover, $status['next_action']);
+        [$exit, $stage] = $this->pipeline(['stage', 'VER-1', '--workspace=' . $this->run->workspace]);
+        self::assertSame(1, $exit, 'A review resumed after Attention is still a review stage.');
+        self::assertArrayNotHasKey('prompt', $stage);
+        self::assertSame($recover, $stage['next_action']);
+
+        [$exit, $recovered] = $this->pipeline(['recover', 'VER-1', '--candidate', $changed, '--workspace=' . $this->run->workspace]);
+        self::assertSame(0, $exit, json_encode($recovered, JSON_THROW_ON_ERROR));
+        self::assertSame('build', $recovered['current_stage']);
+    }
+
     public function testRecoveryAtAReviewStageWaitsForPendingAttention(): void
     {
         $gateway = $this->reachCorrectnessReview();

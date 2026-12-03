@@ -196,7 +196,8 @@ the wrong content; these cases get host work instead:
 ### Before a review stage
 
 A candidate can also change after build and pre-review validation accepted it,
-before a review has seen it (#1407). While a Run waits at a review stage,
+before a review has seen it (#1407). While a Run waits at a review stage
+(also one resumed after a resolved Attention),
 `pipeline status`, `pipeline stage` and `pipeline run` compare the workspace
 that `--workspace` names. Hosts that know the workspace the Run uses should pass
 it to both `status` and `stage`; after `status`, `run` or `submit` with

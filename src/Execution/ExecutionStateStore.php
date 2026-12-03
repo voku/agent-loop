@@ -355,11 +355,21 @@ final readonly class ExecutionStateStore
         if ($stage->kind !== ExecutionStageKind::AGENT || $stage->mayMutate) {
             return false;
         }
-        $lastAccepted = $state->history[array_key_last($state->history)] ?? null;
+        // A review that stopped for Attention on this candidate (blocked, needs
+        // clarification, failed) and was resumed after its resolution still waits
+        // on the candidate its predecessor passed, as at verify above.
+        foreach (array_reverse($state->history) as $accepted) {
+            if ($accepted->result->stageId === $stage->id
+                && $accepted->result->outcome !== StageOutcome::PASS
+                && hash_equals($accepted->result->candidateRevision, $state->candidateRevision)) {
+                continue;
+            }
 
-        return $lastAccepted instanceof AcceptedStageResult
-            && $lastAccepted->result->outcome === StageOutcome::PASS
-            && hash_equals($lastAccepted->result->candidateRevision, $state->candidateRevision);
+            return $accepted->result->outcome === StageOutcome::PASS
+                && hash_equals($accepted->result->candidateRevision, $state->candidateRevision);
+        }
+
+        return false;
     }
 
     public function resolveAttention(ExecutionPlan $plan, string $attentionId, ?string $actor = null, ?string $response = null, ?\voku\AgentLoop\Workflow\WorkflowAttentionProjection $reviewed = null): ExecutionProjection
