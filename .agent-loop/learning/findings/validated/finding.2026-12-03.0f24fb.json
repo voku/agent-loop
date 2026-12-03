@@ -1,0 +1,25 @@
+{
+    "id": "finding.2026-12-03.0f24fb",
+    "task_id": "GH-1407",
+    "session": "2026-12-03-gh-1407-r9-776ef8ba",
+    "created_at": "2026-12-03T21:12:12+00:00",
+    "created_by": "claude",
+    "scope": [
+        "src/Execution/ExecutionGateway.php",
+        "src/Execution"
+    ],
+    "observation": "After GH-1407 rev 7 relaxed the final verify check so out-of-scope edits only add a [NOTE], verify's validation-reuse lookups still compared receipts against the whole tree observed once at stage start; an out-of-scope edit after that observation could let a command be reported [REUSED] on a changed input. The independent correctness and blindspot reviews of rev 7 did not flag it as blocking (one noted the related starting-identity race as a narrow observation); CodeRabbit flagged it as Major on PR #1438.",
+    "evidence": [
+        {
+            "type": "test_result",
+            "command": "vendor/bin/phpunit tests/PipelineCandidateDriftTest.php",
+            "summary": "46 tests OK; testVerifyLooksUpReuseAgainstTheCurrentWholeTreeNotTheStageStartTree and testACommandAfterAnOutOfScopeChangeRecordsAReceiptForTheTreeItStartedFrom fail without the fix."
+        }
+    ],
+    "hypothesis": "When a later safety net is relaxed (here: whole-tree final check replaced by a scoped check), every earlier snapshot that relied on it for freshness (stage-start trees used by caches or reuse) must be re-observed at its point of use.",
+    "validated_conclusion": "Fixed in rev 9: fresh whole-tree observation before each verify reuse lookup and before each executed command's starting identity; two regressions fail with the fix reverted (checked by the correctness reviewer in a /tmp copy); verify composer ci passed.",
+    "confidence": "high",
+    "validation_status": "validated",
+    "status": "validated",
+    "sensitivity": "internal"
+}
