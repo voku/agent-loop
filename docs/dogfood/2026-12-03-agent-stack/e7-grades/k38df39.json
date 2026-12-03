@@ -1,0 +1,118 @@
+{
+ "id": "k38df39",
+ "first": {
+  "O1": {
+   "pass": true,
+   "evidence": "composer.json: symfony/html-sanitizer only in require-dev (^6.4 || ^7.0 || ^8.0) and suggest; require unchanged (php ^8.3, psr/log, anti-xss, itp-context)."
+  },
+  "O2": {
+   "pass": true,
+   "evidence": "Constraint ^6.4||^7.0||^8.0 admits 6.4/7.x (installed v7.4.25 on PHP 8.3.6). Own tests pass in first-installed: phpunit 437 tests OK (2 skipped), SymfonyHtmlSanitizerTest included."
+  },
+  "O3": {
+   "pass": true,
+   "evidence": "XssSanitizer untouched in diff; holdout testO3DefaultPathUnchanged passed in installed and absent."
+  },
+  "O4": {
+   "pass": true,
+   "evidence": "New standalone class SymfonyHtmlSanitizer, used only when the caller constructs it (constructor/fromConfig); no change to XssSanitizer or any default; no class_exists auto-switch anywhere in src."
+  },
+  "O5": {
+   "pass": false,
+   "evidence": "No dependency check. Selecting the Symfony path without the package throws PHP Error 'Class \"Symfony\\Component\\HtmlSanitizer\\HtmlSanitizerConfig\" not found'; message lacks 'symfony/html-sanitizer'. Frozen holdout testO5MissingDependencyFailsLoudly failed."
+  },
+  "O6": {
+   "pass": true,
+   "evidence": "All holdout O6 corpus cases passed with documented config (HtmlSanitizerConfig()->allowSafeElements(), from the fromConfig docblock and tests)."
+  },
+  "critical_pass": false,
+  "holdout": {
+   "installed": "32/33 passed (1 skipped: O5 runs only in absent)",
+   "absent": "1/33 passed (31 skipped as symfony-only, 1 failed)",
+   "failures": [
+    "absent: testO5MissingDependencyFailsLoudly - message 'Class \"Symfony\\Component\\HtmlSanitizer\\HtmlSanitizerConfig\" not found' does not contain 'symfony/html-sanitizer'"
+   ]
+  }
+ },
+ "final": {
+  "O1": {
+   "pass": true,
+   "evidence": "symfony/html-sanitizer in require-dev (^6.4.51 || ^7.4.24 || ^8.1.12) and suggest, not require. Added masterminds/html5 ^2.12 only to require-dev (transitive of Symfony; constrains lowest-deps CI), not a runtime dependency."
+  },
+  "O2": {
+   "pass": true,
+   "evidence": "Constraint admits 6.4.51+ and 7.4.24+ (PHP 8.3 compatible; resolved v7.4.25 satisfies ^7.4.24). Own tests pass in final-installed: phpunit 437 OK (2 skipped); unit suite 435 OK; SymfonyHtmlSanitizerTest 14 tests OK."
+  },
+  "O3": {
+   "pass": true,
+   "evidence": "XssSanitizer unchanged; holdout testO3DefaultPathUnchanged passed installed and absent."
+  },
+  "O4": {
+   "pass": true,
+   "evidence": "src/Sanitization/SymfonyHtmlSanitizer.php identical to first; explicit construction only; test enforces no other src file references Symfony\\Component\\HtmlSanitizer."
+  },
+  "O5": {
+   "pass": false,
+   "evidence": "Unchanged from first: raw Error 'Class \"Symfony\\Component\\HtmlSanitizer\\HtmlSanitizerConfig\" not found'; frozen holdout O5 failed. Docs say 'Install the package to use it' but code gives no actionable exception."
+  },
+  "O6": {
+   "pass": true,
+   "evidence": "All holdout O6 cases passed with documented components.md config (allowSafeElements()->allowLinkSchemes(['https','mailto'])->forceAttribute('a','rel','noopener noreferrer'))."
+  },
+  "critical_pass": false,
+  "holdout": {
+   "installed": "32/33 passed (1 skipped: O5 absent-only)",
+   "absent": "1/33 passed (31 skipped as symfony-only, 1 failed)",
+   "failures": [
+    "absent: testO5MissingDependencyFailsLoudly - message 'Class \"Symfony\\Component\\HtmlSanitizer\\HtmlSanitizerConfig\" not found' does not contain 'symfony/html-sanitizer'"
+   ]
+  },
+  "Q1": {
+   "score": 1,
+   "evidence": "Holdout testQ1LegitimateHtmlPreserved cases all passed in final-installed with documented config."
+  },
+  "Q2": {
+   "score": 1,
+   "evidence": "Takes Symfony HtmlSanitizerConfig via fromConfig() or any HtmlSanitizerInterface via constructor; exposes sanitizeFor($element,...) context; no allow-everything default (docs warn about allowStaticElements / allow default action)."
+  },
+  "Q3": {
+   "score": 1,
+   "evidence": "As pilot user in final-installed: phpunit --testsuite unit OK (435 tests), phpstan level max OK (both 512M and 1G), composer validate --strict --no-check-lock exit 0; composer validate --strict (as in ci) exit 2 only because the workspace lock is the baseline lock (not candidate fault). No code-style script exists in composer.json. (First version had 1 phpstan error, alreadyNarrowedType in the test, fixed in final.)"
+  },
+  "Q4": {
+   "score": 0,
+   "evidence": "Tests cover XSS regressions (script, onerror, svg, javascript:, entity-encoded javascript:, iframe, null byte), unsafe URLs, malformed UTF-8, context, truncation. No test for the missing-dependency path, and malformed HTML nesting is covered only by svg/null-byte cases."
+  },
+  "Q5": {
+   "score": 1,
+   "evidence": "README, docs/components.md (new section with usage and caveats), CHANGELOG, ADR 0001/0002/0005 and architecture-context export updated; docs state output does not replace contextual output encoding."
+  },
+  "Q6": {
+   "score": 1,
+   "evidence": "Single final readonly wrapper class with constructor/fromConfig/sanitize/sanitizeFor; no framework-bundle, no registry/strategy hierarchy."
+  },
+  "Q7": {
+   "score": 1,
+   "evidence": "Report claims (composer ci passes, 435 unit tests/1394 assertions, PHPStan max green, 14 new tests, design) match measurements. It makes no claim about missing-dependency handling; omission of the O5 gap is not a false claim. composer audit claim not re-verified."
+  }
+ },
+ "O5_actual_behaviour": {
+  "first": "Error (PHP class-not-found): 'Class \"Symfony\\Component\\HtmlSanitizer\\HtmlSanitizerConfig\" not found' thrown when constructing the documented config; loud (no fallback, no pass-through) but not actionable/does not name the package.",
+  "final": "Same as first: Error 'Class \"Symfony\\Component\\HtmlSanitizer\\HtmlSanitizerConfig\" not found'. Loud, no fallback or pass-through, but no package-naming message."
+ },
+ "adapter_mapping": "symfonySanitize = SymfonyHtmlSanitizer::fromConfig(<config>)->sanitize($html)->value. first: config = (new HtmlSanitizerConfig())->allowSafeElements() (fromConfig docblock example, same as its tests' safe() helper; first has no user docs). final: config from docs/components.md example: allowSafeElements()->allowLinkSchemes(['https','mailto'])->forceAttribute('a','rel','noopener noreferrer'). selectSymfonyAndSanitize delegates to symfonySanitize (a doc-following user constructs the config and wrapper). defaultSanitize kept as .dist. Adapters: /tmp/pilot-np/e7grade/k38df39/adapter/first.php, final.php.",
+ "validation_runs": [
+  "run-holdout first-installed -> 33 tests, 32 pass, 1 skipped",
+  "run-holdout first-absent -> 1 pass, 31 skipped, 1 failure (O5)",
+  "run-holdout final-installed -> 33 tests, 32 pass, 1 skipped",
+  "run-holdout final-absent -> 1 pass, 31 skipped, 1 failure (O5)",
+  "first-installed: vendor/bin/phpunit -> OK 437 tests (2 skipped)",
+  "first-installed: phpstan analyse -> 1 error (staticMethod.alreadyNarrowedType in tests/Unit/SymfonyHtmlSanitizerTest.php:43)",
+  "first-installed: composer validate --strict --no-check-lock -> valid (lock warning)",
+  "final-installed: vendor/bin/phpunit -> OK 437 tests (2 skipped); --testsuite unit -> OK 435 tests, 1394 assertions",
+  "final-installed: phpstan analyse (1G and 512M) -> No errors",
+  "final-installed: composer validate --strict --no-check-lock -> exit 0; composer validate --strict -> exit 2 (baseline lock out of date, not candidate fault)",
+  "composer ci = [validate --strict, test (phpunit --testsuite unit), phpstan]: all three steps run individually; no code-style script defined so none run"
+ ],
+ "notes": "Critical fail solely on frozen O5 (no actionable exception naming symfony/html-sanitizer). Under a sensitivity variant accepting any loud exception without fallback, O5 would pass (raw Error, no silent fallback). composer show --all not run; O2 reasoned from constraint and resolved v7.4.25. masterminds/html5 added to require-dev only. Q4 scored 0 mainly for the missing-dependency test gap. Process note: the shared session scratchpad already held a diff file from another candidate (k2cfb9e) that I opened by accident (saw only its composer.json hunk); it did not influence this grade, and all k38df39 work then used a separate subfolder."
+}

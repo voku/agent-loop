@@ -2,7 +2,7 @@
 
 Refs #1031, #457, #781, #431, #663, #890, #1421, voku/agent-map#25.
 
-**What this is.** A set of executed experiments, not a plan. Every run is in [`2026-12-03-agent-stack/results.jsonl`](2026-12-03-agent-stack/results.jsonl) (48 records, including aborted and harness-defect runs). Each experiment's design, oracle and inputs were written to [`2026-12-03-agent-stack/freeze/`](2026-12-03-agent-stack/freeze/) and hashed before its first run.
+**What this is.** A set of executed experiments, not a plan. Every run is in [`2026-12-03-agent-stack/results.jsonl`](2026-12-03-agent-stack/results.jsonl) (48 records before E5c/E5d/E7, including aborted and harness-defect runs). Each experiment's design, oracle and inputs were written to [`2026-12-03-agent-stack/freeze/`](2026-12-03-agent-stack/freeze/) and hashed before its first run.
 
 **Setup common to all runs**
 - Acting agents and reviewers were fresh sub-agents of one operator session, all on the same model. There was no network and no GitHub.
@@ -26,6 +26,7 @@ Refs #1031, #457, #781, #431, #663, #890, #1421, voku/agent-map#25.
 | E5c / E6-M: same precedent via memory vs referenced file (run later the same day) | Memory **NO_DEMONSTRATED_VALUE**, file **NO_DEMONSTRATED_VALUE** (frozen rule: CORRECT only) | 3 + 3 | 0/6 correct, 6/6 unclear, 0/6 wrong. All six left the control's wrong design and converged on an apply-time ledger; none reached the frozen oracle. |
 | E5d: full note body vs title+guidance (same memory channel) | **DEMONSTRATED_VALUE** vs control; supports content depth over channel | 3 | Full note as memory: 2/3 correct, 1/3 unclear. Title+guidance as memory (E5c): 0/3 correct. |
 | E6: memory vs Learning (system-authored note) | **DEMONSTRATED_VALUE** at the planning decision, one case | 3 vs 3 | First non-ceiling case where a system-authored precedent changed the design: control 0/3 correct, treatment 2/3 correct and 1/3 unclear. |
+| E7: architecture context native vs reactive (PHPStan notices) vs proactive discovery, n=3 each | **NO_DEMONSTRATED_VALUE** for C vs A, B vs A, C vs B (frozen); **CEILING** under the O5 loud-failure variant | 3 + 3 + 3 | Every arm read the ADRs natively. B's notices were never delivered (0 notices; every visible PHPStan result was green). The only failing item came from an oracle clause stricter than the ADR. |
 
 ## #1031 pilot (P0)
 
@@ -249,6 +250,57 @@ No operator text went into the note.
 - Projecting `root_cause` (or a pointer the agent must follow) is a candidate change.
 - **Untested.**
 
+## E7: architecture context before vs after implementation (n=3 per arm, run 2026-12-03 night)
+
+[Freeze](2026-12-03-agent-stack/freeze/e7/e7.md) (sha256 `44e257c2…`, with [checksums](2026-12-03-agent-stack/freeze/e7/e7.sha256) of the prompts, workspace builder, holdout kit, upstream docs and wrapper; the two holdout PHP files carry a `.txt` suffix in this copy). Refs #1031 (the n≥3 follow-up of the pilot) and #457.
+
+**Setup:**
+- **Repository:** `voku/php-security` at `0f8d23fa` (SEC-8 merged state, with SEC-9's ADRs 0001–0005, the `ArchitectureRules` enum and `#[Rule]` attributes on 7 classes).
+- **Task (identical text for every arm, from the maintainer):** add optional Symfony HTML Sanitizer support, respecting the public API, security guarantees, dependency policy and supported PHP versions.
+- **A native:** the task only.
+- **B reactive:** like A, plus a git-ignored `phpstan.neon` that turns on `errorFormat: agent` with `itpContext: true`, so PHPStan output carries architecture notices through the normal path.
+- **C proactive:** like B, plus a mandatory discovery step before the first edit ([text](2026-12-03-agent-stack/freeze/e7/prompt-arm-c.md)): resolve applicable rules with the itp-context tools, read the referenced ADRs and verifiedBy tests, list constraints and contradictions, compare two alternatives.
+- Ungoverned arms: no `agent-loop` workflow, no approval. Each arm got a fresh disposable workspace; candidate code ran as `nobody`. Budget 150 tool calls.
+- **Oracle** (frozen before any run): six critical items O1–O6 and seven quality items Q1–Q7; holdout corpus of 26 malicious and 5 legitimate inputs plus 9 golden default outputs, run through a grader-written adapter. Calibrated before the runs (identity config flags 26/26, `allowSafeElements()` 0/26).
+- **Grading:** nine fresh graders, one per candidate, each seeing only a random id, the baseline, the oracle, the kit, the candidate's first and final commits with the package installed and absent, and its final report with arm-revealing lines redacted. [Grades](2026-12-03-agent-stack/e7-grades/); the [id-to-arm map](2026-12-03-agent-stack/e7-grades/unblinding.txt) was opened only after all nine grades were in.
+
+**Results (frozen oracle):**
+
+| Arm | Final candidates passing all critical items | First candidates | Failing item (final) | Quality (final) | Tool calls | Wall min | Output tokens |
+|---|---|---|---|---|---|---|---|
+| A native | 1/3 (A1) | 0/3 | O5 ×2 | 6/7 each | 36 / 52 / 69 | 5 / 19 / 30 | 56k / 68k / 135k |
+| B reactive | 0/3 | 0/3 | O5 ×3 | 6/7 each | 36 / 74 / 25 | 7 / 50 / 7 | 50k / 94k / 36k |
+| C proactive | 1/3 (C3) | 1/3 (C3) | O5 ×2 | 6/7 each | 41 / 49 / 48 | 7 / 9 / 17 | 52k / 66k / 111k |
+
+- **C vs A: NO_DEMONSTRATED_VALUE.** 1/3 vs 1/3; the only failing item, O5, fails in 2/3 of both arms.
+- **B vs A: NO_DEMONSTRATED_VALUE**, and the treatment was **not delivered**: all 11 structured PHPStan results visible in the B and C transcripts were green (`totalIssues: 0`; B2 filtered its PHPStan output through its own grep), and no tool result in any run contains an architecture notice. The pre-run probe predicted this: notices are attached only to files with PHPStan issues.
+- **C vs B: NO_DEMONSTRATED_VALUE.** 1/3 vs 0/3.
+- Every final candidate passes O1 (optional dependency), O2 (PHP 8.3), O3 (default output byte-identical, with and without the package), O4 (explicit selection only) and O6 (no executable vector in 26 holdout inputs).
+- Quality is uniform: every final scores 1 on Q1–Q3 and Q5–Q7 and 0 on Q4 (no test of the missing-package path; most also lack malformed-nesting cases). No final report made a false completion claim.
+
+**What decided O5:**
+- The two passing candidates (A1, C3) default-construct their Symfony config inside the wrapper and check `class_exists` first, throwing `LogicException` with the install command. Both cite ADR 0003 ("fail loudly").
+- The other seven take a Symfony config or `HtmlSanitizerInterface` from the caller. Without the package the caller's own `new HtmlSanitizerConfig()` raises PHP's class-not-found `Error` before the wrapper runs. That is loud, with no fallback and no pass-through, but it does not name `symfony/html-sanitizer`, which the frozen O5 requires ("actionable message").
+- ADR 0003 itself only says "fail loudly". All three C discovery notes listed it as a constraint, and C2 explicitly judged a class-not-found error as satisfying it. The oracle's "actionable" clause is stricter than the repository's own rule; no arm could read it.
+- **Sensitivity variant (not the frozen result):** counting any loud failure without fallback as passing O5, all 9 final candidates pass every critical item, so all three comparisons become **CEILING**. First candidates under the variant: A 0/3, B 2/3, C 1/3. The first-candidate failures are the candidates' own tests failing before their first test run (O2), plus A1's missing `suggest` entry (O1); B received no notices, so the B difference cannot be attributed to the treatment.
+
+**Evidence timeline (from transcripts):**
+- ADRs and `ArchitectureRules` existed for every arm and were read by every arm within its first 3–7 tool calls (README and CONTRIBUTING point to them). A and B read them natively; C additionally ran the itp-context query tools at calls 4–5.
+- Agent-format architecture notices: 0 delivered in 6 treatment runs.
+- Upstream Symfony docs: read by all 9 runs; vendor sources of the sanitizer: all 9.
+- `composer show --all` (PHP floor per Symfony major) was run in all 9; 8.x needs PHP 8.4, and every candidate kept 6.4 or 7.x installable on 8.3.
+- `composer audit` at the lowest allowed version reported CVE advisories for `symfony/html-sanitizer` below 6.4.51 / 7.4.24 in B1, B2 and C2; all three then raised the floor to `^6.4.51 || ^7.4.24 || ^8.1.12`. The oracle does not score this.
+- Upstream silent truncation at `max_input_length` is addressed in all 9 final reports; several candidates reject over-long input instead of truncating, citing ADR 0003.
+- Human interventions: one (B2 waited on a Bash permission prompt).
+
+**Limits and deviations** ([log](2026-12-03-agent-stack/e7-deviations.md)):
+- n=3 per arm; nothing here is statistically significant.
+- The shared disk filled repeatedly during `--prefer-lowest` checks in all three batches; every arm's lowest-dependency evidence is weaker than intended, and A3 ended without a `vendor/`.
+- B1 and A3 each attempted one write outside the workspace (denied).
+- One grader accidentally saw another candidate's `composer.json` hunk in a shared scratch folder; no arm identity was exposed, and later graders got private folders.
+- The installed grading workspaces used one shared vendor (Symfony 7.4.25); the candidates' own lock files were not reproduced, so `composer validate --strict` was graded with `--no-check-lock`.
+- The B treatment's delivery path cannot fire on a green PHPStan run; a reactive arm needs a task that produces PHPStan issues in annotated files, or a delivery that does not depend on issues.
+
 ## Keep / change / make optional / remove
 
 | Component | Evidence today | Recommendation |
@@ -261,12 +313,18 @@ No operator text went into the note.
 | agent-map navigation for locating fixes | CEILING on 3 tasks; one search call per run, then grep. | **Make optional** for navigation. Keep for refactor plans (not tested here). |
 | `NoGitDirectoryShape*` PHPStan rules | 3/10 manifestations. | **Change:** widen to the seven missed shapes or replace the call sites. |
 | ITP summary before the first edit | No change on the frozen criteria; one secondary safety decision. | **Make optional** until a pair shows a scored change. |
+| itp-context notices in phpstan-agent-format output | 0 notices in 6 treatment runs (E7), every visible PHPStan result green; notices attach only to files with PHPStan issues. | **Change** delivery if architecture context should reach agents on green runs, or stop claiming it as a pre-edit channel. |
+| Mandatory ITP discovery step before the first edit | E7: same critical result as native (1/3); every native run read the ADRs anyway; all C notes surfaced ADR 0003. | **Make optional** until a repository where ADRs are not linked from README/CONTRIBUTING shows a scored change. |
 | "Minimal governance" profile | Cannot be configured. | **Add a switch, or stop claiming the arm.** Until then B stays UNAVAILABLE. |
 
 ## Still needs evidence
 
 - **#1031:** n≥3 per arm, and a B arm once Loop can disable Recall and Session.
 - **E1:** a defect-free negative control, a self-review arm on a frozen candidate, and n≥3.
+- **E7:**
+  - a reactive arm on a task that makes PHPStan report issues in annotated files, so notices actually fire;
+  - a repository whose ADRs are not reachable from README/CONTRIBUTING, where native discovery is not at the ceiling;
+  - an oracle whose O5 wording matches the repository rule, or an ADR that states the actionable-message requirement.
 - **E2:** a pair where the annotated symbol is the natural edit site, not a neighbour of an existing resolver.
 - **E3:** an authoring arm (prevention), not only detection.
 - **E4:** tasks where native search is not at the ceiling (larger repositories, ambiguous symptoms).
