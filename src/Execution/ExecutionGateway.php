@@ -653,7 +653,10 @@ final readonly class ExecutionGateway
             $scope = $this->scopeFor($bundle, $workspace);
             $identity->assertHolds($workspace, $bundle->baseCommit, $bundle->candidateRevision, $statePath, $scope);
             $treeBeforeValidation = $identity->observe($workspace, $bundle->baseCommit, $statePath);
-            $foreign = $scope !== [] && !hash_equals($treeBeforeValidation, $identity->observe($workspace, $bundle->baseCommit, $statePath, $scope));
+            // What validation must leave unchanged: the approved scope in the owner checkout, the whole tree in a
+            // candidate worktree. Other tasks may keep editing their own files in a shared checkout meanwhile.
+            $candidateBeforeValidation = $scope === [] ? $treeBeforeValidation : $identity->observe($workspace, $bundle->baseCommit, $statePath, $scope);
+            $foreign = !hash_equals($treeBeforeValidation, $candidateBeforeValidation);
 
             $exit = 0;
             $output = '';
@@ -670,10 +673,10 @@ final readonly class ExecutionGateway
             // exported copy of the accepted candidate, never in the shared checkout.
             $exported = $foreign ? $this->exportCandidateDirectory($identity, $workspace, $bundle) : null;
             try {
-                $assertCandidate = function () use ($identity, $workspace, $bundle, $statePath, $scope, $treeBeforeValidation, $exported): void {
+                $assertCandidate = function () use ($identity, $workspace, $bundle, $statePath, $scope, $candidateBeforeValidation, $exported): void {
                     if ($exported !== null) {
                         $identity->assertExportHolds($workspace, (string) $bundle->baseCommit, $bundle->candidateRevision, $exported, $scope);
-                    } elseif (!hash_equals($treeBeforeValidation, $identity->observe($workspace, $bundle->baseCommit, $statePath))) {
+                    } elseif (!hash_equals($candidateBeforeValidation, $identity->observe($workspace, $bundle->baseCommit, $statePath, $scope))) {
                         throw new RuntimeException('CANDIDATE_MISMATCH: a declared validation command changed the governed candidate.');
                     }
                     $identity->assertHolds($workspace, $bundle->baseCommit, $bundle->candidateRevision, $statePath, $scope);
@@ -690,6 +693,9 @@ final readonly class ExecutionGateway
                     $exported !== null,
                     ExecutionProfile::isCandidateValidationStage($stageId) ? $assertCandidate : null,
                     $inPlaceTree,
+                    // A reuse receipt is bound to the whole tree after the command, not only to the scope that
+                    // $assertCandidate checks: an out-of-scope edit while a command runs records no receipt.
+                    static fn (): string => $identity->observe($workspace, $bundle->baseCommit, $statePath),
                 );
             } finally {
                 if ($exported !== null) {
@@ -697,12 +703,18 @@ final readonly class ExecutionGateway
                 }
             }
 
-            // In place the declared commands must leave the whole checkout as they found it. In an export they cannot
-            // reach the checkout, so only the accepted candidate itself has to still hold.
+            // In place the candidate must be what it was before the declared commands ran: the approved scope in the
+            // owner checkout, the whole tree in a candidate worktree. In an export the commands cannot reach the
+            // checkout, so only the accepted candidate itself has to still hold.
+            $outOfScopeChanged = false;
             try {
-                if ($exported === null && !hash_equals($treeBeforeValidation, $identity->observe($workspace, $bundle->baseCommit, $statePath))) {
+                if ($exported === null && !hash_equals($candidateBeforeValidation, $identity->observe($workspace, $bundle->baseCommit, $statePath, $scope))) {
                     throw new RuntimeException(sprintf('CANDIDATE_MISMATCH: verify workspace %s changed while the declared validation ran.', $workspace));
                 }
+                // Optimistic, not isolated: files outside the scope that changed meanwhile do not fail the stage, but
+                // the commands may have read them, so the summary says so.
+                $outOfScopeChanged = $exported === null && $scope !== []
+                    && !hash_equals($treeBeforeValidation, $identity->observe($workspace, $bundle->baseCommit, $statePath));
                 // The accepted candidate is re-proved after validation in both modes, so a change that raced the first
                 // observation cannot leave a pass on content that was never the candidate.
                 $identity->assertHolds($workspace, $bundle->baseCommit, $bundle->candidateRevision, $statePath, $scope);
@@ -723,6 +735,9 @@ final readonly class ExecutionGateway
                 : [];
             $passed = $exit === 0 && $contract['passed'];
             $summary = [trim($output), ...$contract['summary']];
+            if ($outOfScopeChanged) {
+                $summary[] = '[NOTE] Files outside the approved scope changed in the shared checkout while the declared validation ran. They are not part of the candidate and did not fail this stage, but the commands may have read them: in-place validation does not isolate a Run.';
+            }
 
         } catch (RuntimeException $exception) {
             if (!ExecutionProfile::isCandidateValidationStage($stageId)) {
@@ -769,9 +784,11 @@ final readonly class ExecutionGateway
      * Executes the approved Contract's validation commands in the candidate workspace, stopping at the first failure.
      *
      * @param null|callable(): void $assertCandidate
+     * @param null|callable(): string $observeWholeTree observes the whole tree in place after a command, so a reuse
+     *                                                 receipt is only recorded when no file changed while it ran
      * @return array{passed: bool, references: list<non-empty-string>, summary: list<string>}
      */
-    private function runContractValidation(StageExecutionBundle $bundle, string $workspace, bool $exported, ?callable $assertCandidate, ?string $inPlaceTree = null): array
+    private function runContractValidation(StageExecutionBundle $bundle, string $workspace, bool $exported, ?callable $assertCandidate, ?string $inPlaceTree = null, ?callable $observeWholeTree = null): array
     {
         $shell = new DeclaredValidationShell();
         $reuseIdentity = new ValidationReuseIdentity($this->relativeStateRoot());
@@ -855,15 +872,16 @@ final readonly class ExecutionGateway
                 return ['passed' => false, 'references' => $references, 'summary' => $failureSummary];
             }
             if ($identityBefore !== null) {
-                $this->recordValidationIdentity($bundle, $command, $identityBefore, $reuseIdentity->digest($workspace, $inPlaceTree, $command));
-            }
-            if ($gitIndependentBefore !== null) {
-                $this->recordValidationIdentity(
-                    $bundle,
-                    self::GIT_INDEPENDENT_RECEIPT . $command,
-                    $gitIndependentBefore,
-                    $reuseIdentity->gitIndependentDigest($workspace, $inPlaceTree, $command),
-                );
+                $treeAfter = $observeWholeTree !== null ? $observeWholeTree() : $inPlaceTree;
+                $this->recordValidationIdentity($bundle, $command, $identityBefore, $reuseIdentity->digest($workspace, $treeAfter, $command));
+                if ($gitIndependentBefore !== null) {
+                    $this->recordValidationIdentity(
+                        $bundle,
+                        self::GIT_INDEPENDENT_RECEIPT . $command,
+                        $gitIndependentBefore,
+                        $reuseIdentity->gitIndependentDigest($workspace, $treeAfter, $command),
+                    );
+                }
             }
             $summary[] = '[OK] ' . $command . ($notReused === null ? '' : ' (executed; not reused: ' . $notReused . ')');
         }

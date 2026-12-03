@@ -8,6 +8,7 @@ use PHPUnit\Framework\TestCase;
 use RuntimeException;
 use voku\AgentLearning\RunLearningDecision;
 use voku\AgentLearning\RunLearningDecisionStore;
+use voku\AgentLoop\Execution\ExecutionEvidenceKind;
 use voku\AgentLoop\Execution\ExecutionGateway;
 use voku\AgentLoop\Execution\ExecutionProfileName;
 use voku\AgentLoop\Execution\ExecutionPlanStore;
@@ -33,6 +34,10 @@ use voku\AgentSession\SessionStore;
  */
 final class PipelineCandidateDriftTest extends TestCase
 {
+    private const string WRITE_FOREIGN = "php -r \"file_put_contents('foreign.txt', 'written by another task' . PHP_EOL);\"";
+    private const string APPEND_TO_CANDIDATE = "php -r \"file_put_contents('src/Foo.php', PHP_EOL, FILE_APPEND);\"";
+    private const string WRITE_SENTINEL = "php -r \"file_put_contents('sentinel.txt', 'ran');\"";
+
     private VerifyStageRunFixture $run;
 
     protected function setUp(): void
@@ -858,7 +863,8 @@ final class PipelineCandidateDriftTest extends TestCase
         self::assertArrayNotHasKey('prompt', $next);
     }
 
-    public function testAnOutOfScopeDriftBeforeAReviewStopsTheStageWithoutANewRecoveryRoute(): void
+    /** A candidate worktree keeps whole-tree identity, unlike the owner checkout (see the shared-checkout tests). */
+    public function testAnOutOfScopeDriftInACandidateWorktreeStillStopsTheReview(): void
     {
         $this->reachCorrectnessReview();
         file_put_contents($this->run->workspace . '/README.md', "Unrelated change.\n");
@@ -893,7 +899,169 @@ final class PipelineCandidateDriftTest extends TestCase
             self::assertSame(0, $exit, json_encode($stage, JSON_THROW_ON_ERROR));
             self::assertArrayHasKey('prompt', $stage);
         }
+
+        $reviewed = $this->state()->candidateRevision;
+        foreach (['correctness-review', 'blindspot-review'] as $review) {
+            if ($review === 'blindspot-review') {
+                [$exit, $stage] = $this->pipeline(['stage', 'VER-1', '--workspace=' . $this->run->root]);
+                self::assertSame(0, $exit, json_encode($stage, JSON_THROW_ON_ERROR));
+            }
+            [$exit, $submitted] = $this->pipeline(['submit', 'VER-1', '--outcome', 'pass', '--summary', 'Reviewed.', '--context-id', 'ctx:' . $review, '--artifact', 'src/Foo.php', '--workspace=' . $this->run->root]);
+            self::assertSame(0, $exit, $review . ': ' . json_encode($submitted, JSON_THROW_ON_ERROR));
+        }
+        self::assertSame('verify', $this->state()->currentStageId);
+
+        $stateBefore = file_get_contents((new ExecutionStateStore($this->run->root))->path('VER-1'));
+        [$exit, $recovered] = $this->pipeline(['recover', 'VER-1', '--candidate', $reviewed, '--workspace=' . $this->run->root]);
+        self::assertSame(0, $exit, json_encode($recovered, JSON_THROW_ON_ERROR));
+        self::assertSame($stateBefore, file_get_contents((new ExecutionStateStore($this->run->root))->path('VER-1')), 'Nothing to recover: the scoped candidate is unchanged.');
+
+        [$exit, $verified] = $this->pipeline(['run', 'VER-1', '--workspace=' . $this->run->root]);
+        self::assertSame(0, $exit, json_encode($verified, JSON_THROW_ON_ERROR));
+        self::assertTrue($verified['complete']);
+        self::assertSame($reviewed, $this->state()->candidateRevision);
         self::assertSame([], $this->state()->recoveryHistory);
+        self::assertSame("unrelated\n", file_get_contents($this->run->root . '/foreign.txt'));
+    }
+
+    /** Another task editing its own files while validation runs in the shared checkout does not fail this Run. */
+    public function testAnOutOfScopeEditWhileInPlaceValidationRunsDoesNotFailTheStage(): void
+    {
+        $shared = new VerifyStageRunFixture(inPlace: true);
+        try {
+            $shared->reachPreReviewWith("<?php\nfinal class Foo { public const int VALUE = 1; }\n", ['php -l src/Foo.php', self::WRITE_FOREIGN]);
+            $gateway = new ExecutionGateway($shared->root);
+
+            $projection = $gateway->runDeterministicStage('VER-1', 'pre-review-validation', $shared->root);
+
+            self::assertSame('review', $projection->currentStageId);
+            $result = $this->lastResult($shared);
+            self::assertSame(StageOutcome::PASS->value, $result['outcome']);
+            self::assertStringContainsString('Files outside the approved scope changed in the shared checkout while the declared validation ran', $result['summary']);
+            self::assertStringContainsString('in-place validation does not isolate a Run', $result['summary']);
+            self::assertSame("written by another task\n", file_get_contents($shared->root . '/foreign.txt'));
+        } finally {
+            $shared->remove();
+        }
+    }
+
+    /**
+     * The reuse receipt is bound to the whole tree, not only to the scope: a command during which another task wrote
+     * an out-of-scope file records none, so verify executes it again instead of reusing its result.
+     */
+    public function testAnOutOfScopeEditWhileInPlaceValidationRunsRecordsNoReuseReceiptForThatCommand(): void
+    {
+        $shared = new VerifyStageRunFixture(inPlace: true);
+        try {
+            $shared->reachPreReviewWith("<?php\nfinal class Foo { public const int VALUE = 1; }\n", ['php -l src/Foo.php', self::WRITE_FOREIGN]);
+            $gateway = new ExecutionGateway($shared->root);
+            $gateway->runDeterministicStage('VER-1', 'pre-review-validation', $shared->root);
+            self::assertSame(StageOutcome::PASS->value, $this->lastResult($shared)['outcome']);
+
+            $receipts = [];
+            foreach (glob($shared->root . '/.agent-loop/runs/VER-1/execution-evidence/*.json') ?: [] as $path) {
+                $evidence = json_decode((string) file_get_contents($path), true, 64, JSON_THROW_ON_ERROR);
+                if (($evidence['evidence_kind'] ?? null) === ExecutionEvidenceKind::VALIDATION_IDENTITY->value) {
+                    $receipts[] = $evidence['source_reference'];
+                }
+            }
+            self::assertSame(['php -l src/Foo.php'], $receipts, 'Only the command during which nothing changed has a receipt.');
+
+            unlink($shared->root . '/foreign.txt');
+            $candidate = $gateway->projection('VER-1')->candidateRevision;
+            $shared->submit($gateway, $gateway->prepareStage('VER-1', 'review'), StageOutcome::PASS, $candidate, 'ctx:review');
+            self::assertTrue($gateway->runDeterministicStage('VER-1', 'verify', $shared->root)->complete());
+
+            $summary = $this->lastResult($shared)['summary'];
+            self::assertStringContainsString('[REUSED] php -l src/Foo.php', $summary);
+            self::assertStringNotContainsString('[REUSED] ' . self::WRITE_FOREIGN, $summary);
+            self::assertStringContainsString('[OK] ' . self::WRITE_FOREIGN, $summary);
+        } finally {
+            $shared->remove();
+        }
+    }
+
+    /** A change to the Run's own scope while validation runs invalidates the evidence: no PASS, no reuse receipt. */
+    public function testAnInScopeEditWhileInPlaceValidationRunsFailsTheStage(): void
+    {
+        $shared = new VerifyStageRunFixture(inPlace: true);
+        try {
+            $shared->reachPreReviewWith("<?php\nfinal class Foo { public const int VALUE = 1; }\n", [self::APPEND_TO_CANDIDATE]);
+            $gateway = new ExecutionGateway($shared->root);
+
+            $gateway->runDeterministicStage('VER-1', 'pre-review-validation', $shared->root);
+
+            $result = $this->lastResult($shared);
+            self::assertSame('pre-review-validation', $result['stage_id']);
+            self::assertSame(StageOutcome::FAILED->value, $result['outcome']);
+            self::assertStringContainsString('CANDIDATE_MISMATCH: a declared validation command changed the governed candidate', $result['summary']);
+            $kinds = array_map(
+                static fn (string $path): mixed => json_decode((string) file_get_contents($path), true, 64, JSON_THROW_ON_ERROR)['evidence_kind'] ?? null,
+                glob($shared->root . '/.agent-loop/runs/VER-1/execution-evidence/*.json') ?: [],
+            );
+            self::assertNotContains(ExecutionEvidenceKind::VALIDATION_IDENTITY->value, $kinds, 'No reuse receipt for a candidate that changed.');
+            self::assertNotSame('review', $this->state($shared)->currentStageId);
+        } finally {
+            $shared->remove();
+        }
+    }
+
+    /** A candidate worktree keeps whole-tree identity: any change there while validation runs fails the stage. */
+    public function testAnOutOfScopeEditWhileValidationRunsInACandidateWorktreeStillFailsTheStage(): void
+    {
+        $worktree = new VerifyStageRunFixture();
+        try {
+            $worktree->reachPreReviewWith("<?php\nfinal class Foo { public const int VALUE = 1; }\n", ['php -l src/Foo.php', self::WRITE_FOREIGN]);
+            $gateway = new ExecutionGateway($worktree->root);
+
+            $gateway->runDeterministicStage('VER-1', 'pre-review-validation', $worktree->workspace);
+
+            $result = $this->lastResult($worktree);
+            self::assertSame(StageOutcome::FAILED->value, $result['outcome']);
+            self::assertStringContainsString('CANDIDATE_MISMATCH', $result['summary']);
+        } finally {
+            $worktree->remove();
+        }
+    }
+
+    /** At verify too, only the scope decides in the owner checkout; the accepted candidate is still re-proved. */
+    public function testAnOutOfScopeEditWhileVerifyRunsInTheOwnerCheckoutStillCompletes(): void
+    {
+        $shared = new VerifyStageRunFixture(inPlace: true);
+        try {
+            $shared->reachVerifyWith("<?php\nfinal class Foo { public const int VALUE = 1; }\n", ['php -l src/Foo.php', self::WRITE_FOREIGN]);
+
+            self::assertTrue((new ExecutionGateway($shared->root))->runDeterministicStage('VER-1', 'verify', $shared->root)->complete());
+            self::assertStringContainsString('Files outside the approved scope changed', $this->lastResult($shared)['summary']);
+        } finally {
+            $shared->remove();
+        }
+    }
+
+    /** A scoped change before validation stops verify before any declared command runs. */
+    public function testAnInScopeEditBeforeVerifyInvokesNoDeclaredCommand(): void
+    {
+        $shared = new VerifyStageRunFixture(inPlace: true);
+        try {
+            $shared->reachVerifyWith("<?php\nfinal class Foo { public const int VALUE = 1; }\n", ['php -l src/Foo.php', self::WRITE_SENTINEL]);
+            file_put_contents($shared->root . '/src/Foo.php', "<?php\nfinal class Foo { public const int VALUE = 2; }\n");
+            $level = ob_get_level();
+            ob_start();
+            try {
+                (new WorkflowPipelineCommand($shared->root))->run(['run', 'VER-1', '--workspace=' . $shared->root, '--format=json']);
+                $payload = json_decode((string) ob_get_clean(), true, 512, JSON_THROW_ON_ERROR);
+            } finally {
+                while (ob_get_level() > $level) {
+                    ob_end_clean();
+                }
+            }
+
+            self::assertFileDoesNotExist($shared->root . '/sentinel.txt', 'No declared command ran against the changed candidate.');
+            self::assertSame('candidate_changed', $payload['status']);
+            self::assertStringStartsWith('agent-loop pipeline recover VER-1 --candidate ', $payload['next_action']);
+        } finally {
+            $shared->remove();
+        }
     }
 
     public function testAChangedOwnerCheckoutNextToAnUnchangedRunWorktreeIsOnlyAHint(): void
@@ -1150,9 +1318,21 @@ final class PipelineCandidateDriftTest extends TestCase
         return (new \voku\AgentLoop\Execution\CandidateWorkspaceIdentity())->observe($workspace, $plan->baseCommit, $relative, $scope);
     }
 
-    private function state(): ExecutionState
+    /** @return array<string, mixed> */
+    private function lastResult(VerifyStageRunFixture $fixture): array
     {
-        $state = (new ExecutionStateStore($this->run->root))->find('VER-1');
+        $history = $this->state($fixture)->toArray()['history'];
+        self::assertIsArray($history);
+        $last = end($history);
+        self::assertIsArray($last);
+        self::assertIsArray($last['result']);
+
+        return $last['result'];
+    }
+
+    private function state(?VerifyStageRunFixture $fixture = null): ExecutionState
+    {
+        $state = (new ExecutionStateStore(($fixture ?? $this->run)->root))->find('VER-1');
         self::assertInstanceOf(ExecutionState::class, $state);
 
         return $state;
