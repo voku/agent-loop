@@ -51,7 +51,7 @@ jobs:
           set -euo pipefail
           version="$(jq -r '.extra."branch-alias"."dev-main"' ../loop/composer.json | sed 's/x-dev$/999/')"
           composer config repositories.loop-candidate "{\"type\":\"path\",\"url\":\"../loop\",\"options\":{\"symlink\":false,\"versions\":{\"voku/agent-loop\":\"$version\"}}}"
-          composer update voku/agent-loop --with-all-dependencies --no-interaction --prefer-dist
+          composer update --no-interaction --prefer-dist
           composer show voku/agent-loop voku/agent-skills voku/agent-learning voku/agent-recall-compiler | grep -E '^(name|versions)'
       - name: Compare agent-ui's committed projections with the candidate
         working-directory: ui
