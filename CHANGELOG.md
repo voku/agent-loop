@@ -1,5 +1,9 @@
 ## [Unreleased]
 
+### Removed
+
+- `docs/dogfood/2026-12-03-agent-stack/devto-draft.md`, an unpublished editorial draft committed by mistake with the 2026-12-03 dogfood records. It was not experiment evidence, and no record links to it. The history is unchanged.
+
 ## [0.21.11] - 2026-12-04
 
 ### Added
