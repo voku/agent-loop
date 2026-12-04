@@ -58,6 +58,7 @@ final class WorkflowLearningPrecedentVisibilityTest extends TestCase
         $text = $this->agentLoop(['enter', 'GATE-1'], expectSuccess: false);
         self::assertStringContainsString('Learning precedent (candidate contract):', $text);
         self::assertStringContainsString('Enumerate every per-plan bundle of the task.', $text);
+        self::assertStringContainsString('Root cause in the earlier case: The gate inspects one bundle.', $text);
 
         $this->agentLoop(['workflow', 'approve', 'GATE-1', '--revision', '1', '--by', 'tester']);
         $approved = $this->json($this->agentLoop(['enter', 'GATE-1', '--format=json']));
@@ -125,6 +126,7 @@ final class WorkflowLearningPrecedentVisibilityTest extends TestCase
             'pattern_key' => 'workflow.close_gate.multi_plan_bundles',
             'title' => 'The close gate must see every edit bundle a multi-plan task produced',
             'guidance' => 'Enumerate every per-plan bundle of the task.',
+            'root_cause' => 'The gate inspects one bundle.',
             'matching_task_files' => ['src/CloseGate.php'],
         ]], $projection['precedents']);
     }
