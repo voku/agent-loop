@@ -212,9 +212,27 @@ final class CandidateScopeExportTest extends TestCase
         }
     }
 
-    public function testValidationThatWritesIntoTheCheckoutInPlaceIsStillRefused(): void
+    /**
+     * In the shared checkout only the approved scope is the candidate (#1407): a file outside it that appears while
+     * validation runs in place, written by the command or by another task, does not fail verify, but is reported.
+     */
+    public function testAnOutOfScopeWriteWhileValidationRunsInPlaceIsReportedNotRefused(): void
     {
         $this->acceptCandidate(self::GOOD, ['php -r "file_put_contents(\'side-effect.txt\', \'x\');"']);
+
+        self::assertTrue($this->verify()->complete());
+        $state = (new \voku\AgentLoop\Execution\ExecutionStateStore($this->run->root))->find('VER-1');
+        self::assertNotNull($state);
+        $history = $state->toArray()['history'];
+        self::assertIsArray($history);
+        $last = end($history);
+        self::assertIsArray($last);
+        self::assertStringContainsString('Files outside the approved scope changed', (string) $last['result']['summary']);
+    }
+
+    public function testAnInScopeWriteWhileValidationRunsInPlaceIsStillRefused(): void
+    {
+        $this->acceptCandidate(self::GOOD, ['php -r "file_put_contents(\'src/Foo.php\', PHP_EOL, FILE_APPEND);"']);
 
         $this->expectException(RuntimeException::class);
         $this->expectExceptionMessage('CANDIDATE_MISMATCH');

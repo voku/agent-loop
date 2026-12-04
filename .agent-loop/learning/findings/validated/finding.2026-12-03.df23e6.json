@@ -1,0 +1,25 @@
+{
+    "id": "finding.2026-12-03.df23e6",
+    "task_id": "GH-1407",
+    "session": "2026-12-03-gh-1407-r7-79a7449c",
+    "created_at": "2026-12-03T20:36:53+00:00",
+    "created_by": "claude",
+    "scope": [
+        "src/Execution/ExecutionGateway.php",
+        "src/Execution"
+    ],
+    "observation": "In GH-1407 rev 7, when in-place validation used the Contract-scoped candidate identity to tolerate out-of-scope changes, the validation-reuse receipt was first recorded against the tree observed before the command. An out-of-scope edit made while the command ran was then stored in a receipt that verify could reuse; an independent correctness review found it (CHANGES_REQUIRED).",
+    "evidence": [
+        {
+            "type": "test_result",
+            "command": "vendor/bin/phpunit tests/PipelineCandidateDriftTest.php",
+            "summary": "44 tests OK including the new regression; reviewer probe with the fix reverted made it fail."
+        }
+    ],
+    "hypothesis": "When a check is narrowed to a scope so that foreign work no longer blocks, any cache or reuse receipt derived from that check must still bind to the whole state it actually observed after the action, otherwise the narrowing silently widens what later reuse trusts.",
+    "validated_conclusion": "Fixed by passing a whole-tree observer into runContractValidation and digesting the tree after each command; regression testAnOutOfScopeEditWhileInPlaceValidationRunsRecordsNoReuseReceiptForThatCommand fails without the fix (reverted-fix probe by the reviewer) and passes with it; verify composer ci passed.",
+    "confidence": "high",
+    "validation_status": "validated",
+    "status": "validated",
+    "sensitivity": "internal"
+}

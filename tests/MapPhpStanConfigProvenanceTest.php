@@ -6,6 +6,7 @@ namespace voku\AgentLoop\Tests;
 
 use PHPUnit\Framework\TestCase;
 use RuntimeException;
+use voku\AgentLoop\Dispatcher;
 use voku\AgentLoop\Edit\EditMapPreparer;
 use voku\AgentLoop\Edit\EditRequestParser;
 use voku\AgentLoop\Map\ProjectMapBuilder;
@@ -19,8 +20,8 @@ use voku\AgentMap\Prepare\MapPreparationService;
 
 /**
  * A map built with an explicit PHPStan configuration is never silently replaced by one built on
- * PHPStan's default configuration through Loop (#1403): enter, its full owner build and edit
- * either select the configuration `map.phpstan_config` declares, or refuse with a recovery that
+ * PHPStan's default configuration through Loop (#1403): enter, its full owner build, edit, and
+ * `map build` / `map refresh` either select the configuration `map.phpstan_config` declares, or refuse with a recovery that
  * names --phpstan-config and leave the map byte-identical.
  *
  * Every map here is a real agent-map build on real PHPStan. The configuration's bootstrap file
@@ -247,6 +248,68 @@ final class MapPhpStanConfigProvenanceTest extends TestCase
         $this->assertExplicitProvenanceKept();
     }
 
+    public function testMapBuildDefaultsToTheDeclaredConfiguration(): void
+    {
+        $this->declare(['phpstan_config' => 'config/custom.neon']);
+
+        [$exit, $output] = $this->dispatch(['map', 'build', '--paths=src', '--backend=phpstan']);
+
+        self::assertSame(0, $exit, $output);
+        self::assertSame('config/custom.neon', (new IndexReader())->read($this->index())->fingerprint?->phpStanConfigPath);
+        self::assertFileExists($this->root . '/' . self::BOOTSTRAP_MARKER, 'map build selected the declared configuration');
+    }
+
+    public function testMapRefreshDefaultsToTheDeclaredConfiguration(): void
+    {
+        $this->declare(['phpstan_config' => 'config/custom.neon']);
+        $this->buildMap('config/custom.neon');
+        $this->writeSource('int');
+
+        [$exit, $output] = $this->dispatch(['map', 'refresh']);
+        self::assertSame(0, $exit, $output);
+        $this->assertExplicitProvenanceKept();
+        self::assertFileExists($this->root . '/' . self::BOOTSTRAP_MARKER, 'map refresh selected the declared configuration');
+    }
+
+    public function testAnExplicitPhpStanConfigOptionWinsOverTheDeclaredConfiguration(): void
+    {
+        file_put_contents($this->root . '/config/other.neon', "parameters:\n    level: 1\n    paths: [../src]\n");
+        $this->declare(['phpstan_config' => 'config/custom.neon']);
+
+        [$exit, $output] = $this->dispatch(['map', 'build', '--paths=src', '--backend=phpstan', '--phpstan-config=config/other.neon']);
+
+        self::assertSame(0, $exit, $output);
+        self::assertSame('config/other.neon', (new IndexReader())->read($this->index())->fingerprint?->phpStanConfigPath);
+        self::assertFileDoesNotExist($this->root . '/' . self::BOOTSTRAP_MARKER, 'the declared configuration was not selected');
+    }
+
+    public function testPhpOnlyDiscoveryRecoveriesNameTheDeclaredConfiguration(): void
+    {
+        $this->declare(['phpstan_config' => 'config/custom.neon']);
+
+        try {
+            (new WorkflowRunPreparer($this->root))->discoveryReadiness($this->contract());
+            self::fail('A missing map must block discovery.');
+        } catch (RuntimeException $exception) {
+            self::assertStringEndsWith(
+                "agent-loop map build --paths=src,tests --phpstan-config='config/custom.neon'",
+                $exception->getMessage(),
+            );
+        }
+
+        $this->buildMap('config/custom.neon');
+        $this->writeSource('int');
+        try {
+            (new WorkflowRunPreparer($this->root))->discoveryReadiness($this->contract());
+            self::fail('A stale map must block discovery.');
+        } catch (RuntimeException $exception) {
+            self::assertStringEndsWith(
+                "agent-loop map refresh --phpstan-config='config/custom.neon'",
+                $exception->getMessage(),
+            );
+        }
+    }
+
     private function assertExplicitProvenanceKept(): void
     {
         $map = (new IndexReader())->read($this->index());
@@ -273,6 +336,24 @@ final class MapPhpStanConfigProvenanceTest extends TestCase
             '--',
             'Keep the method.',
         ]);
+    }
+
+    /**
+     * @param list<string> $tokens
+     *
+     * @return array{int, string}
+     */
+    private function dispatch(array $tokens): array
+    {
+        ob_start();
+        try {
+            $exit = (new Dispatcher($this->root))->run(['agent-loop', ...$tokens]);
+            $output = (string) ob_get_contents();
+        } finally {
+            ob_end_clean();
+        }
+
+        return [$exit, $output];
     }
 
     /** @param array<string, mixed> $map */

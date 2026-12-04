@@ -43,17 +43,6 @@ final readonly class CompletedPipelineRecovery
         }
         $identity = new CandidateWorkspaceIdentity();
         $identity->assertSameRepository($root, $candidateRoot);
-        $identity->assertHolds(
-            $candidateRoot,
-            $plan->baseCommit,
-            $observedCandidateRevision,
-            $this->relativeStateRoot($root),
-        );
-
-        if (hash_equals($state->candidateRevision, $observedCandidateRevision)) {
-            return $stateStore->projection($plan);
-        }
-
         $changedFiles = $this->candidateChangedFilesWithinApprovedScope(
             $plan,
             $contract,
@@ -61,6 +50,18 @@ final readonly class CompletedPipelineRecovery
             $observedCandidateRevision,
             'RECOVERY_BLOCKED',
         );
+        $scope = $candidateRoot === $root ? CandidateWorkspaceIdentity::normalizeScope($contract->scope) : [];
+        $identity->assertHolds(
+            $candidateRoot,
+            $plan->baseCommit,
+            $observedCandidateRevision,
+            $this->relativeStateRoot($root),
+            $scope,
+        );
+
+        if (hash_equals($state->candidateRevision, $observedCandidateRevision)) {
+            return $stateStore->projection($plan);
+        }
 
         return $stateStore->recoverCompleted(
             $plan,

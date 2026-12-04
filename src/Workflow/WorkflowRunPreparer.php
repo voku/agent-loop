@@ -282,13 +282,16 @@ final readonly class WorkflowRunPreparer
             : ($maps->paths() !== [] ? 'Configured map scope and existing PHP scope' : 'Existing PHP scope');
         // `map refresh` is the owner's PHP-only incremental path and refuses any other map, so a
         // project that declared more names the full build that keeps the map's recorded scope.
+        // The PHP-only commands name a declared `map.phpstan_config` (#1403).
+        $layout = new ProjectLayout($this->rootPath);
+        $configuration = $layout->mapPhpStanConfig();
+        $configurationOption = $configuration !== null ? ' --phpstan-config=' . escapeshellarg($configuration) : '';
         $build = $maps->indexesBeyondPhp() || $maps->paths() !== []
-            ? $maps->rebuildCommand(
-                MapArtifactPaths::forProject($this->rootPath, (new ProjectLayout($this->rootPath))->mapRoot()),
-                $requiredScope,
-            )
-            : 'agent-loop map build --paths=src,tests';
-        $refresh = $maps->indexesBeyondPhp() || $maps->paths() !== [] ? $build : 'agent-loop map refresh';
+            ? $maps->rebuildCommand(MapArtifactPaths::forProject($this->rootPath, $layout->mapRoot()), $requiredScope)
+            : 'agent-loop map build --paths=src,tests' . $configurationOption;
+        $refresh = $maps->indexesBeyondPhp() || $maps->paths() !== []
+            ? $build
+            : 'agent-loop map refresh' . $configurationOption;
         // Every refusal below names the index agent-map judged. A repository can
         // hold more than one - a repository-local `.agent-map/` beside the
         // governed `.agent-loop/map/` - and a message that reports only which
