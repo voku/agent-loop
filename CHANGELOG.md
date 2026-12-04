@@ -3,6 +3,7 @@
 ### Fixed
 
 - In the text of `workflow plan` and `enter`, a Learning precedent's guidance or root cause no longer prints an empty first line when the note starts with line breaks, and a line of only spaces or tabs now prints empty instead of keeping its spaces after the indent. Leading and trailing blank lines are dropped, and guidance or a root cause with nothing left prints no line. A title made only of line breaks or spaces now falls back to the note id instead of printing an empty `- ` line, and spaces around a line break in a title or note id collapse into one space. JSON is unchanged. A test now pins the exact text block, including a note id with a line break (#457).
+- `map build` and `map refresh` now say on stderr when they use the PHPStan configuration that `map.phpstan_config` declares in `.agent-loop/init.json`: `[INFO] map <command>: using the PHPStan configuration <path> that map.phpstan_config declares in .agent-loop/init.json; pass --phpstan-config to choose another.` Before, Loop added it silently, so a plain `map refresh` of a map built on another configuration switched the map's recorded configuration to the declared one without a word. An explicit `--phpstan-config`, also in the space-separated form `--phpstan-config <path>`, still wins and prints no notice. Tests now cover that refresh and the space-separated form (#1403).
 
 ## [0.21.10] - 2026-12-04
 
