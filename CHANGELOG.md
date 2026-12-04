@@ -2,6 +2,7 @@
 
 ### Added
 
+- `docs/dogfood/2026-12-04-arm-b/protocol-amendment-2.md`: corrections from the uncounted D0 attempt 1, which is recorded as FAIL (close incomplete, two refused commands, network isolation not enforced). It fixes the 0.21.9 command forms for build, recovery and close, the phpstan prerequisite of the pinned lock, non-root lifecycle commands, the builder workspace, and network enforcement through a no-network cloud environment. Arms, tasks, Contracts, brief and oracle are unchanged.
 - `docs/dogfood/2026-12-04-arm-b/protocol-amendment-1.md`: amendment 1 to the frozen #1031 arm B protocol, frozen before any counted run.
   - It classifies the SEC-8 counted runs as a revised replication, pins agent-loop 0.21.9 through the lock file resolved for the pilot (the base commit has none), and records the maintainer's corrected acceptance criterion (Contract revision 2) together with both revisions' digests.
   - It gives every arm the same brief, separates A0 (before independent review) from A1 (after review) as paired measurements, and requires an identical starting state for every run.
