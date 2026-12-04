@@ -73,7 +73,11 @@ The six revision-2 Contracts are identical apart from the task id and the two ti
 ## 6. Identical starting state for every run
 
 - **Fresh lab sessions.** Each run starts in new cloud lab sessions created from the base commit. No run reuses a session, a workspace, a Composer cache built by an earlier run, or any file an earlier run produced.
-- **State digest.** At the start of each run, the operator records a digest of the governed workspace's `.agent-loop/` tree (`git ls-files -s .agent-loop | sha256sum`) and checks that `.agent-loop/runs/` holds no run. The digest must be equal for every run. Any difference makes the run invalid.
+- **State check.** The base commit already tracks Contracts and Runs of SEC-1 to SEC-7 and five Learning findings under `.agent-loop/`. They are part of the identical starting state. Before planning, the operator records and checks two things:
+  - `git rev-parse HEAD:.agent-loop` equals `2b70b7bed5327fbba66aef3c9375701c5ce8605d`, the base commit's `.agent-loop` tree;
+  - `git status --porcelain --ignored .agent-loop` prints nothing, so no untracked or ignored state (Map, Recall, Session, edit caches) exists.
+
+  Any difference makes the run invalid.
 - **No carry-over** between repetitions: no Finding, LearningNote, review result, candidate implementation or transcript. The operator relays only the current run's diff, review text and command output.
 
 ## 7. Network isolation
