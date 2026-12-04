@@ -156,6 +156,24 @@ Use these terms precisely:
 “Composer installed it” does not itself mean “the lifecycle works.” Dependency
 solvers remain tragically uninterested in epistemology.
 
+## Downstream consumers with committed projections
+
+The release-set gate installs assets into a clean consumer, so it cannot see a
+consumer that commits the managed projections and tests them for drift.
+`voku/agent-ui` does both. Its `ManagedSkillProjectionTest` failed on a fresh
+resolution after 0.21.11, because that release changed `agent-loop-task-start`
+and added the default `voku/agent-skills` exports (agent-ui#236). The gate had
+passed, and the 0.21.11 changelog only recorded that agent-ui can install the
+release.
+
+The report-only workflow `.github/workflows/downstream-agent-ui-projection.yml`
+covers that gap. It runs on pull requests that change projection inputs. It
+installs the candidate into agent-ui `main` and runs that test. When the test
+fails, the workflow writes a warning and the planned asset changes to the job
+summary. The release then needs an agent-ui follow-up that raises its agent-loop
+floor and runs `init install-assets`. The workflow cannot block: agent-ui can
+only refresh against a released version.
+
 ## Historical evidence
 
 The 2026-08-06 0.12-era baseline established the first clean-consumer proof. The
