@@ -91,14 +91,23 @@ final readonly class WorkflowLearningPrecedentProjector
         foreach ($projection['precedents'] as $precedent) {
             $text .= '- ' . ($precedent['title'] ?? $precedent['note_id']) . ' [' . $precedent['note_id'] . "]\n";
             if ($precedent['guidance'] !== null) {
-                $text .= '  ' . $precedent['guidance'] . "\n";
+                $text .= '  ' . self::indentContinuation($precedent['guidance']) . "\n";
             }
             if ($precedent['root_cause'] !== null) {
-                $text .= '  Root cause in the earlier case: ' . $precedent['root_cause'] . "\n";
+                $text .= '  Root cause in the earlier case: ' . self::indentContinuation($precedent['root_cause']) . "\n";
             }
         }
 
         return $text;
+    }
+
+    /**
+     * Note content keeps its line breaks; indent every line after the first so
+     * a multi-line guidance or root cause stays inside the precedent's block.
+     */
+    private static function indentContinuation(string $value): string
+    {
+        return str_replace("\n", "\n  ", str_replace(["\r\n", "\r"], "\n", $value));
     }
 
     /**
