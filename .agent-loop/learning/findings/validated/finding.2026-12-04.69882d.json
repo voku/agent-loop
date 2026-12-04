@@ -1,0 +1,24 @@
+{
+    "id": "finding.2026-12-04.69882d",
+    "task_id": "GH-1403-B",
+    "session": "2026-12-04-gh-1403-b-r1-b00e324f",
+    "created_at": "2026-12-04T03:35:36+00:00",
+    "created_by": "claude",
+    "scope": [
+        "src/Dispatcher.php",
+        "src/Map"
+    ],
+    "observation": "With map.phpstan_config declared, a plain agent-loop map refresh of a map built on PHPStan's default or a different explicit configuration now performs a full rebuild on the declared configuration instead of refusing; the CHANGELOG, help text and command output do not say so.",
+    "evidence": [
+        {
+            "type": "manual_verification",
+            "summary": "GH-1403-B correctness and blindspot reviews passed; both observed that a plain agent-loop map refresh now rebuilds a map on the declared map.phpstan_config even when the map was built on another configuration, with no test or caller notice; verify passed."
+        }
+    ],
+    "hypothesis": "A user who built a map with a hand-picked --phpstan-config can lose that provenance silently on the next plain refresh, and no regression test pins the rebuild path or the space-separated --phpstan-config form.",
+    "validated_conclusion": "Add a regression test for refresh of a map built on a different configuration (and the space-separated option form), and have map refresh/build report when the declared configuration replaced the map's recorded one; document the declared defaults in Loop's map help.",
+    "confidence": "medium",
+    "validation_status": "validated",
+    "status": "validated",
+    "sensitivity": "internal"
+}
