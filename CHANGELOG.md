@@ -1,5 +1,9 @@
 ## [Unreleased]
 
+### Fixed
+
+- In the text of `workflow plan` and `enter`, a Learning precedent's guidance or root cause no longer prints an empty first line when the note starts with line breaks, and a line of only spaces or tabs now prints empty instead of keeping its spaces after the indent. Leading and trailing blank lines are dropped, and guidance or a root cause with nothing left prints no line. A title made only of line breaks or spaces now falls back to the note id instead of printing an empty `- ` line, and spaces around a line break in a title or note id collapse into one space. JSON is unchanged. A test now pins the exact text block, including a note id with a line break (#457).
+
 ## [0.21.10] - 2026-12-04
 
 ### Added

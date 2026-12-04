@@ -89,12 +89,16 @@ final readonly class WorkflowLearningPrecedentProjector
     {
         $text = "\nLearning precedent (" . str_replace('_', ' ', $projection['source']) . '): ' . $projection['message'] . "\n";
         foreach ($projection['precedents'] as $precedent) {
-            $text .= '- ' . self::singleLine($precedent['title'] ?? $precedent['note_id']) . ' [' . self::singleLine($precedent['note_id']) . "]\n";
-            if ($precedent['guidance'] !== null) {
-                $text .= '  ' . self::indentContinuation($precedent['guidance']) . "\n";
+            $noteId = self::singleLine($precedent['note_id']);
+            $title = $precedent['title'] !== null ? self::singleLine($precedent['title']) : '';
+            $text .= '- ' . ($title !== '' ? $title : $noteId) . ' [' . $noteId . "]\n";
+            $guidance = $precedent['guidance'] !== null ? self::indentContinuation($precedent['guidance']) : '';
+            if ($guidance !== '') {
+                $text .= '  ' . $guidance . "\n";
             }
-            if ($precedent['root_cause'] !== null) {
-                $text .= '  Root cause in the earlier case: ' . self::indentContinuation($precedent['root_cause']) . "\n";
+            $rootCause = $precedent['root_cause'] !== null ? self::indentContinuation($precedent['root_cause']) : '';
+            if ($rootCause !== '') {
+                $text .= '  Root cause in the earlier case: ' . $rootCause . "\n";
             }
         }
 
@@ -104,17 +108,41 @@ final readonly class WorkflowLearningPrecedentProjector
     /**
      * Note content keeps its line breaks; indent every non-empty line after the
      * first so a multi-line guidance or root cause stays inside the precedent's
-     * block. Trailing breaks are dropped and blank lines stay empty.
+     * block. Leading and trailing blank lines are dropped, and a line of only
+     * spaces or tabs becomes an empty line without indent. Empty when nothing is
+     * left, so the caller prints no line for it.
      */
     private static function indentContinuation(string $value): string
     {
-        return preg_replace('/\n(?=[^\n])/', "\n  ", rtrim(self::normalizeLineBreaks($value), "\n")) ?? $value;
+        $lines = array_map(
+            static fn (string $line): string => trim($line, " \t") === '' ? '' : $line,
+            explode("\n", self::normalizeLineBreaks($value)),
+        );
+        while ($lines !== [] && $lines[0] === '') {
+            array_shift($lines);
+        }
+        while ($lines !== [] && $lines[array_key_last($lines)] === '') {
+            array_pop($lines);
+        }
+
+        $text = '';
+        foreach ($lines as $index => $line) {
+            $text .= $index === 0 ? $line : "\n" . ($line === '' ? '' : '  ' . $line);
+        }
+
+        return $text;
     }
 
-    /** A title or note id is printed on its precedent's list line, so its line breaks become one space. */
+    /**
+     * A title or note id is printed on its precedent's list line, so a run of line
+     * breaks and the spaces around it becomes one space. Empty when only breaks
+     * and spaces are left, so a title falls back to the note id.
+     */
     private static function singleLine(string $value): string
     {
-        return preg_replace('/\n+/', ' ', trim(self::normalizeLineBreaks($value), "\n")) ?? $value;
+        $value = trim(self::normalizeLineBreaks($value), " \t\n");
+
+        return preg_replace('/[ \t]*\n[\s]*/', ' ', $value) ?? $value;
     }
 
     /** CRLF, CR and the Unicode line breaks U+0085, U+2028 and U+2029 become LF; invalid UTF-8 keeps only CRLF and CR normalised. */

@@ -11,6 +11,7 @@ use RecursiveIteratorIterator;
 use RuntimeException;
 use SplFileInfo;
 use voku\AgentLoop\Tests\Support\ManualProfileLifecycleFixture;
+use voku\AgentLoop\Workflow\WorkflowLearningPrecedentProjector;
 
 /**
  * A matching LearningNote must reach the planner and the approver while the
@@ -93,6 +94,45 @@ final class WorkflowLearningPrecedentVisibilityTest extends TestCase
         self::assertStringContainsString($expected, $plan);
 
         self::assertStringContainsString($expected, $this->agentLoop(['enter', 'GATE-5'], expectSuccess: false));
+    }
+
+    public function testBlankEdgesAndWhitespaceOnlyLinesAddNoStrayLinesOrIndent(): void
+    {
+        $text = (new WorkflowLearningPrecedentProjector($this->root))->renderText([
+            'source' => 'candidate_contract',
+            'status' => 'selected',
+            'use' => 'historical_precedent_not_instruction',
+            'message' => 'Read them.',
+            'precedents' => [
+                [
+                    'note_id' => "learning-note.a\nb",
+                    'pattern_key' => null,
+                    'title' => "\n \r\n",
+                    'guidance' => "\n\nFirst line.\n \t\nSecond line.\n\n",
+                    'root_cause' => " \n\t\n",
+                    'matching_task_files' => [],
+                ],
+                [
+                    'note_id' => 'learning-note.c',
+                    'pattern_key' => null,
+                    'title' => "  Two\n  lines  ",
+                    'guidance' => "\r\n",
+                    'root_cause' => "Cause.\n",
+                    'matching_task_files' => [],
+                ],
+            ],
+        ]);
+
+        self::assertSame(
+            "\nLearning precedent (candidate contract): Read them.\n"
+            . "- learning-note.a b [learning-note.a b]\n"
+            . "  First line.\n"
+            . "\n"
+            . "  Second line.\n"
+            . "- Two lines [learning-note.c]\n"
+            . "  Root cause in the earlier case: Cause.\n",
+            $text,
+        );
     }
 
     public function testCompiledBriefingWithoutFinalSelectionIsReportedAsEligibleNotRendered(): void
