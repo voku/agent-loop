@@ -1,5 +1,7 @@
 ## [Unreleased]
 
+## [0.21.10] - 2026-12-04
+
 ### Added
 
 - `workflow plan` and `enter` show each Learning precedent's root cause next to its title and guidance: JSON `learning_precedents.precedents[].root_cause` (`null` when the note has none), and in text a `Root cause in the earlier case:` line after the guidance. In the 2026-12-03 dogfood runs (E5c/E5d), agents given a precedent's title and guidance reached the correct design 0 of 3 times; given the full note, including its root cause, 2 of 3. Requires `voku/agent-recall-compiler` `^0.29.22`, whose `RenderedLearningPrecedent::$rootCause` carries it. The projection is still historical precedent, not an instruction (#457).
@@ -44,6 +46,7 @@
 
 ### Dependencies
 
+- Require `voku/agent-recall-compiler ^0.29.22`, whose `RenderedLearningPrecedent::$rootCause` carries the root cause that `workflow plan` and `enter` now show for each Learning precedent (#457).
 - Require `voku/agent-map ^0.26.3` (locked 0.26.3), which records the selected PHPStan configuration in the map fingerprint and refuses to refresh a map built with an explicit configuration without `--phpstan-config` (`phpstan_config_required`); the installed-consumer workflows and the supported release set pin it too (#1403).
 - Require `voku/agent-skills ^0.2.0` (locked v0.2.0). The package has no PHP code, only `skills/`. Loop guidance already referenced `developer-communication`, `coding-simplicity`, `engineering-codelight`, `requirements-interview` and the `code-review-*` lenses, but they reached a project only when the host added an extra skill root by hand (#1423).
 
