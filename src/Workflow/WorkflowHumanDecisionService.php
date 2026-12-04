@@ -327,6 +327,17 @@ final readonly class WorkflowHumanDecisionService
      */
     public function acceptRiskAndClose(string $taskId, string $reason, string $acceptedBy): RunVerificationReceipt
     {
+        return $this->acceptRiskAndCloseWithBoard($taskId, $reason, $acceptedBy)->receipt;
+    }
+
+    /**
+     * {@see acceptRiskAndClose()}, also returning what the board did on that close.
+     *
+     * A board warning never changes the closed Run; the caller shows it, and its repair action, as
+     * `workflow close` prints them.
+     */
+    public function acceptRiskAndCloseWithBoard(string $taskId, string $reason, string $acceptedBy): WorkflowRiskAcceptanceResult
+    {
         $task = new WorkflowTaskId($taskId);
         $reason = trim($reason);
         $acceptedBy = trim($acceptedBy);
@@ -337,7 +348,7 @@ final readonly class WorkflowHumanDecisionService
         $result = (new WorkflowCloseCommand($this->rootPath))->close($task->value, $reason, $acceptedBy);
 
         return match ($result['outcome']) {
-            'already_closed', 'closed' => $result['receipt'],
+            'already_closed', 'closed' => new WorkflowRiskAcceptanceResult($result['receipt'], $result['board']),
             'non_waivable' => throw new RuntimeException($result['message']),
             'implementation_changed' => throw new RuntimeException('implementation changed after post-execution evidence was evaluated; session was not closed.'),
             default => throw new RuntimeException('Close refused risk acceptance: ' . $result['outcome'] . '.'),

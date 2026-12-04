@@ -1,0 +1,24 @@
+{
+    "id": "finding.2026-12-04.39abe4",
+    "task_id": "GH-457-I",
+    "session": "2026-12-04-gh-457-i-r1-785ed149",
+    "created_at": "2026-12-04T01:10:40+00:00",
+    "created_by": "claude",
+    "scope": [
+        "src/Workflow/WorkflowLearningPrecedentProjector.php",
+        "tests/WorkflowLearningPrecedentVisibilityTest.php"
+    ],
+    "observation": "GH-457-I indents every continuation line of a Learning precedent's guidance and root cause (CR/CRLF normalised to LF), resolving finding.2026-12-04.4c6919. The fresh reviews noted remaining text-only gaps: a trailing or doubled line break prints a line of two spaces; Unicode line breaks (U+2028, U+2029, U+0085) are not normalised; a multi-line title or note_id still breaks the '- ' list line; the multi-line test asserts only enter text, not workflow plan text.",
+    "evidence": [
+        {
+            "type": "manual_verification",
+            "summary": "Correctness and blind-spot reviews of GH-457-I passed with these observations; verify (composer ci) passed on candidate ed81a53a."
+        }
+    ],
+    "hypothesis": "Recall passes note text through verbatim, so any of these can reach the precedent block; each is cosmetic and none changes the JSON.",
+    "validated_conclusion": "Follow-up only if a real note shows it: trim trailing line breaks, normalise Unicode line separators, and apply the same handling to the title line in WorkflowLearningPrecedentProjector::renderText; optionally assert the workflow plan text too.",
+    "confidence": "medium",
+    "validation_status": "validated",
+    "status": "validated",
+    "sensitivity": "internal"
+}

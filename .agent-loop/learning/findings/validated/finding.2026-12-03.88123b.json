@@ -1,0 +1,25 @@
+{
+    "id": "finding.2026-12-03.88123b",
+    "task_id": "GH-1407",
+    "session": "2026-12-03-gh-1407-r2-3cd0d36e",
+    "created_at": "2026-12-03T07:07:51+00:00",
+    "created_by": "claude",
+    "scope": [
+        "src/Workflow/WorkflowPipelineCommand.php",
+        "src/Execution/ExecutionStateStore.php",
+        "tests/PipelineCandidateDriftTest.php"
+    ],
+    "observation": "GH-1407 adds workspace_hint at review stages when pipeline status or stage runs without --workspace. Both independent reviews noted that workspaceHint() (src/Workflow/WorkflowPipelineCommand.php:740) reports any owner-checkout difference including awaiting_adoption, so in the normal worktree setup every review stage shows the hint, and it runs a full owner-checkout drift comparison on each call. The blind-spot review also noted that the STALE_CANDIDATE branch inside the lock is not tested on the review-stage recovery path.",
+    "evidence": [
+        {
+            "type": "manual_verification",
+            "summary": "Correctness review attempt 4 and blind-spot review attempt 3 of GH-1407 both passed and recorded these observations; pipeline verify passed on the accepted candidate."
+        }
+    ],
+    "hypothesis": "Hosts that run reviews from a separate worktree get a hint on every status call although nothing is wrong, which trains them to ignore it.",
+    "validated_conclusion": "Follow-up: keep workspace_hint quiet for awaiting_adoption (the owner checkout still at the base) and add a review-stage regression for the STALE_CANDIDATE branch under the lock.",
+    "confidence": "high",
+    "validation_status": "validated",
+    "status": "validated",
+    "sensitivity": "internal"
+}

@@ -1,0 +1,11 @@
+[
+    "<p>Hello <strong>world</strong></p>",
+    "",
+    "<img >",
+    "<a href=\"(1)\">x</a>",
+    "<div >x</div>",
+    "plain text ?insert=1",
+    "<p >click</p>",
+    "&lt;svg &gt;",
+    ""
+]

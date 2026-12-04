@@ -1,0 +1,23 @@
+{
+    "id": "finding.2026-12-04.c93069",
+    "task_id": "GH-1403-C",
+    "session": "2026-12-04-gh-1403-c-r1-a2432dd3",
+    "created_at": "2026-12-04T05:48:51+00:00",
+    "created_by": "claude",
+    "scope": [
+        "src/Dispatcher.php"
+    ],
+    "observation": "A Loop-injected default option (map.phpstan_config) can silently change owner state recorded on a map (its PHPStan configuration) when a plain map refresh runs on a map built with another configuration.",
+    "evidence": [
+        {
+            "type": "human_report",
+            "summary": "GH-1403-C probe: with map.phpstan_config declaring config/custom.neon, a plain agent-loop map refresh of a map built on config/other.neon exited 0 and the recorded fingerprint switched to config/custom.neon with no message. Fixed by an [INFO] stderr notice in Dispatcher::withDeclaredMapOptions(); tests/MapPhpStanConfigProvenanceTest.php pins the switch and the notice through a bin/agent-loop subprocess. Blindspot review noted the notice cannot say whether the recorded configuration actually changed."
+        }
+    ],
+    "hypothesis": "Whenever Loop fills an owner option from project configuration, saying so on stderr makes a silent provenance change visible; naming whether the recorded value changed would need agent-map to report the previous fingerprint.",
+    "validated_conclusion": "map build/refresh now print an [INFO] notice naming the declared configuration; whether the recorded configuration changed is not reported.",
+    "confidence": "medium",
+    "validation_status": "validated",
+    "status": "validated",
+    "sensitivity": "internal"
+}

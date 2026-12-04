@@ -256,8 +256,12 @@ final readonly class ExecutionStateStore
             $verifyPending = $state->currentStageId === 'verify'
                 && $state->attention === null
                 && $plan->stage('verify')->kind === ExecutionStageKind::DETERMINISTIC;
-            if (($state->currentStageId !== null && !$verifyPending) || $state->attention !== null) {
-                throw new RuntimeException('RECOVERY_BLOCKED: only a completed execution, or one waiting at verify after its reviews passed, can recover a changed candidate.');
+            // A run waiting at a review stage has an accepted candidate that no
+            // review has seen yet; a changed workspace makes that review stale before
+            // it starts, so recovery reopens build the same way (#1407).
+            $reviewPending = !$verifyPending && self::waitsAtReviewStage($plan, $state);
+            if (($state->currentStageId !== null && !$verifyPending && !$reviewPending) || $state->attention !== null) {
+                throw new RuntimeException('RECOVERY_BLOCKED: only a completed execution, or one waiting at a review stage or at verify after its candidate passed, can recover a changed candidate.');
             }
             if (!hash_equals($state->candidateRevision, $previousCandidateRevision)) {
                 throw new RuntimeException('STALE_CANDIDATE: completed execution candidate changed while recovery was being evaluated.');
@@ -286,11 +290,11 @@ final readonly class ExecutionStateStore
                     || !hash_equals($lastAccepted->result->candidateRevision, $state->candidateRevision)) {
                     throw new RuntimeException('RECOVERY_BLOCKED: execution waiting at verify has no final agent-stage PASS bound to its accepted candidate.');
                 }
-            } elseif (!$lastAccepted instanceof AcceptedStageResult
+            } elseif (!$reviewPending && (!$lastAccepted instanceof AcceptedStageResult
                 || $lastAccepted->result->stageId !== 'verify'
                 || $lastAccepted->result->outcome !== StageOutcome::PASS
                 || !hash_equals($lastAccepted->result->candidateRevision, $state->candidateRevision)
-                || $plan->stage('verify')->kind !== ExecutionStageKind::DETERMINISTIC) {
+                || $plan->stage('verify')->kind !== ExecutionStageKind::DETERMINISTIC)) {
                 throw new RuntimeException('RECOVERY_BLOCKED: completed execution has no final PASS verification bound to its accepted candidate.');
             }
 
@@ -316,6 +320,23 @@ final readonly class ExecutionStateStore
                 'history_count' => count($state->history),
                 'build_attempt' => $attempt,
             ];
+            $routedReviewAttentionIds = $state->routedReviewAttentionIds;
+            if ($reviewPending && $state->lastAttentionId !== null) {
+                // A review resumed after a resolved Attention holds the human's answer
+                // only as last_attention_id. Recovery reopens build before that review
+                // ran, so the answer is routed on to the rebuilt build and the review's
+                // next run, as a capped review's response is.
+                $resolution = (new AttentionResolutionStore($this->rootPath))->load($plan->taskId, $state->lastAttentionId);
+                if ($resolution->taskId !== $plan->taskId
+                    || $resolution->runId !== $plan->runId
+                    || $resolution->contractRevision !== $plan->contractRevision
+                    || !hash_equals($resolution->executionPlanDigest, $plan->digest())) {
+                    throw new RuntimeException('ATTENTION_RESOLUTION_STALE: the review response being recovered does not match the current execution.');
+                }
+                if ($resolution->stageId === $state->currentStageId) {
+                    $routedReviewAttentionIds = $this->appendRoutedReviewAttentionId($routedReviewAttentionIds, $resolution->attentionId);
+                }
+            }
             $next = new ExecutionState(
                 $state->taskId,
                 $state->runId,
@@ -327,6 +348,10 @@ final readonly class ExecutionStateStore
                 null,
                 $state->history,
                 $recoveryHistory,
+                // A human response routed to a review or validation stays pending until that
+                // stage passes; recovery from a review stage reopens build before it did.
+                routedReviewAttentionIds: $routedReviewAttentionIds,
+                routedValidationAttentionIds: $state->routedValidationAttentionIds,
             );
             $this->write($next);
 
@@ -334,6 +359,38 @@ final readonly class ExecutionStateStore
         } finally {
             $this->releaseLock($lock);
         }
+    }
+
+    /**
+     * Whether the execution waits, without Attention, at a read-only agent stage
+     * (a review) whose predecessor passed on the accepted candidate. That review
+     * has not started yet; a workspace that no longer holds the candidate would
+     * spend it on content that is not governed.
+     */
+    public static function waitsAtReviewStage(ExecutionPlan $plan, ExecutionState $state): bool
+    {
+        if ($state->currentStageId === null || $state->attention !== null) {
+            return false;
+        }
+        $stage = $plan->stage($state->currentStageId);
+        if ($stage->kind !== ExecutionStageKind::AGENT || $stage->mayMutate) {
+            return false;
+        }
+        // A review that stopped for Attention on this candidate (blocked, needs
+        // clarification, failed) and was resumed after its resolution still waits
+        // on the candidate its predecessor passed, as at verify above.
+        foreach (array_reverse($state->history) as $accepted) {
+            if ($accepted->result->stageId === $stage->id
+                && $accepted->result->outcome !== StageOutcome::PASS
+                && hash_equals($accepted->result->candidateRevision, $state->candidateRevision)) {
+                continue;
+            }
+
+            return $accepted->result->outcome === StageOutcome::PASS
+                && hash_equals($accepted->result->candidateRevision, $state->candidateRevision);
+        }
+
+        return false;
     }
 
     public function resolveAttention(ExecutionPlan $plan, string $attentionId, ?string $actor = null, ?string $response = null, ?\voku\AgentLoop\Workflow\WorkflowAttentionProjection $reviewed = null): ExecutionProjection
@@ -1000,18 +1057,20 @@ final readonly class ExecutionStateStore
         }
         $identity = new CandidateWorkspaceIdentity();
         $identity->assertSameRepository($root, $candidateRoot);
-        $identity->assertHolds(
-            $candidateRoot,
-            $plan->baseCommit,
-            $observedCandidateRevision,
-            $this->relativeStateRoot($root),
-        );
         $verifiedChangedFiles = (new CompletedPipelineRecovery($root))->candidateChangedFilesWithinApprovedScope(
             $plan,
             $contract,
             $previousCandidateRevision,
             $observedCandidateRevision,
             'RECOVERY_BLOCKED',
+        );
+        $scope = $candidateRoot === $root ? CandidateWorkspaceIdentity::normalizeScope($contract->scope) : [];
+        $identity->assertHolds(
+            $candidateRoot,
+            $plan->baseCommit,
+            $observedCandidateRevision,
+            $this->relativeStateRoot($root),
+            $scope,
         );
         if ($verifiedChangedFiles !== $changedFiles) {
             throw new RuntimeException(

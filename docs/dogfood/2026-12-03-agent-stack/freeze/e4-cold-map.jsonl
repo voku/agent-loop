@@ -1,0 +1,6 @@
+{"task":"T1","cold_map_build_s":7.364019034,"cold_search_index_s":.349065594,"index_bytes":1299400}
+{"task":"T2","cold_map_build_s":7.780839047,"cold_search_index_s":.415108648,"index_bytes":1297701}
+{"task":"T3","cold_map_build_s":7.368239792,"cold_search_index_s":.385449140,"index_bytes":1299400}
+{"round":"r2","task":"T1","cold_map_build_s":13.212427724,"cold_search_index_s":.857899425,"index_bytes":2500120}
+{"round":"r2","task":"T2","cold_map_build_s":13.178602146,"cold_search_index_s":.944693992,"index_bytes":2482417}
+{"round":"r2","task":"T3","cold_map_build_s":13.670882489,"cold_search_index_s":1.040627192,"index_bytes":2497573}

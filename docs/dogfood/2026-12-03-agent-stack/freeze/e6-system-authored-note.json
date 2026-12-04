@@ -1,0 +1,58 @@
+{
+    "schema_version": "1.0",
+    "id": "learning-note.2026-12-03.dcc8c9",
+    "pattern_key": "workflow.close-readiness.edit-verification-single-bundle-per-task",
+    "status": "active",
+    "scope": [
+        "src/ProjectLayout.php",
+        "src/Workflow/WorkflowCloseReadinessInspector.php"
+    ],
+    "tags": [
+        "close-readiness",
+        "edit-bundle",
+        "edit-refactor",
+        "workflow"
+    ],
+    "source_findings": [
+        "finding.2026-09-16.5c4992",
+        "finding.2026-12-03.42e0c0"
+    ],
+    "source_proposals": [],
+    "validation_case": {
+        "given": "a governed task that applied several agent-map edit plans, each through its own edit bundle output-dir, all holding a passing verification-result.json",
+        "when": "close readiness runs WorkflowCloseReadinessInspector checkEditVerificationGate for the task id",
+        "then": "the gate inspects only .agent-loop/edit/<task-id>: an absent directory passes with no edit bundle, an existing directory without verification-result.json fails, and sibling bundles such as <task-id>-<suffix> are never inspected"
+    },
+    "repository_evidence": [
+        {
+            "source_ref": "src/Edit/Refactor/RefactorEditCommand.php",
+            "sha256": "c3de7b7b1b3683ad78622ab12f23cfe87863947424d957a32146005efb4fde3f"
+        },
+        {
+            "source_ref": "src/ProjectLayout.php",
+            "sha256": "e0b5392583f87cfa86a6b7f5d9ef5699345438b497d7113d746d3142dc9e8128"
+        },
+        {
+            "source_ref": "src/Workflow/WorkflowCloseReadinessInspector.php",
+            "sha256": "d07699481d6044199eb5b564f214d32bf58464ff8c0b49b1957f468edd26e5bc"
+        }
+    ],
+    "content": {
+        "title": "Close-readiness edit-verification gate inspects only the default edit bundle of a task",
+        "context": "Close readiness runs an edit_verification gate (WorkflowCloseReadinessInspector::checkEditVerificationGate). In the current source it resolves exactly one directory, ProjectLayout::editBundle($taskId) = .agent-loop/edit/<task-id>, and reads only that directory's verification-result.json. `edit refactor` accepts exactly one plan per invocation and writes its evidence bundle to --output-dir, defaulting to the same .agent-loop/edit/<task-id>. A multi-symbol refactor therefore legitimately produces several bundles for one task when each plan gets its own --output-dir.",
+        "guidance": "When a governed task applies more than one edit plan, do not read a passing edit_verification gate as proof that every applied plan was verified: the gate covers only .agent-loop/edit/<task-id>. Check each per-plan bundle's verification-result.json yourself and report them as separate evidence. If close fails with 'missing verification-result.json for edit bundle <task-id>', look for an empty or stale default-path directory before suspecting the per-plan bundles. Treat the single-bundle resolution as a gap in the Loop gate to be fixed in the owner, not as a naming convention for hosts to work around.",
+        "why_it_works": "The gate's verdict depends only on whether the default directory exists and what it contains, not on the bundles the task actually produced. Knowing that lets an agent read a pass or a failure for what it covers and find the real cause of a block.",
+        "when_to_apply": "Governed tasks that run `agent-loop edit refactor` (or other edit execution) more than once, use a non-default --output-dir, or hit an edit_verification close failure.",
+        "when_not_to_apply": "A task with a single applied plan written to the default .agent-loop/edit/<task-id> bundle, which the gate does inspect. Also stop applying it once checkEditVerificationGate no longer resolves a single ProjectLayout::editBundle(taskId) path; re-check the current source first.",
+        "verification": "Open src/Workflow/WorkflowCloseReadinessInspector.php and confirm checkEditVerificationGate still calls (new ProjectLayout(...))->editBundle($taskId) and inspects only that directory; confirm src/ProjectLayout.php editBundle returns editRoot()/<task-id>; confirm src/Edit/Refactor/RefactorEditCommand.php still requires exactly one plan and defaults --output-dir to editBundle(taskId). Given several per-plan bundles with passing results and an empty default directory, close readiness reports the missing verification-result.json failure.",
+        "symptoms": "Historical (validated in task AGENT-LOOP-VERIFY-OFFSET): a task that applied three rename plans through bundles named ITP-RENAME-TODOS-region-const, -acc-throw and -acc-names, each with a passed rename_plan_verification, still failed close with 'missing verification-result.json for edit bundle ITP-RENAME-TODOS'. The default-named directory existed but was empty.",
+        "failed_approaches": [
+            "Historical: having passing verification-result.json files in the per-plan sibling bundles did not satisfy the gate; in the source task, removing the empty default directory was the only way to close."
+        ],
+        "root_cause": "Verified in current source: the gate checks one path per task id. Sibling bundles named <task-id>-<suffix> are never inspected. An absent default directory passes as '[OK] edit verification: no edit bundle', while an existing default directory without verification-result.json fails, so a leftover directory from an earlier default-path invocation blocks close.",
+        "examples": []
+    },
+    "created_at": "2026-12-03T15:29:42+00:00",
+    "updated_at": "2026-12-03T15:29:42+00:00",
+    "retired_reason": null
+}

@@ -243,8 +243,11 @@ final class Dispatcher
 
     /**
      * `map build` uses the project's declared languages and paths unless the caller supplies
-     * either option itself. Explicit CLI scope stays authoritative; invalid persisted settings
-     * stop a build that needs them instead of silently falling back to defaults.
+     * either option itself. `map build` and `map refresh` both use the declared
+     * `map.phpstan_config` unless the caller supplies --phpstan-config (#1403), and say so on
+     * stderr, because a refresh of a map built on another configuration switches it. Explicit CLI
+     * options stay authoritative; invalid persisted settings stop a build that needs them instead
+     * of silently falling back to defaults.
      *
      * @param list<string> $rest
      *
@@ -252,13 +255,26 @@ final class Dispatcher
      */
     private function withDeclaredMapOptions(array $rest): array
     {
-        if (($rest[0] ?? null) !== 'build'
+        $command = $rest[0] ?? null;
+        if (($command !== 'build' && $command !== 'refresh')
             || $this->hasOption($rest, 'help')
             || in_array('-h', $rest, true)) {
             return $rest;
         }
 
         $layout = new ProjectLayout($this->rootPath);
+        if (!$this->hasOption($rest, 'phpstan-config')) {
+            $configuration = $layout->mapPhpStanConfig();
+            if ($configuration !== null) {
+                $rest[] = '--phpstan-config=' . $configuration;
+                fwrite(STDERR, '[INFO] map ' . $command . ': using the PHPStan configuration ' . $configuration
+                    . ' that map.phpstan_config declares in .agent-loop/init.json; pass --phpstan-config to choose another.' . "\n");
+            }
+        }
+        if ($command !== 'build') {
+            return $rest;
+        }
+
         if (!$this->hasOption($rest, 'languages')) {
             $languages = $layout->mapLanguages();
             if ($languages !== [SourceLanguage::PHP]) {

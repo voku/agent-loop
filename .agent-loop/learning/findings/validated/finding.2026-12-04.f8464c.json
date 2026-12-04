@@ -1,0 +1,23 @@
+{
+    "id": "finding.2026-12-04.f8464c",
+    "task_id": "GH-1407-K",
+    "session": "2026-12-04-gh-1407-k-r1-8d10bbae",
+    "created_at": "2026-12-04T03:07:29+00:00",
+    "created_by": "claude",
+    "scope": [
+        "src/Execution/ExecutionGateway.php"
+    ],
+    "observation": "The routed review response heading re-derives the Attention kind from the matching history entry instead of reading the kind the store recorded when it opened the Attention.",
+    "evidence": [
+        {
+            "type": "manual_verification",
+            "summary": "GH-1407-K correctness and blindspot reviews both observed that ExecutionGateway::routedReviewResponseHeading re-derives the Attention kind from the review outcome, duplicating ExecutionStateStore.php:148-153; focused tests (56) and the verify stage passed."
+        }
+    ],
+    "hypothesis": "If ExecutionStateStore changes its outcome-to-kind rules (a new cap, a different precedence), the heading can mislabel the Attention without any test failing.",
+    "validated_conclusion": "Carry the AttentionKind on AttentionResolution (or read it from the Attention record) so the heading has one source of truth; until then any change to ExecutionStateStore kind selection must update the gateway heading too.",
+    "confidence": "high",
+    "validation_status": "validated",
+    "status": "validated",
+    "sensitivity": "internal"
+}

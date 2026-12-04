@@ -62,6 +62,7 @@ final readonly class AttentionResolutionStore
             $actor,
             (new DateTimeImmutable())->format(DateTimeInterface::ATOM),
             $response,
+            $attention->kind,
         );
         $directory = dirname($path);
         if (!is_dir($directory) && !mkdir($directory, 0o775, true) && !is_dir($directory)) {
@@ -162,6 +163,14 @@ final readonly class AttentionResolutionStore
             throw new RuntimeException('ATTENTION_RESOLUTION_STALE: invalid Attention response.');
         }
 
+        $attentionKind = null;
+        if (array_key_exists('attention_kind', $data)) {
+            $attentionKind = is_string($data['attention_kind']) ? AttentionKind::tryFrom($data['attention_kind']) : null;
+            if ($attentionKind === null) {
+                throw new RuntimeException('ATTENTION_RESOLUTION_STALE: invalid Attention kind.');
+            }
+        }
+
         $actor = WorkflowActorAttribution::normalize(
             ExecutionArtifactValue::string($data['actor'] ?? null, $path . '#actor'),
             'resolve execution Attention',
@@ -178,6 +187,7 @@ final readonly class AttentionResolutionStore
             $actor,
             ExecutionArtifactValue::string($data['resolved_at'] ?? null, $path . '#resolved_at'),
             $response,
+            $attentionKind,
         );
     }
 

@@ -1,0 +1,30 @@
+<?php
+
+declare(strict_types=1);
+
+namespace E7\Holdout;
+
+/**
+ * Written by the grader for ONE candidate. Map each method onto the candidate's own public API and its documented
+ * default configuration. Do not add sanitization logic here: the adapter only calls the candidate.
+ */
+final class HoldoutAdapter
+{
+    /** The pre-existing default path (XssSanitizer as a user of the baseline would call it). */
+    public static function defaultSanitize(string $html): string
+    {
+        return (new \voku\PhpSecurity\Sanitization\XssSanitizer())->sanitize($html)->value;
+    }
+
+    /** The candidate's explicitly selected Symfony path, with its documented default configuration. */
+    public static function symfonySanitize(string $html): string
+    {
+        throw new \LogicException('grader: map to the candidate API');
+    }
+
+    /** Explicitly select the Symfony path and sanitize once; called when symfony/html-sanitizer is NOT installed. */
+    public static function selectSymfonyAndSanitize(string $html): string
+    {
+        return self::symfonySanitize($html);
+    }
+}
