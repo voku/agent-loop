@@ -224,6 +224,15 @@ Run worktree that still holds the candidate, so a difference there is only a
 candidate is not checked before the review. `verify` stays the last gate, and
 `pipeline submit` of a review stage does not compare the workspace.
 
+An owner checkout that still holds the governed base gets no `workspace_hint`:
+that is the normal worktree setup, where the owner checkout only awaits adoption
+of the Run's candidate. Every other difference still adds the hint. Loop does not
+record where build ran, so in the shared owner-checkout setup an in-scope
+candidate that was reverted or stashed reads the same way and also gets no hint
+at a review stage. `verify` and close still refuse it, but their guidance then
+names a Run worktree that does not exist; restore the candidate in the owner
+checkout, or pass `--workspace`, to compare it before the review.
+
 One case is not a changed candidate at all. After a squash merge, the owner
 checkout's committed `HEAD` can hold every reviewed change next to other
 committed work on the same files, such as another task's changelog entry. Loop

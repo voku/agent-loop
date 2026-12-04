@@ -1960,16 +1960,17 @@ final readonly class ExecutionGateway
     /**
      * Head a routed review response by the Attention it answers: a capped review
      * is a ruling on its findings, a clarification or block is not (#1407). The
-     * resolution record carries no kind, so it is read from the review result that
-     * opened the Attention, as ExecutionStateStore chose it; without that result
-     * the heading stays neutral.
+     * kind is the one recorded on the resolution when the human resolved the
+     * Attention. A resolution recorded before the kind was kept has none, so it
+     * is read from the review result that opened the Attention; without that
+     * result the heading stays neutral.
      *
      * @param list<AcceptedStageResult> $history
      */
     private static function routedReviewResponseHeading(AttentionResolution $resolution, array $history): string
     {
-        $kind = null;
-        foreach (array_reverse($history) as $accepted) {
+        $kind = $resolution->attentionKind;
+        foreach ($kind === null ? array_reverse($history) : [] as $accepted) {
             if ($accepted->result->stageId === $resolution->stageId && $accepted->result->attempt === $resolution->attempt) {
                 $kind = match ($accepted->result->outcome) {
                     StageOutcome::CHANGES_REQUIRED => AttentionKind::REVIEW_CHANGES_REQUIRED,

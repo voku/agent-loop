@@ -1,0 +1,24 @@
+{
+    "id": "finding.2026-12-04.0ba806",
+    "task_id": "GH-1407-M",
+    "session": "2026-12-04-gh-1407-m-r1-8184b495",
+    "created_at": "2026-12-04T06:10:37+00:00",
+    "created_by": "claude",
+    "scope": [
+        "src/Execution/AttentionResolution.php",
+        "src/Execution/ExecutionGateway.php"
+    ],
+    "observation": "A projection re-derived a fact (Attention kind) from history although the writer had the authoritative value at write time; the derived value could drift from the state store's own selection.",
+    "evidence": [
+        {
+            "type": "human_report",
+            "summary": "GH-1407-M: AttentionResolutionStore::record() already held the AttentionRequest with its kind, but the record stored none, so ExecutionGateway::routedReviewResponseHeading() re-derived the kind from the accepted review outcome. Fixed by recording attention_kind and preferring it; legacy records fall back to history. Correctness review attempt 1 found the heading docblock still described the old derivation; fixed through pipeline recover. Blindspot review noted an unknown recorded kind fails closed for the whole task listing (downgrade limit)."
+        }
+    ],
+    "hypothesis": "When a record is written from an object that already carries a classification, storing that classification is cheaper and safer than re-deriving it later from neighbouring history.",
+    "validated_conclusion": "Resolutions now record attention_kind and the routed heading uses it; the history mapping remains only as a fallback for records written before this change.",
+    "confidence": "medium",
+    "validation_status": "validated",
+    "status": "validated",
+    "sensitivity": "internal"
+}
