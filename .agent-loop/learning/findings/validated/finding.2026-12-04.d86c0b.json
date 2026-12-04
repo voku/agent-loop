@@ -1,0 +1,25 @@
+{
+    "id": "finding.2026-12-04.d86c0b",
+    "task_id": "GH-1407-J",
+    "session": "2026-12-04-gh-1407-j-r1-0fc9dcc5",
+    "created_at": "2026-12-04T02:40:39+00:00",
+    "created_by": "claude",
+    "scope": [
+        "src/Workflow/WorkflowPipelineCommand.php",
+        "src/Execution/ExecutionState.php",
+        "docs/workflow/lifecycle.md"
+    ],
+    "observation": "GH-1407-J silences the review-stage workspace_hint for awaiting_adoption (finding.2026-12-03.88123b). Both reviews noted that in the shared owner-checkout setup a reverted or stashed in-scope candidate also reads as awaiting_adoption, so it now gets no review-stage hint; verify and close still refuse it, but their guidance names a Run worktree that does not exist. ExecutionState does not record where build ran. docs/workflow/lifecycle.md:219 still says any owner-checkout difference gets a workspace_hint.",
+    "evidence": [
+        {
+            "type": "manual_verification",
+            "summary": "Correctness and blind-spot reviews of GH-1407-J passed with these observations; verify (composer ci) passed."
+        }
+    ],
+    "hypothesis": "Recording the build workspace would let Loop tell 'awaiting adoption from a worktree' from 'reverted in the shared checkout' and word the hint and the verify/close guidance correctly.",
+    "validated_conclusion": "Follow-up: sync docs/workflow/lifecycle.md with the no-hint case; consider recording the build workspace in ExecutionState so awaiting_adoption guidance fits both setups.",
+    "confidence": "high",
+    "validation_status": "validated",
+    "status": "validated",
+    "sensitivity": "internal"
+}

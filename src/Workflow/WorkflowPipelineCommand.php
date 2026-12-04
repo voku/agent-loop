@@ -735,7 +735,9 @@ final readonly class WorkflowPipelineCommand
     /**
      * Without a named workspace the owner checkout proves nothing about the Run's own
      * worktree (#1407), so a difference there is only a hint asking for that workspace:
-     * no status change, no recovery and no blocked review.
+     * no status change, no recovery and no blocked review. An owner checkout that still
+     * holds the governed base only awaits adoption of the Run's worktree candidate, the
+     * normal worktree setup, so it gets no hint either.
      */
     private function workspaceHint(ExecutionGateway $gateway, string $taskId, ExecutionProjection $projection, ?string $candidateWorkspace): ?string
     {
@@ -753,7 +755,7 @@ final readonly class WorkflowPipelineCommand
             return 'the owner checkout could not be compared with the governed candidate ' . $projection->candidateRevision
                 . ' (' . $exception->getMessage() . '); the workspace the Run uses was not compared either. ' . $check;
         }
-        if (in_array($kind, ['none', 'unchanged'], true)) {
+        if (in_array($kind, ['none', 'unchanged', 'awaiting_adoption'], true)) {
             return null;
         }
 

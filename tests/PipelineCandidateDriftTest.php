@@ -1160,6 +1160,51 @@ final class PipelineCandidateDriftTest extends TestCase
         self::assertSame($state, file_get_contents($statePath));
     }
 
+    public function testAnOwnerCheckoutThatOnlyAwaitsAdoptionGetsNoHint(): void
+    {
+        $gateway = $this->reachCorrectnessReview();
+        self::assertSame('awaiting_adoption', $gateway->observeCandidateDrift('VER-1')[0], 'The owner checkout still holds the governed base.');
+
+        [, $status] = $this->pipeline(['status', 'VER-1']);
+        self::assertSame('in_progress', $status['status']);
+        self::assertNull($status['workspace_hint'], 'An owner checkout at the base is the normal worktree setup, not a difference.');
+        [$exit, $stage] = $this->pipeline(['stage', 'VER-1']);
+        self::assertSame(0, $exit);
+        self::assertSame('correctness-review', $stage['stage_id']);
+        self::assertNull($stage['workspace_hint']);
+        [, $text] = $this->pipelineText(['status', 'VER-1']);
+        self::assertStringNotContainsString('Hint:', $text);
+    }
+
+    public function testRecoveryAtAReviewStageRefusesUnderTheLockACandidateThatChangedMeanwhile(): void
+    {
+        $gateway = $this->reachCorrectnessReview();
+        $accepted = $gateway->projection('VER-1')->candidateRevision;
+        file_put_contents($this->run->workspace . '/src/Foo.php', "<?php\nfinal class Foo { public const int VALUE = 2; }\n");
+        $evaluatedAgainst = $this->candidate($this->run->workspace);
+        file_put_contents($this->run->workspace . '/src/Foo.php', "<?php\nfinal class Foo { public const int VALUE = 3; }\n");
+        $observed = $this->candidate($this->run->workspace);
+        self::assertNotSame($accepted, $evaluatedAgainst);
+        $plan = (new ExecutionPlanStore($this->run->root))->load('VER-1');
+        $stateStore = new ExecutionStateStore($this->run->root);
+        $statePath = $stateStore->path('VER-1');
+        $state = file_get_contents($statePath);
+
+        try {
+            // A recovery evaluated against a candidate the state no longer holds, as
+            // when another process accepted a new candidate between evaluation and lock.
+            $stateStore->recoverCompleted($plan, $evaluatedAgainst, $observed, ['src/Foo.php'], $this->run->workspace);
+            self::fail('A review-stage recovery evaluated against a stale accepted candidate must be refused under the lock.');
+        } catch (RuntimeException $exception) {
+            self::assertStringContainsString('STALE_CANDIDATE: completed execution candidate changed while recovery was being evaluated.', $exception->getMessage());
+        }
+
+        self::assertSame($state, file_get_contents($statePath));
+        self::assertSame('correctness-review', $this->state()->currentStageId);
+        self::assertSame($accepted, $this->state()->candidateRevision);
+        self::assertSame([], $this->state()->recoveryHistory);
+    }
+
     public function testDriftBeforeAReviewStageResumedAfterAttentionStillStopsTheStage(): void
     {
         $gateway = $this->reachCorrectnessReview();
