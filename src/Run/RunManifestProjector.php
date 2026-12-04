@@ -32,6 +32,7 @@ use voku\AgentLoop\Workflow\KanbanLaneSynchronizer;
 use voku\AgentLoop\Workflow\PostExecutionEvidenceBoundary;
 use voku\AgentLoop\Workflow\ReviewAcknowledgementStore;
 use voku\AgentLoop\Workflow\TaskContract;
+use voku\AgentLoop\Workflow\TaskValidity;
 use voku\AgentLoop\Workflow\WorkflowActorAttribution;
 use voku\AgentLoop\Workflow\TaskContractStore;
 use voku\AgentLoop\Workflow\ValidationDiagnosticStore;
@@ -491,6 +492,33 @@ final class RunManifestProjector
                     'archive_disposition' => ArchiveDisposition::COMPLETED->value,
                     'configuration' => $configuration,
                 ];
+            }
+            if (
+                $context !== null
+                && $contract !== null
+                && $contract->status === TaskContract::APPROVED
+                && !$contract->isRetired()
+                && !$closedRun
+                && !$context->repository->exists($cardId)
+                && !$this->isRunComplete($taskId, $contract, $run, $session)
+                && ($run === null || (new RunRetirementStore($this->rootPath))->findForRun($run) === null)
+            ) {
+                // #1478: the board no longer holds the card an approved, unfinished Contract names.
+                // A dropped or vanished card is a human decision; completed or no disposition is not.
+                $invalid = TaskValidity::unlistedCard($context, $cardId, $boardSelector, $run !== null, $contract->revision);
+                if ($invalid !== null) {
+                    $disagreements[] = $invalid;
+                    $dropped = $invalid['code'] === TaskValidity::CARD_DROPPED;
+
+                    return [
+                        'owner' => 'agent-kanban',
+                        'state' => $dropped ? 'archived_dropped' : 'missing',
+                        'observation_mode' => 'checked',
+                        'card_id' => $taskId,
+                        'archive_disposition' => $dropped ? ArchiveDisposition::DROPPED->value : null,
+                        'configuration' => $configuration,
+                    ];
+                }
             }
             if ($context === null || !$context->repository->exists($cardId)) {
                 return [

@@ -6,6 +6,7 @@ namespace voku\AgentLoop\Workflow;
 
 use LogicException;
 use Throwable;
+use voku\AgentKanban\Domain\ArchiveDisposition;
 use voku\AgentLoop\Execution\AttentionKind;
 use voku\AgentLoop\Execution\AttentionRequest;
 use voku\AgentLoop\Execution\ExecutionGateway;
@@ -56,6 +57,12 @@ final readonly class WorkflowHumanDecisionProjector
     ): ?array {
         if ($nextActionKind !== RunPolicyEvaluation::KIND_DECISION_REQUIRED) {
             return null;
+        }
+
+        // #1478: whether the board still wants the task outranks every later gate (review, Learning):
+        // a judgment recorded for abandoned work would decide nothing.
+        if (TaskValidity::blocks($blockers)) {
+            return $this->genericDecision($taskId, $nextAction, $blockers);
         }
 
         $contractApproval = $this->projectContractApprovalPresentation(
@@ -360,8 +367,42 @@ final readonly class WorkflowHumanDecisionProjector
                     array_column($blockers, 'code'),
                     true,
                 ),
+                'task_validity' => $this->taskValidity($taskId, $blockers),
             ],
         );
+    }
+
+    /**
+     * Why the board no longer wants the task (#1478), from the Loop-owned disagreement code; null when it does.
+     * governed_run and contract_revision select the give-up commands the card offers.
+     *
+     * @param list<array{code: string, owner: string, message: string}> $blockers
+     * @return array{code: string, card_id: string, reason: string, archive_disposition: string|null, board_selector: string, governed_run: bool, contract_revision: int|null}|null
+     */
+    private function taskValidity(string $taskId, array $blockers): ?array
+    {
+        foreach ($blockers as $blocker) {
+            $reason = match ($blocker['code']) {
+                TaskValidity::CARD_DROPPED => 'card_dropped',
+                TaskValidity::CARD_MISSING => 'card_missing',
+                TaskValidity::ISSUE_INACTIVE_REMOTELY => 'issue_inactive_remotely',
+                TaskValidity::ISSUE_PROVIDER_FAILED => 'issue_provider_failed',
+                default => null,
+            };
+            if ($reason !== null) {
+                return [
+                    'code' => $blocker['code'],
+                    'card_id' => $taskId,
+                    'reason' => $reason,
+                    'archive_disposition' => $reason === 'card_dropped' ? ArchiveDisposition::DROPPED->value : null,
+                    'board_selector' => TaskValidity::boardSelector($this->rootPath, $taskId),
+                    'governed_run' => (new GovernedRunStore($this->rootPath))->find($taskId) !== null,
+                    'contract_revision' => (new TaskContractStore($this->rootPath))->find($taskId)?->revision,
+                ];
+            }
+        }
+
+        return null;
     }
 
     /**

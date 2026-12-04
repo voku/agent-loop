@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace voku\AgentLoop\Run;
 
 use voku\AgentLoop\Workflow\TaskContract;
+use voku\AgentLoop\Workflow\TaskValidity;
 
 /**
  * Pure lifecycle policy over already-observed owner facts.
@@ -179,23 +180,27 @@ final readonly class RunPolicyEvaluator
                 && !($pendingExecutionReview && $disagreement['code'] === 'review.report_invalid'),
         ));
         if ($blockingDisagreements !== []) {
-            $completedWithoutEvidence = null;
+            $humanDecision = null;
             $otherCodes = [];
             foreach ($blockingDisagreements as $disagreement) {
-                if ($disagreement['code'] === RunManifestProjector::COMPLETED_WITHOUT_GOVERNANCE_EVIDENCE) {
-                    $completedWithoutEvidence ??= $disagreement;
+                if (
+                    $disagreement['code'] === RunManifestProjector::COMPLETED_WITHOUT_GOVERNANCE_EVIDENCE
+                    || in_array($disagreement['code'], TaskValidity::CODES, true)
+                ) {
+                    $humanDecision ??= $disagreement;
                 } else {
                     $otherCodes[] = $disagreement['code'];
                 }
             }
-            if ($completedWithoutEvidence !== null) {
+            if ($humanDecision !== null) {
                 // Finished-looking work without a Contract is neither new work (PLAN)
                 // nor an artifact an agent can repair: keeping it closed or reopening
-                // it is a human decision, like a rejected Contract (GH-1156). The
+                // it is a human decision, like a rejected Contract (GH-1156). So is
+                // continuing work the board no longer wants (#1478). The
                 // decision wins wherever it sorts, and the blockers it outranks stay
                 // named instead of hidden (GH-1325).
                 return [
-                    'action' => $completedWithoutEvidence['message']
+                    'action' => $humanDecision['message']
                         . ($otherCodes === [] ? '' : ' Also blocked by: ' . implode(', ', array_values(array_unique($otherCodes))) . '.'),
                     'kind' => RunPolicyEvaluation::KIND_DECISION_REQUIRED,
                     'invocation' => null,

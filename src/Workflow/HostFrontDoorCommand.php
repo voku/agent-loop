@@ -8,6 +8,7 @@ use Closure;
 use InvalidArgumentException;
 use RuntimeException;
 use Throwable;
+use voku\AgentKanban\ExternalIssue\ExternalIssueProvider;
 use voku\AgentLoop\AgentLoopVerifier;
 use voku\AgentLoop\Execution\ExecutionProfileName;
 use voku\AgentLoop\Execution\ExecutionProfileSelectionStore;
@@ -53,18 +54,29 @@ final readonly class HostFrontDoorCommand
 
     private Closure $targetEvidenceProjector;
 
+    /** Set only when an embedding host injects an external issue provider (#1478); Loop never configures one. */
+    private ?TaskValidity $remoteTaskValidity;
+
     /**
      * @param null|callable(CompileRequest): CompileResult $recallCompiler
      * @param null|callable(OutcomeLoggingConfig): string $recallOutcomeCloser
      * @param null|callable(list<string>, ?TaskContract): array<string, mixed> $targetEvidenceProjector
+     * @param ExternalIssueProvider|null $externalIssueProvider an embedding host's tracker adapter; with it, enter
+     *        and finish also ask it, once per command and with $externalIssueQuery, whether the task's issue is still
+     *        active remotely (#1478); see HostFrontDoorApplication for how agent-kanban matches cards to issues
      */
     public function __construct(
         string $rootPath,
         ?callable $recallCompiler = null,
         ?callable $recallOutcomeCloser = null,
         ?callable $targetEvidenceProjector = null,
+        ?ExternalIssueProvider $externalIssueProvider = null,
+        string $externalIssueQuery = '',
     ) {
         $this->rootPath = $rootPath;
+        $this->remoteTaskValidity = $externalIssueProvider === null
+            ? null
+            : new TaskValidity($rootPath, $externalIssueProvider, $externalIssueQuery);
         $this->targetEvidenceProjector = $targetEvidenceProjector === null
             ? (new WorkflowTargetEvidenceProjector($rootPath))->project(...)
             : Closure::fromCallable($targetEvidenceProjector);
@@ -258,7 +270,7 @@ final readonly class HostFrontDoorCommand
             throw new InvalidArgumentException('Context budgets require at least --max-lines=12 and --max-bytes=512.');
         }
 
-        $manifest = (new RunManifestProjector($this->rootPath))->project($taskId->value);
+        $manifest = $this->withRemoteTaskValidity((new RunManifestProjector($this->rootPath))->project($taskId->value));
         $preparationFailure = null;
         $preparationResult = null;
         if ($this->needsPreparation($manifest)) {
@@ -575,10 +587,12 @@ final readonly class HostFrontDoorCommand
         $closeoutFailure = null;
         $board = null;
 
-        $manifest = (new RunManifestProjector($this->rootPath))->project($taskId->value);
+        $manifest = $this->withRemoteTaskValidity((new RunManifestProjector($this->rootPath))->project($taskId->value));
         $policy = (new RunPolicyEvaluator())->evaluateManifest($manifest);
 
-        if ($policy->state !== 'complete') {
+        // #1478: while the board no longer wants the task, finish validates, prepares no review, records no
+        // judgment and closes nothing; the human decision comes first.
+        if ($policy->state !== 'complete' && !TaskValidity::blocks($manifest->disagreements)) {
             try {
                 // A failed result for the current snapshot is not re-run on every finish, so
                 // finish stays idempotent. --revalidate is the explicit re-run after a failure
@@ -1232,12 +1246,29 @@ final readonly class HostFrontDoorCommand
 
     private function withPreparationDisagreement(RunManifest $manifest, Throwable $failure): RunManifest
     {
-        $disagreements = $manifest->disagreements;
-        $disagreements[] = [
+        return $this->withDisagreement($manifest, [
             'code' => 'enter.preparation_failed',
             'owner' => 'agent-loop',
             'message' => $failure->getMessage(),
-        ];
+        ]);
+    }
+
+    /**
+     * The owners' projection plus the remote task-validity disagreement, when the host's injected provider
+     * reports one (#1478). Without a provider nothing is asked.
+     */
+    private function withRemoteTaskValidity(RunManifest $manifest): RunManifest
+    {
+        $disagreement = TaskValidity::blocks($manifest->disagreements) ? null : $this->remoteTaskValidity?->remote($manifest);
+
+        return $disagreement === null ? $manifest : $this->withDisagreement($manifest, $disagreement);
+    }
+
+    /** @param array{code: string, owner: string, message: string} $disagreement */
+    private function withDisagreement(RunManifest $manifest, array $disagreement): RunManifest
+    {
+        $disagreements = $manifest->disagreements;
+        $disagreements[] = $disagreement;
         $policy = (new RunPolicyEvaluator())->evaluate(
             $manifest->taskId,
             $manifest->mode,
