@@ -1,5 +1,9 @@
 ## [Unreleased]
 
+### Added
+
+- Dogfood records `docs/dogfood/2026-12-03-agent-stack-experiments.md` and `docs/dogfood/2026-12-04-research-map.md` (#1031, #457). The first records the executed 2026-12-03 runs with their frozen designs and the 69-record ledger: the #1031 pilot, E1 to E7 and E5c/E5d, negative and aborted runs included. The second places every dogfood result on four axes (size and discoverability, model default, timing, risk) and links it to the open follow-up experiments #1460 to #1465 and agent-map#242.
+
 ## [0.21.10] - 2026-12-04
 
 ### Added
