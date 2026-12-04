@@ -1,5 +1,9 @@
 ## [Unreleased]
 
+### Added
+
+- Dogfood records `docs/dogfood/2026-12-03-agent-stack-experiments.md` and `docs/dogfood/2026-12-04-research-map.md` (#1031, #457). The first records the executed 2026-12-03 runs with their frozen designs and the 69-record ledger: the #1031 pilot, E1 to E7 and E5c/E5d, negative and aborted runs included. The second places every dogfood result on four axes (size and discoverability, model default, timing, risk) and links it to the open follow-up experiments #1460 to #1465 and agent-map#242.
+
 ### Fixed
 
 - In the text of `workflow plan` and `enter`, a Learning precedent's guidance or root cause no longer prints an empty first line when the note starts with line breaks, and a line of only spaces or tabs now prints empty instead of keeping its spaces after the indent. Leading and trailing blank lines are dropped, and guidance or a root cause with nothing left prints no line. A title made only of line breaks or spaces now falls back to the note id instead of printing an empty `- ` line, and spaces around a line break in a title or note id collapse into one space. JSON is unchanged. A test now pins the exact text block, including a note id with a line break (#457).

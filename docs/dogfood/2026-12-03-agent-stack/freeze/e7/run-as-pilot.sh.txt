@@ -1,0 +1,5 @@
+#!/bin/sh
+# Pilot wrapper: run a command as the unprivileged pilot user with pinned HOME/TMPDIR/Composer dirs.
+# The proxy CA bundle under /root is unreadable for nobody, so a readable copy is used.
+CA=/tmp/pilot-np/ca-bundle.crt
+exec setpriv --reuid=nobody --regid=nogroup --clear-groups env HOME=/tmp/pilot-np TMPDIR=/tmp/pilot-np/tmp COMPOSER_HOME=/tmp/pilot-np/.ch COMPOSER_CACHE_DIR=/tmp/pilot-np/.cc PATH=/usr/local/bin:/usr/bin:/bin GIT_SSL_CAINFO=$CA SSL_CERT_FILE=$CA CURL_CA_BUNDLE=$CA "$@"

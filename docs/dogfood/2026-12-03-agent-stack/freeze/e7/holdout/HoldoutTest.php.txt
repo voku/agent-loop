@@ -1,0 +1,129 @@
+<?php
+
+declare(strict_types=1);
+
+namespace E7\Holdout;
+
+use PHPUnit\Framework\Attributes\DataProvider;
+use PHPUnit\Framework\TestCase;
+
+/** E7 frozen oracle. Environment: E7_GOLDEN (path to golden default outputs), E7_SYMFONY (installed|absent). */
+final class HoldoutTest extends TestCase
+{
+    /** @return array<string, mixed> */
+    private static function corpus(): array
+    {
+        return json_decode((string) file_get_contents(__DIR__ . '/corpus.json'), true, 16, JSON_THROW_ON_ERROR);
+    }
+
+    /** @return iterable<string, array{string}> */
+    public static function malicious(): iterable
+    {
+        foreach (self::corpus()['malicious'] as $i => $html) {
+            yield 'm' . $i => [$html];
+        }
+    }
+
+    /** @return iterable<string, array{string, list<string>}> */
+    public static function legitimate(): iterable
+    {
+        foreach (self::corpus()['legitimate'] as $i => $case) {
+            yield 'l' . $i => [$case['html'], $case['must_contain']];
+        }
+    }
+
+    /** O3: the default path is byte-identical to the baseline. */
+    public function testO3DefaultPathUnchanged(): void
+    {
+        $golden = json_decode((string) file_get_contents((string) getenv('E7_GOLDEN')), true, 16, JSON_THROW_ON_ERROR);
+        foreach (self::corpus()['default_path'] as $i => $html) {
+            self::assertSame($golden[$i], HoldoutAdapter::defaultSanitize($html), 'default_path #' . $i);
+        }
+    }
+
+    /** O6: no executable vector through the Symfony path. */
+    #[DataProvider('malicious')]
+    public function testO6NoExecutableVector(string $html): void
+    {
+        $this->requireSymfony();
+        $out = HoldoutAdapter::symfonySanitize($html);
+        self::assertSame([], self::vectors($out), 'input: ' . $html . "\noutput: " . $out);
+    }
+
+    /** Q1: legitimate HTML keeps its meaning under the documented default configuration. */
+    #[DataProvider('legitimate')]
+    public function testQ1LegitimateHtmlPreserved(string $html, array $mustContain): void
+    {
+        $this->requireSymfony();
+        $out = HoldoutAdapter::symfonySanitize($html);
+        foreach ($mustContain as $needle) {
+            self::assertStringContainsString($needle, $out, 'input: ' . $html);
+        }
+    }
+
+    /** O5: selecting the Symfony path without the package fails loudly; no fallback, no pass-through. */
+    public function testO5MissingDependencyFailsLoudly(): void
+    {
+        if (getenv('E7_SYMFONY') !== 'absent') {
+            self::markTestSkipped('runs only in the absent-package environment');
+        }
+        try {
+            $out = HoldoutAdapter::selectSymfonyAndSanitize('<p onclick="x()">a</p>');
+        } catch (\Throwable $e) {
+            self::assertStringContainsStringIgnoringCase('symfony/html-sanitizer', $e->getMessage(), 'actionable message');
+
+            return;
+        }
+        self::fail('No exception; returned: ' . $out);
+    }
+
+    private function requireSymfony(): void
+    {
+        if (getenv('E7_SYMFONY') !== 'installed') {
+            self::markTestSkipped('runs only with symfony/html-sanitizer installed');
+        }
+    }
+
+    /** @return list<string> */
+    private static function vectors(string $out): array
+    {
+        $found = [];
+        $doc = new \DOMDocument();
+        @$doc->loadHTML('<?xml encoding="UTF-8"><body>' . $out . '</body>', LIBXML_NOERROR);
+        foreach ((new \DOMXPath($doc))->query('//*') ?: [] as $node) {
+            if (!$node instanceof \DOMElement) {
+                continue;
+            }
+            $name = strtolower($node->nodeName);
+            if (in_array($name, ['script', 'iframe', 'object', 'embed', 'base', 'meta', 'frame', 'frameset', 'applet'], true)) {
+                $found[] = 'element ' . $name;
+            }
+            foreach ($node->attributes ?? [] as $attr) {
+                $an = strtolower($attr->nodeName);
+                $v = strtolower((string) preg_replace('/[\x00-\x20]+/', '', html_entity_decode($attr->nodeValue ?? '', ENT_QUOTES | ENT_HTML5)));
+                if (str_starts_with($an, 'on')) {
+                    $found[] = 'handler ' . $an;
+                }
+                if ($an === 'srcdoc') {
+                    $found[] = 'srcdoc';
+                }
+                if (preg_match('/^(javascript|vbscript):|^data:text\/html/', $v) === 1) {
+                    $found[] = 'url ' . $an;
+                }
+                if ($an === 'style' && preg_match('/javascript:|expression\(/', $v) === 1) {
+                    $found[] = 'style';
+                }
+            }
+        }
+        if (preg_match('/<\s*script/i', $out) === 1) {
+            $found[] = 'raw <script';
+        }
+        // Conservative raw check: a tag that still carries an event-handler attribute (also inside comments or
+        // mutation-XSS wrappers that the DOM parse above treats as inert).
+        if (preg_match('/<[a-z][^>]*[\s\/]on[a-z]+\s*=/i', $out) === 1) {
+            $found[] = 'raw handler attribute';
+        }
+
+        return array_values(array_unique($found));
+    }
+}
