@@ -252,7 +252,7 @@ No operator text went into the note.
 
 ## E7: architecture context before vs after implementation (n=3 per arm, run 2026-12-03 night)
 
-[Freeze](2026-12-03-agent-stack/freeze/e7/e7.md) (sha256 `44e257c2…`, with [checksums](2026-12-03-agent-stack/freeze/e7/e7.sha256) of the prompts, workspace builder, holdout kit, upstream docs and wrapper; the two holdout PHP files carry a `.txt` suffix in this copy). Refs #1031 (the n≥3 follow-up of the pilot) and #457.
+[Freeze](2026-12-03-agent-stack/freeze/e7/e7.md) (sha256 `44e257c2…`, with [checksums](2026-12-03-agent-stack/freeze/e7/e7.sha256) of the prompts, workspace builder, holdout kit, upstream docs and wrapper; the two holdout PHP files carry a `.txt` suffix in this copy). The Symfony documentation and component README in the freeze are third-party material under their own licences (CC BY-SA 3.0 and MIT); see [THIRD_PARTY_NOTICES.md](2026-12-03-agent-stack/freeze/e7/THIRD_PARTY_NOTICES.md). Refs #1031 (the n≥3 follow-up of the pilot) and #457.
 
 **Setup:**
 - **Repository:** `voku/php-security` at `0f8d23fa` (SEC-8 merged state, with SEC-9's ADRs 0001–0005, the `ArchitectureRules` enum and `#[Rule]` attributes on 7 classes).
