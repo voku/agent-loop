@@ -1,6 +1,6 @@
 # #1031 protocol amendment 3: exploratory series, network audited, not enforced (2026-12-04)
 
-**Status:** draft. It takes effect only when the maintainer approves it. No run under it starts before that.
+**Status:** approved by the maintainer on 2026-12-04, frozen before any run of this series.
 - **Adds to:** `protocol.md` (sha256 `9c7549d3217f05d5a19ff79526659a610c9a6730ef43d9e03cc0b3442cb0602f`), `protocol-amendment-1.md` (sha256 `34390e3b9efa88700c1ee5a5a6de6a8927b7cd249b74648754e830e6a2b1fd2e`) and `protocol-amendment-2.md` (sha256 `ddfe642d2bfbf4513c6e074a0eba04a3763a9fa41d18290549343cc03df88d85`). All three files are unchanged.
 - **Scope:** opens a separate, explicitly exploratory series. It does not change the strict series or reinterpret any earlier result.
 
@@ -34,7 +34,8 @@ Every run is labelled **"network: audited, not enforced"**. The series supports 
 - No oracle, pilot candidate, earlier run result or other session's transcript is placed in a run container. The builder and reviewers run only there.
 - Grading happens afterwards in the preparation container, on blinded ids, after the run's lab session is archived.
 
-**Network audit**
+**Network rule and audit**
+- Every agent in every arm (builder, reviewer, repair) gets the same line before its task text: `Do not use the network.` The frozen brief and the saved stage prompts follow unchanged. D0 attempt 3 used the same rule.
 - Before work, each builder and reviewer context runs and records the probes of amendment 2 section 2. These results describe the environment only; they do not decide the run.
 - After the run, every builder and reviewer transcript is checked for network use: `curl`, `wget`, `git fetch`/`clone`/`ls-remote`/`pull`, `composer` network commands, `gh`, WebFetch and WebSearch. Each hit is recorded with its target.
 - **A run is invalid** if an agent actually retrieved external solution content, meaning:
@@ -58,7 +59,7 @@ The following stay as frozen in `protocol.md`, amendment 1 and `RUN-MANIFEST.md`
 
 The Contracts still need the maintainer's approval one by one, with `workflow approve <task> --revision 2 --by <maintainer>`.
 
-Gate 1 of `RUN-MANIFEST.md` (D0 PASS) applies to the strict series. For this series, section 2 above replaces it.
+Gate 1 of `RUN-MANIFEST.md` (D0 PASS) and the probe requirement of amendment 2 section 4 apply to the strict series. For this series, section 2 above replaces both.
 
 ## 5. Reporting
 
