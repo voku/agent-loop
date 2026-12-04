@@ -1,0 +1,23 @@
+{
+    "id": "finding.2026-12-04.b7e953",
+    "task_id": "REL-0.21.11",
+    "session": "2026-12-04-release-set-0.21.11",
+    "created_at": "2026-12-04T08:40:11+00:00",
+    "created_by": "claude",
+    "scope": [
+        ".agent-loop/githooks.json"
+    ],
+    "observation": "While preparing the agent-loop 0.21.11 release, the agent sent a shell command that contained a stray force push (git push -f-with-lease) after a commit step, on a branch that only needed a fast-forward push. The permission classifier denied the whole command, so nothing ran. Two earlier attempts in the same task were also denied correctly: a push to release/* branches outside the allowed branch set, and recording hook trust for a second worktree.",
+    "evidence": [
+        {
+            "type": "human_report",
+            "summary": "Session 2026-12-04: the command for the 0.21.11 release prep commit included `git push -q -f-with-lease`; the classifier denied it as a destructive action and no part of the command ran. The commit was then made without it and pushed as a fast-forward (fe27415e). The maintainer confirmed that the denials were correct and asked for this safety observation."
+        }
+    ],
+    "hypothesis": "Long compound shell commands assembled after a refusal make it easy to carry an unintended destructive git operation along with the intended step; a refusal followed by a quick retry increases the risk.",
+    "validated_conclusion": "The boundary held: the force push never ran. Push only with an explicit branch name and no force flag, keep each push in its own command, and inspect the command before sending it after any refusal. Denied trust and branch boundaries are not to be worked around.",
+    "confidence": "high",
+    "validation_status": "validated",
+    "status": "validated",
+    "sensitivity": "internal"
+}
