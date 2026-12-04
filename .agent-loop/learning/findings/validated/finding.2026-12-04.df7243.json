@@ -1,0 +1,23 @@
+{
+    "id": "finding.2026-12-04.df7243",
+    "task_id": "GH-457-K",
+    "session": "2026-12-04-gh-457-k-r1-366a388c",
+    "created_at": "2026-12-04T05:36:41+00:00",
+    "created_by": "claude",
+    "scope": [
+        "src/Workflow/WorkflowLearningPrecedentProjector.php"
+    ],
+    "observation": "Some text edge cases a Loop renderer defends against are already refused by the owner's validation (agent-learning trims note fields and rejects blank ones), while others (leading breaks, whitespace-only inner lines) still reach the renderer.",
+    "evidence": [
+        {
+            "type": "human_report",
+            "summary": "GH-457-K correctness and blindspot reviews (both pass): agent-learning LearningNoteContent refuses a title or guidance that trims to empty and note ids match a fixed pattern, so a break-only title and a note id with a break cannot reach workflow plan/enter; guidance with leading breaks or inner whitespace-only lines does pass that check. The new exact-block test therefore calls renderText() directly; both commands print through it (WorkflowPlanCommand.php:271, HostFrontDoorCommand.php:395)."
+        }
+    ],
+    "hypothesis": "Before adding renderer defences or CLI tests for owner-supplied text, checking the owner's validation shows which inputs can reach the command and which only a direct renderer test can exercise.",
+    "validated_conclusion": "renderText() now drops blank edges and whitespace-only lines and falls back to the note id; reachable cases are pinned through the exact renderText() block that plan and enter both print.",
+    "confidence": "medium",
+    "validation_status": "validated",
+    "status": "validated",
+    "sensitivity": "internal"
+}

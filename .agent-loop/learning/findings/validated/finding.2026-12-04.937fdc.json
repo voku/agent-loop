@@ -1,0 +1,23 @@
+{
+    "id": "finding.2026-12-04.937fdc",
+    "task_id": "GH-1407-L",
+    "session": "2026-12-04-gh-1407-l-r1-4be51b6c",
+    "created_at": "2026-12-04T05:25:07+00:00",
+    "created_by": "claude",
+    "scope": [
+        "docs/workflow/lifecycle.md"
+    ],
+    "observation": "The workspace_hint exception for an owner checkout that still holds the governed base cannot tell the normal worktree setup from a shared owner-checkout setup whose candidate was fully reverted or stashed; only verify and close catch the latter, and their guidance names a nonexistent worktree.",
+    "evidence": [
+        {
+            "type": "human_report",
+            "summary": "GH-1407-L blindspot review: lifecycle.md now names the awaiting_adoption exception to workspace_hint (WorkflowPipelineCommand::workspaceHint() returns null for awaiting_adoption). ExecutionGateway classifies awaiting_adoption whenever the owner checkout scoped tree equals the base, without recording where build ran, so in the shared owner-checkout setup a fully reverted or stashed in-scope candidate reads the same and gets no hint; a partial revert classifies as reverts_reviewed_paths and still gets the hint. verify/close guidance then names a Run worktree that does not exist."
+        }
+    ],
+    "hypothesis": "Recording where build ran (owner checkout or Run worktree) on the Run would let the hint and verify/close guidance distinguish the two setups.",
+    "validated_conclusion": "Documented as a known limit in docs/workflow/lifecycle.md; the design to record the build workspace stays open.",
+    "confidence": "medium",
+    "validation_status": "validated",
+    "status": "validated",
+    "sensitivity": "internal"
+}
