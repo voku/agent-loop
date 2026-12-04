@@ -45,7 +45,7 @@ The stated goal is that the software learns from errors and prevents them determ
 | Was it useful? | Recall outcome logging | [agent-recall-compiler#336](https://github.com/voku/agent-recall-compiler/issues/336) |
 | Deterministic enforcement | E3: syntax rules cover the known shapes only | [#1464](https://github.com/voku/agent-loop/issues/1464), [agent-learning#235](https://github.com/voku/agent-learning/issues/235) (constraint activation handoff) |
 | Semantic review: classification and block | DataMasker, K2: the defect is seen and passed | [#1462](https://github.com/voku/agent-loop/issues/1462), [#1463](https://github.com/voku/agent-loop/issues/1463) |
-| Cost control | Duplicate validation; minimal arm unavailable | [#1445](https://github.com/voku/agent-loop/issues/1445), [#1455](https://github.com/voku/agent-loop/issues/1455) |
+| Cost control | Duplicate validation; minimal arm unavailable in the pilot. Its protocol is now frozen: it keeps nine boundary elements with existing commands and labels one (operator-submitted investigate and build stages) as approximated | [#1445](https://github.com/voku/agent-loop/issues/1445), [#1455](https://github.com/voku/agent-loop/issues/1455) |
 
 The reading, which goes beyond any single report:
 
@@ -64,7 +64,7 @@ The reading, which goes beyond any single report:
 | Oracle quality | [#1463](https://github.com/voku/agent-loop/issues/1463): the expanded DataMasker oracle, frozen first, n≥3 per arm | D: risk |
 | Rules | [#1464](https://github.com/voku/agent-loop/issues/1464): prevention during generation, semantic owner vs syntax rule | Invariant completeness |
 | Skills | [#1465](https://github.com/voku/agent-loop/issues/1465): the funnel from installed to beneficial | A: context |
-| Governance cost | [#1455](https://github.com/voku/agent-loop/issues/1455), [#1445](https://github.com/voku/agent-loop/issues/1445) | Overhead vs risk |
+| Governance cost | [#1455](https://github.com/voku/agent-loop/issues/1455): arm B [protocol](2026-12-04-arm-b/protocol.md), frozen before any run; [#1445](https://github.com/voku/agent-loop/issues/1445) | Overhead vs risk |
 
 ## Current answer to each question
 
@@ -74,5 +74,12 @@ The reading, which goes beyond any single report:
 4. **Autonomous search vs codegraph.** No navigation gain at small size. The best measured use so far is vocabulary for retrieval.
 5. **Much vs minimal context.** Less context cost nothing measurable, and a targeted skill helped. Whether skills are actually loaded is unmeasured.
 6. **Memory vs Learning.** A note works when it arrives before the decision and carries the root cause. Transfer to a different manifestation is not yet shown.
+
+## Evidence hygiene (2026-12-04)
+
+- The committed freeze files match their recorded SHA-256 lists (`e5c.sha256`, `e5d.sha256`, `e7/e7.sha256`). Some files were renamed on copy (for example `.php` to `.txt`). Per-run briefs that are listed in a hash file but were not committed are named as not present, not as matching.
+- The slop-scan exemption for `php.over-fragmentation` matches only `docs/dogfood/2026-12-03-agent-stack/freeze/**`. A copy of the same files in another directory was still flagged; without the exemption, `freeze/1031-brief-a.md` was flagged again.
+- The Symfony documentation snapshots (CC BY-SA 3.0) and the component README (MIT) are third-party material. [THIRD_PARTY_NOTICES.md](2026-12-03-agent-stack/freeze/e7/THIRD_PARTY_NOTICES.md) gives their licence, source and hashes. The upstream symfony-docs commit was not recorded at freeze time.
+- A scan of the published artifacts found no secrets. The ITP texts come from the public `voku/itp-context` and `voku/php-security` repositories.
 
 The question for the next round is not whether the stack beats a native agent. It is from which size, risk or knowledge gap a mechanism starts to pay, and what it costs below that point.
