@@ -52,7 +52,9 @@ jobs:
           version="$(jq -r '.extra."branch-alias"."dev-main"' ../loop/composer.json | sed 's/x-dev$/999/')"
           composer config repositories.loop-candidate "{\"type\":\"path\",\"url\":\"../loop\",\"options\":{\"symlink\":false,\"versions\":{\"voku/agent-loop\":\"$version\"}}}"
           composer update --no-interaction --prefer-dist
-          composer show voku/agent-loop voku/agent-skills voku/agent-learning voku/agent-recall-compiler | grep -E '^(name|versions)'
+          for package in voku/agent-loop voku/agent-skills voku/agent-learning voku/agent-recall-compiler; do
+            echo "$package $(composer show "$package" | sed -n 's/^versions : //p')"
+          done
       - name: Compare agent-ui's committed projections with the candidate
         working-directory: ui
         shell: bash
