@@ -1,0 +1,23 @@
+{
+    "id": "finding.2026-12-04.288a4b",
+    "task_id": "SEC-8-PREP",
+    "session": "2026-12-04-sec8-preparation",
+    "created_at": "2026-12-04T10:44:47+00:00",
+    "created_by": "claude",
+    "scope": [
+        "docs/dogfood/2026-12-04-arm-b"
+    ],
+    "observation": "An independent review of the expanded SEC-8 oracle (#1463) claimed a contradiction with the original oracle: the original requires the plural key user_secrets to be masked, revision 1 required *_tokens usage counters to stay readable. Revision 2 moved the *_tokens assertion to a report-only group on that basis. A later check found no key with opposite requirements, and a probe candidate with a word-specific plural rule passed all 22 original and all 39 revision-2 tests. The requirements were jointly satisfiable; the stated reason for the revision was overstated.",
+    "evidence": [
+        {
+            "type": "human_report",
+            "summary": "#1463 comments 7406877322 (freeze) and 7409091710 (correction); private ORACLE-ADDENDUM-1 with the overlap probe and the K-plural run (original 22/22, revision 2 39/39)."
+        }
+    ],
+    "hypothesis": "Owner: the experiment operator (dogfood protocol). Applicability: any oracle or acceptance change justified by 'requirement X conflicts with Y'. Prevention: before changing an oracle on a conflict claim, require a concrete input on which the two requirements demand opposite outputs, or a probe showing that no candidate satisfies both; record the input or probe with the change. Verifiable: the change record names that input or probe.",
+    "validated_conclusion": null,
+    "confidence": "medium",
+    "validation_status": "unverified",
+    "status": "candidate",
+    "sensitivity": "internal"
+}

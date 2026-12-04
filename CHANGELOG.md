@@ -2,6 +2,17 @@
 
 ### Added
 
+- `docs/dogfood/2026-12-04-arm-b/protocol-amendment-1.md`: amendment 1 to the frozen #1031 arm B protocol, frozen before any counted run.
+  - It classifies the SEC-8 counted runs as a revised replication, pins agent-loop 0.21.9 through the lock file resolved for the pilot (the base commit has none), and records the maintainer's corrected acceptance criterion (Contract revision 2) together with both revisions' digests.
+  - It gives every arm the same brief, separates A0 (before independent review) from A1 (after review) as paired measurements, and requires an identical starting state for every run.
+  - It enforces network isolation where the host allows and keeps all counted runs blocked until D0 passes and the maintainer approves each Contract.
+- Four candidate Findings from the SEC-8 preparation:
+  - an oracle-conflict claim that a concrete probe disproved;
+  - a stale result file in the oracle runner;
+  - the ambiguous pilot acceptance criterion;
+  - the agent-ui projection regression after 0.21.11.
+
+  Each names its owner, where it applies and a mechanism that would verify the prevention. None is validated or promoted.
 - Report-only workflow `downstream-agent-ui-projection.yml`. On pull requests that change skill, subagent or instruction sources, `src/Init` or the Composer files, it installs the candidate into `voku/agent-ui` `main` and runs agent-ui's `ManagedSkillProjectionTest`. When the test fails, it warns that agent-ui will need a projection refresh after the release. The release-set gate uses a clean consumer and missed this after 0.21.11 (agent-ui#236). `docs/architecture/supported-release-set.md` describes the gap.
 
 ### Removed
