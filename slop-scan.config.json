@@ -87,6 +87,12 @@
             "ruleId": "php.error-swallowing",
             "path": "src/AgentLoopVerifier.php",
             "count": 1
+        },
+        {
+            "ruleId": "php.over-fragmentation",
+            "paths": [
+                "docs/dogfood/2026-12-03-agent-stack/freeze/**"
+            ]
         }
     ],
     "scan": {
