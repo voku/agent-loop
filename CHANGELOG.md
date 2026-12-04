@@ -3,6 +3,7 @@
 ### Added
 
 - Dogfood records `docs/dogfood/2026-12-03-agent-stack-experiments.md` and `docs/dogfood/2026-12-04-research-map.md` (#1031, #457). The first records the executed 2026-12-03 runs with their frozen designs and the 69-record ledger: the #1031 pilot, E1 to E7 and E5c/E5d, negative and aborted runs included. The second places every dogfood result on four axes (size and discoverability, model default, timing, risk) and links it to the open follow-up experiments #1460 to #1465 and agent-map#242.
+- `docs/dogfood/2026-12-03-agent-stack/freeze/e7/THIRD_PARTY_NOTICES.md`: licence and provenance for the Symfony documentation snapshots (CC BY-SA 3.0) and the `symfony/html-sanitizer` README (MIT) kept in the E7 freeze, with each file's SHA-256 and Git blob id. The frozen bytes and their checksums are unchanged.
 
 ### Fixed
 
