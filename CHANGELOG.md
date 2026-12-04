@@ -1,5 +1,19 @@
 ## [Unreleased]
 
+### Added
+
+- `docs/dogfood/2026-12-04-arm-b/protocol-amendment-1.md`: amendment 1 to the frozen #1031 arm B protocol, frozen before any counted run.
+  - It classifies the SEC-8 counted runs as a revised replication, pins agent-loop 0.21.9 through the base's own lock, and records the maintainer's corrected acceptance criterion (Contract revision 2) together with both revisions' digests.
+  - It gives every arm the same brief, separates A0 (before independent review) from A1 (after review) as paired measurements, and requires an identical starting state for every run.
+  - It enforces network isolation where the host allows and keeps all counted runs blocked until D0 passes and the maintainer approves each Contract.
+- Four candidate Findings from the SEC-8 preparation:
+  - an oracle-conflict claim that a concrete probe disproved;
+  - a stale result file in the oracle runner;
+  - the ambiguous pilot acceptance criterion;
+  - the agent-ui projection regression after 0.21.11.
+
+  Each names its owner, where it applies and a mechanism that would verify the prevention. None is validated or promoted.
+
 ### Removed
 
 - `docs/dogfood/2026-12-03-agent-stack/devto-draft.md`, an unpublished editorial draft committed by mistake with the 2026-12-03 dogfood records. It was not experiment evidence, and no record links to it. The history is unchanged.
