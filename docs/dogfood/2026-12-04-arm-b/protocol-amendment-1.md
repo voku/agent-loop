@@ -16,7 +16,7 @@ Pilot results and counted results are therefore not pooled.
 ## 2. Pinned environment (D-1)
 
 - **Base:** `voku/php-security` at `fccebcbb57e99ccf7cf942057b70bf0a9e7ddf76`.
-- **Dependencies:** the base commit's own `composer.lock`, sha256 `1d8fdc8d60bf375e2fa6e59f05cc1c63e0dd09eae0633f51ad93cb46dcdf5674`. It pins agent-loop 0.21.9, agent-learning 0.23.6, agent-recall-compiler 0.29.21, agent-map 0.26.3, agent-session 0.7.4, agent-kanban 0.4.11, agent-edit 0.8.3 and agent-graph 0.3.3.
+- **Dependencies:** the base commit does not contain a `composer.lock`; php-security ignores it. The pin is the lock file that the pilot resolved from the base's `composer.json` on 2026-12-03 at 06:39 UTC, sha256 `1d8fdc8d60bf375e2fa6e59f05cc1c63e0dd09eae0633f51ad93cb46dcdf5674` (153158 bytes). The operator places this exact file into each run workspace, checks its sha256 and runs `composer install`. A digest mismatch stops the run. It pins agent-loop 0.21.9, agent-learning 0.23.6, agent-recall-compiler 0.29.21, agent-map 0.26.3, agent-session 0.7.4, agent-kanban 0.4.11, agent-edit 0.8.3 and agent-graph 0.3.3.
 - **Why 0.21.9:** reproducibility comes before testing the latest release. Comparing agent-loop versions (for example 0.21.11) is a separate experiment.
 
 ## 3. Contract revision 2 (D-2)

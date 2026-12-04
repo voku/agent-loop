@@ -3,7 +3,7 @@
 ### Added
 
 - `docs/dogfood/2026-12-04-arm-b/protocol-amendment-1.md`: amendment 1 to the frozen #1031 arm B protocol, frozen before any counted run.
-  - It classifies the SEC-8 counted runs as a revised replication, pins agent-loop 0.21.9 through the base's own lock, and records the maintainer's corrected acceptance criterion (Contract revision 2) together with both revisions' digests.
+  - It classifies the SEC-8 counted runs as a revised replication, pins agent-loop 0.21.9 through the lock file resolved for the pilot (the base commit has none), and records the maintainer's corrected acceptance criterion (Contract revision 2) together with both revisions' digests.
   - It gives every arm the same brief, separates A0 (before independent review) from A1 (after review) as paired measurements, and requires an identical starting state for every run.
   - It enforces network isolation where the host allows and keeps all counted runs blocked until D0 passes and the maintainer approves each Contract.
 - Four candidate Findings from the SEC-8 preparation:
