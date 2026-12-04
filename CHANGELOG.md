@@ -1,5 +1,9 @@
 ## [Unreleased]
 
+### Fixed
+
+- `map build` and `map refresh` now say on stderr when they use the PHPStan configuration that `map.phpstan_config` declares in `.agent-loop/init.json`: `[INFO] map <command>: using the PHPStan configuration <path> that map.phpstan_config declares in .agent-loop/init.json; pass --phpstan-config to choose another.` Before, Loop added it silently, so a plain `map refresh` of a map built on another configuration switched the map's recorded configuration to the declared one without a word. An explicit `--phpstan-config`, also in the space-separated form `--phpstan-config <path>`, still wins and prints no notice. Tests now cover that refresh and the space-separated form (#1403).
+
 ## [0.21.10] - 2026-12-04
 
 ### Added
