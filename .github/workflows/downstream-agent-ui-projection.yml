@@ -1,0 +1,81 @@
+name: Downstream agent-ui projection
+
+# Report-only. agent-ui commits the managed skill and subagent projections and its
+# ManagedSkillProjectionTest fails when they differ from the installed agent-loop.
+# A release that changes a projection therefore turns agent-ui's fresh-resolution CI
+# red until agent-ui refreshes them (agent-ui#236). This job installs the candidate
+# into agent-ui main and says, before release, whether that follow-up will be needed.
+# It cannot block: agent-ui can only refresh against a released version.
+
+on:
+  pull_request:
+    paths:
+      - 'resources/skills/**'
+      - 'resources/subagents/**'
+      - 'resources/instructions/**'
+      - 'src/Init/**'
+      - 'composer.json'
+      - 'composer.lock'
+      - '.github/workflows/downstream-agent-ui-projection.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  agent-ui-projection:
+    name: agent-ui managed projection with this candidate
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          path: loop
+          persist-credentials: false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          repository: voku/agent-ui
+          ref: main
+          path: ui
+          persist-credentials: false
+      - uses: shivammathur/setup-php@eb7c497e18156a6bbabfef1d3a82760b9eda3962 # v2
+        with:
+          php-version: '8.3'
+          coverage: none
+          tools: composer:v2
+      - name: Install the candidate into agent-ui main
+        working-directory: ui
+        shell: bash
+        run: |
+          set -euo pipefail
+          version="$(jq -r '.extra."branch-alias"."dev-main"' ../loop/composer.json | sed 's/x-dev$/999/')"
+          composer config repositories.loop-candidate "{\"type\":\"path\",\"url\":\"../loop\",\"options\":{\"symlink\":false,\"versions\":{\"voku/agent-loop\":\"$version\"}}}"
+          composer update --no-interaction --prefer-dist
+          for package in voku/agent-loop voku/agent-skills voku/agent-learning voku/agent-recall-compiler; do
+            echo "$package $(composer show "$package" | sed -n 's/^versions : //p')"
+          done
+      - name: Compare agent-ui's committed projections with the candidate
+        working-directory: ui
+        shell: bash
+        run: |
+          set -uo pipefail
+          if vendor/bin/phpunit --colors=never --filter ManagedSkillProjectionTest > projection.log 2>&1; then
+            echo "agent-ui's committed projections match this candidate; no agent-ui follow-up is needed." >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+          vendor/bin/agent-loop init install-assets --agent=claude --dry-run --skip-git-config > assets.log 2>&1 || true
+          echo "::warning title=agent-ui projection drift::Releasing this candidate turns agent-ui's fresh-resolution CI red until agent-ui refreshes its managed projections with 'agent-loop init install-assets' and raises its agent-loop floor."
+          {
+            echo "### agent-ui projection drift with this candidate"
+            echo
+            echo "After release, open an agent-ui PR that raises the \`voku/agent-loop\` floor and runs \`vendor/bin/agent-loop init install-assets --agent=claude\` and \`--agent=codex\` (no hand edits)."
+            echo
+            echo '```'
+            grep -E 'stale|current|=>|install|update' projection.log | head -60
+            echo '```'
+            echo
+            echo '```'
+            grep -E 'DRY-RUN\] sync (skills|subagents): (install|update|remove)' assets.log | head -60
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
