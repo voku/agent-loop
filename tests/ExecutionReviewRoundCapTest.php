@@ -221,6 +221,63 @@ final class ExecutionReviewRoundCapTest extends TestCase
         self::assertStringContainsString('Keep the requested change in scope.', $reviewBundle->prompt);
     }
 
+    public function testRoutedReviewResponseIsHeadedByTheRecordedAttentionKind(): void
+    {
+        $this->changeWorkspace();
+        for ($round = 1; $round <= ExecutionStateStore::MAX_REVIEW_ROUNDS; ++$round) {
+            $this->buildAndRequestChanges($round);
+        }
+        $reviewAttention = $this->projection()->attention;
+        self::assertNotNull($reviewAttention);
+        (new WorkflowHumanDecisionService($this->root))->resolveAttention('SUB-1', $reviewAttention->id, 'lars', 'Keep the requested change in scope.');
+        // A build clarification routes the review's response past the build that answers it.
+        [$exit, $payload] = $this->submit([
+            '--outcome', 'needs_clarification', '--summary', 'Clarify the implementation choice.', '--context-id', 'ctx:build-clarification',
+        ]);
+        self::assertSame(1, $exit, (string) json_encode($payload));
+        $buildAttention = $this->projection()->attention;
+        self::assertNotNull($buildAttention);
+        (new WorkflowHumanDecisionService($this->root))->resolveAttention('SUB-1', $buildAttention->id, 'lars', 'Implement Foo::X as 4.');
+
+        $bundle = (new ExecutionGateway($this->root))->prepareStage('SUB-1', 'build');
+        self::assertSame([AttentionKind::REVIEW_CHANGES_REQUIRED], array_map(
+            static fn (AttentionResolution $resolution): ?AttentionKind => $resolution->attentionKind,
+            $bundle->routedReviewAttentionResolutions,
+        ));
+        self::assertStringContainsString('# Pending human response for capped review review (review_changes_required Attention)', $bundle->prompt);
+
+        $path = $this->root . '/.agent-loop/runs/SUB-1/attention-resolutions/' . hash('sha256', $reviewAttention->id) . '.json';
+        self::assertFileExists($path);
+        $record = json_decode((string) file_get_contents($path), true, 512, JSON_THROW_ON_ERROR);
+        self::assertIsArray($record);
+        self::assertSame('review_changes_required', $record['attention_kind'] ?? null);
+
+        // A resolution recorded before the kind was kept still loads and is
+        // headed from the accepted review result, as before.
+        unset($record['attention_kind']);
+        self::assertNotFalse(file_put_contents($path, json_encode($record, JSON_THROW_ON_ERROR)));
+        $legacy = (new ExecutionGateway($this->root))->prepareStage('SUB-1', 'build');
+        self::assertCount(1, $legacy->routedReviewAttentionResolutions);
+        self::assertNull($legacy->routedReviewAttentionResolutions[0]->attentionKind);
+        self::assertStringContainsString('# Pending human response for capped review review (review_changes_required Attention)', $legacy->prompt);
+
+        // The recorded kind, not the review history, names the heading.
+        $record['attention_kind'] = AttentionKind::CLARIFICATION_REQUIRED->value;
+        self::assertNotFalse(file_put_contents($path, json_encode($record, JSON_THROW_ON_ERROR)));
+        $recorded = (new ExecutionGateway($this->root))->prepareStage('SUB-1', 'build');
+        self::assertStringContainsString('# Pending human response for review review (clarification_required Attention)', $recorded->prompt);
+        self::assertStringNotContainsString('capped review', $recorded->prompt);
+
+        $record['attention_kind'] = 'not_a_kind';
+        self::assertNotFalse(file_put_contents($path, json_encode($record, JSON_THROW_ON_ERROR)));
+        try {
+            (new ExecutionGateway($this->root))->prepareStage('SUB-1', 'build');
+            self::fail('An unknown recorded Attention kind must not load.');
+        } catch (\RuntimeException $exception) {
+            self::assertStringContainsString('ATTENTION_RESOLUTION_STALE: invalid Attention kind.', $exception->getMessage());
+        }
+    }
+
     public function testHumanResponseSurvivesFailedValidationRepairAndReachesTheNextReview(): void
     {
         $this->changeWorkspace();

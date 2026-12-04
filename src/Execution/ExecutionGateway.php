@@ -1968,8 +1968,10 @@ final readonly class ExecutionGateway
      */
     private static function routedReviewResponseHeading(AttentionResolution $resolution, array $history): string
     {
-        $kind = null;
-        foreach (array_reverse($history) as $accepted) {
+        // The kind recorded when the human resolved the Attention. A resolution
+        // stored before the kind was kept derives it from the accepted result.
+        $kind = $resolution->attentionKind;
+        foreach ($kind === null ? array_reverse($history) : [] as $accepted) {
             if ($accepted->result->stageId === $resolution->stageId && $accepted->result->attempt === $resolution->attempt) {
                 $kind = match ($accepted->result->outcome) {
                     StageOutcome::CHANGES_REQUIRED => AttentionKind::REVIEW_CHANGES_REQUIRED,

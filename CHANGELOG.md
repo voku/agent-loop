@@ -1,5 +1,9 @@
 ## [Unreleased]
 
+### Fixed
+
+- An Attention resolution now records the Attention kind it resolved (`attention_kind` in the resolution record), and the build prompt heads a routed review response from that recorded kind (#1407). Before, the heading re-derived the kind from the accepted review result, which could drift from the kind the Run actually raised. A resolution recorded before this version has no `attention_kind`, still loads and keeps the heading derived from history; an unknown recorded kind is refused as `ATTENTION_RESOLUTION_STALE: invalid Attention kind.` Which responses are routed and when they are used up is unchanged.
+
 ## [0.21.10] - 2026-12-04
 
 ### Added
