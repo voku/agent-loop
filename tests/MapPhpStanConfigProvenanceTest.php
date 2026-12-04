@@ -283,6 +283,37 @@ final class MapPhpStanConfigProvenanceTest extends TestCase
         self::assertFileDoesNotExist($this->root . '/' . self::BOOTSTRAP_MARKER, 'the declared configuration was not selected');
     }
 
+    public function testAPlainRefreshSwitchesAMapBuiltOnAnotherConfigurationToTheDeclaredOneAndSaysSo(): void
+    {
+        file_put_contents($this->root . '/config/other.neon', "parameters:\n    level: 1\n    paths: [../src]\n");
+        $this->buildMap('config/other.neon');
+        $this->declare(['phpstan_config' => 'config/custom.neon']);
+        $this->writeSource('int');
+
+        [$exit, $output, $errors] = $this->runAgentLoop(['map', 'refresh']);
+
+        self::assertSame(0, $exit, $output . $errors);
+        self::assertSame('config/custom.neon', (new IndexReader())->read($this->index())->fingerprint?->phpStanConfigPath);
+        self::assertFileExists($this->root . '/' . self::BOOTSTRAP_MARKER, 'map refresh selected the declared configuration');
+        self::assertStringContainsString(
+            '[INFO] map refresh: using the PHPStan configuration config/custom.neon that map.phpstan_config declares in .agent-loop/init.json; pass --phpstan-config to choose another.',
+            $errors,
+        );
+    }
+
+    public function testASpaceSeparatedPhpStanConfigOptionWinsOverTheDeclaredConfigurationWithoutANotice(): void
+    {
+        file_put_contents($this->root . '/config/other.neon', "parameters:\n    level: 1\n    paths: [../src]\n");
+        $this->declare(['phpstan_config' => 'config/custom.neon']);
+
+        [$exit, $output, $errors] = $this->runAgentLoop(['map', 'build', '--paths=src', '--backend=phpstan', '--phpstan-config', 'config/other.neon']);
+
+        self::assertSame(0, $exit, $output . $errors);
+        self::assertSame('config/other.neon', (new IndexReader())->read($this->index())->fingerprint?->phpStanConfigPath);
+        self::assertFileDoesNotExist($this->root . '/' . self::BOOTSTRAP_MARKER, 'the declared configuration was not selected');
+        self::assertStringNotContainsString('map.phpstan_config declares', $errors);
+    }
+
     public function testPhpOnlyDiscoveryRecoveriesNameTheDeclaredConfiguration(): void
     {
         $this->declare(['phpstan_config' => 'config/custom.neon']);
@@ -354,6 +385,34 @@ final class MapPhpStanConfigProvenanceTest extends TestCase
         }
 
         return [$exit, $output];
+    }
+
+    /**
+     * Runs bin/agent-loop in the fixture root, so its stderr is observable.
+     *
+     * @param list<string> $arguments
+     *
+     * @return array{int, string, string}
+     */
+    private function runAgentLoop(array $arguments): array
+    {
+        $pipes = [];
+        $process = proc_open(
+            [PHP_BINARY, dirname(__DIR__) . '/bin/agent-loop', ...$arguments],
+            [0 => ['pipe', 'r'], 1 => ['pipe', 'w'], 2 => ['pipe', 'w']],
+            $pipes,
+            $this->root,
+        );
+        if (!is_resource($process)) {
+            throw new RuntimeException('Unable to start agent-loop.');
+        }
+        fclose($pipes[0]);
+        $output = (string) stream_get_contents($pipes[1]);
+        $errors = (string) stream_get_contents($pipes[2]);
+        fclose($pipes[1]);
+        fclose($pipes[2]);
+
+        return [proc_close($process), $output, $errors];
     }
 
     /** @param array<string, mixed> $map */
