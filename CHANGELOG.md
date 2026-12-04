@@ -19,6 +19,10 @@
 
 - `docs/dogfood/2026-12-03-agent-stack/devto-draft.md`, an unpublished editorial draft committed by mistake with the 2026-12-03 dogfood records. It was not experiment evidence, and no record links to it. The history is unchanged.
 
+### Fixed
+
+- Projects that share a target root outside their own directory no longer delete or replace each other's managed assets (#1431, #1440). With one shared `CODEX_HOME`, each project's `install-assets` removed the other's project skills as stale, and `uninstall-assets --yes` in one removed every managed entry, also the package skills the other still used. The manifest proves where an asset came from, not who uses it. Now, in a root whose canonical path lies outside the project (or cannot be resolved), the sync commands, `install-assets` and Codex `sync-hooks` only install vacant targets and leave identical ones alone. They never replace a differing target (also another version of the same package asset) or remove one, `--force` does not overwrite there, and `--adopt-existing` only records. The typed `RepositorySetupService::install()` records there only the entries it applied and keeps every other record as it was, instead of re-recording kept entries under this project's source. A version 1 manifest with entries there stops the command untouched. `uninstall-assets` plans every entry there as blocked. `host-status` no longer counts recorded extras as drift, reports a blocked desired entry as a human decision (`decision_required`) instead of advising `install-assets` again, and `enter`/`quick` warn with `*.host_setup_decision_required`. Roots inside the project behave as before. A manifest is now rewritten only while its bytes are unchanged since it was loaded; this is a best-effort check, not a lock. `RepositorySetupService::projectedHostSetup()` returns the drift with the new `installable`, `decision` and `unestablished` fields.
+
 ## [0.21.11] - 2026-12-04
 
 ### Added

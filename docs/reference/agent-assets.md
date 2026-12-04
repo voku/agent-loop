@@ -203,6 +203,20 @@ For one resolved `.agent-loop/init.json`, the managed skill and subagent source 
 
 A default-mode sync never restores a missing package copy and never drops its manifest record, so `status` and `doctor` keep reporting it as locally modified and `host-status` keeps `install-assets` as the next action. Disabling a package flag makes its previously projected copies stale, and the next default-mode sync removes them.
 
+### Target roots outside the project
+
+Pruning and replacing assume that the project owns its target root. That holds only for a root whose canonical path (symlinks resolved, separator-aware, so `/p-other` is not inside `/p`) lies inside the canonical project root. A root outside it, typically a shared `CODEX_HOME` or an `*_SKILLS_DIR` / `*_AGENTS_DIR` override, may also serve other projects. Its manifest records where each asset came from, not which projects use it, so another project's entries look stale from here and an older version looks outdated. A root whose path cannot be resolved counts as outside. In such a root `sync-skills`, `sync-subagents`, Codex `sync-hooks` and `install-assets`:
+
+- install a target that is vacant (a new skill directory is created with a non-recursive `mkdir`, a file with `fopen` mode `x`, so a target that appears meanwhile is not overwritten);
+- leave a target alone (`[KEEP]`) when it already equals what this project would project;
+- never replace a target that differs, also when it comes from the same package in another version, and never remove one: such a target is `[BLOCKED]`, and a recorded entry this project does not want is `[KEEP]` and stays recorded verbatim;
+- do not overwrite with `--force`; `--adopt-existing` only records an unmanaged target and grants no later replace or remove;
+- stop without touching anything at a version 1 manifest that has entries, because it cannot preserve them.
+
+`--dry-run` reports the same decisions. `uninstall-assets` plans every entry in such a root as blocked. `host-status` treats recorded extras as no drift; a blocked desired entry is not ready, and `host-status`, `enter` and `quick` (`*.host_setup_decision_required`) name a human decision about that root instead of advising `install-assets` again. Roots inside the project behave as described above. Shared ownership across projects is tracked in #1440.
+
+Every manifest write first checks that the manifest's bytes still equal what the command loaded and otherwise fails without rewriting it. This is a best-effort guard, not a lock: a writer that lands between the check and the write is still lost, and files a command already installed before the check failed stay on disk without a record. Concurrent installs into one root are a known limitation.
+
 ## Container runtime for Git hooks
 
 A project whose tooling runs inside a container declares that runtime once in `.agent-loop/init.json`:

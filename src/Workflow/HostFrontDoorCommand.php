@@ -463,7 +463,7 @@ final readonly class HostFrontDoorCommand
     private function hostSetupDriftWarnings(string $command): array
     {
         try {
-            $drift = (new RepositorySetupService($this->rootPath))->projectedHostDrift();
+            $drift = (new RepositorySetupService($this->rootPath))->projectedHostSetup();
         } catch (Throwable $exception) {
             return [[
                 'code' => $command . '.host_setup_unverifiable',
@@ -486,11 +486,23 @@ final readonly class HostFrontDoorCommand
 
             $message = 'Projected ' . $host['host'] . ' ' . implode(' and ', $host['kinds'])
                 . ' do not match the installed agent-loop guidance; ';
+            if (!$host['installable']) {
+                // Only entries install-assets refuses to replace remain: advising it again would loop (#1431, #1440).
+                $warnings[] = [
+                    'code' => $command . '.host_setup_decision_required',
+                    'owner' => 'agent-loop',
+                    'message' => $message . ($host['decision'] ?? 'install-assets would change nothing here.'),
+                ];
+
+                continue;
+            }
             if ($host['unmanaged'] !== []) {
                 // install-assets refuses these without --adopt-existing, which the action then carries (#1431).
                 $message .= '`' . $host['action'] . '` records the unmanaged existing ' . implode(', ', $host['unmanaged'])
                     . ' without touching their content (install-assets stops at them without `--adopt-existing`;'
-                    . ' a later install-assets replaces them); ';
+                    . ($host['unestablished']
+                        ? ' outside this project a later install-assets never replaces them); '
+                        : ' a later install-assets replaces them); ');
             }
             // install-assets has no keep-local mode: name what it replaces, or say when that is unknown.
             $preview = '`' . $host['action'] . ' --dry-run`';
@@ -501,6 +513,9 @@ final readonly class HostFrontDoorCommand
                     . ' before running `' . $host['action'] . '`.',
                 default => 'run `' . $host['action'] . '`.',
             };
+            if ($host['decision'] !== null) {
+                $message .= ' ' . $host['decision'];
+            }
             $warnings[] = ['code' => $command . '.host_setup_drift', 'owner' => 'agent-loop', 'message' => $message];
         }
 

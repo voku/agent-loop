@@ -28,6 +28,7 @@ final class InitSyncManifest
         private array $entries,
         private array $requiredCapabilities,
         private int $version,
+        private ?string $loadedSha256 = null,
     ) {
     }
 
@@ -92,7 +93,7 @@ final class InitSyncManifest
             sort($requiredCapabilities, SORT_STRING);
         }
 
-        return new self($path, $kind, $agent, $entries, $requiredCapabilities, $version);
+        return new self($path, $kind, $agent, $entries, $requiredCapabilities, $version, hash('sha256', $raw));
     }
 
     public function isManaged(string $entry): bool
@@ -313,10 +314,12 @@ final class InitSyncManifest
         }
 
         if ($retained === []) {
+            $this->assertUnchangedSinceLoad();
             if (is_file($this->path) && !unlink($this->path)) {
                 throw new InvalidArgumentException('Unable to remove emptied sync manifest: ' . $this->path);
             }
             $this->entries = [];
+            $this->loadedSha256 = null;
 
             return;
         }
@@ -378,6 +381,29 @@ final class InitSyncManifest
             }
             $files[$relative] = $hash;
         }
+        return self::digestFileHashes($files);
+    }
+
+    /**
+     * The digest {@see digestPath()} computes for a directory holding exactly these files, for content that is not
+     * written yet (a projection this project would install).
+     *
+     * @param array<string, string> $contents path relative to the directory => file content
+     */
+    public static function digestContents(array $contents): string
+    {
+        return self::digestFileHashes(array_map(static fn (string $content): string => hash('sha256', $content), $contents));
+    }
+
+    /** The digest {@see digestPath()} computes for a regular file with this content. */
+    public static function digestContent(string $content): string
+    {
+        return 'sha256:' . hash('sha256', $content);
+    }
+
+    /** @param array<string, string> $files relative path => sha256 of its content */
+    private static function digestFileHashes(array $files): string
+    {
         ksort($files, SORT_STRING);
 
         $context = hash_init('sha256');
@@ -542,8 +568,27 @@ final class InitSyncManifest
         } catch (JsonException $exception) {
             throw new InvalidArgumentException('Unable to encode sync manifest: ' . $this->path, 0, $exception);
         }
+        $this->assertUnchangedSinceLoad();
         if (file_put_contents($this->path, $json) === false) {
             throw new InvalidArgumentException('Unable to write sync manifest: ' . $this->path);
+        }
+        $this->loadedSha256 = hash('sha256', $json);
+    }
+
+    /**
+     * Best-effort guard against a concurrent writer: the manifest is only rewritten while its bytes still equal what
+     * this instance loaded (or last wrote), and while it is still absent when it was absent. This is a comparison, not
+     * a lock: a writer that lands between this check and the write is still lost. Files a command already installed
+     * before the check fails stay on disk without a manifest record.
+     */
+    private function assertUnchangedSinceLoad(): void
+    {
+        $raw = is_file($this->path) ? file_get_contents($this->path) : null;
+        $current = is_string($raw) ? hash('sha256', $raw) : null;
+        if ($current !== $this->loadedSha256) {
+            throw new InvalidArgumentException(
+                'Sync manifest changed since it was loaded, so it was not overwritten: ' . $this->path,
+            );
         }
     }
 
