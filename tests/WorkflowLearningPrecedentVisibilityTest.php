@@ -66,6 +66,31 @@ final class WorkflowLearningPrecedentVisibilityTest extends TestCase
         $this->assertNamesPrecedent($approved, 'compiled_recall');
     }
 
+    public function testANoteWithoutRootCauseNamesNone(): void
+    {
+        $this->writeNote(['src/CloseGate.php'], 'src/CloseGate.php', ['root_cause' => null]);
+
+        $plan = $this->json($this->agentLoop(['workflow', 'plan', 'GATE-4', '--by', 'tester', '--file', 'src/CloseGate.php', '--goal', 'Fix the close gate.', '--validation', 'php -l src/CloseGate.php', '--format=json']));
+        $this->assertNamesPrecedent($plan, 'candidate_contract', rootCause: null);
+
+        $text = $this->agentLoop(['enter', 'GATE-4'], expectSuccess: false);
+        self::assertStringContainsString('Enumerate every per-plan bundle of the task.', $text);
+        self::assertStringNotContainsString('Root cause in the earlier case:', $text);
+    }
+
+    public function testMultiLineGuidanceAndRootCauseStayInsideThePrecedentBlock(): void
+    {
+        $this->writeNote(['src/CloseGate.php'], 'src/CloseGate.php', [
+            'guidance' => "Enumerate every per-plan bundle.\nCheck each one.",
+            'root_cause' => "The gate inspects one bundle.\r\nSiblings stay invisible.",
+        ]);
+        $this->agentLoop(['workflow', 'plan', 'GATE-5', '--by', 'tester', '--file', 'src/CloseGate.php', '--goal', 'Fix the close gate.', '--validation', 'php -l src/CloseGate.php']);
+
+        $text = $this->agentLoop(['enter', 'GATE-5'], expectSuccess: false);
+        self::assertStringContainsString("  Enumerate every per-plan bundle.\n  Check each one.\n", $text);
+        self::assertStringContainsString("  Root cause in the earlier case: The gate inspects one bundle.\n  Siblings stay invisible.\n", $text);
+    }
+
     public function testCompiledBriefingWithoutFinalSelectionIsReportedAsEligibleNotRendered(): void
     {
         $this->writeNote(['src/CloseGate.php'], 'src/CloseGate.php');
@@ -114,7 +139,7 @@ final class WorkflowLearningPrecedentVisibilityTest extends TestCase
     }
 
     /** @param array<string, mixed> $payload */
-    private function assertNamesPrecedent(array $payload, string $source): void
+    private function assertNamesPrecedent(array $payload, string $source, ?string $rootCause = 'The gate inspects one bundle.'): void
     {
         $projection = $payload['learning_precedents'] ?? null;
         self::assertIsArray($projection);
@@ -126,13 +151,16 @@ final class WorkflowLearningPrecedentVisibilityTest extends TestCase
             'pattern_key' => 'workflow.close_gate.multi_plan_bundles',
             'title' => 'The close gate must see every edit bundle a multi-plan task produced',
             'guidance' => 'Enumerate every per-plan bundle of the task.',
-            'root_cause' => 'The gate inspects one bundle.',
+            'root_cause' => $rootCause,
             'matching_task_files' => ['src/CloseGate.php'],
         ]], $projection['precedents']);
     }
 
-    /** @param list<string> $scope */
-    private function writeNote(array $scope, string $evidencePath): void
+    /**
+     * @param list<string> $scope
+     * @param array<string, string|null> $content overrides of the note's content fields; null removes one
+     */
+    private function writeNote(array $scope, string $evidencePath, array $content = []): void
     {
         $evidence = $this->root . '/' . $evidencePath;
         $note = [
@@ -166,6 +194,7 @@ final class WorkflowLearningPrecedentVisibilityTest extends TestCase
             'updated_at' => '2026-09-17T00:00:00+00:00',
             'retired_reason' => null,
         ];
+        $note['content'] = array_filter(array_replace($note['content'], $content), static fn (mixed $value): bool => $value !== null);
         $this->writeJson('.agent-loop/learning/notes/active/' . self::NOTE_ID . '.json', $note);
     }
 
