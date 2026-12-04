@@ -1,0 +1,24 @@
+{
+    "id": "finding.2026-12-04.4c6919",
+    "task_id": "GH-457-H",
+    "session": "2026-12-03-gh-457-h-r2-4826519b",
+    "created_at": "2026-12-04T00:20:40+00:00",
+    "created_by": "claude",
+    "scope": [
+        "src/Workflow/WorkflowLearningPrecedentProjector.php",
+        "tests/WorkflowLearningPrecedentVisibilityTest.php"
+    ],
+    "observation": "GH-457-H adds a Learning precedent's root cause to workflow plan/enter. The fresh reviews passed with two gaps: renderText prints guidance and root_cause as is, so a multi-line value (Recall caps it at 1800 chars) loses the two-space indent of the text block after its first line; and no agent-loop test covers a precedent without a root cause (JSON root_cause null, no 'Root cause in the earlier case:' line).",
+    "evidence": [
+        {
+            "type": "manual_verification",
+            "summary": "Correctness and blind-spot reviews of GH-457-H passed with these observations; verify (composer ci) passed on candidate 2a0432eb."
+        }
+    ],
+    "hypothesis": "A long, multi-line root cause breaks the readable precedent block that E5c/E5d showed agents rely on; the null path can regress silently.",
+    "validated_conclusion": "Follow-up: indent or collapse embedded newlines in a precedent's guidance and root cause in WorkflowLearningPrecedentProjector::renderText, and add a regression test for a precedent without a root cause.",
+    "confidence": "high",
+    "validation_status": "validated",
+    "status": "validated",
+    "sensitivity": "internal"
+}
