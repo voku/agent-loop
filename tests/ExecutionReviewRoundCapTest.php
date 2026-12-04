@@ -211,6 +211,7 @@ final class ExecutionReviewRoundCapTest extends TestCase
             $bundle->routedReviewAttentionResolutions,
         ));
         self::assertStringContainsString('Implement Foo::X as 4.', $bundle->prompt);
+        self::assertStringContainsString("# Pending human response for capped review review (review_changes_required Attention)\nThis response remains pending until that review runs.", $bundle->prompt);
         self::assertStringContainsString('Keep the requested change in scope.', $bundle->prompt);
 
         [$exit, $payload] = $this->submit(['--outcome', 'completed', '--context-id', 'ctx:build-after-clarification', '--auto-verify']);
