@@ -89,7 +89,7 @@ final readonly class WorkflowLearningPrecedentProjector
     {
         $text = "\nLearning precedent (" . str_replace('_', ' ', $projection['source']) . '): ' . $projection['message'] . "\n";
         foreach ($projection['precedents'] as $precedent) {
-            $text .= '- ' . ($precedent['title'] ?? $precedent['note_id']) . ' [' . $precedent['note_id'] . "]\n";
+            $text .= '- ' . self::singleLine($precedent['title'] ?? $precedent['note_id']) . ' [' . self::singleLine($precedent['note_id']) . "]\n";
             if ($precedent['guidance'] !== null) {
                 $text .= '  ' . self::indentContinuation($precedent['guidance']) . "\n";
             }
@@ -102,12 +102,25 @@ final readonly class WorkflowLearningPrecedentProjector
     }
 
     /**
-     * Note content keeps its line breaks; indent every line after the first so
-     * a multi-line guidance or root cause stays inside the precedent's block.
+     * Note content keeps its line breaks; indent every non-empty line after the
+     * first so a multi-line guidance or root cause stays inside the precedent's
+     * block. Trailing breaks are dropped and blank lines stay empty.
      */
     private static function indentContinuation(string $value): string
     {
-        return str_replace("\n", "\n  ", str_replace(["\r\n", "\r"], "\n", $value));
+        return preg_replace('/\n(?=[^\n])/', "\n  ", rtrim(self::normalizeLineBreaks($value), "\n")) ?? $value;
+    }
+
+    /** A title or note id is printed on its precedent's list line, so its line breaks become one space. */
+    private static function singleLine(string $value): string
+    {
+        return preg_replace('/\n+/', ' ', trim(self::normalizeLineBreaks($value), "\n")) ?? $value;
+    }
+
+    /** CRLF, CR and the Unicode line breaks U+0085, U+2028 and U+2029 become LF; invalid UTF-8 keeps only CRLF and CR normalised. */
+    private static function normalizeLineBreaks(string $value): string
+    {
+        return preg_replace('/\r\n|[\r\x{0085}\x{2028}\x{2029}]/u', "\n", $value) ?? str_replace(["\r\n", "\r"], "\n", $value);
     }
 
     /**

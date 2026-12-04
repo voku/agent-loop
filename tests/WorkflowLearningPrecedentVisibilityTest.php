@@ -81,14 +81,18 @@ final class WorkflowLearningPrecedentVisibilityTest extends TestCase
     public function testMultiLineGuidanceAndRootCauseStayInsideThePrecedentBlock(): void
     {
         $this->writeNote(['src/CloseGate.php'], 'src/CloseGate.php', [
-            'guidance' => "Enumerate every per-plan bundle.\nCheck each one.",
-            'root_cause' => "The gate inspects one bundle.\r\nSiblings stay invisible.",
+            'title' => "The close gate\nmust see every bundle",
+            'guidance' => "Enumerate every per-plan bundle.\n\nCheck each one.\n",
+            'root_cause' => "The gate inspects one bundle.\r\nSiblings stay invisible.\u{2028}Plans hide.\u{2029}Bundles drift.\u{0085}Close passes.\n\n",
         ]);
-        $this->agentLoop(['workflow', 'plan', 'GATE-5', '--by', 'tester', '--file', 'src/CloseGate.php', '--goal', 'Fix the close gate.', '--validation', 'php -l src/CloseGate.php']);
+        $expected = "- The close gate must see every bundle [" . self::NOTE_ID . "]\n"
+            . "  Enumerate every per-plan bundle.\n\n  Check each one.\n"
+            . "  Root cause in the earlier case: The gate inspects one bundle.\n  Siblings stay invisible.\n  Plans hide.\n  Bundles drift.\n  Close passes.\n";
 
-        $text = $this->agentLoop(['enter', 'GATE-5'], expectSuccess: false);
-        self::assertStringContainsString("  Enumerate every per-plan bundle.\n  Check each one.\n", $text);
-        self::assertStringContainsString("  Root cause in the earlier case: The gate inspects one bundle.\n  Siblings stay invisible.\n", $text);
+        $plan = $this->agentLoop(['workflow', 'plan', 'GATE-5', '--by', 'tester', '--file', 'src/CloseGate.php', '--goal', 'Fix the close gate.', '--validation', 'php -l src/CloseGate.php']);
+        self::assertStringContainsString($expected, $plan);
+
+        self::assertStringContainsString($expected, $this->agentLoop(['enter', 'GATE-5'], expectSuccess: false));
     }
 
     public function testCompiledBriefingWithoutFinalSelectionIsReportedAsEligibleNotRendered(): void
