@@ -7,6 +7,15 @@ namespace voku\AgentLoop\Init;
 /** Computes conservative managed-asset install/uninstall plans. */
 final readonly class ManagedAssetPlanner
 {
+    /**
+     * @param string|null $projectRoot when set, roots outside it are only added to, never changed or emptied
+     * @param (\Closure(ManagedAssetTarget, string): ?string)|null $desiredDigest representation digest this project
+     *        would project for an entry; outside the project an existing entry is kept only when it already equals it
+     */
+    public function __construct(private ?string $projectRoot = null, private ?\Closure $desiredDigest = null)
+    {
+    }
+
     /** @param list<ManagedAssetDriftProjection> $projections */
     public function planInstall(string $agent, bool $withHooks, array $projections): ManagedAssetChangePlan
     {
@@ -43,8 +52,24 @@ final readonly class ManagedAssetPlanner
                 );
             }
 
+            $ownership = $this->ownership($target);
             foreach ($expectation->entries ?? [] as $entry) {
                 $operation = $this->installOperationFor($projection, $entry);
+                if ($ownership !== null && $operation->operation === ManagedAssetOperationKind::UPDATE) {
+                    // "current" is judged against the recorded source, which may be another project's, so only
+                    // equality with this project's own projection makes the existing entry a no-op.
+                    if ($this->equalsDesired($target, $entry)) {
+                        continue;
+                    }
+                    $operation = new ManagedAssetOperation(
+                        ManagedAssetOperationKind::BLOCKED,
+                        $target->host,
+                        $target->kind,
+                        $entry,
+                        $operation->targetPath,
+                        'Not replaced: ' . $ownership->reason() . '.',
+                    );
+                }
                 if ($operation->operation === ManagedAssetOperationKind::BLOCKED) {
                     $blocked[] = $operation;
                     continue;
@@ -82,6 +107,20 @@ final readonly class ManagedAssetPlanner
                         ? 'No manifest proves agent-loop owns anything here, so nothing is removable.'
                         : ($projection->failure ?? 'The manifest could not be read, so ownership is unproven.'),
                 );
+                continue;
+            }
+
+            $ownership = $this->ownership($target);
+            if ($ownership !== null) {
+                $blocked = [
+                    ...$blocked,
+                    ...$this->blockedRemovals(
+                        $target,
+                        array_values(array_unique(array_merge(...array_values($projection->buckets())))),
+                        'Not removed: ' . $ownership->reason() . '.',
+                    ),
+                ];
+
                 continue;
             }
 
@@ -128,6 +167,25 @@ final readonly class ManagedAssetPlanner
             $operations,
             $blocked,
         );
+    }
+
+    private function equalsDesired(ManagedAssetTarget $target, string $entry): bool
+    {
+        $desired = $this->desiredDigest === null ? null : ($this->desiredDigest)($target, $entry);
+        $current = InitSyncManifest::representationDigest($target->targetRoot, $entry);
+
+        return $desired !== null && $current !== null && hash_equals($desired, $current);
+    }
+
+    /** The ownership of a target root outside the project, or null when the root is project-local (or unchecked). */
+    private function ownership(ManagedAssetTarget $target): ?ManagedTargetOwnership
+    {
+        if ($this->projectRoot === null) {
+            return null;
+        }
+        $ownership = ManagedTargetOwnership::of($this->projectRoot, $target->targetRoot);
+
+        return $ownership->projectLocal ? null : $ownership;
     }
 
     private function isClaudeLegacyHookOwnership(ManagedAssetTarget $target, string $entry): bool
