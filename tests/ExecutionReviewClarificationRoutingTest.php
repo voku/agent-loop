@@ -28,6 +28,8 @@ use voku\AgentLoop\Workflow\WorkflowPlanCommand;
  */
 final class ExecutionReviewClarificationRoutingTest extends TestCase
 {
+    private const string AC1 = 'AC1: Foo exposes x as a public property.';
+
     private const string INSTRUCTION = 'If a finding would require changing an approved acceptance criterion or the approved scope';
 
     private string $root;
@@ -65,12 +67,25 @@ final class ExecutionReviewClarificationRoutingTest extends TestCase
         // independent-verification's role verifies but records no observations, so it
         // is outside the review stages this instruction is scoped to.
         self::assertSame('independent-verification', $this->projection()->currentStageId);
+        self::assertStringNotContainsString(self::INSTRUCTION, $this->prompt('independent-verification'));
         [$exit] = $this->submit(['--outcome', 'pass', '--artifact', 'src/Foo.php', '--context-id', 'ctx:independent-verification']);
         self::assertSame(0, $exit);
         self::assertSame('blindspot-review', $this->projection()->currentStageId);
         self::assertStringContainsString(self::INSTRUCTION, $this->prompt('blindspot-review'));
         $seen[] = 'blindspot-review';
         self::assertSame(['correctness-review', 'architecture-review', 'blindspot-review'], $seen);
+    }
+
+    public function testSurgicalReviewStagePromptCarriesTheInstruction(): void
+    {
+        $this->setUpRun('surgical');
+        file_put_contents($this->workspace . '/src/Foo.php', "<?php\nfinal class Foo { public int \$x = 1; }\n");
+        [$exit] = $this->submit(['--outcome', 'completed', '--context-id', 'ctx:build-1', '--auto-verify']);
+        self::assertSame(0, $exit);
+        self::assertSame('review', $this->projection()->currentStageId);
+        $prompt = $this->prompt('review');
+        self::assertStringContainsString(self::INSTRUCTION, $prompt);
+        self::assertStringContainsString('A human answer does not change the approved Contract', $prompt);
     }
 
     public function testInvestigatorPromptDoesNotCarryTheReviewInstruction(): void
@@ -87,6 +102,7 @@ final class ExecutionReviewClarificationRoutingTest extends TestCase
         [$exit] = $this->submit(['--outcome', 'completed', '--context-id', 'ctx:build-1', '--auto-verify']);
         self::assertSame(0, $exit);
         self::assertSame('correctness-review', $this->projection()->currentStageId);
+        self::assertStringContainsString(self::AC1, $this->prompt('correctness-review'));
         $candidate = $this->projection()->candidateRevision;
         $historyBefore = $this->historyCount();
 
@@ -156,6 +172,7 @@ final class ExecutionReviewClarificationRoutingTest extends TestCase
             $exits = [
                 (new WorkflowPlanCommand($this->root))->run([
                     'SUB-1', '--by', 'planner', '--file', 'src/Foo.php', '--goal', 'Change Foo.',
+                    '--acceptance', self::AC1,
                     '--validation', $validation, '--base-commit', $base,
                 ]),
                 (new WorkflowApproveCommand($this->root))->run(['SUB-1', '--revision', '1', '--by', 'approver']),
