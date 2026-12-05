@@ -205,6 +205,16 @@ final readonly class InitSyncSubagentsCommand
         $retainedEntries = array_values(array_unique($retainedEntries));
         sort($retainedEntries);
 
+        $ownership = ManagedTargetOwnership::of($this->rootPath, $targetRoot);
+        if (!$ownership->projectLocal) {
+            $rendered = [];
+            foreach ($definitions as $name => $definition) {
+                $rendered[$name . $targetSuffix] = $this->render($agent, $definition);
+            }
+
+            return $this->syncUnestablished($agent, $ownership, $manifest, $rendered, $projectionSources, $retainedEntries, $dryRun, $force, $adoptExisting);
+        }
+
         $adopted = [];
         foreach ($desiredEntries as $entry) {
             $targetPath = $targetRoot . '/' . $entry;
@@ -233,7 +243,6 @@ final readonly class InitSyncSubagentsCommand
             echo '[OK] sync subagents: removed stale ' . $targetPath . "\n";
         }
 
-        $cliPath = (new RepositoryActivation($this->rootPath))->cliPath();
         foreach ($definitions as $name => $definition) {
             $entry = $name . $targetSuffix;
             $targetFile = $targetRoot . '/' . $entry;
@@ -252,8 +261,7 @@ final readonly class InitSyncSubagentsCommand
                 continue;
             }
 
-            $rendered = str_replace('vendor/bin/agent-loop', $cliPath, $definition->renderForClient($agent));
-            $this->writeFile($targetFile, $rendered . "\n");
+            $this->writeFile($targetFile, $this->render($agent, $definition));
             echo '[OK] sync subagents: installed ' . basename($targetFile) . ' -> ' . $targetFile . "\n";
         }
 
@@ -264,18 +272,147 @@ final readonly class InitSyncSubagentsCommand
                 return 1;
             }
 
-            $manifest->writeProjections(
-                $projectionSources,
-                [HostCapability::SubagentProjection],
-                array_keys($adopted),
-                $retainedEntries,
-            );
+            try {
+                $manifest->writeProjections(
+                    $projectionSources,
+                    [HostCapability::SubagentProjection],
+                    array_keys($adopted),
+                    $retainedEntries,
+                );
+            } catch (InvalidArgumentException $exception) {
+                echo '[FAIL] sync subagents: ' . $exception->getMessage() . "\n";
+
+                return 1;
+            }
         }
 
         echo '[OK] sync subagents: synced ' . count($definitions) . ' subagent file(s) for ' . $agent . ' into ' . $targetRoot . "\n";
         echo $this->reloadHint($agent) . "\n";
 
         return 0;
+    }
+
+    /**
+     * Sync into a root whose ownership is not established ({@see ManagedTargetOwnership}): install vacant targets,
+     * leave identical ones alone, and never replace or remove anything. Dry-run and real run share every decision.
+     *
+     * @param array<string, string> $rendered target entry => content this project would write
+     * @param array<string, ManagedAssetSource> $projectionSources
+     * @param list<string> $retainedEntries
+     */
+    private function syncUnestablished(
+        string $agent,
+        ManagedTargetOwnership $ownership,
+        InitSyncManifest $manifest,
+        array $rendered,
+        array $projectionSources,
+        array $retainedEntries,
+        bool $dryRun,
+        bool $force,
+        bool $adoptExisting,
+    ): int {
+        $targetRoot = $ownership->targetRoot;
+        $plan = $ownership->plan(
+            $manifest,
+            array_keys($rendered),
+            static fn (string $entry): string => InitSyncManifest::digestContent($rendered[$entry]),
+            $force,
+            $adoptExisting,
+        );
+        if ($plan['failure'] !== null) {
+            echo '[FAIL] sync subagents: ' . $plan['failure'] . '; nothing was changed' . "\n";
+
+            return 1;
+        }
+
+        foreach ($manifest->staleEntries($retainedEntries) as $staleEntry) {
+            echo '[KEEP] sync subagents: stale ' . $targetRoot . '/' . $staleEntry . ' is not removed because ' . $ownership->reason() . "\n";
+        }
+
+        $recorded = [];
+        $adopted = [];
+        foreach ($plan['decisions'] as $entry => $decision) {
+            $targetFile = $targetRoot . '/' . $entry;
+            if ($decision === ManagedTargetOwnership::BLOCKED) {
+                echo '[BLOCKED] sync subagents: ' . $targetFile . ' ' . $plan['reasons'][$entry] . "\n";
+
+                continue;
+            }
+            if ($decision === ManagedTargetOwnership::KEEP) {
+                echo '[KEEP] sync subagents: ' . $targetFile . ' already matches this project\'s projection' . "\n";
+
+                continue;
+            }
+            if ($decision === ManagedTargetOwnership::ADOPT) {
+                echo ($dryRun ? '[DRY-RUN] sync subagents: would adopt' : '[OK] sync subagents: adopted') . ' existing ' . $targetFile . ' into the manifest (content left untouched; adopting grants no later replace or remove here)' . "\n";
+                $recorded[$entry] = $projectionSources[$entry];
+                $adopted[] = $entry;
+
+                continue;
+            }
+            if ($dryRun) {
+                echo '[DRY-RUN] sync subagents: install ' . basename($targetFile) . ' -> ' . $targetFile . "\n";
+
+                continue;
+            }
+            if (!$this->writeVacantFile($targetFile, $rendered[$entry])) {
+                echo '[BLOCKED] sync subagents: ' . $targetFile . ' appeared during this run; not replaced because ' . $ownership->reason() . "\n";
+
+                continue;
+            }
+            echo '[OK] sync subagents: installed ' . basename($targetFile) . ' -> ' . $targetFile . "\n";
+            $recorded[$entry] = $projectionSources[$entry];
+        }
+
+        if (!$dryRun && $recorded !== []) {
+            try {
+                $manifest->writeProjections($recorded, [HostCapability::SubagentProjection], $adopted, $plan['retain']);
+            } catch (InvalidArgumentException $exception) {
+                echo '[FAIL] sync subagents: ' . $exception->getMessage() . "\n";
+
+                return 1;
+            }
+        }
+
+        echo '[OK] sync subagents: synced ' . count($rendered) . ' subagent file(s) for ' . $agent . ' into ' . $targetRoot . "\n";
+        echo $this->reloadHint($agent) . "\n";
+
+        return 0;
+    }
+
+    /** Writes `$filePath` only if nothing is there yet (`fopen` mode `x`), so a concurrent target is never overwritten. */
+    private function writeVacantFile(string $filePath, string $content): bool
+    {
+        $directory = dirname($filePath);
+        if (!is_dir($directory) && !mkdir($directory, 0o775, true) && !is_dir($directory)) {
+            throw new InvalidArgumentException('Unable to create target directory: ' . $directory);
+        }
+        $handle = @fopen($filePath, 'x');
+        if ($handle === false) {
+            return false;
+        }
+        $written = fwrite($handle, $content);
+        fclose($handle);
+        if ($written !== strlen($content)) {
+            throw new InvalidArgumentException('Unable to write subagent file: ' . $filePath);
+        }
+
+        return true;
+    }
+
+    /** Representation digest of what this project would project for a subagent source on `$agent`. */
+    public function projectedDigest(string $agent, ManagedSubagentSource $source): string
+    {
+        return InitSyncManifest::digestContent($this->render($agent, $source->definition()));
+    }
+
+    private function render(string $agent, SubagentDefinition $definition): string
+    {
+        return str_replace(
+            'vendor/bin/agent-loop',
+            (new RepositoryActivation($this->rootPath))->cliPath(),
+            $definition->renderForClient($agent),
+        ) . "\n";
     }
 
     private function reloadHint(string $agent): string

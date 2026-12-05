@@ -59,7 +59,14 @@ final readonly class RepositorySetupService
      */
     private function installPlanFor(string $host, bool $withHooks, AgentAssetSourcePaths $resolved, array $drift): ManagedAssetChangePlan
     {
-        $assetPlan = (new ManagedAssetPlanner())->planInstall($host, $withHooks, $drift);
+        $digests = [
+            ManagedAssetKind::SKILLS->value => $this->skillDigests($resolved, null),
+            ManagedAssetKind::SUBAGENTS->value => $this->subagentDigests($resolved, $host, null),
+        ];
+        $desiredDigest = static fn (ManagedAssetTarget $target, string $entry): ?string => isset($digests[$target->kind->value]) && $target->host === $host
+            ? $digests[$target->kind->value]($entry)
+            : null;
+        $assetPlan = (new ManagedAssetPlanner($this->rootPath, $desiredDigest))->planInstall($host, $withHooks, $drift);
         $instructionPlan = (new RepositoryInstructionSynchronizer($this->rootPath))->plan($host);
         $operations = $assetPlan->operations;
         $blocked = $assetPlan->blocked;
@@ -138,7 +145,7 @@ final readonly class RepositorySetupService
      */
     private function uninstallPlanFor(string $host, bool $withHooks, array $drift): ManagedAssetChangePlan
     {
-        $assetPlan = (new ManagedAssetPlanner())->planUninstall($host, $withHooks, $drift);
+        $assetPlan = (new ManagedAssetPlanner($this->rootPath))->planUninstall($host, $withHooks, $drift);
         $instructionPlan = (new RepositoryInstructionSynchronizer($this->rootPath))->planUninstall($host);
         $operations = $assetPlan->operations;
         $blocked = $assetPlan->blocked;
@@ -621,15 +628,36 @@ final readonly class RepositorySetupService
     }
 
     /**
+     * {@see projectedHostSetup()} without its ownership fields (`installable`, `decision`, `unestablished`).
+     *
+     * @return list<array{host:non-empty-string,kinds:list<'skills'|'subagents'>,action:non-empty-string,overwrites:list<string>,unmanaged:list<string>,unverified:bool,error:Throwable|null}>
+     */
+    public function projectedHostDrift(): array
+    {
+        return array_map(
+            static function (array $host): array {
+                unset($host['installable'], $host['decision'], $host['unestablished']);
+
+                return $host;
+            },
+            $this->projectedHostSetup(),
+        );
+    }
+
+    /**
      * Hosts this project already projected (a skills or subagents manifest written for that host exists) whose
      * managed skills or subagents are not ready, by the same manifest check `setup host-status` uses. No runtime
      * probe and no other integration check; it never installs anything. A host whose inspection fails carries
      * the failure in `error` instead of hiding the other hosts' drift. `unmanaged` names desired targets that exist
      * without a manifest record; install-assets refuses them unless `action` carries `--adopt-existing`.
      *
-     * @return list<array{host:non-empty-string,kinds:list<'skills'|'subagents'>,action:non-empty-string,overwrites:list<string>,unmanaged:list<string>,unverified:bool,error:Throwable|null}>
+     * `installable` is false when install-assets would change nothing that is not ready: then only `decision`, a human
+     * decision about a target root whose ownership is not established ({@see ManagedTargetOwnership}), remains.
+     * `unestablished` is true when such a root is involved, where install-assets only adds and never replaces.
+     *
+     * @return list<array{host:non-empty-string,kinds:list<'skills'|'subagents'>,action:non-empty-string,installable:bool,decision:non-empty-string|null,unestablished:bool,overwrites:list<string>,unmanaged:list<string>,unverified:bool,error:Throwable|null}>
      */
-    public function projectedHostDrift(): array
+    public function projectedHostSetup(): array
     {
         $sources = $this->configuredAssetSources();
         $skillEntries = null;
@@ -646,21 +674,35 @@ final readonly class RepositorySetupService
                     'skills' => $skillEntries,
                     'subagents' => $this->expectedSubagentEntries($sources['paths'], $host, $sources['packageSubagents']),
                 ];
+                $digests = [
+                    'skills' => $this->skillDigests($sources['paths'], $sources['packageSkills']),
+                    'subagents' => $this->subagentDigests($sources['paths'], $host, $sources['packageSubagents']),
+                ];
                 $kinds = [];
                 $overwrites = [];
                 $unmanaged = [];
                 $unverified = false;
+                $installable = false;
+                $halts = false;
+                $decisions = [];
+                $unestablished = false;
                 foreach ($desired as $kind => $entries) {
-                    $state = $this->manifestState($roots[$kind], $kind, $host, $entries);
+                    $state = $this->manifestState($roots[$kind], $kind, $host, $entries, $digests[$kind]);
                     if (!$state['ready']) {
                         $kinds[] = $kind;
                     }
                     array_push($overwrites, ...$state['overwrites']);
                     array_push($unmanaged, ...$state['unmanaged']);
                     $unverified = $unverified || $state['unverified'];
+                    $installable = $installable || $state['installable'];
+                    $halts = $halts || $state['halts'];
+                    if ($state['decision'] !== null) {
+                        $decisions[] = $state['decision'];
+                    }
+                    $unestablished = $unestablished || !ManagedTargetOwnership::of($this->rootPath, $roots[$kind])->projectLocal;
                 }
             } catch (Throwable $exception) {
-                $drift[] = ['host' => $host, 'kinds' => [], 'action' => $this->installAssetsCommand($host, false), 'overwrites' => [], 'unmanaged' => [], 'unverified' => false, 'error' => $exception];
+                $drift[] = ['host' => $host, 'kinds' => [], 'action' => $this->installAssetsCommand($host, false), 'installable' => true, 'decision' => null, 'unestablished' => false, 'overwrites' => [], 'unmanaged' => [], 'unverified' => false, 'error' => $exception];
 
                 continue;
             }
@@ -669,6 +711,9 @@ final readonly class RepositorySetupService
                     'host' => $host,
                     'kinds' => $kinds,
                     'action' => $this->installAssetsCommand($host, $unmanaged !== []),
+                    'installable' => $installable && !$halts,
+                    'decision' => $decisions === [] ? null : implode(' ', $decisions),
+                    'unestablished' => $unestablished,
                     'overwrites' => $overwrites,
                     'unmanaged' => $unmanaged,
                     'unverified' => $unverified,
@@ -710,12 +755,14 @@ final readonly class RepositorySetupService
             'skills',
             $host,
             $this->expectedSkillEntries($sources['paths'], $sources['packageSkills']),
+            $this->skillDigests($sources['paths'], $sources['packageSkills']),
         );
         $subagents = $this->manifestState(
             $this->subagentsRoot($host),
             'subagents',
             $host,
             $this->expectedSubagentEntries($sources['paths'], $host, $sources['packageSubagents']),
+            $this->subagentDigests($sources['paths'], $host, $sources['packageSubagents']),
         );
         $integration = new RepositorySetupIntegration(
             instructions: (new InitSyncInstructionsCommand($this->rootPath))->isCurrentFor($host)
@@ -732,6 +779,9 @@ final readonly class RepositorySetupService
             $policy,
             $git['action'],
             $skills['unmanaged'] !== [] || $subagents['unmanaged'] !== [],
+            ($skills['installable'] || $subagents['installable']) && !$skills['halts'] && !$subagents['halts'],
+            $skills['halts'] || $subagents['halts'],
+            implode(' ', array_filter([$skills['decision'], $subagents['decision']], static fn (?string $decision): bool => $decision !== null)),
         );
 
         return new RepositorySetupProjection(
@@ -835,12 +885,24 @@ final readonly class RepositorySetupService
      * targets that exist without a manifest record (also without a manifest): install-assets refuses those unless it
      * runs with `--adopt-existing`, which records them without touching their content.
      *
-     * @return array{ready:bool,overwrites:list<string>,unmanaged:list<string>,unverified:bool}
+     * `installable` is true when install-assets would change something here; `halts` when it stops here before
+     * changing anything, also for the other kinds. In a root whose ownership is not
+     * established ({@see ManagedTargetOwnership}) readiness follows the sync commands' own decisions: a desired entry is
+     * ready only when it already equals this project's projection, recorded extras are ignored, and an entry
+     * install-assets would refuse to replace yields `decision` instead of another install-assets advice.
+     *
+     * @param callable(string): ?string $desiredDigest representation this project would project for a desired entry
+     * @return array{ready:bool,installable:bool,halts:bool,decision:non-empty-string|null,overwrites:list<string>,unmanaged:list<string>,unverified:bool}
      */
-    private function manifestState(string $targetRoot, string $kind, string $agent, array $desiredEntries): array
+    private function manifestState(string $targetRoot, string $kind, string $agent, array $desiredEntries, callable $desiredDigest): array
     {
         if ($desiredEntries === []) {
             throw new RuntimeException('Expected managed ' . $kind . ' entries are unavailable for host inspection.');
+        }
+
+        $ownership = ManagedTargetOwnership::of($this->rootPath, $targetRoot);
+        if (!$ownership->projectLocal) {
+            return $this->unestablishedState($ownership, $kind, $agent, $desiredEntries, $desiredDigest);
         }
 
         $manifestPath = rtrim($targetRoot, '/') . '/' . InitSyncManifest::fileName();
@@ -854,10 +916,10 @@ final readonly class RepositorySetupService
             }
         }
         if ($manifest === null) {
-            return ['ready' => false, 'overwrites' => [], 'unmanaged' => $unmanaged, 'unverified' => false];
+            return ['ready' => false, 'installable' => true, 'halts' => false, 'decision' => null, 'overwrites' => [], 'unmanaged' => $unmanaged, 'unverified' => false];
         }
         if (!$manifest->hasDriftEvidence()) {
-            return ['ready' => false, 'overwrites' => [], 'unmanaged' => $unmanaged, 'unverified' => $manifest->managedEntries() !== []];
+            return ['ready' => false, 'installable' => true, 'halts' => false, 'decision' => null, 'overwrites' => [], 'unmanaged' => $unmanaged, 'unverified' => $manifest->managedEntries() !== []];
         }
 
         $states = ManagedAssetDriftInspector::inspect($manifest, $targetRoot, $agent, $desiredEntries);
@@ -877,16 +939,105 @@ final readonly class RepositorySetupService
         }
         $overwrites = array_values(array_unique($overwrites));
 
+        $ready = $allManaged
+            && $states['locally_modified'] === []
+            && $states['stale'] === []
+            && $states['incompatible'] === []
+            && $states['unverifiable'] === [];
+
         return [
-            'ready' => $allManaged
-                && $states['locally_modified'] === []
-                && $states['stale'] === []
-                && $states['incompatible'] === []
-                && $states['unverifiable'] === [],
+            'ready' => $ready,
+            'installable' => !$ready,
+            'halts' => false,
+            'decision' => null,
             'overwrites' => array_map(static fn (string $entry): string => $kind . '/' . $entry, $overwrites),
             'unmanaged' => $unmanaged,
             'unverified' => $states['unverifiable'] !== [],
         ];
+    }
+
+    /**
+     * @param list<string> $desiredEntries
+     * @param callable(string): ?string $desiredDigest
+     * @return array{ready:bool,installable:bool,halts:bool,decision:non-empty-string|null,overwrites:list<string>,unmanaged:list<string>,unverified:bool}
+     */
+    private function unestablishedState(ManagedTargetOwnership $ownership, string $kind, string $agent, array $desiredEntries, callable $desiredDigest): array
+    {
+        $targetRoot = $ownership->targetRoot;
+        $manifest = is_file($targetRoot . '/' . InitSyncManifest::fileName()) ? InitSyncManifest::load($targetRoot, $kind, $agent) : null;
+        $plan = $ownership->plan(
+            $manifest,
+            $desiredEntries,
+            $desiredDigest,
+            false,
+            true,
+        );
+        if ($plan['failure'] !== null) {
+            return [
+                'ready' => false,
+                'installable' => false,
+                'halts' => true,
+                'decision' => 'install-assets will not rewrite ' . $kind . ' there: ' . $plan['failure'] . '. Decide whether to update them by hand or point this host at a project-local ' . $kind . ' root.',
+                'overwrites' => [],
+                'unmanaged' => [],
+                'unverified' => true,
+            ];
+        }
+
+        $unmanaged = [];
+        $blocked = [];
+        $installable = false;
+        foreach ($plan['decisions'] as $entry => $decision) {
+            if ($decision === ManagedTargetOwnership::ADOPT) {
+                $unmanaged[] = $kind . '/' . $entry;
+                $installable = true;
+            } elseif ($decision === ManagedTargetOwnership::INSTALL) {
+                $installable = true;
+            } elseif ($decision === ManagedTargetOwnership::BLOCKED) {
+                $blocked[] = $kind . '/' . $entry;
+            }
+        }
+
+        return [
+            'ready' => !$installable && $blocked === [],
+            'installable' => $installable,
+            'halts' => false,
+            'decision' => $blocked === [] ? null : implode(', ', $blocked) . ' in ' . $targetRoot . ' differ from what this project would project, and install-assets will not replace them because '
+                . $ownership->reason() . '. Decide whether to keep them, update them by hand, or point this host at a project-local ' . $kind . ' root.',
+            'overwrites' => [],
+            'unmanaged' => $unmanaged,
+            'unverified' => false,
+        ];
+    }
+
+    /** @return \Closure(string): ?string */
+    private function skillDigests(AgentAssetSourcePaths $paths, ?bool $includePackageSkills): \Closure
+    {
+        $sources = null;
+
+        return function (string $entry) use (&$sources, $paths, $includePackageSkills): ?string {
+            $sources ??= (new ManagedSkillSourceResolver($this->rootPath))->resolve($paths, $includePackageSkills);
+
+            return isset($sources[$entry]) ? (new InitSyncSkillsCommand($this->rootPath))->projectedDigest($sources[$entry]->path) : null;
+        };
+    }
+
+    /** @return \Closure(string): ?string */
+    private function subagentDigests(AgentAssetSourcePaths $paths, string $host, ?bool $includePackageSubagents): \Closure
+    {
+        $sources = null;
+
+        return function (string $entry) use (&$sources, $paths, $host, $includePackageSubagents): ?string {
+            if ($sources === null) {
+                $suffix = (new ManagedAssetTargetCatalog($this->rootPath))->subagentSuffix($host);
+                $sources = [];
+                foreach ((new ManagedSubagentSourceResolver($this->rootPath))->resolve($paths, $includePackageSubagents) as $name => $source) {
+                    $sources[$name . $suffix] = $source;
+                }
+            }
+
+            return isset($sources[$entry]) ? (new InitSyncSubagentsCommand($this->rootPath))->projectedDigest($host, $sources[$entry]) : null;
+        };
     }
 
     /** @return list<string> */
@@ -926,6 +1077,9 @@ final readonly class RepositorySetupService
      * @param array{status:'ready'|'missing'|'conflict'|'manual'|'waived'|'unsupported',path:non-empty-string|null,detail:non-empty-string} $policy
      * @param non-empty-string|null $gitIntegrationAction
      * @param bool $adoptExisting a desired skill or subagent target exists unmanaged, which install-assets refuses without --adopt-existing
+     * @param bool $installable install-assets would change a skill or subagent target that is not ready
+     * @param bool $halts install-assets stops at a skill or subagent root before it changes anything
+     * @param string $decision human decision about target roots whose ownership is not established, or ''
      * @return array{kind:RepositorySetupNextActionKind,action:non-empty-string|null}
      */
     private function nextAction(
@@ -934,13 +1088,19 @@ final readonly class RepositorySetupService
         array $policy,
         ?string $gitIntegrationAction,
         bool $adoptExisting,
+        bool $installable,
+        bool $halts,
+        string $decision,
     ): array {
-        if (
-            $integration->instructions === RepositorySetupIntegrationState::MISSING
-            || $integration->skills === RepositorySetupIntegrationState::MISSING
-            || $integration->subagents === RepositorySetupIntegrationState::MISSING
-        ) {
+        if ($halts && $decision !== '') {
+            // install-assets stops at the skills or subagents before it reaches anything else, also the instructions.
+            return ['kind' => RepositorySetupNextActionKind::DECISION_REQUIRED, 'action' => $decision];
+        }
+        if ($integration->instructions === RepositorySetupIntegrationState::MISSING || $installable) {
             return ['kind' => RepositorySetupNextActionKind::COMMAND, 'action' => $this->installAssetsCommand($host, $adoptExisting)];
+        }
+        if ($decision !== '') {
+            return ['kind' => RepositorySetupNextActionKind::DECISION_REQUIRED, 'action' => $decision];
         }
 
         if ($integration->policy === RepositorySetupIntegrationState::MISSING) {

@@ -316,6 +316,23 @@ final readonly class InitSyncHooksCommand
         }
         sort($desiredEntries);
 
+        $ownership = ManagedTargetOwnership::of($this->rootPath, $targetRoot);
+        if (!$ownership->projectLocal) {
+            $contents = ['hooks.json' => $definition->hooksJsonContent()];
+            foreach ($definition->scriptNames() as $scriptName) {
+                $sourceFile = $hooksRoot . '/hooks/' . $scriptName;
+                $content = file_get_contents($sourceFile);
+                if (!is_string($content)) {
+                    fwrite(\STDERR, 'Unable to read hook script: ' . $sourceFile . "\n");
+
+                    return 1;
+                }
+                $contents['hooks/' . $scriptName] = $content;
+            }
+
+            return $this->syncUnestablished($ownership, $manifest, $contents, $projectionSources, $dryRun, $force, $adoptExisting);
+        }
+
         $adopted = [];
         foreach ($desiredEntries as $entry) {
             $targetPath = $targetRoot . '/' . $entry;
@@ -380,17 +397,128 @@ final readonly class InitSyncHooksCommand
                 echo '[OK] sync hooks: installed ' . $scriptName . ' -> ' . $targetFile . "\n";
             }
 
-            $manifest->writeProjections(
-                $projectionSources,
-                $this->hookCapabilities(),
-                array_keys($adopted),
-            );
+            try {
+                $manifest->writeProjections(
+                    $projectionSources,
+                    $this->hookCapabilities(),
+                    array_keys($adopted),
+                );
+            } catch (InvalidArgumentException $exception) {
+                echo '[FAIL] sync hooks: ' . $exception->getMessage() . "\n";
+
+                return 1;
+            }
         }
 
         echo '[OK] sync hooks: synced ' . count($definition->scriptNames()) . ' hook file(s) into ' . $targetRoot . "\n";
         echo "[IMPORTANT] Open '/hooks' in Codex to review and trust the updated repository-local hooks.\n";
 
         return 0;
+    }
+
+    /**
+     * Codex hook sync into a root whose ownership is not established ({@see ManagedTargetOwnership}), usually a
+     * shared CODEX_HOME: install vacant targets, leave identical ones alone, never replace or remove anything.
+     *
+     * @param array<string, string> $contents target entry => content this project would write
+     * @param array<string, ManagedAssetSource> $projectionSources
+     */
+    private function syncUnestablished(
+        ManagedTargetOwnership $ownership,
+        InitSyncManifest $manifest,
+        array $contents,
+        array $projectionSources,
+        bool $dryRun,
+        bool $force,
+        bool $adoptExisting,
+    ): int {
+        $targetRoot = $ownership->targetRoot;
+        $plan = $ownership->plan(
+            $manifest,
+            array_keys($contents),
+            static fn (string $entry): string => InitSyncManifest::digestContent($contents[$entry]),
+            $force,
+            $adoptExisting,
+        );
+        if ($plan['failure'] !== null) {
+            echo '[FAIL] sync hooks: ' . $plan['failure'] . '; nothing was changed' . "\n";
+
+            return 1;
+        }
+
+        foreach ($manifest->staleEntries(array_keys($contents)) as $staleEntry) {
+            echo '[KEEP] sync hooks: stale ' . $targetRoot . '/' . $staleEntry . ' is not removed because ' . $ownership->reason() . "\n";
+        }
+
+        $recorded = [];
+        $adopted = [];
+        foreach ($plan['decisions'] as $entry => $decision) {
+            $targetFile = $targetRoot . '/' . $entry;
+            if ($decision === ManagedTargetOwnership::BLOCKED) {
+                echo '[BLOCKED] sync hooks: ' . $targetFile . ' ' . $plan['reasons'][$entry] . "\n";
+
+                continue;
+            }
+            if ($decision === ManagedTargetOwnership::KEEP) {
+                echo '[KEEP] sync hooks: ' . $targetFile . ' already matches this project\'s projection' . "\n";
+
+                continue;
+            }
+            if ($decision === ManagedTargetOwnership::ADOPT) {
+                echo ($dryRun ? '[DRY-RUN] sync hooks: would adopt' : '[OK] sync hooks: adopted') . ' existing ' . $targetFile . ' into the manifest (content left untouched; adopting grants no later replace or remove here)' . "\n";
+                $recorded[$entry] = $projectionSources[$entry];
+                $adopted[] = $entry;
+
+                continue;
+            }
+            if ($dryRun) {
+                echo '[DRY-RUN] sync hooks: install ' . $entry . ' -> ' . $targetFile . "\n";
+
+                continue;
+            }
+            if (!$this->writeVacantFile($targetFile, $contents[$entry])) {
+                echo '[BLOCKED] sync hooks: ' . $targetFile . ' appeared during this run; not replaced because ' . $ownership->reason() . "\n";
+
+                continue;
+            }
+            echo '[OK] sync hooks: installed ' . $entry . ' -> ' . $targetFile . "\n";
+            $recorded[$entry] = $projectionSources[$entry];
+        }
+
+        if (!$dryRun && $recorded !== []) {
+            try {
+                $manifest->writeProjections($recorded, $this->hookCapabilities(), $adopted, $plan['retain']);
+            } catch (InvalidArgumentException $exception) {
+                echo '[FAIL] sync hooks: ' . $exception->getMessage() . "\n";
+
+                return 1;
+            }
+        }
+
+        echo '[OK] sync hooks: synced ' . (count($contents) - 1) . ' hook file(s) into ' . $targetRoot . "\n";
+        echo "[IMPORTANT] Open '/hooks' in Codex to review and trust the updated repository-local hooks.\n";
+
+        return 0;
+    }
+
+    /** Writes `$filePath` only if nothing is there yet (`fopen` mode `x`), so a concurrent target is never overwritten. */
+    private function writeVacantFile(string $filePath, string $content): bool
+    {
+        $directory = dirname($filePath);
+        if (!is_dir($directory) && !mkdir($directory, 0o775, true) && !is_dir($directory)) {
+            throw new InvalidArgumentException('Unable to create target directory: ' . $directory);
+        }
+        $handle = @fopen($filePath, 'x');
+        if ($handle === false) {
+            return false;
+        }
+        $written = fwrite($handle, $content);
+        fclose($handle);
+        if ($written !== strlen($content)) {
+            throw new InvalidArgumentException('Unable to write file: ' . $filePath);
+        }
+
+        return true;
     }
 
     /** @return list<HostCapability> */
