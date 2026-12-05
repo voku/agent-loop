@@ -19,6 +19,7 @@ use voku\AgentLoop\PathResolver;
  *     extra_skills_roots: list<string>,
  *     agent_skills: list<string>,
  *     agent_skills_ignored: list<string>,
+ *     agent_skills_missing: list<string>,
  *     recall: array{document_manifests: list<string>},
  *     map: array{languages: list<string>|null, languages_error: string|null, paths: list<string>|null, paths_error: string|null, phpstan_config: string|null},
  *     contract: array{focused_test_paths: list<string>, validation: array{prepare: list<string>, checks: list<string>}},
@@ -79,6 +80,17 @@ final readonly class InitConfigLoader
         return $escaped ?? '[unprintable value]';
     }
 
+    /**
+     * @return list<string>
+     */
+    public static function missingExportNotices(string $rootPath): array
+    {
+        return array_map(
+            static fn (string $id): string => '[WARN] setup assets: the installed voku/agent-skills package does not ship default export ' . $id . '; it is not projected',
+            FirstPartyPackageCatalog::missingAgentSkillsExports($rootPath),
+        );
+    }
+
     public const string PUBLICATION_PROJECTED = 'projected';
     public const string PUBLICATION_HOST_MANAGED = 'host_managed';
 
@@ -119,6 +131,8 @@ final readonly class InitConfigLoader
             'agent_skills' => [],
             // Install-dependent, so advisory: never added to the warnings that make ProjectLayout refuse a Run.
             'agent_skills_ignored' => [],
+            // Install-dependent too: a default export the installed voku/agent-skills package does not ship (#1429).
+            'agent_skills_missing' => self::missingExportNotices($this->rootPath),
             'recall' => ['document_manifests' => []],
             'map' => ['languages' => null, 'languages_error' => null, 'paths' => null, 'paths_error' => null, 'phpstan_config' => null],
             'contract' => ['focused_test_paths' => [], 'validation' => ['prepare' => [], 'checks' => []]],
