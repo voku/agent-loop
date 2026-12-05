@@ -19,6 +19,7 @@ use voku\AgentLoop\Tests\Support\RecordingExternalIssueProvider;
 use voku\AgentLoop\Workflow\HostFrontDoorApplication;
 use voku\AgentLoop\Workflow\TaskContractStore;
 use voku\AgentLoop\Workflow\TaskValidity;
+use voku\AgentLoop\Workflow\WorkflowDecisionCardFactory;
 use voku\AgentLoop\Workflow\WorkflowHumanDecisionProjector;
 
 /**
@@ -276,6 +277,18 @@ final class TaskValidityTest extends TestCase
         self::assertSame(2, $this->frontDoor('enter', [], null, $taskId)[0]);
         self::assertSame(0, $this->dispatch($this->filled($retire)), $retire);
         self::assertSame('retired', (new RunManifestProjector($this->root))->project($taskId)->state);
+    }
+
+    public function testAnOpenRunWithoutItsIdOffersNoRetirementCommand(): void
+    {
+        $card = WorkflowDecisionCardFactory::forRoot($this->root)->forDecision('human_authority', self::TASK, 'Board card dropped.', ['task_validity' => [
+            'code' => TaskValidity::CARD_DROPPED, 'card_id' => self::TASK, 'reason' => 'card_dropped', 'archive_disposition' => 'dropped',
+            'board_selector' => '', 'governed_run' => true, 'governed_run_id' => null, 'contract_revision' => 1, 'contract_status' => 'approved',
+        ]])->toArray();
+
+        self::assertSame(['restore_card', 'stop'], array_column($card['choices'], 'id'), 'no placeholder or unbound retire command (#1483)');
+        self::assertStringNotContainsString('workflow retire', (string) json_encode($card['choices'], JSON_THROW_ON_ERROR));
+        self::assertStringContainsString('Which governed Run is open', implode("\n", $card['unknown']));
     }
 
     public function testRestoringTheDroppedCardAsPrintedLetsEnterContinue(): void

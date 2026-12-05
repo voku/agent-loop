@@ -314,6 +314,31 @@ final class RunRetirementTest extends TestCase
         self::assertSame($successor->runId, (new RunRetirementStore($this->root))->find('ABC-123')?->runId);
     }
 
+    public function testTheStoreRefusesARunObjectThatASuccessorReplaced(): void
+    {
+        $run = $this->preparedRun();
+        $sessions = new SessionStore();
+        $sessions->setStatus($sessions->load($this->root . '/.agent-loop/sessions', $run->sessionId), SessionStatus::DONE);
+        $contracts = new TaskContractStore($this->root);
+        $revised = $contracts->approve('ABC-123', 'lars', $contracts->revise('ABC-123', 'Second attempt.', ['src/Foo.php'], [], ['vendor/bin/phpunit'], 'lars')->revision);
+        $successor = (new GovernedRunStore($this->root))->prepare(
+            $revised,
+            $sessions->create($this->root . '/.agent-loop/sessions', 'ABC-123', by: 'lars'),
+            $this->root . '/.agent-loop/learning',
+        );
+        self::assertNotSame($run->runId, $successor->runId);
+
+        try {
+            (new RunRetirementStore($this->root))->record($run, 'abandoned', 'Read before the successor existed.', 'lars');
+            self::fail('A Run object a successor replaced must not be recorded as retired.');
+        } catch (RuntimeException $exception) {
+            self::assertStringStartsWith('RUN_RETIREMENT_STALE:', $exception->getMessage());
+            self::assertStringContainsString($successor->runId, $exception->getMessage());
+        }
+        self::assertNull((new RunRetirementStore($this->root))->find('ABC-123'), 'nothing is written into the successor Run directory');
+        self::assertNotSame('retired', (new RunManifestProjector($this->root))->project('ABC-123')->state);
+    }
+
     public function testRunBindingDoesNotApplyToAContractRetirement(): void
     {
         $run = $this->preparedRun();

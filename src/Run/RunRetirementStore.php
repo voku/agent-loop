@@ -45,6 +45,17 @@ final class RunRetirementStore
         if ((new RunVerificationReceiptStore($this->rootPath))->find($run->taskId)?->runId === $run->runId) {
             throw new RuntimeException('Governed Run already has final verification evidence; close it instead of retiring it.');
         }
+        // Optimistic identity check at the store (#1483): a Run object read before a successor replaced it is never
+        // recorded, so its retirement cannot land in the successor's Run directory. Every caller is covered.
+        $current = (new GovernedRunStore($this->rootPath))->find($run->taskId);
+        if ($current === null || $current->runId !== $run->runId) {
+            throw new RuntimeException(sprintf(
+                'RUN_RETIREMENT_STALE: Run %s is no longer the current Run of %s (current: %s); nothing was retired.',
+                $run->runId,
+                $run->taskId,
+                $current->runId ?? 'none',
+            ));
+        }
 
         $retirement = new RunRetirement(
             $run->taskId,

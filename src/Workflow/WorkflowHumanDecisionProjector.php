@@ -379,7 +379,7 @@ final readonly class WorkflowHumanDecisionProjector
      * governed_run, contract_revision and contract_status select the give-up commands the card offers.
      *
      * @param list<array{code: string, owner: string, message: string}> $blockers
-     * @return array{code: string, card_id: string, reason: string, archive_disposition: string|null, board_selector: string, governed_run: bool, contract_revision: int|null, contract_status: string|null}|null
+     * @return array{code: string, card_id: string, reason: string, archive_disposition: string|null, board_selector: string, governed_run: bool, governed_run_id: string|null, contract_revision: int|null, contract_status: string|null}|null
      */
     private function taskValidity(string $taskId, array $blockers): ?array
     {

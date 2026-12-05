@@ -113,7 +113,17 @@ If another Run has replaced that one by the time the command runs, it fails with
 one Run cannot retire its successor. `workflow retire` without `--run` retires
 whatever Run is current; that manual form stays for scripts and is never
 rendered. `--run` cannot be combined with `--revision`.
-`WorkflowHumanDecisionService::retireRun()` takes the same expected Run id.
+`WorkflowHumanDecisionService::retireRun()` takes the same expected Run id. A
+host that executes a projected `retire_run` choice must pass the Run it showed
+as `$expectedRunId`: `subject.task_validity.governed_run_id`, or the Attention's
+`run_id`. The parameter is optional only for the manual form. A decision whose
+subject reports an open Run without its id offers no retirement at all, never a
+placeholder or an unbound command. The retirement store itself also re-reads
+the task's current Run immediately before writing. It refuses with
+`RUN_RETIREMENT_STALE`, and writes nothing, for a Run that a successor has
+replaced in the meantime. The re-read and the write are not atomic and take no
+lock, so a successor prepared concurrently in that short window is not
+excluded.
 
 An embedding host such as agent-ui records the same decision through
 `WorkflowHumanDecisionService::retireRejectedContract()`, which the CLI also

@@ -524,12 +524,17 @@ final readonly class WorkflowDecisionCardFactory
                         default => $this->t('Reactivate the external issue or remove the card\'s issue reference; enter then continues the approved Contract.', 'Das externe Ticket reaktivieren oder den Ticketverweis der Karte entfernen; enter setzt dann den freigegebenen Contract fort.'),
                     }, $reason === 'card_dropped' ? TaskValidity::restoreCommand($cardId, $selector) : null)];
                     $status = is_string($validity['contract_status'] ?? null) ? $validity['contract_status'] : null;
-                    if ($revision !== null && $status !== null) {
+                    // The retire command names the exact open Run the owner projected (#1483). A subject that reports
+                    // an open Run without its id offers no retirement at all, so no command can retire an unnamed Run.
+                    $hasRun = ($validity['governed_run'] ?? null) === true;
+                    $runId = is_string($validity['governed_run_id'] ?? null) && preg_match('/^\S+$/', $validity['governed_run_id']) === 1
+                        ? $validity['governed_run_id']
+                        : null;
+                    if ($hasRun && $runId === null) {
+                        $unknown[] = $this->t('Which governed Run is open, so giving the task up is not offered.', 'Welcher governed Run offen ist; das Aufgeben der Aufgabe wird daher nicht angeboten.');
+                    }
+                    if ($revision !== null && $status !== null && (!$hasRun || $runId !== null)) {
                         // Only the remaining steps: after each step of the no-Run sequence this decision stays in front.
-                        $hasRun = ($validity['governed_run'] ?? null) === true;
-                        // The retire command names the exact open Run the owner projected (#1483). A hand-built subject
-                        // that lacks governed_run_id renders `<run-id>` for the human to fill, never an unbound command.
-                        $runId = is_string($validity['governed_run_id'] ?? null) ? $validity['governed_run_id'] : '<run-id>';
                         $giveUp = TaskValidity::giveUpCommands($taskId, $hasRun ? $runId : null, $revision, $status);
                         $later = array_slice($giveUp, 1);
                         $then = $later === [] ? '' : ' ' . $this->t('Then run ', 'Dann ausführen: ') . implode($this->t(', then ', ', dann '), $later) . '.';
