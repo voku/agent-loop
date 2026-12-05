@@ -8,6 +8,8 @@ use PHPUnit\Framework\TestCase;
 use RecursiveDirectoryIterator;
 use RecursiveIteratorIterator;
 use voku\AgentLoop\Presentation\Mermaid\NodeMermaidAsciiRenderer;
+use voku\AgentLoop\Workflow\Explanation\DecisionExplanation;
+use voku\AgentLoop\Workflow\Explanation\DecisionExplanationInvalid;
 use voku\AgentLoop\Workflow\Explanation\WorkflowExplainCommand;
 use voku\AgentLoop\Workflow\TaskContractStore;
 
@@ -48,6 +50,22 @@ final class WorkflowExplainCommandTest extends TestCase
         self::assertSame('contract_approval', $template['decision']['type']);
         self::assertMatchesRegularExpression('/\Asha256:[0-9a-f]{64}\z/', $template['decision']['subject_digest']);
         self::assertSame('ask', $template['_policy']['human_explanations']);
+    }
+
+    public function testTheTemplateSummaryPassesTheReaderAsGenerated(): void
+    {
+        [, $out] = $this->explain(['EXPLAIN-1', '--template']);
+
+        try {
+            DecisionExplanation::fromJson($out);
+            $errors = [];
+        } catch (DecisionExplanationInvalid $invalid) {
+            $errors = $invalid->errors;
+        }
+
+        // The template is a skeleton: the fields its guide asks to fill stay blank and are refused until filled.
+        self::assertContains('title: must be a non-empty string', $errors);
+        self::assertSame([], array_values(array_filter($errors, static fn (string $error): bool => str_starts_with($error, 'summary'))));
     }
 
     public function testCurrentExplanationShowsTheAuthoritativeChoicesAndTheAdvisoryPreference(): void

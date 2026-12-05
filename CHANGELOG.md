@@ -44,6 +44,13 @@
 
 ### Fixed
 
+- `workflow explain` validation messages (#1500):
+  - An invalid table cell or string-list entry is reported at its own path, such as `rows[0][0]` or `evidence[0]`, without a synthetic `.cell` or `.v` key.
+  - The document `{}` is validated as an object and reports the missing fields; `[]` is still refused as "document must be a JSON object".
+  - `--template` emits `"summary": null`, which the reader accepts as is. A blank `""` failed validation.
+  - When the alternatives block is refused, a preference error says "no valid alternatives block" instead of "none declared".
+  - New tests pin that the Mermaid validator rejects entity-encoded RLO (`&#x202E;`) and ESC (`&#27;`) labels; the existing `;` rule already rejected them.
+
 - A default agent-skills export that the installed `voku/agent-skills` package does not ship (#1429 item 5) is reported as `[WARN] setup assets: … is not projected` by `init install-assets`, `sync-skills`, `status` and `doctor` instead of being skipped silently. It never blocks a governed Run. `init status` and `init doctor` now also print the `[INFO] setup config:` notices for ignored `agent_skills` entries (#1429 item 3).
 - Text and HTML presentation of `enter`/`finish` (#1479 item 13): while a task-validity blocker is present (dropped or missing card, inactive issue, provider failure), they show the task-validity decision instead of the Contract approval card for a throwaway candidate revision, as the JSON `human_decision` already did. Approval authority is unchanged.
 - In text format, the `pipeline stage`/`submit`/`run` refusal while a task-validity decision is pending (#1479 item 9) goes to stderr, like the command's other failures; stdout stays empty. JSON output and exit code 2 are unchanged.
