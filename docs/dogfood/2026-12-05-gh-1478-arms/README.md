@@ -18,6 +18,7 @@
 | `patches/arm-{a,b,c}.diff` | Final candidate of each arm against the start commit |
 | `patches/arm-d-r2-6d89c79.diff` | D revision 2, as committed locally (6d89c79) |
 | `patches/arm-d-r3-worktree.diff` | D revision 3 working tree, captured during build attempt 7 (in progress, not reviewed) |
+| `patches/arm-d-final-f834023.diff` | D final (revisions 2+3) as delivered in PR #1488 |
 
 ## Contamination and corrections (kept as recorded)
 - **Reviewer prompt contamination:** arm C's first blindspot-review prompt named a stress area ("offered commands work when no Run exists") that came from B's review. That C blindspot result (attempt 1, changes_required) is therefore **potentially contaminated / not independent**. All later review prompts were neutral: stage bundle and diff only, no cross-arm or earlier-round findings.
@@ -25,7 +26,7 @@
 - **Disk-full episode:** copying a full 7 GB `vendor/` per arm filled the disk, and two reviewers' first full-suite runs failed for that reason. Reruns were green. Fix: hardlinked copies (`cp -al`).
 
 ## Recovery
-- Local branch `claude/gh-1478-task-validity` (D) is not pushed yet.
+- D is pushed: branch `claude/gh-1478-task-validity`, PR #1488 (commits `6d89c79`, `f834023`). The diffs below remain for audit.
 - To rebuild D, apply `patches/arm-d-r2-6d89c79.diff`, then `patches/arm-d-r3-worktree.diff`, both against the start commit.
 - Governed Run state (`.agent-loop/` runtime) is not included, by design: it is container runtime state. A recovered D needs a new Contract revision and Run.
 - Raw session transcripts are not included.
