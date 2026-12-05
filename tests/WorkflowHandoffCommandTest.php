@@ -15,6 +15,17 @@ use voku\AgentSession\SessionStore;
 
 final class WorkflowHandoffCommandTest extends TestCase
 {
+    /** @var list<string> */
+    private array $temporaryRoots = [];
+
+    protected function tearDown(): void
+    {
+        foreach ($this->temporaryRoots as $root) {
+            self::removeDirectory($root);
+        }
+        $this->temporaryRoots = [];
+    }
+
     public function testCompilesExistingTodoCardHandoffRecipeFromExplicitBoundedContext(): void
     {
         $root = $this->temporaryRoot();
@@ -149,11 +160,29 @@ final class WorkflowHandoffCommandTest extends TestCase
         self::assertFalse($called);
     }
 
+    /** A fresh directory below the temp dir, removed again in tearDown. */
     private function temporaryRoot(): string
     {
         $root = sys_get_temp_dir() . '/agent-loop-handoff-' . bin2hex(random_bytes(8));
         self::assertTrue(mkdir($root, 0777, true));
+        $this->temporaryRoots[] = $root;
 
         return $root;
+    }
+
+    /** Removes a directory this test allocated; nothing else is ever deleted (#1486). */
+    private static function removeDirectory(string $directory): void
+    {
+        if (!is_dir($directory)) {
+            return;
+        }
+        $items = new \RecursiveIteratorIterator(
+            new \RecursiveDirectoryIterator($directory, \RecursiveDirectoryIterator::SKIP_DOTS),
+            \RecursiveIteratorIterator::CHILD_FIRST,
+        );
+        foreach ($items as $item) {
+            $item->isDir() ? rmdir($item->getPathname()) : unlink($item->getPathname());
+        }
+        rmdir($directory);
     }
 }
