@@ -504,7 +504,7 @@ final class RunManifestProjector
             ) {
                 // #1478: the board no longer holds the card an approved, unfinished Contract (or a step of giving
                 // it up) names. A dropped or vanished card is a human decision; completed or no disposition is not.
-                $invalid = TaskValidity::unlistedCard($context, $cardId, $boardSelector, $askedWithOpenRun, $contract);
+                $invalid = TaskValidity::unlistedCard($context, $cardId, $boardSelector, $askedWithOpenRun ? $run?->runId : null, $contract);
                 if ($invalid !== null) {
                     $disagreements[] = $invalid;
                     $dropped = $invalid['code'] === TaskValidity::CARD_DROPPED;

@@ -207,12 +207,24 @@ final readonly class WorkflowHumanDecisionService
      * Give the task's governed Run up on the record instead of faking a successful close: the Run
      * retirement only, never the Contract, the code or the board. `workflow retire` without --revision
      * is a thin adapter over this method, and the task-validity card offers it (#1478).
+     *
+     * $expectedRunId binds the retirement to the Run a human was shown (#1483): when it is given and the task's
+     * current Run is another one, nothing is written and RUN_RETIREMENT_STALE names both Runs. Without it the
+     * current Run is retired, which is the manual form.
      */
-    public function retireRun(string $taskId, string $status, string $reason, string $retiredBy): RunRetirement
+    public function retireRun(string $taskId, string $status, string $reason, string $retiredBy, ?string $expectedRunId = null): RunRetirement
     {
         $task = new WorkflowTaskId($taskId);
         $run = (new GovernedRunStore($this->rootPath))->find($task->value)
             ?? throw new RuntimeException('Only a governed Run can be retired; ' . $task->value . ' has none. A rejected Contract revision is retired with --revision <rejected-revision>.');
+        if ($expectedRunId !== null && $expectedRunId !== $run->runId) {
+            throw new RuntimeException(sprintf(
+                'RUN_RETIREMENT_STALE: the command names Run %s, but the current Run of %s is %s; nothing was retired. Review the current Run and decide again.',
+                $expectedRunId,
+                $task->value,
+                $run->runId,
+            ));
+        }
         $retirement = (new RunRetirementStore($this->rootPath))->record($run, $status, $reason, $retiredBy);
         try {
             (new RunManifestTransitionWriter($this->rootPath))->writeRecoveryProjection($task->value);

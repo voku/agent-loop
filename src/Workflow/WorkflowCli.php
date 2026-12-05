@@ -77,7 +77,7 @@ Usage:
   agent-loop workflow handoff <task-id> (--context <text> | --context-file <path>)
   agent-loop workflow learn <task-id> --by <actor> (--status no_durable_learning | --finding <id> [--finding <id> ...] | --follow-up <ref>) [--reason <text>]
   agent-loop workflow close <task-id> --status done [--accept-risk <reason> --accept-risk-by <name>]
-  agent-loop workflow retire <task-id> --status superseded|abandoned --reason <text> --by <actor>
+  agent-loop workflow retire <task-id> --status superseded|abandoned --reason <text> --by <actor> [--run <run-id>]
   agent-loop workflow retire <task-id> --revision <rejected-revision> --status abandoned --reason <text> --by <actor> [--recorded-by <actor>]
 
 Commands:

@@ -11,7 +11,7 @@ use voku\AgentLoop\Run\RunRetirementStore;
 /**
  * `workflow retire`: give a governed Run up on the record, instead of faking a successful close.
  * Without --revision it only writes the Run retirement through WorkflowHumanDecisionService::retireRun()
- * and never touches the Contract.
+ * and never touches the Contract; --run <run-id> binds it to the Run a human was shown (#1483).
  * With --revision it retires that rejected Contract revision through
  * WorkflowHumanDecisionService::retireRejectedContract() (TaskContractStore::retireRejected()),
  * with or without a Run, and also retires a Run still open for an older revision.
@@ -54,6 +54,7 @@ final readonly class WorkflowRetireCommand
                 $options['status'],
                 $options['reason'],
                 $options['by'],
+                $options['run'],
             );
             echo "[OK] workflow retire: Run {$retirement->runId} of {$taskId->value} retired as {$retirement->status} by {$retirement->retiredBy}\n";
 
@@ -67,12 +68,12 @@ final readonly class WorkflowRetireCommand
 
     /**
      * @param list<string> $tokens
-     * @return array{status: string, reason: string, by: string, revision: ?int, recorded_by: ?string}
+     * @return array{status: string, reason: string, by: string, revision: ?int, recorded_by: ?string, run: ?string}
      */
     private function parse(array $tokens): array
     {
         $values = ['--status' => null, '--reason' => null, '--by' => null];
-        $optional = ['--revision' => null, '--recorded-by' => null];
+        $optional = ['--revision' => null, '--recorded-by' => null, '--run' => null];
         for ($i = 0, $count = count($tokens); $i < $count; ++$i) {
             $token = $tokens[$i];
             if (!array_key_exists($token, $values) && !array_key_exists($token, $optional)) {
@@ -101,6 +102,9 @@ final readonly class WorkflowRetireCommand
             if (!is_int($revision)) {
                 throw new InvalidArgumentException('--revision must be a positive Contract revision.');
             }
+            if ($optional['--run'] !== null) {
+                throw new InvalidArgumentException('--run applies only to a Run retirement, not to a Contract retirement (--revision).');
+            }
         } elseif ($optional['--recorded-by'] !== null) {
             throw new InvalidArgumentException('--recorded-by applies only to a Contract retirement (--revision <rejected-revision>).');
         }
@@ -111,6 +115,7 @@ final readonly class WorkflowRetireCommand
             'by' => (string) $values['--by'],
             'revision' => $revision,
             'recorded_by' => $optional['--recorded-by'],
+            'run' => $optional['--run'],
         ];
     }
 }
