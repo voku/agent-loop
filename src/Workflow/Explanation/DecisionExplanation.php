@@ -55,7 +55,8 @@ final readonly class DecisionExplanation
         } catch (\JsonException $exception) {
             throw new DecisionExplanationInvalid(['document is not valid JSON: ' . $exception->getMessage()], previous: $exception);
         }
-        if (!is_array($document) || array_is_list($document)) {
+        // json_decode() turns {} and [] into the same empty array; only the source tells the object apart.
+        if (!is_array($document) || ($document === [] ? !str_starts_with(ltrim($json), '{') : array_is_list($document))) {
             throw new DecisionExplanationInvalid(['document must be a JSON object']);
         }
 
@@ -239,7 +240,7 @@ final readonly class DecisionExplanation
             $items = $alternatives[0]['items'] ?? [];
             $ids = array_map(static fn (array $item): string => $item['id'], $items);
             if (!in_array($preferences[0]['alternative'], $ids, true)) {
-                $errors[] = 'preference.alternative: must name the id of a declared alternative (' . ($ids === [] ? 'none declared' : implode(', ', $ids)) . ')';
+                $errors[] = 'preference.alternative: must name the id of a declared alternative (' . ($ids === [] ? 'no valid alternatives block' : implode(', ', $ids)) . ')';
             }
         }
     }

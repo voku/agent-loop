@@ -49,6 +49,8 @@ final class MermaidSubsetValidatorTest extends TestCase
         yield 'unclosed subgraph' => ["flowchart LR\n  subgraph g [G]\n    a --> b", 'not closed'];
         yield 'escape sequence' => ["flowchart LR\n  a[\e[31mred] --> b", 'control'];
         yield 'bidi override' => ["flowchart LR\n  a[\u{202E}txt] --> b", 'control'];
+        yield 'entity-encoded bidi override' => ["flowchart LR\n  a[&#x202E;txt] --> b", ';'];
+        yield 'entity-encoded escape' => ["flowchart LR\n  a[&#27;[31mred] --> b", ';'];
         yield 'long label' => ["flowchart LR\n  a[" . str_repeat('x', 81) . '] --> b', 'longer than 80'];
     }
 
