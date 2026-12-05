@@ -33,8 +33,9 @@ final readonly class DecisionExplanationHtmlRenderer
         $w = ExplanationWording::for($explanation);
         $renderer = $this->renderer($explanation);
 
-        $body = '<header class="page-head"><p class="eyebrow">' . self::e($w->text('eyebrow') . ' · ' . $taskId) . '</p>'
-            . '<h1>' . self::e($explanation->title) . "</h1></header>\n"
+        // The page heading is fixed wording: agent text appears only inside the labelled explanation section.
+        $body = '<header class="page-head"><p class="eyebrow">agent-loop</p>'
+            . '<h1>' . self::e($w->text('eyebrow') . ' · ' . $taskId) . "</h1></header>\n"
             . $this->banner($w, $binding, $taskId)
             . $this->authority($w, $binding);
 
@@ -55,7 +56,9 @@ final readonly class DecisionExplanationHtmlRenderer
             . ($subject === null ? '' : ' · ' . self::e($w->text('subject.digest')) . ': <code>' . self::e($subject) . '</code>')
             . "</p></footer>\n";
 
-        return $this->page->render($explanation->title, $explanation->language, $body, $renderer);
+        $pageTitle = ($binding->isCurrent() ? '' : $w->text($binding->status . '.tab') . ' · ') . $w->text('eyebrow') . ' · ' . $taskId;
+
+        return $this->page->render($pageTitle, $explanation->language, $body, $renderer);
     }
 
     /** The renderer is inlined only when a diagram can be drawn and its bytes match the manifest. */
@@ -109,7 +112,8 @@ final readonly class DecisionExplanationHtmlRenderer
 
     private function explanation(ExplanationWording $w, DecisionExplanation $explanation, DecisionBinding $binding, bool $drawable): string
     {
-        $html = $explanation->summary === null ? '' : '<p>' . self::paragraphs($explanation->summary) . '</p>';
+        $html = '<h2 class="explanation-title">' . self::e($explanation->title) . '</h2>'
+            . ($explanation->summary === null ? '' : '<p>' . self::paragraphs($explanation->summary) . '</p>');
         foreach ($explanation->views() as $index => $block) {
             $html .= '<div class="block">' . match ($block->kind()) {
                 'text' => self::heading($block->optional('title')) . '<p>' . self::paragraphs($block->text('body')) . '</p>',

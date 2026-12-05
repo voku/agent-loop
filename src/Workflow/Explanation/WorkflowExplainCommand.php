@@ -145,9 +145,18 @@ final readonly class WorkflowExplainCommand
 
     private function json(string $taskId, DecisionExplanation $explanation, DecisionBinding $binding): int
     {
+        // "block" indexes explanation.blocks as emitted below, which leaves out a withheld preference.
         $diagrams = [];
-        foreach ($explanation->diagrams as $block => $diagram) {
-            $diagrams[] = ['block' => $block, 'type' => $diagram->type, 'valid' => $diagram->isValid(), 'errors' => $diagram->errorMessages(), 'outline' => $diagram->outline];
+        $position = 0;
+        foreach ($explanation->views() as $index => $block) {
+            if ($block->kind() === 'preference' && !$binding->isCurrent()) {
+                continue;
+            }
+            $diagram = $explanation->diagrams[$index] ?? null;
+            if ($diagram !== null) {
+                $diagrams[] = ['block' => $position, 'type' => $diagram->type, 'valid' => $diagram->isValid(), 'errors' => $diagram->errorMessages(), 'outline' => $diagram->outline];
+            }
+            $position++;
         }
         $payload = [
             'schema_version' => '1.0',

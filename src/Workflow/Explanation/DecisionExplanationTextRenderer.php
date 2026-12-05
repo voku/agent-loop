@@ -32,8 +32,8 @@ final class DecisionExplanationTextRenderer
     {
         $width = max(40, min(200, $width));
         $w = ExplanationWording::for($explanation);
+        // Fixed wording first: agent text appears only after the explanation's non-authoritative label.
         $out = [mb_strtoupper($w->text('eyebrow'), 'UTF-8') . ' · ' . TerminalText::line($taskId)];
-        array_push($out, ...TerminalText::wrap(TerminalText::line($explanation->title), $width));
         $out[] = str_repeat('=', min($width, 60));
         $out[] = '';
         array_push($out, ...$this->banner($w, $binding, $taskId, $width));
@@ -45,6 +45,9 @@ final class DecisionExplanationTextRenderer
         if ($binding->status === DecisionBinding::STALE) {
             array_push($out, ...TerminalText::wrap('[' . $w->text('stale.title') . ']', $width));
         }
+        $title = TerminalText::line($explanation->title);
+        array_push($out, ...TerminalText::wrap($title, $width));
+        $out[] = str_repeat('~', min($width, TerminalText::width($title)));
         if ($explanation->summary !== null) {
             array_push($out, ...TerminalText::wrap($explanation->summary, $width));
         }

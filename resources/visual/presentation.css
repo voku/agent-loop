@@ -60,6 +60,7 @@ body { margin: 0 auto; max-width: 1040px; padding: 0 20px 48px; }
 .page-head .eyebrow { margin: 0; color: var(--ink-faint); font-size: 12.5px; letter-spacing: .06em; text-transform: uppercase; }
 .page-head h1 { margin: 4px 0 0; font-size: 26px; line-height: 1.25; overflow-wrap: anywhere; }
 h2 { font-size: 18px; margin: 0 0 10px; }
+.explanation-title { font-size: 21px; margin: 2px 0 10px; overflow-wrap: anywhere; }
 h3 { font-size: 15.5px; margin: 0 0 8px; }
 p { margin: 0 0 10px; }
 code, pre, kbd { font-family: var(--mono); font-size: 13px; font-variant-ligatures: none; font-feature-settings: "liga" 0, "calt" 0; }

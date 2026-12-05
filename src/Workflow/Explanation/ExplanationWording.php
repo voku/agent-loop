@@ -21,6 +21,8 @@ final readonly class ExplanationWording
         'stale.body' => ['It describes an earlier state. The authoritative section shows what is pending now. Its preference is withheld.', 'Sie beschreibt einen früheren Stand. Der verbindliche Abschnitt zeigt, was jetzt ansteht. Ihre Präferenz wird nicht gezeigt.'],
         'unbound.title' => ['NOT LINKED to a pending decision', 'NICHT mit einer anstehenden Entscheidung verknüpft'],
         'unbound.body' => ['Read it as background only. Its preference is withheld.', 'Lies sie nur als Hintergrund. Ihre Präferenz wird nicht gezeigt.'],
+        'stale.tab' => ['STALE', 'VERALTET'],
+        'unbound.tab' => ['NOT LINKED', 'NICHT VERKNÜPFT'],
         'recheck' => ['Before acting, run:', 'Vor dem Handeln ausführen:'],
         'authority.label' => ['Authoritative · from agent-loop when this view was generated', 'Verbindlich · von agent-loop beim Erzeugen dieser Ansicht'],
         'authority.none' => ['No decision is pending for this task.', 'Für diese Aufgabe steht keine Entscheidung an.'],

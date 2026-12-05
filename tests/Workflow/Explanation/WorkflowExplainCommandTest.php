@@ -92,6 +92,49 @@ final class WorkflowExplainCommandTest extends TestCase
         self::assertStringNotContainsString('Because it is cheap', $html);
     }
 
+    public function testAgentTextNeverPrecedesTheStatusAndTheAuthoritativeDecision(): void
+    {
+        $file = $this->explanation(null);
+
+        [, $out] = $this->explain(['EXPLAIN-1', '--from', $file]);
+        $html = $this->writtenHtml($out);
+        $title = 'Copy or share? &lt;img src=x&gt;';
+        self::assertStringContainsString('<title>NOT LINKED · Decision explanation · EXPLAIN-1</title>', $html);
+        self::assertStringNotContainsString('<title>' . $title, $html);
+        $html = substr($html, (int) strpos($html, '<body>'));
+        $label = strpos($html, 'Agent explanation · not authoritative');
+        self::assertNotFalse($label);
+        self::assertLessThan(strpos($html, 'banner--unbound'), strpos($html, '</h1>'));
+        self::assertLessThan(strpos($html, $title), (int) strpos($html, 'section--authority'));
+        self::assertLessThan(strpos($html, $title), $label, 'the agent title sits inside the labelled explanation');
+
+        [, $text] = $this->explain(['EXPLAIN-1', '--from', $file, '--format', 'text', '--diagrams', 'text']);
+        self::assertLessThan(strpos($text, 'Copy or share?'), (int) strpos($text, 'Agent explanation · not authoritative'));
+        self::assertLessThan(strpos($text, 'Copy or share?'), (int) strpos($text, '[??] NOT LINKED'));
+    }
+
+    public function testJsonDiagramIndexPointsAtTheEmittedBlockWhenThePreferenceIsWithheld(): void
+    {
+        $file = $this->root . '/ordered.json';
+        file_put_contents($file, json_encode([
+            'schema' => 'agent-loop.decision-explanation/1',
+            'title' => 'Ordered',
+            'decision' => null,
+            'blocks' => [
+                ['kind' => 'alternatives', 'items' => [['id' => 'a', 'label' => 'A', 'summary' => 'x'], ['id' => 'b', 'label' => 'B', 'summary' => 'y']]],
+                ['kind' => 'preference', 'alternative' => 'a', 'reason' => 'r', 'evidence' => ['#1']],
+                ['kind' => 'diagram', 'title' => 'D', 'mermaid' => "flowchart LR\n  a --> b"],
+            ],
+        ]));
+
+        [, $json] = $this->explain(['EXPLAIN-1', '--from', $file, '--format', 'json']);
+        $payload = json_decode($json, true);
+
+        self::assertIsArray($payload);
+        $index = $payload['diagrams'][0]['block'];
+        self::assertSame('diagram', $payload['explanation']['blocks'][$index]['kind']);
+    }
+
     public function testUnboundExplanationIsMarkedAndWithholdsItsPreference(): void
     {
         [, $text] = $this->explain(['EXPLAIN-1', '--from', $this->explanation(null), '--format', 'text', '--diagrams', 'text']);

@@ -76,6 +76,8 @@ final readonly class NodeMermaidAsciiRenderer
                 break;
             }
             if (@stream_select($read, $write, $except, 0, (int) min(200000, $remaining * 1000000)) === false) {
+                // Without select the deadline cannot be watched: stop the process like a timeout.
+                $timedOut = true;
                 break;
             }
             foreach ($read as $stream) {
