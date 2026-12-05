@@ -24,7 +24,6 @@ use voku\AgentLoop\Run\RunManifestTransitionWriter;
 use voku\AgentLoop\Run\RunRetirement;
 use voku\AgentLoop\Run\RunRetirementStore;
 use voku\AgentLoop\Run\RunVerificationReceipt;
-use voku\AgentLoop\Run\RunVerificationReceiptStore;
 use voku\AgentSession\Session;
 use voku\AgentSession\SessionStore;
 
@@ -49,9 +48,14 @@ final readonly class WorkflowHumanDecisionService
             return new WorkflowHumanDecisionProjection($task->value, [], null);
         }
         if ($contract->status === TaskContract::CANDIDATE) {
+            // #1482: while task validity blocks, the candidate is a throwaway step of giving the task up (#1478).
+            // Approving it would revive the work the board dropped; only plain rejection, the printed give-up
+            // step, stays legal. Whether an action is legal now is checked here, apart from who may act.
             return new WorkflowHumanDecisionProjection(
                 $task->value,
-                [WorkflowHumanDecisionProjection::APPROVE_CONTRACT, WorkflowHumanDecisionProjection::REJECT_CONTRACT],
+                $this->taskValidityBlocks($task->value)
+                    ? [WorkflowHumanDecisionProjection::REJECT_CONTRACT]
+                    : [WorkflowHumanDecisionProjection::APPROVE_CONTRACT, WorkflowHumanDecisionProjection::REJECT_CONTRACT],
                 null,
             );
         }
@@ -60,6 +64,12 @@ final readonly class WorkflowHumanDecisionService
             return new WorkflowHumanDecisionProjection($task->value, [WorkflowHumanDecisionProjection::RETIRE_REJECTED_CONTRACT], null);
         }
         if (!$contract->hasNonReservedApproval()) {
+            return new WorkflowHumanDecisionProjection($task->value, [], null);
+        }
+        // Review and Learning judge the current revision's own Run, which acknowledgeReview() and recordLearning()
+        // require (currentRunContext()). A Run of an earlier revision, closed or not, takes neither: enter prepares
+        // the Run for this revision first (#1482).
+        if ((new GovernedRunStore($this->rootPath))->find($task->value)?->contractRevision !== $contract->revision) {
             return new WorkflowHumanDecisionProjection($task->value, [], null);
         }
 
@@ -111,9 +121,15 @@ final readonly class WorkflowHumanDecisionService
             $current?->status !== TaskContract::APPROVED
             && !$this->availableActions($task->value)->allows(WorkflowHumanDecisionProjection::APPROVE_CONTRACT)
         ) {
-            throw new RuntimeException($current === null
-                ? 'Contract approval is not a currently available human action.'
-                : sprintf('Contract approval is not a currently available human action: revision %d is %s, not awaiting approval.', $current->revision, $current->status));
+            throw new RuntimeException(match ($current?->status) {
+                null => 'Contract approval is not a currently available human action.',
+                TaskContract::CANDIDATE => sprintf(
+                    'Contract approval is not a currently available human action: the board no longer wants %s (task validity), so candidate revision %d is only a step of giving the task up; reject it as printed, or restore or recreate the card and plan again.',
+                    $task->value,
+                    $current->revision,
+                ),
+                default => sprintf('Contract approval is not a currently available human action: revision %d is %s, not awaiting approval.', $current->revision, $current->status),
+            });
         }
 
         return $contracts->approve($task->value, $approvedBy, $expectedRevision, $expectedHead, $recordedBy);
@@ -129,7 +145,9 @@ final readonly class WorkflowHumanDecisionService
      *
      * It is the same transition as a rejection (the revision is never approved
      * and a new revision is required) with `rejection_kind` = `change_request`,
-     * so it is available exactly when {@see WorkflowHumanDecisionProjection::REJECT_CONTRACT} is.
+     * so it needs {@see WorkflowHumanDecisionProjection::REJECT_CONTRACT}. It asks for a revised candidate
+     * to approve, so it also needs {@see WorkflowHumanDecisionProjection::APPROVE_CONTRACT}: while task
+     * validity blocks (#1482) only plain rejection, the printed give-up step, is legal.
      */
     public function requestContractChanges(string $taskId, string $requestedBy, int $expectedRevision, string $reason, ?string $expectedHead = null, ?string $recordedBy = null): TaskContract
     {
@@ -139,10 +157,19 @@ final readonly class WorkflowHumanDecisionService
     private function endCandidateRevision(string $kind, string $taskId, string $actor, int $expectedRevision, string $reason, ?string $expectedHead, ?string $recordedBy): TaskContract
     {
         $task = new WorkflowTaskId($taskId);
-        if (!$this->availableActions($task->value)->allows(WorkflowHumanDecisionProjection::REJECT_CONTRACT)) {
+        $available = $this->availableActions($task->value);
+        if (!$available->allows(WorkflowHumanDecisionProjection::REJECT_CONTRACT)) {
             throw new RuntimeException($kind === TaskContract::CHANGE_REQUEST
                 ? 'A change request is not a currently available human action.'
                 : 'Contract rejection is not a currently available human action.');
+        }
+        if ($kind === TaskContract::CHANGE_REQUEST && !$available->allows(WorkflowHumanDecisionProjection::APPROVE_CONTRACT)) {
+            throw new RuntimeException(sprintf(
+                'A change request is not a currently available human action: the board no longer wants %s (task validity), so no revised candidate can be approved; reject the candidate as printed (agent-loop workflow reject %s --revision %d ...) to give the task up, or restore or recreate the card.',
+                $task->value,
+                $task->value,
+                $expectedRevision,
+            ));
         }
 
         return (new TaskContractStore($this->rootPath))->reject($task->value, $actor, $expectedRevision, $reason, $expectedHead, $kind, $recordedBy);
@@ -421,8 +448,26 @@ final readonly class WorkflowHumanDecisionService
             || $recorded === null
             || $recorded->contractRevision !== null
             || $recorded->implementationSnapshot !== null
-            || (new RunVerificationReceiptStore($this->rootPath))->find($run->taskId)?->runId === $run->runId
-            || (new RunRetirementStore($this->rootPath))->findForRun($run) !== null;
+            || TaskValidity::runEnded($this->rootPath, $run);
+    }
+
+    /**
+     * Whether the projected manifest carries a task-validity blocker (#1478). Only a linked card that left its
+     * board can block here (the remote check needs a provider only enter and finish have), so the manifest is
+     * projected only then: a candidate of any other task keeps today's behaviour, also over owner state the
+     * projection cannot read. A board whose card state cannot be read is left to the projection, which reports it.
+     */
+    private function taskValidityBlocks(string $taskId): bool
+    {
+        try {
+            if (TaskValidity::unlistedCardCode($this->rootPath, $taskId) === null) {
+                return false;
+            }
+        } catch (Throwable) {
+            // The projection decides and reports the unreadable board.
+        }
+
+        return $this->manifestWithoutTaskValidityBlocker($taskId) === null;
     }
 
     /** The projected manifest of the task, or null while it carries a task-validity blocker (#1478). */

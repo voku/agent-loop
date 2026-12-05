@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace voku\AgentLoop\Tests;
 
+use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\Group;
 use PHPUnit\Framework\TestCase;
 use RecursiveDirectoryIterator;
@@ -16,10 +17,12 @@ use voku\AgentLoop\Dispatcher;
 use voku\AgentLoop\Run\GovernedRunStore;
 use voku\AgentLoop\Run\RunManifestProjector;
 use voku\AgentLoop\Run\RunVerificationReceiptStore;
+use voku\AgentLoop\Tests\Support\LifecycleCellFixture;
 use voku\AgentLoop\Tests\Support\ManualProfileLifecycleFixture;
 use voku\AgentLoop\Tests\Support\RecordingExternalIssueProvider;
 use voku\AgentLoop\Workflow\HostFrontDoorApplication;
 use voku\AgentLoop\Workflow\ReviewAcknowledgementStore;
+use voku\AgentLoop\Workflow\TaskContract;
 use voku\AgentLoop\Workflow\TaskContractStore;
 use voku\AgentLoop\Workflow\TaskValidity;
 use voku\AgentLoop\Workflow\WorkflowHumanDecisionProjection;
@@ -736,6 +739,162 @@ final class TaskValidityTest extends TestCase
         self::assertSame('host_work', $payload['next_action_kind']);
     }
 
+    /** @return iterable<string, array{0: string}> */
+    public static function localTaskValidityBlockers(): iterable
+    {
+        yield 'dropped card' => [TaskValidity::CARD_DROPPED];
+        yield 'missing card' => [TaskValidity::CARD_MISSING];
+    }
+
+    /**
+     * #1482: while task validity blocks, the candidate of the give-up sequence is a throwaway step. Whether an
+     * action is legal now is checked apart from who may act: the owner API, `workflow approve` and `workflow
+     * request-changes` refuse to approve it or to take a change request before writing anything, the front door
+     * offers neither, and plain rejection, the printed step, still gives the task up.
+     */
+    #[DataProvider('localTaskValidityBlockers')]
+    public function testACandidateThatGivesTheTaskUpTakesNoApprovalAndNoChangeRequest(string $code): void
+    {
+        $this->blockTaskValidity($code);
+        (new TaskContractStore($this->root))->revise(self::TASK, 'Give the dropped work up.', ['src/Greeter.php'], [], ['php -l src/Greeter.php'], 'lars');
+        $service = new WorkflowHumanDecisionService($this->root);
+        self::assertSame([WorkflowHumanDecisionProjection::REJECT_CONTRACT], $service->availableActions(self::TASK)->actions);
+        self::assertNull(
+            (new WorkflowHumanDecisionProjector($this->root))->projectContractApprovalPresentation(self::TASK, 'agent-loop workflow approve ' . self::TASK . ' --revision 2 --by <named-actor>', 'decision_required'),
+            'no approval card is presented for the throwaway candidate',
+        );
+
+        $before = $this->stateSnapshot();
+        foreach ([
+            'approve' => static fn (WorkflowHumanDecisionService $service): TaskContract => $service->approveContract(self::TASK, 'lars', 2),
+            'request changes' => static fn (WorkflowHumanDecisionService $service): TaskContract => $service->requestContractChanges(self::TASK, 'lars', 2, 'Narrow it.'),
+        ] as $label => $call) {
+            $this->assertRefused($call, '(task validity)', $label);
+            self::assertSame($before, $this->stateSnapshot(), $label . ' writes nothing');
+        }
+        foreach ([
+            ['agent-loop', 'workflow', 'approve', self::TASK, '--revision', '2', '--by', 'lars'],
+            ['agent-loop', 'workflow', 'request-changes', self::TASK, '--revision', '2', '--by', 'lars', '--reason', 'Narrow it.'],
+        ] as $argv) {
+            self::assertSame(1, $this->dispatch($argv), implode(' ', $argv));
+            self::assertSame($before, $this->stateSnapshot(), implode(' ', $argv) . ' writes nothing');
+        }
+        self::assertSame(TaskContract::CANDIDATE, (new TaskContractStore($this->root))->load(self::TASK)->status);
+
+        [$exit, $payload] = $this->frontDoor('enter');
+        self::assertSame(2, $exit);
+        self::assertSame([$code], array_column($payload['blockers'], 'code'));
+        self::assertSame('human_authority', $payload['human_decision']['type']);
+        $remaining = TaskValidity::giveUpCommands(self::TASK, false, 2, TaskContract::CANDIDATE);
+        $choices = array_column($payload['human_decision']['card']['choices'], 'command', 'id');
+        self::assertSame(['restore_card', 'reject', 'stop'], array_keys($choices));
+        self::assertSame($remaining[0], $choices['reject']);
+
+        foreach ($remaining as $command) {
+            self::assertSame(0, $this->dispatch($this->filled($command)), $command);
+        }
+        self::assertSame('retired', (new RunManifestProjector($this->root))->project(self::TASK)->state);
+    }
+
+    /** @return iterable<string, array{0: string, 1: string}> */
+    public static function changeRequestEntryPoints(): iterable
+    {
+        foreach (['dropped card' => TaskValidity::CARD_DROPPED, 'missing card' => TaskValidity::CARD_MISSING] as $label => $code) {
+            yield $label . ' through the owner API' => [$code, 'service'];
+            yield $label . ' through workflow request-changes' => [$code, 'cli'];
+        }
+    }
+
+    /**
+     * #1482: a change request asks for a revised candidate to approve, so it is refused before anything is written
+     * while task validity blocks, at the owner boundary every entry point passes through. On 585c255 both entry
+     * points recorded it, because they checked only that rejection was available.
+     */
+    #[DataProvider('changeRequestEntryPoints')]
+    public function testAChangeRequestOnACandidateThatGivesTheTaskUpIsRefusedBeforeWriting(string $code, string $entryPoint): void
+    {
+        $this->blockTaskValidity($code);
+        (new TaskContractStore($this->root))->revise(self::TASK, 'Give the dropped work up.', ['src/Greeter.php'], [], ['php -l src/Greeter.php'], 'lars');
+        $before = $this->stateSnapshot();
+
+        if ($entryPoint === 'cli') {
+            self::assertSame(1, $this->dispatch(['agent-loop', 'workflow', 'request-changes', self::TASK, '--revision', '2', '--by', 'lars', '--reason', 'Narrow it.']));
+        } else {
+            $this->assertRefused(
+                static fn (WorkflowHumanDecisionService $service): TaskContract => $service->requestContractChanges(self::TASK, 'lars', 2, 'Narrow it.'),
+                'A change request is not a currently available human action',
+            );
+        }
+
+        self::assertSame($before, $this->stateSnapshot(), 'the refused change request writes nothing');
+        $contract = (new TaskContractStore($this->root))->load(self::TASK);
+        self::assertSame([TaskContract::CANDIDATE, null], [$contract->status, $contract->rejectionKind]);
+    }
+
+    /** @return iterable<string, array{0: bool}> */
+    public static function planFormats(): iterable
+    {
+        yield 'json' => [true];
+        yield 'text' => [false];
+    }
+
+    /**
+     * #1482: `workflow plan --supersede`, the first printed give-up step, presents the task-validity decision with
+     * the remaining steps for the throwaway candidate and succeeds; it presents no approval for it.
+     */
+    #[DataProvider('planFormats')]
+    public function testPlanningTheThrowawayCandidatePresentsTheTaskValidityDecisionNotAnApproval(bool $json): void
+    {
+        $this->board(['archive', self::TASK, '--disposition=dropped']);
+        $argv = $this->filled(TaskValidity::giveUpCommands(self::TASK, false, 1, TaskContract::APPROVED)[0]);
+        $remaining = TaskValidity::giveUpCommands(self::TASK, false, 2, TaskContract::CANDIDATE);
+        $cwd = getcwd();
+        chdir($this->root);
+        ob_start();
+        try {
+            $exit = (new Dispatcher($this->root))->run($json ? [...$argv, '--format=json'] : $argv);
+        } finally {
+            $output = (string) ob_get_clean();
+            if (is_string($cwd)) {
+                chdir($cwd);
+            }
+        }
+
+        self::assertSame(0, $exit, $output);
+        self::assertSame(TaskContract::CANDIDATE, (new TaskContractStore($this->root))->load(self::TASK)->status);
+        self::assertStringNotContainsString('workflow approve', $output);
+        self::assertStringNotContainsString('request-changes', $output);
+        foreach ($remaining as $command) {
+            self::assertStringContainsString($command, $output);
+        }
+        if (!$json) {
+            return;
+        }
+        $payload = json_decode($output, true, 512, JSON_THROW_ON_ERROR);
+        self::assertIsArray($payload);
+        self::assertSame([2, 'decision_required', 'human_authority'], [$payload['revision'], $payload['next_action_kind'], $payload['human_decision']['type']]);
+        self::assertSame(['card_dropped', TaskContract::CANDIDATE, 2], [
+            $payload['human_decision']['subject']['task_validity']['reason'],
+            $payload['human_decision']['subject']['task_validity']['contract_status'],
+            $payload['human_decision']['subject']['task_validity']['contract_revision'],
+        ]);
+        self::assertSame($remaining[0], array_column($payload['human_decision']['card']['choices'], 'command', 'id')['reject']);
+    }
+
+    /** #1482: outside a blocked give-up sequence a candidate stays approvable and open to a change request. */
+    public function testACandidateOfATaskTheBoardStillWantsKeepsApprovalAndChangeRequest(): void
+    {
+        $contracts = new TaskContractStore($this->root);
+        $contracts->revise(self::TASK, 'Greet again.', ['src/Greeter.php'], [], ['php -l src/Greeter.php'], 'lars');
+        $service = new WorkflowHumanDecisionService($this->root);
+        self::assertSame([WorkflowHumanDecisionProjection::APPROVE_CONTRACT, WorkflowHumanDecisionProjection::REJECT_CONTRACT], $service->availableActions(self::TASK)->actions);
+        self::assertSame(0, $this->dispatch(['agent-loop', 'workflow', 'request-changes', self::TASK, '--revision', '2', '--by', 'lars', '--reason', 'Narrow it.']));
+        self::assertSame(TaskContract::CHANGE_REQUEST, $contracts->load(self::TASK)->rejectionKind);
+
+        $contracts->revise(self::TASK, 'Greet once more.', ['src/Greeter.php'], [], ['php -l src/Greeter.php'], 'lars');
+        self::assertSame(TaskContract::APPROVED, $service->approveContract(self::TASK, 'lars', 3)->status);
+    }
+
     public function testOtherHumanAuthoritySubjectsKeepTheirShape(): void
     {
         $decision = (new WorkflowHumanDecisionProjector($this->root))->project('OTHER-9', 'agent-loop do-something OTHER-9', 'decision_required', [
@@ -962,16 +1121,35 @@ final class TaskValidityTest extends TestCase
     /** @return array<string, string> every file below .agent-loop except the card board, with its content hash */
     private function stateSnapshot(): array
     {
-        $files = [];
-        foreach (new RecursiveIteratorIterator(new RecursiveDirectoryIterator($this->root . '/.agent-loop', RecursiveDirectoryIterator::SKIP_DOTS)) as $file) {
-            $path = substr($file->getPathname(), strlen($this->root) + 1);
-            if (!str_starts_with($path, '.agent-loop/todo/')) {
-                $files[$path] = (string) hash_file('sha256', $file->getPathname());
-            }
-        }
-        ksort($files);
+        return LifecycleCellFixture::snapshotOf($this->root);
+    }
 
-        return $files;
+    /**
+     * Asserts that the owner refuses the call with a message containing $needle.
+     *
+     * @param callable(WorkflowHumanDecisionService): TaskContract $call
+     */
+    private function assertRefused(callable $call, string $needle, string $label = ''): void
+    {
+        $refused = false;
+        try {
+            $call(new WorkflowHumanDecisionService($this->root));
+        } catch (RuntimeException $exception) {
+            $refused = true;
+            self::assertStringContainsString($needle, $exception->getMessage(), $label);
+        }
+        self::assertTrue($refused, $label . ': the owner must refuse this human action while task validity blocks.');
+    }
+
+    /** Makes the board stop wanting the task through agent-kanban: the card is archived as dropped, or vanishes. */
+    private function blockTaskValidity(string $code): void
+    {
+        if ($code === TaskValidity::CARD_DROPPED) {
+            $this->board(['archive', self::TASK, '--disposition=dropped']);
+
+            return;
+        }
+        unlink($this->cardPath());
     }
 
     private function cardPath(): string
