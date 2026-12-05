@@ -158,6 +158,29 @@ final class TaskValidityTest extends TestCase
         self::assertSame('none', $manifest->nextActionKind);
     }
 
+    public function testTextAndHtmlEnterShowTheTaskValidityCardInsteadOfTheApprovalCardForAThrowawayRevision(): void
+    {
+        $this->board(['archive', self::TASK, '--disposition=dropped']);
+        $supersede = TaskValidity::giveUpCommands(self::TASK, false, 1, 'approved')[0];
+        self::assertSame(0, $this->dispatch($this->filled($supersede)), $supersede);
+
+        [, $payload] = $this->frontDoor('enter');
+        self::assertSame('human_authority', $payload['human_decision']['type']);
+        $title = $payload['human_decision']['card']['title'];
+
+        foreach (['cli', 'html'] as $presentation) {
+            file_put_contents(
+                $this->root . '/.agent-loop/init.json',
+                json_encode(['interaction' => ['decision_presentation' => $presentation]], JSON_THROW_ON_ERROR) . "\n",
+            );
+            [$exit, $output] = $this->textFrontDoor('enter');
+            self::assertSame(2, $exit, $presentation . ': ' . $output);
+            self::assertStringContainsString($title, $output, $presentation);
+            self::assertStringNotContainsString('Decision required: Contract approval', $output, $presentation);
+            self::assertStringNotContainsString('agent-ui is unavailable', $output, $presentation);
+        }
+    }
+
     public function testANewRevisionAfterARetiredRunPreparesNoRunForADroppedCardAndOffersOnlyContractSteps(): void
     {
         $runBefore = $this->retiredRunThenNewApprovedRevision();
@@ -1023,6 +1046,24 @@ final class TaskValidityTest extends TestCase
         self::assertIsArray($payload);
 
         return [$exit, $payload];
+    }
+
+    /** @return array{0: int, 1: string} */
+    private function textFrontDoor(string $command): array
+    {
+        $cwd = getcwd();
+        chdir($this->root);
+        ob_start();
+        try {
+            $exit = (new HostFrontDoorApplication($this->root, null, 'status = open'))->run($command, [self::TASK]);
+        } finally {
+            $output = (string) ob_get_clean();
+            if (is_string($cwd)) {
+                chdir($cwd);
+            }
+        }
+
+        return [$exit, $output];
     }
 
     /** @param list<string> $argv */
