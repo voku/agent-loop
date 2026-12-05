@@ -60,6 +60,8 @@ Present, in this order:
 
 Do not replace the subject with a generic question such as "continue?" or "approve?". Do not include routine agent-owned commands as choices merely because they happen next mechanically.
 
+When the decision needs more than the card, an agent can write a decision explanation: verified facts, assumptions, unknowns, alternatives, diagrams and an optional advisory preference. `agent-loop workflow explain <task-id> --from <file>` shows it next to the authoritative card as offline HTML, terminal text or JSON, and marks it stale or unlinked when it no longer matches the pending decision. See [decision-explanations.md](decision-explanations.md).
+
 For Contract approval, `agent-loop enter` renders the exact candidate, the
 scope of approval, and what the available responses do. It offers three
 distinct responses:

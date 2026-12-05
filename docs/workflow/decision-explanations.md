@@ -1,0 +1,118 @@
+# Decision explanations
+
+When a human decision is pending, an agent can explain it: what is known, what is assumed, what is still unknown, the options, a diagram, and optionally which option it would pick. `agent-loop workflow explain` checks that explanation against the decision that is pending now and presents it as an offline HTML page, terminal text, or JSON.
+
+It is presentation only. It records nothing, approves nothing, and adds no gate. The choices and their commands always come from agent-loop at the moment of rendering, never from the explanation.
+
+## When to write one
+
+The project setting `interaction.human_explanations` in `.agent-loop/init.json` decides:
+
+| value | what the agent does |
+| --- | --- |
+| `ask` (default) | Offer an explanation and write it only when the developer wants one. |
+| `always` | Write one for each pending human decision. |
+| `never` | Do not write one unless the developer asks. |
+
+`--template` prints the current value under `_policy`.
+
+## Steps
+
+```bash
+# 1. Print a document bound to the decision pending now
+agent-loop workflow explain <task-id> --template > explanation.json
+
+# 2. Fill in title, summary and blocks; delete blocks you do not need
+
+# 3. Present it
+agent-loop workflow explain <task-id> --from explanation.json                     # HTML (default)
+agent-loop workflow explain <task-id> --from explanation.json --format text       # terminal
+agent-loop workflow explain <task-id> --from explanation.json --format json       # machines
+```
+
+HTML is written to `.agent-loop/explanations/<task-id>/<hash>.html`; the command prints the path and a `file://` URL. The page needs no network and no server. Options:
+
+- `--from -` reads the document from standard input.
+- `--width N` (40 to 200) sets the terminal width; the default is `$COLUMNS`, else 80.
+- `--diagrams text` skips terminal drawings and shows only the text version of each diagram.
+
+An invalid document exits with code 2 and lists every reason at once (`--format json` returns them as `errors`).
+
+## Binding: current, stale, unbound
+
+`--template` fills `decision` with the task, the decision type and a `subject_digest`: a SHA-256 over what is being decided (type, task, action, subject), not over the localized card. On every render the digest is compared with the decision pending now:
+
+| status | when | what the reader sees |
+| --- | --- | --- |
+| `current` | the same decision is still pending | the explanation and its preference |
+| `stale` | the decision changed, became a different decision, or is no longer pending | a red warning before and after; HTML collapses the explanation; the preference is withheld |
+| `unbound` | `decision` is `null` | a warning that it is background only; the preference is withheld |
+
+JSON carries `binding.status`, a stable `binding.cause`, `binding.usable_for_decision`, `preference_withheld`, `authority: "none"`, and a `warning` whenever the status is not `current`. A withheld preference is removed from the JSON `explanation` too.
+
+Changing the language of the card does not make an explanation stale. Any change to what is being decided does. Regenerate the template when that happens. The authoritative card follows the session or project language (`workflow interaction --language`), not the explanation's language.
+
+## Document
+
+```json
+{
+    "schema": "agent-loop.decision-explanation/1",
+    "language": "en",
+    "title": "Who owns an asset root that two projects share?",
+    "summary": "Optional short paragraph.",
+    "decision": {"task_id": "GH-1440", "type": "contract_approval", "subject_digest": "sha256:..."},
+    "blocks": []
+}
+```
+
+`language` is a BCP 47 tag. German (`de`, `de-DE`, ...) gets German labels; every other language gets English labels. Unknown fields are refused, except fields starting with `_`. Strings may not contain control or bidirectional-override characters. Limits: 256 KiB per document, 40 blocks, 8 diagrams.
+
+### Blocks
+
+| kind | fields | notes |
+| --- | --- | --- |
+| `text` | `body`, optional `title` | Plain text; line breaks are kept. |
+| `facts` | `items[]`: `statement`, `basis`, `evidence[]` (at least one) | `basis` is `reproduced`, `code`, `history` or `reported`. |
+| `assumptions` | `items[]`: `statement`, optional `evidence[]` | What you believe but did not verify. |
+| `unknowns` | `items[]`: `statement`, `blocking` | Mark an unknown `blocking` when it must be answered before deciding. |
+| `diagram` | `title`, `mermaid`, optional `caption`, `evidence[]` | See the subset below. |
+| `alternatives` | `items[]` (2 to 8): `id`, `label`, `summary`, optional `consequences[]`, `evidence[]` | At most one block. `id` is lower-case, such as `copy-per-project`. |
+| `table` | `title`, `columns[]` (1 to 8), `rows[][]` (up to 50) | One cell per column. |
+| `preference` | `alternative`, `reason`, `evidence[]` (at least one) | At most one. It must name a declared alternative id. |
+
+Evidence is a short reference a developer can check: `path/to/File.php:42`, `#1440`, a commit, a command.
+
+### Preference
+
+Add a preference only when the evidence supports it. It is shown as "Agent preference · advisory · not independently verified", only while the explanation is `current`. Never present it as the decision, and never record a choice on the developer's behalf.
+
+## Diagram subset
+
+Diagrams are drawn by a vendored copy of [beautiful-mermaid](https://github.com/lukilabs/beautiful-mermaid): SVG in the HTML page, Unicode in the terminal when Node.js 22.13 or newer is available. Only a subset that it draws faithfully is accepted. Anything else is not drawn; the reader sees the source and the reason, with line numbers.
+
+Every accepted diagram also gets a text version, built in PHP, that says the same thing. HTML shows it without JavaScript; the terminal always prints it.
+
+| header | accepted |
+| --- | --- |
+| `flowchart` / `graph` with `TD`, `TB`, `BT`, `LR` or `RL` | Nodes `a`, `a[label]`, `a(label)`, `a{label}`, `a([label])`, `a[(label)]`, `a((label))`; edges ` --> `, ` --- `, ` -.-> `, ` ==> ` with spaces and an optional `\|label\|` right after the arrow; `subgraph id [Title]` ... `end`; `direction` inside a subgraph. |
+| `stateDiagram-v2` | `A --> B` and `A --> B: label`, `[*]`, `state "Label" as id`, `direction`. |
+| `sequenceDiagram` | `participant` / `actor` with `as`, `->>`, `-->>`, `Note over/left of/right of`, `loop`, `alt`/`else`, `opt`, `par`/`and`, `end`. |
+| `xychart-beta` | `title`, `x-axis [a, b]`, a required `y-axis "label" min --> max` that contains every value (bars need a minimum of 0 or less), up to 4 `bar` / `line` series. |
+
+Refused because they run code, fetch, or are drawn wrongly: `%%{init}%%`, `click`, `style`, `classDef`, `class`, `linkStyle`, `:::`, `@{...}` shapes, HTML or markdown in labels, `;` statements, `autonumber`, `activate`, `rect`, `box`, `critical`, `break`, `-x` / `--x` messages, composite states, state notes, horizontal charts, and any other diagram type. Also refused: a group with no node of its own (a node belongs to the group where it is first used).
+
+Limits per diagram: 4 KiB, 150 statements, 60 nodes, 120 edges, labels up to 80 characters. Put details in the text and keep labels short.
+
+The terminal does not draw flowcharts with groups (its layout misplaces them) or drawings wider than the terminal; it shows the text version with the reason. Terminal drawing runs in a restricted Node.js process (read access to the renderer only, 128 MB heap, 5 s per diagram, 8 s per explanation); any failure falls back to the text version.
+
+## Security
+
+Every string in an explanation is untrusted. HTML output escapes it; terminal output strips control and escape sequences. The page has a Content-Security-Policy that blocks all network access and runs only its two hashed inline scripts. The drawn SVG is sanitized to an element allowlist before it is inserted. The renderer bundle is checked against its SHA-256 manifest before it is inlined or executed.
+
+## Third-party code
+
+`resources/visual/mermaid-renderer.js` bundles beautiful-mermaid 1.1.3 (MIT), elkjs 0.11.1 (EPL-2.0) and entities 7.0.1 (BSD-2-Clause). `resources/visual/THIRD_PARTY_NOTICES.md` holds the license texts and where the elkjs source code is available. Every HTML page that contains drawings embeds the same notices. `tools/visual-bundle` rebuilds the bundle reproducibly; it is not part of the distributed package.
+
+## Examples
+
+`examples/decision-explanations/` holds an English and a German explanation of the shared asset root decision (#1440), a minimal one, and one with diagrams the renderer refuses.
