@@ -18,6 +18,9 @@ use voku\AgentLoop\Workflow\HostFinishFindingIdAdapter;
 use voku\AgentLoop\Workflow\HostFrontDoorCommand;
 use voku\AgentLoop\Workflow\ReviewAcknowledgementStore;
 use voku\AgentLoop\Workflow\TaskContractStore;
+use voku\AgentLoop\Workflow\WorkflowCloseReadinessInspector;
+use voku\AgentLoop\Workflow\WorkflowHumanDecisionProjection;
+use voku\AgentLoop\Workflow\WorkflowHumanDecisionService;
 use voku\AgentLoop\Workflow\WorkflowLearningRoot;
 use voku\AgentLoop\Workflow\WorkflowReviewReportReader;
 use voku\AgentSession\Session;
@@ -188,6 +191,100 @@ final class WorkflowFinishFindingTest extends TestCase
         $refused = $this->finish($taskId, ['--format=json', '--finding', $id, '--by', 'another-reviewer']);
         self::assertSame(['Run ' . $run->runId . ' already has a different durable learning decision.'], $this->closeoutFailures($refused));
         self::assertSame($recorded, $this->learningDigests($learningRoot));
+    }
+
+    /**
+     * A legacy Learning decision recorded without its evidence binding (before GH-1252) is projected as decided, and
+     * close readiness refuses it as stale and names `finish --learning ... --by <actor>`. That command records a
+     * decision bound to the current evidence, the store archives the legacy record, and the Run closes.
+     */
+    public function testFinishLearningReplacesALegacyUnboundDecisionAndCloses(): void
+    {
+        $taskId = 'ad-hoc-legacy-learning-001';
+        [$run, $session, $review] = $this->reviewedTask($taskId);
+        self::assertSame([], $this->closeoutFailures($this->finish($taskId, ['--format=json', '--reviewed-report-sha256', $review, '--by', 'fixture-reviewer'])));
+        $store = new RunLearningDecisionStore(WorkflowLearningRoot::forRun($this->root, $run));
+        $legacy = $store->record($run->runId, RunLearningDecisionStatus::NO_DURABLE_LEARNING, 'lars', 'Decision recorded before evidence binding.');
+        self::assertNull($legacy->contractRevision);
+        self::assertNull($legacy->implementationSnapshot);
+
+        $readiness = (new WorkflowCloseReadinessInspector($this->root))->inspect((new TaskContractStore($this->root))->load($taskId), $run, $session);
+        self::assertTrue($readiness->firstFailureIsStaleLearningBinding());
+        self::assertTrue((new WorkflowHumanDecisionService($this->root))->availableActions($taskId)->allows(WorkflowHumanDecisionProjection::RECORD_LEARNING));
+
+        $closed = $this->finish($taskId, ['--format=json', '--learning', 'no_durable_learning', '--by', 'lars']);
+        self::assertSame(0, $closed['exit'], json_encode($closed['payload'], JSON_THROW_ON_ERROR));
+        self::assertTrue($closed['payload']['complete'] ?? false, 'Close readiness no longer reports a stale Learning binding.');
+
+        $decision = $store->find($run->runId);
+        self::assertNotNull($decision);
+        self::assertSame(RunLearningDecisionStatus::NO_DURABLE_LEARNING, $decision->decision);
+        self::assertSame('lars', $decision->decidedBy);
+        self::assertNull($decision->reason);
+        self::assertSame($run->contractRevision, $decision->contractRevision);
+        self::assertNotNull($decision->implementationSnapshot);
+        $archive = glob(dirname($decision->path) . '/archive/' . hash('sha256', $run->runId) . '/*.json');
+        self::assertIsArray($archive);
+        self::assertCount(1, $archive, 'The store archives the legacy decision.');
+        $archived = json_decode((string) file_get_contents($archive[0]), true, 512, JSON_THROW_ON_ERROR);
+        self::assertIsArray($archived);
+        self::assertSame('Decision recorded before evidence binding.', $archived['reason'] ?? null);
+    }
+
+    /** A legacy unbound decision whose fields equal the rerun's is not a rerun: it is replaced and the Run closes. */
+    public function testFinishLearningReplacesAnIdenticalLegacyUnboundDecision(): void
+    {
+        $taskId = 'ad-hoc-legacy-identical-001';
+        [$run, , $review] = $this->reviewedTask($taskId);
+        self::assertSame([], $this->closeoutFailures($this->finish($taskId, ['--format=json', '--reviewed-report-sha256', $review, '--by', 'fixture-reviewer'])));
+        $store = new RunLearningDecisionStore(WorkflowLearningRoot::forRun($this->root, $run));
+        self::assertNull($store->record($run->runId, RunLearningDecisionStatus::NO_DURABLE_LEARNING, 'lars')->implementationSnapshot);
+
+        $closed = $this->finish($taskId, ['--format=json', '--learning', 'no_durable_learning', '--by', 'lars']);
+        self::assertSame(0, $closed['exit'], json_encode($closed['payload'], JSON_THROW_ON_ERROR));
+        self::assertTrue($closed['payload']['complete'] ?? false);
+
+        $decision = $store->find($run->runId);
+        self::assertNotNull($decision);
+        self::assertSame($run->contractRevision, $decision->contractRevision);
+        self::assertNotNull($decision->implementationSnapshot);
+        self::assertCount(1, glob(dirname($decision->path) . '/archive/' . hash('sha256', $run->runId) . '/*.json') ?: []);
+    }
+
+    /** `finish --finding` replaces a legacy unbound Learning decision the same way. */
+    public function testFindingIdFinishReplacesALegacyUnboundDecision(): void
+    {
+        $taskId = 'ad-hoc-legacy-finding-001';
+        [$run, $session, $review] = $this->reviewedTask($taskId);
+        $learningRoot = WorkflowLearningRoot::forRun($this->root, $run);
+        $id = (new FindingCreator())->createValidated(
+            root: $learningRoot,
+            taskId: $taskId,
+            session: $session->id,
+            createdBy: 'fixture-reviewer',
+            scope: ['src/Foo.php'],
+            observation: 'An existing Finding of this Run.',
+            evidence: [['type' => 'runtime_observation', 'summary' => 'Fixture evidence.']],
+            hypothesis: 'finish --finding replaces a legacy unbound decision.',
+            validatedConclusion: 'The legacy decision is archived and a bound one recorded.',
+            confidence: 'high',
+            sensitivity: 'public',
+        )->finding->id;
+        self::assertSame([], $this->closeoutFailures($this->finish($taskId, ['--format=json', '--reviewed-report-sha256', $review, '--by', 'fixture-reviewer'])));
+        $store = new RunLearningDecisionStore($learningRoot);
+        self::assertNull($store->record($run->runId, RunLearningDecisionStatus::NO_DURABLE_LEARNING, 'lars')->contractRevision);
+
+        $closed = $this->finish($taskId, ['--format=json', '--finding', $id, '--by', 'lars']);
+        self::assertSame(0, $closed['exit'], json_encode($closed['payload'], JSON_THROW_ON_ERROR));
+        self::assertTrue($closed['payload']['complete'] ?? false);
+
+        $decision = $store->find($run->runId);
+        self::assertNotNull($decision);
+        self::assertSame(RunLearningDecisionStatus::FINDINGS_RECORDED, $decision->decision);
+        self::assertSame([$id], $decision->findingIds);
+        self::assertSame($run->contractRevision, $decision->contractRevision);
+        self::assertNotNull($decision->implementationSnapshot);
+        self::assertCount(1, glob(dirname($decision->path) . '/archive/' . hash('sha256', $run->runId) . '/*.json') ?: []);
     }
 
     /**

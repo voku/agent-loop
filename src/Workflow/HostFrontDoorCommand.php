@@ -24,6 +24,8 @@ use voku\AgentLoop\Run\GovernedRunStore;
 use voku\AgentLoop\Run\CanonicalJson;
 use voku\AgentLoop\Run\RunManifest;
 use voku\AgentLoop\Run\RunManifestProjector;
+use voku\AgentLoop\Run\RunRetirementStore;
+use voku\AgentLoop\Run\RunVerificationReceiptStore;
 use voku\AgentLoop\Run\RunPolicyEvaluation;
 use voku\AgentLoop\Run\RunPolicyEvaluator;
 use voku\AgentRecallCompiler\CompileRequest;
@@ -1339,7 +1341,18 @@ final readonly class HostFrontDoorCommand
             return false;
         }
         $recorded = (new RunLearningDecisionStore(WorkflowLearningRoot::forRun($this->rootPath, $run)))->find($run->runId);
-        if ($recorded === null) {
+        // On an open Run, a legacy decision recorded without its evidence binding (before GH-1252) is not recorded for
+        // the current evidence: the decision service records the new one and the store archives the legacy record.
+        // A Run with its own verification receipt (closed) or retirement keeps the decision it concluded with.
+        if (
+            $recorded === null
+            || (
+                $recorded->contractRevision === null
+                && $recorded->implementationSnapshot === null
+                && (new RunVerificationReceiptStore($this->rootPath))->find($run->taskId)?->runId !== $run->runId
+                && (new RunRetirementStore($this->rootPath))->findForRun($run) === null
+            )
+        ) {
             return false;
         }
         $findingIds = array_values(array_unique(array_map('trim', $findingIds)));
