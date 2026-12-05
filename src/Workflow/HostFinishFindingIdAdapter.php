@@ -8,11 +8,8 @@ use InvalidArgumentException;
 use Throwable;
 use voku\AgentKanban\ExternalIssue\ExternalIssueProvider;
 use voku\AgentLoop\Cli\OptionTokens;
-use voku\AgentLoop\ProjectLayout;
-use voku\AgentLoop\Run\GovernedRunStore;
 use voku\AgentLoop\Run\RunManifestProjector;
 use voku\AgentLoop\Run\RunPolicyEvaluator;
-use voku\AgentSession\SessionStore;
 
 /**
  * Bridges existing durable Finding ids into the host-facing finish command.
@@ -95,23 +92,10 @@ final readonly class HostFinishFindingIdAdapter
                 return $preparation['exit'];
             }
 
-            $contract = (new TaskContractStore($this->rootPath))->load($taskId->value);
-            $run = (new GovernedRunStore($this->rootPath))->find($taskId->value)
-                ?? throw new InvalidArgumentException('agent-loop finish requires a governed Run.');
-            if ($contract->status !== TaskContract::APPROVED || $contract->revision !== $run->contractRevision) {
-                throw new InvalidArgumentException('agent-loop finish requires the governed Run to match the current approved Contract.');
-            }
-
-            $session = (new SessionStore())->load((new ProjectLayout($this->rootPath))->sessionsRoot(), $run->sessionId);
-            if ($session->taskId !== $taskId->value) {
-                throw new InvalidArgumentException('Governed Run Session belongs to another task.');
-            }
-
-            (new WorkflowLearningRecorder($this->rootPath))->record(
-                run: $run,
-                contract: $contract,
-                session: $session,
-                decisionValue: 'findings_recorded',
+            // The human-decision owner records it, so its task-validity gate holds here too.
+            (new WorkflowHumanDecisionService($this->rootPath))->recordLearning(
+                taskId: $taskId->value,
+                decision: 'findings_recorded',
                 decidedBy: $by,
                 reason: $reason,
                 followUpRef: $followUpRef,

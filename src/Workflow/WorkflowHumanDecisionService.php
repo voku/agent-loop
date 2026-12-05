@@ -17,6 +17,7 @@ use voku\AgentLoop\GitWorkTree;
 use voku\AgentLoop\ProjectLayout;
 use voku\AgentLoop\Run\GovernedRun;
 use voku\AgentLoop\Run\GovernedRunStore;
+use voku\AgentLoop\Run\RunManifest;
 use voku\AgentLoop\Run\RunManifestProjector;
 use voku\AgentLoop\Run\RunManifestTransitionWriter;
 use voku\AgentLoop\Run\RunRetirement;
@@ -60,7 +61,12 @@ final readonly class WorkflowHumanDecisionService
             return new WorkflowHumanDecisionProjection($task->value, [], null);
         }
 
-        $manifest = (new RunManifestProjector($this->rootPath))->project($task->value);
+        // While the board no longer wants the task (#1478), no review or Learning judgment is recordable:
+        // the task-validity decision comes first, for every caller of this owner.
+        $manifest = $this->manifestWithoutTaskValidityBlocker($task->value);
+        if ($manifest === null) {
+            return new WorkflowHumanDecisionProjection($task->value, [], null);
+        }
         $reviewState = $manifest->references['review']['state'] ?? null;
         if ($reviewState === 'unacknowledged') {
             $review = (new WorkflowReviewReportReader($this->rootPath))->read($task->value);
@@ -256,6 +262,14 @@ final readonly class WorkflowHumanDecisionService
         );
     }
 
+    /**
+     * Acknowledge the exact current blind-spot report. `finish --reviewed-report-sha256` and the fast-path
+     * auto-review record through this method.
+     *
+     * Acknowledging a report that is already acknowledged repeats a recorded decision: the store returns that
+     * acknowledgement unchanged for the same actor and recorder and refuses another one. Nothing is recorded
+     * while a task-validity condition holds.
+     */
     public function acknowledgeReview(
         string $taskId,
         string $reportSha256,
@@ -269,9 +283,12 @@ final readonly class WorkflowHumanDecisionService
 
         $available = $this->availableActions($task->value);
         if (
-            !$available->allows(WorkflowHumanDecisionProjection::ACKNOWLEDGE_REVIEW)
-            || $available->reviewReportSha256 === null
-            || !hash_equals($available->reviewReportSha256, $reportSha256)
+            (
+                !$available->allows(WorkflowHumanDecisionProjection::ACKNOWLEDGE_REVIEW)
+                || $available->reviewReportSha256 === null
+                || !hash_equals($available->reviewReportSha256, $reportSha256)
+            )
+            && !$this->repeatsRecordedJudgment($task->value, false)
         ) {
             throw new RuntimeException('Review acknowledgement is not available for that exact current report.');
         }
@@ -303,6 +320,12 @@ final readonly class WorkflowHumanDecisionService
     }
 
     /**
+     * Record the Run's Learning disposition. `finish --learning`, `finish --finding` and the fast-path auto-close
+     * record through this method.
+     *
+     * Recording a decision that is already recorded repeats it: the Learning store returns the identical decision
+     * unchanged and refuses a different one. Nothing is recorded while a task-validity condition holds.
+     *
      * @param ?string $reason optional context, as `finish --learning-reason` is
      * @param list<FinishFindingInput> $findingInputs
      * @param list<string> $findingIds existing Finding ids, as `finish --finding` records them
@@ -317,7 +340,10 @@ final readonly class WorkflowHumanDecisionService
         array $findingIds = [],
     ): RunLearningDecision {
         $task = new WorkflowTaskId($taskId);
-        if (!$this->availableActions($task->value)->allows(WorkflowHumanDecisionProjection::RECORD_LEARNING)) {
+        if (
+            !$this->availableActions($task->value)->allows(WorkflowHumanDecisionProjection::RECORD_LEARNING)
+            && !$this->repeatsRecordedJudgment($task->value, true)
+        ) {
             throw new RuntimeException('Learning disposition is not a currently available human action.');
         }
 
@@ -374,6 +400,31 @@ final readonly class WorkflowHumanDecisionService
             'implementation_changed' => throw new RuntimeException('implementation changed after post-execution evidence was evaluated; session was not closed.'),
             default => throw new RuntimeException('Close refused risk acceptance: ' . $result['outcome'] . '.'),
         };
+    }
+
+    /** The projected manifest of the task, or null while it carries a task-validity blocker (#1478). */
+    private function manifestWithoutTaskValidityBlocker(string $taskId): ?RunManifest
+    {
+        $manifest = (new RunManifestProjector($this->rootPath))->project($taskId);
+
+        return TaskValidity::blocks($manifest->disagreements) ? null : $manifest;
+    }
+
+    /**
+     * Whether the judgment is no longer pending because it is already recorded for the current evidence: the
+     * review is acknowledged and, for Learning, the decision is current. The owning store then answers a repeat.
+     */
+    private function repeatsRecordedJudgment(string $taskId, bool $learning): bool
+    {
+        if ((new TaskContractStore($this->rootPath))->find($taskId)?->hasNonReservedApproval() !== true) {
+            return false;
+        }
+        $manifest = $this->manifestWithoutTaskValidityBlocker($taskId);
+        if ($manifest === null || !in_array($manifest->references['review']['state'] ?? null, ['ok', 'warn'], true)) {
+            return false;
+        }
+
+        return !$learning || ($manifest->references['learning']['state'] ?? null) === 'decided';
     }
 
     /** @return array{0: TaskContract, 1: GovernedRun, 2: Session} */

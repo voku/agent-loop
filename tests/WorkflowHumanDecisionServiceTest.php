@@ -633,6 +633,36 @@ final class WorkflowHumanDecisionServiceTest extends TestCase
         }
     }
 
+    public function testARepeatedJudgmentKeepsTheRecordedOneAndADifferentOneIsRefusedByItsStore(): void
+    {
+        $root = $this->root('judgment-repeat');
+
+        try {
+            [$run, , $sha256] = $this->governedRunWithReview($root, 'ok');
+            $service = new WorkflowHumanDecisionService($root);
+            $acknowledged = $service->acknowledgeReview('ABC-123', $sha256, 'lars', 'agent-ui');
+            $decided = $service->recordLearning('ABC-123', 'no_durable_learning', 'lars', null);
+            $acknowledgement = (new ReviewAcknowledgementStore($root))->path('ABC-123');
+            $learning = (new RunLearningDecisionStore($root . '/.agent-loop/learning'))->path($run->runId);
+            $bytes = [file_get_contents($acknowledgement), file_get_contents($learning)];
+            self::assertSame([], $service->availableActions('ABC-123')->actions, 'both judgments are recorded');
+
+            // As `finish` rerun with the same flags: the owner stores return the recorded decisions unchanged.
+            self::assertEquals($acknowledged, $service->acknowledgeReview('ABC-123', $sha256, 'lars', 'agent-ui'));
+            self::assertEquals($decided, $service->recordLearning('ABC-123', 'no_durable_learning', 'lars', null));
+
+            try {
+                $service->acknowledgeReview('ABC-123', $sha256, 'mia');
+                self::fail('Another actor cannot replace the recorded acknowledgement.');
+            } catch (RuntimeException $exception) {
+                self::assertSame('The current review report is already acknowledged by lars.', $exception->getMessage());
+            }
+            self::assertSame($bytes, [file_get_contents($acknowledgement), file_get_contents($learning)]);
+        } finally {
+            $this->removeDirectory($root);
+        }
+    }
+
     public function testLearningThroughTheEmbeddingApiRecordsExistingFindingIdsWithoutAReason(): void
     {
         $root = $this->root('learning-finding-ids');
