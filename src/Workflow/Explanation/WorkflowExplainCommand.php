@@ -1,0 +1,287 @@
+<?php
+
+declare(strict_types=1);
+
+namespace voku\AgentLoop\Workflow\Explanation;
+
+use RuntimeException;
+use Throwable;
+use voku\AgentLoop\Init\InitConfigLoader;
+use voku\AgentLoop\Presentation\Mermaid\NodeMermaidAsciiRenderer;
+use voku\AgentLoop\Presentation\TerminalText;
+use voku\AgentLoop\ProjectLayout;
+use voku\AgentLoop\RecallOutputRoot;
+use voku\AgentLoop\Workflow\WorkflowTaskId;
+
+/**
+ * "workflow explain": present an agent-written explanation of the pending
+ * human decision as offline HTML, terminal text or JSON.
+ *
+ * Presentation only. It records nothing, approves nothing and adds no gate:
+ * the pending decision and its commands come from the decision projector at
+ * the moment of rendering, and the explanation is checked against it.
+ */
+final readonly class WorkflowExplainCommand
+{
+    private const array FORMATS = ['html', 'text', 'json'];
+
+    /** @param string $stdin where "--from -" reads from */
+    public function __construct(
+        private string $rootPath,
+        private ?NodeMermaidAsciiRenderer $drawer = new NodeMermaidAsciiRenderer(),
+        private string $stdin = 'php://stdin',
+    ) {
+    }
+
+    /** @param list<string> $args */
+    public function run(array $args): int
+    {
+        try {
+            $options = $this->parse($args);
+            $taskId = (new WorkflowTaskId($options['task']))->value;
+            if ($options['template']) {
+                echo json_encode($this->template($taskId), JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE) . "\n";
+
+                return 0;
+            }
+
+            try {
+                $explanation = DecisionExplanation::fromJson($this->readSource($options['from'] ?? ''));
+            } catch (DecisionExplanationInvalid $invalid) {
+                return $this->invalid($invalid, $options['format']);
+            }
+            if ($explanation->decision !== null && $explanation->decision['task_id'] !== $taskId) {
+                throw new RuntimeException('The explanation is for task ' . $explanation->decision['task_id'] . ', not ' . $taskId . '.');
+            }
+            $binding = DecisionBinding::resolve($explanation->decision, DecisionBinding::pendingDecision($this->rootPath, $taskId));
+
+            return match ($options['format']) {
+                'text' => $this->text($taskId, $explanation, $binding, $options),
+                'json' => $this->json($taskId, $explanation, $binding),
+                default => $this->html($taskId, $explanation, $binding),
+            };
+        } catch (Throwable $exception) {
+            // Messages can quote untrusted input: strip control, escape and bidi characters before they reach the terminal.
+            fwrite(STDERR, '[FAIL] workflow explain: ' . TerminalText::line($exception->getMessage()) . "\n");
+
+            return 1;
+        }
+    }
+
+    /** @return array<string, mixed> a fillable document bound to the decision that is pending now */
+    public function template(string $taskId): array
+    {
+        $pending = DecisionBinding::pendingDecision($this->rootPath, $taskId);
+        $view = DecisionBinding::resolve(null, $pending);
+        $card = $view->cardView();
+        $policy = (new InitConfigLoader($this->rootPath))->load((new ProjectLayout($this->rootPath))->configPath());
+
+        return [
+            '_guide' => 'Fill in title, summary and blocks, delete what you do not need, then run: agent-loop workflow explain ' . $taskId . ' --from <file>. '
+                . 'Keep verified facts, assumptions and unknowns apart; every fact needs evidence a developer can check. '
+                . 'A preference is optional advisory text: add one only when the evidence supports it. See docs/workflow/decision-explanations.md.',
+            '_policy' => [
+                'human_explanations' => $policy['interaction']['human_explanations'],
+                'meaning' => 'ask: offer an explanation and write it only when the developer wants one; always: write one for each decision; never: do not write one unless asked.',
+            ],
+            '_pending' => $pending === null ? null : [
+                'type' => $view->pendingView()?->text('type'),
+                'action' => $view->pendingView()?->text('action'),
+                'title' => $card?->optional('title'),
+            ],
+            'schema' => DecisionExplanation::SCHEMA,
+            'language' => $card?->optional('language') ?? 'en',
+            'title' => '',
+            'summary' => '',
+            'decision' => $pending === null ? null : [
+                'task_id' => $taskId,
+                'type' => $view->pendingView()?->text('type') ?? '',
+                'subject_digest' => DecisionBinding::subjectDigest($pending),
+            ],
+            'blocks' => [
+                ['kind' => 'facts', 'items' => [['statement' => '', 'basis' => 'code', 'evidence' => ['path/to/file.php:42']]]],
+                ['kind' => 'unknowns', 'items' => [['statement' => '', 'blocking' => false]]],
+                ['kind' => 'diagram', 'title' => '', 'mermaid' => "flowchart LR\n  a[Before] --> b[After]", 'evidence' => []],
+                ['kind' => 'alternatives', 'items' => [
+                    ['id' => 'option-a', 'label' => '', 'summary' => '', 'consequences' => [], 'evidence' => []],
+                    ['id' => 'option-b', 'label' => '', 'summary' => '', 'consequences' => [], 'evidence' => []],
+                ]],
+            ],
+        ];
+    }
+
+    /** @param array{width: int|null, diagrams: string} $options */
+    private function text(string $taskId, DecisionExplanation $explanation, DecisionBinding $binding, array $options): int
+    {
+        $columns = getenv('COLUMNS');
+        $fromEnvironment = is_string($columns) ? filter_var($columns, FILTER_VALIDATE_INT) : false;
+        $width = $options['width'] ?? ($fromEnvironment === false ? 80 : $fromEnvironment);
+        $drawer = $options['diagrams'] === 'text' ? null : $this->drawer;
+        echo (new DecisionExplanationTextRenderer($drawer))->render($taskId, $explanation, $binding, $width);
+
+        return 0;
+    }
+
+    private function html(string $taskId, DecisionExplanation $explanation, DecisionBinding $binding): int
+    {
+        $generatedAt = gmdate('Y-m-d\TH:i:s\Z');
+        $html = DecisionExplanationHtmlRenderer::fromPackageResources()->render($taskId, $explanation, $binding, $generatedAt);
+        $path = (new ProjectLayout($this->rootPath))->stateRoot() . '/explanations/' . $taskId . '/' . substr(hash('sha256', $html), 0, 12) . '.html';
+        $directory = dirname($path);
+        if (!is_dir($directory) && !mkdir($directory, 0o775, true) && !is_dir($directory)) {
+            throw new RuntimeException('Unable to create the explanation directory: ' . $directory);
+        }
+        if (file_put_contents($path, $html) === false) {
+            throw new RuntimeException('Unable to write the explanation: ' . $path);
+        }
+
+        $marker = $binding->isCurrent() ? '[OK]' : '[WARN]';
+        echo $marker . ' workflow explain: ' . $binding->status . ' - ' . $binding->reason . "\n";
+        echo '[OK] workflow explain: wrote ' . RecallOutputRoot::relativeTo($this->rootPath, $path) . "\n";
+        $absolute = realpath($path);
+        echo '      open: file://' . str_replace(' ', '%20', $absolute === false ? $path : $absolute) . "\n";
+        echo '      The page is presentation only; decide through the commands it shows from agent-loop.' . "\n";
+
+        return 0;
+    }
+
+    private function json(string $taskId, DecisionExplanation $explanation, DecisionBinding $binding): int
+    {
+        // "block" indexes explanation.blocks as emitted below, which leaves out a withheld preference.
+        $diagrams = [];
+        $position = 0;
+        foreach ($explanation->views() as $index => $block) {
+            if ($block->kind() === 'preference' && !$binding->isCurrent()) {
+                continue;
+            }
+            $diagram = $explanation->diagrams[$index] ?? null;
+            if ($diagram !== null) {
+                $diagrams[] = ['block' => $position, 'type' => $diagram->type, 'valid' => $diagram->isValid(), 'errors' => $diagram->errorMessages(), 'outline' => $diagram->outline];
+            }
+            $position++;
+        }
+        $payload = [
+            'schema_version' => '1.0',
+            'command' => 'workflow explain',
+            'task_id' => $taskId,
+            'authority' => 'none',
+            'binding' => $binding->toArray(),
+        ] + ($binding->isCurrent() ? [] : [
+            'warning' => strtoupper($binding->status) . ': do not decide based on this explanation. ' . $binding->reason . ' Its preference is withheld; run "agent-loop enter ' . $taskId . '" for the current decision.',
+        ]) + [
+            'explanation_digest' => $explanation->digest(),
+            'explanation' => $explanation->toArray($binding->isCurrent()),
+            'preference_withheld' => !$binding->isCurrent() && $explanation->preference() !== null,
+            'diagrams' => $diagrams,
+        ];
+
+        echo json_encode($payload, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE | JSON_THROW_ON_ERROR) . "\n";
+
+        return 0;
+    }
+
+    private function invalid(DecisionExplanationInvalid $invalid, string $format): int
+    {
+        $errors = array_map(TerminalText::line(...), $invalid->errors);
+        if ($format === 'json') {
+            echo json_encode(['schema_version' => '1.0', 'command' => 'workflow explain', 'valid' => false, 'errors' => $errors], JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE) . "\n";
+        } else {
+            fwrite(STDERR, '[FAIL] workflow explain: the explanation document is invalid:' . "\n");
+            foreach ($errors as $error) {
+                fwrite(STDERR, '  - ' . $error . "\n");
+            }
+        }
+
+        return 2;
+    }
+
+    private function readSource(string $from): string
+    {
+        if ($from === '-') {
+            $content = file_get_contents($this->stdin, false, null, 0, DecisionExplanation::MAX_BYTES + 1);
+        } else {
+            if (!is_file($from)) {
+                throw new RuntimeException('No explanation file at ' . $from . '.');
+            }
+            $size = filesize($from);
+            if ($size !== false && $size > DecisionExplanation::MAX_BYTES) {
+                throw new RuntimeException('The explanation file is larger than ' . DecisionExplanation::MAX_BYTES . ' bytes.');
+            }
+            $content = file_get_contents($from, false, null, 0, DecisionExplanation::MAX_BYTES + 1);
+        }
+        if (!is_string($content)) {
+            throw new RuntimeException('Unable to read the explanation from ' . $from . '.');
+        }
+
+        return $content;
+    }
+
+    /**
+     * @param list<string> $args
+     * @return array{task: string, template: bool, from: string|null, format: string, width: int|null, diagrams: string}
+     */
+    private function parse(array $args): array
+    {
+        $options = ['task' => '', 'template' => false, 'from' => null, 'format' => 'html', 'width' => null, 'diagrams' => 'auto'];
+        $formatGiven = false;
+        for ($i = 0; $i < count($args); $i++) {
+            $arg = $args[$i];
+            $value = null;
+            if (str_starts_with($arg, '--') && str_contains($arg, '=')) {
+                [$arg, $value] = explode('=', $arg, 2);
+            }
+            $next = function () use (&$i, $args, $arg, &$value): string {
+                if ($value !== null) {
+                    return $value;
+                }
+                $i++;
+                if (!isset($args[$i])) {
+                    throw new RuntimeException($arg . ' needs a value.');
+                }
+
+                return $args[$i];
+            };
+            switch ($arg) {
+                case '--template':
+                    $options['template'] = true;
+                    break;
+                case '--from':
+                    $options['from'] = $next();
+                    break;
+                case '--format':
+                    $options['format'] = $next();
+                    $formatGiven = true;
+                    break;
+                case '--width':
+                    $width = filter_var($next(), FILTER_VALIDATE_INT, ['options' => ['min_range' => 40, 'max_range' => 200]]);
+                    if ($width === false) {
+                        throw new RuntimeException('--width must be a number from 40 to 200.');
+                    }
+                    $options['width'] = $width;
+                    break;
+                case '--diagrams':
+                    $options['diagrams'] = $next();
+                    if (!in_array($options['diagrams'], ['auto', 'text'], true)) {
+                        throw new RuntimeException('--diagrams must be auto or text.');
+                    }
+                    break;
+                default:
+                    if (str_starts_with($arg, '-') || $options['task'] !== '') {
+                        throw new RuntimeException('Unknown argument ' . $arg . '. Usage: agent-loop workflow explain <task-id> --template | --from <file|-> [--format html|text|json] [--width N] [--diagrams auto|text]');
+                    }
+                    $options['task'] = $arg;
+            }
+        }
+        if (!in_array($options['format'], self::FORMATS, true)) {
+            throw new RuntimeException('--format must be html, text or json.');
+        }
+        if ($options['template'] === ($options['from'] !== null)) {
+            throw new RuntimeException('Give either --template (print a document to fill in) or --from <file|-> (present a filled-in document).');
+        }
+        if ($options['template'] && $formatGiven && $options['format'] !== 'json') {
+            throw new RuntimeException('--template prints JSON only.');
+        }
+
+        return $options;
+    }
+}

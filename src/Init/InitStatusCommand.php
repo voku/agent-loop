@@ -46,7 +46,7 @@ final readonly class InitStatusCommand
         $config = (new InitConfigLoader($this->rootPath))->load(
             $requestedConfig ?? (is_file($canonicalConfig) ? $layout->display($canonicalConfig) : null),
         );
-        foreach ($config['warnings'] as $warning) {
+        foreach ([...$config['warnings'], ...$config['agent_skills_ignored'], ...$config['agent_skills_missing']] as $warning) {
             echo $warning . "\n";
         }
 

@@ -1,0 +1,21 @@
+{
+    "id": "finding.2026-12-05.80e7b1",
+    "task_id": "GH-1497",
+    "session": "manual:finding.2026-12-05.80e7b1",
+    "created_at": "2026-12-05T21:36:07+00:00",
+    "created_by": "claude-code",
+    "scope": [],
+    "observation": "History investigation of merge 019f5a29 (#1497) found nothing with the investigate skill's default commands: a path-limited git log/pickaxe without --follow printed nothing for 4 of the 5 reverted files because the merge was TREESAME to ^1 there; plain log and pickaxe do not diff merges; an unfiltered git log -m -S from main returned 24 hits with the culprit 15th; git show --remerge-diff printed 0 lines for the reverted files. Three successive independent reviews of GH-1497 each found a further wrong or incomplete history claim in the builder's guidance, verified by executing it on the real history.",
+    "evidence": [
+        {
+            "type": "human_report",
+            "summary": "voku/agent-loop#1497 (revision matrix, history-command table); commit a4b8693b on branch ccr-6a84e692-b7gokm (Contract GH-1497 r1); GH-1497 pipeline review records (blind-spot attempts 1-2 and correctness attempt 5 changes_required)"
+        }
+    ],
+    "hypothesis": "Merge-dropped changes are invisible to Git's default history views (history simplification, no merge diffs, remerge-diff only measuring deviation from the automatic merge), and plausible explanations of Git behaviour are often wrong until executed. Investigation guidance should use git log -m filtered by literal presence, --full-history or merge-base --is-ancestor, and both parent diffs, and every history claim should be checked by running it.",
+    "validated_conclusion": null,
+    "confidence": "low",
+    "validation_status": "unverified",
+    "status": "candidate",
+    "sensitivity": "internal"
+}

@@ -263,8 +263,11 @@ final readonly class TaskValidity
         return $open;
     }
 
-    /** A retired Run, or one with final verification evidence, which `workflow retire` refuses to retire. */
-    private static function runEnded(string $rootPath, GovernedRun $run): bool
+    /**
+     * The authoritative rule for whether a governed Run ended: it is retired, or holds its own final verification
+     * evidence, which `workflow retire` refuses to retire. TaskContractStore::runStillOpenFor() reuses it.
+     */
+    public static function runEnded(string $rootPath, GovernedRun $run): bool
     {
         return (new RunRetirementStore($rootPath))->findForRun($run) !== null
             || (new RunVerificationReceiptStore($rootPath))->find($run->taskId)?->runId === $run->runId;

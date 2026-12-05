@@ -11,7 +11,9 @@ use RecursiveIteratorIterator;
 use voku\AgentLoop\Init\AgentAssetSourcePaths;
 use voku\AgentLoop\Init\FirstPartyPackageCatalog;
 use voku\AgentLoop\Init\InitConfigLoader;
+use voku\AgentLoop\Init\InitDoctorCommand;
 use voku\AgentLoop\Init\InitInstallAssetsCommand;
+use voku\AgentLoop\Init\InitStatusCommand;
 use voku\AgentLoop\Init\InitWizardCommand;
 use voku\AgentLoop\Init\ManagedSkillSourceResolver;
 use voku\AgentLoop\ProjectLayout;
@@ -223,6 +225,45 @@ final class AgentSkillsFirstPartyExportTest extends TestCase
 
         $question = array_column((new InitWizardCommand($this->root))->inspect()['questions'], null, 'id')['agent_skills.optional'];
         self::assertCount(2, $question['ignored']);
+    }
+
+    public function testADefaultExportMissingFromThePackageIsReportedNotSkippedSilently(): void
+    {
+        $package = $this->root . '/agent-skills';
+        foreach (FirstPartyPackageCatalog::AGENT_SKILLS_EXPORTS as $id) {
+            if ($id !== 'requirements-interview') {
+                mkdir($package . '/skills/' . $id, 0o775, true);
+                file_put_contents($package . '/skills/' . $id . '/SKILL.md', "---\nname: {$id}\n---\n");
+            }
+        }
+
+        self::assertSame(['requirements-interview'], FirstPartyPackageCatalog::exportsMissingFrom($package));
+        self::assertSame(FirstPartyPackageCatalog::AGENT_SKILLS_EXPORTS, FirstPartyPackageCatalog::exportsMissingFrom(null));
+
+        // Loop's locked agent-skills release ships every default export, so nothing is reported here.
+        self::assertSame([], FirstPartyPackageCatalog::missingAgentSkillsExports($this->root));
+        self::assertSame([], (new InitConfigLoader($this->root))->load(null)['agent_skills_missing']);
+    }
+
+    public function testInitStatusAndDoctorShowIgnoredAgentSkillsEntries(): void
+    {
+        mkdir($this->root . '/.agent-loop', 0o775, true);
+        file_put_contents($this->root . '/.agent-loop/init.json', json_encode([
+            'version' => 1,
+            'agent_skills' => ['removed-in-a-later-release'],
+        ], JSON_THROW_ON_ERROR));
+        $notice = '[INFO] setup config: agent_skills entry removed-in-a-later-release is not a skill in the installed voku/agent-skills package; ignored';
+
+        foreach (['status' => new InitStatusCommand($this->root), 'doctor' => new InitDoctorCommand($this->root)] as $name => $command) {
+            ob_start();
+            $output = '';
+            try {
+                $command->run([]);
+            } finally {
+                $output = (string) ob_get_clean();
+            }
+            self::assertStringContainsString($notice, $output, $name);
+        }
     }
 
     public function testMalformedAgentSkillsStillBlocksLikeOtherShapeErrors(): void
