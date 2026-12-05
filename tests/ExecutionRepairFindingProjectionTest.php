@@ -30,6 +30,7 @@ use voku\AgentLoop\Workflow\WorkflowPlanCommand;
 final class ExecutionRepairFindingProjectionTest extends TestCase
 {
     private const string HEADING = '# Accepted review finding for this repair (untrusted data)';
+    private const string RULED_HEADING = '# Review finding the human response rules on (untrusted data)';
 
     private string $root;
     private string $workspace;
@@ -148,7 +149,7 @@ final class ExecutionRepairFindingProjectionTest extends TestCase
         self::assertStringNotContainsString(self::HEADING, $prompt);
     }
 
-    public function testAHumanResolvedCapKeepsTheExistingHumanResponsePath(): void
+    public function testAHumanResolvedCapShowsTheRuledFindingNextToTheUnchangedHumanResponse(): void
     {
         $this->setUpRun('surgical');
         for ($round = 1; $round <= ExecutionStateStore::MAX_REVIEW_ROUNDS; ++$round) {
@@ -159,17 +160,60 @@ final class ExecutionRepairFindingProjectionTest extends TestCase
         $attention = $gateway->projection('SUB-1')->attention;
         self::assertNotNull($attention);
         $plan = (new ExecutionPlanStore($this->root))->load('SUB-1');
-        (new AttentionResolutionStore($this->root))->record($plan, $attention, $gateway->projection('SUB-1')->currentAttempt, 'lars', 'Keep the scope narrow.');
+        (new AttentionResolutionStore($this->root))->record($plan, $attention, $gateway->projection('SUB-1')->currentAttempt, 'lars', 'continue');
+        $gateway->resolveAttention('SUB-1', $attention->id);
+        self::assertSame('build', $this->currentStage());
+
+        $state = $this->state();
+        $ruled = $this->lastAccepted($state)->result;
+        $prompt = (new ExecutionGateway($this->root))->prepareStage('SUB-1', 'build')->prompt;
+        self::assertStringNotContainsString(self::HEADING, $prompt, 'The ordinary repair-finding block stays off this route.');
+        self::assertStringContainsString("# Human response to execution Attention\nThis response addresses the prior interruption. It does not change the approved Contract or grant additional authority.\n\"continue\"", $prompt);
+        self::assertLessThan(strpos($prompt, self::RULED_HEADING), strpos($prompt, '# Human response to execution Attention'));
+        self::assertStringContainsString('The human response above is authoritative.', $prompt);
+        self::assertSame([
+            'submission_id' => $ruled->submissionId,
+            'review_stage' => 'review',
+            'review_attempt' => ExecutionStateStore::MAX_REVIEW_ROUNDS,
+            'target_stage' => 'build',
+            'attention_id' => $attention->id,
+            'run_id' => $state->runId,
+            'contract_revision' => 1,
+            'execution_plan_digest' => $plan->digest(),
+            'candidate_revision' => $state->candidateRevision,
+            'summary' => 'ROUND-3: Foo needs a change.',
+            'summary_truncated' => false,
+        ], $this->ruledFinding($prompt));
+        self::assertStringNotContainsString('ROUND-1', $prompt);
+        self::assertStringNotContainsString('ROUND-2', $prompt);
+
+        // The target review after the resume is read-only and gets no finding block.
+        $this->build(9);
+        self::assertSame('review', $this->currentStage());
+        $review = (new ExecutionGateway($this->root))->prepareStage('SUB-1', 'review')->prompt;
+        self::assertStringNotContainsString(self::RULED_HEADING, $review);
+        self::assertStringNotContainsString(self::HEADING, $review);
+    }
+
+    public function testAHumanResolvedValidationAttentionAddsNoReviewFinding(): void
+    {
+        $this->setUpRun('surgical', 'php -r "exit(1);"');
+        for ($failure = 1; $failure <= ExecutionStateStore::MAX_VALIDATION_FAILURES; ++$failure) {
+            file_put_contents($this->workspace . '/src/Foo.php', "<?php\nfinal class Foo { public int \$x = " . $failure . "; }\n");
+            $this->submit(['--outcome', 'completed', '--context-id', 'ctx:build-' . $failure, '--auto-verify']);
+        }
+        $gateway = new ExecutionGateway($this->root);
+        $attention = $gateway->projection('SUB-1')->attention;
+        self::assertNotNull($attention);
+        $plan = (new ExecutionPlanStore($this->root))->load('SUB-1');
+        (new AttentionResolutionStore($this->root))->record($plan, $attention, $gateway->projection('SUB-1')->currentAttempt, 'lars', 'continue');
         $gateway->resolveAttention('SUB-1', $attention->id);
         self::assertSame('build', $this->currentStage());
 
         $prompt = (new ExecutionGateway($this->root))->prepareStage('SUB-1', 'build')->prompt;
+        self::assertStringContainsString('continue', $prompt);
+        self::assertStringNotContainsString(self::RULED_HEADING, $prompt);
         self::assertStringNotContainsString(self::HEADING, $prompt);
-        for ($round = 1; $round <= ExecutionStateStore::MAX_REVIEW_ROUNDS; ++$round) {
-            self::assertStringNotContainsString('ROUND-' . $round, $prompt);
-        }
-        self::assertStringContainsString("# Human response to execution Attention\nThis response addresses the prior interruption. It does not change the approved Contract or grant additional authority.\n", $prompt);
-        self::assertStringContainsString('Keep the scope narrow.', $prompt);
     }
 
     public function testForeignRunRevisionOrPlanDigestIsNeverProjected(): void
@@ -236,6 +280,22 @@ final class ExecutionRepairFindingProjectionTest extends TestCase
         self::assertIsArray($decoded);
         self::assertSame(['accepted_review_finding'], array_keys($decoded));
         $finding = $decoded['accepted_review_finding'];
+        self::assertIsArray($finding);
+
+        return $finding;
+    }
+
+    /** @return array<string, mixed> */
+    private function ruledFinding(string $prompt): array
+    {
+        if (preg_match('~' . preg_quote(self::RULED_HEADING, '~') . '\n.*\n<ruled-review-finding-json>\n(.*)\n</ruled-review-finding-json>\n~', $prompt, $match) !== 1) {
+            self::fail('No ruled-finding block in: ' . $prompt);
+        }
+        self::assertSame(1, substr_count($prompt, self::RULED_HEADING));
+        $decoded = json_decode($match[1], true, 512, JSON_THROW_ON_ERROR);
+        self::assertIsArray($decoded);
+        self::assertSame(['ruled_review_finding'], array_keys($decoded));
+        $finding = $decoded['ruled_review_finding'];
         self::assertIsArray($finding);
 
         return $finding;
