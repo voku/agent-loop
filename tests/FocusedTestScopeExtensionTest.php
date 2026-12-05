@@ -325,7 +325,12 @@ final class FocusedTestScopeExtensionTest extends TestCase
         self::assertSame(TaskContract::CANDIDATE, $contracts->load(self::TASK)->status);
     }
 
-    public function testCarryIsRefusedAfterTheRunWasClosed(): void
+    /**
+     * #1482: a Session marked done is working memory, not the end of the governed Run. Without the Run's own
+     * verification receipt or a retirement the Run is still open (TaskValidity::runEnded()), so the focused-test
+     * extension carries the approval, and enter replaces the Run in a new Session because the old one is closed.
+     */
+    public function testASessionMarkedDoneWithoutAReceiptKeepsTheRunOpenSoTheApprovalCarriesAndEnterReplacesTheRun(): void
     {
         $this->commitConfig(['tests/**/*Test.php']);
         $contracts = $this->approvedContract();
@@ -333,11 +338,19 @@ final class FocusedTestScopeExtensionTest extends TestCase
         $sessions = new SessionStore();
         $sessionsRoot = (new ProjectLayout($this->root))->sessionsRoot();
         $sessions->setStatus($sessions->load($sessionsRoot, $run->sessionId), SessionStatus::DONE);
+        self::assertNull((new RunVerificationReceiptStore($this->root))->find(self::TASK));
 
         $result = $this->planJson('--add-scope', 'tests/FooTest.php');
 
-        self::assertSame('decision_required', $result['next_action_kind']);
-        self::assertSame(TaskContract::CANDIDATE, $contracts->load(self::TASK)->status);
+        self::assertSame('command', $result['next_action_kind']);
+        $carried = $contracts->load(self::TASK);
+        self::assertSame([TaskContract::APPROVED, 2, 1], [$carried->status, $carried->revision, $carried->approvalCarriedFromRevision]);
+        self::assertTrue($carried->hasCarriedApproval());
+
+        $successor = (new WorkflowRunPreparer($this->root))->prepare($carried, $this->missingMapReadiness())->run;
+        self::assertNotSame($run->runId, $successor->runId, 'the Run whose Session is closed is replaced, not continued');
+        self::assertNotSame($run->sessionId, $successor->sessionId);
+        self::assertSame(2, $successor->contractRevision);
     }
 
     public function testCarryIsRefusedAfterCloseEvenWhenTheSessionWasPruned(): void

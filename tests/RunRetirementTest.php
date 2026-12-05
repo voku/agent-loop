@@ -15,6 +15,7 @@ use voku\AgentLoop\Run\RunManifestTransitionWriter;
 use voku\AgentLoop\Run\RunRetirementStore;
 use voku\AgentLoop\Run\RunVerificationReceiptStore;
 use voku\AgentLoop\Workflow\TaskContractStore;
+use voku\AgentLoop\Workflow\TaskValidity;
 use voku\AgentLoop\Workflow\WorkflowCloseCommand;
 use voku\AgentLoop\Workflow\WorkflowRetireCommand;
 use voku\AgentLoop\Workflow\WorkflowStatusCommand;
@@ -364,6 +365,34 @@ final class RunRetirementTest extends TestCase
         $result = $contracts->retireRejected('ABC-123', 2, 'abandoned', 'Ends here.', 'lars');
         self::assertNull($result['run_retirement'], 'An already retired Run is not retired again.');
         self::assertEquals($retirement, (new RunRetirementStore($this->root))->findForRun($run));
+        self::assertSame('retired', (new RunManifestProjector($this->root))->project('ABC-123')->state);
+    }
+
+    /**
+     * #1482: the Session is working memory and ends no governed Run. A Session marked done without the Run's own
+     * verification receipt leaves the Run open for every decider, so retiring a rejected later revision retires it.
+     */
+    public function testASessionMarkedDoneWithoutAReceiptLeavesTheRunOpenAndARevisionRetirementRetiresIt(): void
+    {
+        $run = $this->preparedRun();
+        $sessions = new SessionStore();
+        $sessions->setStatus($sessions->load($this->root . '/.agent-loop/sessions', $run->sessionId), SessionStatus::DONE);
+        $contracts = new TaskContractStore($this->root);
+        self::assertNull((new RunVerificationReceiptStore($this->root))->find('ABC-123'));
+
+        self::assertTrue(TaskValidity::hasOpenRun($this->root, 'ABC-123'));
+        self::assertTrue($contracts->runStillOpenFor($contracts->load('ABC-123')), 'the same rule as TaskValidity: no receipt, no retirement');
+
+        $contracts->revise('ABC-123', 'Prove retirement, v2.', ['src/Foo.php'], [], ['vendor/bin/phpunit'], 'lars');
+        $rejected = $contracts->reject('ABC-123', 'Lars', 2, 'Not v2.');
+        self::assertTrue($contracts->runStillOpenFor($rejected));
+
+        $result = $contracts->retireRejected('ABC-123', 2, 'abandoned', 'Ends here.', 'lars');
+        self::assertNotNull($result['run_retirement'], 'the open Run is retired with the rejected revision');
+        self::assertEquals($result['run_retirement'], (new RunRetirementStore($this->root))->findForRun($run));
+        self::assertSame(1, $result['run_retirement']->contractRevision);
+        self::assertFalse(TaskValidity::hasOpenRun($this->root, 'ABC-123'));
+        self::assertFalse($contracts->runStillOpenFor($contracts->load('ABC-123')));
         self::assertSame('retired', (new RunManifestProjector($this->root))->project('ABC-123')->state);
     }
 

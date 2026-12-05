@@ -16,6 +16,7 @@ use voku\AgentLoop\Run\GovernedRunStore;
 use voku\AgentLoop\Run\RunManifestProjector;
 use voku\AgentLoop\Run\RunManifestStore;
 use voku\AgentLoop\Run\RunVerificationReceiptStore;
+use voku\AgentLoop\Tests\Support\LifecycleCellFixture;
 use voku\AgentLoop\Workflow\FinishFindingInput;
 use voku\AgentLoop\Workflow\HostFinishFindingIdAdapter;
 use voku\AgentLoop\Workflow\ImplementationSnapshot;
@@ -704,6 +705,31 @@ final class WorkflowHumanDecisionServiceTest extends TestCase
             self::assertNotNull((new RunLearningDecisionStore($learningRoot))->find($run->runId));
         } finally {
             $this->removeDirectory($root);
+        }
+    }
+
+    /**
+     * #1482 (found by the lifecycle matrix): an approved follow-up revision whose only Run is the closed Run of the
+     * earlier revision offered a Learning decision that recordLearning() then refused, because both judgments need
+     * the current revision's own Run. Nothing is offered until enter prepares that Run.
+     */
+    public function testAFollowUpRevisionWithoutItsOwnRunOffersNoJudgment(): void
+    {
+        $fixture = LifecycleCellFixture::build('closed older/approved follow-up');
+        try {
+            $service = new WorkflowHumanDecisionService($fixture->root);
+            self::assertSame([], $service->availableActions(LifecycleCellFixture::TASK)->actions);
+            $before = $fixture->snapshot();
+            try {
+                $service->recordLearning(LifecycleCellFixture::TASK, 'no_durable_learning', 'lars', 'Nothing reusable.');
+                $refusal = null;
+            } catch (RuntimeException $exception) {
+                $refusal = $exception->getMessage();
+            }
+            self::assertNotNull($refusal, 'the owner refuses what it does not offer');
+            self::assertSame($before, $fixture->snapshot());
+        } finally {
+            $fixture->remove();
         }
     }
 
