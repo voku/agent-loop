@@ -617,7 +617,10 @@ final readonly class HostFrontDoorCommand
                     (new WorkflowReviewPreparer($this->rootPath))->prepare($contract);
                 }
 
-                if ($this->hasCurrentFinishBoundary($manifest)) {
+                // A card dropped while validation ran blocks the refreshed manifest (#1479): no judgment is
+                // recorded, and finish reports the task-validity decision instead.
+                $decisions = new WorkflowHumanDecisionService($this->rootPath);
+                if (!TaskValidity::blocks($manifest->disagreements) && $this->hasCurrentFinishBoundary($manifest)) {
                     [$contract, $run, $session] = $this->currentRunContext($taskId->value);
                     $boundary = PostExecutionEvidenceBoundary::inspect($this->rootPath, $contract, $session);
                     $reviewSha256 = $boundary->reviewEvidenceSha256();
@@ -665,25 +668,12 @@ final readonly class HostFrontDoorCommand
                             $explicitSha256 = $options['reviewedReportSha256'];
                             if ($ackStore->find($run->taskId) === null) {
                                 if ($explicitSha256 === null) {
-                                    $ackStore->record(
-                                        $run,
-                                        $contract,
-                                        $boundary->implementation,
-                                        $reviewSha256,
-                                        'fast-path-auto-review',
-                                    );
+                                    $decisions->acknowledgeReview($taskId->value, $reviewSha256, 'fast-path-auto-review');
                                 } elseif ($options['by'] !== null && hash_equals($reviewSha256, $explicitSha256)) {
                                     // An explicit acknowledgement in this call takes the automatic one's
                                     // place, keeping its own actor and recorder; anything else is refused
                                     // by the explicit acknowledgement step below.
-                                    $ackStore->record(
-                                        $run,
-                                        $contract,
-                                        $boundary->implementation,
-                                        $reviewSha256,
-                                        $options['by'],
-                                        $options['recordedBy'],
-                                    );
+                                    $decisions->acknowledgeReview($taskId->value, $reviewSha256, $options['by'], $options['recordedBy']);
                                 }
                             }
                             $learningRoot = WorkflowLearningRoot::forRun($this->rootPath, $run);
@@ -697,10 +687,8 @@ final readonly class HostFrontDoorCommand
                                 && $ackStore->find($run->taskId) !== null
                                 && $recorder->reviewObservations($run) === []
                             ) {
-                                $recorder->record(
-                                    $run,
-                                    $contract,
-                                    $session,
+                                $decisions->recordLearning(
+                                    $taskId->value,
                                     'no_durable_learning',
                                     'fast-path-auto-close',
                                     'Fast-path micro-task completed within declared surgical bounds.',
@@ -725,14 +713,7 @@ final readonly class HostFrontDoorCommand
                         if ($options['by'] === null) {
                             throw new RuntimeException('--reviewed-report-sha256 requires --by <actor>.');
                         }
-                        (new ReviewAcknowledgementStore($this->rootPath))->record(
-                            $run,
-                            $contract,
-                            $boundary->implementation,
-                            $reviewSha256,
-                            $options['by'],
-                            $options['recordedBy'],
-                        );
+                        $decisions->acknowledgeReview($taskId->value, $reviewSha256, $options['by'], $options['recordedBy']);
                         $manifest = (new RunManifestProjector($this->rootPath))->project($taskId->value);
                         $policy = (new RunPolicyEvaluator())->evaluateManifest($manifest);
                     }
@@ -747,10 +728,8 @@ final readonly class HostFrontDoorCommand
                         if (!in_array($manifest->references['review']['state'] ?? null, ['ok', 'warn'], true)) {
                             throw new RuntimeException('Learning disposition requires acknowledgement of the exact current review report first.');
                         }
-                        (new WorkflowLearningRecorder($this->rootPath))->record(
-                            $run,
-                            $contract,
-                            $session,
+                        $decisions->recordLearning(
+                            $taskId->value,
                             $options['learning'],
                             $options['by'],
                             $options['learningReason'],
