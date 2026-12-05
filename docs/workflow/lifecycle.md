@@ -276,8 +276,13 @@ observation, then the plan's deterministic pre-review validation gate, before a
 build result can advance to review. Correctness review, blind-spot review and
 final deterministic verification then run against the current candidate. Until that pipeline completes, close readiness remains blocked and
 `workflow status` routes to `pipeline status`, ahead of older close-out reports
-or Learning decisions. Ambiguous changes, and in a candidate worktree changes
-outside the scope, fail closed.
+or Learning decisions. The exception is a recovered pipeline that stopped again
+for execution Attention (#1480). Failing declared validation still comes first.
+Otherwise `workflow status`, `enter` and `finish` name the same decision as
+`pipeline status`:
+`agent-loop workflow attention <task-id> --resolve <attention-id> --by <actor>`.
+Ambiguous changes, and in a candidate worktree changes outside the scope, fail
+closed.
 
 ### Shared owner checkout
 
