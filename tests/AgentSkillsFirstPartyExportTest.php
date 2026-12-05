@@ -256,6 +256,7 @@ final class AgentSkillsFirstPartyExportTest extends TestCase
 
         foreach (['status' => new InitStatusCommand($this->root), 'doctor' => new InitDoctorCommand($this->root)] as $name => $command) {
             ob_start();
+            $output = '';
             try {
                 $command->run([]);
             } finally {
