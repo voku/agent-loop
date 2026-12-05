@@ -9,7 +9,6 @@ use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\Group;
 use PHPUnit\Framework\TestCase;
 use RuntimeException;
-use Throwable;
 use voku\AgentLoop\Execution\ExecutionGateway;
 use voku\AgentLoop\Execution\ExecutionPlanStore;
 use voku\AgentLoop\ProjectLayout;
@@ -32,11 +31,12 @@ use voku\AgentLoop\Workflow\WorkflowHumanDecisionProjection;
 use voku\AgentLoop\Workflow\WorkflowHumanDecisionProjector;
 use voku\AgentLoop\Workflow\WorkflowHumanDecisionService;
 use voku\AgentLoop\Workflow\WorkflowReviewReportReader;
+use voku\AgentSession\SessionStatus;
 use voku\AgentSession\SessionStore;
 
 /**
  * The Run x Contract-revision lifecycle matrix (#1482). Each reachable cell of the inventory is built through the
- * owners ({@see LifecycleCellFixture}), and two tables are checked for it:
+ * owners ({@see LifecycleCellFixture}), and four tables are checked for it:
  *
  * (a) whether the Run has ended, as each decider answers it: A = TaskValidity::hasOpenRun() (retired, or holding its
  *     own verification receipt, ends it), B = TaskContractStore::runStillOpenFor(), C = ClosedRunRecord (strictly
@@ -44,6 +44,8 @@ use voku\AgentSession\SessionStore;
  * (b) every human action the owners offer runs successfully through the CLI or the owner API, every other action
  *     of {approve, reject, request-changes, acknowledge, record Learning, retire} is refused with the durable state
  *     unchanged; with the card dropped, the give-up commands run as printed.
+ * (c) whether the front door's `enter` prepares, keeps or replaces the Run, or writes nothing;
+ * (d) whether `finish` closes the Run, or writes nothing.
  *
  * Cells the owners refuse to create are rows that assert the refusal writes nothing. Items 2-4 of #1482 that
  * the probes showed not to be defects or unreachable are documented as tests with their reason.
@@ -62,6 +64,12 @@ final class LifecycleRunRevisionMatrixTest extends TestCase
         '<path>' => 'src/Greeter.php',
         '<text>' => 'Give the dropped work up.',
         '<command>' => 'php -l src/Greeter.php',
+    ];
+
+    /** The owner's refusal of each human action that perform() calls through WorkflowHumanDecisionService. */
+    private const array REFUSALS = [
+        'acknowledge' => 'Review acknowledgement is not available for that exact current report.',
+        'learning' => 'Learning disposition is not a currently available human action.',
     ];
 
     /** @var list<LifecycleCellFixture> */
@@ -96,6 +104,8 @@ final class LifecycleRunRevisionMatrixTest extends TestCase
         yield 'none/rejected' => ['none/rejected', [false, true, false, 'incomplete', $noRun], ['retire'], ['retire'], true];
         yield 'none/retired' => ['none/retired', [false, true, false, 'retired', $noRun], [], [], false];
         yield 'open/approved' => ['open/approved', [true, true, false, 'incomplete', null], ['retire'], ['retire'], true];
+        // The Session is working memory: marked done without the close that writes the Run's receipt, it ends no Run.
+        yield 'open (Session done)/approved' => ['open (Session done)/approved', [true, true, false, 'incomplete', null], ['retire'], ['retire'], true];
         // A candidate or rejection over an open Run of an earlier revision is no give-up step: task validity is not asked.
         yield 'open older/candidate' => ['open older/candidate', [true, true, false, 'blocked', null], [...$candidate, 'retire'], [...$candidate, 'retire'], false];
         yield 'open older/change request' => ['open older/change request', [true, true, false, 'blocked', null], ['retire'], ['retire'], false];
@@ -204,6 +214,118 @@ final class LifecycleRunRevisionMatrixTest extends TestCase
             self::assertSame(0, $exit, $cell . ': ' . $command . "\n" . $output);
         }
         self::assertSame('retired', (new RunManifestProjector($fixture->root))->project(self::TASK)->state, $cell);
+    }
+
+    /**
+     * Tables c and d, one row per reachable cell: what the front door's `enter` does with the Run, and whether
+     * `finish` closes it, each run on its own copy of the cell, with exit code and next-action kind.
+     * - enter: `prepares` a Run where none exists, `keeps` the Run of the current revision, `replaces` an ended Run
+     *   of an earlier revision with one for the current revision, or leaves the durable state `unchanged`.
+     * - finish: closes (true) or leaves the durable state unchanged (false).
+     *
+     * The cells are Git repositories here, so `enter` binds the standard execution profile to a base commit.
+     *
+     * @return iterable<string, array{0: string, 1: array{0: int, 1: string, 2: string}, 2: array{0: int, 1: string, 2: bool}, 3: ?string}>
+     */
+    public static function frontDoorCells(): iterable
+    {
+        $noRunDecision = 'Without a Run the policy state stays incomplete, so the same human decision exits 1 where a cell with a Run, projected blocked, exits 2.';
+        $retiredFinish = 'enter exits 0 on a retired task, but finish exits 0 only once the Run is complete: a retired task is no successful close.';
+        $decision = [2, 'decision_required', 'unchanged'];
+        $decisionFinish = [2, 'decision_required', false];
+
+        yield 'none/approved' => ['none/approved', [0, 'command', 'prepares'], [1, 'command', false], null];
+        yield 'none/candidate after approved' => ['none/candidate after approved', [1, 'decision_required', 'unchanged'], [1, 'decision_required', false], $noRunDecision];
+        yield 'none/rejected' => ['none/rejected', [1, 'decision_required', 'unchanged'], [1, 'decision_required', false], $noRunDecision];
+        yield 'none/retired' => ['none/retired', [0, 'none', 'unchanged'], [1, 'none', false], $retiredFinish];
+        yield 'open/approved' => ['open/approved', [0, 'command', 'keeps'], [1, 'command', false], null];
+        // enter reopens the Session marked done and keeps the Run: the Session decided nothing about it.
+        yield 'open (Session done)/approved' => ['open (Session done)/approved', [0, 'command', 'keeps'], [1, 'command', false], null];
+        yield 'open older/candidate' => ['open older/candidate', $decision, $decisionFinish, null];
+        yield 'open older/change request' => ['open older/change request', [2, 'command_template', 'unchanged'], [2, 'command_template', false], null];
+        yield 'open older/rejected' => ['open older/rejected', $decision, $decisionFinish, null];
+        yield 'ready_to_close/approved' => ['ready_to_close/approved', [0, 'command', 'unchanged'], [0, 'none', true], null];
+        yield 'closed/approved' => ['closed/approved', [0, 'none', 'unchanged'], [0, 'none', false], null];
+        yield 'closed older/candidate' => ['closed older/candidate', $decision, $decisionFinish, null];
+        yield 'closed older/rejected' => ['closed older/rejected', $decision, $decisionFinish, null];
+        yield 'closed older/retired' => ['closed older/retired', [0, 'none', 'unchanged'], [1, 'none', false], $retiredFinish];
+        yield 'closed older/approved follow-up' => ['closed older/approved follow-up', [0, 'command', 'replaces'], [1, 'command', false], null];
+        yield 'retired/approved' => ['retired/approved', [0, 'none', 'unchanged'], [1, 'none', false], $retiredFinish];
+        yield 'retired older/approved' => ['retired older/approved', [0, 'command', 'replaces'], [1, 'command', false], null];
+        yield 'retired older/candidate' => ['retired older/candidate', $decision, $decisionFinish, null];
+        yield 'retired older/rejected' => ['retired older/rejected', $decision, $decisionFinish, null];
+    }
+
+    public function testEveryReachableCellHasAFrontDoorRow(): void
+    {
+        self::assertSame(LifecycleCellFixture::CELLS, array_keys(iterator_to_array(self::frontDoorCells())));
+    }
+
+    /**
+     * Table c: whether `enter` prepares, keeps or replaces a Run, or writes nothing.
+     *
+     * @param array{0: int, 1: string, 2: string} $enter
+     * @param array{0: int, 1: string, 2: bool} $finish
+     * @param ?string $why the reason for an exit code that differs between cells asking the same thing
+     */
+    #[DataProvider('frontDoorCells')]
+    public function testEnterPreparesARunOnlyForTheCurrentApprovedRevision(string $cell, array $enter, array $finish, ?string $why): void
+    {
+        $fixture = $this->cell($cell);
+        $fixture->commitToGit();
+        $run = $fixture->run()?->runId;
+        $before = $this->withoutDerivedMap($fixture->snapshot());
+
+        [$exit, $payload] = $this->frontDoor($fixture, 'enter');
+
+        $label = $cell . ($why === null ? '' : ' (' . $why . ')');
+        self::assertSame([$enter[0], $enter[1]], [$exit, $payload['next_action_kind'] ?? null], $label . "\n" . json_encode($payload));
+        $current = $fixture->run();
+        $after = $current?->runId;
+        match ($enter[2]) {
+            'prepares' => self::assertTrue($run === null && $after !== null, $label . ': a Run is prepared'),
+            'keeps' => self::assertTrue($run !== null && $after === $run, $label . ': the Run is kept'),
+            'replaces' => self::assertTrue($run !== null && $after !== null && $after !== $run && $current->contractRevision === $fixture->contract()->revision, $label . ': a Run for the current revision replaces the ended one'),
+            'unchanged' => self::assertSame($before, $this->withoutDerivedMap($fixture->snapshot()), $label . ': enter writes nothing'),
+            default => self::fail('Unknown enter expectation ' . $enter[2]),
+        };
+        if ($enter[2] === 'keeps' && str_contains($cell, 'Session done')) {
+            $session = (new SessionStore())->load((new ProjectLayout($fixture->root))->sessionsRoot(), (string) $current?->sessionId);
+            self::assertSame(SessionStatus::ACTIVE, $session->status, $label . ': enter reopens the Session the Run is bound to');
+        }
+    }
+
+    /**
+     * Table d: whether `finish` closes the Run; everywhere else it writes nothing.
+     *
+     * @param array{0: int, 1: string, 2: string} $enter
+     * @param array{0: int, 1: string, 2: bool} $finish
+     * @param ?string $why the reason for an exit code that differs between cells asking the same thing
+     */
+    #[DataProvider('frontDoorCells')]
+    public function testFinishClosesOnlyARunReadyToClose(string $cell, array $enter, array $finish, ?string $why): void
+    {
+        $fixture = $this->cell($cell);
+        $fixture->commitToGit();
+        $run = $fixture->run();
+        $closedBefore = ClosedRunRecord::find($fixture->root, self::TASK) !== null;
+        $before = $this->withoutDerivedMap($fixture->snapshot());
+
+        [$exit, $payload] = $this->frontDoor($fixture, 'finish');
+
+        $label = $cell . ($why === null ? '' : ' (' . $why . ')');
+        self::assertSame([$finish[0], $finish[1]], [$exit, $payload['next_action_kind'] ?? null], $label . "\n" . json_encode($payload));
+        self::assertSame($run?->runId, $fixture->run()?->runId, $label . ': finish prepares and replaces no Run');
+        if ($finish[2]) {
+            self::assertFalse($closedBefore, $label);
+            self::assertNotNull(ClosedRunRecord::find($fixture->root, self::TASK), $label . ': finish closes the Run');
+            self::assertSame($run?->runId, (new RunVerificationReceiptStore($fixture->root))->find(self::TASK)?->runId, $label);
+            self::assertSame('complete', (new RunManifestProjector($fixture->root))->project(self::TASK)->state, $label);
+
+            return;
+        }
+        // Finish on a complete Run reconciles discovery, which may rebuild the derived map index; nothing else changes.
+        self::assertSame($before, $this->withoutDerivedMap($fixture->snapshot()), $label . ': finish writes nothing');
     }
 
     /** @return iterable<string, array{0: Closure(self): array{0: LifecycleCellFixture, 1: Closure(): mixed}, 1: string}> */
@@ -396,6 +518,43 @@ final class LifecycleRunRevisionMatrixTest extends TestCase
     }
 
     /**
+     * Runs the front door's `enter` or `finish` with JSON output; returns the exit code and the decoded payload.
+     *
+     * @return array{0: int, 1: array<string, mixed>}
+     */
+    private function frontDoor(LifecycleCellFixture $fixture, string $command): array
+    {
+        $cwd = getcwd();
+        chdir($fixture->root);
+        $level = ob_get_level();
+        ob_start();
+        try {
+            $exit = (new HostFrontDoorApplication($fixture->root))->run($command, [self::TASK, '--format=json']);
+        } finally {
+            $output = '';
+            while (ob_get_level() > $level) {
+                $output = (string) ob_get_clean() . $output;
+            }
+            if (is_string($cwd)) {
+                chdir($cwd);
+            }
+        }
+        $payload = json_decode($output, true, 512, JSON_THROW_ON_ERROR);
+        self::assertIsArray($payload, $command . ' prints a JSON object');
+
+        return [$exit, $payload];
+    }
+
+    /**
+     * @param array<string, string> $snapshot
+     * @return array<string, string> the snapshot without the derived map index, which `enter` and `finish` may rebuild
+     */
+    private function withoutDerivedMap(array $snapshot): array
+    {
+        return array_filter($snapshot, static fn (string $path): bool => !str_starts_with($path, '.agent-loop/map/'), ARRAY_FILTER_USE_KEY);
+    }
+
+    /**
      * Runs the front door's finish with JSON output and discards it; returns the exit code.
      *
      * @param list<string> $options
@@ -489,7 +648,10 @@ final class LifecycleRunRevisionMatrixTest extends TestCase
             $action === 'acknowledge'
                 ? $service->acknowledgeReview(self::TASK, $fixture->reviewSha256() ?? 'sha256:' . str_repeat('0', 64), 'lars')
                 : $service->recordLearning(self::TASK, 'no_durable_learning', 'lars', 'Nothing reusable.');
-        } catch (Throwable $exception) {
+        } catch (RuntimeException $exception) {
+            // Only the owner's refusal counts as one; any other error fails the test instead of passing as a refusal.
+            self::assertSame(self::REFUSALS[$action], $exception->getMessage(), $action);
+
             return [false, $exception->getMessage()];
         }
 

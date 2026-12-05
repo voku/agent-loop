@@ -164,11 +164,12 @@ final readonly class WorkflowHumanDecisionService
                 : 'Contract rejection is not a currently available human action.');
         }
         if ($kind === TaskContract::CHANGE_REQUEST && !$available->allows(WorkflowHumanDecisionProjection::APPROVE_CONTRACT)) {
+            // The printed command names the candidate as it is now, not the revision the caller may have read earlier.
             throw new RuntimeException(sprintf(
                 'A change request is not a currently available human action: the board no longer wants %s (task validity), so no revised candidate can be approved; reject the candidate as printed (agent-loop workflow reject %s --revision %d ...) to give the task up, or restore or recreate the card.',
                 $task->value,
                 $task->value,
-                $expectedRevision,
+                (new TaskContractStore($this->rootPath))->load($task->value)->revision,
             ));
         }
 

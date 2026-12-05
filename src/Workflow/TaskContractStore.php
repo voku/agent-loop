@@ -10,6 +10,7 @@ use DateTimeInterface;
 use InvalidArgumentException;
 use JsonException;
 use RuntimeException;
+use Throwable;
 use voku\AgentLoop\Execution\ExecutionPlan;
 use voku\AgentLoop\Execution\ExecutionProfileName;
 use voku\AgentLoop\Execution\ExecutionProfileSelectionStore;
@@ -517,6 +518,7 @@ final class TaskContractStore
             if ($by === '') {
                 throw new RuntimeException('Contract approval requires --by <actor>.');
             }
+            $this->assertCandidateDoesNotGiveTheTaskUp($contract, 'Contract approval');
             $now = $this->now();
             $approved = new TaskContract(
                 $contract->taskId,
@@ -571,6 +573,10 @@ final class TaskContractStore
             $contract = $this->load($taskId);
             if ($contract->revision !== $expectedRevision || $contract->status !== TaskContract::CANDIDATE) {
                 throw new RuntimeException('Contract revision changed or is not awaiting a decision; reload before rejecting.');
+            }
+            if ($kind === TaskContract::CHANGE_REQUEST) {
+                // A plain rejection stays legal: it is the printed step of giving the task up.
+                $this->assertCandidateDoesNotGiveTheTaskUp($contract, 'A change request');
             }
             $now = $this->now();
             $rejected = new TaskContract(
@@ -1062,6 +1068,37 @@ final class TaskContractStore
         }
 
         return !TaskValidity::runEnded($this->rootPath, $run);
+    }
+
+    /**
+     * #1482: refuses, before any write, to approve or take a change request on a candidate that is a step of giving
+     * the task up. That is a candidate the board no longer wants (its linked card is archived as dropped or has
+     * vanished) and that task validity asks about. Approving it, or asking for a revised candidate to approve, would
+     * revive the work the board dropped.
+     * The same rule as WorkflowHumanDecisionService::availableActions(), checked here under the mutation lock for
+     * every caller. A board whose card state cannot be read is left to the projection, as the service leaves it.
+     */
+    private function assertCandidateDoesNotGiveTheTaskUp(TaskContract $contract, string $action): void
+    {
+        try {
+            $code = TaskValidity::unlistedCardCode($this->rootPath, $contract->taskId);
+        } catch (Throwable) {
+            return;
+        }
+        if (
+            $code === null
+            || TaskValidity::askedWithOpenRun($this->rootPath, $contract, (new GovernedRunStore($this->rootPath))->find($contract->taskId)) === null
+        ) {
+            return;
+        }
+
+        throw new RuntimeException(sprintf(
+            '%s refused (%s): the board no longer wants %s (task validity), so candidate revision %d is only a step of giving the task up; reject it as printed, or restore or recreate the card and plan again.',
+            $action,
+            $code,
+            $contract->taskId,
+            $contract->revision,
+        ));
     }
 
     /** @param Closure(): ?TaskContract $operation */
