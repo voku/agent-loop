@@ -7,6 +7,7 @@ namespace voku\AgentLoop\Workflow;
 use LogicException;
 use Throwable;
 use voku\AgentKanban\Domain\ArchiveDisposition;
+use voku\AgentKanban\Domain\CardId;
 use voku\AgentLoop\Execution\AttentionKind;
 use voku\AgentLoop\Execution\AttentionRequest;
 use voku\AgentLoop\Execution\ExecutionGateway;
@@ -355,29 +356,30 @@ final readonly class WorkflowHumanDecisionProjector
      */
     private function genericDecision(string $taskId, string $nextAction, array $blockers): array
     {
-        return $this->decision(
-            'human_authority',
-            $taskId,
-            $nextAction,
-            [
-                'blockers' => $blockers,
-                // The card offers keep and reopen for this gate (GH-1325).
-                'completed_without_governance_evidence' => in_array(
-                    RunManifestProjector::COMPLETED_WITHOUT_GOVERNANCE_EVIDENCE,
-                    array_column($blockers, 'code'),
-                    true,
-                ),
-                'task_validity' => $this->taskValidity($taskId, $blockers),
-            ],
-        );
+        $subject = [
+            'blockers' => $blockers,
+            // The card offers keep and reopen for this gate (GH-1325).
+            'completed_without_governance_evidence' => in_array(
+                RunManifestProjector::COMPLETED_WITHOUT_GOVERNANCE_EVIDENCE,
+                array_column($blockers, 'code'),
+                true,
+            ),
+        ];
+        // Only where the board no longer wants the task (#1478); other subjects keep their shape.
+        $validity = $this->taskValidity($taskId, $blockers);
+        if ($validity !== null) {
+            $subject['task_validity'] = $validity;
+        }
+
+        return $this->decision('human_authority', $taskId, $nextAction, $subject);
     }
 
     /**
      * Why the board no longer wants the task (#1478), from the Loop-owned disagreement code; null when it does.
-     * governed_run and contract_revision select the give-up commands the card offers.
+     * governed_run, contract_revision and contract_status select the give-up commands the card offers.
      *
      * @param list<array{code: string, owner: string, message: string}> $blockers
-     * @return array{code: string, card_id: string, reason: string, archive_disposition: string|null, board_selector: string, governed_run: bool, contract_revision: int|null}|null
+     * @return array{code: string, card_id: string, reason: string, archive_disposition: string|null, board_selector: string, governed_run: bool, contract_revision: int|null, contract_status: string|null}|null
      */
     private function taskValidity(string $taskId, array $blockers): ?array
     {
@@ -390,14 +392,18 @@ final readonly class WorkflowHumanDecisionProjector
                 default => null,
             };
             if ($reason !== null) {
+                $contract = (new TaskContractStore($this->rootPath))->find($taskId);
+
                 return [
                     'code' => $blocker['code'],
-                    'card_id' => $taskId,
+                    // Only a task id that is a card id is checked, so it parses; the card id is in canonical case.
+                    'card_id' => CardId::fromString($taskId)->toString(),
                     'reason' => $reason,
                     'archive_disposition' => $reason === 'card_dropped' ? ArchiveDisposition::DROPPED->value : null,
                     'board_selector' => TaskValidity::boardSelector($this->rootPath, $taskId),
-                    'governed_run' => (new GovernedRunStore($this->rootPath))->find($taskId) !== null,
-                    'contract_revision' => (new TaskContractStore($this->rootPath))->find($taskId)?->revision,
+                    'governed_run' => TaskValidity::hasOpenRun($this->rootPath, $taskId),
+                    'contract_revision' => $contract?->revision,
+                    'contract_status' => $contract?->status,
                 ];
             }
         }

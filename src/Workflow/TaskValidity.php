@@ -8,6 +8,7 @@ use Throwable;
 use voku\AgentKanban\Domain\ArchiveDisposition;
 use voku\AgentKanban\Domain\CardCollection;
 use voku\AgentKanban\Domain\CardId;
+use voku\AgentKanban\Exception\ValidationException;
 use voku\AgentKanban\ExternalIssue\DriftKind;
 use voku\AgentKanban\ExternalIssue\ExternalIssueComparator;
 use voku\AgentKanban\ExternalIssue\ExternalIssueProvider;
@@ -15,8 +16,11 @@ use voku\AgentKanban\Repository\BoardContext;
 use voku\AgentKanban\Repository\BoardContextResolver;
 use voku\AgentLoop\Init\InitConfigLoader;
 use voku\AgentLoop\ProjectLayout;
+use voku\AgentLoop\Run\GovernedRun;
 use voku\AgentLoop\Run\GovernedRunStore;
 use voku\AgentLoop\Run\RunManifest;
+use voku\AgentLoop\Run\RunRetirementStore;
+use voku\AgentLoop\Run\RunVerificationReceiptStore;
 
 /**
  * Whether the board still wants the work an approved Contract names (#1478, "task validity").
@@ -66,22 +70,23 @@ final readonly class TaskValidity
     /**
      * The disagreement for a linked card that is no longer on its board, or null when today's behaviour stands:
      * a card archived as completed or without a disposition is not questioned. A disposition agent-kanban cannot
-     * read throws, so the caller reports the board as unreadable.
+     * read throws, so the caller reports the board as unreadable. Board commands name the card id, agent-loop
+     * commands the task id, which may differ from it in letter case.
      *
      * @return array{code: string, owner: string, message: string}|null
      */
-    public static function unlistedCard(BoardContext $context, CardId $cardId, string $boardSelector, bool $hasRun, int $revision): ?array
+    public static function unlistedCard(BoardContext $context, CardId $cardId, string $boardSelector, bool $hasRun, TaskContract $contract): ?array
     {
-        $taskId = $cardId->toString();
+        $taskId = $contract->taskId;
         if ($context->repository->archivedDisposition($cardId) === ArchiveDisposition::DROPPED) {
             return self::disagreement(self::CARD_DROPPED, sprintf(
-                'Board card %s is archived with disposition `%s`: the work this approved Contract names was abandoned on '
+                'Board card %s is archived with disposition `%s`: the work this task\'s Contract names was abandoned on '
                 . 'the board. agent-loop prepares, continues and closes nothing for it until a human decides: restore '
                 . 'the card to continue (%s), or %s',
-                $taskId,
+                $cardId->toString(),
                 ArchiveDisposition::DROPPED->value,
-                self::restoreCommand($taskId, $boardSelector),
-                self::giveUp($taskId, $hasRun, $revision),
+                self::restoreCommand($cardId->toString(), $boardSelector),
+                self::giveUp($taskId, $hasRun, $contract->revision, $contract->status),
             ));
         }
         if ($context->repository->findArchived($cardId) !== null) {
@@ -89,41 +94,46 @@ final readonly class TaskValidity
         }
 
         return self::disagreement(self::CARD_MISSING, sprintf(
-            'Board card %s is neither on its board nor archived, although this approved Contract names it. agent-loop '
+            'Board card %s is neither on its board nor archived, although this task\'s Contract names it. agent-loop '
             . 'prepares, continues and closes nothing for it until a human decides: recreate the card through '
             . 'agent-kanban to continue, or %s',
-            $taskId,
-            self::giveUp($taskId, $hasRun, $revision),
+            $cardId->toString(),
+            self::giveUp($taskId, $hasRun, $contract->revision, $contract->status),
         ));
     }
 
     /**
      * Asks the injected provider whether the active linked card's issue is still active. Only enter and finish
      * call this, each at most once per command, so no read-only projection reaches the provider. A provider that
-     * fails blocks (fail closed).
+     * fails blocks (fail closed). Once the Run is ready to close (its verification is complete) the provider is no
+     * longer asked: an issue the delivering merge closed must not force an abandoned retirement. A candidate or
+     * rejected revision that gives up an approved one without a Run is asked too, so the decision stays in front
+     * through every give-up step.
      *
      * @return array{code: string, owner: string, message: string}|null
      */
     public function remote(RunManifest $manifest): ?array
     {
-        $revision = $manifest->references['contract']['revision'] ?? null;
         if (
-            ($manifest->references['contract']['state'] ?? null) !== TaskContract::APPROVED
-            || ($manifest->references['board']['state'] ?? null) !== 'linked'
-            || in_array($manifest->state, ['complete', 'retired'], true)
-            || !is_int($revision)
+            ($manifest->references['board']['state'] ?? null) !== 'linked'
+            || in_array($manifest->state, ['ready_to_close', 'complete', 'retired'], true)
         ) {
             return null;
         }
-        // The projection just read this card as linked, so the board resolves and the task id is a card id.
         $taskId = $manifest->taskId;
+        $contract = (new TaskContractStore($this->rootPath))->find($taskId);
+        $hasRun = $contract === null ? null : self::askedWithOpenRun($this->rootPath, $contract, (new GovernedRunStore($this->rootPath))->find($taskId));
+        if ($contract === null || $hasRun === null) {
+            return null;
+        }
+        // The projection just read this card as linked, so the board resolves and the task id is a card id.
         $cardId = CardId::fromString($taskId);
         $context = self::cardBoard((new ProjectLayout($this->rootPath))->boardRoot(), $cardId);
         if ($context === null) {
             return null;
         }
         $card = $context->repository->load($cardId);
-        $giveUp = self::giveUp($taskId, (new GovernedRunStore($this->rootPath))->find($taskId) !== null, $revision);
+        $giveUp = self::giveUp($taskId, $hasRun, $contract->revision, $contract->status);
 
         try {
             $system = $this->provider->systemName();
@@ -134,21 +144,22 @@ final readonly class TaskValidity
                 'The external issue provider %s failed (%s) while agent-loop checked whether the issue of board card %s '
                 . 'is still active. Without its answer agent-loop prepares, continues and closes nothing for the task '
                 . '(fail closed). A human decides: run the command again once the provider answers, or %s',
-                InitConfigLoader::untrustedValue($this->provider::class),
+                InitConfigLoader::untrustedValue($this->provider instanceof AnswerOnceExternalIssueProvider ? $this->provider->providerClass() : $this->provider::class),
                 InitConfigLoader::untrustedValue($exception::class),
-                $taskId,
+                $cardId->toString(),
                 $giveUp,
             ));
         }
 
         $drift = (new ExternalIssueComparator())->compare(CardCollection::fromArray([$card]), $issues, $context->config, $system);
         foreach ($drift->entries as $entry) {
-            if ($entry->kind === DriftKind::NoLongerActiveRemotely && $entry->cardId === $taskId) {
+            // agent-kanban reports the card id in its canonical case; the task id may differ from it in case.
+            if ($entry->kind === DriftKind::NoLongerActiveRemotely && $entry->cardId === $cardId->toString()) {
                 return self::disagreement(self::ISSUE_INACTIVE_REMOTELY, sprintf(
-                    'Board card %s is active, but its %s issue %s is no longer active remotely: the work this approved '
+                    'Board card %s is active, but its %s issue %s is no longer active remotely: the work this task\'s '
                     . 'Contract names may no longer be wanted. agent-loop prepares, continues and closes nothing for it '
                     . 'until a human decides: reactivate the issue (or remove the card\'s issue reference) to continue, or %s',
-                    $taskId,
+                    $cardId->toString(),
                     InitConfigLoader::untrustedValue($system),
                     InitConfigLoader::untrustedValue($entry->externalKey),
                     $giveUp,
@@ -160,29 +171,133 @@ final readonly class TaskValidity
     }
 
     /**
-     * The commands that give the task up, in order, each executable as printed once its placeholders are filled.
-     * A governed Run is retired directly. Without one only a rejected Contract revision can be retired, and only a
-     * candidate revision can be rejected, so the approved revision is first superseded by a candidate.
+     * The commands still needed to give the task up, in order, each executable as printed once its placeholders are
+     * filled. A governed Run is retired directly. Without one only a rejected Contract revision can be retired, and
+     * only a candidate revision can be rejected, so an approved revision is first superseded by a throwaway
+     * candidate; after each step only the remaining steps are returned.
      *
      * @return list<string>
      */
-    public static function giveUpCommands(string $taskId, bool $hasRun, int $revision): array
+    public static function giveUpCommands(string $taskId, bool $hasRun, int $revision, string $contractStatus): array
     {
         if ($hasRun) {
             return ['agent-loop workflow retire ' . $taskId . ' --status abandoned --reason <reason> --by <named-human>'];
         }
-        $candidate = $revision + 1;
+        $candidate = $contractStatus === TaskContract::APPROVED ? $revision + 1 : $revision;
+        $retire = 'agent-loop workflow retire ' . $taskId . ' --revision ' . $candidate . ' --status abandoned --reason <reason> --by <named-human>';
+        $reject = 'agent-loop workflow reject ' . $taskId . ' --revision ' . $candidate . ' --by <named-human> --reason <reason>';
 
-        return [
-            'agent-loop workflow plan ' . $taskId . ' --by <named-human> --supersede --file <path> --goal <text> --validation <command>',
-            'agent-loop workflow reject ' . $taskId . ' --revision ' . $candidate . ' --by <named-human> --reason <reason>',
-            'agent-loop workflow retire ' . $taskId . ' --revision ' . $candidate . ' --status abandoned --reason <reason> --by <named-human>',
-        ];
+        return match ($contractStatus) {
+            TaskContract::APPROVED => [
+                'agent-loop workflow plan ' . $taskId . ' --by <named-human> --supersede --file <path> --goal <text> --validation <command>',
+                $reject,
+                $retire,
+            ],
+            TaskContract::CANDIDATE => [$reject, $retire],
+            default => [$retire],
+        };
     }
 
-    public static function restoreCommand(string $taskId, string $boardSelector): string
+    /**
+     * Whether this candidate or rejected revision is a step of giving up an approved revision that never got a
+     * Run: it directly follows an approved revision. The task-validity decision then stays in front with the
+     * remaining steps instead of an approval or rejection card for the throwaway revision. The caller checks
+     * that no Run exists.
+     */
+    public static function givesUpApprovedRevision(string $rootPath, TaskContract $contract): bool
     {
-        return 'agent-loop board card restore ' . $taskId . $boardSelector;
+        if ($contract->status !== TaskContract::CANDIDATE && !$contract->isRetirableRejection()) {
+            return false;
+        }
+        $previous = array_values(array_filter(
+            (new TaskContractStore($rootPath))->supersededRevisions($contract->taskId),
+            static fn (TaskContract $revision): bool => $revision->revision === $contract->revision - 1,
+        ));
+
+        return $previous !== [] && $previous[0]->approvedBy !== null;
+    }
+
+    /**
+     * Whether the task has an open governed Run: one that is neither retired nor holds final verification
+     * evidence. Only such a Run is given up with `workflow retire --status abandoned`; an ended Run of an earlier
+     * revision leaves the current Contract revision without one.
+     */
+    public static function hasOpenRun(string $rootPath, string $taskId): bool
+    {
+        $run = (new GovernedRunStore($rootPath))->find($taskId);
+
+        return $run !== null && !self::runEnded($rootPath, $run);
+    }
+
+    /**
+     * Whether task validity is asked for this Contract revision, and with which Run: null when it is not asked,
+     * true when an open Run is given up by retiring it, false when only Contract steps give the task up.
+     *
+     * - A retired Contract revision is not asked.
+     * - A Run that ended (retired, or holding the final verification evidence close records) under this revision
+     *   ends the question: the task was given up or closed. An ended Run of an earlier revision counts as no Run.
+     * - An approved revision is asked. A candidate or rejected revision is asked only without an open Run and when
+     *   it is a step of giving up an approved revision ({@see self::givesUpApprovedRevision()}).
+     */
+    public static function askedWithOpenRun(string $rootPath, TaskContract $contract, ?GovernedRun $run): ?bool
+    {
+        if ($contract->isRetired()) {
+            return null;
+        }
+        $open = $run !== null && !self::runEnded($rootPath, $run);
+        if ($run !== null && !$open && $run->contractRevision === $contract->revision) {
+            return null;
+        }
+        if ($contract->status !== TaskContract::APPROVED && ($open || !self::givesUpApprovedRevision($rootPath, $contract))) {
+            return null;
+        }
+
+        return $open;
+    }
+
+    /** A retired Run, or one with final verification evidence, which `workflow retire` refuses to retire. */
+    private static function runEnded(string $rootPath, GovernedRun $run): bool
+    {
+        return (new RunRetirementStore($rootPath))->findForRun($run) !== null
+            || (new RunVerificationReceiptStore($rootPath))->find($run->taskId)?->runId === $run->runId;
+    }
+
+    /**
+     * Before a Contract exists: CARD_DROPPED or CARD_MISSING when the task id is a card id of a configured board
+     * whose card is archived as dropped or is neither on the board nor archived, else null. `quick` refuses then,
+     * because the Contract it would approve would stop at this decision at once. A disposition agent-kanban cannot
+     * read throws.
+     */
+    public static function unlistedCardCode(string $rootPath, string $taskId): ?string
+    {
+        $boardRoot = (new ProjectLayout($rootPath))->boardRoot();
+        $resolver = new BoardContextResolver();
+        $cardId = null;
+        try {
+            $cardId = CardId::fromString($taskId);
+        } catch (ValidationException) {
+            // A task id that is no card id names no card; quick keeps today's behaviour for it.
+        }
+        if ($cardId === null || $resolver->resolveOptional($boardRoot) === null) {
+            return null;
+        }
+        foreach ($resolver->resolveAll($boardRoot) as $context) {
+            if ($context->config->projectPrefix !== $cardId->prefix || $context->repository->exists($cardId)) {
+                continue;
+            }
+            if ($context->repository->archivedDisposition($cardId) === ArchiveDisposition::DROPPED) {
+                return self::CARD_DROPPED;
+            }
+
+            return $context->repository->findArchived($cardId) === null ? self::CARD_MISSING : null;
+        }
+
+        return null;
+    }
+
+    public static function restoreCommand(string $cardId, string $boardSelector): string
+    {
+        return 'agent-loop board card restore ' . $cardId . $boardSelector;
     }
 
     /**
@@ -222,14 +337,15 @@ final readonly class TaskValidity
         return null;
     }
 
-    private static function giveUp(string $taskId, bool $hasRun, int $revision): string
+    private static function giveUp(string $taskId, bool $hasRun, int $revision, string $contractStatus): string
     {
-        $commands = self::giveUpCommands($taskId, $hasRun, $revision);
+        $commands = self::giveUpCommands($taskId, $hasRun, $revision, $contractStatus);
 
         return count($commands) === 1
             ? sprintf('give the task up (%s).', $commands[0])
             : sprintf(
-                'give the task up: no governed Run exists to retire, and only a candidate revision can be rejected, so run %s.',
+                'give the task up: no governed Run exists to retire, only a rejected revision can be retired and only a '
+                . 'candidate revision rejected, so run %s.',
                 implode(', then ', $commands),
             );
     }

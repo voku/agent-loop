@@ -44,7 +44,7 @@ final readonly class HostFrontDoorApplication
         string $externalIssueQuery = '',
     ) {
         $this->command = new HostFrontDoorCommand($rootPath, externalIssueProvider: $externalIssueProvider, externalIssueQuery: $externalIssueQuery);
-        $this->findingIdAdapter = new HostFinishFindingIdAdapter($rootPath);
+        $this->findingIdAdapter = new HostFinishFindingIdAdapter($rootPath, $externalIssueProvider, $externalIssueQuery);
         $this->learningNoteFollowUps = new HostLearningNoteFollowUpProjector($rootPath);
         $this->controlPlane = new ControlPlanePresentationProjector($rootPath);
     }

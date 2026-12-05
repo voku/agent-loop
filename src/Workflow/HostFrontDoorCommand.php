@@ -1680,6 +1680,17 @@ final readonly class HostFrontDoorCommand
 
         // Checked before the Contract exists, so a refusal leaves nothing behind to block a retry.
         $this->assertTaskBoardHolds($taskId->value);
+        $unlisted = TaskValidity::unlistedCardCode($this->rootPath, $taskId->value);
+        if ($unlisted !== null) {
+            throw new InvalidArgumentException(sprintf(
+                'agent-loop quick refused (%s): %s is a card id of a configured board, but that card is %s. quick creates '
+                . 'no Contract or Run for it. Restore or create the card through agent-kanban first, or use a task id that '
+                . 'is no card id.',
+                $unlisted,
+                $taskId->value,
+                $unlisted === TaskValidity::CARD_DROPPED ? 'archived as dropped' : 'neither on the board nor archived',
+            ));
+        }
 
         $baseCommit = GitWorkTree::headCommit($this->rootPath);
         $contract = $contractStore->create(
@@ -1739,7 +1750,10 @@ final readonly class HostFrontDoorCommand
         }
         array_push($warnings, ...$this->hostSetupDriftWarnings('quick'));
 
-        $nextAction = 'Apply surgical edit within declared scope and run agent-loop finish ' . $taskId->value;
+        // Host work only when the change may be made; otherwise the owners' route stands.
+        $nextAction = $policy->mutationAllowed
+            ? 'Apply surgical edit within declared scope and run agent-loop finish ' . $taskId->value
+            : $policy->nextAction;
         $payload = [
             'schema_version' => '1.0',
             'command' => 'quick',
@@ -1749,8 +1763,8 @@ final readonly class HostFrontDoorCommand
             'validation' => $validations,
             'mutation_ready' => $policy->mutationAllowed,
             'next_action' => $nextAction,
-            'next_action_kind' => RunPolicyEvaluation::KIND_HOST_WORK,
-            'next_action_invocation' => null,
+            'next_action_kind' => $policy->mutationAllowed ? RunPolicyEvaluation::KIND_HOST_WORK : $policy->nextActionKind,
+            'next_action_invocation' => $policy->mutationAllowed ? null : $policy->nextActionInvocation?->toArray(),
             'warnings' => $warnings,
             'manifest' => $manifest->toArray(),
             'context' => $context,
@@ -1764,7 +1778,7 @@ final readonly class HostFrontDoorCommand
             echo 'Scope: ' . implode(', ', $resolvedFiles) . "\n";
             echo 'Validation: ' . implode('; ', $validations) . "\n";
             echo 'Mutation: ' . ($policy->mutationAllowed ? 'ready' : 'not_ready') . "\n";
-            echo 'Next (your change): ' . $nextAction . "\n";
+            echo ($policy->mutationAllowed ? 'Next (your change): ' : 'Next: ') . $nextAction . "\n";
             foreach ($warnings as $warning) {
                 echo '[WARN] ' . $warning['message'] . "\n";
             }

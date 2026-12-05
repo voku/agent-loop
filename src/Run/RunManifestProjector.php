@@ -493,19 +493,18 @@ final class RunManifestProjector
                     'configuration' => $configuration,
                 ];
             }
+            $askedWithOpenRun = $contract === null ? null : TaskValidity::askedWithOpenRun($this->rootPath, $contract, $run);
             if (
                 $context !== null
                 && $contract !== null
-                && $contract->status === TaskContract::APPROVED
-                && !$contract->isRetired()
-                && !$closedRun
+                // TaskValidity owns when the question stands: a Run retired or closed under this revision ends it;
+                // an ended Run of an earlier revision counts as no Run.
+                && $askedWithOpenRun !== null
                 && !$context->repository->exists($cardId)
-                && !$this->isRunComplete($taskId, $contract, $run, $session)
-                && ($run === null || (new RunRetirementStore($this->rootPath))->findForRun($run) === null)
             ) {
-                // #1478: the board no longer holds the card an approved, unfinished Contract names.
-                // A dropped or vanished card is a human decision; completed or no disposition is not.
-                $invalid = TaskValidity::unlistedCard($context, $cardId, $boardSelector, $run !== null, $contract->revision);
+                // #1478: the board no longer holds the card an approved, unfinished Contract (or a step of giving
+                // it up) names. A dropped or vanished card is a human decision; completed or no disposition is not.
+                $invalid = TaskValidity::unlistedCard($context, $cardId, $boardSelector, $askedWithOpenRun, $contract);
                 if ($invalid !== null) {
                     $disagreements[] = $invalid;
                     $dropped = $invalid['code'] === TaskValidity::CARD_DROPPED;

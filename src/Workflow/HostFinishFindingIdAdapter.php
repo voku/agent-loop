@@ -6,6 +6,7 @@ namespace voku\AgentLoop\Workflow;
 
 use InvalidArgumentException;
 use Throwable;
+use voku\AgentKanban\ExternalIssue\ExternalIssueProvider;
 use voku\AgentLoop\Cli\OptionTokens;
 use voku\AgentLoop\ProjectLayout;
 use voku\AgentLoop\Run\GovernedRunStore;
@@ -19,11 +20,17 @@ use voku\AgentSession\SessionStore;
  * The ordinary finish command still owns deterministic validation, review
  * acknowledgement and close. This adapter only fills the one missing bridge:
  * reusing Findings that already exist in agent-learning.
+ *
+ * With a host's external issue provider (#1478) its finish steps share one answer, so the command asks the
+ * provider at most once, and no Learning is recorded while a task-validity condition holds.
  */
 final readonly class HostFinishFindingIdAdapter
 {
-    public function __construct(private string $rootPath)
-    {
+    public function __construct(
+        private string $rootPath,
+        private ?ExternalIssueProvider $externalIssueProvider = null,
+        private string $externalIssueQuery = '',
+    ) {
     }
 
     /** @param list<string> $args */
@@ -63,7 +70,8 @@ final readonly class HostFinishFindingIdAdapter
                 throw new InvalidArgumentException('The standing: actor prefix is reserved and cannot authorize a Finding-ID finish.');
             }
 
-            $command = new HostFrontDoorCommand($this->rootPath);
+            $provider = $this->externalIssueProvider === null ? null : new AnswerOnceExternalIssueProvider($this->externalIssueProvider);
+            $command = new HostFrontDoorCommand($this->rootPath, externalIssueProvider: $provider, externalIssueQuery: $this->externalIssueQuery);
             // The preparing finish runs without the learning input, but a Session repair must name the full rerun.
             $preparation = $this->runQuietly($command, $this->withoutLearningInput($args), ['agent-loop', 'finish', ...$args]);
             if ($preparation['unreadableSessionFailure'] !== null) {
@@ -72,6 +80,15 @@ final readonly class HostFinishFindingIdAdapter
                 throw $preparation['unreadableSessionFailure'];
             }
             $manifest = (new RunManifestProjector($this->rootPath))->project($taskId->value);
+            if (
+                TaskValidity::blocks($manifest->disagreements)
+                || ($provider !== null && (new TaskValidity($this->rootPath, $provider, $this->externalIssueQuery))->remote($manifest) !== null)
+            ) {
+                // The preparing finish already stopped at the task-validity decision; no Learning is recorded for it.
+                echo $preparation['stdout'];
+
+                return $preparation['exit'];
+            }
             if (!in_array($manifest->references['review']['state'] ?? null, ['ok', 'warn'], true)) {
                 echo $preparation['stdout'];
 

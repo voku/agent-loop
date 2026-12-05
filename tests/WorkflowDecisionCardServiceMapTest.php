@@ -83,7 +83,7 @@ final class WorkflowDecisionCardServiceMapTest extends TestCase
         // human_authority for earlier work completed without governance evidence
         'keep_completed' => [self::OTHER_OWNER],
         'reopen' => [self::OTHER_OWNER],
-        // human_authority when the board no longer wants the task (#1478); it also offers supersede and stop
+        // human_authority when the board no longer wants the task (#1478); it also offers supersede, reject, retire and stop
         'restore_card' => [self::OTHER_OWNER],
         'retire_run' => [self::SERVICE, 'retireRun'],
         // human_authority without a typed subject, and a gate behind review/Learning cards
@@ -414,11 +414,11 @@ final class WorkflowDecisionCardServiceMapTest extends TestCase
             ['human_authority', $gate, []],
             ['human_authority', $gate, ['completed_without_governance_evidence' => true]],
             ...array_map(
-                static fn (bool $run): array => ['human_authority', $gate, ['task_validity' => [
+                static fn (array $state): array => ['human_authority', $gate, ['task_validity' => [
                     'code' => 'board.task_card_dropped', 'card_id' => 'T-1', 'reason' => 'card_dropped', 'archive_disposition' => 'dropped',
-                    'board_selector' => '', 'governed_run' => $run, 'contract_revision' => 1,
+                    'board_selector' => '', 'governed_run' => $state[0], 'contract_revision' => 1, 'contract_status' => $state[1],
                 ]]],
-                [true, false],
+                [[true, 'approved'], [false, 'approved'], [false, 'candidate'], [false, 'rejected']],
             ),
             ...array_map(
                 static fn (string $kind): array => ['execution_attention', $attention, ['attention_kind' => $kind, 'stage_id' => 'build', 'resumes_stage_id' => 'build']],
