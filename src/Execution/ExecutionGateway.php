@@ -2222,6 +2222,8 @@ final readonly class ExecutionGateway
             $lines[] = 'For CHANGES_REQUIRED, artifact_references must hold at least one file that exists in the current candidate, ideally the files your findings are about (any existing candidate file when the diff only deletes files); a path named only in the summary, an exclusion, or a deleted-file: entry alone is refused as MISSING_EVIDENCE.';
             $lines[] = 'artifact_references entries are workspace-relative paths, not owner evidence IDs; use deleted-file:<path> for a path removed from the candidate. On pipeline submit each entry is one --artifact <path>; a PASS may instead exclude a changed file with --exclude-artifact <path>=<reason>.';
             $lines[] = 'A PASS summary is not a record: pass each non-blocking finding (known limit, nit, follow-up) as its own --observation on pipeline submit, or as one entry of the completion marker\'s observations list, so finish routes it to Learning or a follow-up. Leave observations empty for CHANGES_REQUIRED: a blocking finding is not an observation.';
+            $lines[] = 'If a finding would require changing an approved acceptance criterion or the approved scope, or needs a product decision the Contract does not make, return NEEDS_CLARIFICATION instead of CHANGES_REQUIRED: quote the affected criterion and ask the question; do not decide it in the summary.';
+            $lines[] = 'A human answer does not change the approved Contract: a material change of scope or acceptance criteria needs a new Contract revision and its approval.';
             $lines = [...$lines, ...self::coverageClaimLines($contract)];
         }
 

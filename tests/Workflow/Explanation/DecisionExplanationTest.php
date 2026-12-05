@@ -54,6 +54,37 @@ final class DecisionExplanationTest extends TestCase
         DecisionExplanation::fromJson(str_repeat(' ', DecisionExplanation::MAX_BYTES + 1));
     }
 
+    public function testCellAndListErrorsNameTheEntryWithoutASyntheticKey(): void
+    {
+        $errors = self::errors(self::document([
+            ['kind' => 'facts', 'items' => [['statement' => 'It breaks.', 'basis' => 'code', 'evidence' => ['']]]],
+            ['kind' => 'table', 'columns' => ['A'], 'rows' => [['']]],
+        ]));
+
+        self::assertContains('blocks[0].items[0].evidence[0]: must be a non-empty string', $errors);
+        self::assertContains('blocks[1].rows[0][0]: must be a non-empty string', $errors);
+    }
+
+    public function testAnEmptyObjectIsAnObjectButAnEmptyListIsNot(): void
+    {
+        self::assertContains('title: is required', self::jsonErrors('{}'));
+        self::assertNotContains('document must be a JSON object', self::jsonErrors('{}'));
+        self::assertSame(['document must be a JSON object'], self::jsonErrors('[]'));
+    }
+
+    public function testPreferenceErrorDoesNotClaimNoAlternativesWhenTheirBlockWasDropped(): void
+    {
+        $errors = self::errors(self::document([
+            ['kind' => 'alternatives', 'items' => [
+                ['id' => 'a', 'label' => 'A', 'summary' => 'First.'],
+                ['id' => 'a', 'label' => 'B', 'summary' => 'Second.'],
+            ]],
+            ['kind' => 'preference', 'alternative' => 'a', 'reason' => 'Because.', 'evidence' => ['#1']],
+        ]));
+
+        self::assertNotContains('preference.alternative: must name the id of a declared alternative (none declared)', $errors);
+    }
+
     public function testInvalidDiagramDoesNotInvalidateTheDocument(): void
     {
         $explanation = DecisionExplanation::fromArray(self::document([['kind' => 'diagram', 'title' => 'D', 'mermaid' => "flowchart LR\n  click a x"]]));
@@ -116,6 +147,17 @@ final class DecisionExplanationTest extends TestCase
     private static function document(array $blocks, array $overrides = []): array
     {
         return $overrides + ['schema' => DecisionExplanation::SCHEMA, 'title' => 'Title', 'decision' => null, 'blocks' => $blocks];
+    }
+
+    /** @return list<string> */
+    private static function jsonErrors(string $json): array
+    {
+        try {
+            DecisionExplanation::fromJson($json);
+        } catch (DecisionExplanationInvalid $invalid) {
+            return $invalid->errors;
+        }
+        self::fail('The document was accepted.');
     }
 
     /**
