@@ -80,7 +80,8 @@ final class ExplanationReader
     {
         foreach (array_keys($data) as $key) {
             if (!in_array($key, $allowed, true) && !str_starts_with($key, '_')) {
-                $this->errors[] = ($path === '' ? '' : $path . '.') . $key . ': unknown field';
+                // The name is untrusted: quote it with every non-ASCII and control character escaped, so hidden characters are visible.
+                $this->errors[] = ($path === '' ? '' : $path . '.') . json_encode($key, JSON_UNESCAPED_SLASHES | JSON_INVALID_UTF8_SUBSTITUTE | JSON_THROW_ON_ERROR) . ': unknown field';
             }
         }
     }

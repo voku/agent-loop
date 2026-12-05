@@ -47,7 +47,7 @@ final class DecisionExplanationTest extends TestCase
     {
         $errors = self::errors(self::document([['kind' => 'text', 'body' => 'ok', 'onclick' => 'x']], ['title' => "Title\e[2J"]));
 
-        self::assertContains('blocks[0].onclick: unknown field', $errors);
+        self::assertContains('blocks[0]."onclick": unknown field', $errors);
         self::assertContains('title: contains control characters or line breaks', $errors);
 
         $this->expectException(DecisionExplanationInvalid::class);

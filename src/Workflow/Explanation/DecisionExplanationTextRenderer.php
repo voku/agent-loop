@@ -16,7 +16,7 @@ use voku\AgentLoop\Presentation\TerminalText;
  */
 final class DecisionExplanationTextRenderer
 {
-    /** Drawing is a nicety: after this many seconds in total, the remaining diagrams show their text only. */
+    /** Drawing is a nicety: once this many seconds are spent, no new drawing starts (a running one may take its own timeout). */
     public const float DRAWING_BUDGET_SECONDS = 8.0;
 
     private const string ITEM = '  ';

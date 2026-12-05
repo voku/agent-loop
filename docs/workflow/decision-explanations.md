@@ -103,7 +103,7 @@ Refused because they run code, fetch, or are drawn wrongly: `%%{init}%%`, `click
 
 Limits per diagram: 4 KiB, 150 statements, 60 nodes, 120 edges, labels up to 80 characters. Put details in the text and keep labels short.
 
-The terminal does not draw flowcharts with groups (its layout misplaces them) or drawings wider than the terminal; it shows the text version with the reason. Terminal drawing runs in a restricted Node.js process (read access to the renderer only, 128 MB heap, 5 s per diagram, 8 s per explanation); any failure falls back to the text version.
+The terminal does not draw flowcharts with groups (its layout misplaces them) or drawings wider than the terminal; it shows the text version with the reason. Terminal drawing runs in a restricted Node.js process (read access to the renderer only, 128 MB heap, 5 s per diagram; no new drawing starts after 8 s in total, so at most 13 s per explanation); any failure falls back to the text version.
 
 ## Security
 

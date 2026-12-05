@@ -6,6 +6,7 @@ namespace voku\AgentLoop\Workflow\Explanation;
 
 use voku\AgentLoop\Presentation\Mermaid\MermaidDiagram;
 use voku\AgentLoop\Presentation\Mermaid\MermaidSubsetValidator;
+use voku\AgentLoop\Workflow\WorkflowTaskId;
 
 /**
  * An agent-written explanation of one pending decision. Presentation only.
@@ -200,6 +201,7 @@ final readonly class DecisionExplanation
         }
         if (!is_array($raw)
             || !is_string($raw['task_id'] ?? null)
+            || !WorkflowTaskId::isValid($raw['task_id'])
             || !is_string($raw['type'] ?? null)
             || !is_string($raw['subject_digest'] ?? null)
             || preg_match('/\Asha256:[0-9a-f]{64}\z/', $raw['subject_digest']) !== 1

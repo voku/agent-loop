@@ -8,6 +8,7 @@ use RuntimeException;
 use Throwable;
 use voku\AgentLoop\Init\InitConfigLoader;
 use voku\AgentLoop\Presentation\Mermaid\NodeMermaidAsciiRenderer;
+use voku\AgentLoop\Presentation\TerminalText;
 use voku\AgentLoop\ProjectLayout;
 use voku\AgentLoop\RecallOutputRoot;
 use voku\AgentLoop\Workflow\WorkflowTaskId;
@@ -60,7 +61,8 @@ final readonly class WorkflowExplainCommand
                 default => $this->html($taskId, $explanation, $binding),
             };
         } catch (Throwable $exception) {
-            fwrite(STDERR, '[FAIL] workflow explain: ' . $exception->getMessage() . "\n");
+            // Messages can quote untrusted input: strip control, escape and bidi characters before they reach the terminal.
+            fwrite(STDERR, '[FAIL] workflow explain: ' . TerminalText::line($exception->getMessage()) . "\n");
 
             return 1;
         }
@@ -180,12 +182,13 @@ final readonly class WorkflowExplainCommand
 
     private function invalid(DecisionExplanationInvalid $invalid, string $format): int
     {
+        $errors = array_map(TerminalText::line(...), $invalid->errors);
         if ($format === 'json') {
-            echo json_encode(['schema_version' => '1.0', 'command' => 'workflow explain', 'valid' => false, 'errors' => $invalid->errors], JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE) . "\n";
+            echo json_encode(['schema_version' => '1.0', 'command' => 'workflow explain', 'valid' => false, 'errors' => $errors], JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE) . "\n";
         } else {
             fwrite(STDERR, '[FAIL] workflow explain: the explanation document is invalid:' . "\n");
-            foreach ($invalid->errors as $error) {
-                fwrite(STDERR, '  - ' . str_replace(["\r", "\n", "\e"], ' ', $error) . "\n");
+            foreach ($errors as $error) {
+                fwrite(STDERR, '  - ' . $error . "\n");
             }
         }
 

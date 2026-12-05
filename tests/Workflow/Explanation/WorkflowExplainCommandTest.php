@@ -176,6 +176,39 @@ final class WorkflowExplainCommandTest extends TestCase
         self::assertGreaterThanOrEqual(3, count($payload['errors']));
     }
 
+    public function testErrorsQuoteHostileInputWithoutTerminalControlCharacters(): void
+    {
+        $hostileKey = "x\u{9B}2J\u{7}\u{202E}";
+        $file = $this->root . '/hostile.json';
+        file_put_contents($file, json_encode([
+            'schema' => 'agent-loop.decision-explanation/1',
+            'title' => 'T',
+            $hostileKey => 1,
+            'decision' => ['task_id' => "X\e]0;pwned\u{7}\e[31mRED"] + $this->boundDecision(),
+            'blocks' => [['kind' => 'text', 'body' => 'b']],
+        ], JSON_UNESCAPED_UNICODE));
+
+        [$exit, $json] = $this->explain(['EXPLAIN-1', '--from', $file, '--format', 'json']);
+        $payload = json_decode($json, true);
+        self::assertSame(2, $exit);
+        self::assertIsArray($payload);
+        $errors = implode("\n", $payload['errors']);
+        self::assertStringContainsString('decision: must be null or', $errors, 'a task id that is not a workflow task id is refused');
+        self::assertStringContainsString('"x\\u009b2J\\u0007\\u202e": unknown field', $errors, 'the field name is quoted with its hidden characters escaped');
+        self::assertDoesNotMatchRegularExpression('/[\x{00}-\x{09}\x{0B}-\x{1F}\x{7F}-\x{9F}\x{202A}-\x{202E}\x{2066}-\x{2069}]/u', $errors);
+
+        // The terminal (stderr) path, through the real CLI.
+        $process = proc_open([PHP_BINARY, dirname(__DIR__, 3) . '/bin/agent-loop', 'workflow', 'explain', 'EXPLAIN-1', '--from', $file, '--format', 'text'], [1 => ['pipe', 'w'], 2 => ['pipe', 'w']], $pipes, $this->root);
+        self::assertIsResource($process);
+        $stdout = (string) stream_get_contents($pipes[1]);
+        $stderr = (string) stream_get_contents($pipes[2]);
+        fclose($pipes[1]);
+        fclose($pipes[2]);
+        self::assertSame(2, proc_close($process), $stdout . $stderr);
+        self::assertStringContainsString('unknown field', $stderr);
+        self::assertDoesNotMatchRegularExpression('/[\x{00}-\x{09}\x{0B}-\x{1F}\x{7F}-\x{9F}\x{202A}-\x{202E}\x{2066}-\x{2069}]/u', $stderr);
+    }
+
     public function testExplanationForAnotherTaskIsRefused(): void
     {
         [$exit] = $this->explain(['EXPLAIN-1', '--from', $this->explanation(['task_id' => 'OTHER-2'] + $this->boundDecision())]);
