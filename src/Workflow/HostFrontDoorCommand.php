@@ -24,6 +24,8 @@ use voku\AgentLoop\Run\GovernedRunStore;
 use voku\AgentLoop\Run\CanonicalJson;
 use voku\AgentLoop\Run\RunManifest;
 use voku\AgentLoop\Run\RunManifestProjector;
+use voku\AgentLoop\Run\RunRetirementStore;
+use voku\AgentLoop\Run\RunVerificationReceiptStore;
 use voku\AgentLoop\Run\RunPolicyEvaluation;
 use voku\AgentLoop\Run\RunPolicyEvaluator;
 use voku\AgentRecallCompiler\CompileRequest;
@@ -617,7 +619,10 @@ final readonly class HostFrontDoorCommand
                     (new WorkflowReviewPreparer($this->rootPath))->prepare($contract);
                 }
 
-                if ($this->hasCurrentFinishBoundary($manifest)) {
+                // A card dropped while validation ran blocks the refreshed manifest (#1479): no judgment is
+                // recorded, and finish reports the task-validity decision instead.
+                $decisions = new WorkflowHumanDecisionService($this->rootPath);
+                if (!TaskValidity::blocks($manifest->disagreements) && $this->hasCurrentFinishBoundary($manifest)) {
                     [$contract, $run, $session] = $this->currentRunContext($taskId->value);
                     $boundary = PostExecutionEvidenceBoundary::inspect($this->rootPath, $contract, $session);
                     $reviewSha256 = $boundary->reviewEvidenceSha256();
@@ -665,25 +670,12 @@ final readonly class HostFrontDoorCommand
                             $explicitSha256 = $options['reviewedReportSha256'];
                             if ($ackStore->find($run->taskId) === null) {
                                 if ($explicitSha256 === null) {
-                                    $ackStore->record(
-                                        $run,
-                                        $contract,
-                                        $boundary->implementation,
-                                        $reviewSha256,
-                                        'fast-path-auto-review',
-                                    );
+                                    $decisions->acknowledgeReview($taskId->value, $reviewSha256, 'fast-path-auto-review');
                                 } elseif ($options['by'] !== null && hash_equals($reviewSha256, $explicitSha256)) {
                                     // An explicit acknowledgement in this call takes the automatic one's
                                     // place, keeping its own actor and recorder; anything else is refused
                                     // by the explicit acknowledgement step below.
-                                    $ackStore->record(
-                                        $run,
-                                        $contract,
-                                        $boundary->implementation,
-                                        $reviewSha256,
-                                        $options['by'],
-                                        $options['recordedBy'],
-                                    );
+                                    $decisions->acknowledgeReview($taskId->value, $reviewSha256, $options['by'], $options['recordedBy']);
                                 }
                             }
                             $learningRoot = WorkflowLearningRoot::forRun($this->rootPath, $run);
@@ -697,10 +689,8 @@ final readonly class HostFrontDoorCommand
                                 && $ackStore->find($run->taskId) !== null
                                 && $recorder->reviewObservations($run) === []
                             ) {
-                                $recorder->record(
-                                    $run,
-                                    $contract,
-                                    $session,
+                                $decisions->recordLearning(
+                                    $taskId->value,
                                     'no_durable_learning',
                                     'fast-path-auto-close',
                                     'Fast-path micro-task completed within declared surgical bounds.',
@@ -725,14 +715,9 @@ final readonly class HostFrontDoorCommand
                         if ($options['by'] === null) {
                             throw new RuntimeException('--reviewed-report-sha256 requires --by <actor>.');
                         }
-                        (new ReviewAcknowledgementStore($this->rootPath))->record(
-                            $run,
-                            $contract,
-                            $boundary->implementation,
-                            $reviewSha256,
-                            $options['by'],
-                            $options['recordedBy'],
-                        );
+                        if (!$this->rerunsRecordedAcknowledgement($manifest, $run, $contract, $boundary, $reviewSha256, $options['by'], $options['recordedBy'])) {
+                            $decisions->acknowledgeReview($taskId->value, $reviewSha256, $options['by'], $options['recordedBy']);
+                        }
                         $manifest = (new RunManifestProjector($this->rootPath))->project($taskId->value);
                         $policy = (new RunPolicyEvaluator())->evaluateManifest($manifest);
                     }
@@ -747,16 +732,23 @@ final readonly class HostFrontDoorCommand
                         if (!in_array($manifest->references['review']['state'] ?? null, ['ok', 'warn'], true)) {
                             throw new RuntimeException('Learning disposition requires acknowledgement of the exact current review report first.');
                         }
-                        (new WorkflowLearningRecorder($this->rootPath))->record(
-                            $run,
-                            $contract,
-                            $session,
+                        if (!$this->rerunsRecordedLearning(
+                            $taskId->value,
                             $options['learning'],
                             $options['by'],
                             $options['learningReason'],
-                            $options['findingInputs'],
+                            $options['findingInputs'] !== [],
                             $options['followUpRef'],
-                        );
+                        )) {
+                            $decisions->recordLearning(
+                                $taskId->value,
+                                $options['learning'],
+                                $options['by'],
+                                $options['learningReason'],
+                                $options['findingInputs'],
+                                $options['followUpRef'],
+                            );
+                        }
                         $manifest = (new RunManifestProjector($this->rootPath))->project($taskId->value);
                         $policy = (new RunPolicyEvaluator())->evaluateManifest($manifest);
                     }
@@ -1287,6 +1279,97 @@ final readonly class HostFrontDoorCommand
             $policy->nextActionKind,
             $policy->nextActionInvocation,
         );
+    }
+
+    /**
+     * Whether this finish reruns the review acknowledgement already recorded for the current evidence. The decision
+     * service records only a pending judgment, so finish answers its own rerun: the identical acknowledgement writes
+     * nothing, and another actor or recorder is refused as {@see ReviewAcknowledgementStore::record()} refuses it.
+     */
+    private function rerunsRecordedAcknowledgement(
+        RunManifest $manifest,
+        GovernedRun $run,
+        TaskContract $contract,
+        PostExecutionEvidenceBoundary $boundary,
+        string $reviewSha256,
+        string $acknowledgedBy,
+        ?string $recordedBy,
+    ): bool {
+        $recorded = (new ReviewAcknowledgementStore($this->rootPath))->find($run->taskId);
+        if (
+            $recorded === null
+            || !in_array($manifest->references['review']['state'] ?? null, ['ok', 'warn'], true)
+            || str_starts_with($recorded->acknowledgedBy, 'standing:')
+            || $recorded->runId !== $run->runId
+            || $recorded->contractRevision !== $contract->revision
+            || !hash_equals($recorded->implementationSnapshot, $boundary->implementation->digest)
+            || !hash_equals($recorded->reportSha256, $reviewSha256)
+        ) {
+            return false;
+        }
+        if ($recorded->acknowledgedBy !== trim($acknowledgedBy)) {
+            throw new RuntimeException('The current review report is already acknowledged by ' . $recorded->acknowledgedBy . '.');
+        }
+        if ($recorded->recordedBy !== WorkflowActorAttribution::recorder($recordedBy)) {
+            throw new RuntimeException('The current review report is already acknowledged with a different recorder; the existing record is kept unchanged.');
+        }
+
+        return true;
+    }
+
+    /**
+     * Whether this finish reruns the Learning decision already recorded for the current evidence. The decision
+     * service records only a pending judgment, so finish answers its own rerun before it is called: the identical
+     * decision writes nothing, and a different one is refused as {@see RunLearningDecisionStore::record()} refuses
+     * it. Inline Finding input always differs, because its Findings would be new, and none is created.
+     * `finish --finding` answers its rerun through this method too.
+     *
+     * @param list<string> $findingIds
+     */
+    public function rerunsRecordedLearning(
+        string $taskId,
+        string $decision,
+        string $decidedBy,
+        ?string $reason,
+        bool $createsFindings,
+        ?string $followUpRef,
+        array $findingIds = [],
+    ): bool {
+        $manifest = (new RunManifestProjector($this->rootPath))->project($taskId);
+        $run = (new GovernedRunStore($this->rootPath))->find($taskId);
+        if ($run === null || ($manifest->references['learning']['state'] ?? null) !== 'decided') {
+            return false;
+        }
+        $recorded = (new RunLearningDecisionStore(WorkflowLearningRoot::forRun($this->rootPath, $run)))->find($run->runId);
+        // On an open Run, a legacy decision recorded without its evidence binding (before GH-1252) is not recorded for
+        // the current evidence: the decision service records the new one and the store archives the legacy record.
+        // A Run with its own verification receipt (closed) or retirement keeps the decision it concluded with.
+        if (
+            $recorded === null
+            || (
+                $recorded->contractRevision === null
+                && $recorded->implementationSnapshot === null
+                && (new RunVerificationReceiptStore($this->rootPath))->find($run->taskId)?->runId !== $run->runId
+                && (new RunRetirementStore($this->rootPath))->findForRun($run) === null
+            )
+        ) {
+            return false;
+        }
+        $findingIds = array_values(array_unique(array_map('trim', $findingIds)));
+        sort($findingIds, SORT_STRING);
+        $reason = $reason === null || trim($reason) === '' ? null : trim($reason);
+        if (
+            !$createsFindings
+            && $recorded->decision->value === $decision
+            && $recorded->decidedBy === trim($decidedBy)
+            && $recorded->reason === $reason
+            && $recorded->findingIds === $findingIds
+            && $recorded->followUpRef === ($followUpRef === null ? null : trim($followUpRef))
+        ) {
+            return true;
+        }
+
+        throw new RuntimeException('Run ' . $run->runId . ' already has a different durable learning decision.');
     }
 
     /** @return array{0: TaskContract, 1: GovernedRun, 2: Session} */

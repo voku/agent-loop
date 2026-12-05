@@ -8,8 +8,10 @@ use PHPUnit\Framework\Attributes\Group;
 use PHPUnit\Framework\TestCase;
 use RecursiveDirectoryIterator;
 use RecursiveIteratorIterator;
+use RuntimeException;
 use voku\AgentKanban\Domain\ArchiveDisposition;
 use voku\AgentLearning\FindingCreator;
+use voku\AgentLearning\RunLearningDecisionStore;
 use voku\AgentLoop\Dispatcher;
 use voku\AgentLoop\Run\GovernedRunStore;
 use voku\AgentLoop\Run\RunManifestProjector;
@@ -17,9 +19,13 @@ use voku\AgentLoop\Run\RunVerificationReceiptStore;
 use voku\AgentLoop\Tests\Support\ManualProfileLifecycleFixture;
 use voku\AgentLoop\Tests\Support\RecordingExternalIssueProvider;
 use voku\AgentLoop\Workflow\HostFrontDoorApplication;
+use voku\AgentLoop\Workflow\ReviewAcknowledgementStore;
 use voku\AgentLoop\Workflow\TaskContractStore;
 use voku\AgentLoop\Workflow\TaskValidity;
+use voku\AgentLoop\Workflow\WorkflowHumanDecisionProjection;
 use voku\AgentLoop\Workflow\WorkflowHumanDecisionProjector;
+use voku\AgentLoop\Workflow\WorkflowHumanDecisionService;
+use voku\AgentLoop\Workflow\WorkflowLearningRoot;
 
 /**
  * #1478 (task validity): an approved Contract whose linked board card was dropped or vanished, or whose issue an
@@ -601,6 +607,106 @@ final class TaskValidityTest extends TestCase
         self::assertSame(0, $exit, json_encode($finish, JSON_THROW_ON_ERROR));
         self::assertTrue($finish['complete']);
         self::assertCount($asked + 3, $provider->queries(), 'its preparing finish, Learning and final finish share one answer');
+    }
+
+    public function testTheDecisionServiceOffersAndRecordsNoReviewAcknowledgementWhileTheCardIsDropped(): void
+    {
+        self::assertTrue($this->frontDoor('enter')[1]['mutation_ready']);
+        $this->writeImplementation('Hello ', '!');
+        $this->frontDoor('finish');
+        $sha256 = $this->reviewSha256();
+        $service = new WorkflowHumanDecisionService($this->root);
+        self::assertTrue($service->availableActions(self::TASK)->allows(WorkflowHumanDecisionProjection::ACKNOWLEDGE_REVIEW), 'the fixture awaits acknowledgement');
+
+        $this->board(['archive', self::TASK, '--disposition=dropped']);
+        $acknowledgement = (new ReviewAcknowledgementStore($this->root))->path(self::TASK);
+        self::assertFileDoesNotExist($acknowledgement);
+        $before = $this->stateSnapshot();
+
+        $available = $service->availableActions(self::TASK);
+        self::assertSame([], $available->actions, 'no judgment is offered while the card is dropped');
+        self::assertNull($available->reviewReportSha256);
+        try {
+            $service->acknowledgeReview(self::TASK, $sha256, 'lars');
+            self::fail('A direct acknowledgement must be refused while the card is dropped.');
+        } catch (RuntimeException $exception) {
+            self::assertSame('Review acknowledgement is not available for that exact current report.', $exception->getMessage());
+        }
+
+        self::assertFileDoesNotExist($acknowledgement, 'no review acknowledgement is recorded');
+        self::assertSame($before, $this->stateSnapshot(), 'the refused call writes nothing');
+    }
+
+    public function testTheDecisionServiceOffersAndRecordsNoLearningWhileTheCardIsDropped(): void
+    {
+        $findingId = $this->reviewedRunWithFinding();
+        $run = (new GovernedRunStore($this->root))->find(self::TASK);
+        self::assertNotNull($run);
+        $service = new WorkflowHumanDecisionService($this->root);
+        self::assertTrue($service->availableActions(self::TASK)->allows(WorkflowHumanDecisionProjection::RECORD_LEARNING), 'the fixture awaits Learning');
+
+        $this->board(['archive', self::TASK, '--disposition=dropped']);
+        $acknowledgement = (new ReviewAcknowledgementStore($this->root))->path(self::TASK);
+        $acknowledgementBytes = (string) file_get_contents($acknowledgement);
+        $learning = (new RunLearningDecisionStore(WorkflowLearningRoot::forRun($this->root, $run)))->path($run->runId);
+        self::assertFileDoesNotExist($learning);
+        $before = $this->stateSnapshot();
+
+        self::assertSame([], $service->availableActions(self::TASK)->actions, 'no judgment is offered while the card is dropped');
+        foreach ([
+            'no_durable_learning' => static fn (): mixed => $service->recordLearning(self::TASK, 'no_durable_learning', 'lars', null),
+            'finding ids' => static fn (): mixed => $service->recordLearning(self::TASK, 'findings_recorded', 'lars', null, findingIds: [$findingId]),
+        ] as $label => $record) {
+            try {
+                $record();
+                self::fail($label . ': a direct Learning decision must be refused while the card is dropped.');
+            } catch (RuntimeException $exception) {
+                self::assertSame('Learning disposition is not a currently available human action.', $exception->getMessage(), $label);
+            }
+        }
+
+        self::assertFileDoesNotExist($learning, 'no Learning decision is recorded');
+        self::assertSame($acknowledgementBytes, file_get_contents($acknowledgement), 'the acknowledgement stays byte-identical');
+        self::assertSame($before, $this->stateSnapshot(), 'the refused calls write nothing');
+    }
+
+    public function testACardDroppedWhileFinishValidatesRecordsNoAcknowledgementAndNoLearning(): void
+    {
+        // #1479 item 16: the fast path acknowledges and decides Learning in the very finish that validates. A
+        // validation command that drops the card stands for a human dropping it while validation runs.
+        $taskId = 'KAN-80';
+        file_put_contents($this->root . '/.agent-loop/todo/cards/' . $taskId . '.md', '# ' . $taskId . ": Quick fix\n\n- **Ticket:** " . $taskId
+            . "\n- **Lane:** READY\n- **Status:** Selected\n\n## Agent Task Brief\n\nFix the greeting.\n");
+        $dropScript = $this->root . '/drop-card.php';
+        file_put_contents($dropScript, "<?php\n\ndeclare(strict_types=1);\n\nrequire " . var_export(dirname(__DIR__) . '/vendor/autoload.php', true) . ";\n"
+            . 'chdir(' . var_export($this->root, true) . ");\nob_start();\n"
+            . '$exit = (new voku\\AgentLoop\\Dispatcher(' . var_export($this->root, true) . "))->run(['agent-loop', 'board', 'card', 'archive', "
+            . var_export($taskId, true) . ", '--disposition=dropped']);\nob_end_clean();\nexit(\$exit);\n");
+        $git = fn (string $arguments): mixed => exec('git -C ' . escapeshellarg($this->root) . ' ' . $arguments . ' 2>&1');
+        $git('init -b main');
+        $git('config user.name "Test"');
+        $git('config user.email "test@example.com"');
+        $git('add src drop-card.php');
+        $git('commit -m "Initial commit"');
+
+        [$exit, $quick] = $this->frontDoor('quick', ['Fix greeting', '--file=src/Greeter.php', '--verify=php ' . $dropScript, '--by', 'lars'], null, $taskId);
+        self::assertSame(0, $exit, json_encode($quick, JSON_THROW_ON_ERROR));
+        self::assertContains('fast_path', (new TaskContractStore($this->root))->load($taskId)->tags);
+        $this->writeImplementation('Hello ', '!');
+        $run = (new GovernedRunStore($this->root))->find($taskId);
+        self::assertNotNull($run);
+
+        [$exit, $finish] = $this->frontDoor('finish', [], null, $taskId);
+
+        self::assertSame(2, $exit, json_encode($finish, JSON_THROW_ON_ERROR));
+        self::assertFileExists($this->root . '/.agent-loop/todo/archive/' . $taskId . '.md', 'validation dropped the card');
+        self::assertFalse($finish['complete']);
+        self::assertSame('decision_required', $finish['next_action_kind']);
+        self::assertSame([TaskValidity::CARD_DROPPED], array_column($finish['blockers'], 'code'));
+        self::assertSame('card_dropped', $finish['human_decision']['subject']['task_validity']['reason'] ?? null);
+        self::assertFileDoesNotExist((new ReviewAcknowledgementStore($this->root))->path($taskId), 'no review acknowledgement is recorded');
+        self::assertNull((new RunLearningDecisionStore(WorkflowLearningRoot::forRun($this->root, $run)))->find($run->runId), 'no Learning decision is recorded');
+        self::assertNull((new RunVerificationReceiptStore($this->root))->find($taskId));
     }
 
     public function testQuickRefusesACardIdWhoseCardIsMissingOrDroppedAndLeavesNothingBehind(): void
