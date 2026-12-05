@@ -1,0 +1,21 @@
+{
+    "id": "finding.2026-12-05.94ebb4",
+    "task_id": "GH-1497",
+    "session": "manual:finding.2026-12-05.94ebb4",
+    "created_at": "2026-12-05T21:36:07+00:00",
+    "created_by": "claude-code",
+    "scope": [],
+    "observation": "Merge 019f5a29 (#1497) removed #1301's code and 4 of its tests outside the GH-1263-C Contract scope; the merged revision's own PipelineCandidateDriftTest passed (20 tests) while main's 24-test version failed 3. A probe with Loop's real classes showed: CandidateWorkspaceIdentity::assertHolds ok and differsOutsideScope true (owner checkout validates an export, no block) under both plausible governed bases; with base 93439581 the validated tree held 260 lines HEAD lacked; GitCandidateEvidence::prove returned ok (ancestor). The original session caught it only by hand with git diff origin/main.",
+    "evidence": [
+        {
+            "type": "human_report",
+            "summary": "voku/agent-loop#1497 section 'What Loop's existing checks see' (probe table); src/Execution/CandidateWorkspaceIdentity.php; src/GitCandidateEvidence.php::prove; docs/workflow/lifecycle.md 'Shared owner checkout'; learning-note.2026-11-29.5f2f59"
+        }
+    ],
+    "hypothesis": "Loop validates and reviews the approved scope laid over the governed base, and shipping evidence checks ancestry only, so nothing compares the head that is integrated with the target outside the Contract scope. A candidate's own tests are not independent evidence because they can disappear with the behaviour. Same failure class as learning-note.2026-11-29.5f2f59 (a clean merge is not evidence the changelog is right), generalised beyond CHANGELOG.md. A deterministic integration-time check that the integrated head's diff against the target touches only Contract-scope paths would catch it; that needs its own decision.",
+    "validated_conclusion": null,
+    "confidence": "low",
+    "validation_status": "unverified",
+    "status": "candidate",
+    "sensitivity": "internal"
+}
