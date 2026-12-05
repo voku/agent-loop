@@ -416,7 +416,8 @@ final class WorkflowDecisionCardServiceMapTest extends TestCase
             ...array_map(
                 static fn (array $state): array => ['human_authority', $gate, ['task_validity' => [
                     'code' => 'board.task_card_dropped', 'card_id' => 'T-1', 'reason' => 'card_dropped', 'archive_disposition' => 'dropped',
-                    'board_selector' => '', 'governed_run' => $state[0], 'contract_revision' => 1, 'contract_status' => $state[1],
+                    'board_selector' => '', 'governed_run' => $state[0], 'governed_run_id' => $state[0] ? 'run:T-1:0000000000000000' : null,
+                    'contract_revision' => 1, 'contract_status' => $state[1],
                 ]]],
                 [[true, 'approved'], [false, 'approved'], [false, 'candidate'], [false, 'rejected']],
             ),
