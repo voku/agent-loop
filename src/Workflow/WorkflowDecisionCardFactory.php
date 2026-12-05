@@ -527,7 +527,10 @@ final readonly class WorkflowDecisionCardFactory
                     if ($revision !== null && $status !== null) {
                         // Only the remaining steps: after each step of the no-Run sequence this decision stays in front.
                         $hasRun = ($validity['governed_run'] ?? null) === true;
-                        $giveUp = TaskValidity::giveUpCommands($taskId, $hasRun, $revision, $status);
+                        // The retire command names the exact open Run the owner projected (#1483). A hand-built subject
+                        // that lacks governed_run_id renders `<run-id>` for the human to fill, never an unbound command.
+                        $runId = is_string($validity['governed_run_id'] ?? null) ? $validity['governed_run_id'] : '<run-id>';
+                        $giveUp = TaskValidity::giveUpCommands($taskId, $hasRun ? $runId : null, $revision, $status);
                         $later = array_slice($giveUp, 1);
                         $then = $later === [] ? '' : ' ' . $this->t('Then run ', 'Dann ausführen: ') . implode($this->t(', then ', ', dann '), $later) . '.';
                         $label = $this->t('Give the task up', 'Die Aufgabe aufgeben');

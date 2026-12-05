@@ -401,7 +401,8 @@ final readonly class WorkflowHumanDecisionProjector
                     'reason' => $reason,
                     'archive_disposition' => $reason === 'card_dropped' ? ArchiveDisposition::DROPPED->value : null,
                     'board_selector' => TaskValidity::boardSelector($this->rootPath, $taskId),
-                    'governed_run' => TaskValidity::hasOpenRun($this->rootPath, $taskId),
+                    'governed_run' => ($openRunId = TaskValidity::openRunId($this->rootPath, $taskId)) !== null,
+                    'governed_run_id' => $openRunId,
                     'contract_revision' => $contract?->revision,
                     'contract_status' => $contract?->status,
                 ];

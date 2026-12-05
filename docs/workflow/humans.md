@@ -105,6 +105,16 @@ without `--revision` still retires only the Run and changes no Contract; under
 a newer rejected revision it leaves the task blocked, as before. `--by` remains
 self-asserted attribution, not authentication.
 
+Every Run retirement Loop renders, on a decision card or in a task-validity
+reason, names the exact Run the human is shown:
+`workflow retire <task-id> --run <run-id> --status abandoned --reason <reason> --by <human>`.
+If another Run has replaced that one by the time the command runs, it fails with
+`RUN_RETIREMENT_STALE`, names both Runs and writes nothing, so a decision about
+one Run cannot retire its successor. `workflow retire` without `--run` retires
+whatever Run is current; that manual form stays for scripts and is never
+rendered. `--run` cannot be combined with `--revision`.
+`WorkflowHumanDecisionService::retireRun()` takes the same expected Run id.
+
 An embedding host such as agent-ui records the same decision through
 `WorkflowHumanDecisionService::retireRejectedContract()`, which the CLI also
 uses. While the current revision can be retired,

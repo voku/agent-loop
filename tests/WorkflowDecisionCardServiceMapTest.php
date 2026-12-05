@@ -114,7 +114,7 @@ final class WorkflowDecisionCardServiceMapTest extends TestCase
         'replan' => [self::PLAN + ['--replan-rejected' => 'replanRejectedRevision'], []],
         'retire' => [['--revision' => 'expectedRevision', '--status' => 'status', '--reason' => 'reason', '--by' => 'retiredBy', '--recorded-by' => 'recordedBy'], ['--recorded-by']],
         'supersede' => [self::PLAN, []],
-        'retire_run' => [['--status' => 'status', '--reason' => 'reason', '--by' => 'retiredBy'], []],
+        'retire_run' => [['--run' => 'expectedRunId', '--status' => 'status', '--reason' => 'reason', '--by' => 'retiredBy'], ['--run']],
     ];
 
     private const array ATTENTION = ['--resolve' => 'attentionId', '--by' => 'actor', '--response' => 'response'];

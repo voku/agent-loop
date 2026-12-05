@@ -75,7 +75,7 @@ final readonly class TaskValidity
      *
      * @return array{code: string, owner: string, message: string}|null
      */
-    public static function unlistedCard(BoardContext $context, CardId $cardId, string $boardSelector, bool $hasRun, TaskContract $contract): ?array
+    public static function unlistedCard(BoardContext $context, CardId $cardId, string $boardSelector, ?string $openRunId, TaskContract $contract): ?array
     {
         $taskId = $contract->taskId;
         if ($context->repository->archivedDisposition($cardId) === ArchiveDisposition::DROPPED) {
@@ -86,7 +86,7 @@ final readonly class TaskValidity
                 $cardId->toString(),
                 ArchiveDisposition::DROPPED->value,
                 self::restoreCommand($cardId->toString(), $boardSelector),
-                self::giveUp($taskId, $hasRun, $contract->revision, $contract->status),
+                self::giveUp($taskId, $openRunId, $contract->revision, $contract->status),
             ));
         }
         if ($context->repository->findArchived($cardId) !== null) {
@@ -98,7 +98,7 @@ final readonly class TaskValidity
             . 'prepares, continues and closes nothing for it until a human decides: recreate the card through '
             . 'agent-kanban to continue, or %s',
             $cardId->toString(),
-            self::giveUp($taskId, $hasRun, $contract->revision, $contract->status),
+            self::giveUp($taskId, $openRunId, $contract->revision, $contract->status),
         ));
     }
 
@@ -122,7 +122,8 @@ final readonly class TaskValidity
         }
         $taskId = $manifest->taskId;
         $contract = (new TaskContractStore($this->rootPath))->find($taskId);
-        $hasRun = $contract === null ? null : self::askedWithOpenRun($this->rootPath, $contract, (new GovernedRunStore($this->rootPath))->find($taskId));
+        $run = (new GovernedRunStore($this->rootPath))->find($taskId);
+        $hasRun = $contract === null ? null : self::askedWithOpenRun($this->rootPath, $contract, $run);
         if ($contract === null || $hasRun === null) {
             return null;
         }
@@ -133,7 +134,7 @@ final readonly class TaskValidity
             return null;
         }
         $card = $context->repository->load($cardId);
-        $giveUp = self::giveUp($taskId, $hasRun, $contract->revision, $contract->status);
+        $giveUp = self::giveUp($taskId, $hasRun ? $run?->runId : null, $contract->revision, $contract->status);
 
         try {
             $system = $this->provider->systemName();
@@ -172,16 +173,17 @@ final readonly class TaskValidity
 
     /**
      * The commands still needed to give the task up, in order, each executable as printed once its placeholders are
-     * filled. A governed Run is retired directly. Without one only a rejected Contract revision can be retired, and
+     * filled. An open governed Run is retired directly, bound to its exact id ($openRunId) so the command cannot
+     * retire a later Run (#1483). Without one only a rejected Contract revision can be retired, and
      * only a candidate revision can be rejected, so an approved revision is first superseded by a throwaway
      * candidate; after each step only the remaining steps are returned.
      *
      * @return list<string>
      */
-    public static function giveUpCommands(string $taskId, bool $hasRun, int $revision, string $contractStatus): array
+    public static function giveUpCommands(string $taskId, ?string $openRunId, int $revision, string $contractStatus): array
     {
-        if ($hasRun) {
-            return ['agent-loop workflow retire ' . $taskId . ' --status abandoned --reason <reason> --by <named-human>'];
+        if ($openRunId !== null) {
+            return ['agent-loop workflow retire ' . $taskId . ' --run ' . $openRunId . ' --status abandoned --reason <reason> --by <named-human>'];
         }
         $candidate = $contractStatus === TaskContract::APPROVED ? $revision + 1 : $revision;
         $retire = 'agent-loop workflow retire ' . $taskId . ' --revision ' . $candidate . ' --status abandoned --reason <reason> --by <named-human>';
@@ -224,9 +226,15 @@ final readonly class TaskValidity
      */
     public static function hasOpenRun(string $rootPath, string $taskId): bool
     {
+        return self::openRunId($rootPath, $taskId) !== null;
+    }
+
+    /** The id of the task's open governed Run ({@see self::hasOpenRun()}), or null. */
+    public static function openRunId(string $rootPath, string $taskId): ?string
+    {
         $run = (new GovernedRunStore($rootPath))->find($taskId);
 
-        return $run !== null && !self::runEnded($rootPath, $run);
+        return $run !== null && !self::runEnded($rootPath, $run) ? $run->runId : null;
     }
 
     /**
@@ -337,9 +345,9 @@ final readonly class TaskValidity
         return null;
     }
 
-    private static function giveUp(string $taskId, bool $hasRun, int $revision, string $contractStatus): string
+    private static function giveUp(string $taskId, ?string $openRunId, int $revision, string $contractStatus): string
     {
-        $commands = self::giveUpCommands($taskId, $hasRun, $revision, $contractStatus);
+        $commands = self::giveUpCommands($taskId, $openRunId, $revision, $contractStatus);
 
         return count($commands) === 1
             ? sprintf('give the task up (%s).', $commands[0])
