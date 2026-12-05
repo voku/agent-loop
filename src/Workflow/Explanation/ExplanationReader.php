@@ -79,9 +79,11 @@ final class ExplanationReader
     public function onlyKeys(array $data, array $allowed, string $path): void
     {
         foreach (array_keys($data) as $key) {
-            if (!in_array($key, $allowed, true) && !str_starts_with($key, '_')) {
+            // json_decode turns a numeric name such as "7" into an int key.
+            $name = is_int($key) ? strval($key) : $key;
+            if (!in_array($name, $allowed, true) && !str_starts_with($name, '_')) {
                 // The name is untrusted: quote it with every non-ASCII and control character escaped, so hidden characters are visible.
-                $this->errors[] = ($path === '' ? '' : $path . '.') . json_encode($key, JSON_UNESCAPED_SLASHES | JSON_INVALID_UTF8_SUBSTITUTE | JSON_THROW_ON_ERROR) . ': unknown field';
+                $this->errors[] = ($path === '' ? '' : $path . '.') . json_encode($name, JSON_UNESCAPED_SLASHES | JSON_INVALID_UTF8_SUBSTITUTE | JSON_THROW_ON_ERROR) . ': unknown field';
             }
         }
     }

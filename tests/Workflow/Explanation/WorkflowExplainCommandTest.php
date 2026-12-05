@@ -209,6 +209,21 @@ final class WorkflowExplainCommandTest extends TestCase
         self::assertDoesNotMatchRegularExpression('/[\x{00}-\x{09}\x{0B}-\x{1F}\x{7F}-\x{9F}\x{202A}-\x{202E}\x{2066}-\x{2069}]/u', $stderr);
     }
 
+    public function testNumericFieldNamesAreReportedAsUnknownFields(): void
+    {
+        $file = $this->root . '/numeric.json';
+        file_put_contents($file, '{"schema":"agent-loop.decision-explanation/1","title":"t","7":1,'
+            . '"blocks":[{"kind":"facts","items":[{"statement":"s","basis":"code","evidence":["e"],"3":1}]}]}');
+
+        [$exit, $json] = $this->explain(['EXPLAIN-1', '--from', $file, '--format', 'json']);
+        $payload = json_decode($json, true);
+
+        self::assertSame(2, $exit, $json);
+        self::assertIsArray($payload);
+        self::assertContains('"7": unknown field', $payload['errors']);
+        self::assertContains('blocks[0].items[0]."3": unknown field', $payload['errors']);
+    }
+
     public function testExplanationForAnotherTaskIsRefused(): void
     {
         [$exit] = $this->explain(['EXPLAIN-1', '--from', $this->explanation(['task_id' => 'OTHER-2'] + $this->boundDecision())]);
