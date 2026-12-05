@@ -7,9 +7,11 @@ namespace voku\AgentLoop\Workflow;
 use InvalidArgumentException;
 use JsonException;
 use Throwable;
+use voku\AgentKanban\ExternalIssue\ExternalIssueProvider;
 use voku\AgentLoop\Init\InitConfigLoader;
 use voku\AgentLoop\PathResolver;
 use voku\AgentLoop\ProjectLayout;
+use voku\AgentLoop\Run\RunManifestProjector;
 use voku\AgentLoop\Run\RunPolicyEvaluation;
 
 /**
@@ -29,10 +31,21 @@ final readonly class HostFrontDoorApplication
 
     private ControlPlanePresentationProjector $controlPlane;
 
-    public function __construct(private string $rootPath)
-    {
-        $this->command = new HostFrontDoorCommand($rootPath);
-        $this->findingIdAdapter = new HostFinishFindingIdAdapter($rootPath);
+    /**
+     * @param ExternalIssueProvider|null $externalIssueProvider an embedding host's tracker adapter; with it, enter
+     *        and finish also ask it, once per command, whether the task's issue is still active remotely (#1478).
+     *        Loop never configures one itself, so the CLI makes no network call. agent-kanban matches a card without
+     *        an explicit External issue reference by its card id, so such a card whose id the provider does not
+     *        report active for $externalIssueQuery (a local-only card, or one outside the query) blocks the task as
+     *        no longer active remotely; a provider failure blocks too (fail closed).
+     */
+    public function __construct(
+        private string $rootPath,
+        ?ExternalIssueProvider $externalIssueProvider = null,
+        string $externalIssueQuery = '',
+    ) {
+        $this->command = new HostFrontDoorCommand($rootPath, externalIssueProvider: $externalIssueProvider, externalIssueQuery: $externalIssueQuery);
+        $this->findingIdAdapter = new HostFinishFindingIdAdapter($rootPath, $externalIssueProvider, $externalIssueQuery);
         $this->learningNoteFollowUps = new HostLearningNoteFollowUpProjector($rootPath);
         $this->controlPlane = new ControlPlanePresentationProjector($rootPath);
     }
@@ -204,7 +217,9 @@ final readonly class HostFrontDoorApplication
     {
         $available = (new WorkflowHumanDecisionService($this->rootPath))->availableActions($taskId);
 
-        return $available->allows(WorkflowHumanDecisionProjection::APPROVE_CONTRACT);
+        // #1479: a task-validity decision stays in front of the approval presentation.
+        return $available->allows(WorkflowHumanDecisionProjection::APPROVE_CONTRACT)
+            && !TaskValidity::blocks((new RunManifestProjector($this->rootPath))->project($taskId)->disagreements);
     }
 
     private function materializeReviewPresentationWhenRequired(string $taskId): bool

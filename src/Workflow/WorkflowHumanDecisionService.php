@@ -7,6 +7,7 @@ namespace voku\AgentLoop\Workflow;
 use RuntimeException;
 use Throwable;
 use voku\AgentLearning\RunLearningDecision;
+use voku\AgentLearning\RunLearningDecisionStore;
 use voku\AgentLoop\Execution\ExecutionGateway;
 use voku\AgentLoop\Execution\ExecutionPlanStore;
 use voku\AgentLoop\Execution\ExecutionProjection;
@@ -17,9 +18,11 @@ use voku\AgentLoop\GitWorkTree;
 use voku\AgentLoop\ProjectLayout;
 use voku\AgentLoop\Run\GovernedRun;
 use voku\AgentLoop\Run\GovernedRunStore;
+use voku\AgentLoop\Run\RunManifest;
 use voku\AgentLoop\Run\RunManifestProjector;
 use voku\AgentLoop\Run\RunManifestTransitionWriter;
 use voku\AgentLoop\Run\RunRetirement;
+use voku\AgentLoop\Run\RunRetirementStore;
 use voku\AgentLoop\Run\RunVerificationReceipt;
 use voku\AgentSession\Session;
 use voku\AgentSession\SessionStore;
@@ -45,9 +48,14 @@ final readonly class WorkflowHumanDecisionService
             return new WorkflowHumanDecisionProjection($task->value, [], null);
         }
         if ($contract->status === TaskContract::CANDIDATE) {
+            // #1482: while task validity blocks, the candidate is a throwaway step of giving the task up (#1478).
+            // Approving it would revive the work the board dropped; only plain rejection, the printed give-up
+            // step, stays legal. Whether an action is legal now is checked here, apart from who may act.
             return new WorkflowHumanDecisionProjection(
                 $task->value,
-                [WorkflowHumanDecisionProjection::APPROVE_CONTRACT, WorkflowHumanDecisionProjection::REJECT_CONTRACT],
+                $this->taskValidityBlocks($task->value)
+                    ? [WorkflowHumanDecisionProjection::REJECT_CONTRACT]
+                    : [WorkflowHumanDecisionProjection::APPROVE_CONTRACT, WorkflowHumanDecisionProjection::REJECT_CONTRACT],
                 null,
             );
         }
@@ -58,8 +66,19 @@ final readonly class WorkflowHumanDecisionService
         if (!$contract->hasNonReservedApproval()) {
             return new WorkflowHumanDecisionProjection($task->value, [], null);
         }
+        // Review and Learning judge the current revision's own Run, which acknowledgeReview() and recordLearning()
+        // require (currentRunContext()). A Run of an earlier revision, closed or not, takes neither: enter prepares
+        // the Run for this revision first (#1482).
+        if ((new GovernedRunStore($this->rootPath))->find($task->value)?->contractRevision !== $contract->revision) {
+            return new WorkflowHumanDecisionProjection($task->value, [], null);
+        }
 
-        $manifest = (new RunManifestProjector($this->rootPath))->project($task->value);
+        // While the board no longer wants the task (#1478), no review or Learning judgment is recordable:
+        // the task-validity decision comes first, for every caller of this owner.
+        $manifest = $this->manifestWithoutTaskValidityBlocker($task->value);
+        if ($manifest === null) {
+            return new WorkflowHumanDecisionProjection($task->value, [], null);
+        }
         $reviewState = $manifest->references['review']['state'] ?? null;
         if ($reviewState === 'unacknowledged') {
             $review = (new WorkflowReviewReportReader($this->rootPath))->read($task->value);
@@ -73,7 +92,7 @@ final readonly class WorkflowHumanDecisionService
         }
         if (
             in_array($reviewState, ['ok', 'warn'], true)
-            && ($manifest->references['learning']['state'] ?? null) !== 'decided'
+            && !$this->learningRecordedForEvidence($task->value, $manifest)
         ) {
             return new WorkflowHumanDecisionProjection(
                 $task->value,
@@ -102,9 +121,15 @@ final readonly class WorkflowHumanDecisionService
             $current?->status !== TaskContract::APPROVED
             && !$this->availableActions($task->value)->allows(WorkflowHumanDecisionProjection::APPROVE_CONTRACT)
         ) {
-            throw new RuntimeException($current === null
-                ? 'Contract approval is not a currently available human action.'
-                : sprintf('Contract approval is not a currently available human action: revision %d is %s, not awaiting approval.', $current->revision, $current->status));
+            throw new RuntimeException(match ($current?->status) {
+                null => 'Contract approval is not a currently available human action.',
+                TaskContract::CANDIDATE => sprintf(
+                    'Contract approval is not a currently available human action: the board no longer wants %s (task validity), so candidate revision %d is only a step of giving the task up; reject it as printed, or restore or recreate the card and plan again.',
+                    $task->value,
+                    $current->revision,
+                ),
+                default => sprintf('Contract approval is not a currently available human action: revision %d is %s, not awaiting approval.', $current->revision, $current->status),
+            });
         }
 
         return $contracts->approve($task->value, $approvedBy, $expectedRevision, $expectedHead, $recordedBy);
@@ -120,7 +145,9 @@ final readonly class WorkflowHumanDecisionService
      *
      * It is the same transition as a rejection (the revision is never approved
      * and a new revision is required) with `rejection_kind` = `change_request`,
-     * so it is available exactly when {@see WorkflowHumanDecisionProjection::REJECT_CONTRACT} is.
+     * so it needs {@see WorkflowHumanDecisionProjection::REJECT_CONTRACT}. It asks for a revised candidate
+     * to approve, so it also needs {@see WorkflowHumanDecisionProjection::APPROVE_CONTRACT}: while task
+     * validity blocks (#1482) only plain rejection, the printed give-up step, is legal.
      */
     public function requestContractChanges(string $taskId, string $requestedBy, int $expectedRevision, string $reason, ?string $expectedHead = null, ?string $recordedBy = null): TaskContract
     {
@@ -130,10 +157,19 @@ final readonly class WorkflowHumanDecisionService
     private function endCandidateRevision(string $kind, string $taskId, string $actor, int $expectedRevision, string $reason, ?string $expectedHead, ?string $recordedBy): TaskContract
     {
         $task = new WorkflowTaskId($taskId);
-        if (!$this->availableActions($task->value)->allows(WorkflowHumanDecisionProjection::REJECT_CONTRACT)) {
+        $available = $this->availableActions($task->value);
+        if (!$available->allows(WorkflowHumanDecisionProjection::REJECT_CONTRACT)) {
             throw new RuntimeException($kind === TaskContract::CHANGE_REQUEST
                 ? 'A change request is not a currently available human action.'
                 : 'Contract rejection is not a currently available human action.');
+        }
+        if ($kind === TaskContract::CHANGE_REQUEST && !$available->allows(WorkflowHumanDecisionProjection::APPROVE_CONTRACT)) {
+            throw new RuntimeException(sprintf(
+                'A change request is not a currently available human action: the board no longer wants %s (task validity), so no revised candidate can be approved; reject the candidate as printed (agent-loop workflow reject %s --revision %d ...) to give the task up, or restore or recreate the card.',
+                $task->value,
+                $task->value,
+                $expectedRevision,
+            ));
         }
 
         return (new TaskContractStore($this->rootPath))->reject($task->value, $actor, $expectedRevision, $reason, $expectedHead, $kind, $recordedBy);
@@ -165,6 +201,26 @@ final readonly class WorkflowHumanDecisionService
         }
 
         return $result;
+    }
+
+    /**
+     * Give the task's governed Run up on the record instead of faking a successful close: the Run
+     * retirement only, never the Contract, the code or the board. `workflow retire` without --revision
+     * is a thin adapter over this method, and the task-validity card offers it (#1478).
+     */
+    public function retireRun(string $taskId, string $status, string $reason, string $retiredBy): RunRetirement
+    {
+        $task = new WorkflowTaskId($taskId);
+        $run = (new GovernedRunStore($this->rootPath))->find($task->value)
+            ?? throw new RuntimeException('Only a governed Run can be retired; ' . $task->value . ' has none. A rejected Contract revision is retired with --revision <rejected-revision>.');
+        $retirement = (new RunRetirementStore($this->rootPath))->record($run, $status, $reason, $retiredBy);
+        try {
+            (new RunManifestTransitionWriter($this->rootPath))->writeRecoveryProjection($task->value);
+        } catch (Throwable $exception) {
+            throw new RuntimeException('Retirement recorded, but manifest refresh failed: ' . $exception->getMessage(), 0, $exception);
+        }
+
+        return $retirement;
     }
 
     public function pendingAttention(string $taskId): ?WorkflowAttentionProjection
@@ -235,6 +291,13 @@ final readonly class WorkflowHumanDecisionService
         );
     }
 
+    /**
+     * Acknowledge the exact current blind-spot report. `finish --reviewed-report-sha256` and the fast-path
+     * auto-review record through this method.
+     *
+     * Only a pending acknowledgement is recorded: once the report is acknowledged, or while a task-validity
+     * condition holds, the call is refused before anything is written. `finish` answers its own reruns.
+     */
     public function acknowledgeReview(
         string $taskId,
         string $reportSha256,
@@ -282,6 +345,14 @@ final readonly class WorkflowHumanDecisionService
     }
 
     /**
+     * Record the Run's Learning disposition. `finish --learning`, `finish --finding` and the fast-path auto-close
+     * record through this method.
+     *
+     * Only a pending decision is recorded: once one is recorded for the current evidence, or while a task-validity
+     * condition holds, the call is refused before anything is written, inline Finding inputs included. `finish`
+     * answers its own reruns. A stale decision, or a legacy one recorded without its evidence binding, is pending
+     * again, and the store archives it when the new decision replaces it.
+     *
      * @param ?string $reason optional context, as `finish --learning-reason` is
      * @param list<FinishFindingInput> $findingInputs
      * @param list<string> $findingIds existing Finding ids, as `finish --finding` records them
@@ -353,6 +424,58 @@ final readonly class WorkflowHumanDecisionService
             'implementation_changed' => throw new RuntimeException('implementation changed after post-execution evidence was evaluated; session was not closed.'),
             default => throw new RuntimeException('Close refused risk acceptance: ' . $result['outcome'] . '.'),
         };
+    }
+
+    /**
+     * Whether the Run's Learning decision is recorded for an evidence boundary. A legacy decision recorded without
+     * its binding (contract revision and implementation snapshot both null, before GH-1252) is projected as decided,
+     * yet close readiness refuses it as stale and names `finish --learning`. On an open Run it counts as not yet
+     * recorded, so the store archives it and replaces it with a decision bound to the current evidence. A Run with
+     * its own verification receipt (closed) or retirement keeps the decision it concluded with, whatever its
+     * projected state.
+     */
+    private function learningRecordedForEvidence(string $taskId, RunManifest $manifest): bool
+    {
+        if (($manifest->references['learning']['state'] ?? null) !== 'decided') {
+            return false;
+        }
+        $run = (new GovernedRunStore($this->rootPath))->find($taskId);
+        $recorded = $run === null
+            ? null
+            : (new RunLearningDecisionStore(WorkflowLearningRoot::forRun($this->rootPath, $run)))->find($run->runId);
+
+        return $run === null
+            || $recorded === null
+            || $recorded->contractRevision !== null
+            || $recorded->implementationSnapshot !== null
+            || TaskValidity::runEnded($this->rootPath, $run);
+    }
+
+    /**
+     * Whether the projected manifest carries a task-validity blocker (#1478). Only a linked card that left its
+     * board can block here (the remote check needs a provider only enter and finish have), so the manifest is
+     * projected only then: a candidate of any other task keeps today's behaviour, also over owner state the
+     * projection cannot read. A board whose card state cannot be read is left to the projection, which reports it.
+     */
+    private function taskValidityBlocks(string $taskId): bool
+    {
+        try {
+            if (TaskValidity::unlistedCardCode($this->rootPath, $taskId) === null) {
+                return false;
+            }
+        } catch (Throwable) {
+            // The projection decides and reports the unreadable board.
+        }
+
+        return $this->manifestWithoutTaskValidityBlocker($taskId) === null;
+    }
+
+    /** The projected manifest of the task, or null while it carries a task-validity blocker (#1478). */
+    private function manifestWithoutTaskValidityBlocker(string $taskId): ?RunManifest
+    {
+        $manifest = (new RunManifestProjector($this->rootPath))->project($taskId);
+
+        return TaskValidity::blocks($manifest->disagreements) ? null : $manifest;
     }
 
     /** @return array{0: TaskContract, 1: GovernedRun, 2: Session} */

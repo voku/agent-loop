@@ -8,6 +8,7 @@ use Closure;
 use InvalidArgumentException;
 use RuntimeException;
 use Throwable;
+use voku\AgentKanban\ExternalIssue\ExternalIssueProvider;
 use voku\AgentLoop\AgentLoopVerifier;
 use voku\AgentLoop\Execution\ExecutionProfileName;
 use voku\AgentLoop\Execution\ExecutionProfileSelectionStore;
@@ -23,6 +24,8 @@ use voku\AgentLoop\Run\GovernedRunStore;
 use voku\AgentLoop\Run\CanonicalJson;
 use voku\AgentLoop\Run\RunManifest;
 use voku\AgentLoop\Run\RunManifestProjector;
+use voku\AgentLoop\Run\RunRetirementStore;
+use voku\AgentLoop\Run\RunVerificationReceiptStore;
 use voku\AgentLoop\Run\RunPolicyEvaluation;
 use voku\AgentLoop\Run\RunPolicyEvaluator;
 use voku\AgentRecallCompiler\CompileRequest;
@@ -53,18 +56,29 @@ final readonly class HostFrontDoorCommand
 
     private Closure $targetEvidenceProjector;
 
+    /** Set only when an embedding host injects an external issue provider (#1478); Loop never configures one. */
+    private ?TaskValidity $remoteTaskValidity;
+
     /**
      * @param null|callable(CompileRequest): CompileResult $recallCompiler
      * @param null|callable(OutcomeLoggingConfig): string $recallOutcomeCloser
      * @param null|callable(list<string>, ?TaskContract): array<string, mixed> $targetEvidenceProjector
+     * @param ExternalIssueProvider|null $externalIssueProvider an embedding host's tracker adapter; with it, enter
+     *        and finish also ask it, once per command and with $externalIssueQuery, whether the task's issue is still
+     *        active remotely (#1478); see HostFrontDoorApplication for how agent-kanban matches cards to issues
      */
     public function __construct(
         string $rootPath,
         ?callable $recallCompiler = null,
         ?callable $recallOutcomeCloser = null,
         ?callable $targetEvidenceProjector = null,
+        ?ExternalIssueProvider $externalIssueProvider = null,
+        string $externalIssueQuery = '',
     ) {
         $this->rootPath = $rootPath;
+        $this->remoteTaskValidity = $externalIssueProvider === null
+            ? null
+            : new TaskValidity($rootPath, $externalIssueProvider, $externalIssueQuery);
         $this->targetEvidenceProjector = $targetEvidenceProjector === null
             ? (new WorkflowTargetEvidenceProjector($rootPath))->project(...)
             : Closure::fromCallable($targetEvidenceProjector);
@@ -258,7 +272,7 @@ final readonly class HostFrontDoorCommand
             throw new InvalidArgumentException('Context budgets require at least --max-lines=12 and --max-bytes=512.');
         }
 
-        $manifest = (new RunManifestProjector($this->rootPath))->project($taskId->value);
+        $manifest = $this->withRemoteTaskValidity((new RunManifestProjector($this->rootPath))->project($taskId->value));
         $preparationFailure = null;
         $preparationResult = null;
         if ($this->needsPreparation($manifest)) {
@@ -542,11 +556,15 @@ final readonly class HostFrontDoorCommand
             return;
         }
 
-        $decision = (new WorkflowHumanDecisionProjector($this->rootPath))->projectContractApprovalPresentation(
-            $taskId,
-            $policy->nextAction,
-            $policy->nextActionKind,
-        );
+        // #1479: while the board or the issue no longer wants the task, its decision stays in front of an
+        // approval card, as in the JSON human_decision.
+        $decision = TaskValidity::blocks($policy->blockers)
+            ? null
+            : (new WorkflowHumanDecisionProjector($this->rootPath))->projectContractApprovalPresentation(
+                $taskId,
+                $policy->nextAction,
+                $policy->nextActionKind,
+            );
         if ($decision === null) {
             $projection = (new WorkflowHumanDecisionProjector($this->rootPath))->project(
                 $taskId,
@@ -590,10 +608,12 @@ final readonly class HostFrontDoorCommand
         $closeoutFailure = null;
         $board = null;
 
-        $manifest = (new RunManifestProjector($this->rootPath))->project($taskId->value);
+        $manifest = $this->withRemoteTaskValidity((new RunManifestProjector($this->rootPath))->project($taskId->value));
         $policy = (new RunPolicyEvaluator())->evaluateManifest($manifest);
 
-        if ($policy->state !== 'complete') {
+        // #1478: while the board no longer wants the task, finish validates, prepares no review, records no
+        // judgment and closes nothing; the human decision comes first.
+        if ($policy->state !== 'complete' && !TaskValidity::blocks($manifest->disagreements)) {
             try {
                 // A failed result for the current snapshot is not re-run on every finish, so
                 // finish stays idempotent. --revalidate is the explicit re-run after a failure
@@ -618,7 +638,10 @@ final readonly class HostFrontDoorCommand
                     (new WorkflowReviewPreparer($this->rootPath))->prepare($contract);
                 }
 
-                if ($this->hasCurrentFinishBoundary($manifest)) {
+                // A card dropped while validation ran blocks the refreshed manifest (#1479): no judgment is
+                // recorded, and finish reports the task-validity decision instead.
+                $decisions = new WorkflowHumanDecisionService($this->rootPath);
+                if (!TaskValidity::blocks($manifest->disagreements) && $this->hasCurrentFinishBoundary($manifest)) {
                     [$contract, $run, $session] = $this->currentRunContext($taskId->value);
                     $boundary = PostExecutionEvidenceBoundary::inspect($this->rootPath, $contract, $session);
                     $reviewSha256 = $boundary->reviewEvidenceSha256();
@@ -666,25 +689,12 @@ final readonly class HostFrontDoorCommand
                             $explicitSha256 = $options['reviewedReportSha256'];
                             if ($ackStore->find($run->taskId) === null) {
                                 if ($explicitSha256 === null) {
-                                    $ackStore->record(
-                                        $run,
-                                        $contract,
-                                        $boundary->implementation,
-                                        $reviewSha256,
-                                        'fast-path-auto-review',
-                                    );
+                                    $decisions->acknowledgeReview($taskId->value, $reviewSha256, 'fast-path-auto-review');
                                 } elseif ($options['by'] !== null && hash_equals($reviewSha256, $explicitSha256)) {
                                     // An explicit acknowledgement in this call takes the automatic one's
                                     // place, keeping its own actor and recorder; anything else is refused
                                     // by the explicit acknowledgement step below.
-                                    $ackStore->record(
-                                        $run,
-                                        $contract,
-                                        $boundary->implementation,
-                                        $reviewSha256,
-                                        $options['by'],
-                                        $options['recordedBy'],
-                                    );
+                                    $decisions->acknowledgeReview($taskId->value, $reviewSha256, $options['by'], $options['recordedBy']);
                                 }
                             }
                             $learningRoot = WorkflowLearningRoot::forRun($this->rootPath, $run);
@@ -698,10 +708,8 @@ final readonly class HostFrontDoorCommand
                                 && $ackStore->find($run->taskId) !== null
                                 && $recorder->reviewObservations($run) === []
                             ) {
-                                $recorder->record(
-                                    $run,
-                                    $contract,
-                                    $session,
+                                $decisions->recordLearning(
+                                    $taskId->value,
                                     'no_durable_learning',
                                     'fast-path-auto-close',
                                     'Fast-path micro-task completed within declared surgical bounds.',
@@ -726,14 +734,9 @@ final readonly class HostFrontDoorCommand
                         if ($options['by'] === null) {
                             throw new RuntimeException('--reviewed-report-sha256 requires --by <actor>.');
                         }
-                        (new ReviewAcknowledgementStore($this->rootPath))->record(
-                            $run,
-                            $contract,
-                            $boundary->implementation,
-                            $reviewSha256,
-                            $options['by'],
-                            $options['recordedBy'],
-                        );
+                        if (!$this->rerunsRecordedAcknowledgement($manifest, $run, $contract, $boundary, $reviewSha256, $options['by'], $options['recordedBy'])) {
+                            $decisions->acknowledgeReview($taskId->value, $reviewSha256, $options['by'], $options['recordedBy']);
+                        }
                         $manifest = (new RunManifestProjector($this->rootPath))->project($taskId->value);
                         $policy = (new RunPolicyEvaluator())->evaluateManifest($manifest);
                     }
@@ -748,16 +751,23 @@ final readonly class HostFrontDoorCommand
                         if (!in_array($manifest->references['review']['state'] ?? null, ['ok', 'warn'], true)) {
                             throw new RuntimeException('Learning disposition requires acknowledgement of the exact current review report first.');
                         }
-                        (new WorkflowLearningRecorder($this->rootPath))->record(
-                            $run,
-                            $contract,
-                            $session,
+                        if (!$this->rerunsRecordedLearning(
+                            $taskId->value,
                             $options['learning'],
                             $options['by'],
                             $options['learningReason'],
-                            $options['findingInputs'],
+                            $options['findingInputs'] !== [],
                             $options['followUpRef'],
-                        );
+                        )) {
+                            $decisions->recordLearning(
+                                $taskId->value,
+                                $options['learning'],
+                                $options['by'],
+                                $options['learningReason'],
+                                $options['findingInputs'],
+                                $options['followUpRef'],
+                            );
+                        }
                         $manifest = (new RunManifestProjector($this->rootPath))->project($taskId->value);
                         $policy = (new RunPolicyEvaluator())->evaluateManifest($manifest);
                     }
@@ -1247,12 +1257,29 @@ final readonly class HostFrontDoorCommand
 
     private function withPreparationDisagreement(RunManifest $manifest, Throwable $failure): RunManifest
     {
-        $disagreements = $manifest->disagreements;
-        $disagreements[] = [
+        return $this->withDisagreement($manifest, [
             'code' => 'enter.preparation_failed',
             'owner' => 'agent-loop',
             'message' => $failure->getMessage(),
-        ];
+        ]);
+    }
+
+    /**
+     * The owners' projection plus the remote task-validity disagreement, when the host's injected provider
+     * reports one (#1478). Without a provider nothing is asked.
+     */
+    private function withRemoteTaskValidity(RunManifest $manifest): RunManifest
+    {
+        $disagreement = TaskValidity::blocks($manifest->disagreements) ? null : $this->remoteTaskValidity?->remote($manifest);
+
+        return $disagreement === null ? $manifest : $this->withDisagreement($manifest, $disagreement);
+    }
+
+    /** @param array{code: string, owner: string, message: string} $disagreement */
+    private function withDisagreement(RunManifest $manifest, array $disagreement): RunManifest
+    {
+        $disagreements = $manifest->disagreements;
+        $disagreements[] = $disagreement;
         $policy = (new RunPolicyEvaluator())->evaluate(
             $manifest->taskId,
             $manifest->mode,
@@ -1271,6 +1298,97 @@ final readonly class HostFrontDoorCommand
             $policy->nextActionKind,
             $policy->nextActionInvocation,
         );
+    }
+
+    /**
+     * Whether this finish reruns the review acknowledgement already recorded for the current evidence. The decision
+     * service records only a pending judgment, so finish answers its own rerun: the identical acknowledgement writes
+     * nothing, and another actor or recorder is refused as {@see ReviewAcknowledgementStore::record()} refuses it.
+     */
+    private function rerunsRecordedAcknowledgement(
+        RunManifest $manifest,
+        GovernedRun $run,
+        TaskContract $contract,
+        PostExecutionEvidenceBoundary $boundary,
+        string $reviewSha256,
+        string $acknowledgedBy,
+        ?string $recordedBy,
+    ): bool {
+        $recorded = (new ReviewAcknowledgementStore($this->rootPath))->find($run->taskId);
+        if (
+            $recorded === null
+            || !in_array($manifest->references['review']['state'] ?? null, ['ok', 'warn'], true)
+            || str_starts_with($recorded->acknowledgedBy, 'standing:')
+            || $recorded->runId !== $run->runId
+            || $recorded->contractRevision !== $contract->revision
+            || !hash_equals($recorded->implementationSnapshot, $boundary->implementation->digest)
+            || !hash_equals($recorded->reportSha256, $reviewSha256)
+        ) {
+            return false;
+        }
+        if ($recorded->acknowledgedBy !== trim($acknowledgedBy)) {
+            throw new RuntimeException('The current review report is already acknowledged by ' . $recorded->acknowledgedBy . '.');
+        }
+        if ($recorded->recordedBy !== WorkflowActorAttribution::recorder($recordedBy)) {
+            throw new RuntimeException('The current review report is already acknowledged with a different recorder; the existing record is kept unchanged.');
+        }
+
+        return true;
+    }
+
+    /**
+     * Whether this finish reruns the Learning decision already recorded for the current evidence. The decision
+     * service records only a pending judgment, so finish answers its own rerun before it is called: the identical
+     * decision writes nothing, and a different one is refused as {@see RunLearningDecisionStore::record()} refuses
+     * it. Inline Finding input always differs, because its Findings would be new, and none is created.
+     * `finish --finding` answers its rerun through this method too.
+     *
+     * @param list<string> $findingIds
+     */
+    public function rerunsRecordedLearning(
+        string $taskId,
+        string $decision,
+        string $decidedBy,
+        ?string $reason,
+        bool $createsFindings,
+        ?string $followUpRef,
+        array $findingIds = [],
+    ): bool {
+        $manifest = (new RunManifestProjector($this->rootPath))->project($taskId);
+        $run = (new GovernedRunStore($this->rootPath))->find($taskId);
+        if ($run === null || ($manifest->references['learning']['state'] ?? null) !== 'decided') {
+            return false;
+        }
+        $recorded = (new RunLearningDecisionStore(WorkflowLearningRoot::forRun($this->rootPath, $run)))->find($run->runId);
+        // On an open Run, a legacy decision recorded without its evidence binding (before GH-1252) is not recorded for
+        // the current evidence: the decision service records the new one and the store archives the legacy record.
+        // A Run with its own verification receipt (closed) or retirement keeps the decision it concluded with.
+        if (
+            $recorded === null
+            || (
+                $recorded->contractRevision === null
+                && $recorded->implementationSnapshot === null
+                && (new RunVerificationReceiptStore($this->rootPath))->find($run->taskId)?->runId !== $run->runId
+                && (new RunRetirementStore($this->rootPath))->findForRun($run) === null
+            )
+        ) {
+            return false;
+        }
+        $findingIds = array_values(array_unique(array_map('trim', $findingIds)));
+        sort($findingIds, SORT_STRING);
+        $reason = $reason === null || trim($reason) === '' ? null : trim($reason);
+        if (
+            !$createsFindings
+            && $recorded->decision->value === $decision
+            && $recorded->decidedBy === trim($decidedBy)
+            && $recorded->reason === $reason
+            && $recorded->findingIds === $findingIds
+            && $recorded->followUpRef === ($followUpRef === null ? null : trim($followUpRef))
+        ) {
+            return true;
+        }
+
+        throw new RuntimeException('Run ' . $run->runId . ' already has a different durable learning decision.');
     }
 
     /** @return array{0: TaskContract, 1: GovernedRun, 2: Session} */
@@ -1664,6 +1782,17 @@ final readonly class HostFrontDoorCommand
 
         // Checked before the Contract exists, so a refusal leaves nothing behind to block a retry.
         $this->assertTaskBoardHolds($taskId->value);
+        $unlisted = TaskValidity::unlistedCardCode($this->rootPath, $taskId->value);
+        if ($unlisted !== null) {
+            throw new InvalidArgumentException(sprintf(
+                'agent-loop quick refused (%s): %s is a card id of a configured board, but that card is %s. quick creates '
+                . 'no Contract or Run for it. Restore or create the card through agent-kanban first, or use a task id that '
+                . 'is no card id.',
+                $unlisted,
+                $taskId->value,
+                $unlisted === TaskValidity::CARD_DROPPED ? 'archived as dropped' : 'neither on the board nor archived',
+            ));
+        }
 
         $baseCommit = GitWorkTree::headCommit($this->rootPath);
         $contract = $contractStore->create(
@@ -1723,7 +1852,10 @@ final readonly class HostFrontDoorCommand
         }
         array_push($warnings, ...$this->hostSetupDriftWarnings('quick'));
 
-        $nextAction = 'Apply surgical edit within declared scope and run agent-loop finish ' . $taskId->value;
+        // Host work only when the change may be made; otherwise the owners' route stands.
+        $nextAction = $policy->mutationAllowed
+            ? 'Apply surgical edit within declared scope and run agent-loop finish ' . $taskId->value
+            : $policy->nextAction;
         $payload = [
             'schema_version' => '1.0',
             'command' => 'quick',
@@ -1733,8 +1865,8 @@ final readonly class HostFrontDoorCommand
             'validation' => $validations,
             'mutation_ready' => $policy->mutationAllowed,
             'next_action' => $nextAction,
-            'next_action_kind' => RunPolicyEvaluation::KIND_HOST_WORK,
-            'next_action_invocation' => null,
+            'next_action_kind' => $policy->mutationAllowed ? RunPolicyEvaluation::KIND_HOST_WORK : $policy->nextActionKind,
+            'next_action_invocation' => $policy->mutationAllowed ? null : $policy->nextActionInvocation?->toArray(),
             'warnings' => $warnings,
             'manifest' => $manifest->toArray(),
             'context' => $context,
@@ -1748,7 +1880,7 @@ final readonly class HostFrontDoorCommand
             echo 'Scope: ' . implode(', ', $resolvedFiles) . "\n";
             echo 'Validation: ' . implode('; ', $validations) . "\n";
             echo 'Mutation: ' . ($policy->mutationAllowed ? 'ready' : 'not_ready') . "\n";
-            echo 'Next (your change): ' . $nextAction . "\n";
+            echo ($policy->mutationAllowed ? 'Next (your change): ' : 'Next: ') . $nextAction . "\n";
             foreach ($warnings as $warning) {
                 echo '[WARN] ' . $warning['message'] . "\n";
             }

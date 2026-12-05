@@ -1,0 +1,41 @@
+{
+    "schema": "agent-loop.decision-explanation/1",
+    "language": "en",
+    "title": "Keep or drop the legacy --json flag?",
+    "decision": null,
+    "blocks": [
+        {
+            "kind": "facts",
+            "items": [
+                {
+                    "statement": "--json is an alias of --format=json and prints the same bytes.",
+                    "basis": "code",
+                    "evidence": [
+                        "src/Cli/OutputFormat.php"
+                    ]
+                }
+            ]
+        },
+        {
+            "kind": "alternatives",
+            "items": [
+                {
+                    "id": "keep",
+                    "label": "Keep the alias",
+                    "summary": "Nothing changes for existing scripts.",
+                    "consequences": [
+                        "Two spellings stay documented"
+                    ]
+                },
+                {
+                    "id": "drop",
+                    "label": "Drop it in the next major",
+                    "summary": "Scripts must switch to --format=json.",
+                    "consequences": [
+                        "Breaking change, needs a CHANGELOG entry"
+                    ]
+                }
+            ]
+        }
+    ]
+}

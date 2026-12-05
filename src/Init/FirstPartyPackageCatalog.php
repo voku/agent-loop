@@ -37,7 +37,7 @@ final readonly class FirstPartyPackageCatalog
     /**
      * The voku/agent-skills skills that Loop guidance references. Only these are
      * projected by default; the rest of that catalog stays opt-in through
-     * `extra_skills_roots`.
+     * `.agent-loop/init.json` `agent_skills` (offered by `setup wizard`).
      *
      * @var list<string>
      */
@@ -212,6 +212,28 @@ final readonly class FirstPartyPackageCatalog
         sort($optional, SORT_STRING);
 
         return $optional;
+    }
+
+    /**
+     * The default exports ({@see self::AGENT_SKILLS_EXPORTS}) that the installed voku/agent-skills
+     * package does not ship. They are not projected; a later ^0.2 release may drop one (#1429).
+     *
+     * @return list<string> in AGENT_SKILLS_EXPORTS order; every export when the package is not installed
+     */
+    public static function missingAgentSkillsExports(string $projectRoot): array
+    {
+        return self::exportsMissingFrom(self::sourceRootForProject('voku/agent-skills', $projectRoot));
+    }
+
+    /**
+     * @return list<string>
+     */
+    public static function exportsMissingFrom(?string $agentSkillsRoot): array
+    {
+        return array_values(array_filter(
+            self::AGENT_SKILLS_EXPORTS,
+            static fn (string $id): bool => $agentSkillsRoot === null || !is_file($agentSkillsRoot . '/skills/' . $id . '/SKILL.md'),
+        ));
     }
 
     /**

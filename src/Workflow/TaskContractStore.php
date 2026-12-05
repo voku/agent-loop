@@ -22,9 +22,6 @@ use voku\AgentLoop\Run\GovernedRun;
 use voku\AgentLoop\Run\GovernedRunStore;
 use voku\AgentLoop\Run\RunRetirement;
 use voku\AgentLoop\Run\RunRetirementStore;
-use voku\AgentLoop\Run\RunVerificationReceiptStore;
-use voku\AgentSession\SessionStatus;
-use voku\AgentSession\SessionStore;
 use voku\AgentLoop\ProjectLayout;
 
 final class TaskContractStore
@@ -1050,31 +1047,21 @@ final class TaskContractStore
     }
 
     /**
-     * Whether the task's governed work is still open: no Run yet and none retired, or a Run that was
-     * neither retired by a human nor closed.
+     * Whether the task's governed work is still open: no Run yet and none retired, or a Run that has not
+     * ended by the authoritative rule {@see TaskValidity::runEnded()}: neither retired by a human nor closed
+     * (closed is read from the durable verification receipt that close writes for that Run).
      *
-     * Closed is read from the durable verification receipt that close writes for that Run. The Session
-     * is working memory and may be pruned after close, so its absence proves nothing; a Session marked
-     * done stays an extra signal.
+     * The Session is working memory and decides nothing here (#1482): a Session marked done without that
+     * receipt, or pruned after close, does not end a governed Run.
      */
     public function runStillOpenFor(TaskContract $contract): bool
     {
-        $retirements = new RunRetirementStore($this->rootPath);
         $run = (new GovernedRunStore($this->rootPath))->find($contract->taskId);
         if ($run === null) {
-            return $retirements->find($contract->taskId) === null;
+            return (new RunRetirementStore($this->rootPath))->find($contract->taskId) === null;
         }
-        if ($retirements->findForRun($run) !== null) {
-            return false;
-        }
-        if ((new RunVerificationReceiptStore($this->rootPath))->find($contract->taskId)?->runId === $run->runId) {
-            return false;
-        }
-        $sessions = new SessionStore();
-        $sessionsRoot = (new ProjectLayout($this->rootPath))->sessionsRoot();
 
-        return !$sessions->exists($sessionsRoot, $run->sessionId)
-            || $sessions->load($sessionsRoot, $run->sessionId)->status !== SessionStatus::DONE;
+        return !TaskValidity::runEnded($this->rootPath, $run);
     }
 
     /** @param Closure(): ?TaskContract $operation */

@@ -6,12 +6,10 @@ namespace voku\AgentLoop\Workflow;
 
 use InvalidArgumentException;
 use Throwable;
+use voku\AgentKanban\ExternalIssue\ExternalIssueProvider;
 use voku\AgentLoop\Cli\OptionTokens;
-use voku\AgentLoop\ProjectLayout;
-use voku\AgentLoop\Run\GovernedRunStore;
 use voku\AgentLoop\Run\RunManifestProjector;
 use voku\AgentLoop\Run\RunPolicyEvaluator;
-use voku\AgentSession\SessionStore;
 
 /**
  * Bridges existing durable Finding ids into the host-facing finish command.
@@ -19,11 +17,17 @@ use voku\AgentSession\SessionStore;
  * The ordinary finish command still owns deterministic validation, review
  * acknowledgement and close. This adapter only fills the one missing bridge:
  * reusing Findings that already exist in agent-learning.
+ *
+ * With a host's external issue provider (#1478) its finish steps share one answer, so the command asks the
+ * provider at most once, and no Learning is recorded while a task-validity condition holds.
  */
 final readonly class HostFinishFindingIdAdapter
 {
-    public function __construct(private string $rootPath)
-    {
+    public function __construct(
+        private string $rootPath,
+        private ?ExternalIssueProvider $externalIssueProvider = null,
+        private string $externalIssueQuery = '',
+    ) {
     }
 
     /** @param list<string> $args */
@@ -63,7 +67,8 @@ final readonly class HostFinishFindingIdAdapter
                 throw new InvalidArgumentException('The standing: actor prefix is reserved and cannot authorize a Finding-ID finish.');
             }
 
-            $command = new HostFrontDoorCommand($this->rootPath);
+            $provider = $this->externalIssueProvider === null ? null : new AnswerOnceExternalIssueProvider($this->externalIssueProvider);
+            $command = new HostFrontDoorCommand($this->rootPath, externalIssueProvider: $provider, externalIssueQuery: $this->externalIssueQuery);
             // The preparing finish runs without the learning input, but a Session repair must name the full rerun.
             $preparation = $this->runQuietly($command, $this->withoutLearningInput($args), ['agent-loop', 'finish', ...$args]);
             if ($preparation['unreadableSessionFailure'] !== null) {
@@ -72,34 +77,33 @@ final readonly class HostFinishFindingIdAdapter
                 throw $preparation['unreadableSessionFailure'];
             }
             $manifest = (new RunManifestProjector($this->rootPath))->project($taskId->value);
+            if (
+                TaskValidity::blocks($manifest->disagreements)
+                || ($provider !== null && (new TaskValidity($this->rootPath, $provider, $this->externalIssueQuery))->remote($manifest) !== null)
+            ) {
+                // The preparing finish already stopped at the task-validity decision; no Learning is recorded for it.
+                echo $preparation['stdout'];
+
+                return $preparation['exit'];
+            }
             if (!in_array($manifest->references['review']['state'] ?? null, ['ok', 'warn'], true)) {
                 echo $preparation['stdout'];
 
                 return $preparation['exit'];
             }
 
-            $contract = (new TaskContractStore($this->rootPath))->load($taskId->value);
-            $run = (new GovernedRunStore($this->rootPath))->find($taskId->value)
-                ?? throw new InvalidArgumentException('agent-loop finish requires a governed Run.');
-            if ($contract->status !== TaskContract::APPROVED || $contract->revision !== $run->contractRevision) {
-                throw new InvalidArgumentException('agent-loop finish requires the governed Run to match the current approved Contract.');
+            // A rerun of the recorded decision writes nothing and a different one is refused; a pending one is
+            // recorded by the human-decision owner, so its task-validity gate holds here too.
+            if (!$command->rerunsRecordedLearning($taskId->value, 'findings_recorded', $by, $reason, false, $followUpRef, $findingIds)) {
+                (new WorkflowHumanDecisionService($this->rootPath))->recordLearning(
+                    taskId: $taskId->value,
+                    decision: 'findings_recorded',
+                    decidedBy: $by,
+                    reason: $reason,
+                    followUpRef: $followUpRef,
+                    findingIds: $findingIds,
+                );
             }
-
-            $session = (new SessionStore())->load((new ProjectLayout($this->rootPath))->sessionsRoot(), $run->sessionId);
-            if ($session->taskId !== $taskId->value) {
-                throw new InvalidArgumentException('Governed Run Session belongs to another task.');
-            }
-
-            (new WorkflowLearningRecorder($this->rootPath))->record(
-                run: $run,
-                contract: $contract,
-                session: $session,
-                decisionValue: 'findings_recorded',
-                decidedBy: $by,
-                reason: $reason,
-                followUpRef: $followUpRef,
-                findingIds: $findingIds,
-            );
 
             return $command->run('finish', $this->finalArgs($taskId->value, $format));
         } catch (Throwable $exception) {

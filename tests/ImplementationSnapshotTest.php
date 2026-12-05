@@ -159,6 +159,7 @@ final class ImplementationSnapshotTest extends TestCase
             putenv($originalTrustedPaths === false
                 ? 'AGENT_LOOP_TRUSTED_EXTERNAL_STATE_PATHS'
                 : 'AGENT_LOOP_TRUSTED_EXTERNAL_STATE_PATHS=' . $originalTrustedPaths);
+            $this->removeDirectory($externalStateRoot);
         }
 
         self::assertSame(['src/A.php'], array_column($snapshot->files, 'path'));

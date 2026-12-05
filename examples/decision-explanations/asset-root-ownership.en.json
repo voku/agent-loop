@@ -1,0 +1,104 @@
+{
+    "schema": "agent-loop.decision-explanation/1",
+    "language": "en",
+    "title": "Who owns an asset root that two projects share?",
+    "summary": "Two projects that point CODEX_HOME at the same directory keep removing each other's skills. Slice 1 stops the damage. This decision picks the ownership model for slice 2.",
+    "decision": null,
+    "blocks": [
+        {
+            "kind": "facts",
+            "items": [
+                {
+                    "statement": "With a shared CODEX_HOME, \"beta install-assets\" removes the skill \"alpha\" installed, and \"alpha\" then removes \"beta-only\".",
+                    "basis": "reproduced",
+                    "evidence": ["#1440 Observed, steps 1-3 (main 36e2b1d4)"]
+                },
+                {
+                    "statement": "\"alpha uninstall-assets --yes\" removes all 40 managed entries, including package skills \"beta\" still uses.",
+                    "basis": "reproduced",
+                    "evidence": ["#1440 Observed, step 4"]
+                },
+                {
+                    "statement": "There is one .agent-loop-manifest.json per target root, keyed by kind and agent, not by consumer.",
+                    "basis": "code",
+                    "evidence": ["src/Init/InitSyncManifest.php", "src/Init/RepositoryActivation.php"]
+                },
+                {
+                    "statement": "#620 closed this question as not planned until shared cross-host projection became a product goal.",
+                    "basis": "history",
+                    "evidence": ["#620", "#618"]
+                }
+            ]
+        },
+        {
+            "kind": "diagram",
+            "title": "What happens today",
+            "mermaid": "sequenceDiagram\n  participant A as Project alpha\n  participant R as Shared asset root\n  participant B as Project beta\n  A->>R: install alpha-only\n  B->>R: install beta-only\n  R-->>B: alpha-only looks stale\n  B->>R: remove alpha-only\n  A->>R: install again\n  R-->>A: beta-only looks stale\n  A->>R: remove beta-only\n  Note over A,B: each project undoes the other",
+            "evidence": ["#1440"]
+        },
+        {
+            "kind": "diagram",
+            "title": "Ownership options",
+            "mermaid": "flowchart LR\n  root[(Shared asset root)]\n  subgraph today [Today]\n    m1[One manifest per root] -.->|no consumer| root\n  end\n  subgraph target [Target-owned manifest]\n    m2[Manifest lists consumers] --> root\n    pa[alpha] --> m2\n    pb[beta] --> m2\n  end\n  subgraph split [Per-project copies]\n    ca[alpha root] --> sa[alpha skills]\n    cb[beta root] --> sb[beta skills]\n  end",
+            "caption": "Per-project copies avoid sharing; a target-owned manifest makes sharing explicit."
+        },
+        {
+            "kind": "assumptions",
+            "items": [
+                {
+                    "statement": "Developers share CODEX_HOME on purpose, not only by accident.",
+                    "evidence": []
+                }
+            ]
+        },
+        {
+            "kind": "unknowns",
+            "items": [
+                {"statement": "How many installations already have legacy v1/v2/v3 manifests in a shared root.", "blocking": false},
+                {"statement": "Whether two writers can run at the same time on one machine (concurrent install).", "blocking": true}
+            ]
+        },
+        {
+            "kind": "alternatives",
+            "items": [
+                {
+                    "id": "target-owned",
+                    "label": "Target-owned manifest with consumers",
+                    "summary": "One manifest per physical root lists every consumer (project or host) and what each needs.",
+                    "consequences": ["New manifest version and migration", "Last consumer removes shared files", "Needs locking for concurrent writers"],
+                    "evidence": ["#620 design constraint"]
+                },
+                {
+                    "id": "per-project",
+                    "label": "Separate root per project",
+                    "summary": "Refuse a shared root; each project installs into its own directory.",
+                    "consequences": ["No format change", "Duplicated files on disk", "Breaks setups that share CODEX_HOME on purpose"],
+                    "evidence": []
+                },
+                {
+                    "id": "keep-slice-1",
+                    "label": "Keep the slice 1 guard only",
+                    "summary": "Destructive changes keep failing closed on shared roots; no sharing model.",
+                    "consequences": ["Safe, but shared setups need manual cleanup"],
+                    "evidence": ["#1440 Slice 1"]
+                }
+            ]
+        },
+        {
+            "kind": "table",
+            "title": "Required properties from #620",
+            "columns": ["Property", "target-owned", "per-project", "keep-slice-1"],
+            "rows": [
+                ["Provenance and drift", "per consumer", "as today", "as today"],
+                ["Last-owner removal", "yes", "not needed", "manual"],
+                ["Manifest migration", "required", "none", "none"]
+            ]
+        },
+        {
+            "kind": "preference",
+            "alternative": "target-owned",
+            "reason": "It is the only option that keeps intentional sharing working and satisfies the properties #620 lists. The concurrent-writer unknown must be answered first.",
+            "evidence": ["#620", "#1440"]
+        }
+    ]
+}
