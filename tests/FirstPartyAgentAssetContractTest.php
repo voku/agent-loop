@@ -112,6 +112,44 @@ final class FirstPartyAgentAssetContractTest extends TestCase
         self::assertStringNotContainsString('git --no-pager log --follow', $bootstrap);
     }
 
+    /** #1497: a merge removed #1301's code and its tests; default log, pickaxe, blame and remerge-diff did not show it. */
+    public function testHistoryInvestigationFindsChangesAMergeDroppedAndLeavesConfirmationToTheHost(): void
+    {
+        $root = dirname(__DIR__);
+        $skill = file_get_contents($root . '/resources/skills/agent-loop-investigate/SKILL.md');
+        $investigator = file_get_contents($root . '/resources/subagents/agent-loop-investigator.md');
+
+        self::assertIsString($skill);
+        self::assertIsString($investigator);
+
+        foreach ([$skill, $investigator] as $guidance) {
+            self::assertStringContainsString('<merge>^1 <merge>', $guidance);
+            self::assertStringContainsString('<merge>^2 <merge>', $guidance);
+            self::assertStringContainsString('merge-base --all', $guidance);
+            self::assertStringContainsString('merge-base --is-ancestor <adding-commit> HEAD', $guidance);
+            self::assertStringContainsString('--full-history', $guidance);
+            self::assertStringContainsString('--remerge-diff', $guidance);
+            self::assertStringContainsStringIgnoringCase('host', $guidance);
+        }
+
+        self::assertStringContainsString("git --no-pager log -m --format=%H -S'literal'", $skill);
+        self::assertStringContainsString("git grep -c -F 'literal'", $skill);
+        self::assertStringContainsString('Do not cap the unfiltered `-m` list with `--max-count`', $skill);
+        self::assertStringContainsString('--no-scripts --no-plugins', $skill);
+        self::assertStringContainsString('git grep -c -F', $investigator);
+        self::assertStringContainsString('cannot reveal a revert that the automatic merge itself produced', $skill);
+        self::assertStringContainsString('An empty path-limited result is therefore not evidence', $skill);
+        self::assertStringContainsString('same independent regression test', $skill);
+        self::assertStringContainsString('never a revision\'s own tests', $skill);
+        self::assertStringContainsString('known-good, suspected-bad and fixed revisions', $skill);
+        self::assertStringContainsString('A worktree is not a sandbox', $skill);
+        self::assertStringContainsString('The investigator stays read-only', $skill);
+        self::assertStringContainsString('these are report words, not workflow states', $skill);
+        self::assertStringContainsString('git log -m -S', $investigator);
+        self::assertStringContainsString('Historical test confirmation is host work', $investigator);
+        self::assertStringContainsString('do not run them', $investigator);
+    }
+
     public function testSurgicalBugFixRoutesToReadOnlyHistoryInvestigationWithoutDuplicatingIt(): void
     {
         $root = dirname(__DIR__);
