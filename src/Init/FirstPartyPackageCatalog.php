@@ -37,7 +37,7 @@ final readonly class FirstPartyPackageCatalog
     /**
      * The voku/agent-skills skills that Loop guidance references. Only these are
      * projected by default; the rest of that catalog stays opt-in through
-     * `extra_skills_roots`.
+     * `.agent-loop/init.json` `agent_skills` (offered by `setup wizard`).
      *
      * @var list<string>
      */

@@ -158,6 +158,29 @@ final class TaskValidityTest extends TestCase
         self::assertSame('none', $manifest->nextActionKind);
     }
 
+    public function testTextAndHtmlEnterShowTheTaskValidityCardInsteadOfTheApprovalCardForAThrowawayRevision(): void
+    {
+        $this->board(['archive', self::TASK, '--disposition=dropped']);
+        $supersede = TaskValidity::giveUpCommands(self::TASK, false, 1, 'approved')[0];
+        self::assertSame(0, $this->dispatch($this->filled($supersede)), $supersede);
+
+        [, $payload] = $this->frontDoor('enter');
+        self::assertSame('human_authority', $payload['human_decision']['type']);
+        $title = $payload['human_decision']['card']['title'];
+
+        foreach (['cli', 'html'] as $presentation) {
+            file_put_contents(
+                $this->root . '/.agent-loop/init.json',
+                json_encode(['interaction' => ['decision_presentation' => $presentation]], JSON_THROW_ON_ERROR) . "\n",
+            );
+            [$exit, $output] = $this->textFrontDoor('enter');
+            self::assertSame(2, $exit, $presentation . ': ' . $output);
+            self::assertStringContainsString($title, $output, $presentation);
+            self::assertStringNotContainsString('Decision required: Contract approval', $output, $presentation);
+            self::assertStringNotContainsString('agent-ui is unavailable', $output, $presentation);
+        }
+    }
+
     public function testANewRevisionAfterARetiredRunPreparesNoRunForADroppedCardAndOffersOnlyContractSteps(): void
     {
         $runBefore = $this->retiredRunThenNewApprovedRevision();
@@ -532,6 +555,31 @@ final class TaskValidityTest extends TestCase
 
         [$statusExit] = $this->pipeline(['status', self::TASK, '--format=json']);
         self::assertSame(0, $statusExit, 'pipeline status stays a read-only view');
+    }
+
+    public function testTheTextPipelineRefusalGoesToStderrLikeTheOtherPipelineFailures(): void
+    {
+        self::assertTrue($this->frontDoor('enter')[1]['mutation_ready']);
+        $this->board(['archive', self::TASK, '--disposition=dropped']);
+
+        $pipes = [];
+        $process = proc_open(
+            [PHP_BINARY, dirname(__DIR__) . '/bin/agent-loop', 'pipeline', 'stage', self::TASK],
+            [0 => ['pipe', 'r'], 1 => ['pipe', 'w'], 2 => ['pipe', 'w']],
+            $pipes,
+            $this->root,
+        );
+        self::assertIsResource($process);
+        fclose($pipes[0]);
+        $stdout = (string) stream_get_contents($pipes[1]);
+        $stderr = (string) stream_get_contents($pipes[2]);
+        fclose($pipes[1]);
+        fclose($pipes[2]);
+
+        self::assertSame(2, proc_close($process), $stdout . $stderr);
+        self::assertSame('', $stdout);
+        self::assertStringContainsString('[FAIL] pipeline stage: the task waits for a human task-validity decision', $stderr);
+        self::assertStringContainsString('Decision required: ', $stderr);
     }
 
     public function testOnceTheRunIsReadyToCloseTheRemoteCheckNoLongerBlocksFinish(): void
@@ -1023,6 +1071,24 @@ final class TaskValidityTest extends TestCase
         self::assertIsArray($payload);
 
         return [$exit, $payload];
+    }
+
+    /** @return array{0: int, 1: string} */
+    private function textFrontDoor(string $command): array
+    {
+        $cwd = getcwd();
+        chdir($this->root);
+        ob_start();
+        try {
+            $exit = (new HostFrontDoorApplication($this->root, null, 'status = open'))->run($command, [self::TASK]);
+        } finally {
+            $output = (string) ob_get_clean();
+            if (is_string($cwd)) {
+                chdir($cwd);
+            }
+        }
+
+        return [$exit, $output];
     }
 
     /** @param list<string> $argv */
