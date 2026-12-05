@@ -183,7 +183,7 @@ final readonly class TaskValidity
     public static function giveUpCommands(string $taskId, ?string $openRunId, int $revision, string $contractStatus): array
     {
         if ($openRunId !== null) {
-            return ['agent-loop workflow retire ' . $taskId . ' --run ' . $openRunId . ' --status abandoned --reason <reason> --by <named-human>'];
+            return [self::retireRunCommand($taskId, $openRunId)];
         }
         $candidate = $contractStatus === TaskContract::APPROVED ? $revision + 1 : $revision;
         $retire = 'agent-loop workflow retire ' . $taskId . ' --revision ' . $candidate . ' --status abandoned --reason <reason> --by <named-human>';
@@ -198,6 +198,12 @@ final readonly class TaskValidity
             TaskContract::CANDIDATE => [$reject, $retire],
             default => [$retire],
         };
+    }
+
+    /** The Run retirement bound to that exact Run (#1483), executable as printed once its placeholders are filled. */
+    public static function retireRunCommand(string $taskId, string $runId): string
+    {
+        return 'agent-loop workflow retire ' . $taskId . ' --run ' . $runId . ' --status abandoned --reason <reason> --by <named-human>';
     }
 
     /**

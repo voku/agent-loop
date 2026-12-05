@@ -421,7 +421,7 @@ final class WorkflowDecisionCardServiceMapTest extends TestCase
                 [[true, 'approved'], [false, 'approved'], [false, 'candidate'], [false, 'rejected']],
             ),
             ...array_map(
-                static fn (string $kind): array => ['execution_attention', $attention, ['attention_kind' => $kind, 'stage_id' => 'build', 'resumes_stage_id' => 'build']],
+                static fn (string $kind): array => ['execution_attention', $attention, ['attention_kind' => $kind, 'stage_id' => 'build', 'resumes_stage_id' => 'build', 'run_id' => 'run:T-1:0000000000000000']],
                 ['clarification_required', 'review_changes_required', 'runner_failed', 'validation_failed'],
             ),
         ] as [$type, $action, $subject]) {

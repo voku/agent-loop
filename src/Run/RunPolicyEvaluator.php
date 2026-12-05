@@ -232,6 +232,8 @@ final readonly class RunPolicyEvaluator
         if (
             $this->referenceState($references, 'verification') === 'blocked'
             && $this->isPendingRecoveredExecutionReview($references)
+            // A recovered pipeline that stopped again for Attention is presented like any other (#1480).
+            && $this->pendingAttentionId($references) === null
         ) {
             return $this->command('agent-loop', ['pipeline', 'status', $taskId, '--format=json']);
         }
@@ -247,6 +249,16 @@ final readonly class RunPolicyEvaluator
                     . (is_string($reason) && $reason !== '' ? ': ' . $reason : '')
                     . '; if the cause was the environment rather than the code (for example a missing tool or a refused root run), fix the environment and repeat finish with --revalidate',
                 'kind' => RunPolicyEvaluation::KIND_HOST_WORK,
+                'invocation' => null,
+            ];
+        }
+        $attentionId = $this->pendingAttentionId($references);
+        if ($attentionId !== null) {
+            // #1480: after failing validation, a pipeline stopped for Attention is the current gate. enter and
+            // finish name the resolve gate pipeline status names, so every front door attaches the same card.
+            return [
+                'action' => 'agent-loop workflow attention ' . $taskId . ' --resolve ' . $attentionId . ' --by <actor>',
+                'kind' => RunPolicyEvaluation::KIND_DECISION_REQUIRED,
                 'invocation' => null,
             ];
         }
@@ -351,6 +363,23 @@ final readonly class RunPolicyEvaluator
             . implode(', ', $stages)
             . ' (agent-loop pipeline status ' . $taskId . ' --format=json names the current stage)'
             . $finish;
+    }
+
+    /**
+     * The Attention the bound pipeline waits for, as the manifest's execution_plan reference projects it.
+     *
+     * @param array<string, array<string, mixed>> $references
+     */
+    private function pendingAttentionId(array $references): ?string
+    {
+        $plan = $references['execution_plan'] ?? null;
+        $pipeline = is_array($plan) && ($plan['state'] ?? null) === 'prepared' ? ($plan['pipeline'] ?? null) : null;
+        if (!is_array($pipeline) || ($pipeline['state'] ?? null) !== 'waiting_for_attention') {
+            return null;
+        }
+        $id = $pipeline['attention_id'] ?? null;
+
+        return is_string($id) && preg_match('/^\S+$/', $id) === 1 ? $id : null;
     }
 
     /** @param array<string, array<string, mixed>> $references */
