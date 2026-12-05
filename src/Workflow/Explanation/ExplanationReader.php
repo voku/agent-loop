@@ -90,8 +90,12 @@ final class ExplanationReader
     /** @param array<string, mixed> $data */
     public function string(array $data, string $key, string $path, int $max, bool $required, bool $multiline = false): ?string
     {
-        $at = ($path === '' ? '' : $path . '.') . $key;
-        $value = $data[$key] ?? null;
+        return $this->value($data[$key] ?? null, ($path === '' ? '' : $path . '.') . $key, $max, $required, $multiline);
+    }
+
+    /** Validates one string value reported at the exact path $at. */
+    private function value(mixed $value, string $at, int $max, bool $required, bool $multiline = false): ?string
+    {
         if ($value === null) {
             if ($required) {
                 $this->errors[] = $at . ': is required';
@@ -214,7 +218,7 @@ final class ExplanationReader
             }
             $cells = [];
             foreach ($row as $cellIndex => $cell) {
-                $cells[] = $this->string(['cell' => $cell], 'cell', $at . '[' . $cellIndex . ']', DecisionExplanation::MAX_SHORT, true) ?? '';
+                $cells[] = $this->value($cell, $at . '[' . $cellIndex . ']', DecisionExplanation::MAX_SHORT, true) ?? '';
             }
             $result[] = $cells;
         }
@@ -246,7 +250,7 @@ final class ExplanationReader
         }
         $result = [];
         foreach ($values as $index => $value) {
-            $string = $this->string(['v' => $value], 'v', $at . '[' . $index . ']', $length, true);
+            $string = $this->value($value, $at . '[' . $index . ']', $length, true);
             if ($string !== null) {
                 $result[] = $string;
             }
