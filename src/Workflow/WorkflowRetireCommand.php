@@ -5,15 +5,13 @@ declare(strict_types=1);
 namespace voku\AgentLoop\Workflow;
 
 use InvalidArgumentException;
-use RuntimeException;
 use Throwable;
-use voku\AgentLoop\Run\GovernedRunStore;
-use voku\AgentLoop\Run\RunManifestTransitionWriter;
 use voku\AgentLoop\Run\RunRetirementStore;
 
 /**
  * `workflow retire`: give a governed Run up on the record, instead of faking a successful close.
- * Without --revision it only writes the Run retirement and never touches the Contract.
+ * Without --revision it only writes the Run retirement through WorkflowHumanDecisionService::retireRun()
+ * and never touches the Contract.
  * With --revision it retires that rejected Contract revision through
  * WorkflowHumanDecisionService::retireRejectedContract() (TaskContractStore::retireRejected()),
  * with or without a Run, and also retires a Run still open for an older revision.
@@ -51,15 +49,12 @@ final readonly class WorkflowRetireCommand
 
                 return 0;
             }
-            $run = (new GovernedRunStore($this->rootPath))->find($taskId->value)
-                ?? throw new RuntimeException('Only a governed Run can be retired; ' . $taskId->value . ' has none. A rejected Contract revision is retired with --revision <rejected-revision>.');
-            $retirement = (new RunRetirementStore($this->rootPath))->record(
-                $run,
+            $retirement = (new WorkflowHumanDecisionService($this->rootPath))->retireRun(
+                $taskId->value,
                 $options['status'],
                 $options['reason'],
                 $options['by'],
             );
-            $this->refreshManifest($taskId->value);
             echo "[OK] workflow retire: Run {$retirement->runId} of {$taskId->value} retired as {$retirement->status} by {$retirement->retiredBy}\n";
 
             return 0;
@@ -67,19 +62,6 @@ final readonly class WorkflowRetireCommand
             fwrite(STDERR, '[FAIL] workflow retire: ' . $exception->getMessage() . "\n");
 
             return 1;
-        }
-    }
-
-    private function refreshManifest(string $taskId): void
-    {
-        try {
-            (new RunManifestTransitionWriter($this->rootPath))->writeRecoveryProjection($taskId);
-        } catch (Throwable $exception) {
-            throw new RuntimeException(
-                'Retirement recorded, but manifest refresh failed: ' . $exception->getMessage(),
-                0,
-                $exception,
-            );
         }
     }
 

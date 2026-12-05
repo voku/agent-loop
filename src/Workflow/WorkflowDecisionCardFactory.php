@@ -38,7 +38,7 @@ final readonly class WorkflowDecisionCardFactory
         'risk_acceptance' => ['accept_risk', 'fix_blocker'],
         'contract_rejection' => ['replan', 'keep_blocked', 'retire'],
         'contract_supersession' => ['supersede', 'stop'],
-        'human_authority' => ['keep_completed', 'reopen', 'perform_action'],
+        'human_authority' => ['keep_completed', 'reopen', 'restore_card', 'retire_run', 'supersede', 'reject', 'retire', 'stop', 'perform_action'],
     ];
 
     public function __construct(private string $rootPath, private WorkflowPresentationLanguage $language)
@@ -490,6 +490,70 @@ final readonly class WorkflowDecisionCardFactory
                             'Die Karte zurück nach DOING verschieben, dann mit agent-loop workflow plan einen neuen Contract planen; er braucht eine eigene Freigabe.',
                         ), 'agent-loop board card move ' . $taskId . ' --to=DOING'),
                     ];
+                    break;
+                }
+                $validity = is_array($subject['task_validity'] ?? null) ? $subject['task_validity'] : null;
+                if ($validity !== null) {
+                    // #1478: the board no longer wants the task. Every command is executable as printed.
+                    $reason = $validity['reason'] ?? null;
+                    $selector = is_string($validity['board_selector'] ?? null) ? $validity['board_selector'] : '';
+                    // Board text and board commands name the card; agent-loop commands name the task.
+                    $cardId = is_string($validity['card_id'] ?? null) ? $validity['card_id'] : $taskId;
+                    $revision = is_int($validity['contract_revision'] ?? null) ? $validity['contract_revision'] : null;
+                    $title = match ($reason) {
+                        'card_dropped' => $this->t('Decision required: the task card was dropped', 'Entscheidung erforderlich: die Aufgabenkarte wurde verworfen'),
+                        'card_missing' => $this->t('Decision required: the task card is missing', 'Entscheidung erforderlich: die Aufgabenkarte fehlt'),
+                        'issue_provider_failed' => $this->t('Decision required: the task\'s external issue could not be checked', 'Entscheidung erforderlich: das externe Ticket der Aufgabe konnte nicht geprüft werden'),
+                        default => $this->t('Decision required: the task\'s external issue is no longer active', 'Entscheidung erforderlich: das externe Ticket der Aufgabe ist nicht mehr aktiv'),
+                    };
+                    $whyNow = ['kind' => 'task_validity', 'summary' => match ($reason) {
+                        'card_dropped' => $this->t(sprintf('Board card %s is archived with disposition `dropped`.', $cardId), sprintf('Die Board-Karte %s ist mit der Disposition `dropped` archiviert.', $cardId)),
+                        'card_missing' => $this->t(sprintf('Board card %s is neither on its board nor archived.', $cardId), sprintf('Die Board-Karte %s ist weder auf ihrem Board noch archiviert.', $cardId)),
+                        'issue_provider_failed' => $this->t(sprintf('The external issue provider failed to report whether the issue of board card %s is still active.', $cardId), sprintf('Der Ticket-Provider konnte nicht melden, ob das Ticket der Board-Karte %s noch aktiv ist.', $cardId)),
+                        default => $this->t(sprintf('The external issue of board card %s is no longer active.', $cardId), sprintf('Das externe Ticket der Board-Karte %s ist nicht mehr aktiv.', $cardId)),
+                    }, 'changes' => $blockers];
+                    $authorizes = $this->t(
+                        'Nothing is approved here: continuing needs the board to want the task again; giving it up is recorded through agent-loop.',
+                        'Hier wird nichts genehmigt: Weitermachen setzt voraus, dass das Board die Aufgabe wieder will; Aufgeben wird über agent-loop festgehalten.',
+                    );
+                    $outOfScope = [$this->t('Any implementation, validation or close while the board does not want the task.', 'Jede Implementierung, Validierung oder jeder Abschluss, solange das Board die Aufgabe nicht will.')];
+                    $choices = [$this->choice('human_authority', 'restore_card', $this->t('Continue the task', 'Die Aufgabe fortsetzen'), match ($reason) {
+                        'card_dropped' => $this->t('Restore the card to its board; the task then continues where it stopped.', 'Die Karte auf ihr Board zurückholen; die Aufgabe geht dann dort weiter, wo sie angehalten hat.'),
+                        'card_missing' => $this->t('Recreate the card through agent-kanban; the task then continues where it stopped.', 'Die Karte über agent-kanban neu anlegen; die Aufgabe geht dann dort weiter, wo sie angehalten hat.'),
+                        'issue_provider_failed' => $this->t('Run enter or finish again once the external issue provider answers.', 'enter oder finish erneut ausführen, sobald der Ticket-Provider antwortet.'),
+                        default => $this->t('Reactivate the external issue or remove the card\'s issue reference; enter then continues the approved Contract.', 'Das externe Ticket reaktivieren oder den Ticketverweis der Karte entfernen; enter setzt dann den freigegebenen Contract fort.'),
+                    }, $reason === 'card_dropped' ? TaskValidity::restoreCommand($cardId, $selector) : null)];
+                    $status = is_string($validity['contract_status'] ?? null) ? $validity['contract_status'] : null;
+                    if ($revision !== null && $status !== null) {
+                        // Only the remaining steps: after each step of the no-Run sequence this decision stays in front.
+                        $hasRun = ($validity['governed_run'] ?? null) === true;
+                        $giveUp = TaskValidity::giveUpCommands($taskId, $hasRun, $revision, $status);
+                        $later = array_slice($giveUp, 1);
+                        $then = $later === [] ? '' : ' ' . $this->t('Then run ', 'Dann ausführen: ') . implode($this->t(', then ', ', dann '), $later) . '.';
+                        $label = $this->t('Give the task up', 'Die Aufgabe aufgeben');
+                        $choices[] = match (true) {
+                            $hasRun => $this->choice('human_authority', 'retire_run', $label, $this->t(
+                                'Retire the governed Run as abandoned; the code and the board stay as they are.',
+                                'Den governed Run als aufgegeben beenden; Code und Board bleiben, wie sie sind.',
+                            ), $giveUp[0]),
+                            $status === TaskContract::APPROVED => $this->choice('human_authority', 'supersede', $label, $this->t(
+                                'No governed Run exists to retire, and an approved revision cannot be rejected: supersede it with a throwaway candidate revision.',
+                                'Es gibt keinen governed Run zum Beenden, und eine freigegebene Revision kann nicht abgelehnt werden: sie durch eine Wegwerf-Kandidaten-Revision ablösen.',
+                            ) . $then, $giveUp[0]),
+                            $status === TaskContract::CANDIDATE => $this->choice('human_authority', 'reject', $label, $this->t(
+                                'Reject the throwaway candidate revision, so it can be retired.',
+                                'Die Wegwerf-Kandidaten-Revision ablehnen, damit sie beendet werden kann.',
+                            ) . $then, $giveUp[0]),
+                            default => $this->choice('human_authority', 'retire', $label, $this->t(
+                                'Retire the rejected revision as abandoned; the task ends here and cannot be re-planned.',
+                                'Die abgelehnte Revision als aufgegeben beenden; die Aufgabe endet hier und kann nicht neu geplant werden.',
+                            ), $giveUp[0]),
+                        };
+                    }
+                    $choices[] = $this->choice('human_authority', 'stop', $this->t('Stop', 'Anhalten'), $this->t(
+                        'Record nothing; the task stays blocked and no agent continues it.',
+                        'Nichts festhalten; die Aufgabe bleibt blockiert und kein Agent setzt sie fort.',
+                    ), null);
                     break;
                 }
                 $unknown[] = $this->t('The owner provides no typed subject for this gate.', 'Der Owner liefert für dieses Gate keinen typisierten Gegenstand.');

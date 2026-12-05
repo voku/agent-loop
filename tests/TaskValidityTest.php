@@ -1,0 +1,951 @@
+<?php
+
+declare(strict_types=1);
+
+namespace voku\AgentLoop\Tests;
+
+use PHPUnit\Framework\Attributes\Group;
+use PHPUnit\Framework\TestCase;
+use RecursiveDirectoryIterator;
+use RecursiveIteratorIterator;
+use voku\AgentKanban\Domain\ArchiveDisposition;
+use voku\AgentLearning\FindingCreator;
+use voku\AgentLoop\Dispatcher;
+use voku\AgentLoop\Run\GovernedRunStore;
+use voku\AgentLoop\Run\RunManifestProjector;
+use voku\AgentLoop\Run\RunVerificationReceiptStore;
+use voku\AgentLoop\Tests\Support\ManualProfileLifecycleFixture;
+use voku\AgentLoop\Tests\Support\RecordingExternalIssueProvider;
+use voku\AgentLoop\Workflow\HostFrontDoorApplication;
+use voku\AgentLoop\Workflow\TaskContractStore;
+use voku\AgentLoop\Workflow\TaskValidity;
+use voku\AgentLoop\Workflow\WorkflowHumanDecisionProjector;
+
+/**
+ * #1478 (task validity): an approved Contract whose linked board card was dropped or vanished, or whose issue an
+ * injected provider no longer reports as active (or cannot report at all), stops enter and finish at a human
+ * decision whose every command is executable as printed.
+ */
+#[Group('slow')]
+final class TaskValidityTest extends TestCase
+{
+    private const string TASK = 'KAN-1478';
+
+    private const string SIDE_TASK = 'SID-1478';
+
+    /** Values a human fills into the printed placeholders. */
+    private const array FILLED = [
+        '<named-human>' => 'lars',
+        '<reason>' => 'The board dropped this work.',
+        '<path>' => 'src/Greeter.php',
+        '<text>' => 'Give the dropped work up.',
+        '<command>' => 'php -l src/Greeter.php',
+    ];
+
+    private string $root;
+
+    protected function setUp(): void
+    {
+        $this->root = sys_get_temp_dir() . '/agent-loop-task-validity-' . bin2hex(random_bytes(6));
+        mkdir($this->root . '/src', 0o775, true);
+        mkdir($this->root . '/.agent-loop/todo/cards', 0o775, true);
+        mkdir($this->root . '/.agent-loop/todo/side', 0o775, true);
+        $board = static fn (string $prefix, string $cards, string $archive): array => [
+            'projectPrefix' => $prefix,
+            'cardDirectory' => $cards,
+            'archiveDirectory' => $archive,
+            'lanes' => ['BACKLOG', 'READY', 'DOING', 'REVIEW', 'VERIFY', 'BLOCKED'],
+            'transitions' => [
+                'BACKLOG' => ['READY'],
+                'READY' => ['DOING', 'BLOCKED'],
+                'DOING' => ['REVIEW', 'BLOCKED'],
+                'REVIEW' => ['VERIFY', 'DOING'],
+                'VERIFY' => ['DOING'],
+                'BLOCKED' => ['READY', 'DOING', 'BACKLOG'],
+            ],
+            'requiredFieldsByLane' => ['READY' => ['taskBrief']],
+        ];
+        file_put_contents($this->root . '/.agent-loop/todo/kanban.config.json', json_encode(['boards' => [
+            'main' => $board('KAN', 'todo/cards', 'todo/archive'),
+            'side' => $board('SID', 'todo/side', 'todo/side-archive'),
+        ]], JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES | JSON_THROW_ON_ERROR) . "\n");
+        $this->writeImplementation('Hello ');
+        $this->planAndApprove(self::TASK, $this->root . '/.agent-loop/todo/cards');
+        self::assertSame(0, $this->dispatch(['agent-loop', 'map', 'build', '--paths=src']), 'map build');
+    }
+
+    protected function tearDown(): void
+    {
+        $this->removeDirectory($this->root);
+    }
+
+    public function testEnterOnADroppedCardPreparesNoRunAndRoutesToTheDroppedDecision(): void
+    {
+        $this->board(['archive', self::TASK, '--disposition=dropped']);
+
+        [$exit, $payload] = $this->frontDoor('enter');
+
+        self::assertSame(2, $exit);
+        self::assertFalse($payload['mutation_ready']);
+        self::assertNull((new GovernedRunStore($this->root))->find(self::TASK), 'no Run is prepared for dropped work');
+        self::assertSame('decision_required', $payload['next_action_kind']);
+        self::assertNull($payload['next_action_invocation']);
+        self::assertStringContainsString('disposition `dropped`', $payload['next_action']);
+        self::assertSame([TaskValidity::CARD_DROPPED], array_column($payload['blockers'], 'code'));
+        self::assertSame('archived_dropped', $payload['manifest']['references']['board']['state']);
+        self::assertSame('dropped', $payload['manifest']['references']['board']['archive_disposition']);
+        $decision = $payload['human_decision'];
+        self::assertSame('human_authority', $decision['type']);
+        self::assertSame([
+            'code' => TaskValidity::CARD_DROPPED,
+            'card_id' => self::TASK,
+            'reason' => 'card_dropped',
+            'archive_disposition' => 'dropped',
+            'board_selector' => '',
+            'governed_run' => false,
+            'contract_revision' => 1,
+            'contract_status' => 'approved',
+        ], $decision['subject']['task_validity']);
+        self::assertSame(['restore_card', 'supersede', 'stop'], array_column($decision['card']['choices'], 'id'));
+        $giveUp = TaskValidity::giveUpCommands(self::TASK, false, 1, 'approved');
+        self::assertCount(3, $giveUp);
+        self::assertSame(['agent-loop board card restore ' . self::TASK, $giveUp[0], null], array_column($decision['card']['choices'], 'command'));
+        foreach ($giveUp as $command) {
+            self::assertStringContainsString($command, $payload['next_action']);
+        }
+        self::assertStringContainsString($giveUp[1], $decision['card']['choices'][1]['effect']);
+        self::assertStringContainsString($giveUp[2], $decision['card']['choices'][1]['effect']);
+    }
+
+    public function testWithoutARunTheDecisionStaysInFrontWithOnlyTheRemainingGiveUpSteps(): void
+    {
+        $this->board(['archive', self::TASK, '--disposition=dropped']);
+        $expected = [
+            ['approved', 1, 'supersede', 3],
+            ['candidate', 2, 'reject', 2],
+            ['rejected', 2, 'retire', 1],
+        ];
+        foreach ($expected as [$status, $revision, $choice, $steps]) {
+            [$exit, $payload] = $this->frontDoor('enter');
+            self::assertSame(2, $exit, $status);
+            self::assertSame('decision_required', $payload['next_action_kind'], $status);
+            self::assertSame([TaskValidity::CARD_DROPPED], array_column($payload['blockers'], 'code'), $status);
+            $decision = $payload['human_decision'];
+            self::assertSame('human_authority', $decision['type'], $status . ': no approval or rejection card for the throwaway revision');
+            self::assertSame($status, $decision['subject']['task_validity']['contract_status']);
+            self::assertSame($revision, $decision['subject']['task_validity']['contract_revision']);
+            self::assertFalse($decision['subject']['task_validity']['governed_run']);
+            $remaining = TaskValidity::giveUpCommands(self::TASK, false, $revision, $status);
+            self::assertCount($steps, $remaining, $status);
+            self::assertSame(['restore_card', $choice, 'stop'], array_column($decision['card']['choices'], 'id'), $status);
+            self::assertSame($remaining[0], $decision['card']['choices'][1]['command'], $status);
+            foreach ($remaining as $command) {
+                self::assertStringContainsString($command, $payload['next_action'], $status);
+            }
+            self::assertNull((new GovernedRunStore($this->root))->find(self::TASK), $status);
+
+            self::assertSame(0, $this->dispatch($this->filled($remaining[0])), $remaining[0]);
+        }
+
+        $manifest = (new RunManifestProjector($this->root))->project(self::TASK);
+        self::assertSame('retired', $manifest->state);
+        self::assertSame('none', $manifest->nextActionKind);
+    }
+
+    public function testANewRevisionAfterARetiredRunPreparesNoRunForADroppedCardAndOffersOnlyContractSteps(): void
+    {
+        $runBefore = $this->retiredRunThenNewApprovedRevision();
+        $this->board(['archive', self::TASK, '--disposition=dropped']);
+
+        foreach ([['approved', 2, 'supersede'], ['candidate', 3, 'reject'], ['rejected', 3, 'retire']] as [$status, $revision, $choice]) {
+            [$exit, $payload] = $this->frontDoor('enter');
+            self::assertSame(2, $exit, $status);
+            self::assertFalse($payload['mutation_ready'], $status);
+            self::assertNull($payload['run_transition'] ?? null, $status . ': no successor Run is prepared');
+            self::assertSame($runBefore, (new GovernedRunStore($this->root))->find(self::TASK)?->runId, $status);
+            // The retired Run of revision 1 also disagrees with a candidate revision; the dropped card decides first.
+            self::assertContains(TaskValidity::CARD_DROPPED, array_column($payload['blockers'], 'code'), $status);
+            self::assertSame('human_authority', $payload['human_decision']['type'], $status);
+            $validity = $payload['human_decision']['subject']['task_validity'];
+            self::assertSame('card_dropped', $validity['reason'], $status);
+            self::assertFalse($validity['governed_run'], $status . ': the retired Run is not offered for retirement again');
+            self::assertSame([$status, $revision], [$validity['contract_status'], $validity['contract_revision']]);
+            $remaining = TaskValidity::giveUpCommands(self::TASK, false, $revision, $status);
+            $choices = array_column($payload['human_decision']['card']['choices'], 'command', 'id');
+            self::assertSame($remaining[0], $choices[$choice] ?? null, $status);
+
+            self::assertSame(0, $this->dispatch($this->filled($remaining[0])), $remaining[0]);
+        }
+
+        self::assertSame('retired', (new RunManifestProjector($this->root))->project(self::TASK)->state);
+        self::assertSame($runBefore, (new GovernedRunStore($this->root))->find(self::TASK)?->runId);
+    }
+
+    public function testANewRevisionAfterARetiredRunIsAskedRemotelyBeforeARunIsPrepared(): void
+    {
+        $runBefore = $this->retiredRunThenNewApprovedRevision();
+        $provider = new RecordingExternalIssueProvider(['KAN-9']);
+
+        [$exit, $payload] = $this->frontDoor('enter', [], $provider);
+
+        self::assertSame(2, $exit, json_encode($payload, JSON_THROW_ON_ERROR));
+        self::assertSame([TaskValidity::ISSUE_INACTIVE_REMOTELY], array_column($payload['blockers'], 'code'));
+        self::assertSame($runBefore, (new GovernedRunStore($this->root))->find(self::TASK)?->runId, 'no successor Run is prepared');
+        self::assertFalse($payload['human_decision']['subject']['task_validity']['governed_run']);
+        self::assertCount(1, $provider->queries());
+    }
+
+    public function testAFollowUpRevisionAfterAClosedRunOffersOnlyContractStepsForADroppedCard(): void
+    {
+        $closedRunId = $this->closedRunThenFollowUpRevision(new RecordingExternalIssueProvider([self::TASK]));
+        $this->board(['archive', self::TASK, '--disposition=dropped']);
+
+        $this->assertGiveUpSequence(TaskValidity::CARD_DROPPED, 'card_dropped', null, 2, $closedRunId);
+    }
+
+    public function testAFollowUpRevisionAfterAClosedRunOffersOnlyContractStepsForAnInactiveIssue(): void
+    {
+        $closedRunId = $this->closedRunThenFollowUpRevision(new RecordingExternalIssueProvider([self::TASK]));
+
+        $this->assertGiveUpSequence(TaskValidity::ISSUE_INACTIVE_REMOTELY, 'issue_inactive_remotely', new RecordingExternalIssueProvider(['KAN-9']), 2, $closedRunId);
+    }
+
+    public function testAnOpenRunOfAnEarlierRevisionIsRetiredFirstThenOnlyContractStepsRemain(): void
+    {
+        self::assertTrue($this->frontDoor('enter')[1]['mutation_ready']);
+        $runId = (new GovernedRunStore($this->root))->find(self::TASK)?->runId;
+        self::assertIsString($runId);
+        self::assertSame(0, $this->dispatch([
+            'agent-loop', 'workflow', 'plan', self::TASK, '--by', 'lars', '--supersede',
+            '--file', 'src/Greeter.php', '--goal', 'Greet again.', '--validation', 'php -l src/Greeter.php',
+        ]), 'supersede');
+        self::assertSame(0, $this->dispatch(['agent-loop', 'workflow', 'approve', self::TASK, '--revision', '2', '--by', 'lars']), 'approve 2');
+        $this->board(['archive', self::TASK, '--disposition=dropped']);
+
+        [$exit, $payload] = $this->frontDoor('enter');
+        self::assertSame(2, $exit);
+        self::assertNull($payload['run_transition'] ?? null, 'the open Run of revision 1 is not replaced');
+        self::assertSame($runId, (new GovernedRunStore($this->root))->find(self::TASK)?->runId);
+        self::assertContains(TaskValidity::CARD_DROPPED, array_column($payload['blockers'], 'code'));
+        self::assertTrue($payload['human_decision']['subject']['task_validity']['governed_run']);
+        $retire = array_column($payload['human_decision']['card']['choices'], 'command', 'id')['retire_run'] ?? null;
+        self::assertSame(TaskValidity::giveUpCommands(self::TASK, true, 2, 'approved')[0], $retire);
+        self::assertSame(0, $this->dispatch($this->filled($retire)), $retire);
+
+        $this->assertGiveUpSequence(TaskValidity::CARD_DROPPED, 'card_dropped', null, 2, $runId);
+    }
+
+    public function testATaskIdInAnotherLetterCaseIsCheckedRemotelyAgainstItsCard(): void
+    {
+        $taskId = $this->lowercaseTask();
+        $provider = new RecordingExternalIssueProvider([]);
+
+        [$exit, $payload] = $this->frontDoor('enter', [], $provider, $taskId);
+
+        self::assertSame(2, $exit, json_encode($payload, JSON_THROW_ON_ERROR));
+        self::assertFalse($payload['mutation_ready']);
+        self::assertSame([TaskValidity::ISSUE_INACTIVE_REMOTELY], array_column($payload['blockers'], 'code'));
+        self::assertSame('KAN-77', $payload['human_decision']['subject']['task_validity']['card_id']);
+        self::assertNull((new GovernedRunStore($this->root))->find($taskId));
+
+        $provider->activeKeys = ['KAN-77'];
+        self::assertTrue($this->frontDoor('enter', [], $provider, $taskId)[1]['mutation_ready']);
+    }
+
+    public function testATaskIdInAnotherLetterCasePrintsCommandsThatRunAsPrinted(): void
+    {
+        $taskId = $this->lowercaseTask();
+        self::assertTrue($this->frontDoor('enter', [], null, $taskId)[1]['mutation_ready']);
+        $this->board(['archive', 'KAN-77', '--disposition=dropped']);
+
+        [$exit, $payload] = $this->frontDoor('enter', [], null, $taskId);
+        self::assertSame(2, $exit);
+        $restore = TaskValidity::restoreCommand('KAN-77', '');
+        $retire = TaskValidity::giveUpCommands($taskId, true, 1, 'approved')[0];
+        self::assertStringContainsString($restore, $payload['next_action']);
+        self::assertStringContainsString($retire, $payload['next_action']);
+        self::assertStringNotContainsString('workflow retire KAN-77', $payload['next_action']);
+        self::assertSame(['restore_card' => $restore, 'retire_run' => $retire, 'stop' => null], array_column($payload['human_decision']['card']['choices'], 'command', 'id'));
+
+        self::assertSame(0, $this->dispatch($this->filled($restore)), $restore);
+        self::assertTrue($this->frontDoor('enter', [], null, $taskId)[1]['mutation_ready'], 'the restored card lets the task continue');
+
+        $this->board(['archive', 'KAN-77', '--disposition=dropped']);
+        self::assertSame(2, $this->frontDoor('enter', [], null, $taskId)[0]);
+        self::assertSame(0, $this->dispatch($this->filled($retire)), $retire);
+        self::assertSame('retired', (new RunManifestProjector($this->root))->project($taskId)->state);
+    }
+
+    public function testRestoringTheDroppedCardAsPrintedLetsEnterContinue(): void
+    {
+        $this->board(['archive', self::TASK, '--disposition=dropped']);
+        $restore = $this->frontDoor('enter')[1]['human_decision']['card']['choices'][0]['command'];
+
+        self::assertSame(0, $this->dispatch($this->filled($restore)), $restore);
+
+        [$exit, $payload] = $this->frontDoor('enter');
+        self::assertSame(0, $exit, json_encode($payload, JSON_THROW_ON_ERROR));
+        self::assertTrue($payload['mutation_ready']);
+        self::assertNotNull((new GovernedRunStore($this->root))->find(self::TASK));
+    }
+
+    public function testACardDroppedAfterPreparationStopsResumeAndFinishWithoutAnyCloseOut(): void
+    {
+        self::assertTrue($this->frontDoor('enter')[1]['mutation_ready']);
+        $this->writeImplementation('Hello ', '!');
+        $this->board(['archive', self::TASK, '--disposition=dropped']);
+
+        [$enterExit, $enter] = $this->frontDoor('enter');
+        self::assertSame(2, $enterExit);
+        self::assertFalse($enter['mutation_ready']);
+        self::assertSame('decision_required', $enter['next_action_kind']);
+        self::assertStringContainsString('disposition `dropped`', $enter['next_action']);
+        self::assertTrue($enter['human_decision']['subject']['task_validity']['governed_run']);
+
+        $before = $this->stateSnapshot();
+        [$finishExit, $finish] = $this->frontDoor('finish', ['--learning', 'no_durable_learning', '--learning-reason', 'none', '--by', 'lars']);
+        self::assertSame(2, $finishExit);
+        self::assertFalse($finish['complete']);
+        self::assertSame('blocked', $finish['manifest']['state']);
+        self::assertSame('decision_required', $finish['next_action_kind']);
+        self::assertSame([TaskValidity::CARD_DROPPED], array_column($finish['blockers'], 'code'));
+        self::assertSame('human_authority', $finish['human_decision']['type']);
+        self::assertSame($before, $this->stateSnapshot(), 'finish validates, prepares, acknowledges, records and closes nothing');
+        self::assertNull((new RunVerificationReceiptStore($this->root))->find(self::TASK));
+
+        // With a Run, giving up is the complete Run retirement, executable as printed.
+        $choices = $finish['human_decision']['card']['choices'];
+        self::assertSame(['restore_card', 'retire_run', 'stop'], array_column($choices, 'id'));
+        self::assertSame(TaskValidity::giveUpCommands(self::TASK, true, 1, 'approved')[0], $choices[1]['command']);
+        self::assertStringContainsString($choices[1]['command'], $finish['next_action']);
+        self::assertSame(0, $this->dispatch($this->filled($choices[1]['command'])), $choices[1]['command']);
+        self::assertSame('retired', (new RunManifestProjector($this->root))->project(self::TASK)->state);
+    }
+
+    public function testAMissingCardRoutesToADecisionAtEnterAndAfterPreparation(): void
+    {
+        rename($this->cardPath(), $this->root . '/KAN-1478.md');
+
+        [$exit, $payload] = $this->frontDoor('enter');
+        self::assertSame(2, $exit);
+        self::assertFalse($payload['mutation_ready']);
+        self::assertNull((new GovernedRunStore($this->root))->find(self::TASK));
+        self::assertSame('decision_required', $payload['next_action_kind']);
+        self::assertSame([TaskValidity::CARD_MISSING], array_column($payload['blockers'], 'code'));
+        self::assertSame('missing', $payload['manifest']['references']['board']['state']);
+        self::assertSame('card_missing', $payload['human_decision']['subject']['task_validity']['reason']);
+        self::assertNull($payload['human_decision']['card']['choices'][0]['command'], 'no command can recreate a card');
+
+        rename($this->root . '/KAN-1478.md', $this->cardPath());
+        self::assertTrue($this->frontDoor('enter')[1]['mutation_ready']);
+        unlink($this->cardPath());
+
+        foreach (['enter', 'finish'] as $command) {
+            [$exitAfter, $after] = $this->frontDoor($command);
+            self::assertSame(2, $exitAfter, $command);
+            self::assertFalse($after['mutation_ready'] ?? $after['complete'], $command);
+            self::assertSame([TaskValidity::CARD_MISSING], array_column($after['blockers'], 'code'), $command);
+        }
+    }
+
+    public function testCardsArchivedAsCompletedOrWithoutDispositionKeepTodaysBehaviour(): void
+    {
+        foreach ([['--disposition=completed'], []] as $options) {
+            $this->board(['archive', self::TASK, ...$options]);
+
+            $manifest = (new RunManifestProjector($this->root))->project(self::TASK);
+
+            self::assertSame('not_linked', $manifest->references['board']['state']);
+            self::assertFalse(TaskValidity::blocks($manifest->disagreements));
+            self::assertNotSame('decision_required', $manifest->nextActionKind);
+            $this->board(['restore', self::TASK]);
+        }
+
+        $this->board(['archive', self::TASK, '--disposition=completed']);
+        [$exit, $payload] = $this->frontDoor('enter');
+        self::assertSame(0, $exit);
+        self::assertTrue($payload['mutation_ready']);
+    }
+
+    public function testAnActiveCardKeepsTodaysBehaviourAndAProviderIsOnlyAskedByEnterAndFinish(): void
+    {
+        [$exit, $payload] = $this->frontDoor('enter');
+        self::assertSame(0, $exit);
+        self::assertTrue($payload['mutation_ready']);
+        self::assertSame('linked', $payload['manifest']['references']['board']['state']);
+
+        $provider = new RecordingExternalIssueProvider([self::TASK]);
+        self::assertTrue($this->frontDoor('enter', [], $provider)[1]['mutation_ready']);
+        self::assertSame(['status = open'], $provider->queries());
+
+        // Read-only projections never reach the provider: only the host's enter and finish hold it.
+        foreach ([['workflow', 'status', self::TASK, '--format=json'], ['workflow', 'manifest', self::TASK, '--format=json'], ['workflow', 'context', self::TASK]] as $argv) {
+            $this->dispatch(['agent-loop', ...$argv]);
+        }
+        (new RunManifestProjector($this->root))->projectMany([self::TASK]);
+        $this->frontDoor('finish', [], $provider);
+        self::assertSame(['status = open', 'status = open'], $provider->queries(), 'only the second front-door command asked again');
+    }
+
+    public function testTaskIdsThatAreNoCardIdsAndTasksWithoutABoardAreNotQuestioned(): void
+    {
+        $this->planAndApprove('OTHER-7', null);
+        $manifest = (new RunManifestProjector($this->root))->project('OTHER-7');
+        self::assertSame('not_linked', $manifest->references['board']['state']);
+        self::assertSame([], $manifest->disagreements);
+
+        $this->removeDirectory($this->root . '/.agent-loop/todo');
+        $manifest = (new RunManifestProjector($this->root))->project(self::TASK);
+        self::assertSame('not_configured', $manifest->references['board']['state']);
+        self::assertSame([], $manifest->disagreements);
+    }
+
+    public function testADroppedCardOfAClosedRunIsNotQuestioned(): void
+    {
+        self::assertTrue($this->frontDoor('enter')[1]['mutation_ready']);
+        $this->writeImplementation('Hello ', '!');
+        $this->frontDoor('finish');
+        $this->frontDoor('finish', ['--reviewed-report-sha256', $this->reviewSha256(), '--by', 'lars']);
+        [, $closed] = $this->frontDoor('finish', ['--learning', 'no_durable_learning', '--learning-reason', 'none', '--by', 'lars']);
+        self::assertTrue($closed['complete'], json_encode($closed, JSON_THROW_ON_ERROR));
+        if (!is_file($this->root . '/.agent-loop/todo/archive/' . self::TASK . '.md')) {
+            $this->board(['archive', self::TASK, '--disposition=completed']);
+        }
+        $this->board(['restore', self::TASK]);
+        $this->board(['archive', self::TASK, '--disposition=dropped']);
+
+        $manifest = (new RunManifestProjector($this->root))->project(self::TASK);
+
+        self::assertSame('complete', $manifest->state);
+        self::assertFalse(TaskValidity::blocks($manifest->disagreements));
+    }
+
+    public function testADroppedCardOnASecondBoardIsRestoredWithItsBoardAsPrinted(): void
+    {
+        $this->planAndApprove(self::SIDE_TASK, $this->root . '/.agent-loop/todo/side');
+        $this->board(['archive', self::SIDE_TASK, '--board=side', '--disposition=dropped']);
+
+        [$exit, $payload] = $this->frontDoor('enter', [], null, self::SIDE_TASK);
+        self::assertSame(2, $exit);
+        self::assertFalse($payload['mutation_ready']);
+        self::assertSame([TaskValidity::CARD_DROPPED], array_column($payload['blockers'], 'code'));
+        self::assertSame(" --board='side'", $payload['human_decision']['subject']['task_validity']['board_selector']);
+        $restore = $payload['human_decision']['card']['choices'][0]['command'];
+        self::assertSame("agent-loop board card restore SID-1478 --board='side'", $restore);
+        self::assertStringContainsString($restore, $payload['next_action']);
+
+        self::assertSame(0, $this->dispatch($this->filled($restore)), $restore);
+        self::assertTrue($this->frontDoor('enter', [], null, self::SIDE_TASK)[1]['mutation_ready']);
+    }
+
+    public function testAnIssueNoLongerActiveRemotelyStopsEnterAndFinish(): void
+    {
+        $provider = new RecordingExternalIssueProvider(['KAN-9']);
+
+        [$exit, $payload] = $this->frontDoor('enter', [], $provider);
+        self::assertSame(2, $exit);
+        self::assertFalse($payload['mutation_ready']);
+        self::assertNull((new GovernedRunStore($this->root))->find(self::TASK));
+        self::assertSame([TaskValidity::ISSUE_INACTIVE_REMOTELY], array_column($payload['blockers'], 'code'));
+        self::assertSame('issue_inactive_remotely', $payload['human_decision']['subject']['task_validity']['reason']);
+
+        $provider->activeKeys = [self::TASK];
+        self::assertTrue($this->frontDoor('enter', [], $provider)[1]['mutation_ready']);
+        $provider->activeKeys = [];
+        $before = $this->stateSnapshot();
+
+        [, $finish] = $this->frontDoor('finish', [], $provider);
+        self::assertFalse($finish['complete']);
+        self::assertSame('decision_required', $finish['next_action_kind']);
+        self::assertSame([TaskValidity::ISSUE_INACTIVE_REMOTELY], array_column($finish['blockers'], 'code'));
+        self::assertSame($before, $this->stateSnapshot(), 'finish does no close-out while the issue is inactive');
+    }
+
+    public function testAFailingProviderBlocksAsATaskValidityConditionAndNamesTheProvider(): void
+    {
+        $provider = new RecordingExternalIssueProvider([self::TASK], true);
+        [$enterExit] = $this->frontDoor('enter', [], $provider);
+        self::assertSame(2, $enterExit);
+        self::assertNull((new GovernedRunStore($this->root))->find(self::TASK), 'no Run is prepared while the provider fails');
+
+        $provider->fail = false;
+        self::assertTrue($this->frontDoor('enter', [], $provider)[1]['mutation_ready']);
+        $this->writeImplementation('Hello ', '!');
+        $provider->fail = true;
+        foreach (['enter', 'finish'] as $command) {
+            $before = $this->stateSnapshot();
+            [$exit, $payload] = $this->frontDoor($command, [], $provider);
+            self::assertSame(2, $exit, $command);
+            self::assertSame('decision_required', $payload['next_action_kind'], $command);
+            self::assertSame([TaskValidity::ISSUE_PROVIDER_FAILED], array_column($payload['blockers'], 'code'), $command);
+            self::assertStringContainsString(RecordingExternalIssueProvider::class, $payload['next_action']);
+            self::assertStringContainsString('RuntimeException', $payload['next_action'], 'the failure kind is named');
+            self::assertStringNotContainsString('tracker unreachable', json_encode($payload, JSON_THROW_ON_ERROR), 'the raw provider message is never reported');
+            self::assertStringNotContainsString('init.json', $payload['next_action']);
+            self::assertSame('issue_provider_failed', $payload['human_decision']['subject']['task_validity']['reason'], $command);
+            if ($command === 'finish') {
+                self::assertSame($before, $this->stateSnapshot(), 'finish does no close-out after a provider failure');
+            }
+        }
+        self::assertNull((new RunVerificationReceiptStore($this->root))->find(self::TASK));
+        self::assertCount(4, $provider->queries(), 'each enter and finish asks the provider exactly once');
+    }
+
+    public function testWithoutARunEachPrintedGiveUpCommandKeepsTheInactiveIssueDecisionInFront(): void
+    {
+        $this->assertGiveUpSequence(TaskValidity::ISSUE_INACTIVE_REMOTELY, 'issue_inactive_remotely', new RecordingExternalIssueProvider(['KAN-9']));
+    }
+
+    public function testWithoutARunEachPrintedGiveUpCommandKeepsTheProviderFailureDecisionInFront(): void
+    {
+        $this->assertGiveUpSequence(TaskValidity::ISSUE_PROVIDER_FAILED, 'issue_provider_failed', new RecordingExternalIssueProvider([self::TASK], true));
+    }
+
+    public function testPipelineStageSubmitAndRunDoNotAdvanceWhileTheCardIsDropped(): void
+    {
+        self::assertTrue($this->frontDoor('enter')[1]['mutation_ready']);
+        $this->writeImplementation('Hello ', '!');
+        $this->board(['archive', self::TASK, '--disposition=dropped']);
+        $before = $this->stateSnapshot();
+
+        foreach ([
+            ['stage', self::TASK, '--format=json'],
+            ['submit', self::TASK, '--outcome', 'completed', '--summary', 'done', '--format=json'],
+            ['run', self::TASK, '--workspace', $this->root, '--format=json'],
+            [self::TASK, '--format=json'],
+        ] as $arguments) {
+            [$exit, $payload] = $this->pipeline($arguments);
+            $label = implode(' ', $arguments);
+            self::assertSame(2, $exit, $label);
+            self::assertSame('decision_required', $payload['status'], $label);
+            self::assertSame('decision_required', $payload['next_action_kind'], $label);
+            self::assertStringContainsString('disposition `dropped`', $payload['next_action'], $label);
+            self::assertSame('card_dropped', $payload['human_decision']['subject']['task_validity']['reason'] ?? null, $label);
+        }
+        self::assertSame($before, $this->stateSnapshot(), 'no stage was handed out, accepted or run');
+
+        [$statusExit] = $this->pipeline(['status', self::TASK, '--format=json']);
+        self::assertSame(0, $statusExit, 'pipeline status stays a read-only view');
+    }
+
+    public function testOnceTheRunIsReadyToCloseTheRemoteCheckNoLongerBlocksFinish(): void
+    {
+        $provider = new RecordingExternalIssueProvider([self::TASK]);
+        self::assertTrue($this->frontDoor('enter', [], $provider)[1]['mutation_ready']);
+        $this->writeImplementation('Hello ', '!');
+        $this->frontDoor('finish', [], $provider);
+        $this->frontDoor('finish', ['--reviewed-report-sha256', $this->reviewSha256(), '--by', 'lars'], $provider);
+        self::assertSame(0, $this->dispatch(['agent-loop', 'workflow', 'learn', self::TASK, '--by', 'lars', '--status', 'no_durable_learning']), 'learn');
+        self::assertSame('ready_to_close', (new RunManifestProjector($this->root))->project(self::TASK)->state);
+        $asked = count($provider->queries());
+
+        // The delivering merge closed the issue: it is no longer active remotely, and the provider is not asked.
+        $provider->activeKeys = [];
+        [$exit, $finish] = $this->frontDoor('finish', [], $provider);
+
+        self::assertSame(0, $exit, json_encode($finish, JSON_THROW_ON_ERROR));
+        self::assertTrue($finish['complete']);
+        self::assertCount($asked, $provider->queries(), 'a Run ready to close is not checked remotely');
+    }
+
+    public function testFinishWithExistingFindingIdsRecordsNoLearningWhileTheCardIsDropped(): void
+    {
+        $findingId = $this->reviewedRunWithFinding();
+        $this->board(['archive', self::TASK, '--disposition=dropped']);
+        $before = $this->stateSnapshot();
+
+        [$exit, $finish] = $this->frontDoor('finish', ['--finding', $findingId, '--by', 'lars', '--learning-reason', 'Recorded before the drop.']);
+
+        self::assertSame(2, $exit, json_encode($finish, JSON_THROW_ON_ERROR));
+        self::assertFalse($finish['complete']);
+        self::assertSame('decision_required', $finish['next_action_kind']);
+        self::assertSame([TaskValidity::CARD_DROPPED], array_column($finish['blockers'], 'code'));
+        self::assertSame($before, $this->stateSnapshot(), 'finish --finding records no Learning and closes nothing');
+        self::assertNull((new RunVerificationReceiptStore($this->root))->find(self::TASK));
+    }
+
+    public function testFinishWithExistingFindingIdsAsksTheProviderOnceAndRecordsNoLearningWhileTheIssueIsInactive(): void
+    {
+        $provider = new RecordingExternalIssueProvider([self::TASK]);
+        $findingId = $this->reviewedRunWithFinding($provider);
+        self::assertNotSame('ready_to_close', (new RunManifestProjector($this->root))->project(self::TASK)->state);
+        $arguments = ['--finding', $findingId, '--by', 'lars', '--learning-reason', 'Recorded before the issue closed.'];
+        $provider->activeKeys = [];
+        $asked = count($provider->queries());
+        $before = $this->stateSnapshot();
+
+        [$exit, $finish] = $this->frontDoor('finish', $arguments, $provider);
+
+        self::assertSame(2, $exit, json_encode($finish, JSON_THROW_ON_ERROR));
+        self::assertFalse($finish['complete']);
+        self::assertSame('decision_required', $finish['next_action_kind']);
+        self::assertSame([TaskValidity::ISSUE_INACTIVE_REMOTELY], array_column($finish['blockers'], 'code'));
+        self::assertSame($before, $this->stateSnapshot(), 'finish --finding records no Learning and closes nothing');
+        self::assertNull((new RunVerificationReceiptStore($this->root))->find(self::TASK));
+        self::assertCount($asked + 1, $provider->queries(), 'the command asks the provider once');
+
+        $provider->activeKeys = [self::TASK];
+        $provider->fail = true;
+        [$exit, $finish] = $this->frontDoor('finish', $arguments, $provider);
+
+        self::assertSame(2, $exit, json_encode($finish, JSON_THROW_ON_ERROR));
+        self::assertSame([TaskValidity::ISSUE_PROVIDER_FAILED], array_column($finish['blockers'], 'code'));
+        self::assertStringContainsString(RecordingExternalIssueProvider::class, $finish['next_action'], 'the host\'s provider is named, not a wrapper');
+        self::assertStringNotContainsString('AnswerOnce', json_encode($finish, JSON_THROW_ON_ERROR));
+        self::assertSame($before, $this->stateSnapshot(), 'a provider failure records no Learning either');
+        self::assertCount($asked + 2, $provider->queries(), 'the failure is not asked again within the command');
+
+        $provider->fail = false;
+        [$exit, $finish] = $this->frontDoor('finish', $arguments, $provider);
+
+        self::assertSame(0, $exit, json_encode($finish, JSON_THROW_ON_ERROR));
+        self::assertTrue($finish['complete']);
+        self::assertCount($asked + 3, $provider->queries(), 'its preparing finish, Learning and final finish share one answer');
+    }
+
+    public function testQuickRefusesACardIdWhoseCardIsMissingOrDroppedAndLeavesNothingBehind(): void
+    {
+        $cards = $this->root . '/.agent-loop/todo/cards';
+        foreach (['KAN-78', 'KAN-79'] as $cardId) {
+            file_put_contents($cards . '/' . $cardId . '.md', '# ' . $cardId . ": Quick fix\n\n- **Ticket:** " . $cardId
+                . "\n- **Lane:** READY\n- **Status:** Selected\n\n## Agent Task Brief\n\nFix the greeting.\n");
+        }
+        $this->board(['archive', 'KAN-78', '--disposition=dropped']);
+        $before = $this->stateSnapshot();
+
+        foreach (['KAN-77' => TaskValidity::CARD_MISSING, 'KAN-78' => TaskValidity::CARD_DROPPED] as $taskId => $code) {
+            [$exit, $payload] = $this->frontDoor('quick', ['Fix greeting', '--file=src/Greeter.php', '--by', 'lars'], null, $taskId);
+            self::assertSame(1, $exit, $taskId);
+            self::assertSame('refused', $payload['mutation_status'], $taskId);
+            self::assertStringContainsString($code, $payload['error']['message'], $taskId);
+            self::assertArrayNotHasKey('mutation_ready', $payload, $taskId . ': no host work is offered');
+            self::assertNull((new TaskContractStore($this->root))->find($taskId), $taskId . ': a refused quick leaves no Contract');
+            self::assertNull((new GovernedRunStore($this->root))->find($taskId), $taskId);
+        }
+        self::assertSame($before, $this->stateSnapshot(), 'a refused quick leaves nothing behind');
+
+        [$exit, $payload] = $this->frontDoor('quick', ['Fix greeting', '--file=src/Greeter.php', '--by', 'lars'], null, 'KAN-79');
+        self::assertSame(0, $exit, json_encode($payload, JSON_THROW_ON_ERROR));
+        self::assertTrue($payload['mutation_ready'], 'an active card keeps today\'s quick');
+        self::assertSame('host_work', $payload['next_action_kind']);
+    }
+
+    public function testOtherHumanAuthoritySubjectsKeepTheirShape(): void
+    {
+        $decision = (new WorkflowHumanDecisionProjector($this->root))->project('OTHER-9', 'agent-loop do-something OTHER-9', 'decision_required', [
+            ['code' => 'other.gate', 'owner' => 'agent-loop', 'message' => 'Another owner gate.'],
+        ]);
+
+        self::assertIsArray($decision);
+        self::assertSame('human_authority', $decision['type']);
+        self::assertArrayNotHasKey('task_validity', $decision['subject']);
+    }
+
+    public function testAnUnreadableArchiveDispositionReportsTheBoardAsUnreadable(): void
+    {
+        $this->board(['archive', self::TASK, '--disposition=dropped']);
+        $archived = $this->root . '/.agent-loop/todo/archive/' . self::TASK . '.md';
+        $content = (string) file_get_contents($archived);
+        $changed = preg_replace('/(\*\*' . preg_quote(ArchiveDisposition::FIELD_LABEL, '/') . ':\*\*\s*)dropped/', '${1}bogus', $content);
+        self::assertIsString($changed);
+        self::assertNotSame($content, $changed, 'the fixture rewrites the disposition');
+        file_put_contents($archived, $changed);
+
+        $manifest = (new RunManifestProjector($this->root))->project(self::TASK);
+
+        self::assertSame('invalid', $manifest->references['board']['state']);
+        self::assertContains('board.unreadable', array_column($manifest->disagreements, 'code'));
+    }
+
+    /**
+     * @param list<string> $arguments
+     * @return array{0: int, 1: array<string, mixed>}
+     */
+    private function pipeline(array $arguments): array
+    {
+        $cwd = getcwd();
+        chdir($this->root);
+        ob_start();
+        try {
+            $exit = (new Dispatcher($this->root))->run(['agent-loop', 'pipeline', ...$arguments]);
+        } finally {
+            $output = (string) ob_get_clean();
+            if (is_string($cwd)) {
+                chdir($cwd);
+            }
+        }
+        $payload = json_decode($output, true, 512, JSON_THROW_ON_ERROR);
+        self::assertIsArray($payload);
+
+        return [$exit, $payload];
+    }
+
+    /**
+     * Executes each printed give-up command of an approved revision without an open Run (supersede, reject, retire)
+     * and checks after each step that the task-validity decision is still in front with only the remaining steps.
+     * With a provider, each enter asks it exactly once. $endedRunId names an ended Run of an earlier revision,
+     * which stays as it is.
+     */
+    private function assertGiveUpSequence(string $code, string $reason, ?RecordingExternalIssueProvider $provider, int $approved = 1, ?string $endedRunId = null): void
+    {
+        $enters = 0;
+        foreach ([
+            ['approved', $approved, 'supersede', 3],
+            ['candidate', $approved + 1, 'reject', 2],
+            ['rejected', $approved + 1, 'retire', 1],
+        ] as [$status, $revision, $choice, $steps]) {
+            $label = $code . ' ' . $status;
+            [$exit, $payload] = $this->frontDoor('enter', [], $provider);
+            ++$enters;
+            self::assertSame(2, $exit, $label);
+            self::assertSame('decision_required', $payload['next_action_kind'], $label);
+            self::assertFalse($payload['mutation_ready'], $label);
+            self::assertNull($payload['run_transition'] ?? null, $label . ': no Run is prepared');
+            if ($endedRunId === null) {
+                self::assertSame([$code], array_column($payload['blockers'], 'code'), $label);
+            } else {
+                // The ended Run of an earlier revision may also disagree with a candidate revision; validity decides first.
+                self::assertContains($code, array_column($payload['blockers'], 'code'), $label);
+            }
+            $decision = $payload['human_decision'];
+            self::assertSame('human_authority', $decision['type'], $label . ': no approval or rejection card for the throwaway revision');
+            self::assertSame($reason, $decision['subject']['task_validity']['reason'], $label);
+            self::assertSame($status, $decision['subject']['task_validity']['contract_status'], $label);
+            self::assertSame($revision, $decision['subject']['task_validity']['contract_revision'], $label);
+            self::assertFalse($decision['subject']['task_validity']['governed_run'], $label);
+            $remaining = TaskValidity::giveUpCommands(self::TASK, false, $revision, $status);
+            self::assertCount($steps, $remaining, $label);
+            $choices = array_column($decision['card']['choices'], 'command', 'id');
+            self::assertSame($remaining[0], $choices[$choice] ?? null, $label);
+            foreach ($remaining as $command) {
+                self::assertStringContainsString($command, $payload['next_action'], $label);
+            }
+            self::assertSame($endedRunId, (new GovernedRunStore($this->root))->find(self::TASK)?->runId, $label);
+            if ($provider !== null) {
+                self::assertCount($enters, $provider->queries(), $label . ': each enter asks the provider exactly once');
+            }
+
+            self::assertSame(0, $this->dispatch($this->filled($remaining[0])), $remaining[0]);
+        }
+
+        $manifest = (new RunManifestProjector($this->root))->project(self::TASK);
+        self::assertSame('retired', $manifest->state, $code);
+        self::assertSame('none', $manifest->nextActionKind, $code);
+        [$exit] = $this->frontDoor('enter', [], $provider);
+        self::assertNotSame(2, $exit, $code . ': a retired task is no longer questioned');
+        if ($provider !== null) {
+            self::assertCount($enters, $provider->queries(), $code . ': a retired task does not reach the provider');
+        }
+    }
+
+    /**
+     * Closes the Run of revision 1 (close archives its card as completed), approves follow-up revision 2, which has
+     * no Run yet, and restores the card for it; returns the closed Run's id.
+     */
+    private function closedRunThenFollowUpRevision(RecordingExternalIssueProvider $provider): string
+    {
+        self::assertTrue($this->frontDoor('enter', [], $provider)[1]['mutation_ready']);
+        $this->writeImplementation('Hello ', '!');
+        $this->frontDoor('finish', [], $provider);
+        $this->frontDoor('finish', ['--reviewed-report-sha256', $this->reviewSha256(), '--by', 'lars'], $provider);
+        self::assertSame(0, $this->dispatch(['agent-loop', 'workflow', 'learn', self::TASK, '--by', 'lars', '--status', 'no_durable_learning']), 'learn');
+        [$exit, $finish] = $this->frontDoor('finish', [], $provider);
+        self::assertSame(0, $exit, json_encode($finish, JSON_THROW_ON_ERROR));
+        self::assertSame('complete', (new RunManifestProjector($this->root))->project(self::TASK)->state);
+        $runId = (new GovernedRunStore($this->root))->find(self::TASK)?->runId;
+        self::assertIsString($runId);
+        self::assertSame(0, $this->dispatch([
+            'agent-loop', 'workflow', 'plan', self::TASK, '--by', 'lars', '--supersede',
+            '--file', 'src/Greeter.php', '--goal', 'Greet again.', '--validation', 'php -l src/Greeter.php',
+        ]), 'supersede');
+        self::assertSame(0, $this->dispatch(['agent-loop', 'workflow', 'approve', self::TASK, '--revision', '2', '--by', 'lars']), 'approve 2');
+        $this->board(['restore', self::TASK]);
+
+        return $runId;
+    }
+
+    /** An approved task `kan-77` whose card is `KAN-77`: agent-kanban reads card ids in upper case. */
+    private function lowercaseTask(): string
+    {
+        file_put_contents($this->root . '/.agent-loop/todo/cards/KAN-77.md', "# KAN-77: Check task validity\n\n- **Ticket:** KAN-77"
+            . "\n- **Lane:** READY\n- **Status:** Selected\n\n## Agent Task Brief\n\nStop on abandoned work.\n");
+        $this->planAndApprove('kan-77', null);
+
+        return 'kan-77';
+    }
+
+    /** Retires the prepared Run of revision 1 and approves revision 2, which has no Run yet; returns the retired Run's id. */
+    private function retiredRunThenNewApprovedRevision(): string
+    {
+        self::assertTrue($this->frontDoor('enter')[1]['mutation_ready']);
+        $runId = (new GovernedRunStore($this->root))->find(self::TASK)?->runId;
+        self::assertIsString($runId);
+        self::assertSame(0, $this->dispatch(['agent-loop', 'workflow', 'retire', self::TASK, '--status', 'abandoned', '--reason', 'Planned again.', '--by', 'lars']), 'retire Run');
+        self::assertSame(0, $this->dispatch([
+            'agent-loop', 'workflow', 'plan', self::TASK, '--by', 'lars', '--supersede',
+            '--file', 'src/Greeter.php', '--goal', 'Greet again.', '--validation', 'php -l src/Greeter.php',
+        ]), 'supersede');
+        self::assertSame(0, $this->dispatch(['agent-loop', 'workflow', 'approve', self::TASK, '--revision', '2', '--by', 'lars']), 'approve 2');
+
+        return $runId;
+    }
+
+    /** A prepared, validated and review-acknowledged Run with one validated Finding, its Learning still open. */
+    private function reviewedRunWithFinding(?RecordingExternalIssueProvider $provider = null): string
+    {
+        self::assertTrue($this->frontDoor('enter', [], $provider)[1]['mutation_ready']);
+        $this->writeImplementation('Hello ', '!');
+        $this->frontDoor('finish', [], $provider);
+        $this->frontDoor('finish', ['--reviewed-report-sha256', $this->reviewSha256(), '--by', 'lars'], $provider);
+        $run = (new GovernedRunStore($this->root))->find(self::TASK);
+        self::assertNotNull($run);
+
+        return (new FindingCreator())->createValidated(
+            root: $this->root . '/.agent-loop/learning',
+            taskId: self::TASK,
+            session: $run->sessionId,
+            createdBy: 'fixture-agent',
+            scope: ['src/Greeter.php'],
+            observation: 'The greeting lacked punctuation.',
+            evidence: [['type' => 'runtime_observation', 'summary' => 'The greeting printed without an exclamation mark.']],
+            hypothesis: 'The suffix was never appended.',
+            validatedConclusion: 'Greeter appends the suffix.',
+            confidence: 'high',
+            sensitivity: 'public',
+        )->finding->id;
+    }
+
+    private function planAndApprove(string $taskId, ?string $cardDirectory): void
+    {
+        if ($cardDirectory !== null) {
+            file_put_contents($cardDirectory . '/' . $taskId . '.md', '# ' . $taskId . ": Check task validity\n\n- **Ticket:** " . $taskId
+                . "\n- **Lane:** READY\n- **Status:** Selected\n\n## Agent Task Brief\n\nStop on abandoned work.\n");
+        }
+        self::assertSame(0, $this->dispatch([
+            'agent-loop', 'workflow', 'plan', $taskId,
+            '--by', 'lars',
+            '--file', 'src/Greeter.php',
+            '--goal', 'Stop on a dropped board card.',
+            '--validation', 'php -l src/Greeter.php',
+        ]), 'plan ' . $taskId);
+        self::assertSame(0, $this->dispatch(['agent-loop', 'workflow', 'approve', $taskId, '--revision', '1', '--by', 'lars']), 'approve ' . $taskId);
+    }
+
+    /**
+     * A printed command with its placeholders filled, split as a POSIX shell would split it.
+     *
+     * @return list<string>
+     */
+    private function filled(string $command): array
+    {
+        self::assertStringStartsWith('agent-loop ', $command);
+        preg_match_all("/(?:[^\\s']+|'[^']*')+/", $command, $matches);
+
+        return array_map(
+            static fn (string $token): string => self::FILLED[$token] ?? str_replace("'", '', $token),
+            $matches[0],
+        );
+    }
+
+    /** @param list<string> $arguments */
+    private function board(array $arguments): void
+    {
+        self::assertSame(0, $this->dispatch(['agent-loop', 'board', 'card', ...$arguments]), 'board card ' . implode(' ', $arguments));
+    }
+
+    /** @return array<string, string> every file below .agent-loop except the card board, with its content hash */
+    private function stateSnapshot(): array
+    {
+        $files = [];
+        foreach (new RecursiveIteratorIterator(new RecursiveDirectoryIterator($this->root . '/.agent-loop', RecursiveDirectoryIterator::SKIP_DOTS)) as $file) {
+            $path = substr($file->getPathname(), strlen($this->root) + 1);
+            if (!str_starts_with($path, '.agent-loop/todo/')) {
+                $files[$path] = (string) hash_file('sha256', $file->getPathname());
+            }
+        }
+        ksort($files);
+
+        return $files;
+    }
+
+    private function cardPath(): string
+    {
+        return $this->root . '/.agent-loop/todo/cards/' . self::TASK . '.md';
+    }
+
+    private function writeImplementation(string $greeting, string $suffix = ''): void
+    {
+        file_put_contents(
+            $this->root . '/src/Greeter.php',
+            "<?php\n\ndeclare(strict_types=1);\n\nnamespace Consumer;\n\nfinal class Greeter\n{\n    public function greet(string \$name): string\n    {\n        return '" . $greeting . "' . \$name . '" . $suffix . "';\n    }\n}\n",
+        );
+    }
+
+    private function reviewSha256(): string
+    {
+        ob_start();
+        (new Dispatcher($this->root))->run(['agent-loop', 'workflow', 'status', self::TASK, '--format=json']);
+        $status = json_decode((string) ob_get_clean(), true, 512, JSON_THROW_ON_ERROR);
+        self::assertIsArray($status);
+        $sha = $status['manifest']['references']['review']['source']['sha256'] ?? null;
+        self::assertIsString($sha);
+
+        return $sha;
+    }
+
+    /**
+     * @param list<string> $rest
+     * @return array{0: int, 1: array<string, mixed>}
+     */
+    private function frontDoor(string $command, array $rest = [], ?RecordingExternalIssueProvider $provider = null, string $taskId = self::TASK): array
+    {
+        if ($command === 'enter') {
+            ManualProfileLifecycleFixture::beforeEnter($this->root, $taskId);
+        }
+        $cwd = getcwd();
+        chdir($this->root);
+        ob_start();
+        try {
+            $exit = (new HostFrontDoorApplication($this->root, $provider, 'status = open'))->run($command, [$taskId, ...$rest, '--format=json']);
+        } finally {
+            $output = (string) ob_get_clean();
+            if (is_string($cwd)) {
+                chdir($cwd);
+            }
+        }
+        $payload = json_decode($output, true, 512, JSON_THROW_ON_ERROR);
+        self::assertIsArray($payload);
+
+        return [$exit, $payload];
+    }
+
+    /** @param list<string> $argv */
+    private function dispatch(array $argv): int
+    {
+        $cwd = getcwd();
+        chdir($this->root);
+        ob_start();
+        try {
+            return (new Dispatcher($this->root))->run($argv);
+        } finally {
+            ob_end_clean();
+            if (is_string($cwd)) {
+                chdir($cwd);
+            }
+        }
+    }
+
+    private function removeDirectory(string $directory): void
+    {
+        if (!is_dir($directory)) {
+            return;
+        }
+        foreach (new RecursiveIteratorIterator(
+            new RecursiveDirectoryIterator($directory, RecursiveDirectoryIterator::SKIP_DOTS),
+            RecursiveIteratorIterator::CHILD_FIRST,
+        ) as $file) {
+            $file->isDir() && !$file->isLink() ? rmdir($file->getPathname()) : unlink($file->getPathname());
+        }
+        rmdir($directory);
+    }
+}

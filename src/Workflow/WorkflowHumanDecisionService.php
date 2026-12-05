@@ -20,6 +20,7 @@ use voku\AgentLoop\Run\GovernedRunStore;
 use voku\AgentLoop\Run\RunManifestProjector;
 use voku\AgentLoop\Run\RunManifestTransitionWriter;
 use voku\AgentLoop\Run\RunRetirement;
+use voku\AgentLoop\Run\RunRetirementStore;
 use voku\AgentLoop\Run\RunVerificationReceipt;
 use voku\AgentSession\Session;
 use voku\AgentSession\SessionStore;
@@ -165,6 +166,26 @@ final readonly class WorkflowHumanDecisionService
         }
 
         return $result;
+    }
+
+    /**
+     * Give the task's governed Run up on the record instead of faking a successful close: the Run
+     * retirement only, never the Contract, the code or the board. `workflow retire` without --revision
+     * is a thin adapter over this method, and the task-validity card offers it (#1478).
+     */
+    public function retireRun(string $taskId, string $status, string $reason, string $retiredBy): RunRetirement
+    {
+        $task = new WorkflowTaskId($taskId);
+        $run = (new GovernedRunStore($this->rootPath))->find($task->value)
+            ?? throw new RuntimeException('Only a governed Run can be retired; ' . $task->value . ' has none. A rejected Contract revision is retired with --revision <rejected-revision>.');
+        $retirement = (new RunRetirementStore($this->rootPath))->record($run, $status, $reason, $retiredBy);
+        try {
+            (new RunManifestTransitionWriter($this->rootPath))->writeRecoveryProjection($task->value);
+        } catch (Throwable $exception) {
+            throw new RuntimeException('Retirement recorded, but manifest refresh failed: ' . $exception->getMessage(), 0, $exception);
+        }
+
+        return $retirement;
     }
 
     public function pendingAttention(string $taskId): ?WorkflowAttentionProjection

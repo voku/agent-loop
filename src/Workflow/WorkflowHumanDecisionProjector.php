@@ -6,6 +6,8 @@ namespace voku\AgentLoop\Workflow;
 
 use LogicException;
 use Throwable;
+use voku\AgentKanban\Domain\ArchiveDisposition;
+use voku\AgentKanban\Domain\CardId;
 use voku\AgentLoop\Execution\AttentionKind;
 use voku\AgentLoop\Execution\AttentionRequest;
 use voku\AgentLoop\Execution\ExecutionGateway;
@@ -56,6 +58,12 @@ final readonly class WorkflowHumanDecisionProjector
     ): ?array {
         if ($nextActionKind !== RunPolicyEvaluation::KIND_DECISION_REQUIRED) {
             return null;
+        }
+
+        // #1478: whether the board still wants the task outranks every later gate (review, Learning):
+        // a judgment recorded for abandoned work would decide nothing.
+        if (TaskValidity::blocks($blockers)) {
+            return $this->genericDecision($taskId, $nextAction, $blockers);
         }
 
         $contractApproval = $this->projectContractApprovalPresentation(
@@ -348,20 +356,59 @@ final readonly class WorkflowHumanDecisionProjector
      */
     private function genericDecision(string $taskId, string $nextAction, array $blockers): array
     {
-        return $this->decision(
-            'human_authority',
-            $taskId,
-            $nextAction,
-            [
-                'blockers' => $blockers,
-                // The card offers keep and reopen for this gate (GH-1325).
-                'completed_without_governance_evidence' => in_array(
-                    RunManifestProjector::COMPLETED_WITHOUT_GOVERNANCE_EVIDENCE,
-                    array_column($blockers, 'code'),
-                    true,
-                ),
-            ],
-        );
+        $subject = [
+            'blockers' => $blockers,
+            // The card offers keep and reopen for this gate (GH-1325).
+            'completed_without_governance_evidence' => in_array(
+                RunManifestProjector::COMPLETED_WITHOUT_GOVERNANCE_EVIDENCE,
+                array_column($blockers, 'code'),
+                true,
+            ),
+        ];
+        // Only where the board no longer wants the task (#1478); other subjects keep their shape.
+        $validity = $this->taskValidity($taskId, $blockers);
+        if ($validity !== null) {
+            $subject['task_validity'] = $validity;
+        }
+
+        return $this->decision('human_authority', $taskId, $nextAction, $subject);
+    }
+
+    /**
+     * Why the board no longer wants the task (#1478), from the Loop-owned disagreement code; null when it does.
+     * governed_run, contract_revision and contract_status select the give-up commands the card offers.
+     *
+     * @param list<array{code: string, owner: string, message: string}> $blockers
+     * @return array{code: string, card_id: string, reason: string, archive_disposition: string|null, board_selector: string, governed_run: bool, contract_revision: int|null, contract_status: string|null}|null
+     */
+    private function taskValidity(string $taskId, array $blockers): ?array
+    {
+        foreach ($blockers as $blocker) {
+            $reason = match ($blocker['code']) {
+                TaskValidity::CARD_DROPPED => 'card_dropped',
+                TaskValidity::CARD_MISSING => 'card_missing',
+                TaskValidity::ISSUE_INACTIVE_REMOTELY => 'issue_inactive_remotely',
+                TaskValidity::ISSUE_PROVIDER_FAILED => 'issue_provider_failed',
+                default => null,
+            };
+            if ($reason !== null) {
+                $contract = (new TaskContractStore($this->rootPath))->find($taskId);
+
+                return [
+                    'code' => $blocker['code'],
+                    // Only a task id that is a card id is checked, so it parses; the card id is in canonical case.
+                    'card_id' => CardId::fromString($taskId)->toString(),
+                    'reason' => $reason,
+                    'archive_disposition' => $reason === 'card_dropped' ? ArchiveDisposition::DROPPED->value : null,
+                    'board_selector' => TaskValidity::boardSelector($this->rootPath, $taskId),
+                    'governed_run' => TaskValidity::hasOpenRun($this->rootPath, $taskId),
+                    'contract_revision' => $contract?->revision,
+                    'contract_status' => $contract?->status,
+                ];
+            }
+        }
+
+        return null;
     }
 
     /**

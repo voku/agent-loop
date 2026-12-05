@@ -22,7 +22,9 @@ use voku\AgentLoop\Execution\ValidationRepairFeedback;
 use voku\AgentLoop\Run\ClosedRunRecord;
 use voku\AgentLoop\Run\GovernedRun;
 use voku\AgentLoop\Run\GovernedRunStore;
+use voku\AgentLoop\Run\RunManifestProjector;
 use voku\AgentLoop\Run\RunPolicyEvaluation;
+use voku\AgentLoop\Run\RunPolicyEvaluator;
 
 /**
  * Turnkey multi-stage pipeline runner for governed execution profiles.
@@ -59,7 +61,7 @@ final readonly class WorkflowPipelineCommand
                 $tokens = $rest;
                 $format = OptionTokens::value($tokens, "format") ?? "text";
 
-                return $this->pipelineRun($taskId, $tokens, $format);
+                return $this->taskValidityRefusal($taskId, "run", $format) ?? $this->pipelineRun($taskId, $tokens, $format);
             }
 
             if ($rest === [] || in_array($rest[0], ["help", "--help", "-h"], true)) {
@@ -73,6 +75,13 @@ final readonly class WorkflowPipelineCommand
             $format = OptionTokens::value($tokens, "format") ?? "text";
             if (!in_array($format, ["text", "json"], true)) {
                 throw new InvalidArgumentException("--format must be text or json.");
+            }
+
+            if ($subcommand !== "status" && $subcommand !== "recover") {
+                $refusal = $this->taskValidityRefusal($taskId, $subcommand, $format);
+                if ($refusal !== null) {
+                    return $refusal;
+                }
             }
 
             return match ($subcommand) {
@@ -109,6 +118,48 @@ final readonly class WorkflowPipelineCommand
 
             return 1;
         }
+    }
+
+    /**
+     * #1478: while the task's card is dropped or missing, no stage is handed out, accepted or run; the pending
+     * human task-validity decision comes first. Only the local board facts count here: an injected issue provider
+     * belongs to the embedding host's enter and finish.
+     */
+    private function taskValidityRefusal(string $taskIdString, string $subcommand, string $format): ?int
+    {
+        $taskId = (new WorkflowTaskId($taskIdString))->value;
+        $manifest = (new RunManifestProjector($this->rootPath))->project($taskId);
+        if (!TaskValidity::blocks($manifest->disagreements)) {
+            return null;
+        }
+        $policy = (new RunPolicyEvaluator())->evaluateManifest($manifest);
+        $message = 'the task waits for a human task-validity decision; no stage advances until it is resolved.';
+        if ($format === "json") {
+            $payload = [
+                "schema_version" => "1.0",
+                "command" => "pipeline " . $subcommand,
+                "task_id" => $taskId,
+                "status" => "decision_required",
+                "message" => $message,
+                "blockers" => $policy->blockers,
+                "next_action" => $policy->nextAction,
+                "next_action_kind" => $policy->nextActionKind,
+            ];
+            try {
+                $decision = (new WorkflowHumanDecisionProjector($this->rootPath))->project($taskId, $policy->nextAction, $policy->nextActionKind, $policy->blockers);
+                if ($decision !== null) {
+                    $payload["human_decision"] = $decision;
+                }
+            } catch (Throwable) {
+                // The card is presentation; failing to build it must not hide the gate in next_action.
+            }
+            echo json_encode($payload, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES | JSON_THROW_ON_ERROR) . "\n";
+        } else {
+            echo "[FAIL] pipeline " . $subcommand . ": " . $message . "\n";
+            echo "Decision required: " . $policy->nextAction . "\n";
+        }
+
+        return 2;
     }
 
     /**
