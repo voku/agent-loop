@@ -38,6 +38,7 @@ final class PackageResources
     private const string CURSOR_AUTHORITY_HOOK = 'resources/hooks/cursor/authority_policy.php';
 
     private const string REVIEW = 'resources/review';
+    private const string VISUAL = 'resources/visual';
 
     /** Host hook bundles this package ships, keyed by canonical agent name. */
     private const array HOOK_AGENTS = ['codex', 'claude'];
@@ -99,6 +100,12 @@ final class PackageResources
     public static function reviewRoot(): string
     {
         return self::path(self::REVIEW);
+    }
+
+    /** Shipped presentation assets: stylesheet, page script and the vendored Mermaid renderer. */
+    public static function visualRoot(): string
+    {
+        return self::path(self::VISUAL);
     }
 
     /**

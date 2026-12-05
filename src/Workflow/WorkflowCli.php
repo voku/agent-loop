@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace voku\AgentLoop\Workflow;
 
+use voku\AgentLoop\Workflow\Explanation\WorkflowExplainCommand;
+
 final readonly class WorkflowCli
 {
     public function __construct(private string $rootPath)
@@ -36,6 +38,7 @@ final readonly class WorkflowCli
             'retention' => (new WorkflowRetentionCommand($this->rootPath))->run($rest),
             'transparency' => (new WorkflowTransparencyCommand($this->rootPath))->run($rest),
             'review' => (new WorkflowHumanReviewCommand($this->rootPath))->run($rest),
+            'explain' => (new WorkflowExplainCommand($this->rootPath))->run($rest),
             'reflect' => (new WorkflowReflectCommand($this->rootPath))->run($rest),
             'handoff' => (new WorkflowHandoffCommand($this->rootPath))->run($rest),
             'learn' => (new WorkflowLearningCommand($this->rootPath))->run($rest),
@@ -68,6 +71,8 @@ Usage:
   agent-loop workflow retention report [--older-than-days=90] [--format=text|json]
   agent-loop workflow transparency <task-id> [--format text|json]
   agent-loop workflow review <task-id>
+  agent-loop workflow explain <task-id> --template
+  agent-loop workflow explain <task-id> --from <file|-> [--format html|text|json] [--width N] [--diagrams auto|text]
   agent-loop workflow reflect <task-id> [--scope project|task]
   agent-loop workflow handoff <task-id> (--context <text> | --context-file <path>)
   agent-loop workflow learn <task-id> --by <actor> (--status no_durable_learning | --finding <id> [--finding <id> ...] | --follow-up <ref>) [--reason <text>]
@@ -88,6 +93,7 @@ Commands:
   retention          Read-only inventory of current and superseded Run evidence; never authorizes archival.
   transparency       Show the read-only task-transparency projection: approved boundary, Contract-based repository observation, implementation identity, context skipped/omitted facts and exact review findings, each labelled with its authority class.
   review             Write a self-contained human review workbench from the existing audit projection. The HTML is non-authoritative and cannot acknowledge a review.
+  explain            Present an agent-written explanation of the pending human decision as offline HTML (default), terminal text or JSON, checked against the decision pending now. --template prints a document to fill in. Presentation only: it records and authorizes nothing, and a stale or unlinked explanation is marked and its preference withheld.
   reflect            Emit a context-light future-work prompt; task scope requires ready_to_close or complete, project scope requires complete; never mutates workflow state.
   handoff            Compile a self-contained TODO/card handoff prompt from explicit bounded current-session notes plus the governed Session identity, durable Contract evidence, and current board-card projection when available. The acting agent still updates the existing task owner.
   learn              Record the durable Run Learning close-out through agent-learning.

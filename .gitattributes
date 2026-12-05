@@ -11,3 +11,4 @@
 /.gitignore export-ignore
 /.gitattributes export-ignore
 /.editorconfig export-ignore
+/tools/visual-bundle export-ignore
