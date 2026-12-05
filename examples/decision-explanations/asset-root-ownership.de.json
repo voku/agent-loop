@@ -1,0 +1,120 @@
+{
+    "schema": "agent-loop.decision-explanation/1",
+    "language": "de",
+    "title": "Wem gehört ein Asset-Verzeichnis, das sich zwei Projekte teilen?",
+    "summary": "Zwei Projekte, deren CODEX_HOME auf dasselbe Verzeichnis zeigt, entfernen sich gegenseitig ihre Skills. Slice 1 stoppt den Schaden. Diese Entscheidung wählt das Besitzmodell für Slice 2.",
+    "decision": null,
+    "blocks": [
+        {
+            "kind": "facts",
+            "items": [
+                {
+                    "statement": "Mit gemeinsamem CODEX_HOME entfernt \"beta install-assets\" den Skill, den \"alpha\" installiert hat, und \"alpha\" entfernt danach \"beta-only\".",
+                    "basis": "reproduced",
+                    "evidence": [
+                        "#1440 Observed, Schritte 1-3 (main 36e2b1d4)"
+                    ]
+                },
+                {
+                    "statement": "\"alpha uninstall-assets --yes\" entfernt alle 40 verwalteten Einträge, auch Paket-Skills, die \"beta\" noch nutzt.",
+                    "basis": "reproduced",
+                    "evidence": [
+                        "#1440 Observed, Schritt 4"
+                    ]
+                },
+                {
+                    "statement": "Es gibt eine .agent-loop-manifest.json pro Zielverzeichnis, verknüpft mit Art und Agent, nicht mit dem Nutzer.",
+                    "basis": "code",
+                    "evidence": [
+                        "src/Init/InitSyncManifest.php",
+                        "src/Init/RepositoryActivation.php"
+                    ]
+                },
+                {
+                    "statement": "#620 hat die Frage als nicht geplant geschlossen, bis geteilte hostübergreifende Projektion ein Produktziel wird.",
+                    "basis": "history",
+                    "evidence": [
+                        "#620",
+                        "#618"
+                    ]
+                }
+            ]
+        },
+        {
+            "kind": "diagram",
+            "title": "Was heute passiert",
+            "mermaid": "sequenceDiagram\n  participant A as Projekt alpha\n  participant R as Gemeinsames Asset-Verzeichnis mit sehr langem Namen\n  participant B as Projekt beta\n  A->>R: installiert alpha-only\n  B->>R: installiert beta-only\n  R-->>B: alpha-only wirkt veraltet\n  B->>R: entfernt alpha-only\n  A->>R: installiert erneut\n  R-->>A: beta-only wirkt veraltet\n  A->>R: entfernt beta-only\n  Note over A,B: jedes Projekt macht das andere rückgängig",
+            "evidence": [
+                "#1440"
+            ]
+        },
+        {
+            "kind": "diagram",
+            "title": "Besitzmodelle",
+            "mermaid": "flowchart LR\n  root[(Gemeinsames Asset-Verzeichnis)]\n  subgraph heute [Heute]\n    m1[Ein Manifest pro Verzeichnis] -.->|kein Nutzer| root\n  end\n  subgraph ziel [Manifest mit Nutzerliste]\n    m2[Manifest listet alle Nutzer] --> root\n    pa[alpha] --> m2\n    pb[beta] --> m2\n  end",
+            "caption": "Ein Manifest mit Nutzerliste macht das Teilen ausdrücklich."
+        },
+        {
+            "kind": "unknowns",
+            "items": [
+                {
+                    "statement": "Wie viele Installationen schon alte v1/v2/v3-Manifeste in einem gemeinsamen Verzeichnis haben.",
+                    "blocking": false
+                },
+                {
+                    "statement": "Ob zwei Schreiber gleichzeitig auf einer Maschine laufen können (parallele Installation).",
+                    "blocking": true
+                }
+            ]
+        },
+        {
+            "kind": "alternatives",
+            "items": [
+                {
+                    "id": "target-owned",
+                    "label": "Manifest im Zielverzeichnis mit Nutzerliste und Versionsmigration für alle Hosts",
+                    "summary": "Ein Manifest pro physischem Verzeichnis listet jeden Nutzer (Projekt oder Host) und was er braucht.",
+                    "consequences": [
+                        "Neue Manifest-Version und Migration",
+                        "Der letzte Nutzer entfernt geteilte Dateien",
+                        "Braucht Sperren für parallele Schreiber"
+                    ],
+                    "evidence": [
+                        "#620"
+                    ]
+                },
+                {
+                    "id": "per-project",
+                    "label": "Eigenes Verzeichnis pro Projekt",
+                    "summary": "Ein gemeinsames Verzeichnis wird abgelehnt; jedes Projekt installiert in sein eigenes.",
+                    "consequences": [
+                        "Keine Formatänderung",
+                        "Doppelte Dateien",
+                        "Bricht absichtlich geteilte CODEX_HOME-Setups"
+                    ],
+                    "evidence": []
+                },
+                {
+                    "id": "keep-slice-1",
+                    "label": "Nur die Sperre aus Slice 1",
+                    "summary": "Zerstörende Änderungen schlagen bei geteilten Verzeichnissen weiter fehl; kein Teilungsmodell.",
+                    "consequences": [
+                        "Sicher, aber manuelle Aufräumarbeit"
+                    ],
+                    "evidence": [
+                        "#1440 Slice 1"
+                    ]
+                }
+            ]
+        },
+        {
+            "kind": "preference",
+            "alternative": "target-owned",
+            "reason": "Nur diese Option erhält absichtliches Teilen und erfüllt die Eigenschaften aus #620. Die offene Frage zu parallelen Schreibern muss vorher beantwortet werden.",
+            "evidence": [
+                "#620",
+                "#1440"
+            ]
+        }
+    ]
+}

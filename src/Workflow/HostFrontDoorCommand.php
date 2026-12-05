@@ -541,11 +541,15 @@ final readonly class HostFrontDoorCommand
             return;
         }
 
-        $decision = (new WorkflowHumanDecisionProjector($this->rootPath))->projectContractApprovalPresentation(
-            $taskId,
-            $policy->nextAction,
-            $policy->nextActionKind,
-        );
+        // #1479: while the board or the issue no longer wants the task, its decision stays in front of an
+        // approval card, as in the JSON human_decision.
+        $decision = TaskValidity::blocks($policy->blockers)
+            ? null
+            : (new WorkflowHumanDecisionProjector($this->rootPath))->projectContractApprovalPresentation(
+                $taskId,
+                $policy->nextAction,
+                $policy->nextActionKind,
+            );
         if ($decision === null) {
             $projection = (new WorkflowHumanDecisionProjector($this->rootPath))->project(
                 $taskId,

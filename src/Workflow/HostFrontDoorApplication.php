@@ -11,6 +11,7 @@ use voku\AgentKanban\ExternalIssue\ExternalIssueProvider;
 use voku\AgentLoop\Init\InitConfigLoader;
 use voku\AgentLoop\PathResolver;
 use voku\AgentLoop\ProjectLayout;
+use voku\AgentLoop\Run\RunManifestProjector;
 use voku\AgentLoop\Run\RunPolicyEvaluation;
 
 /**
@@ -216,7 +217,9 @@ final readonly class HostFrontDoorApplication
     {
         $available = (new WorkflowHumanDecisionService($this->rootPath))->availableActions($taskId);
 
-        return $available->allows(WorkflowHumanDecisionProjection::APPROVE_CONTRACT);
+        // #1479: a task-validity decision stays in front of the approval presentation.
+        return $available->allows(WorkflowHumanDecisionProjection::APPROVE_CONTRACT)
+            && !TaskValidity::blocks((new RunManifestProjector($this->rootPath))->project($taskId)->disagreements);
     }
 
     private function materializeReviewPresentationWhenRequired(string $taskId): bool
