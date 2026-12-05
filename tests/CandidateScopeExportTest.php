@@ -21,6 +21,12 @@ final class CandidateScopeExportTest extends TestCase
 
     private VerifyStageRunFixture $run;
 
+    /** Paths this test allocated outside the fixture; only these are ever removed (#1486). */
+    private ?string $workingDirectoryRecord = null;
+
+    /** @var list<string> */
+    private array $foreignExports = [];
+
     protected function setUp(): void
     {
         $this->run = new VerifyStageRunFixture();
@@ -29,6 +35,17 @@ final class CandidateScopeExportTest extends TestCase
     protected function tearDown(): void
     {
         $this->run->remove();
+        if ($this->workingDirectoryRecord !== null && is_file($this->workingDirectoryRecord)) {
+            unlink($this->workingDirectoryRecord);
+        }
+        foreach ($this->foreignExports as $directory) {
+            if (is_file($directory . '/sentinel.txt')) {
+                unlink($directory . '/sentinel.txt');
+            }
+            if (is_dir($directory)) {
+                rmdir($directory);
+            }
+        }
     }
 
     public function testPreReviewValidationUsesScopedExportInSharedCheckout(): void
@@ -134,15 +151,32 @@ final class CandidateScopeExportTest extends TestCase
 
     public function testForeignFilesMoveValidationIntoAnExportThatIsRemovedAfterwards(): void
     {
-        $this->acceptCandidate(self::GOOD, [$this->workingDirectoryIs($this->run->root, false), 'php -r "file_put_contents(\'validation-output.txt\', \'x\');"']);
+        $this->acceptCandidate(self::GOOD, [$this->workingDirectoryIs($this->run->root, false), $this->recordWorkingDirectory(), 'php -r "file_put_contents(\'validation-output.txt\', \'x\');"']);
         file_put_contents($this->run->root . '/notes-of-another-task.txt', 'work in progress');
-        $before = glob(sys_get_temp_dir() . '/agent-loop-candidate-export-*') ?: [];
 
         $projection = $this->verify();
 
         self::assertTrue($projection->complete(), (string) $projection->attention?->message);
         self::assertFileDoesNotExist($this->run->root . '/validation-output.txt', 'Validation output stays out of the shared checkout.');
-        self::assertSame($before, glob(sys_get_temp_dir() . '/agent-loop-candidate-export-*') ?: [], 'The export directory is removed.');
+        self::assertDirectoryDoesNotExist($this->recordedWorkingDirectory(), 'The export directory is removed.');
+    }
+
+    public function testExportCleanupLeavesAConcurrentProcessExportAlone(): void
+    {
+        // Another process's export uses the same name prefix in the same temp dir (#1486).
+        $foreign = sys_get_temp_dir() . '/agent-loop-candidate-export-' . bin2hex(random_bytes(8));
+        self::assertTrue(mkdir($foreign));
+        $this->foreignExports[] = $foreign;
+        file_put_contents($foreign . '/sentinel.txt', 'in use by another process');
+        $this->acceptCandidate(self::GOOD, [$this->workingDirectoryIs($this->run->root, false), $this->recordWorkingDirectory()]);
+        file_put_contents($this->run->root . '/notes-of-another-task.txt', 'work in progress');
+
+        $projection = $this->verify();
+
+        self::assertTrue($projection->complete(), (string) $projection->attention?->message);
+        self::assertNotSame(realpath($foreign), $this->recordedWorkingDirectory(), 'Validation ran in its own export.');
+        self::assertDirectoryDoesNotExist($this->recordedWorkingDirectory(), 'The own export directory is removed.');
+        self::assertFileExists($foreign . '/sentinel.txt', 'An export of another process survives this verify.');
     }
 
     public function testExportIsRemovedEvenWhenValidationLeavesAnUnreadableDirectory(): void
@@ -150,19 +184,21 @@ final class CandidateScopeExportTest extends TestCase
         if (function_exists('posix_geteuid') && posix_geteuid() === 0) {
             self::markTestSkipped('Directory permissions do not restrict root.');
         }
-        $this->acceptCandidate(self::GOOD, ['php -r "mkdir(\'locked\'); file_put_contents(\'locked/data.txt\', \'x\'); chmod(\'locked\', 0);"']);
+        $this->acceptCandidate(self::GOOD, [$this->recordWorkingDirectory(), 'php -r "mkdir(\'locked\'); file_put_contents(\'locked/data.txt\', \'x\'); chmod(\'locked\', 0);"']);
         file_put_contents($this->run->root . '/notes-of-another-task.txt', 'work in progress');
-        $before = glob(sys_get_temp_dir() . '/agent-loop-candidate-export-*') ?: [];
 
         try {
             $projection = $this->verify();
         } finally {
-            $leaked = array_values(array_diff(glob(sys_get_temp_dir() . '/agent-loop-candidate-export-*') ?: [], $before));
-            foreach ($leaked as $directory) {
-                exec('chmod -R u+rwx ' . escapeshellarg($directory) . ' && rm -rf ' . escapeshellarg($directory));
+            // Only the export this verify ran in, as its validation command recorded it, is cleaned up.
+            $record = $this->workingDirectoryRecord;
+            $export = $record !== null && is_file($record) ? (string) file_get_contents($record) : '';
+            $leaked = $export !== '' && is_dir($export);
+            if ($leaked) {
+                exec('chmod -R u+rwx ' . escapeshellarg($export) . ' && rm -rf ' . escapeshellarg($export));
             }
         }
-        self::assertSame([], $leaked, 'The export (a copy of tracked sources) must not outlive verify.');
+        self::assertFalse($leaked, 'The export (a copy of tracked sources) must not outlive verify.');
         self::assertTrue($projection->complete(), (string) $projection->attention?->message);
     }
 
@@ -274,6 +310,29 @@ final class CandidateScopeExportTest extends TestCase
     private function verify(): \voku\AgentLoop\Execution\ExecutionProjection
     {
         return (new ExecutionGateway($this->run->root))->runDeterministicStage('VER-1', 'verify');
+    }
+
+    /**
+     * A validation command that records the directory it runs in, so the test knows which export its own verify
+     * created instead of guessing from the shared export name prefix (#1486).
+     */
+    private function recordWorkingDirectory(): string
+    {
+        $record = tempnam(sys_get_temp_dir(), 'agent-loop-export-cwd-');
+        self::assertIsString($record);
+        $this->workingDirectoryRecord = $record;
+
+        return sprintf('php -r "file_put_contents(\'%s\', getcwd());"', $record);
+    }
+
+    private function recordedWorkingDirectory(): string
+    {
+        self::assertNotNull($this->workingDirectoryRecord);
+        $directory = (string) file_get_contents($this->workingDirectoryRecord);
+        self::assertNotSame('', $directory, 'The validation command recorded its working directory.');
+        self::assertNotSame(realpath($this->run->root), realpath($directory) ?: $directory, 'Validation ran outside the checkout.');
+
+        return $directory;
     }
 
     private function workingDirectoryIs(string $directory, bool $expected): string

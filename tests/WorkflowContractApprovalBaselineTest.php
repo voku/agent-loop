@@ -12,6 +12,17 @@ use voku\AgentLoop\Workflow\WorkflowHumanDecisionTextRenderer;
 
 final class WorkflowContractApprovalBaselineTest extends TestCase
 {
+    /** @var list<string> */
+    private array $temporaryRoots = [];
+
+    protected function tearDown(): void
+    {
+        foreach ($this->temporaryRoots as $root) {
+            self::removeDirectory($root);
+        }
+        $this->temporaryRoots = [];
+    }
+
     public function testArchivedHumanApprovalIsVisibleWithoutGrantingCurrentAuthority(): void
     {
         $previous = $this->contract(TaskContract::SUPERSEDED, 'project-owner', '2026-11-07T12:00:00+00:00');
@@ -78,8 +89,7 @@ final class WorkflowContractApprovalBaselineTest extends TestCase
         self::assertFalse($delta['empty']);
         self::assertSame([], $delta['lists']);
 
-        $root = sys_get_temp_dir() . '/agent-loop-base-commit-' . bin2hex(random_bytes(4));
-        mkdir($root, 0o777, true);
+        $root = $this->temporaryRoot('agent-loop-base-commit');
         $card = WorkflowDecisionCardFactory::forRoot($root)->contractApproval($presentation)->toArray();
 
         self::assertSame('supersedes_draft', $card['why_now']['kind']);
@@ -100,8 +110,7 @@ final class WorkflowContractApprovalBaselineTest extends TestCase
         self::assertSame(['Tags' => ['added' => [], 'removed' => ['fast_path']]], $delta['lists']);
         self::assertFalse($delta['empty']);
 
-        $root = sys_get_temp_dir() . '/agent-loop-tags-delta-' . bin2hex(random_bytes(4));
-        mkdir($root, 0o777, true);
+        $root = $this->temporaryRoot('agent-loop-tags-delta');
         $card = WorkflowDecisionCardFactory::forRoot($root)->contractApproval($presentation)->toArray();
 
         self::assertSame(['Tags: - fast_path'], $card['why_now']['changes']);
@@ -124,8 +133,7 @@ final class WorkflowContractApprovalBaselineTest extends TestCase
     public function testFirstRevisionCardCarriesTheBaseCommitAndPrintsItOnce(): void
     {
         $presentation = new WorkflowContractApprovalPresentation($this->contract(TaskContract::CANDIDATE, null, null, '74e676e6'), null, 'approve', '74e676e6');
-        $root = sys_get_temp_dir() . '/agent-loop-base-first-' . bin2hex(random_bytes(4));
-        mkdir($root, 0o777, true);
+        $root = $this->temporaryRoot('agent-loop-base-first');
         $card = WorkflowDecisionCardFactory::forRoot($root)->contractApproval($presentation);
 
         self::assertSame('first_revision', $card->whyNow['kind']);
@@ -140,8 +148,7 @@ final class WorkflowContractApprovalBaselineTest extends TestCase
     public function testUnknownHeadPrintsTheBaseCommitWithoutADifferenceNote(): void
     {
         $presentation = new WorkflowContractApprovalPresentation($this->contract(TaskContract::CANDIDATE, null, null, '74e676e6'), null, 'approve');
-        $root = sys_get_temp_dir() . '/agent-loop-base-no-head-' . bin2hex(random_bytes(4));
-        mkdir($root, 0o777, true);
+        $root = $this->temporaryRoot('agent-loop-base-no-head');
         $card = WorkflowDecisionCardFactory::forRoot($root)->contractApproval($presentation);
 
         self::assertNull($card->subject['head_commit']);
@@ -158,8 +165,7 @@ final class WorkflowContractApprovalBaselineTest extends TestCase
             'approve',
             str_repeat('a', 40),
         );
-        $root = sys_get_temp_dir() . '/agent-loop-base-none-' . bin2hex(random_bytes(4));
-        mkdir($root, 0o777, true);
+        $root = $this->temporaryRoot('agent-loop-base-none');
         $card = WorkflowDecisionCardFactory::forRoot($root)->contractApproval($presentation);
 
         self::assertArrayHasKey('base_commit', $card->subject);
@@ -189,5 +195,31 @@ final class WorkflowContractApprovalBaselineTest extends TestCase
             baseCommit: $baseCommit,
             tags: $tags,
         );
+    }
+
+    /** A fresh directory below the temp dir, removed again in tearDown. */
+    private function temporaryRoot(string $prefix): string
+    {
+        $root = sys_get_temp_dir() . '/' . $prefix . '-' . bin2hex(random_bytes(8));
+        self::assertTrue(mkdir($root, 0o777, true));
+        $this->temporaryRoots[] = $root;
+
+        return $root;
+    }
+
+    /** Removes a directory this test allocated; nothing else is ever deleted (#1486). */
+    private static function removeDirectory(string $directory): void
+    {
+        if (!is_dir($directory)) {
+            return;
+        }
+        $items = new \RecursiveIteratorIterator(
+            new \RecursiveDirectoryIterator($directory, \RecursiveDirectoryIterator::SKIP_DOTS),
+            \RecursiveIteratorIterator::CHILD_FIRST,
+        );
+        foreach ($items as $item) {
+            $item->isDir() ? rmdir($item->getPathname()) : unlink($item->getPathname());
+        }
+        rmdir($directory);
     }
 }
