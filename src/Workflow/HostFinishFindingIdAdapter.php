@@ -92,15 +92,18 @@ final readonly class HostFinishFindingIdAdapter
                 return $preparation['exit'];
             }
 
-            // The human-decision owner records it, so its task-validity gate holds here too.
-            (new WorkflowHumanDecisionService($this->rootPath))->recordLearning(
-                taskId: $taskId->value,
-                decision: 'findings_recorded',
-                decidedBy: $by,
-                reason: $reason,
-                followUpRef: $followUpRef,
-                findingIds: $findingIds,
-            );
+            // A rerun of the recorded decision writes nothing and a different one is refused; a pending one is
+            // recorded by the human-decision owner, so its task-validity gate holds here too.
+            if (!$command->rerunsRecordedLearning($taskId->value, 'findings_recorded', $by, $reason, false, $followUpRef, $findingIds)) {
+                (new WorkflowHumanDecisionService($this->rootPath))->recordLearning(
+                    taskId: $taskId->value,
+                    decision: 'findings_recorded',
+                    decidedBy: $by,
+                    reason: $reason,
+                    followUpRef: $followUpRef,
+                    findingIds: $findingIds,
+                );
+            }
 
             return $command->run('finish', $this->finalArgs($taskId->value, $format));
         } catch (Throwable $exception) {

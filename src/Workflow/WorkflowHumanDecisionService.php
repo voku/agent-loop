@@ -266,9 +266,8 @@ final readonly class WorkflowHumanDecisionService
      * Acknowledge the exact current blind-spot report. `finish --reviewed-report-sha256` and the fast-path
      * auto-review record through this method.
      *
-     * Acknowledging a report that is already acknowledged repeats a recorded decision: the store returns that
-     * acknowledgement unchanged for the same actor and recorder and refuses another one. Nothing is recorded
-     * while a task-validity condition holds.
+     * Only a pending acknowledgement is recorded: once the report is acknowledged, or while a task-validity
+     * condition holds, the call is refused before anything is written. `finish` answers its own reruns.
      */
     public function acknowledgeReview(
         string $taskId,
@@ -283,12 +282,9 @@ final readonly class WorkflowHumanDecisionService
 
         $available = $this->availableActions($task->value);
         if (
-            (
-                !$available->allows(WorkflowHumanDecisionProjection::ACKNOWLEDGE_REVIEW)
-                || $available->reviewReportSha256 === null
-                || !hash_equals($available->reviewReportSha256, $reportSha256)
-            )
-            && !$this->repeatsRecordedJudgment($task->value, false)
+            !$available->allows(WorkflowHumanDecisionProjection::ACKNOWLEDGE_REVIEW)
+            || $available->reviewReportSha256 === null
+            || !hash_equals($available->reviewReportSha256, $reportSha256)
         ) {
             throw new RuntimeException('Review acknowledgement is not available for that exact current report.');
         }
@@ -323,8 +319,9 @@ final readonly class WorkflowHumanDecisionService
      * Record the Run's Learning disposition. `finish --learning`, `finish --finding` and the fast-path auto-close
      * record through this method.
      *
-     * Recording a decision that is already recorded repeats it: the Learning store returns the identical decision
-     * unchanged and refuses a different one. Nothing is recorded while a task-validity condition holds.
+     * Only a pending decision is recorded: once one is recorded for the current evidence, or while a task-validity
+     * condition holds, the call is refused before anything is written, inline Finding inputs included. `finish`
+     * answers its own reruns.
      *
      * @param ?string $reason optional context, as `finish --learning-reason` is
      * @param list<FinishFindingInput> $findingInputs
@@ -340,10 +337,7 @@ final readonly class WorkflowHumanDecisionService
         array $findingIds = [],
     ): RunLearningDecision {
         $task = new WorkflowTaskId($taskId);
-        if (
-            !$this->availableActions($task->value)->allows(WorkflowHumanDecisionProjection::RECORD_LEARNING)
-            && !$this->repeatsRecordedJudgment($task->value, true)
-        ) {
+        if (!$this->availableActions($task->value)->allows(WorkflowHumanDecisionProjection::RECORD_LEARNING)) {
             throw new RuntimeException('Learning disposition is not a currently available human action.');
         }
 
@@ -408,23 +402,6 @@ final readonly class WorkflowHumanDecisionService
         $manifest = (new RunManifestProjector($this->rootPath))->project($taskId);
 
         return TaskValidity::blocks($manifest->disagreements) ? null : $manifest;
-    }
-
-    /**
-     * Whether the judgment is no longer pending because it is already recorded for the current evidence: the
-     * review is acknowledged and, for Learning, the decision is current. The owning store then answers a repeat.
-     */
-    private function repeatsRecordedJudgment(string $taskId, bool $learning): bool
-    {
-        if ((new TaskContractStore($this->rootPath))->find($taskId)?->hasNonReservedApproval() !== true) {
-            return false;
-        }
-        $manifest = $this->manifestWithoutTaskValidityBlocker($taskId);
-        if ($manifest === null || !in_array($manifest->references['review']['state'] ?? null, ['ok', 'warn'], true)) {
-            return false;
-        }
-
-        return !$learning || ($manifest->references['learning']['state'] ?? null) === 'decided';
     }
 
     /** @return array{0: TaskContract, 1: GovernedRun, 2: Session} */

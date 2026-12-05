@@ -713,7 +713,9 @@ final readonly class HostFrontDoorCommand
                         if ($options['by'] === null) {
                             throw new RuntimeException('--reviewed-report-sha256 requires --by <actor>.');
                         }
-                        $decisions->acknowledgeReview($taskId->value, $reviewSha256, $options['by'], $options['recordedBy']);
+                        if (!$this->rerunsRecordedAcknowledgement($manifest, $run, $contract, $boundary, $reviewSha256, $options['by'], $options['recordedBy'])) {
+                            $decisions->acknowledgeReview($taskId->value, $reviewSha256, $options['by'], $options['recordedBy']);
+                        }
                         $manifest = (new RunManifestProjector($this->rootPath))->project($taskId->value);
                         $policy = (new RunPolicyEvaluator())->evaluateManifest($manifest);
                     }
@@ -728,14 +730,23 @@ final readonly class HostFrontDoorCommand
                         if (!in_array($manifest->references['review']['state'] ?? null, ['ok', 'warn'], true)) {
                             throw new RuntimeException('Learning disposition requires acknowledgement of the exact current review report first.');
                         }
-                        $decisions->recordLearning(
+                        if (!$this->rerunsRecordedLearning(
                             $taskId->value,
                             $options['learning'],
                             $options['by'],
                             $options['learningReason'],
-                            $options['findingInputs'],
+                            $options['findingInputs'] !== [],
                             $options['followUpRef'],
-                        );
+                        )) {
+                            $decisions->recordLearning(
+                                $taskId->value,
+                                $options['learning'],
+                                $options['by'],
+                                $options['learningReason'],
+                                $options['findingInputs'],
+                                $options['followUpRef'],
+                            );
+                        }
                         $manifest = (new RunManifestProjector($this->rootPath))->project($taskId->value);
                         $policy = (new RunPolicyEvaluator())->evaluateManifest($manifest);
                     }
@@ -1266,6 +1277,86 @@ final readonly class HostFrontDoorCommand
             $policy->nextActionKind,
             $policy->nextActionInvocation,
         );
+    }
+
+    /**
+     * Whether this finish reruns the review acknowledgement already recorded for the current evidence. The decision
+     * service records only a pending judgment, so finish answers its own rerun: the identical acknowledgement writes
+     * nothing, and another actor or recorder is refused as {@see ReviewAcknowledgementStore::record()} refuses it.
+     */
+    private function rerunsRecordedAcknowledgement(
+        RunManifest $manifest,
+        GovernedRun $run,
+        TaskContract $contract,
+        PostExecutionEvidenceBoundary $boundary,
+        string $reviewSha256,
+        string $acknowledgedBy,
+        ?string $recordedBy,
+    ): bool {
+        $recorded = (new ReviewAcknowledgementStore($this->rootPath))->find($run->taskId);
+        if (
+            $recorded === null
+            || !in_array($manifest->references['review']['state'] ?? null, ['ok', 'warn'], true)
+            || str_starts_with($recorded->acknowledgedBy, 'standing:')
+            || $recorded->runId !== $run->runId
+            || $recorded->contractRevision !== $contract->revision
+            || !hash_equals($recorded->implementationSnapshot, $boundary->implementation->digest)
+            || !hash_equals($recorded->reportSha256, $reviewSha256)
+        ) {
+            return false;
+        }
+        if ($recorded->acknowledgedBy !== trim($acknowledgedBy)) {
+            throw new RuntimeException('The current review report is already acknowledged by ' . $recorded->acknowledgedBy . '.');
+        }
+        if ($recorded->recordedBy !== WorkflowActorAttribution::recorder($recordedBy)) {
+            throw new RuntimeException('The current review report is already acknowledged with a different recorder; the existing record is kept unchanged.');
+        }
+
+        return true;
+    }
+
+    /**
+     * Whether this finish reruns the Learning decision already recorded for the current evidence. The decision
+     * service records only a pending judgment, so finish answers its own rerun before it is called: the identical
+     * decision writes nothing, and a different one is refused as {@see RunLearningDecisionStore::record()} refuses
+     * it. Inline Finding input always differs, because its Findings would be new, and none is created.
+     * `finish --finding` answers its rerun through this method too.
+     *
+     * @param list<string> $findingIds
+     */
+    public function rerunsRecordedLearning(
+        string $taskId,
+        string $decision,
+        string $decidedBy,
+        ?string $reason,
+        bool $createsFindings,
+        ?string $followUpRef,
+        array $findingIds = [],
+    ): bool {
+        $manifest = (new RunManifestProjector($this->rootPath))->project($taskId);
+        $run = (new GovernedRunStore($this->rootPath))->find($taskId);
+        if ($run === null || ($manifest->references['learning']['state'] ?? null) !== 'decided') {
+            return false;
+        }
+        $recorded = (new RunLearningDecisionStore(WorkflowLearningRoot::forRun($this->rootPath, $run)))->find($run->runId);
+        if ($recorded === null) {
+            return false;
+        }
+        $findingIds = array_values(array_unique(array_map('trim', $findingIds)));
+        sort($findingIds, SORT_STRING);
+        $reason = $reason === null || trim($reason) === '' ? null : trim($reason);
+        if (
+            !$createsFindings
+            && $recorded->decision->value === $decision
+            && $recorded->decidedBy === trim($decidedBy)
+            && $recorded->reason === $reason
+            && $recorded->findingIds === $findingIds
+            && $recorded->followUpRef === ($followUpRef === null ? null : trim($followUpRef))
+        ) {
+            return true;
+        }
+
+        throw new RuntimeException('Run ' . $run->runId . ' already has a different durable learning decision.');
     }
 
     /** @return array{0: TaskContract, 1: GovernedRun, 2: Session} */

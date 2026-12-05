@@ -28,12 +28,16 @@
 - Review acknowledgement and Learning now go through one owner, `WorkflowHumanDecisionService`, which refuses them while a task-validity condition holds (#1483, part of #1362).
   - `availableActions()` offers neither `ACKNOWLEDGE_REVIEW` nor `RECORD_LEARNING` while the projected manifest carries a dropped or missing card. A direct `acknowledgeReview()` or `recordLearning()` call is then refused and writes nothing.
   - `finish --reviewed-report-sha256`, `finish --learning`, `finish --finding` and the fast-path auto-close acknowledgement and Learning record through these methods instead of writing the stores directly.
-  - Fixed (#1479 item 16): a card dropped while `finish` runs validation no longer gets a review acknowledgement or a Learning decision recorded; `finish` reports the task-validity decision instead.
-  - Repeating an already recorded acknowledgement or Learning decision through the service returns the recorded one, and the owning store refuses a different one, as a rerun of `finish` with the same flags always did.
+  - The service records only a pending judgment: once an acknowledgement or a Learning decision is recorded, a direct `acknowledgeReview()` or `recordLearning()` call is refused before anything is written, also for a closed Run and for a repeat with inline Finding inputs, which therefore creates no Finding. `finish` and `finish --finding` answer their own reruns: the identical recorded acknowledgement or Learning decision is kept without writing, and another actor or recorder, or a different decision, is refused with the owning store's message.
 
 ### Removed
 
 - `docs/dogfood/2026-12-03-agent-stack/devto-draft.md`, an unpublished editorial draft committed by mistake with the 2026-12-03 dogfood records. It was not experiment evidence, and no record links to it. The history is unchanged.
+
+### Fixed
+
+- A card dropped while `finish` runs validation no longer gets a review acknowledgement or a Learning decision recorded; `finish` reports the task-validity decision instead (#1479 item 16, #1483).
+- A `finish` rerun with inline Finding input after the Run's Learning decision is recorded no longer creates its Findings before the Learning store refuses the different decision; it is refused before any Finding is written (#1483).
 
 ## [0.21.11] - 2026-12-04
 

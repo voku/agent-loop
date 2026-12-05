@@ -12,6 +12,7 @@ use voku\AgentLearning\RunLearningDecisionStore;
 use voku\AgentLearning\ValidationException;
 use voku\AgentLoop\Run\GovernedRun;
 use voku\AgentLoop\Run\GovernedRunStore;
+use voku\AgentLoop\Run\RunManifestProjector;
 use voku\AgentLoop\Run\RunManifestStore;
 use voku\AgentLoop\Run\RunVerificationReceiptStore;
 use voku\AgentLoop\Workflow\FinishFindingInput;
@@ -633,31 +634,105 @@ final class WorkflowHumanDecisionServiceTest extends TestCase
         }
     }
 
-    public function testARepeatedJudgmentKeepsTheRecordedOneAndADifferentOneIsRefusedByItsStore(): void
+    public function testARecordedJudgmentIsNoLongerOfferedAndADirectRepeatIsRefusedBeforeAnythingIsWritten(): void
     {
         $root = $this->root('judgment-repeat');
 
         try {
+            [, , $sha256] = $this->governedRunWithReview($root, 'ok');
+            $service = new WorkflowHumanDecisionService($root);
+            $service->acknowledgeReview('ABC-123', $sha256, 'lars', 'agent-ui');
+            $service->recordLearning('ABC-123', 'no_durable_learning', 'lars', null);
+            self::assertSame([], $service->availableActions('ABC-123')->actions, 'both judgments are recorded');
+            $before = $this->workspaceDigests($root);
+
+            // The service records only a pending judgment; `finish` answers its own reruns.
+            foreach ([['lars', 'agent-ui'], ['mia', null]] as [$actor, $recorder]) {
+                try {
+                    $service->acknowledgeReview('ABC-123', $sha256, $actor, $recorder);
+                    self::fail('A recorded acknowledgement is not pending: ' . $actor);
+                } catch (RuntimeException $exception) {
+                    self::assertSame('Review acknowledgement is not available for that exact current report.', $exception->getMessage());
+                }
+            }
+            foreach (['no_durable_learning', 'follow_up_required'] as $decision) {
+                try {
+                    $service->recordLearning('ABC-123', $decision, 'lars', null, followUpRef: $decision === 'follow_up_required' ? 'GH-1' : null);
+                    self::fail('A recorded Learning decision is not pending: ' . $decision);
+                } catch (RuntimeException $exception) {
+                    self::assertSame('Learning disposition is not a currently available human action.', $exception->getMessage());
+                }
+            }
+            self::assertSame($before, $this->workspaceDigests($root), 'A refused repeat writes nothing.');
+        } finally {
+            $this->removeDirectory($root);
+        }
+    }
+
+    /** PR #1490 review: a repeat with inline Finding inputs created its Findings before the Learning store refused it. */
+    public function testARepeatedLearningDecisionWithFindingInputsCreatesNoFinding(): void
+    {
+        $root = $this->root('learning-repeat-findings');
+
+        try {
             [$run, , $sha256] = $this->governedRunWithReview($root, 'ok');
             $service = new WorkflowHumanDecisionService($root);
-            $acknowledged = $service->acknowledgeReview('ABC-123', $sha256, 'lars', 'agent-ui');
-            $decided = $service->recordLearning('ABC-123', 'no_durable_learning', 'lars', null);
-            $acknowledgement = (new ReviewAcknowledgementStore($root))->path('ABC-123');
-            $learning = (new RunLearningDecisionStore($root . '/.agent-loop/learning'))->path($run->runId);
-            $bytes = [file_get_contents($acknowledgement), file_get_contents($learning)];
-            self::assertSame([], $service->availableActions('ABC-123')->actions, 'both judgments are recorded');
+            $service->acknowledgeReview('ABC-123', $sha256, 'lars');
+            $learningRoot = $root . '/.agent-loop/learning';
+            $input = new FinishFindingInput(
+                'A repeated Learning decision carries inline Finding inputs.',
+                'The repeat is refused before any Finding is created.',
+                'recordLearning() refuses a recorded decision before it creates Findings.',
+                'high',
+                'public',
+            );
+            $service->recordLearning('ABC-123', 'findings_recorded', 'lars', null, [$input]);
+            self::assertCount(1, (new FindingRepository())->loadValidated($learningRoot));
+            $before = $this->workspaceDigests($root);
 
-            // As `finish` rerun with the same flags: the owner stores return the recorded decisions unchanged.
-            self::assertEquals($acknowledged, $service->acknowledgeReview('ABC-123', $sha256, 'lars', 'agent-ui'));
-            self::assertEquals($decided, $service->recordLearning('ABC-123', 'no_durable_learning', 'lars', null));
-
+            $refusal = null;
             try {
-                $service->acknowledgeReview('ABC-123', $sha256, 'mia');
-                self::fail('Another actor cannot replace the recorded acknowledgement.');
+                $service->recordLearning('ABC-123', 'findings_recorded', 'lars', null, [$input]);
             } catch (RuntimeException $exception) {
-                self::assertSame('The current review report is already acknowledged by lars.', $exception->getMessage());
+                $refusal = $exception->getMessage();
             }
-            self::assertSame($bytes, [file_get_contents($acknowledgement), file_get_contents($learning)]);
+            self::assertCount(1, (new FindingRepository())->loadValidated($learningRoot), 'No duplicate Finding is created.');
+            self::assertSame('Learning disposition is not a currently available human action.', $refusal);
+            self::assertSame($before, $this->workspaceDigests($root), 'The refused repeat writes nothing.');
+            self::assertNotNull((new RunLearningDecisionStore($learningRoot))->find($run->runId));
+        } finally {
+            $this->removeDirectory($root);
+        }
+    }
+
+    /**
+     * PR #1490 review: the repeat path let a closed Run pass the gate and reach the acknowledgement store. A closed Run
+     * is frozen: it offers no judgment and takes no acknowledgement, not even the one it closed with.
+     */
+    public function testAClosedRunTakesNoFurtherAcknowledgement(): void
+    {
+        $root = $this->root('closed-run-ack');
+
+        try {
+            [, , $sha256] = $this->governedRunWithReview($root, 'ok');
+            $service = new WorkflowHumanDecisionService($root);
+            $service->acknowledgeReview('ABC-123', $sha256, 'lars');
+            $service->recordLearning('ABC-123', 'no_durable_learning', 'lars', null);
+            self::assertSame('closed', (new WorkflowCloseCommand($root))->close('ABC-123', null, null)['outcome']);
+            $manifest = (new RunManifestProjector($root))->project('ABC-123');
+            self::assertSame(['complete', 'ok'], [$manifest->state, $manifest->references['review']['state'] ?? null]);
+            self::assertSame([], $service->availableActions('ABC-123')->actions, 'A closed Run offers no judgment.');
+            $before = $this->workspaceDigests($root);
+
+            foreach (['lars', 'mia'] as $actor) {
+                try {
+                    $service->acknowledgeReview('ABC-123', $sha256, $actor);
+                    self::fail('A closed Run takes no acknowledgement: ' . $actor);
+                } catch (RuntimeException $exception) {
+                    self::assertSame('Review acknowledgement is not available for that exact current report.', $exception->getMessage());
+                }
+            }
+            self::assertSame($before, $this->workspaceDigests($root), 'Nothing is recorded or archived for the closed Run.');
         } finally {
             $this->removeDirectory($root);
         }
