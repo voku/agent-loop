@@ -50,7 +50,7 @@ final class ExecutionRepairFindingProjectionTest extends TestCase
         $bundle = (new ExecutionGateway($this->root))->prepareStage('SUB-1', 'build');
         $finding = $this->finding($bundle->prompt);
         $state = $this->state();
-        $last = $state->history[array_key_last($state->history)]->result;
+        $last = $this->lastAccepted($state)->result;
         self::assertSame([
             'submission_id' => $last->submissionId,
             'review_stage' => 'review',
@@ -228,13 +228,17 @@ final class ExecutionRepairFindingProjectionTest extends TestCase
     /** @return array<string, mixed> */
     private function finding(string $prompt): array
     {
-        self::assertSame(1, preg_match('~' . preg_quote(self::HEADING, '~') . '\n.*\n<review-finding-json>\n(.*)\n</review-finding-json>\n~', $prompt, $match), $prompt);
+        if (preg_match('~' . preg_quote(self::HEADING, '~') . '\n.*\n<review-finding-json>\n(.*)\n</review-finding-json>\n~', $prompt, $match) !== 1) {
+            self::fail('No repair-finding block in: ' . $prompt);
+        }
         self::assertStringNotContainsString('<', $match[1], 'Markup in the data is escaped.');
         $decoded = json_decode($match[1], true, 512, JSON_THROW_ON_ERROR);
         self::assertIsArray($decoded);
         self::assertSame(['accepted_review_finding'], array_keys($decoded));
+        $finding = $decoded['accepted_review_finding'];
+        self::assertIsArray($finding);
 
-        return $decoded['accepted_review_finding'];
+        return $finding;
     }
 
     private function project(ExecutionPlan $plan, ExecutionState $state, string $runId, ExecutionStage $stage): string
@@ -247,9 +251,10 @@ final class ExecutionRepairFindingProjectionTest extends TestCase
     private function withLastResult(ExecutionState $state, ?string $runId = null, ?int $contractRevision = null, ?string $digest = null, ?string $summary = null): ExecutionState
     {
         $history = $state->history;
-        $last = array_key_last($history);
-        $result = $history[$last]->result;
-        $history[$last] = new AcceptedStageResult(new StageResult(
+        $accepted = array_pop($history);
+        self::assertNotNull($accepted);
+        $result = $accepted->result;
+        $history[] = new AcceptedStageResult(new StageResult(
             $result->submissionId,
             $result->taskId,
             $runId ?? $result->runId,
@@ -262,7 +267,7 @@ final class ExecutionRepairFindingProjectionTest extends TestCase
             $result->artifactReferences,
             $result->validationReferences,
             $summary ?? $result->summary,
-        ), $history[$last]->handoff, $history[$last]->acceptedAt);
+        ), $accepted->handoff, $accepted->acceptedAt);
 
         return new ExecutionState(
             $state->taskId,
@@ -279,6 +284,15 @@ final class ExecutionRepairFindingProjectionTest extends TestCase
             $state->routedReviewAttentionIds,
             $state->routedValidationAttentionIds,
         );
+    }
+
+    private function lastAccepted(ExecutionState $state): AcceptedStageResult
+    {
+        $history = $state->history;
+        $accepted = array_pop($history);
+        self::assertNotNull($accepted);
+
+        return $accepted;
     }
 
     private function state(): ExecutionState
