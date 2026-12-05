@@ -39,6 +39,7 @@
 ### Fixed
 
 - Text and HTML presentation of `enter`/`finish` (#1479 item 13): while a task-validity blocker is present (dropped or missing card, inactive issue, provider failure), they show the task-validity decision instead of the Contract approval card for a throwaway candidate revision, as the JSON `human_decision` already did. Approval authority is unchanged.
+- In text format, the `pipeline stage`/`submit`/`run` refusal while a task-validity decision is pending (#1479 item 9) goes to stderr, like the command's other failures; stdout stays empty. JSON output and exit code 2 are unchanged.
 - A card dropped while `finish` runs validation no longer gets a review acknowledgement or a Learning decision recorded; `finish` reports the task-validity decision instead (#1479 item 16, #1483).
 - A `finish` rerun with inline Finding input after the Run's Learning decision is recorded no longer creates its Findings before the Learning store refuses the different decision; it is refused before any Finding is written (#1483).
 

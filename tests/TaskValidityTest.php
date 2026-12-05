@@ -557,6 +557,31 @@ final class TaskValidityTest extends TestCase
         self::assertSame(0, $statusExit, 'pipeline status stays a read-only view');
     }
 
+    public function testTheTextPipelineRefusalGoesToStderrLikeTheOtherPipelineFailures(): void
+    {
+        self::assertTrue($this->frontDoor('enter')[1]['mutation_ready']);
+        $this->board(['archive', self::TASK, '--disposition=dropped']);
+
+        $pipes = [];
+        $process = proc_open(
+            [PHP_BINARY, dirname(__DIR__) . '/bin/agent-loop', 'pipeline', 'stage', self::TASK],
+            [0 => ['pipe', 'r'], 1 => ['pipe', 'w'], 2 => ['pipe', 'w']],
+            $pipes,
+            $this->root,
+        );
+        self::assertIsResource($process);
+        fclose($pipes[0]);
+        $stdout = (string) stream_get_contents($pipes[1]);
+        $stderr = (string) stream_get_contents($pipes[2]);
+        fclose($pipes[1]);
+        fclose($pipes[2]);
+
+        self::assertSame(2, proc_close($process), $stdout . $stderr);
+        self::assertSame('', $stdout);
+        self::assertStringContainsString('[FAIL] pipeline stage: the task waits for a human task-validity decision', $stderr);
+        self::assertStringContainsString('Decision required: ', $stderr);
+    }
+
     public function testOnceTheRunIsReadyToCloseTheRemoteCheckNoLongerBlocksFinish(): void
     {
         $provider = new RecordingExternalIssueProvider([self::TASK]);
