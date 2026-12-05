@@ -1,0 +1,80 @@
+PHPUnit 12.5.45 by Sebastian Bergmann and contributors.
+
+Runtime:       PHP 8.3.6
+Configuration: <workspace>/xrun-main/phpunit.xml
+
+FFEFFEF.EFFF                                                      12 / 12 (100%)
+
+Time: 00:12.517, Memory: 32.50 MB
+
+There were 3 errors:
+
+1) voku\AgentLoop\Tests\TaskValidityTest::testRestoringTheDroppedCardAsPrintedLetsEnterContinue
+TypeError: voku\AgentLoop\Tests\TaskValidityTest::filled(): Argument #1 ($command) must be of type string, null given, called in <workspace>/xrun-main/tests/TaskValidityTest.php on line 134
+
+<workspace>/xrun-main/tests/TaskValidityTest.php:365
+<workspace>/xrun-main/tests/TaskValidityTest.php:134
+
+2) voku\AgentLoop\Tests\TaskValidityTest::testCardsArchivedAsCompletedOrWithoutDispositionKeepTodaysBehaviour
+Error: Class "voku\AgentLoop\Workflow\TaskValidity" not found
+
+<workspace>/xrun-main/tests/TaskValidityTest.php:209
+
+3) voku\AgentLoop\Tests\TaskValidityTest::testADroppedCardOfAClosedRunIsNotQuestioned
+Error: Class "voku\AgentLoop\Workflow\TaskValidity" not found
+
+<workspace>/xrun-main/tests/TaskValidityTest.php:270
+
+--
+
+There were 8 failures:
+
+1) voku\AgentLoop\Tests\TaskValidityTest::testEnterOnADroppedCardPreparesNoRunAndRoutesToTheDroppedDecision
+Failed asserting that 0 is identical to 2.
+
+<workspace>/xrun-main/tests/TaskValidityTest.php:84
+
+2) voku\AgentLoop\Tests\TaskValidityTest::testWithoutARunTheGiveUpCommandsRunAsPrintedAndRetireTheTask
+Failed asserting that null is false.
+
+<workspace>/xrun-main/tests/TaskValidityTest.php:118
+
+3) voku\AgentLoop\Tests\TaskValidityTest::testACardDroppedAfterPreparationStopsResumeAndFinishWithoutAnyCloseOut
+Failed asserting that 0 is identical to 2.
+
+<workspace>/xrun-main/tests/TaskValidityTest.php:149
+
+4) voku\AgentLoop\Tests\TaskValidityTest::testAMissingCardRoutesToADecisionAtEnterAndAfterPreparation
+Failed asserting that 0 is identical to 2.
+
+<workspace>/xrun-main/tests/TaskValidityTest.php:180
+
+5) voku\AgentLoop\Tests\TaskValidityTest::testAnActiveCardKeepsTodaysBehaviourAndAProviderIsOnlyAskedByEnterAndFinish
+Failed asserting that two arrays are identical.
+--- Expected
++++ Actual
+@@ @@
+-Array &0 [
+-    0 => 'status = open',
+-]
++Array &0 []
+
+<workspace>/xrun-main/tests/TaskValidityTest.php:229
+
+6) voku\AgentLoop\Tests\TaskValidityTest::testADroppedCardOnASecondBoardIsRestoredWithItsBoardAsPrinted
+Failed asserting that 0 is identical to 2.
+
+<workspace>/xrun-main/tests/TaskValidityTest.php:279
+
+7) voku\AgentLoop\Tests\TaskValidityTest::testAnIssueNoLongerActiveRemotelyStopsEnterAndFinish
+Failed asserting that 0 is identical to 2.
+
+<workspace>/xrun-main/tests/TaskValidityTest.php:296
+
+8) voku\AgentLoop\Tests\TaskValidityTest::testAFailingProviderBlocksAsATaskValidityConditionAndNamesTheProvider
+Failed asserting that 0 is identical to 2.
+
+<workspace>/xrun-main/tests/TaskValidityTest.php:318
+
+ERRORS!
+Tests: 12, Assertions: 86, Errors: 3, Failures: 8, Warnings: 5.

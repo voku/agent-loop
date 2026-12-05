@@ -1,0 +1,37 @@
+PHPUnit 12.5.45 by Sebastian Bergmann and contributors.
+
+Runtime:       PHP 8.3.6
+Configuration: <workspace>/xrun-a/phpunit.xml
+
+EEE..F                                                              6 / 6 (100%)
+
+Time: 00:00.311, Memory: 28.00 MB
+
+There were 3 errors:
+
+1) voku\AgentLoop\Tests\TaskCardValidityRoutingTest::testADroppedCardBeforeTheFirstEnterPreparesNoRunAndAsksAHuman
+Error: Undefined constant voku\AgentLoop\Run\RunManifestProjector::TASK_CARD_DROPPED
+
+<workspace>/xrun-a/tests/TaskCardValidityRoutingTest.php:58
+
+2) voku\AgentLoop\Tests\TaskCardValidityRoutingTest::testACardDroppedAfterTheRunWasPreparedStopsResumeAndFinish
+Error: Undefined constant voku\AgentLoop\Run\RunManifestProjector::TASK_CARD_DROPPED
+
+<workspace>/xrun-a/tests/TaskCardValidityRoutingTest.php:75
+
+3) voku\AgentLoop\Tests\TaskCardValidityRoutingTest::testAMissingCardRoutesToAHumanDecision
+Error: Undefined constant voku\AgentLoop\Run\RunManifestProjector::TASK_CARD_MISSING
+
+<workspace>/xrun-a/tests/TaskCardValidityRoutingTest.php:93
+
+--
+
+There was 1 failure:
+
+1) voku\AgentLoop\Tests\TaskCardValidityRoutingTest::testAnIssueNoLongerActiveRemotelyRoutesToAHumanDecisionOnlyWithAProvider
+Failed asserting that 0 is identical to 2.
+
+<workspace>/xrun-a/tests/TaskCardValidityRoutingTest.php:145
+
+ERRORS!
+Tests: 6, Assertions: 54, Errors: 3, Failures: 1.

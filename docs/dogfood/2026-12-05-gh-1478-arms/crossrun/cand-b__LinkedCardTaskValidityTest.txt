@@ -1,0 +1,47 @@
+PHPUnit 12.5.45 by Sebastian Bergmann and contributors.
+
+Runtime:       PHP 8.3.6
+Configuration: <workspace>/xrun-b/phpunit.xml
+
+F.FEFFF...                                                        10 / 10 (100%)
+
+Time: 00:00.403, Memory: 32.50 MB
+
+There was 1 error:
+
+1) voku\AgentLoop\Tests\LinkedCardTaskValidityTest::testAMissingLinkedCardAsksAHuman
+Error: Class "voku\AgentLoop\Run\LinkedCardValidity" not found
+
+<workspace>/xrun-b/tests/LinkedCardTaskValidityTest.php:129
+
+--
+
+There were 5 failures:
+
+1) voku\AgentLoop\Tests\LinkedCardTaskValidityTest::testEnterOnADroppedCardPreparesNoRunAndAsksAHumanNamingTheDisposition
+Failed asserting that 'Board card KAN-1478 was archived with disposition `dropped`: the board records this work as abandoned, while agent-loop still holds a Contract or open Run for it. Loop does not continue it silently. A human decides: restore the card to continue the work (agent-loop board card restore KAN-1478), or give the work up on the record (agent-loop workflow retire KAN-1478).' [ASCII](length: 368) contains "disposition dropped" [ASCII](length: 19).
+
+<workspace>/xrun-b/tests/LinkedCardTaskValidityTest.php:63
+
+2) voku\AgentLoop\Tests\LinkedCardTaskValidityTest::testCardDroppedAfterThePreparedRunStopsResumeAndFinish
+Failed asserting that 'Board card KAN-1478 was archived with disposition `dropped`: the board records this work as abandoned, while agent-loop still holds a Contract or open Run for it. Loop does not continue it silently. A human decides: restore the card to continue the work (agent-loop board card restore KAN-1478), or give the work up on the record (agent-loop workflow retire KAN-1478).' [ASCII](length: 368) contains "disposition dropped" [ASCII](length: 19).
+
+<workspace>/xrun-b/tests/LinkedCardTaskValidityTest.php:106
+
+3) voku\AgentLoop\Tests\LinkedCardTaskValidityTest::testAnIssueNoLongerActiveRemotelyAsksAHuman
+Failed asserting that true is false.
+
+<workspace>/xrun-b/tests/LinkedCardTaskValidityTest.php:144
+
+4) voku\AgentLoop\Tests\LinkedCardTaskValidityTest::testAnIssueStillActiveRemotelyProceeds
+Failed asserting that two arrays are not identical.
+
+<workspace>/xrun-b/tests/LinkedCardTaskValidityTest.php:163
+
+5) voku\AgentLoop\Tests\LinkedCardTaskValidityTest::testAFailingProviderBlocksInsteadOfGuessing
+Failed asserting that true is false.
+
+<workspace>/xrun-b/tests/LinkedCardTaskValidityTest.php:175
+
+ERRORS!
+Tests: 10, Assertions: 83, Errors: 1, Failures: 5.

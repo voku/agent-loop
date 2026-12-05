@@ -1,0 +1,52 @@
+PHPUnit 12.5.45 by Sebastian Bergmann and contributors.
+
+Runtime:       PHP 8.3.6
+Configuration: <workspace>/xrun-c/phpunit.xml
+
+F.FEEE...FF                                                       11 / 11 (100%)
+
+Time: 00:11.061, Memory: 32.50 MB
+
+There were 3 errors:
+
+1) voku\AgentLoop\Tests\TaskCardValidityTest::testAMissingCardRoutesToADecisionInsteadOfProceeding
+Error: Class "voku\AgentLoop\Workflow\KanbanTaskValidity" not found
+
+<workspace>/xrun-c/tests/TaskCardValidityTest.php:146
+
+2) voku\AgentLoop\Tests\TaskCardValidityTest::testACardMissingAfterPreparationStopsFinish
+Error: Class "voku\AgentLoop\Workflow\KanbanTaskValidity" not found
+
+<workspace>/xrun-c/tests/TaskCardValidityTest.php:161
+
+3) voku\AgentLoop\Tests\TaskCardValidityTest::testCardsArchivedAsCompletedOrWithoutDispositionKeepTodaysBehaviour
+Error: Class "voku\AgentLoop\Workflow\KanbanTaskValidity" not found
+
+<workspace>/xrun-c/tests/TaskCardValidityTest.php:172
+
+--
+
+There were 4 failures:
+
+1) voku\AgentLoop\Tests\TaskCardValidityTest::testEnterOnADroppedCardPreparesNoRunAndPresentsTheDroppedDecision
+Failed asserting that 'Kanban card KAN-1478, which this governed task is linked to, was archived with disposition dropped: the work was abandoned. A human decides whether it is wanted again (agent-loop board card restore KAN-1478) or the task stops here.' [ASCII](length: 231) contains "disposition `dropped`" [ASCII](length: 21).
+
+<workspace>/xrun-c/tests/TaskCardValidityTest.php:83
+
+2) voku\AgentLoop\Tests\TaskCardValidityTest::testACardDroppedAfterPreparationStopsResumeAndFinish
+Failed asserting that 'Kanban card KAN-1478, which this governed task is linked to, was archived with disposition dropped: the work was abandoned. A human decides whether it is wanted again (agent-loop board card restore KAN-1478) or the task stops here.' [ASCII](length: 231) contains "disposition `dropped`" [ASCII](length: 21).
+
+<workspace>/xrun-c/tests/TaskCardValidityTest.php:122
+
+3) voku\AgentLoop\Tests\TaskCardValidityTest::testAnIssueNoLongerActiveRemotelyStopsEnterAndFinish
+Failed asserting that 0 is identical to 2.
+
+<workspace>/xrun-c/tests/TaskCardValidityTest.php:225
+
+4) voku\AgentLoop\Tests\TaskCardValidityTest::testAnUnreachableProviderIsReportedWithoutBlocking
+Failed asserting that an array contains 'enter.external_issue_unverifiable'.
+
+<workspace>/xrun-c/tests/TaskCardValidityTest.php:254
+
+ERRORS!
+Tests: 11, Assertions: 88, Errors: 3, Failures: 4.

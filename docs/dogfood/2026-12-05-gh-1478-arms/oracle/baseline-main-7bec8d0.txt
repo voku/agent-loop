@@ -1,0 +1,38 @@
+PHPUnit 12.5.45 by Sebastian Bergmann and contributors.
+
+Runtime:       PHP 8.3.6
+
+F..F.                                                               5 / 5 (100%)
+
+Time: 00:00.909, Memory: 28.00 MB
+
+There were 2 failures:
+
+1) BoardDispositionOracle::enterDoesNotStartARunForADroppedCard
+enter prepared a Run for a dropped card
+Failed asserting that voku\AgentLoop\Run\GovernedRun Object #494 (
+    'runId' => 'run:VER-1:235a424393707548',
+    'taskId' => 'VER-1',
+    'contractRevision' => 1,
+    'contractSource' => Array &0 [
+        'path' => '.agent-loop/contracts/VER-1/contract.json',
+        'sha256' => 'sha256:f351060ef795b605e8961d030793663fb4f7ef7fdc371b901eb6b1e05d017252',
+    ],
+    'sessionId' => '2026-12-04-ver-1-r1-32a9bbf7',
+    'learningRoot' => '.agent-loop/learning',
+    'preparedAt' => '2026-12-04T20:40:41+00:00',
+    'path' => '/tmp/agent-loop-verify-5fb36634b4/.agent-loop/runs/VER-1/run.json',
+    'executionAnchor' => null,
+    'carriedRevisions' => Array &1 [],
+) is null.
+
+<workspace>/arm-base/build/evidence/GH-1478/oracle/BoardDispositionOracle.php:48
+
+2) BoardDispositionOracle::resumeAfterTheCardWasDroppedIsNotMutationReady
+a resumed Run of a dropped card must not be mutation-ready
+Failed asserting that true is not true.
+
+<workspace>/arm-base/build/evidence/GH-1478/oracle/BoardDispositionOracle.php:88
+
+FAILURES!
+Tests: 5, Assertions: 9, Failures: 2.

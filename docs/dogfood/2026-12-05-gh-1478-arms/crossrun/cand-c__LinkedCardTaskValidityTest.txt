@@ -1,0 +1,10 @@
+PHPUnit 12.5.45 by Sebastian Bergmann and contributors.
+
+Runtime:       PHP 8.3.6
+Configuration: <workspace>/xrun-c/phpunit.xml
+
+..........                                                        10 / 10 (100%)
+
+Time: 00:00.336, Memory: 32.50 MB
+
+OK (10 tests, 112 assertions)

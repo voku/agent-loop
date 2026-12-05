@@ -1,0 +1,52 @@
+PHPUnit 12.5.45 by Sebastian Bergmann and contributors.
+
+Runtime:       PHP 8.3.6
+Configuration: <workspace>/xrun-b/phpunit.xml
+
+E.FEEE...FF                                                       11 / 11 (100%)
+
+Time: 00:10.941, Memory: 32.50 MB
+
+There were 4 errors:
+
+1) voku\AgentLoop\Tests\TaskCardValidityTest::testEnterOnADroppedCardPreparesNoRunAndPresentsTheDroppedDecision
+Error: Class "voku\AgentLoop\Workflow\KanbanTaskValidity" not found
+
+<workspace>/xrun-b/tests/TaskCardValidityTest.php:84
+
+2) voku\AgentLoop\Tests\TaskCardValidityTest::testAMissingCardRoutesToADecisionInsteadOfProceeding
+Error: Class "voku\AgentLoop\Workflow\KanbanTaskValidity" not found
+
+<workspace>/xrun-b/tests/TaskCardValidityTest.php:146
+
+3) voku\AgentLoop\Tests\TaskCardValidityTest::testACardMissingAfterPreparationStopsFinish
+Error: Class "voku\AgentLoop\Workflow\KanbanTaskValidity" not found
+
+<workspace>/xrun-b/tests/TaskCardValidityTest.php:161
+
+4) voku\AgentLoop\Tests\TaskCardValidityTest::testCardsArchivedAsCompletedOrWithoutDispositionKeepTodaysBehaviour
+Error: Class "voku\AgentLoop\Workflow\KanbanTaskValidity" not found
+
+<workspace>/xrun-b/tests/TaskCardValidityTest.php:172
+
+--
+
+There were 3 failures:
+
+1) voku\AgentLoop\Tests\TaskCardValidityTest::testACardDroppedAfterPreparationStopsResumeAndFinish
+Failed asserting that null is identical to 'dropped'.
+
+<workspace>/xrun-b/tests/TaskCardValidityTest.php:123
+
+2) voku\AgentLoop\Tests\TaskCardValidityTest::testAnIssueNoLongerActiveRemotelyStopsEnterAndFinish
+Failed asserting that 0 is identical to 2.
+
+<workspace>/xrun-b/tests/TaskCardValidityTest.php:225
+
+3) voku\AgentLoop\Tests\TaskCardValidityTest::testAnUnreachableProviderIsReportedWithoutBlocking
+Failed asserting that an array contains 'enter.external_issue_unverifiable'.
+
+<workspace>/xrun-b/tests/TaskCardValidityTest.php:254
+
+ERRORS!
+Tests: 11, Assertions: 89, Errors: 4, Failures: 3.

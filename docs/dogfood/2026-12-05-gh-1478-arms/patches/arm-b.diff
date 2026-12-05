@@ -1,0 +1,812 @@
+diff --git a/CHANGELOG.md b/CHANGELOG.md
+index 279f7c2..0fc6e82 100644
+--- a/CHANGELOG.md
++++ b/CHANGELOG.md
+@@ -17,6 +17,10 @@
+   Each names its owner, where it applies and a mechanism that would verify the prevention. None is validated or promoted.
+ - Report-only workflow `downstream-agent-ui-projection.yml`. On pull requests that change skill, subagent or instruction sources, `src/Init` or the Composer files, it installs the candidate into `voku/agent-ui` `main` and runs agent-ui's `ManagedSkillProjectionTest`. When the test fails, it warns that agent-ui will need a projection refresh after the release. The release-set gate uses a clean consumer and missed this after 0.21.11 (agent-ui#236). `docs/architecture/supported-release-set.md` describes the gap.
+ 
++### Fixed
++
++- Task validity (#1478): `enter` and `finish` no longer continue a governed task silently when its board card (card id = task id) left the board. A card archived with the disposition `dropped`, or a card id of a configured board that is neither active nor archived, now blocks the task with `board.task_card_dropped` or `board.task_card_missing`: `enter` prepares no Run and reports no mutation readiness, `finish` neither validates, reviews nor closes, and both route to a human decision that names the reason. This includes a task whose id carries a board's prefix and that has a Contract but never had a card: it now blocks as missing. The decision prints the complete `agent-loop workflow retire <task> --status abandoned --reason <reason> --by <named-human>` only when a Run exists; before the first Run it says that none is prepared while the decision stands. Cards archived as completed or without a disposition, tasks without a board and task ids that are no card ids keep their behaviour. An embedding host can pass an agent-kanban `ExternalIssueProvider` to `HostFrontDoorApplication`; when it no longer reports the task's issue as active, the same decision follows (`board.task_issue_no_longer_active_remotely`); a provider that cannot answer blocks with `board.external_issue_unavailable`, and `finish` then does not validate either. Loop configures no provider itself, so the CLI makes no network call. Card state is read only through agent-kanban's typed API.
++
+ ### Removed
+ 
+ - `docs/dogfood/2026-12-03-agent-stack/devto-draft.md`, an unpublished editorial draft committed by mistake with the 2026-12-03 dogfood records. It was not experiment evidence, and no record links to it. The history is unchanged.
+diff --git a/src/Run/RunManifestProjector.php b/src/Run/RunManifestProjector.php
+index 09cd22c..405912a 100644
+--- a/src/Run/RunManifestProjector.php
++++ b/src/Run/RunManifestProjector.php
+@@ -62,6 +62,22 @@ final class RunManifestProjector
+     public const string COMPLETED_WITHOUT_GOVERNANCE_EVIDENCE = 'board.completed_without_governance_evidence';
+     /** Board reference state of a card a human archived with the `completed` disposition. */
+     public const string ARCHIVED_COMPLETED = 'archived_completed';
++    /** Disagreement code: the task's card was archived as `dropped` while its Contract or open Run remains (#1478). */
++    public const string TASK_CARD_DROPPED = 'board.task_card_dropped';
++    /** Disagreement code: the task's card id belongs to a board that holds it neither active nor archived (#1478). */
++    public const string TASK_CARD_MISSING = 'board.task_card_missing';
++    /** Disagreement code: a host-provided external issue provider no longer reports the task's issue as active (#1478). */
++    public const string TASK_ISSUE_INACTIVE_REMOTELY = 'board.task_issue_no_longer_active_remotely';
++    /**
++     * Task-validity disagreements: whether work nobody may want any more continues is a human decision,
++     * never an artifact an agent repairs (#1478).
++     */
++    public const array TASK_VALIDITY_CODES = [self::TASK_CARD_DROPPED, self::TASK_CARD_MISSING, self::TASK_ISSUE_INACTIVE_REMOTELY];
++    /**
++     * Disagreement code: a host-provided external issue provider could not answer, so the task's issue is not
++     * known to be active (#1478). An artifact to repair, not a human decision, but no evidence to work on either.
++     */
++    public const string TASK_ISSUE_UNAVAILABLE = 'board.external_issue_unavailable';
+ 
+     private bool $batchProjectionActive = false;
+ 
+@@ -492,6 +508,46 @@ final class RunManifestProjector
+                     'configuration' => $configuration,
+                 ];
+             }
++            if (
++                $context !== null
++                && ($contract !== null || $run !== null)
++                && !$closedRun
++                && !$context->repository->exists($cardId)
++            ) {
++                // Task validity (#1478): the card that names this work left the board while a Contract or
++                // open Run still holds it. Only agent-kanban's typed reads decide how it left; a card archived
++                // as completed or without a disposition keeps today's not_linked route.
++                $archived = $context->repository->findArchived($cardId) !== null;
++                $dropped = $archived && $context->repository->archivedDisposition($cardId) === ArchiveDisposition::DROPPED;
++                if ($dropped || !$archived) {
++                    $disagreements[] = [
++                        'code' => $dropped ? self::TASK_CARD_DROPPED : self::TASK_CARD_MISSING,
++                        'owner' => 'agent-kanban',
++                        'message' => sprintf(
++                            $dropped
++                                ? 'Board card %1$s was archived with disposition `dropped`: the board records this work as abandoned, '
++                                    . 'while agent-loop still holds a Contract or open Run for it. Loop does not continue it silently. '
++                                    . 'A human decides: restore the card to continue the work (agent-loop board card restore %1$s%2$s), '
++                                    . 'or %3$s'
++                                : 'Board card %1$s is neither active nor archived on its board, while agent-loop still holds a '
++                                    . 'Contract or open Run for it. Loop does not continue it silently. A human decides whether '
++                                    . 'the work is still wanted: recreate or restore its card through agent-kanban, or %3$s',
++                            $taskId,
++                            $boardSelector,
++                            self::abandonTaskResolution($taskId, $run !== null),
++                        ),
++                    ];
++
++                    return [
++                        'owner' => 'agent-kanban',
++                        'state' => $dropped ? 'archived_dropped' : 'missing',
++                        'observation_mode' => 'checked',
++                        'card_id' => $taskId,
++                        ...($dropped ? ['archive_disposition' => ArchiveDisposition::DROPPED->value] : []),
++                        'configuration' => $configuration,
++                    ];
++                }
++            }
+             if ($context === null || !$context->repository->exists($cardId)) {
+                 return [
+                     'owner' => 'agent-kanban',
+@@ -672,6 +728,22 @@ final class RunManifestProjector
+         }
+     }
+ 
++    /**
++     * How a human gives up work whose task is no longer valid (#1478), as the end of a decision message. With a
++     * governed Run it is the complete `workflow retire` template (a Run's retirement needs a status, a reason and
++     * a named human); without one there is nothing to retire, because only a rejected Contract revision can be,
++     * and no Run is prepared while the decision stands.
++     */
++    public static function abandonTaskResolution(string $taskId, bool $hasRun): string
++    {
++        return $hasRun
++            ? sprintf(
++                'give the work up on the record (agent-loop workflow retire %s --status abandoned --reason <reason> --by <named-human>).',
++                $taskId,
++            )
++            : 'leave it: no governed Run exists yet, and none is prepared while this decision stands.';
++    }
++
+     /** @return array{mode: 'json'|'metadata'|'inferred', source?: array{path: string, sha256: string}} */
+     private function boardConfigurationReference(BoardContextResolution $resolution): array
+     {
+diff --git a/src/Run/RunPolicyEvaluator.php b/src/Run/RunPolicyEvaluator.php
+index b64d99f..3d90567 100644
+--- a/src/Run/RunPolicyEvaluator.php
++++ b/src/Run/RunPolicyEvaluator.php
+@@ -179,23 +179,27 @@ final readonly class RunPolicyEvaluator
+                 && !($pendingExecutionReview && $disagreement['code'] === 'review.report_invalid'),
+         ));
+         if ($blockingDisagreements !== []) {
+-            $completedWithoutEvidence = null;
++            $humanDecision = null;
+             $otherCodes = [];
+             foreach ($blockingDisagreements as $disagreement) {
+-                if ($disagreement['code'] === RunManifestProjector::COMPLETED_WITHOUT_GOVERNANCE_EVIDENCE) {
+-                    $completedWithoutEvidence ??= $disagreement;
++                if (
++                    $disagreement['code'] === RunManifestProjector::COMPLETED_WITHOUT_GOVERNANCE_EVIDENCE
++                    || in_array($disagreement['code'], RunManifestProjector::TASK_VALIDITY_CODES, true)
++                ) {
++                    $humanDecision ??= $disagreement;
+                 } else {
+                     $otherCodes[] = $disagreement['code'];
+                 }
+             }
+-            if ($completedWithoutEvidence !== null) {
++            if ($humanDecision !== null) {
+                 // Finished-looking work without a Contract is neither new work (PLAN)
+                 // nor an artifact an agent can repair: keeping it closed or reopening
+-                // it is a human decision, like a rejected Contract (GH-1156). The
++                // it is a human decision, like a rejected Contract (GH-1156). So is
++                // continuing work whose card was dropped or went missing (#1478). The
+                 // decision wins wherever it sorts, and the blockers it outranks stay
+                 // named instead of hidden (GH-1325).
+                 return [
+-                    'action' => $completedWithoutEvidence['message']
++                    'action' => $humanDecision['message']
+                         . ($otherCodes === [] ? '' : ' Also blocked by: ' . implode(', ', array_values(array_unique($otherCodes))) . '.'),
+                     'kind' => RunPolicyEvaluation::KIND_DECISION_REQUIRED,
+                     'invocation' => null,
+diff --git a/src/Workflow/HostFrontDoorApplication.php b/src/Workflow/HostFrontDoorApplication.php
+index e70b2c5..af1e14a 100644
+--- a/src/Workflow/HostFrontDoorApplication.php
++++ b/src/Workflow/HostFrontDoorApplication.php
+@@ -4,6 +4,7 @@ declare(strict_types=1);
+ 
+ namespace voku\AgentLoop\Workflow;
+ 
++use voku\AgentKanban\ExternalIssue\ExternalIssueProvider;
+ use InvalidArgumentException;
+ use JsonException;
+ use Throwable;
+@@ -29,9 +30,17 @@ final readonly class HostFrontDoorApplication
+ 
+     private ControlPlanePresentationProjector $controlPlane;
+ 
+-    public function __construct(private string $rootPath)
+-    {
+-        $this->command = new HostFrontDoorCommand($rootPath);
++    /**
++     * @param ExternalIssueProvider|null $externalIssueProvider an embedding host's tracker adapter; with it,
++     *        enter and finish also ask whether the task's issue is still active remotely (#1478). Loop never
++     *        configures one itself, so the CLI makes no network call.
++     */
++    public function __construct(
++        private string $rootPath,
++        ?ExternalIssueProvider $externalIssueProvider = null,
++        string $externalIssueQuery = '',
++    ) {
++        $this->command = new HostFrontDoorCommand($rootPath, externalIssueProvider: $externalIssueProvider, externalIssueQuery: $externalIssueQuery);
+         $this->findingIdAdapter = new HostFinishFindingIdAdapter($rootPath);
+         $this->learningNoteFollowUps = new HostLearningNoteFollowUpProjector($rootPath);
+         $this->controlPlane = new ControlPlanePresentationProjector($rootPath);
+diff --git a/src/Workflow/HostFrontDoorCommand.php b/src/Workflow/HostFrontDoorCommand.php
+index 9fe06c5..d3b418f 100644
+--- a/src/Workflow/HostFrontDoorCommand.php
++++ b/src/Workflow/HostFrontDoorCommand.php
+@@ -8,6 +8,7 @@ use Closure;
+ use InvalidArgumentException;
+ use RuntimeException;
+ use Throwable;
++use voku\AgentKanban\ExternalIssue\ExternalIssueProvider;
+ use voku\AgentLoop\AgentLoopVerifier;
+ use voku\AgentLoop\Execution\ExecutionProfileName;
+ use voku\AgentLoop\Execution\ExecutionProfileSelectionStore;
+@@ -53,6 +54,9 @@ final readonly class HostFrontDoorCommand
+ 
+     private Closure $targetEvidenceProjector;
+ 
++    /** Only set when the embedding host hands over an external issue provider (#1478); never configured by Loop itself. */
++    private ?RemoteTaskIssueCheck $remoteTaskIssueCheck;
++
+     /**
+      * @param null|callable(CompileRequest): CompileResult $recallCompiler
+      * @param null|callable(OutcomeLoggingConfig): string $recallOutcomeCloser
+@@ -63,8 +67,13 @@ final readonly class HostFrontDoorCommand
+         ?callable $recallCompiler = null,
+         ?callable $recallOutcomeCloser = null,
+         ?callable $targetEvidenceProjector = null,
++        ?ExternalIssueProvider $externalIssueProvider = null,
++        string $externalIssueQuery = '',
+     ) {
+         $this->rootPath = $rootPath;
++        $this->remoteTaskIssueCheck = $externalIssueProvider === null
++            ? null
++            : new RemoteTaskIssueCheck($rootPath, $externalIssueProvider, $externalIssueQuery);
+         $this->targetEvidenceProjector = $targetEvidenceProjector === null
+             ? (new WorkflowTargetEvidenceProjector($rootPath))->project(...)
+             : Closure::fromCallable($targetEvidenceProjector);
+@@ -259,6 +268,8 @@ final readonly class HostFrontDoorCommand
+         }
+ 
+         $manifest = (new RunManifestProjector($this->rootPath))->project($taskId->value);
++        $remoteDisagreement = $this->remoteTaskIssueCheck?->disagreement($manifest);
++        $manifest = $this->withDisagreement($manifest, $remoteDisagreement);
+         $preparationFailure = null;
+         $preparationResult = null;
+         if ($this->needsPreparation($manifest)) {
+@@ -270,7 +281,7 @@ final readonly class HostFrontDoorCommand
+                 }
+                 $preparationFailure = $exception;
+             }
+-            $manifest = (new RunManifestProjector($this->rootPath))->project($taskId->value);
++            $manifest = $this->projectManifest($taskId->value, $remoteDisagreement);
+         }
+ 
+         if ($preparationFailure !== null) {
+@@ -576,9 +587,17 @@ final readonly class HostFrontDoorCommand
+         $board = null;
+ 
+         $manifest = (new RunManifestProjector($this->rootPath))->project($taskId->value);
++        $remoteDisagreement = $this->remoteTaskIssueCheck?->disagreement($manifest);
++        $manifest = $this->withDisagreement($manifest, $remoteDisagreement);
+         $policy = (new RunPolicyEvaluator())->evaluateManifest($manifest);
+-
+-        if ($policy->state !== 'complete') {
++        // Work whose card was dropped or went missing, or whose issue is no longer active remotely (or not known to
++        // be active), waits (#1478): finish neither validates, reviews, records judgments nor closes it meanwhile.
++        $taskValidityBlocked = array_intersect(
++            array_column($policy->blockers, 'code'),
++            [...RunManifestProjector::TASK_VALIDITY_CODES, RunManifestProjector::TASK_ISSUE_UNAVAILABLE],
++        ) !== [];
++
++        if ($policy->state !== 'complete' && !$taskValidityBlocked) {
+             try {
+                 // A failed result for the current snapshot is not re-run on every finish, so
+                 // finish stays idempotent. --revalidate is the explicit re-run after a failure
+@@ -592,7 +611,7 @@ final readonly class HostFrontDoorCommand
+                     if ($this->validationComplete($boundary)) {
+                         (new WorkflowReviewPreparer($this->rootPath))->prepare($contract);
+                     }
+-                    $manifest = (new RunManifestProjector($this->rootPath))->project($taskId->value);
++                    $manifest = $this->projectManifest($taskId->value, $remoteDisagreement);
+                     $policy = (new RunPolicyEvaluator())->evaluateManifest($manifest);
+                 } elseif (($manifest->references['review']['state'] ?? null) === 'invalid') {
+                     // An unreadable persisted report blocks the Run, but reconciling
+@@ -692,7 +711,7 @@ final readonly class HostFrontDoorCommand
+                                     'Fast-path micro-task completed within declared surgical bounds.',
+                                 );
+                             }
+-                            $manifest = (new RunManifestProjector($this->rootPath))->project($taskId->value);
++                            $manifest = $this->projectManifest($taskId->value, $remoteDisagreement);
+                             $policy = (new RunPolicyEvaluator())->evaluateManifest($manifest);
+                         }
+                     }
+@@ -719,7 +738,7 @@ final readonly class HostFrontDoorCommand
+                             $options['by'],
+                             $options['recordedBy'],
+                         );
+-                        $manifest = (new RunManifestProjector($this->rootPath))->project($taskId->value);
++                        $manifest = $this->projectManifest($taskId->value, $remoteDisagreement);
+                         $policy = (new RunPolicyEvaluator())->evaluateManifest($manifest);
+                     }
+ 
+@@ -743,7 +762,7 @@ final readonly class HostFrontDoorCommand
+                             $options['findingInputs'],
+                             $options['followUpRef'],
+                         );
+-                        $manifest = (new RunManifestProjector($this->rootPath))->project($taskId->value);
++                        $manifest = $this->projectManifest($taskId->value, $remoteDisagreement);
+                         $policy = (new RunPolicyEvaluator())->evaluateManifest($manifest);
+                     }
+                 }
+@@ -754,13 +773,13 @@ final readonly class HostFrontDoorCommand
+                         $options['by'],
+                         $options['commit'],
+                     );
+-                    $manifest = (new RunManifestProjector($this->rootPath))->project($taskId->value);
++                    $manifest = $this->projectManifest($taskId->value, $remoteDisagreement);
+                     $policy = (new RunPolicyEvaluator())->evaluateManifest($manifest);
+                 }
+ 
+                 if ($policy->ordinaryCloseAllowed && $policy->state !== 'complete') {
+                     $board = $this->closeOrdinaryRun($taskId->value);
+-                    $manifest = (new RunManifestProjector($this->rootPath))->project($taskId->value);
++                    $manifest = $this->projectManifest($taskId->value, $remoteDisagreement);
+                     $policy = (new RunPolicyEvaluator())->evaluateManifest($manifest);
+                 }
+             } catch (Throwable $exception) {
+@@ -769,7 +788,7 @@ final readonly class HostFrontDoorCommand
+                     throw $exception;
+                 }
+                 $closeoutFailure = $exception;
+-                $manifest = (new RunManifestProjector($this->rootPath))->project($taskId->value);
++                $manifest = $this->projectManifest($taskId->value, $remoteDisagreement);
+                 $policy = (new RunPolicyEvaluator())->evaluateManifest($manifest);
+             }
+         }
+@@ -1232,12 +1251,32 @@ final readonly class HostFrontDoorCommand
+ 
+     private function withPreparationDisagreement(RunManifest $manifest, Throwable $failure): RunManifest
+     {
+-        $disagreements = $manifest->disagreements;
+-        $disagreements[] = [
++        return $this->withDisagreement($manifest, [
+             'code' => 'enter.preparation_failed',
+             'owner' => 'agent-loop',
+             'message' => $failure->getMessage(),
+-        ];
++        ]);
++    }
++
++    /**
++     * The manifest the front door routes on: the owners' projection plus the remote task-validity
++     * disagreement, when the host's external issue provider reported one (#1478).
++     *
++     * @param array{code: string, owner: string, message: string}|null $remoteDisagreement
++     */
++    private function projectManifest(string $taskId, ?array $remoteDisagreement): RunManifest
++    {
++        return $this->withDisagreement((new RunManifestProjector($this->rootPath))->project($taskId), $remoteDisagreement);
++    }
++
++    /** @param array{code: string, owner: string, message: string}|null $disagreement */
++    private function withDisagreement(RunManifest $manifest, ?array $disagreement): RunManifest
++    {
++        if ($disagreement === null) {
++            return $manifest;
++        }
++        $disagreements = $manifest->disagreements;
++        $disagreements[] = $disagreement;
+         $policy = (new RunPolicyEvaluator())->evaluate(
+             $manifest->taskId,
+             $manifest->mode,
+diff --git a/src/Workflow/RemoteTaskIssueCheck.php b/src/Workflow/RemoteTaskIssueCheck.php
+new file mode 100644
+index 0000000..df190c8
+--- /dev/null
++++ b/src/Workflow/RemoteTaskIssueCheck.php
+@@ -0,0 +1,105 @@
++<?php
++
++declare(strict_types=1);
++
++namespace voku\AgentLoop\Workflow;
++
++use Throwable;
++use voku\AgentKanban\Domain\CardCollection;
++use voku\AgentKanban\Domain\CardId;
++use voku\AgentKanban\ExternalIssue\DriftKind;
++use voku\AgentKanban\ExternalIssue\ExternalIssueComparator;
++use voku\AgentKanban\ExternalIssue\ExternalIssueProvider;
++use voku\AgentKanban\Repository\BoardContextResolver;
++use voku\AgentLoop\ProjectLayout;
++use voku\AgentLoop\Run\GovernedRunStore;
++use voku\AgentLoop\Run\RunManifest;
++use voku\AgentLoop\Run\RunManifestProjector;
++
++/**
++ * Task validity against an external tracker (#1478), only when the embedding host hands `enter`/`finish`
++ * an agent-kanban {@see ExternalIssueProvider}. agent-kanban stores no provider configuration and has no
++ * network dependency, so without an injected provider this check never runs and nothing is fetched.
++ *
++ * The comparison is agent-kanban's own: {@see ExternalIssueComparator} decides whether the linked active
++ * card's issue is {@see DriftKind::NoLongerActiveRemotely}. Loop only turns that owner fact into a
++ * disagreement that routes to a human decision.
++ */
++final readonly class RemoteTaskIssueCheck
++{
++    public function __construct(
++        private string $rootPath,
++        private ExternalIssueProvider $provider,
++        private string $query = '',
++    ) {
++    }
++
++    /**
++     * @return array{code: string, owner: string, message: string}|null
++     */
++    public function disagreement(RunManifest $manifest): ?array
++    {
++        // Only an active linked card of a task Loop still governs; a closed or retired task is not asked again.
++        if (($manifest->references['board']['state'] ?? null) !== 'linked'
++            || ($manifest->references['contract']['state'] ?? 'missing') === 'missing'
++            || in_array($manifest->state, ['complete', 'retired'], true)) {
++            return null;
++        }
++
++        try {
++            $cardId = CardId::fromString($manifest->taskId);
++            $card = null;
++            $config = null;
++            foreach ((new BoardContextResolver())->resolveAll((new ProjectLayout($this->rootPath))->boardRoot()) as $context) {
++                if ($context->config->projectPrefix === $cardId->prefix && $context->repository->exists($cardId)) {
++                    $card = $context->repository->load($cardId);
++                    $config = $context->config;
++                    break;
++                }
++            }
++            if ($card === null || $config === null) {
++                return null;
++            }
++            $drift = (new ExternalIssueComparator())->compare(
++                CardCollection::fromArray([$card]),
++                $this->provider->fetchActiveIssues($this->query),
++                $config,
++                $this->provider->systemName(),
++            );
++        } catch (Throwable $exception) {
++            // Fail closed: a provider the host configured but that cannot answer is no evidence the issue is active.
++            return [
++                'code' => RunManifestProjector::TASK_ISSUE_UNAVAILABLE,
++                'owner' => 'agent-kanban',
++                'message' => sprintf(
++                    'The external issue provider could not confirm that the issue of card %s is still active: %s',
++                    $manifest->taskId,
++                    $exception->getMessage(),
++                ),
++            ];
++        }
++
++        foreach ($drift->entries as $entry) {
++            if ($entry->kind === DriftKind::NoLongerActiveRemotely && $entry->cardId === $card->id->toString()) {
++                return [
++                    'code' => RunManifestProjector::TASK_ISSUE_INACTIVE_REMOTELY,
++                    'owner' => 'agent-kanban',
++                    'message' => sprintf(
++                        'The %s issue %s of board card %s is no longer active remotely, while agent-loop still holds a '
++                        . 'Contract or open Run for it. Loop does not continue it silently. A human decides whether the '
++                        . 'work is still wanted: continue once the issue is active again, or %s',
++                        $this->provider->systemName(),
++                        $entry->externalKey,
++                        $manifest->taskId,
++                        RunManifestProjector::abandonTaskResolution(
++                            $manifest->taskId,
++                            (new GovernedRunStore($this->rootPath))->find($manifest->taskId) !== null,
++                        ),
++                    ),
++                ];
++            }
++        }
++
++        return null;
++    }
++}
+diff --git a/src/Workflow/WorkflowHumanDecisionProjector.php b/src/Workflow/WorkflowHumanDecisionProjector.php
+index d7c6536..d14a402 100644
+--- a/src/Workflow/WorkflowHumanDecisionProjector.php
++++ b/src/Workflow/WorkflowHumanDecisionProjector.php
+@@ -93,6 +93,11 @@ final readonly class WorkflowHumanDecisionProjector
+             ]);
+         }
+ 
++        // Whether work nobody may want any more continues outranks any review or Learning judgment on it (#1478).
++        if (array_intersect(array_column($blockers, 'code'), RunManifestProjector::TASK_VALIDITY_CODES) !== []) {
++            return $this->genericDecision($taskId, $nextAction, $blockers);
++        }
++
+         $available = (new WorkflowHumanDecisionService($this->rootPath))->availableActions($taskId);
+         if ($available->allows(WorkflowHumanDecisionProjection::ACKNOWLEDGE_REVIEW)) {
+             return $this->reviewAcknowledgement($taskId, $nextAction);
+diff --git a/tests/TaskCardValidityRoutingTest.php b/tests/TaskCardValidityRoutingTest.php
+new file mode 100644
+index 0000000..fa87486
+--- /dev/null
++++ b/tests/TaskCardValidityRoutingTest.php
+@@ -0,0 +1,325 @@
++<?php
++
++declare(strict_types=1);
++
++namespace voku\AgentLoop\Tests;
++
++use PHPUnit\Framework\TestCase;
++use RecursiveDirectoryIterator;
++use RecursiveIteratorIterator;
++use voku\AgentKanban\ExternalIssue\ExternalIssueProvider;
++use voku\AgentKanban\ExternalIssue\ExternalIssueRecord;
++use voku\AgentLoop\Dispatcher;
++use voku\AgentLoop\Run\GovernedRunStore;
++use voku\AgentLoop\Run\RunManifestProjector;
++use voku\AgentLoop\Tests\Support\ManualProfileLifecycleFixture;
++use voku\AgentLoop\Workflow\HostFrontDoorApplication;
++
++/**
++ * #1478 task validity: an approved Contract whose board card was dropped, went missing, or whose issue is
++ * no longer active remotely used to be entered, resumed and finished silently. Loop now stops at a human
++ * decision, reading the card only through agent-kanban's typed API.
++ */
++final class TaskCardValidityRoutingTest extends TestCase
++{
++    private const string TASK = 'KAN-1478';
++
++    private string $root;
++
++    protected function setUp(): void
++    {
++        $this->root = sys_get_temp_dir() . '/agent-loop-task-validity-' . bin2hex(random_bytes(6));
++        mkdir($this->root . '/src', 0o775, true);
++        mkdir($this->root . '/.agent-loop/todo/cards', 0o775, true);
++        mkdir($this->root . '/.agent-loop/todo/archive', 0o775, true);
++        file_put_contents(
++            $this->root . '/.agent-loop/todo/kanban.config.json',
++            "{\"projectPrefix\": \"KAN\", \"archiveDirectory\": \"todo/archive\"}\n",
++        );
++        file_put_contents($this->cardPath(), '# ' . self::TASK . ": Validate the task\n\n- **Ticket:** " . self::TASK
++            . "\n- **Lane:** READY\n- **Status:** Selected\n\n## Agent Task Brief\n\nKeep the task valid.\n");
++        file_put_contents($this->root . '/src/Greeter.php', "<?php\n\nfinal class Greeter {}\n");
++        $this->planAndApprove(self::TASK);
++    }
++
++    protected function tearDown(): void
++    {
++        $this->removeDirectory($this->root);
++    }
++
++    public function testADroppedCardBeforeTheFirstEnterPreparesNoRunAndAsksAHuman(): void
++    {
++        $this->archive(['--disposition=dropped']);
++
++        [$exit, $payload] = $this->frontDoor('enter');
++
++        self::assertSame(2, $exit);
++        self::assertFalse($payload['mutation_ready']);
++        $this->assertDecisionNames(RunManifestProjector::TASK_CARD_DROPPED, 'disposition `dropped`', $payload);
++        self::assertSame('archived_dropped', $payload['manifest']['references']['board']['state']);
++        self::assertSame('dropped', $payload['manifest']['references']['board']['archive_disposition']);
++        self::assertNull((new GovernedRunStore($this->root))->find(self::TASK), 'no Run is prepared');
++        // Without a Run there is nothing `workflow retire` could retire, so none is offered.
++        self::assertStringContainsString('no governed Run exists yet', $payload['next_action']);
++        self::assertStringNotContainsString('workflow retire', $payload['next_action']);
++    }
++
++    public function testACardDroppedAfterTheRunWasPreparedStopsResumeAndFinish(): void
++    {
++        [, $entered] = $this->frontDoor('enter');
++        self::assertTrue($entered['mutation_ready'], 'an active card enters as before');
++        self::assertSame([], $entered['manifest']['disagreements']);
++
++        $this->archive(['--disposition=dropped']);
++
++        [$exit, $resumed] = $this->frontDoor('enter');
++        self::assertSame(2, $exit);
++        self::assertFalse($resumed['mutation_ready']);
++        $this->assertDecisionNames(RunManifestProjector::TASK_CARD_DROPPED, 'disposition `dropped`', $resumed);
++
++        [$finishExit, $finished] = $this->frontDoor('finish');
++        self::assertSame(2, $finishExit);
++        self::assertFalse($finished['complete']);
++        $this->assertDecisionNames(RunManifestProjector::TASK_CARD_DROPPED, 'disposition `dropped`', $finished);
++
++        // The printed way to give the work up is a complete command: once a human fills it in, it retires the Run.
++        self::assertSame(0, $this->dispatch($this->printedRetireCommand($finished['next_action'])), 'printed retire command');
++        $retired = (new RunManifestProjector($this->root))->project(self::TASK);
++        self::assertSame('retired', $retired->state);
++        self::assertSame('none', $retired->nextActionKind);
++    }
++
++    public function testAProviderThatCannotAnswerStopsFinishBeforeValidation(): void
++    {
++        $this->frontDoor('enter');
++
++        [, $finished] = $this->frontDoor('finish', provider: self::failingProvider());
++
++        self::assertFalse($finished['complete']);
++        self::assertSame(RunManifestProjector::TASK_ISSUE_UNAVAILABLE, $finished['blockers'][0]['code'] ?? null);
++        self::assertSame('host_work', $finished['next_action_kind']);
++        [, $resumed] = $this->frontDoor('enter');
++        self::assertTrue($resumed['mutation_ready'], 'finish neither validated nor prepared a review in the meantime');
++    }
++
++    public function testAMissingCardRoutesToAHumanDecision(): void
++    {
++        $this->frontDoor('enter');
++        unlink($this->cardPath());
++
++        [$exit, $payload] = $this->frontDoor('enter');
++
++        self::assertSame(2, $exit);
++        self::assertFalse($payload['mutation_ready']);
++        self::assertSame('missing', $payload['manifest']['references']['board']['state']);
++        $this->assertDecisionNames(RunManifestProjector::TASK_CARD_MISSING, 'neither active nor archived', $payload);
++
++        [, $finished] = $this->frontDoor('finish');
++        self::assertFalse($finished['complete']);
++        self::assertSame('decision_required', $finished['next_action_kind']);
++    }
++
++    public function testCardsArchivedAsCompletedOrWithoutADispositionKeepTodaysBehaviour(): void
++    {
++        $this->frontDoor('enter');
++        $card = (string) file_get_contents($this->cardPath());
++        foreach ([['--disposition=completed'], []] as $options) {
++            $this->archive($options);
++
++            [, $payload] = $this->frontDoor('enter');
++
++            self::assertSame('not_linked', $payload['manifest']['references']['board']['state']);
++            self::assertSame([], $payload['manifest']['disagreements']);
++            self::assertTrue($payload['mutation_ready']);
++
++            unlink($this->root . '/.agent-loop/todo/archive/' . self::TASK . '.md');
++            file_put_contents($this->cardPath(), $card);
++        }
++    }
++
++    public function testTaskIdsThatAreNoCardIdsAndBoardlessTasksKeepTodaysBehaviour(): void
++    {
++        $this->planAndApprove('adhoc-task');
++        $adHoc = (new RunManifestProjector($this->root))->project('adhoc-task');
++        self::assertSame('ad_hoc_task', $adHoc->references['board']['state']);
++        self::assertSame([], $adHoc->disagreements);
++
++        // A card id of no configured board is no card of this board: not asked about.
++        $this->planAndApprove('OTHER-1478');
++        $foreign = (new RunManifestProjector($this->root))->project('OTHER-1478');
++        self::assertSame('not_linked', $foreign->references['board']['state']);
++        self::assertSame([], $foreign->disagreements);
++
++        unlink($this->root . '/.agent-loop/todo/kanban.config.json');
++        $this->removeDirectory($this->root . '/.agent-loop/todo');
++        $boardless = (new RunManifestProjector($this->root))->project(self::TASK);
++        self::assertSame('not_configured', $boardless->references['board']['state']);
++        self::assertSame([], $boardless->disagreements);
++    }
++
++    public function testAnIssueNoLongerActiveRemotelyRoutesToAHumanDecisionOnlyWithAProvider(): void
++    {
++        [, $active] = $this->frontDoor('enter', provider: self::provider([self::TASK]));
++        self::assertTrue($active['mutation_ready'], 'an issue the provider still reports active changes nothing');
++        self::assertSame([], $active['manifest']['disagreements']);
++
++        [$exit, $inactive] = $this->frontDoor('enter', provider: self::provider([]));
++        self::assertSame(2, $exit);
++        self::assertFalse($inactive['mutation_ready']);
++        $this->assertDecisionNames(RunManifestProjector::TASK_ISSUE_INACTIVE_REMOTELY, 'no longer active remotely', $inactive);
++        self::assertSame(
++            ['agent-loop', 'workflow', 'retire', self::TASK, '--status', 'abandoned', '--reason', 'no-longer-wanted', '--by', 'lars'],
++            $this->printedRetireCommand($inactive['next_action']),
++        );
++
++        [, $finished] = $this->frontDoor('finish', provider: self::provider([]));
++        self::assertFalse($finished['complete']);
++        self::assertSame('decision_required', $finished['next_action_kind']);
++
++        [, $withoutProvider] = $this->frontDoor('enter');
++        self::assertTrue($withoutProvider['mutation_ready'], 'without a provider nothing is fetched and nothing changes');
++    }
++
++    /** @param array<string, mixed> $payload */
++    private function assertDecisionNames(string $code, string $phrase, array $payload): void
++    {
++        self::assertSame('decision_required', $payload['next_action_kind']);
++        self::assertNull($payload['next_action_invocation']);
++        self::assertStringContainsString($phrase, $payload['next_action']);
++        self::assertSame($code, $payload['blockers'][0]['code'] ?? null);
++        self::assertSame('human_authority', $payload['human_decision']['type'] ?? null);
++        $subject = $payload['human_decision']['subject'] ?? [];
++        self::assertIsArray($subject);
++        self::assertSame($code, $subject['blockers'][0]['code'] ?? null);
++        self::assertStringContainsString($phrase, (string) ($subject['blockers'][0]['message'] ?? ''));
++    }
++
++    /**
++     * The `workflow retire` command a decision message prints, with its placeholders filled in as a human would.
++     *
++     * @return list<string>
++     */
++    private function printedRetireCommand(string $message): array
++    {
++        if (preg_match('/\(agent-loop (workflow retire [^)]+)\)/', $message, $match) !== 1) {
++            self::fail('No workflow retire command printed: ' . $message);
++        }
++
++        return ['agent-loop', ...array_map(
++            static fn (string $token): string => ['<reason>' => 'no-longer-wanted', '<named-human>' => 'lars'][$token] ?? $token,
++            explode(' ', $match[1]),
++        )];
++    }
++
++    private static function failingProvider(): ExternalIssueProvider
++    {
++        return new readonly class implements ExternalIssueProvider {
++            public function systemName(): string
++            {
++                return 'tracker';
++            }
++
++            public function fetchActiveIssues(string $query): array
++            {
++                throw new \RuntimeException('tracker unreachable');
++            }
++        };
++    }
++
++    /** @param list<string> $activeKeys */
++    private static function provider(array $activeKeys): ExternalIssueProvider
++    {
++        return new readonly class ($activeKeys) implements ExternalIssueProvider {
++            /** @param list<string> $activeKeys */
++            public function __construct(private array $activeKeys)
++            {
++            }
++
++            public function systemName(): string
++            {
++                return 'tracker';
++            }
++
++            public function fetchActiveIssues(string $query): array
++            {
++                return array_map(
++                    static fn (string $key): ExternalIssueRecord => new ExternalIssueRecord($key, '', 'Selected', null),
++                    $this->activeKeys,
++                );
++            }
++        };
++    }
++
++    private function planAndApprove(string $taskId): void
++    {
++        self::assertSame(0, $this->dispatch([
++            'agent-loop', 'workflow', 'plan', $taskId, '--by', 'lars', '--file', 'src/Greeter.php',
++            '--goal', 'Keep the task valid.', '--validation', 'php -l src/Greeter.php',
++        ]), 'plan');
++        self::assertSame(0, $this->dispatch(['agent-loop', 'workflow', 'approve', $taskId, '--revision', '1', '--by', 'lars']), 'approve');
++    }
++
++    /** @param list<string> $options */
++    private function archive(array $options = []): void
++    {
++        self::assertSame(0, $this->dispatch(['agent-loop', 'board', 'card', 'archive', self::TASK, ...$options]), 'archive');
++    }
++
++    /** @return array{0: int, 1: array<string, mixed>} */
++    private function frontDoor(string $command, ?ExternalIssueProvider $provider = null): array
++    {
++        if ($command === 'enter') {
++            ManualProfileLifecycleFixture::beforeEnter($this->root, self::TASK);
++        }
++        $cwd = getcwd();
++        chdir($this->root);
++        ob_start();
++        try {
++            $exit = (new HostFrontDoorApplication($this->root, $provider))->run($command, [self::TASK, '--format=json']);
++        } finally {
++            $output = (string) ob_get_clean();
++            if (is_string($cwd)) {
++                chdir($cwd);
++            }
++        }
++        $payload = json_decode($output, true, 512, JSON_THROW_ON_ERROR);
++        self::assertIsArray($payload);
++
++        return [$exit, $payload];
++    }
++
++    /** @param list<string> $argv */
++    private function dispatch(array $argv): int
++    {
++        $cwd = getcwd();
++        chdir($this->root);
++        ob_start();
++        try {
++            return (new Dispatcher($this->root))->run($argv);
++        } finally {
++            ob_end_clean();
++            if (is_string($cwd)) {
++                chdir($cwd);
++            }
++        }
++    }
++
++    private function cardPath(): string
++    {
++        return $this->root . '/.agent-loop/todo/cards/' . self::TASK . '.md';
++    }
++
++    private function removeDirectory(string $directory): void
++    {
++        if (!is_dir($directory)) {
++            return;
++        }
++        foreach (new RecursiveIteratorIterator(
++            new RecursiveDirectoryIterator($directory, RecursiveDirectoryIterator::SKIP_DOTS),
++            RecursiveIteratorIterator::CHILD_FIRST,
++        ) as $file) {
++            $file->isDir() && !$file->isLink() ? rmdir($file->getPathname()) : unlink($file->getPathname());
++        }
++        rmdir($directory);
++    }
++}
