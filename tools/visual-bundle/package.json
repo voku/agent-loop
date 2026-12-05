@@ -8,7 +8,7 @@
   },
   "devDependencies": {
     "beautiful-mermaid": "1.1.3",
-    "esbuild": "0.25.12"
+    "esbuild": "0.28.2"
   },
   "overrides": {
     "elkjs": "0.11.1",
