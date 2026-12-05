@@ -73,13 +73,12 @@ final class ExplanationReader
     }
 
     /**
-     * @param array<string, mixed> $data
+     * @param array<array-key, mixed> $data decoded JSON: a numeric name such as "7" arrives as an int key
      * @param list<string> $allowed
      */
     public function onlyKeys(array $data, array $allowed, string $path): void
     {
         foreach (array_keys($data) as $key) {
-            // json_decode turns a numeric name such as "7" into an int key.
             $name = is_int($key) ? strval($key) : $key;
             if (!in_array($name, $allowed, true) && !str_starts_with($name, '_')) {
                 // The name is untrusted: quote it with every non-ASCII and control character escaped, so hidden characters are visible.
