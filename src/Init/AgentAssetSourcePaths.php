@@ -20,6 +20,8 @@ final readonly class AgentAssetSourcePaths
         private bool $packageSubagents = true,
         /** @var list<string> */
         private array $extraSkillsRoots = [],
+        /** @var list<string> voku/agent-skills skills selected on top of the default exports */
+        private array $agentSkills = [],
     ) {
     }
 
@@ -27,6 +29,7 @@ final readonly class AgentAssetSourcePaths
      * @param array<string, string> $configPaths
      * @param array<string, string> $cliOverrides
      * @param list<string> $extraSkillsRoots
+     * @param list<string> $agentSkills
      */
     public static function fromSources(
         string $rootPath,
@@ -35,6 +38,7 @@ final readonly class AgentAssetSourcePaths
         bool $packageSkills = true,
         bool $packageSubagents = true,
         array $extraSkillsRoots = [],
+        array $agentSkills = [],
     ): self {
         $paths = [
             'skills_root' => PackageResources::SKILLS,
@@ -75,6 +79,7 @@ final readonly class AgentAssetSourcePaths
             $packageSkills,
             $packageSubagents,
             $extraSkillsRoots,
+            $agentSkills,
         );
     }
 
@@ -86,7 +91,7 @@ final readonly class AgentAssetSourcePaths
      * which is how `init status` and the sync commands came to compute a
      * different desired set than `install-assets` for the same config.
      *
-     * @param array{paths: array<string, string>, package_skills: bool, package_subagents: bool, extra_skills_roots: list<string>} $config
+     * @param array{paths: array<string, string>, package_skills: bool, package_subagents: bool, extra_skills_roots: list<string>, agent_skills?: list<string>} $config
      * @param array<string, string> $cliOverrides
      */
     public static function fromConfig(string $rootPath, array $config, array $cliOverrides = []): self
@@ -98,6 +103,7 @@ final readonly class AgentAssetSourcePaths
             $config['package_skills'],
             $config['package_subagents'],
             $config['extra_skills_roots'],
+            $config['agent_skills'] ?? [],
         );
     }
 
@@ -118,6 +124,12 @@ final readonly class AgentAssetSourcePaths
     }
 
     /** @return list<string> */
+    public function agentSkills(): array
+    {
+        return $this->agentSkills;
+    }
+
+    /** @return list<string> */
     public function absoluteExtraSkillRoots(): array
     {
         return array_map($this->resolvePath(...), $this->extraSkillsRoots);
@@ -135,6 +147,7 @@ final readonly class AgentAssetSourcePaths
             $packageSkills,
             $this->packageSubagents,
             $this->extraSkillsRoots,
+            $this->agentSkills,
         );
     }
 
@@ -150,6 +163,7 @@ final readonly class AgentAssetSourcePaths
             $this->packageSkills,
             $packageSubagents,
             $this->extraSkillsRoots,
+            $this->agentSkills,
         );
     }
 

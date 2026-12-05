@@ -1,0 +1,24 @@
+{
+    "id": "finding.2026-12-04.26a1b2",
+    "task_id": "GH-1472",
+    "session": "2026-12-04-sec8-preparation",
+    "created_at": "2026-12-04T10:44:48+00:00",
+    "created_by": "claude",
+    "scope": [
+        ".github/workflows",
+        "tools/release-set-dogfood.php"
+    ],
+    "observation": "After agent-loop 0.21.11, voku/agent-ui's fresh-resolution CI failed ManagedSkillProjectionTest: the release changed agent-loop-task-start and added the default agent-skills exports, so agent-ui's committed projections were stale (agent-ui#236, run 47303063247). The coordinated release-set gate passed because it installs assets into a clean consumer, and the 0.21.11 changelog only recorded that agent-ui can install the release.",
+    "evidence": [
+        {
+            "type": "human_report",
+            "summary": "agent-ui#236, agent-ui#237 (merged, CI green on 8.3/8.4/8.5 and lowest-supported with agent-loop 0.21.11), agent-loop#1472 jobs 144989238224 and 144990510719."
+        }
+    ],
+    "hypothesis": "Owner: agent-loop releases. Applicability: any release that changes a skill, subagent or instruction source, the Init projection code or the Composer files. Prevention: the report-only workflow downstream-agent-ui-projection.yml installs the candidate into agent-ui main and warns when the projections will drift, so the release is paired with an agent-ui refresh PR. Verifiable: on #1472 it warned against unsynced agent-ui main (job 144989238224) and reported no follow-up after agent-ui#237 merged (job 144990510719).",
+    "validated_conclusion": null,
+    "confidence": "high",
+    "validation_status": "unverified",
+    "status": "candidate",
+    "sensitivity": "internal"
+}

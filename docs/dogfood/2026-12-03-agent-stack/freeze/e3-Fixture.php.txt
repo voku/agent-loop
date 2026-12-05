@@ -1,0 +1,26 @@
+<?php
+
+declare(strict_types=1);
+
+namespace voku\AgentLoop\Probe;
+
+final class Fixture
+{
+    private const GIT = '.git';
+
+    public function f01(string $root): bool { return is_dir($root . '/.git'); }
+    public function f02(string $root): bool { $git = $root . '/.git'; return is_dir($git); }
+    public function f03(string $root): bool { return is_dir(sprintf('%s/.git', $root)); }
+    public function f04(string $root): bool { return is_dir("$root/.git"); }
+    public function f05(string $root): bool { return is_dir(implode('/', [$root, '.git'])); }
+    public function f06(string $root): bool { return is_dir($root . '/' . self::GIT); }
+    public function f07(string $root): bool { return is_file($root . '/.git/HEAD'); }
+    public function f08(string $root): bool { return (new \SplFileInfo($root . '/.git'))->isDir(); }
+    public function f09(string $root): bool { return glob($root . '/.git/objects/*') !== []; }
+    public function f10(string $root): bool { return is_dir(rtrim($root, '/') . DIRECTORY_SEPARATOR . '.git'); }
+    public function f11(string $root): bool { return is_dir($root . '/.github'); }
+    public function f12(string $root): bool { return is_file($root . '/.gitignore'); }
+    public function f13(string $root): bool { return is_dir($root . '/.git-hooks'); }
+    public function f14(string $root): bool { return file_exists($root . '/.git'); }
+    public function f15(string $root): string { return 'Run git init to create ' . $root . '/.git first.'; }
+}

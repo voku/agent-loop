@@ -1,0 +1,23 @@
+{
+    "id": "finding.2026-12-04.c16609",
+    "task_id": "SEC-8-PREP",
+    "session": "2026-12-04-sec8-preparation",
+    "created_at": "2026-12-04T10:44:48+00:00",
+    "created_by": "claude",
+    "scope": [
+        "docs/dogfood/2026-12-04-arm-b"
+    ],
+    "observation": "The pilot SEC-8 Contract's second acceptance criterion said keys are preserved ('Schlüssel ... bleiben erhalten') without excepting content below a sensitive key. The criterion was written by the planning agent, not by the maintainer. The pilot arm A candidate kept the keys below sensitive keys and leaked secrets used as keys; both oracles accept collapsing that content instead. The maintainer corrected the criterion in Contract revision 2 (D-2), so the counted runs are a revised replication, not an identical one.",
+    "evidence": [
+        {
+            "type": "human_report",
+            "summary": "Pilot Contract revision 1 (sha256 85ce18bf... for SEC-8-B1) and revision 2 (d0849e18...); maintainer decision D-2 on 2026-12-04; private ORACLE-ADDENDUM-1 section 2."
+        }
+    ],
+    "hypothesis": "Owner: the Contract planner and the approving maintainer. Applicability: acceptance criteria that require preserving structure in data that can carry secrets or other sensitive content. Prevention: such a criterion states what happens to content below a sensitive element, and the criterion is checked against the frozen oracle before the oracle freeze and before approval. Verifiable: the approval record names that check.",
+    "validated_conclusion": null,
+    "confidence": "medium",
+    "validation_status": "unverified",
+    "status": "candidate",
+    "sensitivity": "internal"
+}

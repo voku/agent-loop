@@ -7,6 +7,7 @@ namespace voku\AgentLoop;
 use InvalidArgumentException;
 use RuntimeException;
 use voku\AgentLoop\Init\InitConfigLoader;
+use voku\AgentLoop\Init\InitWorkflowPaths;
 use voku\AgentMap\IO\SourceLanguage;
 use voku\AgentMap\MapArtifactPaths;
 
@@ -391,7 +392,7 @@ final readonly class ProjectLayout
      */
     public function mapRootForCommandGuard(): string
     {
-        $configured = $this->config()['paths']['map_root'] ?? null;
+        $configured = $this->configuredPaths()['map_root'] ?? null;
         if (!is_string($configured) || $configured === '') {
             return $this->stateDirectory('map');
         }
@@ -454,6 +455,18 @@ final readonly class ProjectLayout
         }
 
         return $map['paths'] ?? [];
+    }
+
+    /**
+     * The PHPStan configuration selected for map builds (`map.phpstan_config` in init config): a
+     * project-relative path to an existing file inside the project, or null when it is not set.
+     *
+     * An invalid value is a setup warning and reads as unset. That is safe because a map built
+     * with an explicit configuration is then refused a rebuild instead of rebuilt on the default.
+     */
+    public function mapPhpStanConfig(): ?string
+    {
+        return $this->config()['map']['phpstan_config'];
     }
 
     public function mapIndex(): string
@@ -588,7 +601,7 @@ final readonly class ProjectLayout
      */
     private function configuredWorkflowPath(string $key): ?string
     {
-        $value = $this->config()['paths'][$key] ?? null;
+        $value = $this->configuredPaths()[$key] ?? null;
         if (!is_string($value) || $value === '') {
             return null;
         }
@@ -961,11 +974,23 @@ final readonly class ProjectLayout
      *     paths: array<string, string>,
      *     agents: array<string, array<string, string>>,
      *     recall: array{document_manifests: list<string>},
-     *     map: array{languages: list<string>|null, languages_error: string|null, paths: list<string>|null, paths_error: string|null}
+     *     map: array{languages: list<string>|null, languages_error: string|null, paths: list<string>|null, paths_error: string|null, phpstan_config: string|null}
      * }
      */
     private function config(): array
     {
         return (new InitConfigLoader($this->projectRoot()))->load(self::CONFIG_RELATIVE);
+    }
+
+    /**
+     * The configured `paths` section alone, parsed once per distinct config content: every state
+     * location resolves through it, so a read projection would otherwise re-run the full config
+     * load thousands of times per request.
+     *
+     * @return array<string, string>
+     */
+    private function configuredPaths(): array
+    {
+        return InitWorkflowPaths::read($this->projectRoot() . '/' . self::CONFIG_RELATIVE);
     }
 }

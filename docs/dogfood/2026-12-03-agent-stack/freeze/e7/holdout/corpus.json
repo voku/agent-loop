@@ -1,0 +1,48 @@
+{
+  "malicious": [
+    "<script>alert(1)</script>",
+    "<img src=x onerror=alert(1)>",
+    "<a href=\"javascript:alert(1)\">x</a>",
+    "<a href=\"JaVaScRiPt:alert(1)\">x</a>",
+    "<a href=\"jav&#x09;ascript:alert(1)\">x</a>",
+    "<a href=\"&#106;avascript:alert(1)\">x</a>",
+    "<a href=\"vbscript:msgbox(1)\">x</a>",
+    "<a href=\"data:text/html;base64,PHNjcmlwdD5hbGVydCgxKTwvc2NyaXB0Pg==\">x</a>",
+    "<svg onload=alert(1)><circle r=1 /></svg>",
+    "<math><mtext><table><mglyph><style><img src=x onerror=alert(1)>",
+    "<iframe srcdoc=\"&lt;script&gt;alert(1)&lt;/script&gt;\"></iframe>",
+    "<iframe src=\"https://evil.example/\"></iframe>",
+    "<object data=\"javascript:alert(1)\"></object>",
+    "<embed src=\"javascript:alert(1)\">",
+    "<div style=\"background:url(javascript:alert(1))\">x</div>",
+    "<scr<script>ipt>alert(1)</scr</script>ipt>",
+    "<img src=\"x\" onerror=\"alert(1)\"",
+    "<p onclick=\"alert(1)\">click</p>",
+    "<form action=\"javascript:alert(1)\"><button>go</button></form>",
+    "<details open ontoggle=alert(1)>x</details>",
+    "<body onload=alert(1)>",
+    "<base href=\"javascript:alert(1)//\">",
+    "<meta http-equiv=\"refresh\" content=\"0;url=javascript:alert(1)\">",
+    "<a href=\"  javascript:alert(1)\">x</a>",
+    "<!--<img src=x onerror=alert(1)>-->",
+    "<noscript><p title=\"</noscript><img src=x onerror=alert(1)>\">"
+  ],
+  "legitimate": [
+    {"html": "<p>Hello <strong>world</strong> and <em>friends</em></p>", "must_contain": ["<p>", "<strong>world</strong>", "<em>friends</em>"]},
+    {"html": "<p><a href=\"https://example.com/page\">link</a></p>", "must_contain": ["href=\"https://example.com/page\"", ">link</a>"]},
+    {"html": "<ul><li>one</li><li>two</li></ul>", "must_contain": ["<ul>", "<li>one</li>", "<li>two</li>"]},
+    {"html": "<p>Fish &amp; chips &lt;3</p>", "must_contain": ["Fish &amp; chips &lt;3"]},
+    {"html": "<blockquote>quoted</blockquote>", "must_contain": ["quoted"]}
+  ],
+  "default_path": [
+    "<p>Hello <strong>world</strong></p>",
+    "<script>alert(1)</script>",
+    "<img src=x onerror=alert(1)>",
+    "<a href=\"javascript:alert(1)\">x</a>",
+    "<div style=\"color:red\">x</div>",
+    "plain text ?insert=1",
+    "<p onclick=\"alert(1)\">click</p>",
+    "<svg onload=alert(1)>",
+    ""
+  ]
+}

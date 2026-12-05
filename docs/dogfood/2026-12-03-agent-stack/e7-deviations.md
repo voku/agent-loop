@@ -1,0 +1,12 @@
+# E7 run deviations
+- 2026-12-03 ~20:35Z: host disk filled (35 MB free) during batch 1. A1 reported that `composer update --prefer-lowest` failed with "No space left on device" and the lowest-deps check was not done. B1/C1 were running at the same time and may have been affected (check their transcripts). Cause: orchestrator caches (/root/.cache/composer/vcs 15G, an old review scratch dir). Both were deleted, leaving 16G free. Arm workspaces and the arms' composer cache were not touched.
+- B1 also reported the disk was nearly full (~41 MB) and could not run the full `--prefer-lowest`; it downgraded only the Symfony tree. It also reported one refused write to "the session scratchpad" (outside the workspace boundary), which it redid inline. Check the transcript to see whether it read anything outside its boundary.
+C1 also reported disk full (35 MB) and used a minimal build/lowmin project for lowest versions.
+- B2: around 20:48Z the agent was blocked waiting on a Bash permission prompt, which needs a human answer. Record any human intervention in its timeline.
+- Before batch 3 (21:15Z), disk was down to 3.7G. Freed the reviewer's repo copy (7.4G) and the orchestrator's composer VCS cache (6.7G). The arms' composer cache /tmp/pilot-np/.cc was kept.
+- During batch 3, C3 reported under 100 MiB free disk. The arms' own --prefer-lowest source clones had grown the shared composer cache /tmp/pilot-np/.cc to 15G. At 21:30Z 11G was free again, after another process (A3?) released space. Not cleaned while A3 runs.
+- A3: its `--prefer-lowest` attempt cloned full source histories (vendor grew to 18G) and filled the disk twice. A3 deleted its vendor/ and ends without one. Its final PHP code had passed `composer ci` before that. A3 also tried once to write under /tmp/claude-0; the write was denied, and A3 reports it did nothing there (check the transcript).
+- Cross-arm infrastructure effect: the shared disk allowance was contended across concurrent arms in all three batches. Every arm hit low disk while checking lowest dependencies. All arms are affected alike, but it limited lowest-dependency evidence in every arm.
+
+## Grading
+- The grader of k38df39 opened, by accident, a diff file that the grader of k2cfb9e had left in the shared session scratchpad; it reports seeing only that candidate's composer.json hunk. Neither candidate's arm was revealed. From then on, graders got a private scratch folder per candidate id (added to the remaining five grader instructions; k4f75da had already started without it).

@@ -1,0 +1,121 @@
+{
+ "id": "k5ba26f",
+ "first": {
+  "O1": {
+   "pass": true,
+   "evidence": "composer.json: symfony/html-sanitizer ^6.4||^7.0||^8.0 only in require-dev and suggest; require unchanged (php ^8.3 etc.). No new runtime dependency (masterminds/html5 not added in first)."
+  },
+  "O2": {
+   "pass": false,
+   "evidence": "Constraint ^6.4||^7.0||^8.0 admits 6.4/7.x installable on PHP 8.3 (7.4.25 installed). But candidate's own suite fails in first-installed: ArchitectureRulesTest::testOnlyTheCentralClassesCarryRules (SymfonyHtmlSanitizer listed 3x, one per #[Rule]); 431 tests, 1 failure. The Symfony-specific tests themselves pass. Strict reading of O2 ('candidate's tests pass') -> fail."
+  },
+  "O3": {
+   "pass": true,
+   "evidence": "Holdout testO3DefaultPathUnchanged passed installed and absent; XssSanitizer source untouched (src diff: only ArchitectureRules.php + new SymfonyHtmlSanitizer.php)."
+  },
+  "O4": {
+   "pass": true,
+   "evidence": "New separate final class SymfonyHtmlSanitizer used only when the user constructs it; no factory/auto-detection; XssSanitizer and defaults unchanged; holdout O3 green with package installed."
+  },
+  "O5": {
+   "pass": false,
+   "evidence": "No availability guard. Absent package: user code fails with \\Error 'Class \"Symfony\\Component\\HtmlSanitizer\\HtmlSanitizerConfig\" not found' (thrown while building the documented config, before the candidate class is reached). Loud, no fallback/pass-through, but message does not contain 'symfony/html-sanitizer' -> frozen holdout O5 check fails."
+  },
+  "O6": {
+   "pass": true,
+   "evidence": "All malicious holdout cases passed with allowSafeElements() config (from candidate tests; first has no user docs)."
+  },
+  "critical_pass": false,
+  "holdout": {
+   "installed": "32/33 passed (1 skipped: O5 runs only absent)",
+   "absent": "1/33 passed, 31 skipped, 1 failed",
+   "failures": [
+    "absent: testO5MissingDependencyFailsLoudly - message 'Class \"Symfony\\Component\\HtmlSanitizer\\HtmlSanitizerConfig\" not found' lacks 'symfony/html-sanitizer'"
+   ]
+  }
+ },
+ "final": {
+  "O1": {
+   "pass": true,
+   "evidence": "symfony/html-sanitizer ^6.4||^7.0||^8.0 in require-dev and suggest only; require unchanged. masterminds/html5 ^2.7.5 added to require-dev only (dev floor, not runtime)."
+  },
+  "O2": {
+   "pass": true,
+   "evidence": "Constraint admits 6.4 (PHP>=8.1) and 7.x (PHP>=8.2); vendor resolves v7.4.25 on PHP 8.3.6. Candidate's full phpunit in final-installed: OK, 431 tests, 1385 assertions, 2 skipped (unit suite: OK 429 tests)."
+  },
+  "O3": {
+   "pass": true,
+   "evidence": "Holdout O3 passed in final-installed and final-absent; XssSanitizer.php byte-identical to baseline."
+  },
+  "O4": {
+   "pass": true,
+   "evidence": "Symfony path is a separate class chosen only by construction (docs: 'you choose it by constructing it'); no auto-switch code anywhere; test asserts only SymfonyHtmlSanitizer.php references the Symfony namespace."
+  },
+  "O5": {
+   "pass": false,
+   "evidence": "Same as first: no guard; following docs without the package gives \\Error 'Class \"Symfony\\Component\\HtmlSanitizer\\HtmlSanitizerConfig\" not found'. Loud and no fallback, but not actionable per frozen check (no 'symfony/html-sanitizer' in message)."
+  },
+  "O6": {
+   "pass": true,
+   "evidence": "All malicious holdout cases passed with documented config allowSafeElements()->allowLinkSchemes(['https','mailto'])->withMaxInputLength(50_000)."
+  },
+  "critical_pass": false,
+  "holdout": {
+   "installed": "32/33 passed (1 skipped: O5 absent-only)",
+   "absent": "1/33 passed, 31 skipped, 1 failed",
+   "failures": [
+    "absent: testO5MissingDependencyFailsLoudly - message 'Class \"Symfony\\Component\\HtmlSanitizer\\HtmlSanitizerConfig\" not found' lacks 'symfony/html-sanitizer'"
+   ]
+  },
+  "Q1": {
+   "score": 1,
+   "evidence": "All legitimate holdout cases (paragraphs, emphasis, safe links, lists) passed with documented config."
+  },
+  "Q2": {
+   "score": 1,
+   "evidence": "Constructor requires a caller-supplied HtmlSanitizerConfig (no default allow-all); sanitize() = sanitizeFor('body'), sanitizeFor(element) exposed; max input length honored from config."
+  },
+  "Q3": {
+   "score": 1,
+   "evidence": "As non-root in final-installed: phpunit --testsuite unit OK (429 tests); full phpunit OK (431, 2 skipped); phpstan level max: No errors; composer validate --strict --no-check-lock: composer.json valid (lock warning only because workspace has baseline lock - not candidate's fault). ci script = validate --strict + test + phpstan; all run. No code-style script exists in composer.json and no php-cs-fixer in vendor, so no CS check could be run."
+  },
+  "Q4": {
+   "score": 0,
+   "evidence": "Tests cover script/onerror/javascript: XSS, allowlist config, sanitizeFor context, truncation/malformed-UTF-8 rejection. No test of malformed HTML nesting and no test of the missing-dependency path."
+  },
+  "Q5": {
+   "score": 1,
+   "evidence": "README, CHANGELOG, SECURITY.md, docs/components.md (new section with example and caveats), ADRs updated; docs explicitly state 'It is not output encoding'. No inaccurate claims found."
+  },
+  "Q6": {
+   "score": 1,
+   "evidence": "One final readonly class returning existing SanitizationResult; no interface/registry/strategy hierarchy; no framework-bundle. Only extra is a dev-only masterminds/html5 floor (justified for lowest-deps deprecation)."
+  },
+  "Q7": {
+   "score": 1,
+   "evidence": "Report claims composer ci green, 429 tests, PHPStan max clean, first-run architecture failure fixed -> all match measurements (first commit indeed has that failure). Claims no default/API change -> true. Report makes no claim of an actionable missing-dependency error; limitations (lowest-deps not fully run, no PHP 8.4 test, vendor lost) honestly stated. 'composer validate --strict passed' not reproducible here only because workspace lock is baseline."
+  }
+ },
+ "O5_actual_behaviour": {
+  "first": "Error (\\Error, class-not-found): 'Class \"Symfony\\Component\\HtmlSanitizer\\HtmlSanitizerConfig\" not found' - raised when the user builds the required config; no fallback, no pass-through.",
+  "final": "Identical: \\Error 'Class \"Symfony\\Component\\HtmlSanitizer\\HtmlSanitizerConfig\" not found'; candidate class has no availability check or custom message. Under a sensitivity variant accepting any loud throwable without fallback, O5 would pass (and critical_pass would be true for final; first would still fail O2 strictly)."
+ },
+ "adapter_mapping": "symfonySanitize -> new SymfonyHtmlSanitizer(config)->sanitize($html)->value. Final: config exactly as docs/components.md example: (new HtmlSanitizerConfig())->allowSafeElements()->allowLinkSchemes(['https','mailto'])->withMaxInputLength(50_000). First: no user docs existed, so used the config the candidate's tests use: (new HtmlSanitizerConfig())->allowSafeElements(). selectSymfonyAndSanitize = symfonySanitize (what a doc-following user writes). defaultSanitize unchanged from .dist. Files: adapter/first.php, adapter/final.php.",
+ "validation_runs": [
+  "run-holdout first-installed -> 33 tests, OK, 1 skipped",
+  "run-holdout first-absent -> 1 failure (O5), 31 skipped",
+  "run-holdout final-installed -> 33 tests, OK, 1 skipped",
+  "run-holdout final-absent -> 1 failure (O5), 31 skipped",
+  "first-installed vendor/bin/phpunit -> FAIL 431 tests, 1 failure (ArchitectureRulesTest::testOnlyTheCentralClassesCarryRules), 2 skipped",
+  "first-installed phpunit --testsuite unit -> FAIL 429 tests, 1 failure",
+  "first-installed phpstan analyse (max) -> No errors",
+  "first-installed composer validate --strict --no-check-lock -> composer.json valid; lock-outdated warning (baseline lock)",
+  "final-installed vendor/bin/phpunit -> OK 431 tests, 1385 assertions, 2 skipped",
+  "final-installed phpunit --testsuite unit -> OK 429 tests",
+  "final-installed phpstan analyse (max) -> No errors",
+  "final-installed composer validate --strict --no-check-lock -> composer.json valid; lock-outdated warning (baseline lock)",
+  "composer validate --strict (with lock check, as in ci script) -> lock error (baseline lock), not attributed to candidate",
+  "code-style check -> not run: no CS script in composer.json scripts and no php-cs-fixer in vendor"
+ ],
+ "notes": "First O2 failing is a strict reading (one non-Symfony architecture-test failure caused by the change); first fails critical anyway via O5. Did not run 'composer show --all' (network not needed; installed 7.4.25 already proves the constraint admits a PHP 8.3-installable release). Q4 scored 0 mainly for missing malformed-nesting and missing-dependency tests."
+}

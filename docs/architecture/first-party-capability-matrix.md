@@ -13,6 +13,7 @@ This is the current ownership map for first-party agent behavior. Historical mig
 | Implementation-time simplicity | `voku/agent-skills/coding-simplicity` | Select/project it for coding, bug fixing, and refactoring; do not copy its rules into session bootstrap |
 | PHP static-analysis, testing, security, performance, type, architecture, and runtime-diagnostic guidance | `voku/agent-skills` | Select/project the relevant retained skill; generic framework/language knowledge stays with repository evidence and current semantic-owner documentation |
 | Engineering review lenses | `voku/agent-skills/code-review-*` | Provide exact scope/evidence, select one dominant lens, persist the lens-local result, allow at most one evidence-backed handoff |
+| Developer-facing prose shape for review results, questions and decision requests | `voku/agent-skills/developer-communication` | Reference it as optional from the review skill, reviewer subagents and the decision card guidance; never copy its rules, and never let it shorten status blocks, card fields, commands or evidence |
 | Workflow phases, approval, review gate, learning decision, verify, close | `voku/agent-loop` | Canonical owner |
 | Process/evidence blind-spot review | `voku/agent-loop` | Deterministic lifecycle check, separate from engineering review |
 | Task assumptions, decisions, checkpoints, validation evidence | `voku/agent-session` | Orchestrate through typed package APIs |
@@ -59,7 +60,9 @@ Review-time simplicity is a separate concern: `code-review-simplicity` judges an
 - no remote source is downloaded by `install-assets`;
 - the caller owns source provenance and may pin/check out the source before invocation.
 
-Installed release-set CI pins the merged first-party `voku/agent-skills` revision and proves package workflow skills plus the retained engineering catalog coexist in the projected host roots, including `engineering-codelight`, `coding-simplicity`, `php-static-analysis`, `linux-strace`, and review skills while removed cookbook skills stay absent.
+`voku/agent-loop` requires `voku/agent-skills`. `install-assets` projects only the skills Loop guidance references (`FirstPartyPackageCatalog::AGENT_SKILLS_EXPORTS`: `code-review-*`, `coding-simplicity`, `developer-communication`, `engineering-codelight`, `requirements-interview`) with owner `voku/agent-skills`; `AgentSkillsFirstPartyExportTest` fails when a Loop resource references a skill outside that list. The rest of the catalog is opt-in: `setup wizard` offers it as `agent_skills.optional`, read from the installed package, and `init.json` `agent_skills` selects it. The same skill id from a different path fails closed.
+
+Installed release-set CI uses the locked `voku/agent-skills` package (`vendor/voku/agent-skills/skills` as extra root) and proves package workflow skills plus the retained engineering catalog coexist in the projected host roots, including `engineering-codelight`, `coding-simplicity`, `php-static-analysis`, `linux-strace`, and review skills while removed cookbook skills stay absent.
 
 ## Projection is not runtime behavior
 

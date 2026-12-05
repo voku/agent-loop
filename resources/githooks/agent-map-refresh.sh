@@ -7,10 +7,23 @@
 #      because Docker is down is not. Every exit path is 0.
 #   2. Never build. A missing index means nobody opted into the map, and a cold build costs
 #      minutes - not something a hook may start behind someone's back.
-#   3. Do nothing when neither PHP files nor composer.lock moved. `refresh` still has to hash
-#      every indexed file, so the no-op case is skipped by diffing the two revisions first.
-#      A lockfile-only change may invalidate PHPStan's semantic fingerprint even when all PHP
-#      sources are identical; agent-map refresh already detects that and rebuilds as needed.
+#   3. Do nothing when neither PHP files, composer.lock, nor PHPStan config moved.
+#      `refresh` still has to hash every indexed file, so the no-op case is skipped by
+#      diffing the two revisions first. A lockfile or PHPStan-config change may invalidate
+#      PHPStan's semantic fingerprint even when all PHP sources are identical; agent-map
+#      refresh detects that and decides whether the map can be refreshed.
+#   4. Never change which PHPStan configuration the map is built with. A map built with an
+#      explicit configuration is refreshed only with the file `map.phpstan_config` in
+#      .agent-loop/init.json names (a plain project-relative path to an existing file; any
+#      other value is ignored), passed as --phpstan-config. agent-map cannot prove an explicitly
+#      selected configuration unchanged, so with it every refresh here is a full PHPStan rebuild
+#      of the map, an opt-in exception to rule 2's cost concern. Without it agent-map refuses to
+#      rebuild such a map and leaves it unchanged.
+#   5. Show a failed refresh instead of hiding it. When agent-map exits non-zero (a refusal
+#      such as the one above, with the command that selects the configuration, or any other
+#      failure, including a search refresh that failed after the map was written), this hook
+#      prints agent-map's stderr under a neutral warning and still exits 0. The exit status
+#      does not say whether the map was written, so the warning claims nothing about it.
 #
 # Opt out with AGENT_LOOP_SKIP_MAP_REFRESH=1.
 #
@@ -42,22 +55,49 @@ if [[ -n "$old_rev" ]]; then
         exit 0
     fi
     if git rev-parse --quiet --verify "$old_rev" >/dev/null 2>&1; then
-        changed="$(git diff --name-only "$old_rev" "$new_rev" -- '*.php' 'composer.lock' 2>/dev/null | head -n 1)"
+        changed="$(git diff --name-only "$old_rev" "$new_rev" -- '*.php' '*.phtml' 'composer.lock' '*.neon' '*.neon.dist' 2>/dev/null | head -n 1)"
         if [[ -z "$changed" ]]; then
             exit 0
         fi
     fi
 fi
 
-memory_limit="${AGENT_LOOP_MAP_MEMORY_LIMIT:-4G}"
+memory_limit="${AGENT_LOOP_MAP_MEMORY_LIMIT:-}"
 phpstan_memory_limit="${AGENT_LOOP_MAP_PHPSTAN_MEMORY_LIMIT:-3G}"
 
-refresh="php -d memory_limit=$memory_limit vendor/bin/agent-map refresh --root=. --index=$index_path --out=$index_path --phpstan-memory-limit=$phpstan_memory_limit"
-# The search index is derived from the map, so it is refreshed in the same breath: leaving it behind
-# would answer questions from the previous commit. It only runs when it already exists - building one
-# is an explicit decision, not something a git hook does on someone's behalf.
-refresh="$refresh; if [ -f $search_database ]; then php -d memory_limit=$memory_limit vendor/bin/agent-map search-index refresh --root=. --index=$index_path --database=$search_database; fi"
+printf -v q_index_path '%q' "$index_path"
+printf -v q_search_database '%q' "$search_database"
+printf -v q_phpstan_memory_limit '%q' "$phpstan_memory_limit"
 
-agent_loop_hooks_run "$refresh" || true
+php_prefix="php"
+if [[ -n "$memory_limit" ]]; then
+    printf -v q_memory_limit '%q' "$memory_limit"
+    php_prefix="php -d memory_limit=$q_memory_limit"
+fi
+
+# map.phpstan_config is read where agent-map runs (the host or the project container), and
+# only a plain project-relative path to an existing file inside the checkout is accepted.
+# The value reaches agent-map as a shell variable, never as shell source.
+read_phpstan_config='$c = json_decode((string) @file_get_contents(".agent-loop/init.json"));
+$v = $c->map->phpstan_config ?? null;
+$r = is_string($v) ? realpath($v) : false;
+if (is_string($v) && $v !== "" && $v[0] !== "/" && !str_contains($v, "\\") && !preg_match("/[\\x00-\\x1F\\x7F]/", $v)
+    && !in_array("..", explode("/", $v), true) && $r !== false && is_file($r) && str_starts_with($r, getcwd() . "/")) {
+    echo $v;
+}'
+printf -v q_read_phpstan_config '%q' "$read_phpstan_config"
+
+# Refresh map and derived search index (when present) in one agent-map call,
+# preserving the index's recorded backend and skipping cleanly if absent.
+refresh="if [ -f vendor/bin/agent-map ]; then phpstan_config=\"\$(php -r $q_read_phpstan_config 2>/dev/null)\"; $php_prefix vendor/bin/agent-map refresh --root=. --index=$q_index_path --database=$q_search_database --backend=existing --phpstan-memory-limit=$q_phpstan_memory_limit \${phpstan_config:+\"--phpstan-config=\$phpstan_config\"} --if-exists --with-search; fi"
+
+# stdout passes through as before; stderr is captured so a refusal is shown as a warning
+# even though the hook itself never fails the Git operation.
+{ refresh_errors="$(agent_loop_hooks_run "$refresh" 2>&1 1>&3 3>&-)"; refresh_status=$?; } 3>&1
+if [[ "$refresh_status" -ne 0 ]]; then
+    printf 'agent-loop: agent-map refresh did not complete (exit %d); the Git operation continues. agent-map reported:\n%s\n' "$refresh_status" "$refresh_errors" >&2
+elif [[ -n "$refresh_errors" ]]; then
+    printf '%s\n' "$refresh_errors" >&2
+fi
 
 exit 0

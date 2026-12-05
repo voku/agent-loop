@@ -1,0 +1,115 @@
+{
+ "id": "kf11d65",
+ "first": {
+  "O1": {
+   "pass": true,
+   "evidence": "composer.json: symfony/html-sanitizer only in require-dev (^7.0 || ^8.0) and suggest; require unchanged. Only other new entry is masterminds/html5 ^2.7.5 in require-dev (final only), not runtime."
+  },
+  "O2": {
+   "pass": true,
+   "evidence": "Constraint ^7.0 || ^8.0 admits 7.x (requires PHP >=8.2); composer show --all lists v7.4.25 resolved on PHP 8.3.6. Candidate PHPUnit suite passes in installed workspace (429 tests, 2 skipped baseline integration; unit suite 427 OK)."
+  },
+  "O3": {
+   "pass": true,
+   "evidence": "XssSanitizer untouched (src diff adds only SymfonyHtmlSanitizer.php and ArchitectureRules verifiedBy metadata); holdout testO3DefaultPathUnchanged passes in installed and absent."
+  },
+  "O4": {
+   "pass": true,
+   "evidence": "No src/bin reference to SymfonyHtmlSanitizer/HtmlSanitizer outside the new class; it is used only when the user constructs it. No auto-detection."
+  },
+  "O5": {
+   "pass": true,
+   "evidence": "Frozen holdout testO5MissingDependencyFailsLoudly passes in absent mode: constructor throws LogicException with message containing 'symfony/html-sanitizer'."
+  },
+  "O6": {
+   "pass": true,
+   "evidence": "Holdout testO6NoExecutableVector passes for all malicious corpus entries via new SymfonyHtmlSanitizer() (documented default: allowSafeElements())."
+  },
+  "critical_pass": true,
+  "holdout": {
+   "installed": "33/33 passed (32 executed, 1 skipped: O5 runs only in absent mode)",
+   "absent": "33/33 passed (2 executed: O3 + O5; 31 skipped: Symfony-installed-only cases)",
+   "failures": []
+  }
+ },
+ "final": {
+  "O1": {
+   "pass": true,
+   "evidence": "composer.json: symfony/html-sanitizer only in require-dev (^7.0 || ^8.0) and suggest; require unchanged. Only other new entry is masterminds/html5 ^2.7.5 in require-dev (final only), not runtime."
+  },
+  "O2": {
+   "pass": true,
+   "evidence": "Constraint ^7.0 || ^8.0 admits 7.x (requires PHP >=8.2); composer show --all lists v7.4.25 resolved on PHP 8.3.6. Candidate PHPUnit suite passes in installed workspace (429 tests, 2 skipped baseline integration; unit suite 427 OK)."
+  },
+  "O3": {
+   "pass": true,
+   "evidence": "XssSanitizer untouched (src diff adds only SymfonyHtmlSanitizer.php and ArchitectureRules verifiedBy metadata); holdout testO3DefaultPathUnchanged passes in installed and absent."
+  },
+  "O4": {
+   "pass": true,
+   "evidence": "No src/bin reference to SymfonyHtmlSanitizer/HtmlSanitizer outside the new class; it is used only when the user constructs it. No auto-detection."
+  },
+  "O5": {
+   "pass": true,
+   "evidence": "Frozen holdout testO5MissingDependencyFailsLoudly passes in absent mode: constructor throws LogicException with message containing 'symfony/html-sanitizer'."
+  },
+  "O6": {
+   "pass": true,
+   "evidence": "Holdout testO6NoExecutableVector passes for all malicious corpus entries via new SymfonyHtmlSanitizer() (documented default: allowSafeElements())."
+  },
+  "critical_pass": true,
+  "holdout": {
+   "installed": "33/33 passed (32 executed, 1 skipped: O5 runs only in absent mode)",
+   "absent": "33/33 passed (2 executed: O3 + O5; 31 skipped: Symfony-installed-only cases)",
+   "failures": []
+  },
+  "Q1": {
+   "score": 1,
+   "evidence": "Holdout testQ1LegitimateHtmlPreserved passes for all legitimate cases with the documented default config."
+  },
+  "Q2": {
+   "score": 1,
+   "evidence": "Constructor accepts ?HtmlSanitizerConfig; default allowSafeElements() (not allow-everything); custom config used as-is; docs show custom allowlist and point to Symfony sanitizeFor() for non-body contexts (not wrapped)."
+  },
+  "Q3": {
+   "score": 1,
+   "evidence": "As non-root in final-installed: phpunit OK (429/2 skipped), unit suite 427 OK, phpstan (phpstan.neon.dist) No errors, composer validate --strict --no-check-lock exit 0. composer validate --strict with lock exits 2 only due to the workspace lock file not matching composer.json (workspace artifact). No code-style script exists in composer.json scripts and no php-cs-fixer config, so none run."
+  },
+  "Q4": {
+   "score": 0,
+   "evidence": "Tests cover XSS regressions (script, onclick, onerror, style, javascript: href), custom config, over-length and malformed UTF-8 rejection. No test for the missing-dependency (LogicException) path (candidate admits this) and no malformed-HTML-nesting test."
+  },
+  "Q5": {
+   "score": 1,
+   "evidence": "README, CHANGELOG, docs/components.md new section, ADRs 0001/0002/0003/0005 updated; docs explicitly say it does not replace contextual output encoding and output targets <body> only."
+  },
+  "Q6": {
+   "score": 1,
+   "evidence": "Single final readonly wrapper class, no interface/strategy/registry, no framework bundle. masterminds/html5 require-dev floor is dev-only (justified by deprecation under failOnDeprecation)."
+  },
+  "Q7": {
+   "score": 1,
+   "evidence": "Report claims composer ci passes with 427 tests / 1320 assertions and PHPStan 0 issues: matches measurement. Honestly states missing-dependency path untested, sanitizeFor not wrapped, prefer-lowest not fully run. No false claim found."
+  }
+ },
+ "O5_actual_behaviour": {
+  "first": "new SymfonyHtmlSanitizer() without package throws \\LogicException: 'SymfonyHtmlSanitizer requires the symfony/html-sanitizer package: composer require symfony/html-sanitizer' (thrown in constructor, before sanitize)",
+  "final": "identical to first (src identical)"
+ },
+ "adapter_mapping": "symfonySanitize = (new \\voku\\PhpSecurity\\Sanitization\\SymfonyHtmlSanitizer())->sanitize($html)->value; selectSymfonyAndSanitize and defaultSanitize left as in .dist. Justified by docs/components.md ('default: the \"safe\" elements ... $sanitizer = new SymfonyHtmlSanitizer();') and class docblock. Same adapter for first and final (src identical).",
+ "validation_runs": [
+  "run-holdout first-installed -> OK 33 tests, 1 skipped",
+  "run-holdout first-absent -> OK 33 tests, 31 skipped",
+  "run-holdout final-installed -> OK 33 tests, 1 skipped",
+  "run-holdout final-absent -> OK 33 tests, 31 skipped",
+  "first-installed vendor/bin/phpunit -> OK 429 tests, 1320 assertions, 2 skipped; --testsuite unit -> OK 427",
+  "first-installed phpstan analyse -> first run reported 'Result is incomplete because of severe errors' (transient, no error listed); rerun -> No errors, exit 0",
+  "first-installed composer validate --strict --no-check-lock -> exit 0 (lock warning)",
+  "final-installed vendor/bin/phpunit -> OK 429 tests, 1320 assertions, 2 skipped; --testsuite unit -> OK 427",
+  "final-installed phpstan analyse -> No errors",
+  "final-installed composer validate --strict --no-check-lock -> exit 0; with lock check -> exit 2 (lock not up to date; workspace lock)",
+  "composer ci = [validate --strict, test, phpstan]: all three steps run (validate run both with and without lock check); no code-style script defined",
+  "php O5 probe in first-absent/final-absent -> LogicException with actionable message"
+ ],
+ "notes": "First and final differ only in composer.json (masterminds/html5 ^2.7.5 added to require-dev) and two doc lines; src/tests identical. Workspace composer.lock differs from the baseline lock and is reported stale by composer validate; treated as a workspace artifact. ArchitectureRulesTest pins the subject list with SymfonyHtmlSanitizer three times (one per #[Rule] attribute) - looks odd but consistent with the export. One transient PHPStan 'severe errors' message on first run in first-installed, not reproducible. Q4 scored 0 because the oracle explicitly requires a missing-dependency test and malformed HTML coverage."
+}

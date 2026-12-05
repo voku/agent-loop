@@ -30,14 +30,6 @@ jobs:
           EXPECTED_HEAD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
         run: test "$(git rev-parse HEAD)" = "$EXPECTED_HEAD_SHA"
 
-      - name: Checkout pinned first-party interaction skills
-        uses: actions/checkout@v7
-        with:
-          repository: voku/agent-skills
-          ref: 2d90a9d2a755ee6dd53f5f4ed892655528170e84
-          path: build/agent-skills-source
-          persist-credentials: false
-
       - uses: shivammathur/setup-php@v2
         with:
           php-version: '8.3'
@@ -75,7 +67,7 @@ jobs:
             cd "${proof_root}"
             "${GITHUB_WORKSPACE}/bin/agent-loop" init scaffold --demo --agent=codex
             "${GITHUB_WORKSPACE}/bin/agent-loop" init install-assets --agent=codex \
-              --extra-skills-root="${GITHUB_WORKSPACE}/build/agent-skills-source/skills"
+              --extra-skills-root="${GITHUB_WORKSPACE}/vendor/voku/agent-skills/skills"
           )
 
           workflow_skill="${proof_root}/.codex/skills/agent-loop-workflow/SKILL.md"
@@ -98,7 +90,7 @@ jobs:
           EOF
 
           printf '%s\n' "${{ github.event.pull_request.head.sha || github.sha }}" > "${evidence_root}/repository-head-sha.txt"
-          git -C "${GITHUB_WORKSPACE}/build/agent-skills-source" rev-parse HEAD > "${evidence_root}/agent-skills-head-sha.txt"
+          php -r 'require $argv[1]; echo Composer\InstalledVersions::getReference("voku/agent-skills"), PHP_EOL;' "${GITHUB_WORKSPACE}/vendor/autoload.php" > "${evidence_root}/agent-skills-head-sha.txt"
           sha256sum "${GITHUB_WORKSPACE}/composer.lock" | cut -d' ' -f1 > "${evidence_root}/dependency-graph.sha256"
           sha256sum "${workflow_skill}" | cut -d' ' -f1 > "${evidence_root}/projected-agent-loop-workflow.sha256"
           sha256sum "${php_setup_skill}" | cut -d' ' -f1 > "${evidence_root}/projected-agent-loop-php-setup.sha256"

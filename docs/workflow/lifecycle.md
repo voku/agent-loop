@@ -183,15 +183,55 @@ the wrong content; these cases get host work instead:
   `agent-loop pipeline recover <task-id> --candidate <observed>` command it
   shows (with `--workspace` when one was compared), which reopens build for
   fresh reviews of the reverted content.
-- An in-scope change in an owner checkout that also holds unrelated files outside
-  the scope: recovery would refuse those files, so set them aside or recover from
-  a clean candidate worktree with `--workspace`.
 - A separate candidate worktree changed paths outside the approved scope, next to
   or instead of an in-scope change (`changed_outside_scope`): the host work lists
   those paths and names no recovery, which would refuse them. Revert those paths
   in that worktree, or supersede the Contract with
   `agent-loop workflow plan <task-id> --by <actor> --supersede --add-scope <path>`.
 - The Run already recorded its Learning decision: start a new Contract revision.
+
+### Before a review stage
+
+A candidate can also change after build and pre-review validation accepted it,
+before a review has seen it (#1407). While a Run waits at a review stage
+(also one resumed after a resolved Attention),
+`pipeline status`, `pipeline stage` and `pipeline run` compare the workspace
+that `--workspace` names. Hosts that know the workspace the Run uses should pass
+it to both `status` and `stage`. After `status`, `run` or `submit` with
+`--workspace`, the next `pipeline stage` command carries the same workspace,
+and so does the review submit template of `pipeline stage --workspace`:
+
+- When that workspace no longer holds the governed candidate, `pipeline stage`
+  prints no review prompt and exits non-zero, and `pipeline status` reports
+  `candidate_changed`. Text and JSON of both name the same next step.
+- For an in-scope change (`workspace_candidate` set) the next step is
+  `agent-loop pipeline recover <task-id> --candidate <observed> --workspace <path>`.
+  Recovery reopens build once, as it does at `verify`. A repeated identical
+  recover returns the same reopened build. Pre-review validation and every
+  review stage of the profile then run again for the new candidate.
+- For any other difference (the base, reverted reviewed paths, and in a
+  candidate worktree also paths outside the scope) the next step is host work:
+  restore the candidate in that workspace, or name the workspace that holds it.
+  No recovery is named. In the owner checkout, files outside the scope are not a
+  difference at all; see [Shared owner checkout](#shared-owner-checkout).
+- Recovery at a review stage is refused while Attention is pending, and when the
+  claimed candidate is not the one the workspace holds.
+
+Without `--workspace` nothing is blocked. The owner checkout can differ from a
+Run worktree that still holds the candidate, so a difference there is only a
+`workspace_hint`. The hint asks for the Run's workspace and names no recovery;
+`status` stays `in_progress` and `stage` still prints the prompt. Such a
+candidate is not checked before the review. `verify` stays the last gate, and
+`pipeline submit` of a review stage does not compare the workspace.
+
+An owner checkout that still holds the governed base gets no `workspace_hint`:
+that is the normal worktree setup, where the owner checkout only awaits adoption
+of the Run's candidate. Every other difference still adds the hint. Loop does not
+record where build ran, so in the shared owner-checkout setup an in-scope
+candidate that was reverted or stashed reads the same way and also gets no hint
+at a review stage. `verify` and close still refuse it, but their guidance then
+names a Run worktree that does not exist; restore the candidate in the owner
+checkout, or pass `--workspace`, to compare it before the review.
 
 One case is not a changed candidate at all. After a squash merge, the owner
 checkout's committed `HEAD` can hold every reviewed change next to other
@@ -236,14 +276,57 @@ observation, then the plan's deterministic pre-review validation gate, before a
 build result can advance to review. Correctness review, blind-spot review and
 final deterministic verification then run against the current candidate. Until that pipeline completes, close readiness remains blocked and
 `workflow status` routes to `pipeline status`, ahead of older close-out reports
-or Learning decisions. Out-of-scope or ambiguous changes fail closed; move
-unrelated work to its own worktree before recovering the governed candidate.
+or Learning decisions. Ambiguous changes, and in a candidate worktree changes
+outside the scope, fail closed.
 
-Recovery keeps the exact whole-tree identity. Deterministic `verify` in a shared
-checkout is different: it holds only the approved scope to the candidate, runs
-the declared validation on an export of the accepted tree when other files
-differ outside the scope, and does not cover edits outside the scope.
-See [Verify in a shared checkout](../execution-runner-boundary.md#verify-in-a-shared-checkout).
+### Shared owner checkout
+
+Several tasks can work in one owner checkout at the same time (#1407). There a
+Run's candidate is its approved Contract scope on the governed base, the same
+scoped `CandidateWorkspaceIdentity` tree that pre-review validation and `verify`
+already used. Drift observation, `pipeline recover` and the recovery check under
+the state lock all use it:
+
+- Another task's uncommitted files, or its commit on a descendant of the
+  governed base, neither block nor reopen this Run at `status`, `stage`,
+  `submit`, `recover` or `verify`.
+- When the Run's own scoped files changed next to other tasks' edits, `pipeline
+  recover` reopens build for the scoped candidate only. The other files and the
+  Git index are left exactly as they are, and pre-review validation and every
+  review run again for the new candidate.
+- Deterministic validation compares the candidate before and after the declared
+  commands. A scoped change before validation stops the stage before any command
+  runs and names the recovery. A scoped change while the commands run fails the
+  stage and leaves no PASS and no reuse receipt for it. A change outside the
+  scope while the commands run does not fail the stage; its summary says so,
+  and that command records no reuse receipt, so `verify` executes it again.
+  A reuse receipt binds the whole tree observed just before and just after its
+  command, and `verify` looks a receipt up against the whole tree as it is just
+  before that lookup, so a file another task changed in the meantime makes the
+  command execute instead of being reused. These are observations at those
+  moments, not isolation.
+- When files outside the scope already differ before validation starts, the
+  declared commands run on an export of the accepted tree (tracked files only);
+  see [Verify in a shared checkout](../execution-runner-boundary.md#verify-in-a-shared-checkout).
+
+This is optimistic validation, not isolation:
+
+- Validation that runs in place reads the whole checkout. A change outside the
+  scope while it runs (shared configuration, dependencies, generated files, a
+  sibling test) can influence the result, and Loop cannot tell whether it did.
+  The stage summary only records that such files changed.
+- The comparison runs before and after the commands, not continuously. A
+  scoped change that is reverted before the commands finish is not detected;
+  only a snapshot the commands cannot reach (the export, or a separate
+  worktree) rules that out.
+- The scoped identity covers the approved files, not every input of a
+  validation command. Loop never claims an earlier PASS for changed scoped
+  inputs, but it does not track other inputs either.
+- A dedicated candidate worktree is the isolation option. It keeps whole-tree
+  identity: any change there, inside or outside the scope, is a changed
+  candidate, and a change outside the scope gets host work, not recovery.
+- Final `verify` still re-proves the accepted candidate after its commands and
+  stays the last gate.
 
 ## Finish And Close-Out
 
@@ -283,6 +366,52 @@ the ordinary currentness checks run again, when the Contract revision or digest
 changed after close, a newer Run exists, the Run was retired, its Session is no
 longer done, or the receipt or Learning decision does not bind to the Run id,
 revision, Contract digest and implementation snapshot.
+
+### The Kanban card follows the Run
+
+A task whose id names a card on the project board (`agent-kanban`) has that card
+moved with the governed lifecycle (#1406). The Run, not the card, is the
+authority: the card reflects progress, it neither proves it nor grants approval.
+
+- `enter` moves the card to the active lane (`DOING`), also from `READY`, along
+  the board's permitted transitions only, when it prepares a Run: a new Run, a
+  replacement, or one whose Session or compiled Recall it has to restore. An
+  `enter` that finds the Run already prepared does not touch the board.
+- After a successful close, once the Run's close receipt is persisted and binds
+  the Run, `workflow close` (and `finish`, which closes through it) moves the
+  card to the board's completed state: a `DONE` lane where the board has one,
+  else `VERIFY`, followed by the archive with the disposition `completed` where
+  the board has an archive (agent-kanban's inferred and `board.md` boards have
+  none: there `VERIFY` is the end). The close call alone never archives anything.
+- Repeating it changes nothing more. After a crash between the receipt and the
+  archive, `workflow close <task> --status done` answers `already_closed` and
+  reconciles the card.
+- A board that refuses never changes the closed Run. `workflow close` prints a
+  `[WARN]` line and, where an executable command can finish the card (closing
+  again, or `agent-loop board card archive <id> --disposition=completed` for a
+  card someone else holds on a board with an archive, with `--board=<id>` for a
+  card on a second board), an `[ACTION REQUIRED]`
+  line; its JSON carries the same as `board.warning`, `board.repair_action` and
+  `next_action`. A `finish` that performs the close reports the same: the same
+  lines in its text output and the same `board` object in its JSON (`null`
+  when that `finish` closed nothing, for example on a Run already closed). Its
+  `next_action` becomes the board's repair only when the lifecycle has no step
+  left. A held card on a board without an archive, or a board with no
+  completed state at all, gets the warning only (for a held card it names the
+  release and the close that follows): no command is invented that cannot work.
+  A held card already in its completed lane is left alone without a warning.
+- `workflow status` stays read-only: a completed Run whose default-board card is
+  still short of its completed state (in `VERIFY` too where the board has an
+  archive) is reported as `board.active_after_run_complete`. It names
+  `workflow close` as the repair only for a Run that close reconciles, one with
+  a persisted close receipt and Learning decision, and a card nobody holds; for
+  a held card it names the holder's release first.
+
+Three identities stay apart. The Contract's approver authorises the work.
+`agent-loop` moves the card and is the actor of those moves. The executing
+agent claims and works the card. The synchronisation never creates, changes or
+releases a claim, and it never moves or archives a card that someone else holds
+a live claim on; it names the claim instead.
 
 ## Validation Evidence
 

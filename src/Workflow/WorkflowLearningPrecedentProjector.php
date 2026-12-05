@@ -23,7 +23,11 @@ use voku\AgentRecallCompiler\RecallCompilationBlockedException;
  * briefing renders. Selection, ranking and budget stay Recall's. This is
  * historical precedent, not an instruction, and changes no lifecycle state.
  *
- * @phpstan-type PrecedentItem array{note_id: string, pattern_key: string|null, title: string|null, guidance: string|null, matching_task_files: list<string>}
+ * Each item carries the note's root cause next to its guidance: in the
+ * 2026-12-03 dogfood runs E5c/E5d, agents given a note's title and guidance
+ * reached the correct design 0 of 3 times, and 2 of 3 with the full note.
+ *
+ * @phpstan-type PrecedentItem array{note_id: string, pattern_key: string|null, title: string|null, guidance: string|null, root_cause: string|null, matching_task_files: list<string>}
  * @phpstan-type PrecedentProjection array{source: 'candidate_contract'|'compiled_recall', status: 'selected'|'eligible'|'blocked'|'unavailable', use: 'historical_precedent_not_instruction', message: string, precedents: list<PrecedentItem>}
  */
 final readonly class WorkflowLearningPrecedentProjector
@@ -85,13 +89,66 @@ final readonly class WorkflowLearningPrecedentProjector
     {
         $text = "\nLearning precedent (" . str_replace('_', ' ', $projection['source']) . '): ' . $projection['message'] . "\n";
         foreach ($projection['precedents'] as $precedent) {
-            $text .= '- ' . ($precedent['title'] ?? $precedent['note_id']) . ' [' . $precedent['note_id'] . "]\n";
-            if ($precedent['guidance'] !== null) {
-                $text .= '  ' . $precedent['guidance'] . "\n";
+            $noteId = self::singleLine($precedent['note_id']);
+            $title = $precedent['title'] !== null ? self::singleLine($precedent['title']) : '';
+            $text .= '- ' . ($title !== '' ? $title : $noteId) . ' [' . $noteId . "]\n";
+            $guidance = $precedent['guidance'] !== null ? self::indentContinuation($precedent['guidance']) : '';
+            if ($guidance !== '') {
+                $text .= '  ' . $guidance . "\n";
+            }
+            $rootCause = $precedent['root_cause'] !== null ? self::indentContinuation($precedent['root_cause']) : '';
+            if ($rootCause !== '') {
+                $text .= '  Root cause in the earlier case: ' . $rootCause . "\n";
             }
         }
 
         return $text;
+    }
+
+    /**
+     * Note content keeps its line breaks; indent every non-empty line after the
+     * first so a multi-line guidance or root cause stays inside the precedent's
+     * block. Leading and trailing blank lines are dropped, and a line of only
+     * spaces or tabs becomes an empty line without indent. Empty when nothing is
+     * left, so the caller prints no line for it.
+     */
+    private static function indentContinuation(string $value): string
+    {
+        $lines = array_map(
+            static fn (string $line): string => trim($line, " \t") === '' ? '' : $line,
+            explode("\n", self::normalizeLineBreaks($value)),
+        );
+        while ($lines !== [] && $lines[0] === '') {
+            array_shift($lines);
+        }
+        while ($lines !== [] && $lines[array_key_last($lines)] === '') {
+            array_pop($lines);
+        }
+
+        $text = '';
+        foreach ($lines as $index => $line) {
+            $text .= $index === 0 ? $line : "\n" . ($line === '' ? '' : '  ' . $line);
+        }
+
+        return $text;
+    }
+
+    /**
+     * A title or note id is printed on its precedent's list line, so a run of line
+     * breaks and the spaces around it becomes one space. Empty when only breaks
+     * and spaces are left, so a title falls back to the note id.
+     */
+    private static function singleLine(string $value): string
+    {
+        $value = trim(self::normalizeLineBreaks($value), " \t\n");
+
+        return preg_replace('/[ \t]*\n[\s]*/', ' ', $value) ?? $value;
+    }
+
+    /** CRLF, CR and the Unicode line breaks U+0085, U+2028 and U+2029 become LF; invalid UTF-8 keeps only CRLF and CR normalised. */
+    private static function normalizeLineBreaks(string $value): string
+    {
+        return preg_replace('/\r\n|[\r\x{0085}\x{2028}\x{2029}]/u', "\n", $value) ?? str_replace(["\r\n", "\r"], "\n", $value);
     }
 
     /**
@@ -133,6 +190,7 @@ final readonly class WorkflowLearningPrecedentProjector
                 'pattern_key' => $p->patternKey,
                 'title' => $p->title,
                 'guidance' => $p->guidance,
+                'root_cause' => $p->rootCause,
                 'matching_task_files' => $p->matchingTaskFiles,
             ], $precedents),
         ];

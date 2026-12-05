@@ -144,6 +144,7 @@ final class InitConfigLoaderTest extends TestCase
             'languages_error' => null,
             'paths' => ['src', 'tests', '.source'],
             'paths_error' => null,
+            'phpstan_config' => null,
         ], $config['map']);
         self::assertSame([], $config['warnings']);
 
@@ -160,6 +161,47 @@ final class InitConfigLoaderTest extends TestCase
             self::assertNull($invalidConfig['map']['paths'], json_encode($invalid, JSON_THROW_ON_ERROR));
             self::assertNotNull($invalidConfig['map']['paths_error'], json_encode($invalid, JSON_THROW_ON_ERROR));
             self::assertCount(1, $invalidConfig['warnings'], json_encode($invalid, JSON_THROW_ON_ERROR));
+        }
+    }
+
+    public function testMapPhpStanConfigIsReadAsAnExistingProjectFileAndInvalidValuesAreWarnedAndIgnored(): void
+    {
+        $root = $this->tempDir();
+        mkdir($root . '/.agent-loop', 0o775, true);
+        mkdir($root . '/config', 0o775, true);
+        file_put_contents($root . '/config/phpstan.neon', "parameters:\n  level: 5\n");
+        $path = '.agent-loop/init.json';
+        file_put_contents($root . '/' . $path, json_encode(['map' => ['phpstan_config' => 'config/phpstan.neon']], JSON_THROW_ON_ERROR));
+
+        $config = (new InitConfigLoader($root))->load($path);
+
+        self::assertSame('config/phpstan.neon', $config['map']['phpstan_config']);
+        self::assertNull($config['map']['languages_error']);
+        self::assertNull($config['map']['paths_error']);
+        self::assertSame([], $config['warnings']);
+        self::assertSame('config/phpstan.neon', (new \voku\AgentLoop\ProjectLayout($root))->mapPhpStanConfig());
+
+        $outside = $root . '-outside';
+        mkdir($outside, 0o775, true);
+        file_put_contents($outside . '/phpstan.neon', "parameters:\n  level: 5\n");
+        $this->tempDirs[] = $outside;
+        symlink($outside . '/phpstan.neon', $root . '/outside.neon');
+
+        foreach (['', 7, ['config/phpstan.neon'], '/etc/hosts', $root . '/config/phpstan.neon', '../outside/phpstan.neon',
+            'config/../config/phpstan.neon', 'config\\phpstan.neon', 'config', 'missing.neon', 'outside.neon', null] as $invalid) {
+            $label = json_encode($invalid, JSON_THROW_ON_ERROR);
+            file_put_contents($root . '/' . $path, json_encode(['map' => ['phpstan_config' => $invalid]], JSON_THROW_ON_ERROR));
+            $invalidConfig = (new InitConfigLoader($root))->load($path);
+
+            self::assertNull($invalidConfig['map']['phpstan_config'], $label);
+            self::assertSame([
+                '[WARN] setup config: map.phpstan_config must be a plain project-relative path to an existing file inside the project; the setting is ignored',
+            ], $invalidConfig['warnings'], $label);
+            // Ignored, not fail-closed: the rest of the map settings stay usable.
+            self::assertNull($invalidConfig['map']['languages_error'], $label);
+            self::assertNull($invalidConfig['map']['paths_error'], $label);
+            self::assertNull((new \voku\AgentLoop\ProjectLayout($root))->mapPhpStanConfig(), $label);
+            self::assertSame([], (new \voku\AgentLoop\ProjectLayout($root))->mapPaths(), $label);
         }
     }
 

@@ -27,6 +27,7 @@ final readonly class AttentionResolution
         string $actor,
         string $resolvedAt,
         public ?string $response = null,
+        public ?AttentionKind $attentionKind = null,
     ) {
         $this->attentionId = trim($attentionId);
         $this->taskId = trim($taskId);
@@ -50,10 +51,15 @@ final readonly class AttentionResolution
         }
     }
 
-    /** @return array<string, int|string|null> */
+    /**
+     * `attention_kind` is written only when known; a resolution recorded before
+     * the kind was kept has none and still loads.
+     *
+     * @return array<string, int|string|null>
+     */
     public function toArray(): array
     {
-        return [
+        $data = [
             'schema_version' => '1.0',
             'kind' => 'execution_attention_resolution',
             'attention_id' => $this->attentionId,
@@ -67,5 +73,10 @@ final readonly class AttentionResolution
             'resolved_at' => $this->resolvedAt,
             'response' => $this->response,
         ];
+        if ($this->attentionKind !== null) {
+            $data['attention_kind'] = $this->attentionKind->value;
+        }
+
+        return $data;
     }
 }

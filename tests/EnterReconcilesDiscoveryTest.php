@@ -115,8 +115,10 @@ final class EnterReconcilesDiscoveryTest extends TestCase
         file_put_contents(
             $this->mapIndex(),
             str_replace(
-                'simple-php-code-parser+structural-only',
-                'simple-php-code-parser+phpstan',
+                // A real default PHPStan build records the default configuration in its fingerprint;
+                // agent-map 0.26.2 refuses to refresh a PHPStan map whose configuration is unknown.
+                ['simple-php-code-parser+structural-only', '"phpstan_config_sha256":"sha256:none"'],
+                ['simple-php-code-parser+phpstan', '"phpstan_config_sha256":"sha256:' . hash('sha256', 'default-level-0') . '"'],
                 $previous,
             ),
         );
@@ -143,8 +145,10 @@ final class EnterReconcilesDiscoveryTest extends TestCase
         file_put_contents(
             $this->mapIndex(),
             str_replace(
-                'simple-php-code-parser+structural-only',
-                'simple-php-code-parser+phpstan',
+                // A real default PHPStan build records the default configuration in its fingerprint;
+                // agent-map 0.26.2 refuses to refresh a PHPStan map whose configuration is unknown.
+                ['simple-php-code-parser+structural-only', '"phpstan_config_sha256":"sha256:none"'],
+                ['simple-php-code-parser+phpstan', '"phpstan_config_sha256":"sha256:' . hash('sha256', 'default-level-0') . '"'],
                 $mapJson,
             ),
         );

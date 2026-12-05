@@ -52,6 +52,11 @@ file_put_contents(
     implode(' ', $argv) . "\n",
     FILE_APPEND,
 );
+// The arguments as separate values, so a test can see exactly what agent-map received.
+file_put_contents((string) getenv('MAP_HOOK_TEST_LOG') . '.json', json_encode(array_slice($argv, 1)));
+fwrite(STDOUT, (string) getenv('MAP_HOOK_TEST_STDOUT'));
+fwrite(STDERR, (string) getenv('MAP_HOOK_TEST_STDERR'));
+exit((int) getenv('MAP_HOOK_TEST_EXIT'));
 PHP);
         file_put_contents($this->root . '/src/Example.php', "<?php\nclass Example {}\n");
         file_put_contents($this->root . '/composer.lock', '{"packages":[]}' . "\n");
@@ -98,6 +103,58 @@ PHP);
         self::assertSame(1, $this->refreshCount());
     }
 
+    public function testPhtmlAndPhpStanConfigTransitionsTriggerRefresh(): void
+    {
+        $old = $this->revision();
+        file_put_contents($this->root . '/src/view.phtml', "<div><?= 'hi' ?></div>\n");
+        $this->commit('phtml template change');
+
+        self::assertSame(0, $this->runHook($old, $this->revision()));
+        self::assertSame(1, $this->refreshCount());
+
+        $beforeNeon = $this->revision();
+        file_put_contents($this->root . '/phpstan.neon.dist', "parameters:\n  level: 8\n");
+        $this->commit('phpstan config change');
+
+        self::assertSame(0, $this->runHook($beforeNeon, $this->revision()));
+        self::assertSame(2, $this->refreshCount());
+
+        $beforeNested = $this->revision();
+        mkdir($this->root . '/config');
+        file_put_contents($this->root . '/config/phpstan.neon', "parameters:\n  level: 7\n");
+        $this->commit('nested phpstan config change');
+
+        self::assertSame(0, $this->runHook($beforeNested, $this->revision()));
+        self::assertSame(3, $this->refreshCount());
+    }
+
+    public function testPathsWithSpacesAreQuotedForRefreshAndSearch(): void
+    {
+        mkdir($this->root . '/map dir', 0o775, true);
+        $index = 'map dir/php symbols.json';
+        $database = 'map dir/search db.sqlite';
+        file_put_contents($this->root . '/' . $index, "{}\n");
+        file_put_contents($this->root . '/' . $database, "");
+
+        $old = $this->revision();
+        file_put_contents($this->root . '/src/Example.php', "<?php\nclass Example { public function spaced(): void {} }\n");
+        $this->commit('spaced path change');
+
+        self::assertSame(0, $this->runHook($old, $this->revision(), [
+            'AGENT_LOOP_MAP_INDEX' => $index,
+            'AGENT_LOOP_MAP_SEARCH_DATABASE' => $database,
+        ]));
+
+        $lines = file($this->logPath, FILE_IGNORE_NEW_LINES | FILE_SKIP_EMPTY_LINES);
+        self::assertIsArray($lines);
+        self::assertCount(1, $lines);
+        self::assertStringContainsString('--index=' . $index, $lines[0]);
+        self::assertStringContainsString('--database=' . $database, $lines[0]);
+        self::assertStringContainsString('--if-exists', $lines[0]);
+        self::assertStringContainsString('--with-search', $lines[0]);
+        self::assertStringContainsString('--backend=existing', $lines[0]);
+    }
+
     public function testUnrelatedOnlyTransitionDoesNotRefresh(): void
     {
         $old = $this->revision();
@@ -125,6 +182,146 @@ PHP);
 
         self::assertSame(0, $this->runHook($old, $this->revision()));
         self::assertSame(0, $this->refreshCount());
+    }
+
+    public function testContainerRuntimeIsSelectedWhenVendorIsAbsentOnHost(): void
+    {
+        $old = $this->revision();
+        file_put_contents($this->root . '/src/Example.php', "<?php\nclass Example { public function go(): void {} }\n");
+        $this->commit('change PHP source');
+        unlink($this->root . '/vendor/bin/agent-map');
+        mkdir($this->root . '/fake-bin');
+        file_put_contents($this->root . '/fake-bin/docker', <<<'SH'
+#!/usr/bin/env bash
+if [[ "$1 $2" == 'compose ps' ]]; then
+    echo container
+elif [[ "$1 $2" == 'compose exec' ]]; then
+    printf '%s\n' "$*" >> "$MAP_HOOK_TEST_LOG"
+fi
+SH);
+        chmod($this->root . '/fake-bin/docker', 0o755);
+        file_put_contents($this->root . '/.githooks/lib/agent-loop-hooks.env', "AGENT_LOOP_CONTAINER_SERVICE='php'\nAGENT_LOOP_CONTAINER_WORKDIR='/container/project'\n");
+
+        self::assertSame(0, $this->runHook($old, $this->revision(), ['PATH' => $this->root . '/fake-bin:' . getenv('PATH')]));
+        self::assertStringContainsString('compose exec', (string) file_get_contents($this->logPath));
+        self::assertStringContainsString('vendor/bin/agent-map refresh', (string) file_get_contents($this->logPath));
+    }
+
+    public function testDeclaredPhpStanConfigIsPassedAsOneArgument(): void
+    {
+        mkdir($this->root . '/config dir', 0o775, true);
+        $configuration = 'config dir/phpstan $(touch pwned) ;x.neon';
+        file_put_contents($this->root . '/' . $configuration, "parameters:\n  level: 5\n");
+        $this->declarePhpStanConfig($configuration);
+        $old = $this->revision();
+        file_put_contents($this->root . '/src/Example.php', "<?php\nclass Example { public function configured(): void {} }\n");
+        $this->commit('change PHP source');
+
+        $result = $this->runHookWithOutput($old, $this->revision());
+
+        self::assertSame(0, $result['exit']);
+        self::assertSame(1, $this->refreshCount());
+        self::assertContains('--phpstan-config=' . $configuration, $this->refreshArguments());
+        self::assertFileDoesNotExist($this->root . '/pwned');
+        self::assertSame('', $result['stderr']);
+    }
+
+    public function testInvalidDeclaredPhpStanConfigIsIgnored(): void
+    {
+        $outside = $this->root . '-outside.neon';
+        file_put_contents($outside, "parameters:\n  level: 5\n");
+        symlink($outside, $this->root . '/outside.neon');
+        mkdir($this->root . '/config', 0o775, true);
+        file_put_contents($this->root . '/config/phpstan.neon', "parameters:\n  level: 5\n");
+        try {
+            foreach (['', 'missing.neon', $this->root . '/config/phpstan.neon', '../outside.neon', 'config/../config/phpstan.neon',
+                'config\\phpstan.neon', 'config', 'outside.neon', ['config/phpstan.neon'], 7] as $invalid) {
+                $this->declarePhpStanConfig($invalid);
+                $old = $this->revision();
+                file_put_contents($this->root . '/src/Example.php', "<?php\nclass Example { public function v" . bin2hex(random_bytes(3)) . "(): void {} }\n");
+                $this->commit('change PHP source');
+
+                self::assertSame(0, $this->runHook($old, $this->revision()));
+                foreach ($this->refreshArguments() as $argument) {
+                    self::assertStringStartsNotWith('--phpstan-config', $argument, json_encode($invalid, JSON_THROW_ON_ERROR));
+                }
+            }
+        } finally {
+            unlink($outside);
+        }
+    }
+
+    public function testRefusedRefreshIsReportedAsAWarningAndStillExitsZero(): void
+    {
+        $refusal = "Cannot refresh .agent-loop/map/php-symbols.json without --phpstan-config: the map was built with the PHPStan configuration config/custom.neon.\n"
+            . "  agent-map refresh --root=. --index=.agent-loop/map/php-symbols.json --backend=phpstan --phpstan-config=config/custom.neon\n";
+        $before = (string) file_get_contents($this->root . '/.agent-loop/map/php-symbols.json');
+        $old = $this->revision();
+        file_put_contents($this->root . '/src/Example.php', "<?php\nclass Example { public function refused(): void {} }\n");
+        $this->commit('change PHP source');
+
+        $result = $this->runHookWithOutput($old, $this->revision(), [
+            'MAP_HOOK_TEST_STDERR' => $refusal,
+            'MAP_HOOK_TEST_EXIT' => '1',
+        ]);
+
+        self::assertSame(0, $result['exit']);
+        self::assertSame(1, $this->refreshCount());
+        self::assertSame(
+            "agent-loop: agent-map refresh did not complete (exit 1); the Git operation continues. agent-map reported:\n" . $refusal,
+            $result['stderr'],
+        );
+        self::assertSame('', $result['stdout']);
+        self::assertSame($before, file_get_contents($this->root . '/.agent-loop/map/php-symbols.json'));
+    }
+
+    public function testAFailureAfterTheMapWasWrittenIsNotReportedAsAnUnchangedMap(): void
+    {
+        // agent-map `refresh --with-search` writes the refreshed map, then exits 1 when only the
+        // search refresh fails: the hook must not claim that the map was left unchanged.
+        $old = $this->revision();
+        file_put_contents($this->root . '/src/Example.php', "<?php\nclass Example { public function searched(): void {} }\n");
+        $this->commit('change PHP source');
+
+        $result = $this->runHookWithOutput($old, $this->revision(), [
+            'MAP_HOOK_TEST_STDOUT' => "Refreshed 1 changed and dropped 0 removed file(s)\n",
+            'MAP_HOOK_TEST_STDERR' => "[FAIL] search index stale\n",
+            'MAP_HOOK_TEST_EXIT' => '1',
+        ]);
+
+        self::assertSame(0, $result['exit']);
+        self::assertSame("Refreshed 1 changed and dropped 0 removed file(s)\n", $result['stdout']);
+        self::assertSame(
+            "agent-loop: agent-map refresh did not complete (exit 1); the Git operation continues. agent-map reported:\n[FAIL] search index stale\n",
+            $result['stderr'],
+        );
+        self::assertStringNotContainsString('unchanged', $result['stderr']);
+    }
+
+    public function testSuccessfulRefreshOutputIsPassedThroughUnchanged(): void
+    {
+        $old = $this->revision();
+        file_put_contents($this->root . '/src/Example.php', "<?php\nclass Example { public function quiet(): void {} }\n");
+        $this->commit('change PHP source');
+
+        $result = $this->runHookWithOutput($old, $this->revision(), [
+            'MAP_HOOK_TEST_STDOUT' => "Refreshed 1 changed and dropped 0 removed file(s)\n",
+            'MAP_HOOK_TEST_STDERR' => "a note on stderr\n",
+        ]);
+
+        self::assertSame(0, $result['exit']);
+        self::assertSame("Refreshed 1 changed and dropped 0 removed file(s)\n", $result['stdout']);
+        self::assertSame("a note on stderr\n", $result['stderr']);
+        self::assertSame([
+            'refresh',
+            '--root=.',
+            '--index=.agent-loop/map/php-symbols.json',
+            '--database=.agent-loop/map/search.sqlite',
+            '--backend=existing',
+            '--phpstan-memory-limit=3G',
+            '--if-exists',
+            '--with-search',
+        ], $this->refreshArguments(), 'without map.phpstan_config the refresh keeps its arguments');
     }
 
     public function testOptOutSkipsLockOnlyRefresh(): void
@@ -172,6 +369,37 @@ PHP);
         return $result['exit'];
     }
 
+    /** @param string|int|list<string> $configuration */
+    private function declarePhpStanConfig(string|int|array $configuration): void
+    {
+        file_put_contents(
+            $this->root . '/.agent-loop/init.json',
+            json_encode(['map' => ['phpstan_config' => $configuration]], JSON_THROW_ON_ERROR),
+        );
+    }
+
+    /** @return list<string> the arguments of the last agent-map call */
+    private function refreshArguments(): array
+    {
+        $json = file_get_contents($this->logPath . '.json');
+        self::assertIsString($json);
+        $arguments = json_decode($json, true, 512, JSON_THROW_ON_ERROR);
+        self::assertIsArray($arguments);
+        $strings = array_values(array_filter($arguments, is_string(...)));
+        self::assertCount(count($arguments), $strings);
+
+        return $strings;
+    }
+
+    /**
+     * @param array<string, string> $environment
+     * @return array{exit: int, stdout: string, stderr: string}
+     */
+    private function runHookWithOutput(string $old, string $new, array $environment = []): array
+    {
+        return $this->command(['bash', $this->root . '/.githooks/agent-map-refresh.sh', $old, $new], $environment);
+    }
+
     private function refreshCount(): int
     {
         if (!is_file($this->logPath)) {
@@ -183,6 +411,9 @@ PHP);
         foreach ($lines as $line) {
             self::assertStringContainsString(' refresh ', $line);
             self::assertStringContainsString('--index=.agent-loop/map/php-symbols.json', $line);
+            self::assertStringContainsString('--if-exists', $line);
+            self::assertStringContainsString('--with-search', $line);
+            self::assertStringContainsString('--backend=existing', $line);
         }
 
         return count($lines);
@@ -201,6 +432,9 @@ PHP);
         $env['AGENT_LOOP_CONTAINER_IMAGE'] = '';
         $env['AGENT_LOOP_CONTAINER_SERVICE'] = '';
         $env['AGENT_LOOP_SKIP_MAP_REFRESH'] = '0';
+        $env['MAP_HOOK_TEST_STDOUT'] = '';
+        $env['MAP_HOOK_TEST_STDERR'] = '';
+        $env['MAP_HOOK_TEST_EXIT'] = '0';
         foreach ($environment as $key => $value) {
             $env[$key] = $value;
         }

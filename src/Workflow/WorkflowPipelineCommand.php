@@ -154,6 +154,7 @@ final readonly class WorkflowPipelineCommand
         $nextAction = "agent-loop pipeline stage " . $taskId;
 
         [$recoveryCandidate, $driftHostWork] = $this->driftRoute($gateway, $taskId, $projection, OptionTokens::value($tokens, 'workspace'));
+        $workspaceHint = $this->workspaceHint($gateway, $taskId, $projection, OptionTokens::value($tokens, 'workspace'));
         if ($recoveryCandidate !== null) {
             $statusStr = "candidate_changed";
             $nextActionKind = RunPolicyEvaluation::KIND_COMMAND;
@@ -176,6 +177,8 @@ final readonly class WorkflowPipelineCommand
         } elseif ($currentStageKind === ExecutionStageKind::DETERMINISTIC->value) {
             $nextActionKind = RunPolicyEvaluation::KIND_COMMAND_TEMPLATE;
             $nextAction = "agent-loop pipeline run " . $taskId . ' --workspace "<workspace-with-candidate>"';
+        } else {
+            $nextAction = $this->stageCommand($gateway, $taskId, OptionTokens::value($tokens, 'workspace'));
         }
 
         $contextGuidance = $contextPolicy === "fresh_required" && $projection->attention === null
@@ -199,6 +202,7 @@ final readonly class WorkflowPipelineCommand
             "attempt" => $projection->currentAttempt,
             "candidate_revision" => $projection->candidateRevision,
             "workspace_candidate" => $recoveryCandidate,
+            "workspace_hint" => $workspaceHint,
             "validation_failure" => $repairFeedback,
             "attention" => $projection->attention?->toArray(),
             "handoffs_count" => count($projection->handoffs),
@@ -233,6 +237,9 @@ final readonly class WorkflowPipelineCommand
             }
             foreach ($observations as $observation) {
                 echo "Review observation: " . $observation . "\n";
+            }
+            if ($workspaceHint !== null) {
+                echo "Hint: " . $workspaceHint . "\n";
             }
             echo "Next: " . $nextAction . "\n";
         }
@@ -279,6 +286,18 @@ final readonly class WorkflowPipelineCommand
             throw new RuntimeException("No current execution stage available.");
         }
 
+        $candidateWorkspace = OptionTokens::value($tokens, 'workspace');
+        $namedReviewWorkspace = $candidateWorkspace !== null && $gateway->waitsAtReviewStage($taskId) ? $candidateWorkspace : null;
+        if ($namedReviewWorkspace !== null) {
+            // A named workspace that no longer holds the governed candidate would
+            // spend the review on content no stage accepted (#1407).
+            [$recoveryCandidate, $driftHostWork] = $this->driftRoute($gateway, $taskId, $projection, $candidateWorkspace);
+            if ($recoveryCandidate !== null || $driftHostWork !== null) {
+                return $this->refuseDriftedStage($taskId, $currentStageId, $projection, $candidateWorkspace, $recoveryCandidate, $driftHostWork, $format);
+            }
+        }
+        $workspaceHint = $this->workspaceHint($gateway, $taskId, $projection, $candidateWorkspace);
+
         $bundle = $gateway->prepareStage($taskId, $currentStageId);
         $acceptedOutcomes = array_map(static fn (StageOutcome $o): string => $o->value, $bundle->acceptedOutcomes);
 
@@ -309,7 +328,9 @@ final readonly class WorkflowPipelineCommand
                 $outcomeArgument,
                 $bundle->contextIdRequired ? ' --context-id "<host-context-id>"' : '',
                 $bundle->mayMutate ? ' --workspace "<workspace-with-edits>"' : '',
-                $artifactArguments,
+                // A review submit ignores the workspace for the candidate; it carries it so the
+                // next review stage it names compares the same workspace again (#1407).
+                $artifactArguments . ($namedReviewWorkspace === null ? '' : ' --workspace ' . escapeshellarg($namedReviewWorkspace)),
             );
 
         $payload = [
@@ -330,6 +351,7 @@ final readonly class WorkflowPipelineCommand
             "prior_handoff" => $bundle->priorHandoff?->toArray(),
             "completion_marker" => $bundle->completionMarker,
             "prompt" => $bundle->prompt,
+            "workspace_hint" => $workspaceHint,
             "next_action" => $nextAction,
             "next_action_kind" => $bundle->kind === ExecutionStageKind::DETERMINISTIC
                 ? RunPolicyEvaluation::KIND_COMMAND_TEMPLATE
@@ -352,6 +374,9 @@ final readonly class WorkflowPipelineCommand
             }
             echo "\n--- Stage Prompt ---\n";
             echo $bundle->prompt . "\n";
+            if ($workspaceHint !== null) {
+                echo "\nHint: " . $workspaceHint . "\n";
+            }
             echo "\nNext: " . $nextAction . "\n";
         }
 
@@ -529,7 +554,7 @@ final readonly class WorkflowPipelineCommand
             $plan = (new ExecutionPlanStore($this->rootPath))->load($taskId);
             $nextStage = $plan->stage($newProjection->currentStageId);
             if ($nextStage->kind === ExecutionStageKind::DETERMINISTIC) {
-                $newProjection = $gateway->runDeterministicStage($taskId, $nextStage->id, $candidateWorkspace);
+                $newProjection = $this->runDeterministicStage($gateway, $taskId, $nextStage->id, $candidateWorkspace);
             }
         }
 
@@ -663,6 +688,9 @@ final readonly class WorkflowPipelineCommand
     private function driftHostWork(array $observation, string $taskId, ExecutionProjection $projection, ?string $candidateWorkspace): ?string
     {
         [$kind, $observed] = $observation;
+        if (!$projection->complete() && $projection->currentStageId !== 'verify') {
+            return $this->reviewDriftHostWork($kind, $observed, $taskId, $projection, (string) $candidateWorkspace);
+        }
         if (!$projection->complete() && $kind === 'awaiting_adoption') {
             // At verify, a workspace that still holds the base is not where the
             // reviewed candidate lives; name the worktree, never a recovery.
@@ -674,6 +702,110 @@ final readonly class WorkflowPipelineCommand
         }
 
         return WorkflowCloseReadinessInspector::driftGuidance($kind, $observed, $taskId, $projection->candidateRevision, $candidateWorkspace);
+    }
+
+    /**
+     * Drift found before a review stage starts that recovery cannot take (#1407): name
+     * the candidate to restore or the workspace to name instead, never a new recovery
+     * route for foreign files, reverts or out-of-scope paths.
+     */
+    private function reviewDriftHostWork(string $kind, ?string $observed, string $taskId, ExecutionProjection $projection, string $candidateWorkspace): ?string
+    {
+        if (in_array($kind, ['none', 'unchanged', 'changed'], true)) {
+            return null;
+        }
+        $difference = match ($kind) {
+            'awaiting_adoption' => 'still holds the base on the compared paths',
+            'changed_outside_scope' => 'changed paths outside the approved scope (' . $observed . ')',
+            'reverts_reviewed_paths' => 'holds base content again on a path the candidate changed',
+            'changed_with_foreign_files' => 'changed the approved scope and also holds changes outside it',
+            default => 'holds other content',
+        };
+
+        return sprintf(
+            'the workspace %s %s, not the governed candidate %s, so stage %s does not start; restore that candidate there, or name the workspace that holds it: agent-loop pipeline stage %s --workspace <that workspace>',
+            escapeshellarg($candidateWorkspace),
+            $difference,
+            $projection->candidateRevision,
+            (string) $projection->currentStageId,
+            $taskId,
+        );
+    }
+
+    /**
+     * Without a named workspace the owner checkout proves nothing about the Run's own
+     * worktree (#1407), so a difference there is only a hint asking for that workspace:
+     * no status change, no recovery and no blocked review. An owner checkout that still
+     * holds the governed base only awaits adoption of the Run's worktree candidate, the
+     * normal worktree setup, so it gets no hint either.
+     */
+    private function workspaceHint(ExecutionGateway $gateway, string $taskId, ExecutionProjection $projection, ?string $candidateWorkspace): ?string
+    {
+        if ($candidateWorkspace !== null || $projection->complete() || $projection->attention !== null
+            || $projection->currentStageId === 'verify' || !$gateway->waitsAtReviewStage($taskId)) {
+            return null;
+        }
+        $check = 'Name it to check it: agent-loop pipeline status ' . $taskId . ' --workspace <run-workspace>';
+        try {
+            [$kind] = $gateway->observeCandidateDrift($taskId);
+        } catch (RuntimeException $exception) {
+            // Advisory only: an owner checkout that cannot be compared (for example a
+            // missing base) must not stop a review that this check never governed,
+            // but the failed comparison is shown, not hidden.
+            return 'the owner checkout could not be compared with the governed candidate ' . $projection->candidateRevision
+                . ' (' . $exception->getMessage() . '); the workspace the Run uses was not compared either. ' . $check;
+        }
+        if (in_array($kind, ['none', 'unchanged', 'awaiting_adoption'], true)) {
+            return null;
+        }
+
+        return 'the owner checkout does not hold the governed candidate ' . $projection->candidateRevision
+            . '. This does not show whether the workspace the Run uses changed: that workspace was not compared. ' . $check;
+    }
+
+    /**
+     * The next `pipeline stage` command. At a review stage it keeps a workspace the host
+     * already named, so following next_action compares that workspace again instead of
+     * falling back to the owner-checkout hint (#1407).
+     */
+    private function stageCommand(ExecutionGateway $gateway, string $taskId, ?string $candidateWorkspace): string
+    {
+        $command = 'agent-loop pipeline stage ' . $taskId;
+
+        return $candidateWorkspace !== null && $gateway->waitsAtReviewStage($taskId)
+            ? $command . ' --workspace ' . escapeshellarg($candidateWorkspace)
+            : $command;
+    }
+
+    private function refuseDriftedStage(string $taskId, string $stageId, ExecutionProjection $projection, string $candidateWorkspace, ?string $recoveryCandidate, ?string $driftHostWork, string $format): int
+    {
+        $nextAction = $recoveryCandidate !== null ? $this->recoverCommand($taskId, $recoveryCandidate, $candidateWorkspace) : (string) $driftHostWork;
+        $nextActionKind = $recoveryCandidate !== null ? RunPolicyEvaluation::KIND_COMMAND : RunPolicyEvaluation::KIND_HOST_WORK;
+        $message = sprintf(
+            'the workspace %s no longer holds the governed candidate %s; stage %s is not handed out.',
+            escapeshellarg($candidateWorkspace),
+            $projection->candidateRevision,
+            $stageId,
+        );
+        if ($format === "json") {
+            echo json_encode([
+                "schema_version" => "1.0",
+                "command" => "pipeline stage",
+                "task_id" => $taskId,
+                "status" => "candidate_changed",
+                "stage_id" => $stageId,
+                "message" => $message,
+                "candidate_revision" => $projection->candidateRevision,
+                "workspace_candidate" => $recoveryCandidate,
+                "next_action" => $nextAction,
+                "next_action_kind" => $nextActionKind,
+            ], JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES | JSON_THROW_ON_ERROR) . "\n";
+        } else {
+            echo "[FAIL] pipeline stage: " . $message . "\n";
+            echo "Next: " . $nextAction . "\n";
+        }
+
+        return 1;
     }
 
     /**
@@ -696,10 +828,12 @@ final readonly class WorkflowPipelineCommand
         if ($projection->attention !== null) {
             return ['none', null];
         }
-        // While a Run waits at verify the candidate may live in a separate
-        // worktree, so only an explicit workspace says where to compare. A
+        // While a Run waits at verify or at a review stage the candidate may live
+        // in a separate worktree, so only an explicit workspace says where to
+        // compare; the owner checkout alone gets a hint (workspaceHint()). A
         // completed Run closes in the owner checkout, which is compared by default.
-        if (!$projection->complete() && ($projection->currentStageId !== 'verify' || $candidateWorkspace === null)) {
+        if (!$projection->complete() && ($candidateWorkspace === null
+            || ($projection->currentStageId !== 'verify' && !$gateway->waitsAtReviewStage($taskId)))) {
             return ['none', null];
         }
 
@@ -804,15 +938,17 @@ final readonly class WorkflowPipelineCommand
     }
 
     /**
-     * A bare `pipeline run` at verify compares the owner checkout, and a candidate that lives elsewhere or
-     * changed there failed with only CANDIDATE_MISMATCH. The failure stays a failure; it now names the routes.
+     * A bare `pipeline run` (or `submit --auto-verify`) at verify compares the owner checkout, and a candidate that
+     * lives elsewhere or changed there failed with only CANDIDATE_MISMATCH. The failure stays a failure; it now names the routes.
      */
     private function runDeterministicStage(ExecutionGateway $gateway, string $taskId, string $stageId, ?string $candidateWorkspace): ExecutionProjection
     {
         try {
             return $gateway->runDeterministicStage($taskId, $stageId, $candidateWorkspace);
         } catch (RuntimeException $exception) {
-            if ($candidateWorkspace !== null || $stageId !== 'verify' || !str_starts_with($exception->getMessage(), 'CANDIDATE_MISMATCH:')) {
+            // Only a workspace that holds another tree than the candidate is a candidate living elsewhere; other
+            // mismatches (a validation command that edited the candidate) get no worktree hint.
+            if ($candidateWorkspace !== null || $stageId !== 'verify' || !str_starts_with($exception->getMessage(), 'CANDIDATE_MISMATCH: verify workspace ') || !str_contains($exception->getMessage(), ' holds git-tree-v1:')) {
                 throw $exception;
             }
 
@@ -889,7 +1025,7 @@ final readonly class WorkflowPipelineCommand
                     $nextActionKind = RunPolicyEvaluation::KIND_COMMAND;
                 }
             } else {
-                $nextAction = "agent-loop pipeline stage " . $taskId;
+                $nextAction = $this->stageCommand(new ExecutionGateway($this->rootPath), $taskId, $candidateWorkspace);
                 $nextActionKind = RunPolicyEvaluation::KIND_HOST_WORK;
             }
         }
@@ -1007,8 +1143,8 @@ final readonly class WorkflowPipelineCommand
     {
         echo <<<TXT
 Usage:
-  agent-loop pipeline status <task-id> [--format text|json]
-  agent-loop pipeline stage <task-id> [--format text|json]
+  agent-loop pipeline status <task-id> [--workspace <path>] [--format text|json]
+  agent-loop pipeline stage <task-id> [--workspace <path>] [--format text|json]
   agent-loop pipeline run <task-id> [--profile surgical|standard|hardened] [--by <actor>] [--workspace <path>] [--auto-verify] [--format text|json]
   agent-loop pipeline submit <task-id> --outcome <completed|pass|changes_required|blocked|needs_clarification|failed> [--summary "<text>"] [--candidate <rev>] [--context-id <opaque-id>] [--artifact <path|deleted-file:path>] [--artifacts-file <path>] [--exclude-artifact <path>=<reason>] [--observation "<non-blocking review finding>" ...] [--auto-verify] [--workspace <path>] [--format text|json]
   agent-loop pipeline recover <task-id> --candidate <content-addressed-revision> [--workspace <path>] [--format text|json]

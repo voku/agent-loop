@@ -17,6 +17,7 @@ use voku\AgentMap\Index\IndexWriter;
 use voku\AgentMap\IO\PhpFileFinder;
 use voku\AgentMap\IO\SourceLanguage;
 use voku\AgentMap\MapArtifactPaths;
+use voku\AgentMap\Prepare\MapPreparationService;
 
 /**
  * Loop's map preparation using a project's declared languages and `map.paths` scope.
@@ -25,22 +26,55 @@ use voku\AgentMap\MapArtifactPaths;
  * map is stale. Its incremental `prepare`/`refresh` cover PHP-only maps and refuse every other
  * one, so wherever Loop would refresh such a map it asks the owner for a full build instead,
  * through `AgentMapBuilder::forLanguages()`. Nothing here parses source or decides currentness.
+ *
+ * A PHPStan map built on an explicit configuration is rebuilt only with the configuration the
+ * project selected (`map.phpstan_config`); without one the build refuses instead of replacing it
+ * with a map built on PHPStan's default configuration. Loop never selects a configuration itself.
  */
 final readonly class ProjectMapBuilder
 {
     /**
      * @param list<string> $languages agent-map `SourceLanguage` names
      * @param list<string> $paths project-relative paths declared in init config
+     * @param string|null $phpStanConfig project-relative PHPStan configuration declared in init config
      */
-    public function __construct(private string $rootPath, private array $languages, private array $paths = [])
-    {
+    public function __construct(
+        private string $rootPath,
+        private array $languages,
+        private array $paths = [],
+        private ?string $phpStanConfig = null,
+    ) {
     }
 
     public static function forProject(string $rootPath): self
     {
         $layout = new ProjectLayout($rootPath);
 
-        return new self($rootPath, $layout->mapLanguages(), $layout->mapPaths());
+        return new self($rootPath, $layout->mapLanguages(), $layout->mapPaths(), $layout->mapPhpStanConfig());
+    }
+
+    /**
+     * The configuration a recovery has to select for a PHPStan map that was not built on PHPStan's
+     * default configuration: the path the map recorded while that file exists, else
+     * `<original-phpstan-config>`, which the reader replaces with the original file. Null for a
+     * structural map or one built on the default configuration.
+     *
+     * The recorded path is only named, never used: PHPStan configuration is executable project input.
+     */
+    public static function explicitPhpStanConfiguration(AgentMapIndex $map): ?string
+    {
+        if ($map->backend !== 'phpstan' && !str_ends_with($map->backend, '+phpstan')) {
+            return null;
+        }
+        if ($map->fingerprint?->phpStanConfigSha256 === MapPreparationService::defaultConfigurationHash()) {
+            return null;
+        }
+
+        $recorded = $map->fingerprint?->phpStanConfigPath;
+
+        return $recorded !== null && MapPreparationService::recordedConfigurationHash($map) !== null
+            ? $recorded
+            : '<original-phpstan-config>';
     }
 
     /** @return list<string> */
@@ -219,6 +253,7 @@ final readonly class ProjectMapBuilder
         // PHPStan is the semantic backend of PHP files only (the owner's own CLI rule); a missing
         // map is built structurally, like the PHP path does.
         $structural = $existing === null || $backend === 'structural';
+        $configuration = $this->configurationFor($existing, $backend);
         if (!$structural && !PhpStanSemanticAnalyzer::isAvailable()) {
             throw new RuntimeException(
                 'Cannot prepare ' . $indexPath . ': the recorded PHPStan backend is unavailable.'
@@ -227,7 +262,20 @@ final readonly class ProjectMapBuilder
                     $recordedExcludes,
                     $recordedScanDirectories,
                     $backend,
+                    $configuration,
                 ),
+            );
+        }
+        if (!$structural && $this->phpStanConfig === null && $configuration !== null) {
+            throw new RuntimeException(
+                'Cannot prepare ' . $indexPath . ' on the default PHPStan configuration: the map was built with '
+                . ($configuration === '<original-phpstan-config>'
+                    ? 'an explicit or unknown PHPStan configuration it does not name'
+                    : 'the PHPStan configuration ' . $configuration)
+                . ', and Loop never selects a configuration on its own. Existing map was left untouched.'
+                . ' Recovery: ' . $this->buildCommand($paths, $recordedExcludes, $recordedScanDirectories, $backend, $configuration)
+                . ' (if you trust that configuration), or set map.phpstan_config in ' . ProjectLayout::CONFIG_RELATIVE
+                . ' so preparation selects it.',
             );
         }
 
@@ -246,14 +294,14 @@ final readonly class ProjectMapBuilder
                 $this->rootPath,
                 $paths,
                 $recordedExcludes,
-                null,
+                $structural ? null : $this->phpStanConfig,
                 null,
                 null,
                 $structural || $recorded === null ? [] : $recorded->scanDirectories,
             );
         } catch (Throwable $exception) {
             throw new RuntimeException(
-                $this->buildFailure($exception->getMessage(), $paths, $recordedExcludes, $recordedScanDirectories, $backend),
+                $this->buildFailure($exception->getMessage(), $paths, $recordedExcludes, $recordedScanDirectories, $backend, $configuration),
                 0,
                 $exception,
             );
@@ -292,7 +340,25 @@ final readonly class ProjectMapBuilder
             $recorded !== null ? $recorded->excludes : [],
             $recorded !== null ? $recorded->scanDirectories : [],
             $backend,
+            $this->configurationFor($existing, $backend),
         );
+    }
+
+    /**
+     * The PHPStan configuration a build or its recovery selects: none for a structural build, the
+     * declared `map.phpstan_config` otherwise, and for an existing map built on an explicit
+     * configuration without a declaration, the configuration the recovery has to name.
+     */
+    private function configurationFor(?AgentMapIndex $existing, ?string $backend): ?string
+    {
+        if ($backend === 'structural') {
+            return null;
+        }
+        if ($this->phpStanConfig !== null) {
+            return $this->phpStanConfig;
+        }
+
+        return $existing === null ? null : self::explicitPhpStanConfiguration($existing);
     }
 
     private function backendOption(?AgentMapIndex $existing): ?string
@@ -470,6 +536,7 @@ final readonly class ProjectMapBuilder
         array $excludes,
         array $scanDirectories,
         ?string $backend,
+        ?string $configuration,
     ): string {
         $message = 'agent-map could not build the map for the declared languages (' . $this->languagesOption()
             . ', from map.languages in .agent-loop/init.json): ' . $reason;
@@ -480,7 +547,7 @@ final readonly class ProjectMapBuilder
         }
 
         return $message . ' Existing map was left untouched. Retry: '
-            . $this->buildCommand($paths, $excludes, $scanDirectories, $backend);
+            . $this->buildCommand($paths, $excludes, $scanDirectories, $backend, $configuration);
     }
 
     /**
@@ -488,8 +555,13 @@ final readonly class ProjectMapBuilder
      * @param list<string> $excludes
      * @param list<string> $scanDirectories
      */
-    private function buildCommand(array $paths, array $excludes = [], array $scanDirectories = [], ?string $backend = null): string
-    {
+    private function buildCommand(
+        array $paths,
+        array $excludes = [],
+        array $scanDirectories = [],
+        ?string $backend = null,
+        ?string $configuration = null,
+    ): string {
         foreach ([...$paths, ...$scanDirectories] as $path) {
             if (str_contains($path, ',')) {
                 return 'Manual recovery required: the Agent Map CLI treats commas as list separators, so this recorded '
@@ -509,6 +581,9 @@ final readonly class ProjectMapBuilder
         }
         if ($scanDirectories !== []) {
             $arguments[] = '--scan=' . escapeshellarg(implode(',', $scanDirectories));
+        }
+        if ($configuration !== null) {
+            $arguments[] = '--phpstan-config=' . escapeshellarg($configuration);
         }
 
         return implode(' ', $arguments);

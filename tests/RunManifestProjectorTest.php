@@ -250,6 +250,68 @@ MD
         self::assertSame('host_work', $manifest->nextActionKind);
     }
 
+    /** #1406: AmysEcho NG-76/NG-77 ran from approval to close with their cards in READY, and nothing said so. */
+    public function testCompletedRunWithCardStillInReadyIsReportedReadOnly(): void
+    {
+        $this->writeActiveBoardCard(['projectPrefix' => 'ABC'], 'READY');
+        [$sessions, $session, $runId] = $this->preparedRun('ok', withReceipt: true);
+        $sessions->setStatus($session, SessionStatus::DONE);
+        $card = $this->root . '/.agent-loop/todo/cards/ABC-123.md';
+        $before = file_get_contents($card);
+
+        $manifest = (new RunManifestProjector($this->root))->project('ABC-123');
+
+        self::assertSame($runId, $manifest->runId);
+        self::assertSame('complete', $manifest->state, 'Completed Run must remain complete.');
+        self::assertSame('READY', $manifest->references['board']['lane']);
+        self::assertCount(1, $manifest->disagreements);
+        self::assertSame($this->completedCardDisagreement('READY'), $manifest->disagreements[0]);
+        self::assertSame($before, file_get_contents($card), 'the projection changes nothing');
+    }
+
+    /** #1408: a held card of a Run close would not reconcile names the release, never a close that refuses. */
+    public function testAHeldCardOfARunWithoutCloseRecordNamesNoClose(): void
+    {
+        $this->writeActiveBoardCard(['projectPrefix' => 'ABC'], 'READY');
+        $card = $this->root . '/.agent-loop/todo/cards/ABC-123.md';
+        file_put_contents($card, str_replace(
+            "- **Lane:** READY\n",
+            "- **Lane:** READY\n- **Claim:** jane doe|claimed=2026-12-01T12:00:00+00:00|expires=-|rev=" . str_repeat('0', 64) . "\n",
+            (string) file_get_contents($card),
+        ));
+        [$sessions, $session] = $this->preparedRun('ok', withReceipt: true);
+        $sessions->setStatus($session, SessionStatus::DONE);
+
+        $manifest = (new RunManifestProjector($this->root))->project('ABC-123');
+
+        self::assertSame('complete', $manifest->state);
+        self::assertCount(1, $manifest->disagreements);
+        $message = $manifest->disagreements[0]['message'];
+        self::assertStringContainsString("agent-loop board card release ABC-123 --by='jane doe'", $message, 'the holder is quoted for the shell');
+        self::assertStringNotContainsString('workflow close', $message, 'close refuses a Run without a close record');
+        self::assertArrayNotHasKey('repair_action', $manifest->disagreements[0]);
+    }
+
+    /** #1408: the release command for a held card on a second board names that board. */
+    public function testAHeldCardOnASecondBoardNamesTheBoardInTheRelease(): void
+    {
+        mkdir($this->root . '/.agent-loop/todo/cards', 0o775, true);
+        mkdir($this->root . '/.agent-loop/todo/side', 0o775, true);
+        file_put_contents($this->root . '/.agent-loop/todo/kanban.config.json', json_encode(['boards' => [
+            'main' => ['projectPrefix' => 'MAI', 'cardDirectory' => 'todo/cards'],
+            'side' => ['projectPrefix' => 'ABC', 'cardDirectory' => 'todo/side'],
+        ]], JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES | JSON_THROW_ON_ERROR) . "\n");
+        file_put_contents($this->root . '/.agent-loop/todo/side/ABC-123.md', "# ABC-123: Held\n\n- **Ticket:** ABC-123\n- **Lane:** DOING\n- **Status:** Selected\n"
+            . '- **Claim:** jane|claimed=2026-12-01T12:00:00+00:00|expires=-|rev=' . str_repeat('0', 64) . "\n\n## Agent Task Brief\nBrief.\n");
+        [$sessions, $session] = $this->preparedRun('ok', withReceipt: true);
+        $sessions->setStatus($session, SessionStatus::DONE);
+
+        $manifest = (new RunManifestProjector($this->root))->project('ABC-123');
+
+        self::assertCount(1, $manifest->disagreements, json_encode($manifest->disagreements, JSON_THROW_ON_ERROR));
+        self::assertStringContainsString("agent-loop board card release ABC-123 --board='side' --by='jane'", $manifest->disagreements[0]['message']);
+    }
+
     public function testCompletedRunLeavesBlockedDefaultCardSurfacedForReconciliationWithoutWeakeningRunCompletion(): void
     {
         $this->writeActiveBoardCard(['projectPrefix' => 'ABC'], 'BLOCKED');
@@ -273,6 +335,7 @@ MD
         self::assertSame('host_work', $manifest->nextActionKind);
     }
 
+    /** On a board without an archive, VERIFY is where a completed Run's card belongs (#1406): nothing to report. */
     public function testCompletedRunWithCardInVerifyLaneConvergesToNone(): void
     {
         $this->writeActiveBoardCard(['projectPrefix' => 'ABC']);
@@ -518,6 +581,20 @@ MD,
 
         self::assertSame('run.contract_revision_mismatch', $manifest->disagreements[0]['code']);
         self::assertSame('host_work', $manifest->nextActionKind, 'A Run ahead of its Contract is corruption, not a pending approval.');
+    }
+
+    /**
+     * @return array<string, mixed> #1406: what a completed Run's card in a board lane is reported as when the
+     * Run has no ClosedRunRecord (here: no Learning decision), so workflow close would not reconcile it.
+     */
+    private function completedCardDisagreement(string $lane): array
+    {
+        return [
+            'code' => 'board.active_after_run_complete',
+            'owner' => 'agent-kanban',
+            'message' => 'Default Kanban card ABC-123 is still in ' . $lane . ' while governed Run is complete. '
+                . 'Reconcile cross-owner task state through agent-kanban by moving or archiving the card.',
+        ];
     }
 
     /** @param array<string, mixed> $config */

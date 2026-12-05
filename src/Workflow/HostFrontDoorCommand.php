@@ -15,6 +15,7 @@ use voku\AgentLearning\RunLearningDecisionStore;
 use voku\AgentLoop\Cli\OptionTokens;
 use voku\AgentLoop\GitWorkTree;
 use voku\AgentLoop\Init\InitContractSettings;
+use voku\AgentLoop\Init\RepositorySetupService;
 use voku\AgentLoop\PathResolver;
 use voku\AgentLoop\ProjectLayout;
 use voku\AgentLoop\Run\GovernedRun;
@@ -310,6 +311,7 @@ final readonly class HostFrontDoorCommand
                 'message' => $preparationResult->kanbanWarning,
             ];
         }
+        array_push($warnings, ...$this->hostSetupDriftWarnings('enter'));
 
         $hookResults = [];
         if ($preparationFailure === null && $policy->mutationAllowed) {
@@ -450,6 +452,61 @@ final readonly class HostFrontDoorCommand
         return $policy->mutationAllowed ? 0 : 1;
     }
 
+    /**
+     * Outdated projected guidance does not change Run state, so drift is reported, never blocking (#1427); `enter`
+     * and `quick` report it under their own warning-code prefix (#1431).
+     *
+     * @param 'enter'|'quick' $command
+     *
+     * @return list<array{code:string,owner:string,message:string}>
+     */
+    private function hostSetupDriftWarnings(string $command): array
+    {
+        try {
+            $drift = (new RepositorySetupService($this->rootPath))->projectedHostDrift();
+        } catch (Throwable $exception) {
+            return [[
+                'code' => $command . '.host_setup_unverifiable',
+                'owner' => 'agent-loop',
+                'message' => 'Projected host setup could not be checked: ' . $exception->getMessage(),
+            ]];
+        }
+
+        $warnings = [];
+        foreach ($drift as $host) {
+            if ($host['error'] !== null) {
+                $warnings[] = [
+                    'code' => $command . '.host_setup_unverifiable',
+                    'owner' => 'agent-loop',
+                    'message' => 'Projected ' . $host['host'] . ' setup could not be checked: ' . $host['error']->getMessage(),
+                ];
+
+                continue;
+            }
+
+            $message = 'Projected ' . $host['host'] . ' ' . implode(' and ', $host['kinds'])
+                . ' do not match the installed agent-loop guidance; ';
+            if ($host['unmanaged'] !== []) {
+                // install-assets refuses these without --adopt-existing, which the action then carries (#1431).
+                $message .= '`' . $host['action'] . '` records the unmanaged existing ' . implode(', ', $host['unmanaged'])
+                    . ' without touching their content (install-assets stops at them without `--adopt-existing`;'
+                    . ' a later install-assets replaces them); ';
+            }
+            // install-assets has no keep-local mode: name what it replaces, or say when that is unknown.
+            $preview = '`' . $host['action'] . ' --dry-run`';
+            $message .= match (true) {
+                $host['overwrites'] !== [] => '`' . $host['action'] . '` replaces or deletes the local content of '
+                    . implode(', ', $host['overwrites']) . '; keep what you need elsewhere first and preview with ' . $preview . '.',
+                $host['unverified'] => 'local edits cannot be verified for this projection, so preview with ' . $preview
+                    . ' before running `' . $host['action'] . '`.',
+                default => 'run `' . $host['action'] . '`.',
+            };
+            $warnings[] = ['code' => $command . '.host_setup_drift', 'owner' => 'agent-loop', 'message' => $message];
+        }
+
+        return $warnings;
+    }
+
     private function isPlanTemplate(RunPolicyEvaluation $policy): bool
     {
         $invocation = $policy->nextActionInvocation;
@@ -516,6 +573,7 @@ final readonly class HostFrontDoorCommand
         $format = $this->format($tokens);
         $options = $this->finishOptions($tokens);
         $closeoutFailure = null;
+        $board = null;
 
         $manifest = (new RunManifestProjector($this->rootPath))->project($taskId->value);
         $policy = (new RunPolicyEvaluator())->evaluateManifest($manifest);
@@ -701,7 +759,7 @@ final readonly class HostFrontDoorCommand
                 }
 
                 if ($policy->ordinaryCloseAllowed && $policy->state !== 'complete') {
-                    $this->closeOrdinaryRun($taskId->value);
+                    $board = $this->closeOrdinaryRun($taskId->value);
                     $manifest = (new RunManifestProjector($this->rootPath))->project($taskId->value);
                     $policy = (new RunPolicyEvaluator())->evaluateManifest($manifest);
                 }
@@ -747,7 +805,17 @@ final readonly class HostFrontDoorCommand
             'next_action_kind' => $policy->nextActionKind,
             'next_action_invocation' => $policy->nextActionInvocation?->toArray(),
             'manifest' => $manifest->toArray(),
+            // What the board did when this finish closed the Run; null when it closed nothing.
+            'board' => WorkflowCloseCommand::boardPayload($board),
         ];
+        // A board warning never changes the closed Run. Its repair is the next step only when the
+        // lifecycle has none, as `workflow close` names it.
+        $boardRepair = $complete && $policy->nextActionKind === RunPolicyEvaluation::KIND_NONE ? $board?->repairAction : null;
+        if ($boardRepair !== null) {
+            $payload['next_action'] = $boardRepair;
+            $payload['next_action_kind'] = RunPolicyEvaluation::KIND_COMMAND;
+            $payload['next_action_invocation'] = null;
+        }
         if ($hookResults !== []) {
             $payload['hooks'] = $hookResults;
         }
@@ -785,8 +853,13 @@ final readonly class HostFrontDoorCommand
             echo 'State: ' . $policy->state . "\n";
             echo 'Complete: ' . ($complete ? 'yes' : 'no') . "\n";
             $this->printHumanDecision($taskId->value, $policy, $showDecisionPresentation);
+            foreach (WorkflowCloseCommand::boardLines($taskId->value, $board) as $line) {
+                echo $line . "\n";
+            }
             if ($verifyRecovery !== null) {
                 echo implode("\n", $verifyRecovery->textLines()) . "\n";
+            } elseif ($boardRepair !== null) {
+                echo 'Next: ' . $boardRepair . "\n";
             } else {
                 echo ($policy->nextActionKind === RunPolicyEvaluation::KIND_HOST_WORK ? 'Next (your change): ' : 'Next: ')
                     . $policy->nextAction . "\n";
@@ -1275,20 +1348,19 @@ final readonly class HostFrontDoorCommand
         ));
     }
 
-    private function closeOrdinaryRun(string $taskId): void
+    /**
+     * Close the Run as `workflow close --status done` does and return what the board did.
+     *
+     * The board result is reported, never routed: a card the board refused leaves the Run closed.
+     */
+    private function closeOrdinaryRun(string $taskId): ?KanbanLaneSyncResult
     {
-        $level = ob_get_level();
-        ob_start(static fn (string $buffer): string => '');
-        try {
-            $exitCode = (new WorkflowCloseCommand($this->rootPath))->run([$taskId, '--status', 'done']);
-        } finally {
-            while (ob_get_level() > $level) {
-                ob_end_clean();
-            }
-        }
-        if ($exitCode !== 0) {
-            throw new RuntimeException('Canonical ordinary close failed after lifecycle policy reported ready_to_close.');
-        }
+        $result = (new WorkflowCloseCommand($this->rootPath))->close($taskId, null, null);
+
+        return match ($result['outcome']) {
+            'closed', 'already_closed' => $result['board'],
+            default => throw new RuntimeException('Canonical ordinary close failed after lifecycle policy reported ready_to_close: ' . $result['outcome'] . '.'),
+        };
     }
 
     /**
@@ -1634,6 +1706,7 @@ final readonly class HostFrontDoorCommand
                 'message' => $line,
             ];
         }
+        array_push($warnings, ...$this->hostSetupDriftWarnings('quick'));
 
         $nextAction = 'Apply surgical edit within declared scope and run agent-loop finish ' . $taskId->value;
         $payload = [

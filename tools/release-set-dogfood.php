@@ -152,10 +152,10 @@ final class ReleaseSetDogfood
             }
         }
         $skills = $packages['voku/agent-skills'] ?? [];
-        if (($skills['version'] ?? null) !== 'v0.1.0'
+        if (($skills['version'] ?? null) !== 'v0.2.0'
             || ($skills['source_type'] ?? null) === 'path'
-            || ($skills['reference'] ?? null) !== '4c27d9c12737c603db7ec600bcf2b2fac9711271') {
-            throw new ReleaseSetFailure('agent-skills did not resolve to the published Packagist release v0.1.0.');
+            || ($skills['reference'] ?? null) !== '2bdc9f039b88147ea439e2207f136df6df10a766') {
+            throw new ReleaseSetFailure('agent-skills did not resolve to the published Packagist release v0.2.0.');
         }
         $skillsRoot = $this->consumerRoot . '/vendor/voku/agent-skills/skills';
         foreach (['engineering-codelight/SKILL.md', 'testing-best-practices/SKILL.md'] as $skill) {
@@ -995,7 +995,7 @@ final class ReleaseSetDogfood
         $this->writeJson($this->consumerRoot . '/composer.json', [
             'name' => 'voku/release-set-consumer-fixture',
             'type' => 'project',
-            'require-dev' => ['voku/agent-loop' => 'dev-main', 'voku/agent-skills' => '^0.1'],
+            'require-dev' => ['voku/agent-loop' => 'dev-main', 'voku/agent-skills' => '^0.2'],
             'repositories' => $repositories,
             'autoload' => ['psr-4' => ['Fixture\\' => 'src/']],
             'scripts' => ['test' => 'php tests/run.php'],

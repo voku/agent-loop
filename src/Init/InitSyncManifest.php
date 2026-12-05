@@ -147,6 +147,39 @@ final class InitSyncManifest
     }
 
     /**
+     * Names the local content that replacing or removing `$entry` under `$targetRoot` would lose, or null when nothing
+     * local is lost: the target is absent, or it still matches the representation this manifest recorded for it.
+     */
+    public function localContentAtRisk(string $targetRoot, string $entry): ?string
+    {
+        $path = rtrim($targetRoot, '/') . '/' . $entry;
+        if (!file_exists($path) && !is_link($path)) {
+            return null;
+        }
+
+        $metadata = $this->entry($entry);
+        if ($metadata === null) {
+            return 'unmanaged content';
+        }
+        if ($metadata['adopted']) {
+            return 'adopted project-owned content';
+        }
+
+        $current = self::representationDigest($targetRoot, $entry);
+        if ($metadata['representation_sha256'] === null || $current === null) {
+            return 'local edits cannot be compared';
+        }
+
+        return hash_equals($metadata['representation_sha256'], $current) ? null : 'locally edited';
+    }
+
+    /** Dry-run suffix for {@see localContentAtRisk()}: empty when nothing local is lost. */
+    public static function lossNote(?string $risk): string
+    {
+        return $risk === null ? '' : ' (' . $risk . '; its local content would be lost)';
+    }
+
+    /**
      * Legacy writer retained for repository-local manifests that are not host projections.
      *
      * @param list<string> $entries
