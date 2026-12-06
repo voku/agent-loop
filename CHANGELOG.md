@@ -15,6 +15,7 @@
 
 ### Fixed
 
+- The `agent-loop-learning-boundary` skill's `learn capture` example now passes the governed Run's session (`--session`, read from `workflow status <task-id> --format=json` at `manifest.references.session.session_id`) (#1535). Without it the Learning owner stored `manual:<finding-id>`, and `finish` refused the validated Finding for `findings_recorded` because it did not belong to the Run's task/session lineage (seen in GH-1497). The lineage check is unchanged. The skill also points to `finish`'s inline Finding options for a conclusion that is already validated. A regression test runs capture, validation and `finish` through the binary, with and without `--session`.
 - The agent-map refresh Git hook now also refreshes after a merge or checkout that changed only `.agent-loop/init.json`, or only the PHPStan configuration file that `map.phpstan_config` names when its name does not end in `.neon` or `.neon.dist` (#1403). Before, both cases exited before refresh and left the map built with the old configuration. The declared path is read only when `init.json` mentions `phpstan_config`, through the same validation as the refresh; an undeclared, missing or invalid value adds nothing and never fails the Git operation.
 
 ## [0.21.12] - 2026-12-06
