@@ -95,6 +95,11 @@ final readonly class ExecutionPlanStore
             $run->preparedAt,
             $policy['attention_every_changes_required'],
             $reviewers,
+            // Frozen with the plan: a later Contract revision is a new Run with a new plan.
+            $contract->preReviewValidation === [] || $contract->validation === [] ? null : [
+                'pre_review' => $contract->preReviewValidation,
+                'acceptance' => $contract->validation,
+            ],
         );
         $this->write($plan);
 
@@ -200,6 +205,7 @@ final readonly class ExecutionPlanStore
             $stages,
             $this->requiredString($data, 'prepared_at', $path),
             ...$this->decodeReviewPolicy($data, $path),
+            validationCommands: $this->decodeValidationCommands($data, $path),
         );
         $digest = $this->requiredString($data, 'digest', $path);
         if (!hash_equals($plan->digest(), $digest)) {
@@ -254,6 +260,38 @@ final readonly class ExecutionPlanStore
         }
 
         return ['reviewAttentionInterval' => $interval, 'reviewers' => $reviewers];
+    }
+
+    /**
+     * A plan without `validation_commands` runs the Contract's validation list at every stage (#1518).
+     *
+     * @param array<mixed> $data
+     *
+     * @return array{pre_review: non-empty-list<string>, acceptance: non-empty-list<string>}|null
+     */
+    private function decodeValidationCommands(array $data, string $path): ?array
+    {
+        if (!array_key_exists('validation_commands', $data)) {
+            return null;
+        }
+        $value = $data['validation_commands'];
+        if (!is_array($value) || array_diff(array_keys($value), ['pre_review', 'acceptance']) !== []) {
+            throw new RuntimeException('Execution plan validation_commands must be an object with pre_review and acceptance lists in ' . $path . '.');
+        }
+        $commands = [];
+        foreach (['pre_review', 'acceptance'] as $phase) {
+            $list = $value[$phase] ?? null;
+            if (!is_array($list) || $list === [] || !array_is_list($list)) {
+                throw new RuntimeException('Execution plan validation_commands must hold non-empty pre_review and acceptance lists in ' . $path . '.');
+            }
+            $commands[$phase] = array_map(
+                static fn (mixed $command): string => is_string($command) && trim($command) !== ''
+                    ? $command
+                    : throw new RuntimeException('Execution plan validation_commands must contain non-empty strings in ' . $path . '.'),
+                $list,
+            );
+        }
+        return $commands;
     }
 
     /** @return list<ExecutionRole> */

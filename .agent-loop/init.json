@@ -29,6 +29,10 @@
       ],
       "checks": [
         "composer ci"
+      ],
+      "pre_review": [
+        "composer ci:pre-review-static",
+        "vendor/bin/paratest --functional --exclude-group slow"
       ]
     }
   },

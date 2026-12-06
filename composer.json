@@ -73,6 +73,11 @@
     "review:slop-baseline": "php tools/slop-scan/slop-scan.php scan . --config-file slop-scan.config.json --generate-baseline",
     "dogfood:discipline": "php tools/agent-discipline-dogfood.php",
     "dogfood:self-shape": "php tools/self-shape-dogfood.php",
+    "ci:pre-review-static": [
+      "@composer validate --strict",
+      "@cs",
+      "@phpstan"
+    ],
     "ci": [
       "@composer validate --strict",
       "@cs",

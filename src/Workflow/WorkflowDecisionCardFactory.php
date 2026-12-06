@@ -138,6 +138,11 @@ final readonly class WorkflowDecisionCardFactory
                 'validation_guidance' => (new ContractValidationGuidance($this->rootPath))->evaluate($contract->validation, $contract->baseCommit),
                 // The review budget the execution plan will freeze for this revision, so approving it is a visible choice.
                 'review_budget' => (new InitReviewPolicySettings($this->rootPath))->effective($contract->baseCommit),
+                // Shown only when the revision declares its own pre-review list (#1518): approving it approves both lists.
+                ...($contract->preReviewValidation === [] ? [] : ['validation_phases' => [
+                    'pre_review' => $contract->preReviewValidation,
+                    'acceptance' => $contract->validation,
+                ]]),
             ],
             $whyNow,
             $contract->scope,
@@ -674,6 +679,7 @@ final readonly class WorkflowDecisionCardFactory
         foreach ($delta['lists'] as $label => $changes) {
             $label = $this->language->isGerman() ? match ($label) {
                 'Validation' => 'Validierung',
+                'Pre-review validation' => 'Validierung vor dem Review',
                 'Non-goals' => 'Ausgeschlossen',
                 'Acceptance criteria' => 'Abnahmekriterien',
                 'Behavior anchors' => 'Verhaltensanker',

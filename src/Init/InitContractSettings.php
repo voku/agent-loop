@@ -27,6 +27,12 @@ use voku\AgentLoop\Workflow\FocusedTestPathPattern;
  * never authority: nothing is executed or approved because of it, and a Contract still
  * declares and approves its own exact commands. `ContractValidationGuidance` compares a
  * Contract's validation with it.
+ *
+ * `validation.pre_review` is the one exception (#1518): a list of commands that `workflow plan` copies into a new
+ * candidate Contract as its pre-review validation when the plan names none. It still executes nothing by itself: the
+ * copied list is shown on the approval card and only runs once a human approves that revision. It is read from the
+ * committed file at the Contract base (`committedPreReviewValidation()`), and an invalid entry refuses planning instead
+ * of being dropped.
  */
 final readonly class InitContractSettings
 {
@@ -103,8 +109,8 @@ final readonly class InitContractSettings
             return $empty;
         }
         foreach (array_keys(get_object_vars($shape)) as $key) {
-            if (!in_array($key, ['prepare', 'checks'], true)) {
-                $warnings[] = '[WARN] init config: contract.validation.' . InitConfigLoader::untrustedValue(sprintf('%s', $key)) . ' is not supported (prepare, checks)';
+            if (!in_array($key, ['prepare', 'checks', 'pre_review'], true)) {
+                $warnings[] = '[WARN] init config: contract.validation.' . InitConfigLoader::untrustedValue(sprintf('%s', $key)) . ' is not supported (prepare, checks, pre_review)';
             }
         }
 
@@ -137,6 +143,48 @@ final readonly class InitContractSettings
                 $warnings[] = '[WARN] init config: contract.validation.' . $key . ' entries must be non-empty one-line commands; one ignored';
 
                 continue;
+            }
+            $commands[] = $command;
+        }
+
+        return array_values(array_unique($commands));
+    }
+
+    /**
+     * The `contract.validation.pre_review` commands declared in `.agent-loop/init.json` as committed at $commit, in
+     * order; empty when the commit is unknown, the file is not committed there, is not readable JSON, or declares none.
+     * A declared value that is not a list of non-empty one-line commands throws: an explicit project default that
+     * cannot be used is never replaced by the acceptance list.
+     *
+     * @return list<string>
+     */
+    public function committedPreReviewValidation(?string $commit): array
+    {
+        if ($commit === null) {
+            return [];
+        }
+        $content = GitWorkTree::fileAt($this->rootPath, $commit, ProjectLayout::CONFIG_RELATIVE);
+        $shape = $content === null || $content === '' ? null : json_decode($content);
+        $validation = $shape instanceof stdClass && ($shape->contract ?? null) instanceof stdClass
+            ? ($shape->contract->validation ?? null)
+            : null;
+        if (!$validation instanceof stdClass || !property_exists($validation, 'pre_review')) {
+            return [];
+        }
+        $invalid = new \RuntimeException(sprintf(
+            'contract.validation.pre_review in %s at %s must be a non-empty list of non-empty one-line commands; fix it or pass --pre-review-validation.',
+            ProjectLayout::CONFIG_RELATIVE,
+            $commit,
+        ));
+        $values = $validation->pre_review;
+        if (!is_array($values) || $values === []) {
+            throw $invalid;
+        }
+        $commands = [];
+        foreach ($values as $value) {
+            $command = is_string($value) ? trim($value) : '';
+            if ($command === '' || preg_match('/[\x00-\x1F\x7F]/', $command) === 1) {
+                throw $invalid;
             }
             $commands[] = $command;
         }

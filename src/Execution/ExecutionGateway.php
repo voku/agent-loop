@@ -643,6 +643,9 @@ final readonly class ExecutionGateway
             throw new RuntimeException('Unknown governed deterministic stage.');
         }
 
+        [, , $preparedPlan] = $this->current($taskId);
+        $routesFinalFailure = $stageId === 'verify' && $preparedPlan->routesFinalValidationFailure();
+        $finalValidationFailure = false;
         try {
             $workspace = $this->verifyWorkspace($candidateWorkspace);
             $identity = new CandidateWorkspaceIdentity();
@@ -696,6 +699,8 @@ final readonly class ExecutionGateway
                     // A reuse receipt is bound to the whole tree after the command, not only to the scope that
                     // $assertCandidate checks: an out-of-scope edit while a command runs records no receipt.
                     static fn (): string => $identity->observe($workspace, $bundle->baseCommit, $statePath),
+                    // A plan that froze its validation lists records verify's own receipts for finish (#1518).
+                    $stageId === 'verify' && $routesFinalFailure,
                 );
             } finally {
                 if ($exported !== null) {
@@ -735,6 +740,23 @@ final readonly class ExecutionGateway
                 : [];
             $passed = $exit === 0 && $contract['passed'];
             $summary = [trim($output), ...$contract['summary']];
+            if ($routesFinalFailure && !$passed) {
+                // Only an acceptance command that ran in place on an unchanged checkout and reported failure is a
+                // defect the candidate can be repaired for. A failed consistency check, an exit that means the command
+                // could not run to completion (126/127: not executable or not found; 128 and above: killed by a
+                // signal, for example a timeout), a run in an exported copy (ignored and untracked files such as
+                // vendor/ are absent) and files outside the scope that changed while it ran may not be the
+                // candidate's fault, so they stay a failed verify for a human, as before.
+                $failedExit = $contract['failed_exit'] ?? null;
+                $failedOnCandidate = $exit === 0 && $failedExit !== null && $failedExit >= 1 && $failedExit <= 125;
+                $finalValidationFailure = $failedOnCandidate && $exported === null && !$outOfScopeChanged;
+                $summary[] = match (true) {
+                    $finalValidationFailure => '[REPAIR] A declared acceptance command failed on this candidate; the Run returns to its repair stage, and the repaired candidate is validated, reviewed and verified again.',
+                    $exit !== 0 => '[NOTE] The consistency check failed; this is not routed to an automatic source repair.',
+                    !$failedOnCandidate => sprintf('[NOTE] The failing command exited %s, which means it could not run to completion; this is not routed to an automatic source repair.', $failedExit === null ? 'without an exit code' : (string) $failedExit),
+                    default => '[NOTE] The command failed in an exported copy or while files outside the scope changed, so the failure may come from the environment rather than the candidate; this is not routed to an automatic source repair.',
+                };
+            }
             if ($outOfScopeChanged) {
                 $summary[] = '[NOTE] Files outside the approved scope changed in the shared checkout while the declared validation ran. They are not part of the candidate and did not fail this stage, but the commands may have read them: in-place validation does not isolate a Run.';
             }
@@ -767,7 +789,7 @@ final readonly class ExecutionGateway
         );
         [, , $plan] = $this->current($taskId);
 
-        return (new ExecutionStateStore($this->rootPath))->accept($plan, $result);
+        return (new ExecutionStateStore($this->rootPath))->accept($plan, $result, $finalValidationFailure);
     }
 
     private function verifyWorkspace(?string $candidateWorkspace): string
@@ -787,9 +809,11 @@ final readonly class ExecutionGateway
      * @param null|callable(): string $observeWholeTree observes the whole tree in place just before and after a
      *                                                 command and before each reuse lookup, so a receipt binds the
      *                                                 tree its command saw and a lookup never uses a stale tree
-     * @return array{passed: bool, references: list<non-empty-string>, summary: list<string>}
+     * @param bool $recordFinalReceipts verify of a plan that froze its validation lists records identity receipts too,
+     *                                   which only finish uses (#1518)
+     * @return array{passed: bool, references: list<non-empty-string>, summary: list<string>, failed_exit?: int}
      */
-    private function runContractValidation(StageExecutionBundle $bundle, string $workspace, bool $exported, ?callable $assertCandidate, ?string $inPlaceTree = null, ?callable $observeWholeTree = null): array
+    private function runContractValidation(StageExecutionBundle $bundle, string $workspace, bool $exported, ?callable $assertCandidate, ?string $inPlaceTree = null, ?callable $observeWholeTree = null, bool $recordFinalReceipts = false): array
     {
         $shell = new DeclaredValidationShell();
         $reuseIdentity = new ValidationReuseIdentity($this->relativeStateRoot());
@@ -801,9 +825,10 @@ final readonly class ExecutionGateway
             ? ['[export] Validation ran against an exported copy of the accepted candidate (tracked files only) because the shared checkout holds files outside the approved scope. Ignored files such as vendor/ are absent; declare their preparation in the Contract.']
             : [];
         $isPreReviewValidation = ExecutionProfile::isCandidateValidationStage($bundle->stageId);
+        $recordsReceipts = $isPreReviewValidation || $recordFinalReceipts;
         // Commands a human declared Git-metadata-independent at the Contract base also get a Git-independent receipt,
         // which only finish may use. Read from the base commit only, never from the working tree.
-        $gitIndependent = $isPreReviewValidation && !$exported && $inPlaceTree !== null
+        $gitIndependent = $recordsReceipts && !$exported && $inPlaceTree !== null
             ? (new InitValidationReuseSettings($this->rootPath))->committedGitIndependentCommands($bundle->baseCommit)['commands']
             : [];
         foreach ($bundle->requiredValidation as $commandOffset => $command) {
@@ -834,7 +859,7 @@ final readonly class ExecutionGateway
             $reuseTree = null;
             // The identity the command starts from, observed just before it runs; a receipt is recorded only if the
             // command leaves it unchanged.
-            $treeBefore = $isPreReviewValidation && !$exported && $inPlaceTree !== null
+            $treeBefore = $recordsReceipts && !$exported && $inPlaceTree !== null
                 ? ($observeWholeTree !== null ? $observeWholeTree() : $inPlaceTree)
                 : null;
             $identityBefore = $treeBefore !== null ? $reuseIdentity->digest($workspace, $treeBefore, $command) : null;
@@ -876,7 +901,7 @@ final readonly class ExecutionGateway
                         : [$failureLine];
                 }
 
-                return ['passed' => false, 'references' => $references, 'summary' => $failureSummary];
+                return ['passed' => false, 'references' => $references, 'summary' => $failureSummary, 'failed_exit' => $result['exitCode']];
             }
             if ($identityBefore !== null) {
                 $treeAfter = $observeWholeTree !== null ? $observeWholeTree() : $inPlaceTree;
@@ -1019,15 +1044,35 @@ final readonly class ExecutionGateway
         }
 
         $reuseIdentity = new ValidationReuseIdentity($statePath);
-        $receipt = fn (string $sourceReference, \Closure $digest): array|string => $this->reusableValidationFor(
-            $taskId,
-            $projection->runId,
-            $projection->contractRevision,
-            $projection->executionPlanDigest,
-            $projection->candidateRevision,
-            $sourceReference,
-            $digest,
-        );
+        // A plan that froze its validation lists (#1518) also lets finish use the receipt the passing verify recorded,
+        // for a command verify executed rather than reused; the same identity rule binds both receipts.
+        $finalReceipts = $plan->routesFinalValidationFailure();
+        $receipt = function (string $sourceReference, \Closure $digest) use ($taskId, $projection, $verify, $finalReceipts): array|string {
+            $preReview = $this->reusableValidationFor(
+                $taskId,
+                $projection->runId,
+                $projection->contractRevision,
+                $projection->executionPlanDigest,
+                $projection->candidateRevision,
+                $sourceReference,
+                $digest,
+            );
+            if (is_array($preReview) || !$finalReceipts) {
+                return $preReview;
+            }
+            $final = $this->reusableValidationFor(
+                $taskId,
+                $projection->runId,
+                $projection->contractRevision,
+                $projection->executionPlanDigest,
+                $projection->candidateRevision,
+                $sourceReference,
+                $digest,
+                $verify,
+            );
+
+            return is_array($final) ? $final : $preReview . '; verify receipt: ' . $final;
+        };
         $reused = $receipt($command, static fn (): ?string => $reuseIdentity->digest($workspace, $wholeTree, $command));
         if (is_array($reused)) {
             return $reused + ['git_independent' => false];
@@ -1091,6 +1136,9 @@ final readonly class ExecutionGateway
      * The receipt that the latest accepted candidate-validation pass recorded under `$sourceReference` on
      * `$candidateRevision`, with the identity `$digest` recomputes from the workspace now, or the reason there is none.
      *
+     * With `$receiptStage`, the receipt that accepted stage result recorded instead (finish uses the passing verify of a
+     * plan that froze its validation lists, #1518); every other binding is checked the same way.
+     *
      * @param \Closure(): ?string $digest
      * @return array{reference: non-empty-string, stage_id: string, attempt: int}|non-empty-string
      */
@@ -1102,10 +1150,11 @@ final readonly class ExecutionGateway
         string $candidateRevision,
         string $sourceReference,
         \Closure $digest,
+        ?StageResult $receiptStage = null,
     ): array|string {
         $state = (new ExecutionStateStore($this->rootPath))->find($taskId);
-        $latest = null;
-        foreach (array_reverse($state === null ? [] : $state->history) as $accepted) {
+        $latest = $receiptStage;
+        foreach ($receiptStage !== null ? [] : array_reverse($state === null ? [] : $state->history) as $accepted) {
             if (ExecutionProfile::isCandidateValidationStage($accepted->result->stageId)) {
                 $latest = $accepted->result;
                 break;
@@ -1357,7 +1406,8 @@ final readonly class ExecutionGateway
         }
 
         $state = (new ExecutionStateStore($this->rootPath))->find($taskId);
-        $repairFeedback = ValidationRepairFeedback::forRepairStage($plan, $state, $stageId);
+        $repairFeedback = ValidationRepairFeedback::forRepairStage($plan, $state, $stageId)
+            ?? self::finalValidationRepairFeedback($plan, $state, $stageId);
         $resolution = $state?->lastAttentionId === null ? null
             : (new AttentionResolutionStore($this->rootPath))->load($taskId, $state->lastAttentionId);
         $resolutionRoutesToStage = $resolution === null
@@ -1469,7 +1519,8 @@ final readonly class ExecutionGateway
         return new StageExecutionBundle(
             $taskId,
             $run->runId,
-            // Execution stays bound to the plan's revision; the scope and validation are the current Contract's.
+            // Execution stays bound to the plan's revision; the scope and validation are the current Contract's, unless
+            // the plan froze its own pre-review and acceptance lists (#1518).
             $plan->contractRevision,
             $plan->digest(),
             $stage->id,
@@ -1483,7 +1534,7 @@ final readonly class ExecutionGateway
             $plan->contractSource,
             $recall['source'],
             $this->nonEmptyLines($contract->scope, 'Contract scope'),
-            $this->nonEmptyLines($contract->validation, 'Contract validation'),
+            $this->nonEmptyLines($plan->validationCommandsFor($stage->id, $contract), 'Contract validation'),
             $priorHandoff,
             $acceptedOutcomes,
             self::COMPLETION_MARKER,
@@ -1890,6 +1941,31 @@ final readonly class ExecutionGateway
         }
 
         return false;
+    }
+
+    /**
+     * The summary of the failed final verify that routed the Run to `$stageId` for repair (#1518), while the candidate
+     * is still the one verify failed on; null otherwise. Like ValidationRepairFeedback, it looks back past entries for
+     * the same candidate (a build clarification, say) to the latest validation result, so the feedback survives them.
+     * Only a plan that froze its validation lists routes verify there.
+     */
+    private static function finalValidationRepairFeedback(ExecutionPlan $plan, ?ExecutionState $state, string $stageId): ?string
+    {
+        if ($state === null || $state->currentStageId !== $stageId
+            || ($plan->stage('verify')->transitions[StageOutcome::FAILED->value] ?? null) !== $stageId) {
+            return null;
+        }
+        foreach (array_reverse($state->history) as $accepted) {
+            $result = $accepted->result;
+            if ($result->candidateRevision !== $state->candidateRevision) {
+                continue;
+            }
+            if ($result->stageId === 'verify' || ExecutionProfile::isCandidateValidationStage($result->stageId)) {
+                return $result->stageId === 'verify' && $result->outcome === StageOutcome::FAILED ? $result->summary : null;
+            }
+        }
+
+        return null;
     }
 
     /**

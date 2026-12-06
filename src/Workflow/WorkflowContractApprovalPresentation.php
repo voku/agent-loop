@@ -32,6 +32,7 @@ final readonly class WorkflowContractApprovalPresentation
             'non_goals' => $this->contract->nonGoals,
             'acceptance_criteria' => $this->contract->acceptanceCriteria,
             'validation' => $this->contract->validation,
+            ...($this->contract->preReviewValidation === [] ? [] : ['pre_review_validation' => $this->contract->preReviewValidation]),
             'behavior_anchors' => $this->contract->behaviorAnchors,
             'operating_prompt_manifest' => $this->contract->operatingPromptManifest,
             'operating_prompts' => $this->contract->operatingPrompts,
@@ -140,6 +141,7 @@ final readonly class WorkflowContractApprovalPresentation
         $comparisons = [
             'Scope' => [$previous->scope, $this->contract->scope],
             'Validation' => [$previous->validation, $this->contract->validation],
+            'Pre-review validation' => [$previous->preReviewValidation, $this->contract->preReviewValidation],
             'Non-goals' => [$previous->nonGoals, $this->contract->nonGoals],
             'Acceptance criteria' => [$previous->acceptanceCriteria, $this->contract->acceptanceCriteria],
             'Behavior anchors' => [$previous->behaviorAnchors, $this->contract->behaviorAnchors],

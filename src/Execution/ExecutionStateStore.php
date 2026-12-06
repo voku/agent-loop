@@ -79,7 +79,12 @@ final readonly class ExecutionStateStore
         }
     }
 
-    public function accept(ExecutionPlan $plan, StageResult $result): ExecutionProjection
+    /**
+     * @param bool $finalValidationFailure whether a failed verify is a failed acceptance command the gateway classified
+     *                                     as repairable (#1518); only then does verify take its `failed` transition to
+     *                                     repair. Every other verify failure keeps raising Attention.
+     */
+    public function accept(ExecutionPlan $plan, StageResult $result, bool $finalValidationFailure = false): ExecutionProjection
     {
         $lock = $this->acquireLock($plan->taskId);
         try {
@@ -118,7 +123,8 @@ final readonly class ExecutionStateStore
             $validationRepair = $stage->kind === ExecutionStageKind::DETERMINISTIC
                 && $result->outcome === StageOutcome::FAILED
                 && $repairStageId !== null
-                && $plan->stage($repairStageId)->mayMutate;
+                && $plan->stage($repairStageId)->mayMutate
+                && ($stage->id !== 'verify' || $finalValidationFailure);
             // A repair that keeps failing the same deterministic validation is
             // not converging; without a bound an unattended host would loop.
             $validationFailures = $validationRepair ? $this->consecutiveFailures($stage->id, $history) + 1 : 0;

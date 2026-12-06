@@ -9,6 +9,7 @@ use RuntimeException;
 use voku\AgentLoop\Init\InitReviewPolicySettings;
 use voku\AgentLoop\Run\CanonicalJson;
 use voku\AgentLoop\Run\GovernedRun;
+use voku\AgentLoop\Workflow\TaskContract;
 
 final readonly class ExecutionPlan
 {
@@ -21,6 +22,10 @@ final readonly class ExecutionPlan
      *                                          means ExecutionStateStore::MAX_REVIEW_ROUNDS and keeps the payload unchanged
      * @param non-empty-list<string>|null $reviewers the project's reviewer selection the review stages were compiled from;
      *                                               null when the profile's own reviewers apply (payload unchanged)
+     * @param array{pre_review: non-empty-list<string>, acceptance: non-empty-list<string>}|null $validationCommands
+     *        the approved pre-review and acceptance command lists frozen when the plan was prepared (#1518); null when the
+     *        Contract declared no pre-review list (and for every plan written before #1518), which means every stage runs
+     *        the Contract's validation list and keeps the payload unchanged
      */
     public function __construct(
         public string $taskId,
@@ -34,6 +39,7 @@ final readonly class ExecutionPlan
         public string $preparedAt,
         public ?int $reviewAttentionInterval = null,
         public ?array $reviewers = null,
+        public ?array $validationCommands = null,
     ) {
         if ($this->reviewAttentionInterval !== null
             && ($this->reviewAttentionInterval < InitReviewPolicySettings::MIN || $this->reviewAttentionInterval > InitReviewPolicySettings::MAX)) {
@@ -93,6 +99,7 @@ final readonly class ExecutionPlan
     /**
      * @param array{path: non-empty-string, sha256: non-empty-string} $contractSource
      * @param non-empty-list<string>|null $reviewers the selection $profile was compiled with, if any
+     * @param array{pre_review: non-empty-list<string>, acceptance: non-empty-list<string>}|null $validationCommands
      */
     public static function resolve(
         ExecutionProfile $profile,
@@ -104,6 +111,7 @@ final readonly class ExecutionPlan
         string $preparedAt,
         ?int $reviewAttentionInterval = null,
         ?array $reviewers = null,
+        ?array $validationCommands = null,
     ): self {
         return new self(
             $taskId,
@@ -113,10 +121,71 @@ final readonly class ExecutionPlan
             $baseCommit,
             $profile->name,
             $profile->roles,
-            $profile->stages,
+            $validationCommands === null ? $profile->stages : self::withFinalValidationRepair($profile->stages),
             $preparedAt,
             $reviewAttentionInterval,
             $reviewers,
+            $validationCommands,
+        );
+    }
+
+    /**
+     * The commands `$stageId` runs: a plan with frozen validation commands gives candidate-validation stages the
+     * approved pre-review list and every other stage the acceptance list; a plan without them (no pre-review list, or
+     * prepared before #1518) gives every stage the Contract's validation list, as before.
+     *
+     * @return list<string>
+     */
+    public function validationCommandsFor(string $stageId, TaskContract $contract): array
+    {
+        if ($this->validationCommands === null) {
+            return $contract->validation;
+        }
+
+        return ExecutionProfile::isCandidateValidationStage($stageId)
+            ? $this->validationCommands['pre_review']
+            : $this->validationCommands['acceptance'];
+    }
+
+    /** Whether a failed acceptance command at verify may route to repair (#1518); only plans that froze the lists. */
+    public function routesFinalValidationFailure(): bool
+    {
+        return $this->validationCommands !== null;
+    }
+
+    /**
+     * The profile's stages with a `failed` transition from verify to the mutating stage the last candidate-validation
+     * stage before it repairs in (build, or hardening in the hardened profile). Whether a given verify failure takes it
+     * is decided when the result is accepted: only a failed acceptance command does.
+     *
+     * @param list<ExecutionStage> $stages
+     * @return list<ExecutionStage>
+     */
+    private static function withFinalValidationRepair(array $stages): array
+    {
+        $repairStageId = null;
+        foreach ($stages as $stage) {
+            if (ExecutionProfile::isCandidateValidationStage($stage->id)) {
+                $repairStageId = $stage->transitions[StageOutcome::FAILED->value] ?? $repairStageId;
+            }
+        }
+        if ($repairStageId === null) {
+            return $stages;
+        }
+
+        return array_map(
+            static fn (ExecutionStage $stage): ExecutionStage => $stage->id !== 'verify' || $stage->kind !== ExecutionStageKind::DETERMINISTIC
+                ? $stage
+                : new ExecutionStage(
+                    $stage->id,
+                    $stage->kind,
+                    $stage->roleId,
+                    $stage->mayMutate,
+                    $stage->requires,
+                    $stage->transitions + [StageOutcome::FAILED->value => $repairStageId],
+                    $stage->contextPolicy,
+                ),
+            $stages,
         );
     }
 
@@ -238,6 +307,9 @@ final readonly class ExecutionPlan
         ] + ($this->reviewPolicy() === [] ? [] : [
             // Written only when the project configured a policy, so a plan without one keeps its pre-#1511 bytes and digest.
             'review_policy' => $this->reviewPolicy(),
+        ]) + ($this->validationCommands === null ? [] : [
+            // Written only when the Contract declared a pre-review list, so a plan without one keeps its pre-#1518 digest.
+            'validation_commands' => $this->validationCommands,
         ]);
     }
 

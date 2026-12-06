@@ -96,8 +96,16 @@ final readonly class ExecutionStageResultAuthority
             }
             if (ExecutionProfile::isCandidateValidationStage($stage->id) && $result->outcome === StageOutcome::PASS) {
                 $contract = (new TaskContractStore($this->rootPath))->load($plan->taskId);
-                if ($validationCommands !== $contract->validation) {
+                if ($validationCommands !== $plan->validationCommandsFor($stage->id, $contract)) {
                     throw new StageResultRejected('MISSING_EVIDENCE: pre-review validation requires each declared Contract command in order.');
+                }
+            }
+            // A plan that froze its acceptance list (#1518) passes verify only with evidence for each of those
+            // commands, executed or reused, in order; plans without one keep the earlier rule.
+            if ($stage->id === 'verify' && $result->outcome === StageOutcome::PASS && $plan->routesFinalValidationFailure()) {
+                $contract = (new TaskContractStore($this->rootPath))->load($plan->taskId);
+                if ($validationCommands !== $plan->validationCommandsFor($stage->id, $contract)) {
+                    throw new StageResultRejected('MISSING_EVIDENCE: final verification requires each approved acceptance command in order.');
                 }
             }
         } elseif ($result->consistencyReferences !== []) {

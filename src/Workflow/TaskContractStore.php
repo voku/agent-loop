@@ -56,6 +56,7 @@ final class TaskContractStore
      * @param list<array{id: string, arguments: array<string, bool|int|string>}> $operatingPrompts
      * @param list<string> $acceptanceCriteria
      * @param list<array{acceptance: string, validations: list<string>}> $acceptanceObservations
+     * @param list<string> $preReviewValidation
      */
     public function create(
         string $taskId,
@@ -71,6 +72,7 @@ final class TaskContractStore
         array $operatingPrompts = [],
         array $acceptanceCriteria = [],
         array $acceptanceObservations = [],
+        array $preReviewValidation = [],
     ): TaskContract {
         return $this->withMutationLock($taskId, function () use (
             $taskId,
@@ -86,6 +88,7 @@ final class TaskContractStore
             $operatingPrompts,
             $acceptanceCriteria,
             $acceptanceObservations,
+            $preReviewValidation,
         ): TaskContract {
             $plannedBy = WorkflowActorAttribution::normalize($plannedBy, 'plan a Task Contract');
             $this->assertClosableScope($scope);
@@ -112,6 +115,7 @@ final class TaskContractStore
                 $operatingPrompts,
                 $acceptanceCriteria,
                 $acceptanceObservations,
+                $preReviewValidation,
             );
             $this->write($contract);
 
@@ -128,6 +132,7 @@ final class TaskContractStore
      * @param list<array{id: string, arguments: array<string, bool|int|string>}> $operatingPrompts
      * @param list<string> $acceptanceCriteria
      * @param list<array{acceptance: string, validations: list<string>}> $acceptanceObservations
+     * @param list<string> $preReviewValidation
      * @param ?int $replanRejectedRevision the exact revision a human rejected, passed as the explicit
      *        decision to re-plan after that rejection; required when the current revision was
      *        rejected (not a change request), refused otherwise (GH-1241)
@@ -147,6 +152,7 @@ final class TaskContractStore
         array $acceptanceCriteria = [],
         array $acceptanceObservations = [],
         ?int $replanRejectedRevision = null,
+        array $preReviewValidation = [],
     ): TaskContract {
         return $this->withMutationLock($taskId, function () use (
             $taskId,
@@ -163,6 +169,7 @@ final class TaskContractStore
             $acceptanceCriteria,
             $acceptanceObservations,
             $replanRejectedRevision,
+            $preReviewValidation,
         ): TaskContract {
             $plannedBy = WorkflowActorAttribution::normalize($plannedBy, 'revise a Task Contract');
             $this->assertClosableScope($scope);
@@ -187,6 +194,7 @@ final class TaskContractStore
                 $operatingPrompts,
                 $acceptanceCriteria,
                 $acceptanceObservations,
+                $preReviewValidation,
             );
             $this->archive($previous);
             $this->write($contract);
@@ -356,6 +364,7 @@ final class TaskContractStore
                 $previous->operatingPrompts,
                 $previous->acceptanceCriteria,
                 $previous->acceptanceObservations,
+                $previous->preReviewValidation,
             );
             $carried = new TaskContract(
                 $candidate->taskId,
@@ -387,6 +396,7 @@ final class TaskContractStore
                     'added_by' => $addedBy,
                     ...($claims === [] ? [] : ['coverage_claims' => $claims]),
                 ],
+                preReviewValidation: $candidate->preReviewValidation,
             );
             if (!$this->runContinuationAllowsCarry($previous, $carried, $warnings)) {
                 return null;
@@ -542,6 +552,7 @@ final class TaskContractStore
                 $contract->acceptanceCriteria,
                 $contract->acceptanceObservations,
                 recordedBy: $recordedBy,
+                preReviewValidation: $contract->preReviewValidation,
             );
             $this->write($approved);
 
@@ -605,6 +616,7 @@ final class TaskContractStore
                 $reason,
                 $kind,
                 $recordedBy,
+                preReviewValidation: $contract->preReviewValidation,
             );
             $this->write($rejected);
 
@@ -711,6 +723,7 @@ final class TaskContractStore
                 retiredAt: $now,
                 retirementReason: $reason,
                 retirementRecordedBy: $recordedBy,
+                preReviewValidation: $contract->preReviewValidation,
             );
             $this->write($retired);
 
@@ -857,6 +870,7 @@ final class TaskContractStore
             $contract->recordedBy,
             $contract->approvalCarriedFromRevision,
             $contract->scopeExtension,
+            preReviewValidation: $contract->preReviewValidation,
         );
         $this->atomicWrite($superseded->path, CanonicalJson::pretty($superseded->toArray()));
     }
@@ -870,6 +884,7 @@ final class TaskContractStore
      * @param list<array{id: string, arguments: array<string, bool|int|string>}> $operatingPrompts
      * @param list<string> $acceptanceCriteria
      * @param list<array{acceptance: string, validations: list<string>}> $acceptanceObservations
+     * @param list<string> $preReviewValidation
      */
     private function newContract(
         string $taskId,
@@ -889,6 +904,7 @@ final class TaskContractStore
         array $operatingPrompts,
         array $acceptanceCriteria,
         array $acceptanceObservations,
+        array $preReviewValidation = [],
     ): TaskContract {
         $goal = trim($goal);
         if ($goal === '') {
@@ -906,7 +922,8 @@ final class TaskContractStore
         if ($validation === []) {
             throw new RuntimeException('A Contract requires at least one validation command.');
         }
-        foreach ($validation as $command) {
+        $preReviewValidation = $this->normalizedLines($preReviewValidation);
+        foreach ([...$validation, ...$preReviewValidation] as $command) {
             if (in_array($command, self::VALIDATION_PLACEHOLDERS, true)) {
                 throw new RuntimeException(sprintf(
                     'A Contract validation command must be a real command, not the template placeholder %s; replace it with the command that proves the change, for example composer ci.',
@@ -946,6 +963,7 @@ final class TaskContractStore
             $operatingPrompts,
             acceptanceCriteria: $acceptanceCriteria,
             acceptanceObservations: $acceptanceObservations,
+            preReviewValidation: $preReviewValidation,
         );
     }
 
@@ -1213,6 +1231,9 @@ final class TaskContractStore
         $scope = $this->listField($data, 'scope', $path, true);
         $nonGoals = $this->listField($data, 'non_goals', $path);
         $validation = $this->listField($data, 'validation', $path, true);
+        $preReviewValidation = array_key_exists('pre_review_validation', $data)
+            ? $this->listField($data, 'pre_review_validation', $path, true)
+            : [];
         $acceptanceCriteria = $this->listField($data, 'acceptance_criteria', $path);
         $acceptanceObservations = $this->acceptanceObservationsField($data, $path, $acceptanceCriteria, $validation);
         $tags = $this->listField($data, 'tags', $path);
@@ -1298,6 +1319,7 @@ final class TaskContractStore
             $retiredAt,
             $retirementReason,
             $retirementRecordedBy,
+            $preReviewValidation,
         );
     }
 

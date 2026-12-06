@@ -32,6 +32,9 @@ final readonly class WorkflowHumanDecisionTextRenderer
         $this->appendList($lines, 'Scope', $contract->scope, $german);
         $this->appendList($lines, $german ? 'Ausgeschlossen' : 'Non-goals', $contract->nonGoals, $german);
         $this->appendList($lines, $german ? 'Validierung' : 'Validation', $contract->validation, $german);
+        if ($contract->preReviewValidation !== []) {
+            $this->appendList($lines, $german ? 'Validierung vor dem Review' : 'Pre-review validation', $contract->preReviewValidation, $german);
+        }
         $this->appendList(
             $lines,
             $german ? 'Operating-Prompt-Manifest' : 'Operating prompt manifest',
@@ -125,6 +128,10 @@ final readonly class WorkflowHumanDecisionTextRenderer
         }
         if ($card->type === 'contract_approval') {
             $this->appendFocusedTestPaths($lines, $card->subject['focused_test_paths'] ?? null, $german);
+            $phases = $card->subject['validation_phases'] ?? null;
+            if (is_array($phases)) {
+                $this->appendValidationPhases($lines, $phases, $german);
+            }
             $guidance = $card->subject['validation_guidance'] ?? null;
             if (is_array($guidance)) {
                 $this->appendValidationGuidance($lines, $guidance, $german);
@@ -240,6 +247,29 @@ final readonly class WorkflowHumanDecisionTextRenderer
                     : 'Reviewers: %s, in this order (review.reviewers committed at the Contract base commit; replaces the review stages of surgical and standard; hardened keeps its fixed chain; manual has no review stages)',
                 implode(', ', array_map(static fn (mixed $id): string => is_string($id) ? $id : '?', $reviewers)),
             );
+        }
+    }
+
+    /**
+     * The two command lists a revision with its own pre-review list approves (#1518), each labelled with the stages
+     * that run it.
+     *
+     * @param list<string> $lines
+     * @param array<mixed> $phases
+     */
+    private function appendValidationPhases(array &$lines, array $phases, bool $german): void
+    {
+        $lines[] = $german ? 'Validierungsphasen (mit dieser Revision freigegeben):' : 'Validation phases (approved with this revision):';
+        foreach ([
+            'pre_review' => $german ? 'vor dem Review' : 'pre-review',
+            'acceptance' => $german ? 'Abnahme (verify und finish)' : 'acceptance (verify and finish)',
+        ] as $key => $label) {
+            $commands = $phases[$key] ?? null;
+            foreach (is_array($commands) ? $commands : [] as $command) {
+                if (is_string($command)) {
+                    $lines[] = '  ' . $label . ': ' . $command;
+                }
+            }
         }
     }
 
@@ -391,6 +421,7 @@ final readonly class WorkflowHumanDecisionTextRenderer
 
         return match ($label) {
             'Validation' => 'Validierung',
+            'Pre-review validation' => 'Validierung vor dem Review',
             'Non-goals' => 'Ausgeschlossen',
             'Acceptance criteria' => 'Abnahmekriterien',
             'Behavior anchors' => 'Verhaltensanker',

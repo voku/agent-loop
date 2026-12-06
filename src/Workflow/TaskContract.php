@@ -82,7 +82,26 @@ final readonly class TaskContract
         public ?string $retirementReason = null,
         /** Who entered the retirement, when it was not the decision-maker; attribution, not authentication. */
         public ?string $retirementRecordedBy = null,
+        /**
+         * The commands the candidate-validation stages run before review (#1518), approved with this revision next to
+         * the acceptance list `validation` that verify and finish run. Empty when the Contract declares none: every
+         * stage then runs `validation`, and the Contract JSON carries no `pre_review_validation` key.
+         *
+         * @var list<string>
+         */
+        public array $preReviewValidation = [],
     ) {
+    }
+
+    /**
+     * The commands a candidate-validation stage runs: the approved pre-review list, or the acceptance list when the
+     * Contract declares none.
+     *
+     * @return list<string>
+     */
+    public function effectivePreReviewValidation(): array
+    {
+        return $this->preReviewValidation === [] ? $this->validation : $this->preReviewValidation;
     }
 
     /**
@@ -211,6 +230,8 @@ final readonly class TaskContract
                 'retired_by' => $this->retiredBy,
                 'retired_at' => $this->retiredAt,
                 'retirement_reason' => $this->retirementReason,
-            ] + ($this->retirementRecordedBy === null ? [] : ['retirement_recorded_by' => $this->retirementRecordedBy]));
+            ] + ($this->retirementRecordedBy === null ? [] : ['retirement_recorded_by' => $this->retirementRecordedBy]))
+            // Written only when declared, so a Contract without a pre-review list keeps its pre-#1518 bytes.
+            + ($this->preReviewValidation === [] ? [] : ['pre_review_validation' => $this->preReviewValidation]);
     }
 }

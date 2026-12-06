@@ -9,6 +9,7 @@ use JsonException;
 use RuntimeException;
 use Throwable;
 use voku\AgentLoop\GitWorkTree;
+use voku\AgentLoop\Init\InitContractSettings;
 use voku\AgentLoop\PathResolver;
 use voku\AgentLoop\ProjectLayout;
 use voku\AgentLoop\Run\GovernedRunStore;
@@ -42,6 +43,7 @@ final readonly class WorkflowPlanCommand
     public function run(array $args): int
     {
         $carryWarnings = [];
+        $planNotes = [];
         try {
             $taskId = new WorkflowTaskId($args[0] ?? '');
             $options = $this->parse(array_slice($args, 1));
@@ -66,6 +68,22 @@ final readonly class WorkflowPlanCommand
                 $this->assertOperatingPromptsResolve($options['operatingPromptManifest'], $options['operatingPrompts']);
             }
             $defaultBaseCommit = GitWorkTree::headCommit($this->rootPath);
+            // The project's pre-review list applies only when the plan names none (#1518): it is copied into the
+            // candidate here, read from the committed config at the Contract base, and approved with that revision.
+            $preReviewFor = function (?string $baseCommit) use ($options, &$planNotes): array {
+                if ($options['preReviewValidation'] !== []) {
+                    return $options['preReviewValidation'];
+                }
+                $default = (new InitContractSettings($this->rootPath))->committedPreReviewValidation($baseCommit);
+                if ($default !== []) {
+                    $planNotes[] = sprintf(
+                        'pre-review validation copied from contract.validation.pre_review in .agent-loop/init.json at %s; it runs only once this revision is approved',
+                        (string) $baseCommit,
+                    );
+                }
+
+                return $default;
+            };
 
             if ($existing === null) {
                 if ($options['supersede']) {
@@ -88,6 +106,7 @@ final readonly class WorkflowPlanCommand
                     $options['operatingPrompts'],
                     $options['acceptanceCriteria'],
                     $options['acceptanceObservations'],
+                    $preReviewFor($options['baseCommit'] ?? $defaultBaseCommit),
                 );
                 $action = 'created';
             } else {
@@ -151,6 +170,11 @@ final readonly class WorkflowPlanCommand
                     $preserveAcceptance ? $existing->acceptanceCriteria : $options['acceptanceCriteria'],
                     $preserveAcceptance && $options['acceptanceObservations'] === [] ? $existing->acceptanceObservations : $options['acceptanceObservations'],
                     $options['replanRejected'],
+                    match (true) {
+                        $options['scopeOnly'] => $existing->preReviewValidation,
+                        $preserve && $options['preReviewValidation'] === [] && $existing->preReviewValidation !== [] => $existing->preReviewValidation,
+                        default => $preReviewFor($baseCommit),
+                    },
                 );
                 if ($activeSession !== null && !$this->continuesInSession($carried, $activeSession)) {
                     // Persist the replacement intent first. If retiring working
@@ -263,7 +287,9 @@ final readonly class WorkflowPlanCommand
                 'goal' => $contract->goal,
                 'scope' => $contract->scope,
                 'validation' => $contract->validation,
+                ...($contract->preReviewValidation === [] ? [] : ['pre_review_validation' => $contract->preReviewValidation]),
                 'warnings' => $warnings,
+                ...($planNotes === [] ? [] : ['notes' => $planNotes]),
                 'next_action' => $nextAction,
                 'next_action_kind' => $decisionKind,
                 'human_decision' => $decision,
@@ -275,6 +301,9 @@ final readonly class WorkflowPlanCommand
 
         echo "[OK] workflow plan: candidate Contract {$action} for {$taskId->value} revision {$contract->revision}\n";
         echo "[OK] workflow plan: durable source {$contract->path}\n";
+        foreach ($planNotes as $note) {
+            echo '[NOTE] workflow plan: ' . $note . "\n";
+        }
         foreach ($warnings as $warning) {
             echo '[WARN] workflow plan: ' . $warning . "\n";
         }
@@ -541,7 +570,7 @@ final readonly class WorkflowPlanCommand
 
     /**
      * @param list<string> $tokens
-     * @return array{by: string, files: list<string>, goal: string, scope: list<string>, scopeOnly: bool, coverageClaims: list<string>, nonGoals: list<string>, validation: list<string>, acceptanceCriteria: list<string>, acceptanceObservations: list<array{acceptance: string, validations: list<string>}>, tags: list<string>, behaviorAnchors: list<string>, operatingPromptManifest: string|null, operatingPrompts: list<array{id: string, arguments: array<string, bool|int|string>}>, baseCommit: string|null, supersede: bool, replanRejected: int|null, format: string}
+     * @return array{by: string, files: list<string>, goal: string, scope: list<string>, scopeOnly: bool, coverageClaims: list<string>, nonGoals: list<string>, validation: list<string>, preReviewValidation: list<string>, acceptanceCriteria: list<string>, acceptanceObservations: list<array{acceptance: string, validations: list<string>}>, tags: list<string>, behaviorAnchors: list<string>, operatingPromptManifest: string|null, operatingPrompts: list<array{id: string, arguments: array<string, bool|int|string>}>, baseCommit: string|null, supersede: bool, replanRejected: int|null, format: string}
      */
     private function parse(array $tokens): array
     {
@@ -553,6 +582,7 @@ final readonly class WorkflowPlanCommand
         $coverageClaims = [];
         $nonGoals = [];
         $validation = [];
+        $preReviewValidation = [];
         $acceptanceCriteria = [];
         $acceptanceObservations = [];
         $tags = [];
@@ -605,7 +635,7 @@ final readonly class WorkflowPlanCommand
                 $format = $formatVal;
                 continue;
             }
-            if (!in_array($token, ['--by', '--file', '--goal', '--scope', '--add-scope', '--add-scope-covers', '--non-goal', '--validation', '--acceptance', '--acceptance-observation', '--tag', '--behavior-anchor', '--operating-prompt-manifest', '--operating-prompt', '--base-commit'], true)) {
+            if (!in_array($token, ['--by', '--file', '--goal', '--scope', '--add-scope', '--add-scope-covers', '--non-goal', '--validation', '--pre-review-validation', '--acceptance', '--acceptance-observation', '--tag', '--behavior-anchor', '--operating-prompt-manifest', '--operating-prompt', '--base-commit'], true)) {
                 throw new InvalidArgumentException('Unknown option: ' . $token);
             }
             if (!isset($tokens[$i + 1]) || str_starts_with($tokens[$i + 1], '--')) {
@@ -641,6 +671,9 @@ final readonly class WorkflowPlanCommand
                     break;
                 case '--validation':
                     $validation[] = $value;
+                    break;
+                case '--pre-review-validation':
+                    $preReviewValidation[] = $value;
                     break;
                 case '--acceptance':
                     $acceptanceCriteria[] = $value;
@@ -685,7 +718,7 @@ final readonly class WorkflowPlanCommand
             if (!$supersede) {
                 throw new InvalidArgumentException('--add-scope requires --supersede.');
             }
-            if ($files !== [] || $goal !== null || $scope !== [] || $validation !== []
+            if ($files !== [] || $goal !== null || $scope !== [] || $validation !== [] || $preReviewValidation !== []
                 || $nonGoals !== [] || $acceptanceCriteria !== [] || $acceptanceObservations !== []
                 || $tags !== [] || $behaviorAnchors !== [] || $operatingPromptManifest !== null
                 || $operatingPrompts !== [] || $baseCommit !== null) {
@@ -730,6 +763,7 @@ final readonly class WorkflowPlanCommand
             'coverageClaims' => $coverageClaims,
             'nonGoals' => $nonGoals,
             'validation' => $validation,
+            'preReviewValidation' => $preReviewValidation,
             'acceptanceCriteria' => $acceptanceCriteria,
             'acceptanceObservations' => $acceptanceObservations,
             'tags' => $tags,

@@ -75,6 +75,7 @@ final class VerifyStageRunFixture
      * @param list<string> $validation
      * @param list<string> $additionalScope
      * @param list<string> $tags            Contract tags, such as fast_path
+     * @param list<string> $preReviewValidation the Contract's approved pre-review commands (#1518); none by default
      */
     public function reachPreReviewWith(
         string $source,
@@ -83,8 +84,9 @@ final class VerifyStageRunFixture
         array $additionalScope = [],
         ExecutionProfileName $profile = ExecutionProfileName::SURGICAL,
         array $tags = [],
+        array $preReviewValidation = [],
     ): void {
-        $this->enter($validation, $additionalScope, $profile, $tags);
+        $this->enter($validation, $additionalScope, $profile, $tags, $preReviewValidation);
         if ($legacyPlan) {
             $this->installLegacyPlan();
         }
@@ -92,7 +94,13 @@ final class VerifyStageRunFixture
         $gateway = new ExecutionGateway($this->root);
         $investigate = $gateway->prepareStage('VER-1', 'investigate');
         $this->submit($gateway, $investigate, StageOutcome::COMPLETED, $investigate->candidateRevision);
+        $this->build($source);
+    }
 
+    /** Writes `$source` as the candidate and completes the current build attempt with it; returns the candidate. */
+    public function build(string $source): string
+    {
+        $gateway = new ExecutionGateway($this->root);
         file_put_contents($this->workspace . '/src/Foo.php', $source);
         $candidate = 'git-tree-v1:' . $this->base . ':' . $this->workspaceTree();
         $build = $gateway->prepareStage('VER-1', 'build');
@@ -108,6 +116,7 @@ final class VerifyStageRunFixture
         ));
         $this->submit($gateway, $build, StageOutcome::COMPLETED, $candidate, 'ctx:build');
 
+        return $candidate;
     }
 
     /** Model a plan persisted by a release before pre-review validation existed. */
@@ -159,12 +168,14 @@ final class VerifyStageRunFixture
      * @param list<string> $validation
      * @param list<string> $additionalScope
      * @param list<string> $tags
+     * @param list<string> $preReviewValidation
      */
     private function enter(
         array $validation,
         array $additionalScope = [],
         ExecutionProfileName $profile = ExecutionProfileName::SURGICAL,
         array $tags = [],
+        array $preReviewValidation = [],
     ): void {
         mkdir($this->root . '/.agent-loop/learning', 0o775, true);
         mkdir($this->root . '/src', 0o775, true);
@@ -190,6 +201,7 @@ final class VerifyStageRunFixture
                     ...array_merge(...array_map(static fn (string $command): array => ['--validation', $command], $validation)),
                     ...array_merge(...array_map(static fn (string $path): array => ['--scope', $path], $additionalScope)),
                     ...array_merge(...array_map(static fn (string $tag): array => ['--tag', $tag], $tags)),
+                    ...array_merge(...array_map(static fn (string $command): array => ['--pre-review-validation', $command], $preReviewValidation)),
                     '--base-commit', $this->base,
                 ]),
                 (new WorkflowApproveCommand($this->root))->run(['VER-1', '--revision', '1', '--by', 'approver']),

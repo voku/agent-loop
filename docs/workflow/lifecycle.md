@@ -478,6 +478,47 @@ because the next useful action is to repair implementation rather than re-run
 instead expose an executable deterministic action. The host should not infer
 that distinction by parsing error text.
 
+### Pre-review and acceptance validation
+
+A Contract may approve two command lists (#1518): `pre_review_validation`, run by
+`pre-review-validation` (and `pre-independent-validation` in hardened), and
+`validation`, the acceptance list that `verify` and `finish` run. `workflow plan
+--pre-review-validation <cmd>` sets the first list; without the option, plan
+copies `contract.validation.pre_review` from `.agent-loop/init.json` at the base
+commit and says so in a `[NOTE]` line. An invalid committed value refuses
+planning instead of falling back. The approval card shows both lists, labelled,
+and approving the revision approves both. A Contract without a pre-review list
+runs its one list at every validation stage, as before.
+
+The execution plan freezes both lists as `validation_commands` in its digested
+payload. Plans without the field (every plan written before #1518) keep their
+bytes, digest and behaviour. On a plan with the lists:
+
+- `verify` runs the full acceptance list in order, and reuses a pre-review pass
+  only for a command that is in both lists, under the existing identity rule.
+- When an executed acceptance command exits 1 to 125 after the consistency
+  check passed, in place, with no file outside the scope changed while it ran,
+  `verify` fails and routes to the profile's repair stage (`build`, or
+  `hardening` for hardened). The builder's prompt carries the failure. The
+  repaired candidate is a new candidate: it runs pre-review validation, a new
+  review and `verify` again.
+- Exit 126, 127 or 128 and above (the command could not run to completion, for
+  example it was killed by a signal), a failed consistency check, a run in an
+  exported copy, files outside the scope that changed while the commands ran,
+  unreadable evidence and candidate drift keep their earlier handling
+  (Attention, refusal or recovery) and never start an automatic source repair.
+- Routed failures count toward the validation repair cap: three consecutive
+  `verify` failures open `VALIDATION_CONFLICT` Attention. Passing pre-review
+  validations in between do not reset the count.
+- `finish` reuses a passing acceptance command from `verify` when the candidate
+  and the validation identity are unchanged (no commit in between). After
+  committing exactly the candidate, only commands declared under
+  `validation.reuse.git_independent_commands` are reused. Once one command
+  executes, every later command executes too.
+
+Splitting the lists is not change-aware validation: every candidate, including a
+documentation-only one, runs the same pre-review list.
+
 ## Review And Learning
 
 Blind-spot/process review remains separate from ordinary engineering correctness

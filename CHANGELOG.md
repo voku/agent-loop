@@ -6,6 +6,13 @@
 
 ### Added
 
+- Separate pre-review and acceptance validation (#1518, P0). A Contract may approve `pre_review_validation` next to `validation`. Pre-review stages run the pre-review list; `verify` and `finish` run the full acceptance list. See `docs/workflow/lifecycle.md#pre-review-and-acceptance-validation`.
+  - `workflow plan --pre-review-validation <cmd>` sets the list. Without it, plan copies `contract.validation.pre_review` from `.agent-loop/init.json` at the base commit and prints a `[NOTE]`; an invalid committed value refuses planning. The approval card shows both lists, labelled.
+  - The execution plan freezes both lists as `validation_commands`. Contracts and plans without a pre-review list keep their bytes, digest and behaviour; a plan persisted by an earlier release still loads.
+  - On a plan with the lists, an executed acceptance command that exits 1-125 at `verify`, in place and with no file outside the scope changed meanwhile, routes to the profile's repair stage (build, or hardening) under the existing validation repair cap; passing pre-review validations do not reset the count. Exit 126, 127 and 128 or above, a failed consistency check, a run in an exported copy, out-of-scope changes during the run, unreadable evidence and drift keep their earlier handling. The repaired candidate needs pre-review validation, a new review and `verify` again.
+  - `finish` reuses a passing `verify` command for an unchanged candidate, and after a commit of exactly the candidate only declared Git-independent commands.
+  - Behaviour change: an older Loop version refuses a plan that carries `validation_commands`, because the field is part of the plan digest.
+  - This repository's `init.json` now declares `contract.validation.pre_review`: `composer ci:pre-review-static` (new script: strict validate, cs, phpstan) and `vendor/bin/paratest --functional --exclude-group slow`. The acceptance list stays `composer ci`.
 - Configurable, plan-bound review budget (#1511, slice 1). A project may set `review.attention_every_changes_required` in `.agent-loop/init.json` to an integer from 1 to 10. The default stays 3. Every Nth `changes_required` of a Run opens `review_changes_required` Attention. Exhausting the budget always stops for a human and never passes automatically.
   - The value is read only from the config as committed at the Contract base commit, like `validation.reuse`; uncommitted edits do not apply. The execution plan freezes it as `review_policy.attention_every_changes_required` when it is prepared. Later config changes do not affect an existing or recovered Run.
   - A plan without a configured budget has no `review_policy` field, so its bytes, digest and every-3rd behaviour are unchanged. Manual plans never read the setting.
