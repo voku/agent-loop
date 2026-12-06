@@ -508,6 +508,47 @@ because the next useful action is to repair implementation rather than re-run
 instead expose an executable deterministic action. The host should not infer
 that distinction by parsing error text.
 
+### Separate pre-review and acceptance validation (opt-in)
+
+A Contract may declare an explicit pre-review list next to its `validation`
+(#1518, slice 1):
+
+```bash
+agent-loop workflow plan <task-id> --by <actor> --file <path> --goal <goal> \
+  --pre-review-validation 'composer ci:fast' \
+  --validation 'composer ci'
+```
+
+The flag is repeatable; an empty entry is refused. The Contract stores it as
+`pre_review_validation` only when declared, so a Contract without it keeps its
+exact bytes and behaviour. The approval card shows the pre-review commands
+separately from the acceptance commands (`subject.validation_policy`).
+
+When such a Contract is approved, the execution plan freezes both lists as
+`validation_policy: {pre_review, acceptance}`. Pre-review validation (and
+hardened's pre-independent validation) runs exactly the frozen pre-review list,
+and `verify` needs current evidence for every frozen acceptance command, in the
+approved order, executed in `verify` or reused under the existing per-command
+identity receipts; a pre-review receipt only ever covers the exact command it
+ran. A later Contract edit does not change what an existing plan runs or
+requires.
+
+Only such a plan has a failed-`verify` route back to `build`, in every profile,
+so a repaired candidate passes the whole review chain again. It is taken only
+when the consistency check passed and the failing acceptance command ran to an
+ordinary non-zero exit (1-125, not 124). A failed consistency check,
+command-not-found (127) or not executable (126), a timeout or signal, an
+infrastructure error, corrupt evidence and candidate drift keep their existing
+handling: Attention, never an automatic repair. Failed `verify` runs count under
+the existing validation repair cap per stage, so a passing pre-review validation
+in between does not reset it, and the third raises `validation_conflict`
+Attention. A failed `verify` never completes the pipeline.
+
+The policy is opt-in per Contract and not enabled by default, in `quick`, or in
+this repository's own Contracts. Plans without it keep their payload, digest,
+PASS-only `verify` and recovery behaviour. `finish` does not yet reuse the full
+`verify` pass (slice 2), so until then it may run the acceptance commands again.
+
 ## Review And Learning
 
 Blind-spot/process review remains separate from ordinary engineering correctness

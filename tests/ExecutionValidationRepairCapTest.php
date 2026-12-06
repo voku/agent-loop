@@ -336,6 +336,51 @@ final class ExecutionValidationRepairCapTest extends TestCase
         self::assertSame([], $finalState->routedValidationAttentionIds);
     }
 
+    public function testPassingPreReviewBetweenFailedVerifyRunsDoesNotResetTheVerifyCap(): void
+    {
+        $fixture = new VerifyStageRunFixture(inPlace: true);
+        try {
+            $mode = ExecutionVerifyCandidateValidationTest::modeFile(3);
+            $base = ExecutionVerifyCandidateValidationTest::enterPolicyRun($fixture, ['php -l src/Foo.php'], [ExecutionVerifyCandidateValidationTest::exitFromFile($mode)]);
+            ExecutionVerifyCandidateValidationTest::reachPolicyPreReview($fixture, $base, "<?php\nfinal class Foo { public const int X = 1; }\n");
+
+            for ($round = 1; $round <= ExecutionStateStore::MAX_VALIDATION_FAILURES; ++$round) {
+                // Pre-review validation passes every round, between the failed verify runs.
+                $preReview = ExecutionVerifyCandidateValidationTest::validate($fixture, 'pre-review-validation');
+                self::assertSame('review', $preReview->currentStageId, 'round ' . $round);
+                ExecutionVerifyCandidateValidationTest::passPolicyReview($fixture, 'ctx:review-' . $round);
+                $verify = ExecutionVerifyCandidateValidationTest::validate($fixture, 'verify');
+                self::assertFalse($verify->complete(), 'a failed verify never completes the pipeline');
+                if ($round < ExecutionStateStore::MAX_VALIDATION_FAILURES) {
+                    self::assertNull($verify->attention, 'round ' . $round);
+                    self::assertSame('build', $verify->currentStageId);
+                    ExecutionVerifyCandidateValidationTest::buildPolicyCandidate($fixture, $base, 'build', "<?php\nfinal class Foo { public const int X = " . ($round + 1) . "; }\n", 'ctx:build-' . ($round + 1));
+                    continue;
+                }
+                $attention = $verify->attention;
+                self::assertNotNull($attention);
+                self::assertSame(AttentionKind::VALIDATION_CONFLICT, $attention->kind);
+                self::assertSame('verify', $attention->stageId);
+                self::assertStringContainsString('verify failed 3 times in a row', $attention->message);
+
+                // The human decision resumes the repair stage, as for a capped candidate validation.
+                $resumed = (new WorkflowHumanDecisionService($fixture->root))->resolveAttention('VER-1', $attention->id, 'lars', self::RESPONSE);
+                self::assertNull($resumed->attention);
+                self::assertSame('build', $resumed->currentStageId);
+            }
+
+            // A repaired candidate passes the whole chain again before verify can complete the pipeline.
+            file_put_contents($mode, '0');
+            ExecutionVerifyCandidateValidationTest::buildPolicyCandidate($fixture, $base, 'build', "<?php\nfinal class Foo { public const int X = 9; }\n", 'ctx:build-fixed');
+            self::assertSame('review', ExecutionVerifyCandidateValidationTest::validate($fixture, 'pre-review-validation')->currentStageId);
+            ExecutionVerifyCandidateValidationTest::passPolicyReview($fixture, 'ctx:review-fixed');
+            self::assertTrue(ExecutionVerifyCandidateValidationTest::validate($fixture, 'verify')->complete());
+        } finally {
+            ExecutionVerifyCandidateValidationTest::removeModeFiles();
+            $fixture->remove();
+        }
+    }
+
     private function failUntilCap(int $firstNext): void
     {
         for ($next = $firstNext; $next <= 3; ++$next) {

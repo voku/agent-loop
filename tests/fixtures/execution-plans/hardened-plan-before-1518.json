@@ -1,0 +1,208 @@
+{
+    "base_commit": "aff349d69e8fe25c9ecb26a648dd2c26862822f1",
+    "contract_revision": 1,
+    "contract_source": {
+        "path": ".agent-loop/contracts/VER-1/contract.json",
+        "sha256": "sha256:ce63ebc6d08b7da511334974ae5baeda1c85577163b0012aeab26907cf436e18"
+    },
+    "digest": "sha256:df1150f3d4bc5e1cbda842bcb5f2c10ca056fd21b5ce3a58da7542eecc43ed2a",
+    "kind": "governed_execution_plan",
+    "prepared_at": "2026-12-06T11:05:05+00:00",
+    "profile": "hardened",
+    "roles": [
+        {
+            "id": "investigator",
+            "may_mutate": false,
+            "required_capabilities": [
+                "inspect",
+                "report"
+            ]
+        },
+        {
+            "id": "builder",
+            "may_mutate": true,
+            "required_capabilities": [
+                "inspect",
+                "mutate",
+                "validate"
+            ]
+        },
+        {
+            "id": "correctness-review",
+            "may_mutate": false,
+            "required_capabilities": [
+                "inspect",
+                "review"
+            ]
+        },
+        {
+            "id": "architecture-review",
+            "may_mutate": false,
+            "required_capabilities": [
+                "inspect",
+                "architecture-review"
+            ]
+        },
+        {
+            "id": "hardening",
+            "may_mutate": true,
+            "required_capabilities": [
+                "inspect",
+                "mutate",
+                "validate",
+                "hardening"
+            ]
+        },
+        {
+            "id": "independent-verification",
+            "may_mutate": false,
+            "required_capabilities": [
+                "inspect",
+                "verify"
+            ]
+        },
+        {
+            "id": "blindspot-review",
+            "may_mutate": false,
+            "required_capabilities": [
+                "inspect",
+                "review"
+            ]
+        }
+    ],
+    "run_id": "run:VER-1:69404d5a7c71df42",
+    "schema_version": "1.0",
+    "stages": [
+        {
+            "id": "investigate",
+            "kind": "agent",
+            "may_mutate": false,
+            "requires": [],
+            "role": "investigator",
+            "transitions": {
+                "completed": "build"
+            }
+        },
+        {
+            "id": "build",
+            "kind": "agent",
+            "may_mutate": true,
+            "requires": [
+                "investigate"
+            ],
+            "role": "builder",
+            "transitions": {
+                "completed": "pre-review-validation"
+            }
+        },
+        {
+            "id": "pre-review-validation",
+            "kind": "deterministic",
+            "may_mutate": false,
+            "requires": [
+                "build"
+            ],
+            "role": null,
+            "transitions": {
+                "failed": "build",
+                "pass": "correctness-review"
+            }
+        },
+        {
+            "context_policy": "fresh_required",
+            "id": "correctness-review",
+            "kind": "agent",
+            "may_mutate": false,
+            "requires": [
+                "build",
+                "pre-review-validation"
+            ],
+            "role": "correctness-review",
+            "transitions": {
+                "changes_required": "build",
+                "pass": "architecture-review"
+            }
+        },
+        {
+            "context_policy": "fresh_required",
+            "id": "architecture-review",
+            "kind": "agent",
+            "may_mutate": false,
+            "requires": [
+                "correctness-review"
+            ],
+            "role": "architecture-review",
+            "transitions": {
+                "changes_required": "build",
+                "pass": "hardening"
+            }
+        },
+        {
+            "id": "hardening",
+            "kind": "agent",
+            "may_mutate": true,
+            "requires": [
+                "architecture-review"
+            ],
+            "role": "hardening",
+            "transitions": {
+                "completed": "pre-independent-validation"
+            }
+        },
+        {
+            "id": "pre-independent-validation",
+            "kind": "deterministic",
+            "may_mutate": false,
+            "requires": [
+                "hardening"
+            ],
+            "role": null,
+            "transitions": {
+                "failed": "hardening",
+                "pass": "independent-verification"
+            }
+        },
+        {
+            "context_policy": "fresh_required",
+            "id": "independent-verification",
+            "kind": "agent",
+            "may_mutate": false,
+            "requires": [
+                "hardening",
+                "pre-independent-validation"
+            ],
+            "role": "independent-verification",
+            "transitions": {
+                "changes_required": "hardening",
+                "pass": "blindspot-review"
+            }
+        },
+        {
+            "context_policy": "fresh_required",
+            "id": "blindspot-review",
+            "kind": "agent",
+            "may_mutate": false,
+            "requires": [
+                "independent-verification"
+            ],
+            "role": "blindspot-review",
+            "transitions": {
+                "changes_required": "build",
+                "pass": "verify"
+            }
+        },
+        {
+            "id": "verify",
+            "kind": "deterministic",
+            "may_mutate": false,
+            "requires": [
+                "blindspot-review"
+            ],
+            "role": null,
+            "transitions": {
+                "pass": null
+            }
+        }
+    ],
+    "task_id": "VER-1"
+}

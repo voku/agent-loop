@@ -8,10 +8,20 @@ use PHPUnit\Framework\TestCase;
 use RuntimeException;
 use voku\AgentLoop\Execution\AttentionKind;
 use voku\AgentLoop\Execution\ExecutionGateway;
+use voku\AgentLoop\Execution\ExecutionPlanStore;
+use voku\AgentLoop\Execution\ExecutionProfileName;
+use voku\AgentLoop\Execution\ExecutionProjection;
 use voku\AgentLoop\Execution\ExecutionStateStore;
+use voku\AgentLoop\Execution\StageCandidateObservation;
 use voku\AgentLoop\Execution\StageOutcome;
+use voku\AgentLoop\Execution\ValidationRepairFeedback;
+use voku\AgentLoop\ProjectLayout;
 use voku\AgentLoop\Tests\Support\VerifyStageRunFixture;
+use voku\AgentLoop\Workflow\HostFrontDoorCommand;
+use voku\AgentLoop\Workflow\WorkflowApproveCommand;
+use voku\AgentLoop\Workflow\WorkflowExecutionProfileCommand;
 use voku\AgentLoop\Workflow\WorkflowHumanDecisionService;
+use voku\AgentLoop\Workflow\WorkflowPlanCommand;
 
 /**
  * The deterministic verify stage must validate the candidate the Run accepted, not the project checkout.
@@ -19,6 +29,11 @@ use voku\AgentLoop\Workflow\WorkflowHumanDecisionService;
  */
 final class ExecutionVerifyCandidateValidationTest extends TestCase
 {
+    public const string VALID_SOURCE = "<?php\nfinal class Foo { public const int X = 1; }\n";
+
+    /** @var list<string> */
+    private static array $modeFiles = [];
+
     private VerifyStageRunFixture $run;
 
     protected function setUp(): void
@@ -193,5 +208,296 @@ final class ExecutionVerifyCandidateValidationTest extends TestCase
         $this->expectException(RuntimeException::class);
         $this->expectExceptionMessage('changed the governed candidate');
         (new ExecutionGateway($this->run->root))->runDeterministicStage('VER-1', 'verify', $this->run->workspace);
+    }
+
+    public function testConfirmedAcceptanceFailureInVerifyReturnsToBuildWithoutCompleting(): void
+    {
+        $fixture = new VerifyStageRunFixture(inPlace: true);
+        try {
+            $mode = self::modeFile(1);
+            $base = self::enterPolicyRun($fixture, ['php -l src/Foo.php'], ['php -l src/Foo.php', self::exitFromFile($mode)]);
+            self::reachPolicyVerify($fixture, $base, self::VALID_SOURCE);
+
+            $failed = (new ExecutionGateway($fixture->root))->runDeterministicStage('VER-1', 'verify', $fixture->root);
+
+            self::assertFalse($failed->complete(), 'a failed verify never completes the pipeline');
+            self::assertNull($failed->attention);
+            self::assertSame('build', $failed->currentStageId);
+            $verify = self::lastResult($fixture, 'verify');
+            self::assertSame(StageOutcome::FAILED, $verify->outcome);
+            self::assertCount(1, $verify->consistencyReferences);
+            self::assertStringContainsString('(exit 1)', $verify->summary);
+        } finally {
+            self::removeModeFiles();
+            $fixture->remove();
+        }
+    }
+
+    public function testBuildRepairAfterAFailedVerifyCarriesTheFailingCommandOutput(): void
+    {
+        $fixture = new VerifyStageRunFixture(inPlace: true);
+        try {
+            $base = self::enterPolicyRun($fixture, ['php -l src/Foo.php'], ['php -l src/Foo.php', 'printf %s%s VERIFY- MARKER; exit 3']);
+            self::reachPolicyVerify($fixture, $base, self::VALID_SOURCE);
+            $gateway = new ExecutionGateway($fixture->root);
+            self::assertSame('build', $gateway->runDeterministicStage('VER-1', 'verify', $fixture->root)->currentStageId);
+
+            $feedback = ValidationRepairFeedback::forRepairStage(
+                (new ExecutionPlanStore($fixture->root))->load('VER-1'),
+                (new ExecutionStateStore($fixture->root))->find('VER-1'),
+                'build',
+            );
+
+            self::assertNotNull($feedback);
+            self::assertStringContainsString('VERIFY-MARKER', $feedback);
+            self::assertStringContainsString('(exit 3)', $feedback);
+            self::assertStringContainsString('VERIFY-MARKER', $gateway->prepareStage('VER-1', 'build')->prompt);
+        } finally {
+            $fixture->remove();
+        }
+    }
+
+    public function testCommandNotFoundInPolicyVerifyRaisesAttentionInsteadOfRepair(): void
+    {
+        $fixture = new VerifyStageRunFixture(inPlace: true);
+        try {
+            $base = self::enterPolicyRun($fixture, ['php -l src/Foo.php'], ['php -l src/Foo.php', 'agent-loop-1518-missing-command']);
+            self::reachPolicyVerify($fixture, $base, self::VALID_SOURCE);
+
+            $projection = (new ExecutionGateway($fixture->root))->runDeterministicStage('VER-1', 'verify', $fixture->root);
+
+            self::assertFalse($projection->complete());
+            self::assertSame('verify', $projection->currentStageId);
+            self::assertNotNull($projection->attention);
+            self::assertSame(AttentionKind::RUNNER_FAILED, $projection->attention->kind);
+            self::assertStringContainsString('(exit 127)', $projection->attention->message);
+            self::assertStringContainsString('no automatic repair', $projection->attention->message);
+            self::assertSame(StageOutcome::BLOCKED, self::lastResult($fixture, 'verify')->outcome);
+        } finally {
+            $fixture->remove();
+        }
+    }
+
+    public function testSignalledAcceptanceCommandInPolicyVerifyRaisesAttention(): void
+    {
+        $fixture = new VerifyStageRunFixture(inPlace: true);
+        try {
+            // 124 is the conventional exit of `timeout`; 128+ means killed by a signal. Neither is a confirmed failure.
+            $base = self::enterPolicyRun($fixture, ['php -l src/Foo.php'], ['php -r "exit(124);"']);
+            self::reachPolicyVerify($fixture, $base, self::VALID_SOURCE);
+
+            $projection = (new ExecutionGateway($fixture->root))->runDeterministicStage('VER-1', 'verify', $fixture->root);
+
+            self::assertNotNull($projection->attention);
+            self::assertSame(AttentionKind::RUNNER_FAILED, $projection->attention->kind);
+            self::assertSame('verify', $projection->currentStageId);
+        } finally {
+            $fixture->remove();
+        }
+    }
+
+    public function testAcceptanceCommandKilledByASignalInPolicyVerifyRaisesAttentionInsteadOfRepair(): void
+    {
+        $fixture = new VerifyStageRunFixture(inPlace: true);
+        try {
+            // A bare signal number (9) would look like a failing exit; the shell must report it as 128 + 9.
+            $base = self::enterPolicyRun($fixture, ['php -l src/Foo.php'], ['kill -KILL $$']);
+            self::reachPolicyVerify($fixture, $base, self::VALID_SOURCE);
+
+            $projection = (new ExecutionGateway($fixture->root))->runDeterministicStage('VER-1', 'verify', $fixture->root);
+
+            self::assertNotNull($projection->attention);
+            self::assertSame(AttentionKind::RUNNER_FAILED, $projection->attention->kind);
+            self::assertSame('verify', $projection->currentStageId);
+            self::assertStringContainsString('(exit 137)', $projection->attention->message);
+            self::assertSame(StageOutcome::BLOCKED, self::lastResult($fixture, 'verify')->outcome);
+        } finally {
+            $fixture->remove();
+        }
+    }
+
+    public function testFailedConsistencyCheckInPolicyVerifyRaisesAttentionEvenWhenACommandFails(): void
+    {
+        $fixture = new VerifyStageRunFixture(inPlace: true);
+        try {
+            $base = self::enterPolicyRun($fixture, ['php -l src/Foo.php'], ['php -r "exit(1);"']);
+            self::reachPolicyVerify($fixture, $base, self::VALID_SOURCE);
+            // An unparsable task file of this task makes the owner consistency check fail; it is outside the candidate.
+            $tasks = (new ProjectLayout($fixture->root))->tasksRoot();
+            if (!is_dir($tasks)) {
+                mkdir($tasks, 0o775, true);
+            }
+            file_put_contents($tasks . '/VER-1.md', '');
+
+            $projection = (new ExecutionGateway($fixture->root))->runDeterministicStage('VER-1', 'verify', $fixture->root);
+
+            self::assertNotNull($projection->attention);
+            self::assertSame(AttentionKind::RUNNER_FAILED, $projection->attention->kind);
+            self::assertSame('verify', $projection->currentStageId);
+            self::assertStringContainsString('The consistency check did not pass', $projection->attention->message);
+            self::assertSame(StageOutcome::BLOCKED, self::lastResult($fixture, 'verify')->outcome);
+        } finally {
+            $fixture->remove();
+        }
+    }
+
+    public function testCandidateDriftInPolicyVerifyIsStillRefusedAndNotRepaired(): void
+    {
+        $fixture = new VerifyStageRunFixture(inPlace: true);
+        try {
+            $base = self::enterPolicyRun($fixture, ['php -l src/Foo.php'], ['php -r "file_put_contents(\'src/Foo.php\', \'<?php\');"']);
+            self::reachPolicyVerify($fixture, $base, self::VALID_SOURCE);
+
+            try {
+                (new ExecutionGateway($fixture->root))->runDeterministicStage('VER-1', 'verify', $fixture->root);
+                self::fail('A verify that changed the candidate must be refused.');
+            } catch (RuntimeException $exception) {
+                self::assertStringContainsString('CANDIDATE_MISMATCH', $exception->getMessage());
+            }
+            $state = (new ExecutionStateStore($fixture->root))->find('VER-1');
+            self::assertNotNull($state);
+            self::assertSame('verify', $state->currentStageId, 'candidate drift never routes to build');
+            self::assertNull($state->attention);
+        } finally {
+            $fixture->remove();
+        }
+    }
+
+    /**
+     * Plans, approves and enters VER-1 in the fixture's own checkout with an explicit pre-review list (#1518), the way
+     * VerifyStageRunFixture enters its Contracts. Returns the base commit.
+     *
+     * @param list<string> $preReview
+     * @param list<string> $acceptance
+     */
+    public static function enterPolicyRun(VerifyStageRunFixture $fixture, array $preReview, array $acceptance, ExecutionProfileName $profile = ExecutionProfileName::SURGICAL): string
+    {
+        self::assertSame($fixture->root, $fixture->workspace, 'the policy fixture holds its candidate in place');
+        mkdir($fixture->root . '/.agent-loop/learning', 0o775, true);
+        mkdir($fixture->root . '/src', 0o775, true);
+        file_put_contents($fixture->root . '/src/Foo.php', "<?php\nfinal class Foo {}\n");
+        file_put_contents($fixture->root . '/.gitignore', "/.agent-loop/\n/vendor/\n");
+        $fixture->git($fixture->root, 'init', '-q');
+        $fixture->git($fixture->root, 'config', 'user.email', 'x@y.test');
+        $fixture->git($fixture->root, 'config', 'user.name', 'X');
+        $fixture->git($fixture->root, 'add', '.');
+        $fixture->git($fixture->root, 'commit', '-qm', 'base');
+        $base = $fixture->git($fixture->root, 'rev-parse', 'HEAD');
+
+        ob_start();
+        try {
+            $exits = [
+                (new WorkflowPlanCommand($fixture->root))->run([
+                    'VER-1', '--by', 'planner', '--file', 'src/Foo.php', '--goal', 'Change Foo.',
+                    ...array_merge(...array_map(static fn (string $command): array => ['--validation', $command], $acceptance)),
+                    ...array_merge(...array_map(static fn (string $command): array => ['--pre-review-validation', $command], $preReview)),
+                    '--base-commit', $base,
+                ]),
+                (new WorkflowApproveCommand($fixture->root))->run(['VER-1', '--revision', '1', '--by', 'approver']),
+                (new WorkflowExecutionProfileCommand($fixture->root))->run(['VER-1', '--profile', $profile->value, '--by', 'approver']),
+                (new HostFrontDoorCommand($fixture->root))->run('enter', ['VER-1', '--format=json']),
+            ];
+        } finally {
+            $output = (string) ob_get_clean();
+        }
+        self::assertSame([0, 0, 0, 0], $exits, $output);
+
+        return $base;
+    }
+
+    /** Submits investigate and a build of `$source`, leaving the Run at pre-review validation. */
+    public static function reachPolicyPreReview(VerifyStageRunFixture $fixture, string $base, string $source): void
+    {
+        $gateway = new ExecutionGateway($fixture->root);
+        $investigate = $gateway->prepareStage('VER-1', 'investigate');
+        $fixture->submit($gateway, $investigate, StageOutcome::COMPLETED, $investigate->candidateRevision);
+        self::buildPolicyCandidate($fixture, $base, 'build', $source, 'ctx:build-1');
+    }
+
+    /** Runs pre-review validation and a passing surgical review, leaving the Run at verify. */
+    public static function reachPolicyVerify(VerifyStageRunFixture $fixture, string $base, string $source): void
+    {
+        self::reachPolicyPreReview($fixture, $base, $source);
+        self::assertSame('review', self::validate($fixture, 'pre-review-validation')->currentStageId);
+        self::passPolicyReview($fixture, 'ctx:review-1');
+    }
+
+    public static function passPolicyReview(VerifyStageRunFixture $fixture, string $context, string $stageId = 'review'): void
+    {
+        $gateway = new ExecutionGateway($fixture->root);
+        $fixture->submit($gateway, $gateway->prepareStage('VER-1', $stageId), StageOutcome::PASS, $gateway->projection('VER-1')->candidateRevision, $context);
+    }
+
+    public static function validate(VerifyStageRunFixture $fixture, string $stageId): ExecutionProjection
+    {
+        return (new ExecutionGateway($fixture->root))->runDeterministicStage('VER-1', $stageId, $fixture->root);
+    }
+
+    /** Writes `$source` as the candidate of mutating stage `$stageId` and completes it. */
+    public static function buildPolicyCandidate(VerifyStageRunFixture $fixture, string $base, string $stageId, string $source, string $context): string
+    {
+        $gateway = new ExecutionGateway($fixture->root);
+        file_put_contents($fixture->root . '/src/Foo.php', $source);
+        $stage = $gateway->prepareStage('VER-1', $stageId);
+        $index = sys_get_temp_dir() . '/agent-loop-1518-index-' . bin2hex(random_bytes(4));
+        $env = 'GIT_INDEX_FILE=' . escapeshellarg($index) . ' ';
+        exec('cd ' . escapeshellarg($fixture->root) . ' && ' . $env . 'git read-tree ' . escapeshellarg($base) . ' && ' . $env . 'git add -A -- . && ' . $env . 'git write-tree', $output, $exit);
+        if (is_file($index)) {
+            unlink($index);
+        }
+        self::assertSame(0, $exit, implode("\n", $output));
+        $candidate = 'git-tree-v1:' . $base . ':' . trim((string) end($output));
+        if ($candidate !== $stage->candidateRevision) {
+            $gateway->recordStageCandidate(new StageCandidateObservation(
+                $stage->taskId,
+                $stage->runId,
+                $stage->contractRevision,
+                $stage->executionPlanDigest,
+                $stage->stageId,
+                $stage->attempt,
+                $stage->candidateRevision,
+                $candidate,
+            ));
+        }
+        $fixture->submit($gateway, $stage, StageOutcome::COMPLETED, $candidate, $context);
+
+        return $candidate;
+    }
+
+    public static function lastResult(VerifyStageRunFixture $fixture, string $stageId): \voku\AgentLoop\Execution\StageResult
+    {
+        $state = (new ExecutionStateStore($fixture->root))->find('VER-1');
+        self::assertNotNull($state);
+        foreach (array_reverse($state->history) as $accepted) {
+            if ($accepted->result->stageId === $stageId) {
+                return $accepted->result;
+            }
+        }
+        self::fail('No accepted ' . $stageId . ' result.');
+    }
+
+    /** A scratch file outside the candidate holding the exit code of exitFromFile(). */
+    public static function modeFile(int $exitCode): string
+    {
+        $file = sys_get_temp_dir() . '/agent-loop-1518-mode-' . bin2hex(random_bytes(5));
+        file_put_contents($file, (string) $exitCode);
+        self::$modeFiles[] = $file;
+
+        return $file;
+    }
+
+    public static function exitFromFile(string $file): string
+    {
+        return 'php -r ' . escapeshellarg('exit((int) file_get_contents(' . var_export($file, true) . '));');
+    }
+
+    public static function removeModeFiles(): void
+    {
+        foreach (self::$modeFiles as $file) {
+            if (is_file($file)) {
+                unlink($file);
+            }
+        }
+        self::$modeFiles = [];
     }
 }

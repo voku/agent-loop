@@ -23,6 +23,10 @@ final readonly class ExecutionPlan
      *                                               null when the profile's own reviewers apply (payload unchanged)
      * @param non-empty-list<string>|null $requiredReviewers the project's mandatory reviewers; each must review the final
      *                                                       candidate in this plan; null when none (payload unchanged)
+     * @param array{pre_review: non-empty-list<string>, acceptance: non-empty-list<string>}|null $validationPolicy the
+     *        Contract's pre-review and acceptance command lists frozen when the plan was prepared (#1518); null when the
+     *        Contract declared no pre-review list (and for every plan written before #1518): candidate validation and
+     *        verify then run the current Contract's `validation` and the payload stays unchanged
      */
     public function __construct(
         public string $taskId,
@@ -37,6 +41,7 @@ final readonly class ExecutionPlan
         public ?int $reviewAttentionInterval = null,
         public ?array $reviewers = null,
         public ?array $requiredReviewers = null,
+        public ?array $validationPolicy = null,
     ) {
         if ($this->reviewAttentionInterval !== null
             && ($this->reviewAttentionInterval < InitReviewPolicySettings::MIN || $this->reviewAttentionInterval > InitReviewPolicySettings::MAX)) {
@@ -62,6 +67,7 @@ final readonly class ExecutionPlan
             // The frozen selection is provenance for the stages; it must name exactly the catalog review stages, in order.
             throw new InvalidArgumentException('Execution plan reviewers must match its review stages in order.');
         }
+        $this->assertValidationPolicy();
         if ($this->taskId === '' || $this->runId === '' || $this->contractRevision < 1) {
             throw new InvalidArgumentException('Execution plan requires task, Run, and positive Contract revision.');
         }
@@ -105,6 +111,8 @@ final readonly class ExecutionPlan
      * @param array{path: non-empty-string, sha256: non-empty-string} $contractSource
      * @param non-empty-list<string>|null $reviewers the selection $profile was compiled with, if any
      * @param non-empty-list<string>|null $requiredReviewers the mandatory reviewers $profile was completed with, if any
+     * @param array{pre_review: non-empty-list<string>, acceptance: non-empty-list<string>}|null $validationPolicy the lists
+     *        to freeze; when given, verify also gets its FAILED route back to build (ExecutionProfile::withVerifyRepair())
      */
     public static function resolve(
         ExecutionProfile $profile,
@@ -117,7 +125,12 @@ final readonly class ExecutionPlan
         ?int $reviewAttentionInterval = null,
         ?array $reviewers = null,
         ?array $requiredReviewers = null,
+        ?array $validationPolicy = null,
     ): self {
+        if ($validationPolicy !== null) {
+            $profile = $profile->withVerifyRepair();
+        }
+
         return new self(
             $taskId,
             $runId,
@@ -131,7 +144,27 @@ final readonly class ExecutionPlan
             $reviewAttentionInterval,
             $reviewers,
             $requiredReviewers,
+            $validationPolicy,
         );
+    }
+
+    /**
+     * The commands deterministic stage `$stageId` runs and its PASS must report, in order: with a frozen validation
+     * policy the pre-review list for candidate validation and the acceptance list otherwise; without one, the current
+     * Contract's `$contractValidation`, as before #1518.
+     *
+     * @param list<string> $contractValidation
+     * @return list<string>
+     */
+    public function requiredValidation(string $stageId, array $contractValidation): array
+    {
+        if ($this->validationPolicy === null) {
+            return $contractValidation;
+        }
+
+        return ExecutionProfile::isCandidateValidationStage($stageId)
+            ? $this->validationPolicy['pre_review']
+            : $this->validationPolicy['acceptance'];
     }
 
     /** Every this-many-th `changes_required` of the Run opens human Attention; never unbounded. */
@@ -252,7 +285,45 @@ final readonly class ExecutionPlan
         ] + ($this->reviewPolicy() === [] ? [] : [
             // Written only when the project configured a policy, so a plan without one keeps its pre-#1511 bytes and digest.
             'review_policy' => $this->reviewPolicy(),
+        ]) + ($this->validationPolicy === null ? [] : [
+            // Written only for a Contract with a pre-review list, so every other plan keeps its pre-#1518 bytes and digest.
+            'validation_policy' => $this->validationPolicy,
         ]);
+    }
+
+    /**
+     * A frozen validation policy holds two non-empty command lists, and only such a plan routes a failed verify back to
+     * build; a plan without one keeps its PASS-only verify (#1518).
+     */
+    private function assertValidationPolicy(): void
+    {
+        $verifyRepair = null;
+        foreach ($this->stages as $stage) {
+            if ($stage->id === 'verify') {
+                $verifyRepair = $stage->transitions[StageOutcome::FAILED->value] ?? null;
+            }
+        }
+        if ($this->validationPolicy === null) {
+            if ($verifyRepair !== null) {
+                throw new InvalidArgumentException('Only an execution plan with a frozen validation policy routes a failed verify.');
+            }
+
+            return;
+        }
+        foreach (['pre_review', 'acceptance'] as $key) {
+            $commands = $this->validationPolicy[$key];
+            if (count(array_unique($commands)) !== count($commands)) {
+                throw new InvalidArgumentException('Execution plan validation_policy.' . $key . ' must be a non-empty list of distinct commands.');
+            }
+            foreach ($commands as $command) {
+                if (trim($command) === '' || trim($command) !== $command) {
+                    throw new InvalidArgumentException('Execution plan validation_policy.' . $key . ' must hold trimmed, non-empty commands.');
+                }
+            }
+        }
+        if ($this->stages !== [] && $verifyRepair !== 'build') {
+            throw new InvalidArgumentException('An execution plan with a frozen validation policy must route a failed verify to build.');
+        }
     }
 
     /** @return array{attention_every_changes_required?: int, reviewers?: non-empty-list<string>, required_reviewers?: non-empty-list<string>} */

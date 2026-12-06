@@ -734,7 +734,18 @@ final readonly class ExecutionGateway
                 ? [$this->recordVerifyEvidence($bundle, ExecutionEvidenceKind::CONSISTENCY, 'agent-loop verify --task-id=' . $taskId, $exit, $output)]
                 : [];
             $passed = $exit === 0 && $contract['passed'];
+            // Only a plan that froze a validation policy (#1518) routes a failed verify back to build, and only for a
+            // failure verify confirmed: the consistency check passed and the failing acceptance command ran to an
+            // ordinary non-zero exit. Anything else keeps today's handling, Attention, never an automatic repair.
+            $unconfirmedVerifyFailure = !$passed && $stageId === 'verify'
+                && $this->current($taskId)[2]->validationPolicy !== null
+                && !($exit === 0 && self::confirmedCommandFailure($contract['failedExitCode']));
             $summary = [trim($output), ...$contract['summary']];
+            if ($unconfirmedVerifyFailure) {
+                $summary[] = $exit !== 0
+                    ? '[ATTENTION] The consistency check did not pass, so verify confirms no acceptance-command failure; a human decides how to continue, no automatic repair.'
+                    : sprintf('[ATTENTION] The failing acceptance command did not run to an ordinary failure (exit %s: not found, not executable, killed or timed out), so verify confirms no failure of the candidate; a human decides how to continue, no automatic repair.', $contract['failedExitCode'] ?? 'unavailable');
+            }
             if ($outOfScopeChanged) {
                 $summary[] = '[NOTE] Files outside the approved scope changed in the shared checkout while the declared validation ran. They are not part of the candidate and did not fail this stage, but the commands may have read them: in-place validation does not isolate a Run.';
             }
@@ -744,6 +755,7 @@ final readonly class ExecutionGateway
                 throw $exception;
             }
             $passed = false;
+            $unconfirmedVerifyFailure = false;
             $contract = ['references' => []];
             $receipts = [];
             $summary = ['[FAIL] Candidate validation could not complete: ' . mb_scrub($exception->getMessage(), 'UTF-8')];
@@ -757,7 +769,11 @@ final readonly class ExecutionGateway
             $bundle->executionPlanDigest,
             $bundle->stageId,
             $bundle->attempt,
-            $passed ? StageOutcome::PASS : StageOutcome::FAILED,
+            match (true) {
+                $passed => StageOutcome::PASS,
+                $unconfirmedVerifyFailure => StageOutcome::BLOCKED,
+                default => StageOutcome::FAILED,
+            },
             $bundle->candidateRevision,
             [],
             $contract['references'],
@@ -768,6 +784,15 @@ final readonly class ExecutionGateway
         [, , $plan] = $this->current($taskId);
 
         return (new ExecutionStateStore($this->rootPath))->accept($plan, $result);
+    }
+
+    /**
+     * Whether a declared command's exit is an ordinary failure of the candidate: it ran and returned 1-125. 126 (not
+     * executable), 127 (not found), 124 (the conventional `timeout` exit) and 128+ (killed by a signal) are not.
+     */
+    private static function confirmedCommandFailure(?int $exitCode): bool
+    {
+        return $exitCode !== null && $exitCode >= 1 && $exitCode <= 125 && $exitCode !== 124;
     }
 
     private function verifyWorkspace(?string $candidateWorkspace): string
@@ -787,7 +812,8 @@ final readonly class ExecutionGateway
      * @param null|callable(): string $observeWholeTree observes the whole tree in place just before and after a
      *                                                 command and before each reuse lookup, so a receipt binds the
      *                                                 tree its command saw and a lookup never uses a stale tree
-     * @return array{passed: bool, references: list<non-empty-string>, summary: list<string>}
+     * @return array{passed: bool, references: list<non-empty-string>, summary: list<string>, failedExitCode: int|null} the exit
+     *         code of the command that stopped the sequence, null when every command passed
      */
     private function runContractValidation(StageExecutionBundle $bundle, string $workspace, bool $exported, ?callable $assertCandidate, ?string $inPlaceTree = null, ?callable $observeWholeTree = null): array
     {
@@ -876,7 +902,7 @@ final readonly class ExecutionGateway
                         : [$failureLine];
                 }
 
-                return ['passed' => false, 'references' => $references, 'summary' => $failureSummary];
+                return ['passed' => false, 'references' => $references, 'summary' => $failureSummary, 'failedExitCode' => $result['exitCode']];
             }
             if ($identityBefore !== null) {
                 $treeAfter = $observeWholeTree !== null ? $observeWholeTree() : $inPlaceTree;
@@ -893,7 +919,7 @@ final readonly class ExecutionGateway
             $summary[] = '[OK] ' . $command . ($notReused === null ? '' : ' (executed; not reused: ' . $notReused . ')');
         }
 
-        return ['passed' => true, 'references' => $references, 'summary' => $summary];
+        return ['passed' => true, 'references' => $references, 'summary' => $summary, 'failedExitCode' => null];
     }
 
     /**
@@ -1469,7 +1495,8 @@ final readonly class ExecutionGateway
         return new StageExecutionBundle(
             $taskId,
             $run->runId,
-            // Execution stays bound to the plan's revision; the scope and validation are the current Contract's.
+            // Execution stays bound to the plan's revision; the scope is the current Contract's, and so is the validation
+            // unless the plan froze a validation policy (#1518).
             $plan->contractRevision,
             $plan->digest(),
             $stage->id,
@@ -1483,7 +1510,7 @@ final readonly class ExecutionGateway
             $plan->contractSource,
             $recall['source'],
             $this->nonEmptyLines($contract->scope, 'Contract scope'),
-            $this->nonEmptyLines($contract->validation, 'Contract validation'),
+            $this->nonEmptyLines($plan->requiredValidation($stage->id, $contract->validation), 'Contract validation'),
             $priorHandoff,
             $acceptedOutcomes,
             self::COMPLETION_MARKER,
@@ -1881,6 +1908,27 @@ final readonly class ExecutionGateway
         return $lines;
     }
 
+    /**
+     * The two frozen lists of a plan with a validation policy (#1518), one command per line each.
+     *
+     * @param array{pre_review: non-empty-list<string>, acceptance: non-empty-list<string>} $policy
+     *
+     * @return list<string>
+     */
+    private static function frozenValidationLines(array $policy): array
+    {
+        $lines = ['Pre-review validation (frozen in the execution plan; candidate validation runs each command separately before review):'];
+        foreach ($policy['pre_review'] as $command) {
+            $lines[] = '- ' . $command;
+        }
+        $lines[] = 'Acceptance validation (frozen in the execution plan; the verify stage runs or validly reuses each command separately):';
+        foreach ($policy['acceptance'] as $command) {
+            $lines[] = '- ' . $command;
+        }
+
+        return $lines;
+    }
+
     private function endsInDeterministicVerify(ExecutionPlan $plan): bool
     {
         foreach ($plan->stages as $candidate) {
@@ -2167,7 +2215,9 @@ final readonly class ExecutionGateway
             '',
             'Goal: ' . $contract->goal,
             'Allowed scope: ' . implode(', ', $contract->scope),
-            ...$this->requiredValidationLines($contract->validation),
+            ...($plan->validationPolicy === null
+                ? $this->requiredValidationLines($contract->validation)
+                : self::frozenValidationLines($plan->validationPolicy)),
             '',
             'Stay inside the approved Contract and stage role. Repository facts and owner evidence outrank this prose.',
             CommitAuthority::stageInstruction($stage->kind === ExecutionStageKind::AGENT && $stage->mayMutate),
@@ -2211,7 +2261,9 @@ final readonly class ExecutionGateway
         if ($stage->kind === ExecutionStageKind::AGENT && !$stage->mayMutate && $stage->requires !== [] && $this->endsInDeterministicVerify($plan)) {
             // A read-only stage after the build usually cannot execute the Contract's validation. Since the
             // deterministic verify stage runs it on this exact candidate, "could not run it" is not a finding.
-            $lines[] = 'Required validation is executed by the deterministic verify stage on this exact candidate after this stage; a failing command there stops the plan.';
+            $lines[] = $plan->validationPolicy === null
+                ? 'Required validation is executed by the deterministic verify stage on this exact candidate after this stage; a failing command there stops the plan.'
+                : 'Acceptance validation is executed by the deterministic verify stage on this exact candidate after this stage; a confirmed failure there returns the candidate to build and through review again.';
             $lines[] = 'Do not return blocked or fail only because you could not run it here. Judge the candidate against the Contract and state what you could not check.';
         }
 
