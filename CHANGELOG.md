@@ -1,5 +1,9 @@
 ## [Unreleased]
 
+### Changed
+
+- Task validity asks agent-kanban 0.5.0's `CardIssueObserver` whether a card's external issue is still active (#1479). Only an explicit `inactive` answer from a provider that implements `ExternalIssueStatusLookup` blocks with `board.task_issue_inactive_remotely`. An issue absent from a filtered or paged active query is unknown and no longer blocks `enter` or `finish`. Provider failures still block with `board.task_issue_provider_failed`, and `finish --finding` still asks the provider once per command. Requires `voku/agent-kanban` `^0.5.0`.
+
 ### Added
 
 - `agent-loop workflow explain <task-id>` (#1491): presents an agent-written explanation of the pending human decision as an offline HTML page (default), terminal text (`--format text`) or JSON (`--format json`). `--template` prints a document bound to the decision pending now, with the project's `interaction.human_explanations` setting. The explanation keeps verified facts (with a basis and evidence), assumptions and unknowns apart, and can add alternatives, tables, Mermaid diagrams and one optional preference. The authoritative choices and commands come from the decision projector at render time. An explanation whose decision changed or is no longer pending is marked stale; one that names no decision is marked unbound. Both are labelled in every format, the preference is withheld, and JSON reports `usable_for_decision: false`. The command records and authorizes nothing and adds no gate. Guide: `docs/workflow/decision-explanations.md`; examples: `examples/decision-explanations/`.

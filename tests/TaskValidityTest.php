@@ -11,6 +11,7 @@ use RecursiveDirectoryIterator;
 use RecursiveIteratorIterator;
 use RuntimeException;
 use voku\AgentKanban\Domain\ArchiveDisposition;
+use voku\AgentKanban\ExternalIssue\ExternalIssueProvider;
 use voku\AgentLearning\FindingCreator;
 use voku\AgentLearning\RunLearningDecisionStore;
 use voku\AgentLoop\Dispatcher;
@@ -20,6 +21,7 @@ use voku\AgentLoop\Run\RunVerificationReceiptStore;
 use voku\AgentLoop\Tests\Support\LifecycleMatrixFixture;
 use voku\AgentLoop\Tests\Support\LifecycleCellFixture;
 use voku\AgentLoop\Tests\Support\ManualProfileLifecycleFixture;
+use voku\AgentLoop\Tests\Support\ListingOnlyExternalIssueProvider;
 use voku\AgentLoop\Tests\Support\RecordingExternalIssueProvider;
 use voku\AgentLoop\Workflow\HostFrontDoorApplication;
 use voku\AgentLoop\Workflow\ReviewAcknowledgementStore;
@@ -424,7 +426,8 @@ final class TaskValidityTest extends TestCase
 
         $provider = new RecordingExternalIssueProvider([self::TASK]);
         self::assertTrue($this->frontDoor('enter', [], $provider)[1]['mutation_ready']);
-        self::assertSame(['status = open'], $provider->queries());
+        // A provider that answers status lookups is asked about the card's issue key, not the active query (#1479).
+        self::assertSame(['status:' . self::TASK], $provider->queries());
 
         // Read-only projections never reach the provider: only the host's enter and finish hold it.
         foreach ([['workflow', 'status', self::TASK, '--format=json'], ['workflow', 'manifest', self::TASK, '--format=json'], ['workflow', 'context', self::TASK]] as $argv) {
@@ -432,7 +435,7 @@ final class TaskValidityTest extends TestCase
         }
         (new RunManifestProjector($this->root))->projectMany([self::TASK]);
         $this->frontDoor('finish', [], $provider);
-        self::assertSame(['status = open', 'status = open'], $provider->queries(), 'only the second front-door command asked again');
+        self::assertSame(['status:' . self::TASK, 'status:' . self::TASK], $provider->queries(), 'only the second front-door command asked again');
     }
 
     public function testTaskIdsThatAreNoCardIdsAndTasksWithoutABoardAreNotQuestioned(): void
@@ -507,6 +510,20 @@ final class TaskValidityTest extends TestCase
         self::assertSame('decision_required', $finish['next_action_kind']);
         self::assertSame([TaskValidity::ISSUE_INACTIVE_REMOTELY], array_column($finish['blockers'], 'code'));
         self::assertSame($before, $this->stateSnapshot(), 'finish does no close-out while the issue is inactive');
+    }
+
+    public function testAnIssueAbsentFromAListingOnlyProvidersQueryIsUnknownAndBlocksNothing(): void
+    {
+        $provider = new ListingOnlyExternalIssueProvider(['KAN-9']);
+
+        [$exit, $payload] = $this->frontDoor('enter', [], $provider);
+        self::assertSame(0, $exit, json_encode($payload, JSON_THROW_ON_ERROR));
+        self::assertTrue($payload['mutation_ready'], 'a filtered or paged query that omits the issue is not closure');
+        self::assertSame([], array_column($payload['blockers'] ?? [], 'code'));
+
+        $this->writeImplementation('Hello ', '!');
+        [, $finish] = $this->frontDoor('finish', [], $provider);
+        self::assertNotContains(TaskValidity::ISSUE_INACTIVE_REMOTELY, array_column($finish['blockers'] ?? [], 'code'));
     }
 
     public function testAFailingProviderBlocksAsATaskValidityConditionAndNamesTheProvider(): void
@@ -1311,7 +1328,7 @@ final class TaskValidityTest extends TestCase
      * @param list<string> $rest
      * @return array{0: int, 1: array<string, mixed>}
      */
-    private function frontDoor(string $command, array $rest = [], ?RecordingExternalIssueProvider $provider = null, string $taskId = self::TASK): array
+    private function frontDoor(string $command, array $rest = [], ?ExternalIssueProvider $provider = null, string $taskId = self::TASK): array
     {
         if ($command === 'enter') {
             ManualProfileLifecycleFixture::beforeEnter($this->root, $taskId);
