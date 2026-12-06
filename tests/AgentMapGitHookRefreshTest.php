@@ -165,6 +165,75 @@ PHP);
         self::assertSame(0, $this->refreshCount());
     }
 
+    public function testDeclaredPhpStanConfigWithoutNeonExtensionTriggersRefresh(): void
+    {
+        mkdir($this->root . '/tools dir', 0o775, true);
+        $configuration = 'tools dir/phpstan config';
+        file_put_contents($this->root . '/' . $configuration, "parameters:\n  level: 5\n");
+        $this->declarePhpStanConfig($configuration);
+        $this->commit('declare a PHPStan configuration without a .neon extension');
+
+        $beforeUnrelated = $this->revision();
+        file_put_contents($this->root . '/README.md', "# Updated docs\n");
+        $this->commit('docs only');
+
+        self::assertSame(0, $this->runHook($beforeUnrelated, $this->revision()));
+        self::assertSame(0, $this->refreshCount());
+
+        $old = $this->revision();
+        file_put_contents($this->root . '/' . $configuration, "parameters:\n  level: 6\n");
+        $this->commit('change the declared PHPStan configuration only');
+
+        self::assertSame(0, $this->runHook($old, $this->revision()));
+        self::assertSame(1, $this->refreshCount());
+        self::assertContains('--phpstan-config=' . $configuration, $this->refreshArguments());
+    }
+
+    public function testLoginShellOutputDoesNotHideTheDeclaredPhpStanConfig(): void
+    {
+        mkdir($this->root . '/tools', 0o775, true);
+        $configuration = 'tools/phpstan.cfg';
+        file_put_contents($this->root . '/' . $configuration, "parameters:\n  level: 5\n");
+        $this->declarePhpStanConfig($configuration);
+        $this->commit('declare a PHPStan configuration without a .neon extension');
+        mkdir($this->root . '/home', 0o775, true);
+        file_put_contents($this->root . '/home/.bash_profile', "echo 'Welcome banner'\necho 'agent-loop-declared-config'\n");
+        $old = $this->revision();
+        file_put_contents($this->root . '/' . $configuration, "parameters:\n  level: 6\n");
+        $this->commit('change the declared PHPStan configuration only');
+
+        self::assertSame(0, $this->runHook($old, $this->revision(), ['HOME' => $this->root . '/home']));
+        self::assertSame(1, $this->refreshCount());
+        self::assertContains('--phpstan-config=' . $configuration, $this->refreshArguments());
+    }
+
+    public function testInitJsonOnlyTransitionTriggersRefresh(): void
+    {
+        $old = $this->revision();
+        file_put_contents($this->root . '/.agent-loop/init.json', json_encode(['map' => ['paths' => ['src']]], JSON_THROW_ON_ERROR));
+        $this->commit('project settings only');
+
+        self::assertSame(0, $this->runHook($old, $this->revision()));
+        self::assertSame(1, $this->refreshCount());
+    }
+
+    public function testInvalidDeclaredPhpStanConfigAddsNoTrigger(): void
+    {
+        foreach (['missing.cfg', $this->root . '/README.md', '../README.md', 'src', ['README.md'], 7] as $index => $invalid) {
+            $this->declarePhpStanConfig($invalid);
+            $this->commit('declare an invalid PHPStan configuration');
+            $old = $this->revision();
+            file_put_contents($this->root . '/README.md', "# Docs " . $index . "\n");
+            $this->commit('docs only');
+
+            $result = $this->runHookWithOutput($old, $this->revision());
+
+            self::assertSame(0, $result['exit'], json_encode($invalid, JSON_THROW_ON_ERROR));
+            self::assertSame(0, $this->refreshCount(), json_encode($invalid, JSON_THROW_ON_ERROR));
+            self::assertSame('', $result['stderr'], json_encode($invalid, JSON_THROW_ON_ERROR));
+        }
+    }
+
     public function testUnchangedCommitDoesNotRefresh(): void
     {
         $rev = $this->revision();
