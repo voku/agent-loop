@@ -56,7 +56,7 @@ Present the developer with an actionable setup plan *before writing anything*:
 | Tests and quality | Existing Composer scripts, PHPUnit, PHPStan, CS-Fixer | Reuse **actual** existing commands as validations | Never invent or silently replace gates |
 | Slop review | Existing Slop config and exclusions | Keep existing values; propose additions only when justified | No cross-tool automatic exclusion |
 | Prompt language | Existing `.agent-loop/init.json` and developer instruction | Preserve explicit preference; otherwise ask only if it matters | Default `en` is not user intent |
-| Reviews | Existing workflow authority and explicit request | Recommend independent review approach separately | Do not change Attention cap or approval policy |
+| Reviews | Existing workflow authority, `init recommend` `review`, explicit request | Keep the review budget (`review.attention_every_changes_required`, 1-10, default 3) unless the developer asks for another value | Change the budget only on an explicit developer decision; never touch approval policy |
 
 Make the proposed per-file diff explicit, including managed assets, new `tools/` files, and any `.agent-loop/` changes. Mark unknowns and separate **existing / proposed / requires approval**. A read-only command's `next_actions` are leads, not an approved shell script.
 
@@ -64,7 +64,7 @@ Make the proposed per-file diff explicit, including managed assets, new `tools/`
 
 - PHPStan `excludePaths`, PHP-CS-Fixer Finder filters, Slop glob ignores and Agent Map `--exclude` PHP regex are **not semantically equivalent**. Never copy them automatically.
 - Avoid globally hiding generated/test/vendor code from security or slop review just because it is excluded from formatting.
-- The current three-`changes_required` **human Attention cap is not the independent-reviewer count**. Do not reconfigure that safeguard to satisfy a review-count preference.
+- The review budget (every Nth `changes_required` opens human Attention) **is not the independent-reviewer count**. Propose a different value only when the developer asks for one, as a reviewable `.agent-loop/init.json` diff; it applies to Runs whose Contract base commit contains it, and exhausting it always stops for a human.
 - A proposed configuration change must preserve unknown keys and manually owned content, and fail on conflicts; no wholesale replacement of user JSON or generated policy files.
 - Inspect unknown dynamic configs safely; do not run installer scripts, Composer plugins, hooks, remote code, or new executables as a discovery side effect.
 

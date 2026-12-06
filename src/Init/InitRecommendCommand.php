@@ -7,7 +7,7 @@ namespace voku\AgentLoop\Init;
 use JsonException;
 use RuntimeException;
 use stdClass;
-use voku\AgentLoop\Execution\ExecutionStateStore;
+use voku\AgentLoop\GitWorkTree;
 use voku\AgentMap\IO\SourceLanguage;
 
 /**
@@ -47,6 +47,30 @@ final readonly class InitRecommendCommand
     }
 
     /**
+     * The review budget a plan prepared from the current HEAD would freeze, read like the plan reads it.
+     *
+     * @return array{human_attention_every_changes_required: int|null, configurable_by_setup: true, key: string, source: string, allowed: array{min: int, max: int}, default: int, applies_to_profiles: list<string>, commit: string|null, error: string|null, note: string}
+     */
+    private function review(): array
+    {
+        $commit = GitWorkTree::headCommit($this->rootPath);
+        $effective = (new InitReviewPolicySettings($this->rootPath))->effective($commit);
+
+        return [
+            'human_attention_every_changes_required' => $effective['attention_every_changes_required'],
+            'configurable_by_setup' => true,
+            'key' => InitReviewPolicySettings::KEY,
+            'source' => $effective['source'],
+            'allowed' => $effective['allowed'],
+            'default' => $effective['default'],
+            'applies_to_profiles' => $effective['applies_to_profiles'],
+            'commit' => $commit,
+            'error' => $effective['error'],
+            'note' => 'Read from .agent-loop/init.json as committed (HEAD here; the Contract base commit for a Run). Uncommitted edits do not apply. Each surgical, standard or hardened execution plan freezes its budget; exhausting it opens human Attention, never an automatic pass. Manual plans have no review stages and do not read it.',
+        ];
+    }
+
+    /**
      * @return array{
      *   schema_version: int,
      *   sources: array{phpstan: string|null, php_cs_fixer: string|null, composer: string|null, slop: string|null, agent_loop: string|null, package_json?: string, tsconfig?: string|null},
@@ -55,7 +79,7 @@ final readonly class InitRecommendCommand
      *   exclusions: array{phpstan: list<string>, slop: list<string>, note: string},
      *   slop_policy: array{source: string|null, path_filters: list<string>, rule_ids: list<string>, override_count: int|null, ignore_error_count: int|null, requires_confirmation: true, note: string},
      *   prompting: array{language: string, source: string},
-     *   review: array{human_attention_every_changes_required: int, configurable_by_setup: false},
+     *   review: array{human_attention_every_changes_required: int|null, configurable_by_setup: true, key: string, source: string, allowed: array{min: int, max: int}, default: int, applies_to_profiles: list<string>, commit: string|null, error: string|null, note: string},
      *   next_actions: list<string>,
      *   questions: list<string>,
      *   warnings: list<string>
@@ -146,16 +170,13 @@ final readonly class InitRecommendCommand
                 'language' => $language,
                 'source' => $initPath === null ? 'default' : $initPath,
             ],
-            'review' => [
-                'human_attention_every_changes_required' => ExecutionStateStore::MAX_REVIEW_ROUNDS,
-                'configurable_by_setup' => false,
-            ],
+            'review' => $this->review(),
             'next_actions' => $actions,
             'questions' => [
                 'Confirm the agent-map indexed paths and any additional scan-only dependency paths.',
                 'Review PHPStan / PHP-CS-Fixer exclusions before proposing slop-scan ignores; keep security findings visible.',
                 'Confirm the preferred prompt language; a default is not a detected human preference.',
-                'Keep the governed review Attention cap separate from any requested number of independent reviewers.',
+                'Confirm the review budget (review.attention_every_changes_required, 1-10, default 3); it is separate from the number of reviewers, and exhausting it always stops for a human.',
             ],
             'warnings' => $warnings,
         ];

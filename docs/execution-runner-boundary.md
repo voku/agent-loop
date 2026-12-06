@@ -419,9 +419,18 @@ Resolving it resumes the mutation stage with the validation feedback and the
 human response.
 Resolving pending Attention starts a new attempt of its routed stage.
 
-A review that requests changes once too often (every `MAX_REVIEW_ROUNDS`-th
-`CHANGES_REQUIRED`) creates `review_changes_required` Attention instead of
-returning to build on its own. Resolving it follows the review's own
+A review that requests changes once too often (every Nth `CHANGES_REQUIRED`
+of the Run, where N is the plan's review budget) creates
+`review_changes_required` Attention instead of returning to build on its own.
+The budget defaults to `MAX_REVIEW_ROUNDS` (3). A project may set
+`review.attention_every_changes_required` in `.agent-loop/init.json` to an
+integer from 1 to 10; it is read from the config as committed at the Contract
+base commit, shown on the approval card, and frozen in the execution plan as
+`review_policy.attention_every_changes_required` when the plan is prepared, so
+later config changes never alter an existing or recovered Run. A plan without
+that field uses 3 and keeps its earlier bytes and digest. An invalid committed
+value refuses plan preparation with `REVIEW_POLICY_INVALID`. No value disables
+the stop: exhausting the budget always needs a human decision. Resolving it follows the review's own
 changes-required route, normally build, with its next attempt, so a fix made
 after the Attention becomes the next candidate. The capped review's findings
 are that stage's prior handoff. The human response reaches the resumed mutation

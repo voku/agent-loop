@@ -19,7 +19,7 @@ The JSON document reports:
   confirmation boundary. Malformed fields emit warnings; scanner settings are
   never inferred from malformed input;
 - **prompting**: the current `.agent-loop/init.json` language or the `en` default, without claiming a user preference;
-- **review**: the existing three-`changes_required` human Attention cap. This is a safety invariant, **not** an adjustable reviewer count;
+- **review**: the review budget, the number of `changes_required` results after which a Run stops for human Attention. `human_attention_every_changes_required` is the effective value (3 by default; `null` when the committed value is invalid), `source` is `default` or `committed_config`, `allowed` is the range 1-10, and `applies_to_profiles` lists the profiles with review stages (manual has none). The value comes from `review.attention_every_changes_required` in `.agent-loop/init.json` as committed (HEAD here, the Contract base commit for a Run); recommend reads it and changes nothing. It is not a reviewer count, and exhausting it always needs a human decision, never an automatic pass;
 - **next_actions/questions**: safe preview commands and unresolved decisions for a human or an LLM. Commands use the Composer-installed `vendor/bin/agent-loop` executable, without requiring a globally installed CLI on `PATH`.
 
 ## Node projects (`package.json`)

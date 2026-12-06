@@ -98,7 +98,7 @@ final readonly class InitPlanCommand
             'review' => [
                 'required' => true,
                 'applied' => false,
-                'reason' => 'No configuration diff or command execution is authorized by setup evidence. Existing project-owned values, exclusions, and the three-round Attention safeguard are unchanged.',
+                'reason' => 'No configuration diff or command execution is authorized by setup evidence. Existing project-owned values, exclusions, and the review budget are unchanged.',
             ],
             'warnings' => $evidence['warnings'],
         ];

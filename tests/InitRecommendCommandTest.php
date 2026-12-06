@@ -50,6 +50,10 @@ final class InitRecommendCommandTest extends TestCase
         self::assertSame('en', $report['prompting']['language']);
         self::assertSame('default', $report['prompting']['source']);
         self::assertSame(3, $report['review']['human_attention_every_changes_required']);
+        self::assertSame('default', $report['review']['source']);
+        self::assertSame(['min' => 1, 'max' => 10], $report['review']['allowed']);
+        self::assertSame(['surgical', 'standard', 'hardened'], $report['review']['applies_to_profiles']);
+        self::assertNull($report['review']['error']);
         self::assertSame(['vendor/bin/agent-loop setup sync-tools --dry-run'], $report['next_actions']);
 
         ob_start();
@@ -62,6 +66,39 @@ final class InitRecommendCommandTest extends TestCase
         self::assertSame(0, $exit);
         self::assertSame($report, json_decode($output, true, 512, JSON_THROW_ON_ERROR));
         self::assertDirectoryDoesNotExist($this->root . '/.agent-loop');
+    }
+
+    public function testReviewBudgetIsReportedFromTheCommittedConfigNotTheWorkingTree(): void
+    {
+        mkdir($this->root . '/.agent-loop', 0o775, true);
+        file_put_contents($this->root . '/.agent-loop/init.json', '{"version":1,"review":{"attention_every_changes_required":6}}');
+        $git = 'git -C ' . escapeshellarg($this->root);
+        exec("$git init -q && $git config user.email t@example.test && $git config user.name T && $git add -A && $git commit -qm base 2>&1", $output, $exit);
+        self::assertSame(0, $exit, implode("\n", $output));
+        // An uncommitted edit does not apply to a plan, so it is not reported as the effective budget either.
+        file_put_contents($this->root . '/.agent-loop/init.json', '{"version":1,"review":{"attention_every_changes_required":1}}');
+
+        $review = (new InitRecommendCommand($this->root))->inspect()['review'];
+
+        self::assertSame(6, $review['human_attention_every_changes_required']);
+        self::assertSame('committed_config', $review['source']);
+        self::assertSame('review.attention_every_changes_required', $review['key']);
+        self::assertSame(3, $review['default']);
+        self::assertNull($review['error']);
+    }
+
+    public function testAnInvalidCommittedReviewBudgetIsReportedAsAnError(): void
+    {
+        mkdir($this->root . '/.agent-loop', 0o775, true);
+        file_put_contents($this->root . '/.agent-loop/init.json', '{"version":1,"review":{"attention_every_changes_required":0}}');
+        $git = 'git -C ' . escapeshellarg($this->root);
+        exec("$git init -q && $git config user.email t@example.test && $git config user.name T && $git add -A && $git commit -qm base 2>&1", $output, $exit);
+        self::assertSame(0, $exit, implode("\n", $output));
+
+        $review = (new InitRecommendCommand($this->root))->inspect()['review'];
+
+        self::assertNull($review['human_attention_every_changes_required']);
+        self::assertStringContainsString('REVIEW_POLICY_INVALID', (string) $review['error']);
     }
 
     public function testPhpstanPathsAreProposalsButExcludesAreNotCopiedToSlop(): void

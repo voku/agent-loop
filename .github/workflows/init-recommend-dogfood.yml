@@ -110,7 +110,8 @@ jobs:
               and .map.command == "vendor/bin/agent-loop map build --paths=src"
               and .map.requires_confirmation == true
               and .review.human_attention_every_changes_required == 3
-              and .review.configurable_by_setup == false
+              and .review.configurable_by_setup == true
+              and .review.source == "default"
               and .warnings == []
             ' "$proof/real-$name.json" > /dev/null
             test -z "$(git -C "$project" status --porcelain)"
