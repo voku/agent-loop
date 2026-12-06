@@ -36,6 +36,7 @@ final readonly class RepositoryManagedAssetInstaller
         $subagentSources = $this->subagentSources($paths, $plan->agent);
         $this->validateHookSources($paths, $plan);
         $this->preflightClaudeHookRegistration($paths, $plan);
+        $this->preflightUnestablishedManifests($paths, $plan);
 
         $applied = [];
         foreach ([ManagedAssetKind::SKILLS, ManagedAssetKind::SUBAGENTS, ManagedAssetKind::HOOKS] as $kind) {
@@ -115,7 +116,7 @@ final readonly class RepositoryManagedAssetInstaller
             $this->copySkillDirectory($source->path, $operation->targetPath);
         }
 
-        $this->manifest($target)->writeProjections($projectionSources, [HostCapability::SkillProjection]);
+        $this->recordProjections($target, $projectionSources, $operations, [HostCapability::SkillProjection]);
 
         return $operations;
     }
@@ -147,7 +148,7 @@ final readonly class RepositoryManagedAssetInstaller
             $this->writeFile($operation->targetPath, $rendered . "\n");
         }
 
-        $this->manifest($target)->writeProjections($projectionSources, [HostCapability::SubagentProjection]);
+        $this->recordProjections($target, $projectionSources, $operations, [HostCapability::SubagentProjection]);
 
         return $operations;
     }
@@ -218,7 +219,7 @@ final readonly class RepositoryManagedAssetInstaller
             }
         }
 
-        $this->manifest($target)->writeProjections($projectionSources, [
+        $this->recordProjections($target, $projectionSources, $operations, [
             HostCapability::SessionBootstrap,
             HostCapability::SubagentBootstrap,
             HostCapability::PreToolGuardrail,
@@ -319,6 +320,69 @@ final readonly class RepositoryManagedAssetInstaller
             }
         }
         throw new RuntimeException('No managed target is defined for ' . $agent . '/' . $kind->value . '.');
+    }
+
+    /**
+     * Outside the project a manifest without drift evidence cannot keep its other records verbatim, so the install
+     * stops before the first write instead of rewriting it.
+     */
+    private function preflightUnestablishedManifests(AgentAssetSourcePaths $paths, ManagedAssetChangePlan $plan): void
+    {
+        $kinds = [];
+        foreach ($plan->operations as $operation) {
+            if (in_array($operation->kind, [ManagedAssetKind::SKILLS, ManagedAssetKind::SUBAGENTS, ManagedAssetKind::HOOKS], true)) {
+                $kinds[$operation->kind->value] = $operation->kind;
+            }
+        }
+        foreach ($kinds as $kind) {
+            $target = $this->target($plan->agent, $kind, $paths);
+            $ownership = ManagedTargetOwnership::of($this->rootPath, $target->targetRoot);
+            if ($ownership->projectLocal) {
+                continue;
+            }
+            $manifest = $this->manifest($target);
+            if (!$manifest->hasDriftEvidence() && $manifest->managedEntries() !== []) {
+                throw new RuntimeException(
+                    'The manifest in ' . $ownership->targetRoot . ' carries no drift evidence, so its records cannot be preserved, and '
+                    . $ownership->reason() . '; nothing was changed.',
+                );
+            }
+        }
+    }
+
+    /**
+     * Records the projection in the target's manifest. Outside the project ({@see ManagedTargetOwnership}) only the
+     * entries this plan applied are recorded and every other record stays exactly as it was: an entry the plan left
+     * alone may belong to another project, so this project must not re-record it as its own.
+     *
+     * @param array<string, ManagedAssetSource> $projectionSources
+     * @param list<ManagedAssetOperation> $operations
+     * @param list<HostCapability> $capabilities
+     */
+    private function recordProjections(ManagedAssetTarget $target, array $projectionSources, array $operations, array $capabilities): void
+    {
+        $manifest = $this->manifest($target);
+        $ownership = ManagedTargetOwnership::of($this->rootPath, $target->targetRoot);
+        if ($ownership->projectLocal) {
+            $manifest->writeProjections($projectionSources, $capabilities);
+
+            return;
+        }
+
+        $applied = [];
+        foreach ($operations as $operation) {
+            $applied[$operation->entry] = true;
+        }
+        $recorded = array_intersect_key($projectionSources, $applied);
+        if ($recorded === []) {
+            return;
+        }
+        $manifest->writeProjections(
+            $recorded,
+            $capabilities,
+            [],
+            array_values(array_diff($manifest->managedEntries(), array_keys($recorded))),
+        );
     }
 
     private function manifest(ManagedAssetTarget $target): InitSyncManifest

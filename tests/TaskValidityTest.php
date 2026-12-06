@@ -958,6 +958,75 @@ final class TaskValidityTest extends TestCase
         self::assertSame(TaskContract::APPROVED, $service->approveContract(self::TASK, 'lars', 3)->status);
     }
 
+    /**
+     * #1482: the Contract store itself refuses to approve, or to take a change request on, a candidate that gives the
+     * task up, before writing anything, for a caller that bypasses WorkflowHumanDecisionService. Plain rejection,
+     * the printed give-up step, still records. On ebf6429 the store recorded both.
+     */
+    #[DataProvider('localTaskValidityBlockers')]
+    public function testTheContractStoreRefusesApprovalAndAChangeRequestOnACandidateThatGivesTheTaskUp(string $code): void
+    {
+        $this->blockTaskValidity($code);
+        $contracts = new TaskContractStore($this->root);
+        $contracts->revise(self::TASK, 'Give the dropped work up.', ['src/Greeter.php'], [], ['php -l src/Greeter.php'], 'lars');
+        $before = $this->stateSnapshot();
+
+        foreach ([
+            'approve' => static fn (): TaskContract => $contracts->approve(self::TASK, 'lars', 2),
+            'change request' => static fn (): TaskContract => $contracts->reject(self::TASK, 'lars', 2, 'Narrow it.', kind: TaskContract::CHANGE_REQUEST),
+        ] as $label => $call) {
+            $refused = false;
+            try {
+                $call();
+            } catch (RuntimeException $exception) {
+                $refused = true;
+                self::assertStringContainsString('(' . $code . ')', $exception->getMessage(), $label);
+                self::assertStringContainsString('(task validity), so candidate revision 2 is only a step of giving the task up', $exception->getMessage(), $label);
+            }
+            self::assertTrue($refused, $label . ': the store must refuse it while task validity blocks');
+            self::assertSame($before, $this->stateSnapshot(), $label . ' writes nothing');
+        }
+        self::assertSame(TaskContract::CANDIDATE, $contracts->load(self::TASK)->status);
+
+        $rejected = $contracts->reject(self::TASK, 'lars', 2, 'The board dropped this work.');
+        self::assertSame([TaskContract::REJECTED, TaskContract::REJECTION], [$rejected->status, $rejected->rejectionKind]);
+    }
+
+    /** #1482: the store guard leaves a candidate the board still wants approvable and open to a change request. */
+    public function testTheContractStoreKeepsApprovalAndChangeRequestForACandidateTheBoardStillWants(): void
+    {
+        $contracts = new TaskContractStore($this->root);
+        $contracts->revise(self::TASK, 'Greet again.', ['src/Greeter.php'], [], ['php -l src/Greeter.php'], 'lars');
+        self::assertSame(TaskContract::CHANGE_REQUEST, $contracts->reject(self::TASK, 'lars', 2, 'Narrow it.', kind: TaskContract::CHANGE_REQUEST)->rejectionKind);
+
+        $contracts->revise(self::TASK, 'Greet once more.', ['src/Greeter.php'], [], ['php -l src/Greeter.php'], 'lars');
+        self::assertSame(TaskContract::APPROVED, $contracts->approve(self::TASK, 'lars', 3)->status);
+    }
+
+    /**
+     * #1482: the change-request refusal prints the reject command for the candidate as it is now, not the revision
+     * a stale caller passed. On ebf6429 it printed the caller's revision.
+     */
+    #[DataProvider('localTaskValidityBlockers')]
+    public function testTheChangeRequestRefusalNamesTheCurrentRevision(string $code): void
+    {
+        $this->blockTaskValidity($code);
+        (new TaskContractStore($this->root))->revise(self::TASK, 'Give the dropped work up.', ['src/Greeter.php'], [], ['php -l src/Greeter.php'], 'lars');
+        $before = $this->stateSnapshot();
+
+        foreach ([1, 2, 7] as $passed) {
+            $refused = false;
+            try {
+                (new WorkflowHumanDecisionService($this->root))->requestContractChanges(self::TASK, 'lars', $passed, 'Narrow it.');
+            } catch (RuntimeException $exception) {
+                $refused = true;
+                self::assertStringContainsString('agent-loop workflow reject ' . self::TASK . ' --revision 2 ...', $exception->getMessage(), 'passed revision ' . $passed);
+            }
+            self::assertTrue($refused, 'passed revision ' . $passed);
+            self::assertSame($before, $this->stateSnapshot());
+        }
+    }
+
     public function testOtherHumanAuthoritySubjectsKeepTheirShape(): void
     {
         $decision = (new WorkflowHumanDecisionProjector($this->root))->project('OTHER-9', 'agent-loop do-something OTHER-9', 'decision_required', [

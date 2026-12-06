@@ -17,6 +17,7 @@ use voku\AgentLoop\Workflow\TaskContractStore;
 use voku\AgentLoop\Workflow\WorkflowCloseCommand;
 use voku\AgentLoop\Workflow\WorkflowHumanDecisionService;
 use voku\AgentLoop\Workflow\WorkflowReviewReportReader;
+use voku\AgentSession\SessionStatus;
 use voku\AgentSession\SessionStore;
 use voku\AgentSession\ValidationEvidenceStore;
 use voku\AgentSession\ValidationStatus;
@@ -44,6 +45,7 @@ final class LifecycleCellFixture
         'none/rejected',
         'none/retired',
         'open/approved',
+        'open (Session done)/approved',
         'open older/candidate',
         'open older/change request',
         'open older/rejected',
@@ -86,6 +88,7 @@ final class LifecycleCellFixture
         match ($run) {
             'none' => null,
             'open', 'open older' => $fixture->prepareRun(),
+            'open (Session done)' => $fixture->sessionDoneWithoutReceipt(),
             'ready_to_close', 'ready_to_close older' => $fixture->readyToClose(),
             'closed', 'closed older' => $fixture->closed(),
             'retired', 'retired older' => $fixture->retiredRun(),
@@ -252,6 +255,32 @@ final class LifecycleCellFixture
             $file->isDir() && !$file->isLink() ? rmdir($file->getPathname()) : unlink($file->getPathname());
         }
         rmdir($this->root);
+    }
+
+    /**
+     * An open Run whose Session an agent marked done through agent-session, without the close that writes the Run's
+     * verification receipt. The Session is working memory and ends no governed Run (#1482).
+     */
+    public function sessionDoneWithoutReceipt(): void
+    {
+        $run = $this->prepareRun();
+        $sessions = new SessionStore();
+        $sessions->close($sessions->load((new ProjectLayout($this->root))->sessionsRoot(), $run->sessionId), SessionStatus::DONE, 'Marked done without closing the Run.');
+    }
+
+    /**
+     * Makes the cell root a Git repository with one commit of its current files, so `enter` can bind the standard
+     * execution profile to an exact base commit. Opt-in: the cells themselves need no Git.
+     */
+    public function commitToGit(): void
+    {
+        foreach ([['init', '--quiet'], ['add', '--all'], ['-c', 'user.name=lifecycle-cell', '-c', 'user.email=lifecycle-cell@example.invalid', 'commit', '--quiet', '--no-gpg-sign', '--message', 'Lifecycle cell']] as $arguments) {
+            $output = [];
+            exec('git -C ' . escapeshellarg($this->root) . ' ' . implode(' ', array_map('escapeshellarg', $arguments)) . ' 2>&1', $output, $exit);
+            if ($exit !== 0) {
+                throw new RuntimeException('git ' . $arguments[0] . ' failed in the lifecycle cell: ' . implode("\n", $output));
+            }
+        }
     }
 
     /** A governed Run for the current approved revision, in a new Session. */
