@@ -74,18 +74,27 @@ final readonly class ExecutionPlanStore
         $profileName = (new ExecutionProfileSelectionStore($this->rootPath))->resolve($contract);
         // The budget the approval card showed: read from the config committed at the Contract base commit, frozen here.
         // An invalid committed section refuses preparation before any plan is written.
-        $reviewAttentionInterval = $profileName === ExecutionProfileName::MANUAL
-            ? null
-            : (new InitReviewPolicySettings($this->rootPath))->committedAttentionInterval($contract->baseCommit);
+        $policy = $profileName === ExecutionProfileName::MANUAL
+            ? ['attention_every_changes_required' => null, 'reviewers' => null]
+            : (new InitReviewPolicySettings($this->rootPath))->committedPolicy($contract->baseCommit);
+        $profile = ExecutionProfile::firstParty($profileName);
+        // The reviewer selection replaces only a plain review chain; hardened keeps its fixed chain.
+        $reviewers = in_array($profileName->value, InitReviewPolicySettings::REVIEWERS_APPLY_TO_PROFILES, true)
+            ? $policy['reviewers']
+            : null;
+        if ($reviewers !== null) {
+            $profile = $profile->withReviewers($reviewers);
+        }
         $plan = ExecutionPlan::resolve(
-            ExecutionProfile::firstParty($profileName),
+            $profile,
             $run->taskId,
             $run->runId,
             $run->contractRevision,
             $this->contractSource($run),
             $this->effectiveBaseCommit($contract, $profileName),
             $run->preparedAt,
-            $reviewAttentionInterval,
+            $policy['attention_every_changes_required'],
+            $reviewers,
         );
         $this->write($plan);
 
@@ -190,7 +199,7 @@ final readonly class ExecutionPlanStore
             $roles,
             $stages,
             $this->requiredString($data, 'prepared_at', $path),
-            $this->decodeReviewAttentionInterval($data, $path),
+            ...$this->decodeReviewPolicy($data, $path),
         );
         $digest = $this->requiredString($data, 'digest', $path);
         if (!hash_equals($plan->digest(), $digest)) {
@@ -201,29 +210,50 @@ final readonly class ExecutionPlanStore
     }
 
     /**
-     * A plan without `review_policy` was prepared without a configured budget (or before #1511) and keeps the default.
+     * A plan without `review_policy` was prepared without a configured policy (or before #1511) and keeps the profile's
+     * defaults; one with it names a budget, a reviewer selection, or both.
      *
      * @param array<mixed> $data
+     *
+     * @return array{reviewAttentionInterval: int|null, reviewers: non-empty-list<string>|null}
      */
-    private function decodeReviewAttentionInterval(array $data, string $path): ?int
+    private function decodeReviewPolicy(array $data, string $path): array
     {
         if (!array_key_exists('review_policy', $data)) {
-            return null;
+            return ['reviewAttentionInterval' => null, 'reviewers' => null];
         }
         $policy = $data['review_policy'];
-        $interval = is_array($policy) && array_keys($policy) === ['attention_every_changes_required']
-            ? $policy['attention_every_changes_required']
-            : null;
-        if (!is_int($interval) || $interval < InitReviewPolicySettings::MIN || $interval > InitReviewPolicySettings::MAX) {
-            throw new RuntimeException(sprintf(
-                'Execution plan review_policy must be {"attention_every_changes_required": <integer %d..%d>} in %s.',
-                InitReviewPolicySettings::MIN,
-                InitReviewPolicySettings::MAX,
-                $path,
-            ));
+        $invalid = new RuntimeException(sprintf(
+            'Execution plan review_policy must be {"attention_every_changes_required"?: <integer %d..%d>, "reviewers"?: <non-empty list of reviewer ids>} with at least one key in %s.',
+            InitReviewPolicySettings::MIN,
+            InitReviewPolicySettings::MAX,
+            $path,
+        ));
+        if (!is_array($policy) || $policy === [] || array_diff(array_keys($policy), ['attention_every_changes_required', 'reviewers']) !== []) {
+            throw $invalid;
+        }
+        $interval = null;
+        if (array_key_exists('attention_every_changes_required', $policy)) {
+            $interval = $policy['attention_every_changes_required'];
+            if (!is_int($interval) || $interval < InitReviewPolicySettings::MIN || $interval > InitReviewPolicySettings::MAX) {
+                throw $invalid;
+            }
+        }
+        $reviewers = null;
+        if (array_key_exists('reviewers', $policy)) {
+            $reviewers = [];
+            foreach (is_array($policy['reviewers']) && array_is_list($policy['reviewers']) ? $policy['reviewers'] : [] as $reviewer) {
+                if (!is_string($reviewer) || !ReviewerCatalog::isAvailable($reviewer)) {
+                    throw $invalid;
+                }
+                $reviewers[] = $reviewer;
+            }
+            if ($reviewers === []) {
+                throw $invalid;
+            }
         }
 
-        return $interval;
+        return ['reviewAttentionInterval' => $interval, 'reviewers' => $reviewers];
     }
 
     /** @return list<ExecutionRole> */

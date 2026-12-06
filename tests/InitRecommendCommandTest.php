@@ -54,6 +54,10 @@ final class InitRecommendCommandTest extends TestCase
         self::assertSame(['min' => 1, 'max' => 10], $report['review']['allowed']);
         self::assertSame(['surgical', 'standard', 'hardened'], $report['review']['applies_to_profiles']);
         self::assertNull($report['review']['error']);
+        self::assertNull($report['review']['reviewers'], 'Absent: each profile keeps its reviewers.');
+        self::assertSame('default', $report['review']['reviewers_source']);
+        self::assertSame('review.reviewers', $report['review']['reviewers_key']);
+        self::assertSame(['surgical', 'standard'], $report['review']['reviewers_apply_to_profiles']);
         self::assertSame(['vendor/bin/agent-loop setup sync-tools --dry-run'], $report['next_actions']);
 
         ob_start();
@@ -99,6 +103,23 @@ final class InitRecommendCommandTest extends TestCase
 
         self::assertNull($review['human_attention_every_changes_required']);
         self::assertStringContainsString('REVIEW_POLICY_INVALID', (string) $review['error']);
+    }
+
+    public function testACommittedReviewerSelectionIsReportedInOrder(): void
+    {
+        mkdir($this->root . '/.agent-loop', 0o775, true);
+        file_put_contents($this->root . '/.agent-loop/init.json', '{"version":1,"review":{"reviewers":["security","blindspot"]}}');
+        $git = 'git -C ' . escapeshellarg($this->root);
+        exec("$git init -q && $git config user.email t@example.test && $git config user.name T && $git add -A && $git commit -qm base 2>&1", $output, $exit);
+        self::assertSame(0, $exit, implode("\n", $output));
+
+        $review = (new InitRecommendCommand($this->root))->inspect()['review'];
+
+        self::assertSame(['security', 'blindspot'], $review['reviewers']);
+        self::assertSame('committed_config', $review['reviewers_source']);
+        self::assertSame('default', $review['source'], 'Selecting reviewers leaves the budget on its default.');
+        self::assertSame(3, $review['human_attention_every_changes_required']);
+        self::assertNull($review['error']);
     }
 
     public function testPhpstanPathsAreProposalsButExcludesAreNotCopiedToSlop(): void

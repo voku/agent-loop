@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace voku\AgentLoop\Execution;
 
+use InvalidArgumentException;
+
 final readonly class ExecutionProfile
 {
     public static function isCandidateValidationStage(string $stageId): bool
@@ -99,6 +101,50 @@ final readonly class ExecutionProfile
                 ],
             ),
         };
+    }
+
+    /**
+     * This profile with its review chain replaced by $reviewers (#1511 slice 2): after pre-review validation, one
+     * read-only, fresh-context stage per reviewer in the given order; a reviewer's `changes_required` returns to build,
+     * its pass goes to the next reviewer and the last one's to verify. Only surgical and standard have a plain review
+     * chain to replace; the caller decides whether the project's selection applies.
+     *
+     * @param non-empty-list<string> $reviewers available ReviewerCatalog ids, without duplicates
+     */
+    public function withReviewers(array $reviewers): self
+    {
+        if (!in_array($this->name, [ExecutionProfileName::SURGICAL, ExecutionProfileName::STANDARD], true)) {
+            throw new InvalidArgumentException('Only the surgical and standard profiles take a reviewer selection.');
+        }
+        if (count(array_unique($reviewers)) !== count($reviewers)) {
+            throw new InvalidArgumentException('A reviewer selection must be a non-empty list without duplicates.');
+        }
+        $roles = [
+            new ExecutionRole('investigator', false, ['inspect', 'report']),
+            new ExecutionRole('builder', true, ['inspect', 'mutate', 'validate']),
+        ];
+        foreach ($reviewers as $reviewer) {
+            if (!ReviewerCatalog::isAvailable($reviewer)) {
+                throw new InvalidArgumentException('Reviewer is unknown or not executable: ' . $reviewer);
+            }
+            $roles[] = ReviewerCatalog::role($reviewer);
+        }
+        $reviewStageIds = array_map(ReviewerCatalog::roleId(...), $reviewers);
+
+        $stages = [
+            self::agent('investigate', 'investigator', false, [], [StageOutcome::COMPLETED->value => 'build']),
+            self::agent('build', 'builder', true, ['investigate'], [StageOutcome::COMPLETED->value => 'pre-review-validation']),
+            self::deterministic('pre-review-validation', ['build'], [StageOutcome::PASS->value => $reviewStageIds[0], StageOutcome::FAILED->value => 'build']),
+        ];
+        foreach ($reviewStageIds as $index => $stageId) {
+            $stages[] = self::agent($stageId, $stageId, false, $index === 0 ? ['build', 'pre-review-validation'] : [$reviewStageIds[$index - 1]], [
+                StageOutcome::PASS->value => $reviewStageIds[$index + 1] ?? 'verify',
+                StageOutcome::CHANGES_REQUIRED->value => 'build',
+            ], ExecutionContextPolicy::FRESH_REQUIRED);
+        }
+        $stages[] = self::deterministic('verify', [$reviewStageIds[array_key_last($reviewStageIds)]], [StageOutcome::PASS->value => null]);
+
+        return new self($this->name, $roles, $stages);
     }
 
     /**
