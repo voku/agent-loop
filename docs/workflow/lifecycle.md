@@ -80,7 +80,12 @@ stays with the host and the human approval boundary.
 
 The structured lifecycle result exposes the facts needed for routing:
 
-- `mutation_ready` — whether implementation work is currently authorized;
+- `mutation_ready` — whether implementation work is currently authorized. It is
+  never true while the next action is a human decision (`decision_required`, for
+  example a pending execution Attention): while that decision is pending, `finish`
+  runs no validation and drafts no review report (#1482). `enter` exits 1 in
+  that case, as it does for an unapproved revision; route on `next_action_kind`,
+  not on the exit code;
 - `next_action_kind` — how the host must treat the next step;
 - `next_action` — the canonical next step;
 - `manifest.references` — owner-backed states/reasons supporting that decision.

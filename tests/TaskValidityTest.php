@@ -17,7 +17,6 @@ use voku\AgentLoop\Dispatcher;
 use voku\AgentLoop\Run\GovernedRunStore;
 use voku\AgentLoop\Run\RunManifestProjector;
 use voku\AgentLoop\Run\RunVerificationReceiptStore;
-use voku\AgentLoop\Tests\Support\LifecycleMatrixFixture;
 use voku\AgentLoop\Tests\Support\LifecycleCellFixture;
 use voku\AgentLoop\Tests\Support\ManualProfileLifecycleFixture;
 use voku\AgentLoop\Tests\Support\RecordingExternalIssueProvider;
@@ -1223,7 +1222,10 @@ final class TaskValidityTest extends TestCase
 
     private function writeImplementation(string $greeting, string $suffix = ''): void
     {
-        LifecycleMatrixFixture::writeGreeter($this->root, $greeting, $suffix);
+        file_put_contents(
+            $this->root . '/src/Greeter.php',
+            "<?php\n\ndeclare(strict_types=1);\n\nnamespace Consumer;\n\nfinal class Greeter\n{\n    public function greet(string \$name): string\n    {\n        return '" . $greeting . "' . \$name . '" . $suffix . "';\n    }\n}\n",
+        );
     }
 
     private function reviewSha256(): string
@@ -1282,10 +1284,10 @@ final class TaskValidityTest extends TestCase
         return [$exit, $output];
     }
 
-    /** @param list<string> $argv */
+    /** @param list<string> $argv with the leading `agent-loop` */
     private function dispatch(array $argv): int
     {
-        return LifecycleMatrixFixture::dispatchIn($this->root, $argv);
+        return LifecycleCellFixture::cliIn($this->root, array_slice($argv, 1))[0];
     }
 
     private function removeDirectory(string $directory): void

@@ -36,7 +36,10 @@ final readonly class RunPolicyEvaluator
 
         return new RunPolicyEvaluation(
             $state,
-            $this->mutationAllowed($state, $mode, $references, $disagreements),
+            // A Run whose next action is a human decision is not mutation-ready (#1482): enter must not report it, and
+            // finish, which gates validation and review drafting on this flag, writes nothing until the human decides.
+            $step['kind'] !== RunPolicyEvaluation::KIND_DECISION_REQUIRED
+                && $this->mutationAllowed($state, $mode, $references, $disagreements),
             in_array($state, ['ready_to_close', 'complete'], true),
             $this->blockers($state, $references, $disagreements),
             $step['action'],
