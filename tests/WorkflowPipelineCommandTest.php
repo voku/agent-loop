@@ -622,6 +622,10 @@ final class WorkflowPipelineCommandTest extends TestCase
         self::assertSame(CommitAuthority::REASON_NO_PIPELINE_RESTRICTION, $complete["reason_code"]);
         self::assertStringContainsString("not permission", $complete["reason"]);
         self::assertStringContainsString("Commits: unknown (no_pipeline_restriction)", $this->captureRun($command, ["status", "PIPE-COMMIT"])["stdout"]);
+
+        // A completed pipeline whose candidate changes again reports candidate_changed, which stays denied.
+        file_put_contents($this->root . "/src/Foo.php", "<?php\nfinal class Foo { public const int CHANGED_AFTER_COMPLETION = 1; }\n");
+        self::assertSame(CommitAuthority::DENIED, $this->commitAuthority($command, "PIPE-COMMIT", "candidate_changed", ["--workspace", $this->root])["status"]);
     }
 
     public function testCommitAuthorityIsDeniedWhileThePipelineWaitsForAttention(): void

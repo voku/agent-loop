@@ -178,9 +178,11 @@ state (#1481):
 - `unknown` (`no_pipeline_restriction`) once it is `complete`. agent-loop then
   places no pipeline restriction, but that is not permission: host, sandbox and
   repository rules still apply.
-- There is no `allowed` value. When there is no pipeline status (no plan, an
-  error, or the task-validity refusal), the field is absent; treat that as
-  `unknown`, never as permission.
+- There is no `allowed` value. When `pipeline status` fails (its JSON is
+  `status: error`: no approved Contract or governed Run, a retired Run, or
+  stale or corrupt execution state), the field is absent; treat that as
+  `unknown`, never as permission. A pending task-validity decision does not
+  hide it.
 
 `reason_code` is stable for machines; `reason` is explanatory text and may
 change. The text output shows one `Commits:` line. The fact is a projection,
