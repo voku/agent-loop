@@ -5,8 +5,12 @@ declare(strict_types=1);
 namespace voku\AgentLoop\Tests;
 
 use PHPUnit\Framework\TestCase;
+use voku\AgentLoop\Execution\ExecutionPlanStore;
+use voku\AgentLoop\Execution\ExecutionProfileName;
 use voku\AgentLoop\Workflow\HostFrontDoorApplication;
 use voku\AgentLoop\Workflow\HostFrontDoorCommand;
+use voku\AgentLoop\Workflow\WorkflowApproveCommand;
+use voku\AgentLoop\Workflow\WorkflowExecutionProfileCommand;
 use voku\AgentLoop\Workflow\WorkflowPlanCommand;
 
 /**
@@ -53,6 +57,7 @@ final class WorkflowDecisionCardReviewBudgetTest extends TestCase
             'source' => 'default',
             'allowed' => ['min' => 1, 'max' => 10],
             'default' => 3,
+            'applies_to_profiles' => ['surgical', 'standard', 'hardened'],
             'error' => null,
         ], $card['subject']['review_budget']);
         // The text view stays as it was for a project on the default budget.
@@ -67,7 +72,7 @@ final class WorkflowDecisionCardReviewBudgetTest extends TestCase
         self::assertSame(7, $card['subject']['review_budget']['attention_every_changes_required']);
         self::assertSame('committed_config', $card['subject']['review_budget']['source']);
         self::assertStringContainsString(
-            'Review budget: human Attention after every 7 changes_required results (review.attention_every_changes_required committed at the Contract base commit; allowed 1-10; never an automatic pass)',
+            'Review budget: human Attention after every 7 changes_required results (review.attention_every_changes_required committed at the Contract base commit; allowed 1-10; never an automatic pass; applies to surgical, standard and hardened; manual has no review stages and does not read it)',
             $this->text(),
         );
     }
@@ -79,7 +84,27 @@ final class WorkflowDecisionCardReviewBudgetTest extends TestCase
 
         self::assertNull($card['subject']['review_budget']['attention_every_changes_required']);
         self::assertStringContainsString('REVIEW_POLICY_INVALID', (string) $card['subject']['review_budget']['error']);
-        self::assertStringContainsString('Review budget: invalid; enter prepares no execution plan: REVIEW_POLICY_INVALID', $this->text());
+        self::assertStringContainsString('Review budget: invalid (applies to surgical, standard and hardened; manual has no review stages and does not read it); enter prepares no execution plan for those profiles: REVIEW_POLICY_INVALID', $this->text());
+    }
+
+    public function testAManualRunNeitherReadsNorFreezesTheConfiguredBudget(): void
+    {
+        // Even an invalid committed budget does not apply to a manual Run: its plan has no review stage.
+        $this->commitBase('{"review":{"attention_every_changes_required":50}}');
+        ob_start();
+        $exits = [
+            (new WorkflowApproveCommand($this->root))->run(['DEMO-1', '--revision', '1', '--by', 'lars']),
+            (new WorkflowExecutionProfileCommand($this->root))->run(['DEMO-1', '--profile', 'manual', '--by', 'lars']),
+            (new HostFrontDoorCommand($this->root))->run('enter', ['DEMO-1', '--format=json']),
+        ];
+        $output = (string) ob_get_clean();
+        self::assertSame([0, 0, 0], $exits, $output);
+        self::assertStringNotContainsString('REVIEW_POLICY_INVALID', $output);
+
+        $plan = (new ExecutionPlanStore($this->root))->load('DEMO-1');
+        self::assertSame(ExecutionProfileName::MANUAL, $plan->profile);
+        self::assertNull($plan->reviewAttentionInterval, 'A manual plan freezes no review budget.');
+        self::assertSame([], array_filter($plan->stages, static fn ($stage): bool => $stage->roleId !== null));
     }
 
     private function commitBase(?string $initJson): void

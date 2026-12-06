@@ -52,6 +52,7 @@ final class InitRecommendCommandTest extends TestCase
         self::assertSame(3, $report['review']['human_attention_every_changes_required']);
         self::assertSame('default', $report['review']['source']);
         self::assertSame(['min' => 1, 'max' => 10], $report['review']['allowed']);
+        self::assertSame(['surgical', 'standard', 'hardened'], $report['review']['applies_to_profiles']);
         self::assertNull($report['review']['error']);
         self::assertSame(['vendor/bin/agent-loop setup sync-tools --dry-run'], $report['next_actions']);
 

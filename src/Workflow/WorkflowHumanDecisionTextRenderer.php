@@ -203,27 +203,37 @@ final readonly class WorkflowHumanDecisionTextRenderer
     private function appendReviewBudget(array &$lines, array $budget, bool $german): void
     {
         $error = $budget['error'] ?? null;
+        $every = $budget['attention_every_changes_required'] ?? null;
+        if (!is_string($error) && ($budget['source'] ?? null) !== InitReviewPolicySettings::SOURCE_COMMITTED) {
+            return;
+        }
+        // The profile is chosen after approval, so the card states where the budget applies instead of guessing it.
+        $scope = $german
+            ? 'gilt für surgical, standard und hardened; manual hat keine Review-Stages und liest es nicht'
+            : 'applies to surgical, standard and hardened; manual has no review stages and does not read it';
         if (is_string($error)) {
-            $lines[] = ($german ? 'Review-Budget: ungültig; enter bereitet keinen Ausführungsplan vor: ' : 'Review budget: invalid; enter prepares no execution plan: ') . $error;
+            $lines[] = sprintf(
+                $german
+                    ? 'Review-Budget: ungültig (%s); enter bereitet für diese Profile keinen Ausführungsplan vor: %s'
+                    : 'Review budget: invalid (%s); enter prepares no execution plan for those profiles: %s',
+                $scope,
+                $error,
+            );
 
             return;
         }
-        $every = $budget['attention_every_changes_required'] ?? null;
-        $allowed = is_array($budget['allowed'] ?? null) ? $budget['allowed'] : [];
         if (!is_int($every)) {
             return;
         }
-        if (($budget['source'] ?? null) !== InitReviewPolicySettings::SOURCE_COMMITTED) {
-            return;
-        }
+        $allowed = is_array($budget['allowed'] ?? null) ? $budget['allowed'] : [];
         $lines[] = sprintf(
             $german
-                ? 'Review-Budget: menschliche Attention nach je %d changes_required-Ergebnissen (%s; erlaubt %d-%d; nie automatisch bestanden)'
-                : 'Review budget: human Attention after every %d changes_required results (%s; allowed %d-%d; never an automatic pass)',
+                ? 'Review-Budget: menschliche Attention nach je %d changes_required-Ergebnissen (review.attention_every_changes_required im Basis-Commit des Contracts; erlaubt %d-%d; nie automatisch bestanden; %s)'
+                : 'Review budget: human Attention after every %d changes_required results (review.attention_every_changes_required committed at the Contract base commit; allowed %d-%d; never an automatic pass; %s)',
             $every,
-            $german ? 'review.attention_every_changes_required im Basis-Commit des Contracts' : 'review.attention_every_changes_required committed at the Contract base commit',
             is_int($allowed['min'] ?? null) ? $allowed['min'] : InitReviewPolicySettings::MIN,
             is_int($allowed['max'] ?? null) ? $allowed['max'] : InitReviewPolicySettings::MAX,
+            $scope,
         );
     }
 

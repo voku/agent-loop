@@ -49,7 +49,7 @@ final readonly class InitRecommendCommand
     /**
      * The review budget a plan prepared from the current HEAD would freeze, read like the plan reads it.
      *
-     * @return array{human_attention_every_changes_required: int|null, configurable_by_setup: true, key: string, source: string, allowed: array{min: int, max: int}, default: int, commit: string|null, error: string|null, note: string}
+     * @return array{human_attention_every_changes_required: int|null, configurable_by_setup: true, key: string, source: string, allowed: array{min: int, max: int}, default: int, applies_to_profiles: list<string>, commit: string|null, error: string|null, note: string}
      */
     private function review(): array
     {
@@ -63,9 +63,10 @@ final readonly class InitRecommendCommand
             'source' => $effective['source'],
             'allowed' => $effective['allowed'],
             'default' => $effective['default'],
+            'applies_to_profiles' => $effective['applies_to_profiles'],
             'commit' => $commit,
             'error' => $effective['error'],
-            'note' => 'Read from .agent-loop/init.json as committed (HEAD here; the Contract base commit for a Run). Uncommitted edits do not apply. Each execution plan freezes its budget; exhausting it opens human Attention, never an automatic pass.',
+            'note' => 'Read from .agent-loop/init.json as committed (HEAD here; the Contract base commit for a Run). Uncommitted edits do not apply. Each surgical, standard or hardened execution plan freezes its budget; exhausting it opens human Attention, never an automatic pass. Manual plans have no review stages and do not read it.',
         ];
     }
 
@@ -78,7 +79,7 @@ final readonly class InitRecommendCommand
      *   exclusions: array{phpstan: list<string>, slop: list<string>, note: string},
      *   slop_policy: array{source: string|null, path_filters: list<string>, rule_ids: list<string>, override_count: int|null, ignore_error_count: int|null, requires_confirmation: true, note: string},
      *   prompting: array{language: string, source: string},
-     *   review: array{human_attention_every_changes_required: int|null, configurable_by_setup: true, key: string, source: string, allowed: array{min: int, max: int}, default: int, commit: string|null, error: string|null, note: string},
+     *   review: array{human_attention_every_changes_required: int|null, configurable_by_setup: true, key: string, source: string, allowed: array{min: int, max: int}, default: int, applies_to_profiles: list<string>, commit: string|null, error: string|null, note: string},
      *   next_actions: list<string>,
      *   questions: list<string>,
      *   warnings: list<string>

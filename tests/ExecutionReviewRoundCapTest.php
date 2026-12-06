@@ -446,6 +446,8 @@ final class ExecutionReviewRoundCapTest extends TestCase
         yield 'unknown key' => ['{"review":{"attention_every_changes_required":3,"unlimited":true}}'];
         yield 'empty section' => ['{"review":{}}'];
         yield 'not an object' => ['{"review":3}'];
+        yield 'empty file' => [''];
+        yield 'whitespace-only file' => ["  \n\n"];
     }
 
     public function testAPersistedPlanWithAnOutOfRangeBudgetIsRefused(): void

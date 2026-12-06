@@ -111,6 +111,21 @@ final class InitReviewPolicySettingsTest extends TestCase
         yield 'missing key' => ['{"review":{}}', 'must declare attention_every_changes_required'];
         yield 'not an object' => ['{"review":[3]}', 'review must be an object'];
         yield 'invalid json' => ['{"review":', 'not a JSON object'];
+        yield 'empty file' => ['', 'init config is empty'];
+        yield 'whitespace-only file' => [" \n\t\n", 'init config is empty'];
+        yield 'json list' => ['[]', 'not a JSON object'];
+    }
+
+    public function testAMissingConfigIsNotConfusedWithAnEmptyOne(): void
+    {
+        file_put_contents($this->root . '/README.md', "x\n");
+        $missing = $this->commit('no config');
+        $empty = $this->commitConfig('');
+        $settings = new InitReviewPolicySettings($this->root);
+
+        self::assertNull($settings->committedAttentionInterval($missing));
+        self::assertSame(InitReviewPolicySettings::SOURCE_DEFAULT, $settings->effective($missing)['source']);
+        self::assertStringContainsString('REVIEW_POLICY_INVALID', (string) $settings->effective($empty)['error']);
     }
 
     private function commitConfig(string $json): string
