@@ -1,5 +1,9 @@
 ## [Unreleased]
 
+### Changed
+
+- The published-consumer onboarding check installs the published 0.21.12 instead of 0.21.3 (#1530). It expects exit 2 from `enter` on an unapproved Contract revision, as #1482 defines for a pending human decision; every other step keeps its expected exit code and `next_action_kind`.
+
 ### Fixed
 
 - The agent-map refresh Git hook now also refreshes after a merge or checkout that changed only `.agent-loop/init.json`, or only the PHPStan configuration file that `map.phpstan_config` names when its name does not end in `.neon` or `.neon.dist` (#1403). Before, both cases exited before refresh and left the map built with the old configuration. The declared path is read only when `init.json` mentions `phpstan_config`, through the same validation as the refresh; an undeclared, missing or invalid value adds nothing and never fails the Git operation.
