@@ -200,6 +200,15 @@ into one project verdict. Both views use one policy, in this order:
 | `none`, `selected` (approved, no Run yet), `stale_plan`, `legacy_run` | `unknown` / `no_active_pipeline` |
 | `unreadable`, `stale_state`, anything else | `unknown` / `pipeline_state_unreadable` |
 
+A completed pipeline is compared with the owner checkout exactly as
+`pipeline status <task-id>` compares it, so a candidate changed after
+completion is listed as `candidate_changed` and `denied` in both views; a
+comparison that fails lists the task as `unreadable`. `--all` accepts only
+`--format`; it refuses `--workspace` and every other option, because the
+listing is not scoped to a checkout. When the Contract directory cannot be
+read, the command fails (`status: error`, exit 1) instead of printing an empty
+list.
+
 `no_active_pipeline` means agent-loop confirmed that there is no active
 pipeline; `pipeline_state_unreadable` means it could not tell, so an active
 pipeline is not ruled out. One unreadable task does not hide the others. Every

@@ -74,6 +74,11 @@ final readonly class WorkflowPipelineCommand
 
             if ($subcommand === "status" && $rest[0] === "--all") {
                 $format = OptionTokens::value($rest, "format") ?? "text";
+                foreach (array_slice($rest, 1) as $token) {
+                    if (!in_array($token, ["--format=text", "--format=json", "--format", "text", "json"], true)) {
+                        throw new InvalidArgumentException("pipeline status --all accepts only --format text|json; it is not scoped to a workspace or task.");
+                    }
+                }
                 if (!in_array($format, ["text", "json"], true)) {
                     throw new InvalidArgumentException("--format must be text or json.");
                 }
@@ -218,7 +223,14 @@ final readonly class WorkflowPipelineCommand
     private function contractTaskIds(): array
     {
         $root = (new ProjectLayout($this->rootPath))->contractsRoot();
-        $entries = is_dir($root) && !is_link($root) ? (scandir($root) ?: []) : [];
+        if (!file_exists($root) && !is_link($root)) {
+            return [];
+        }
+        // An unreadable task list must fail, not read as "no pipelines".
+        $entries = is_dir($root) && !is_link($root) ? scandir($root) : false;
+        if ($entries === false) {
+            throw new RuntimeException("pipeline status --all cannot read the Contract directory " . $root . "; no task list is reported.");
+        }
         $taskIds = [];
         foreach ($entries as $entry) {
             if ($entry === "." || $entry === ".." || str_starts_with($entry, ".") || !is_dir($root . "/" . $entry)) {
@@ -260,10 +272,27 @@ final readonly class WorkflowPipelineCommand
                 default => "unreadable",
             };
 
+            if ($pipelineState === "complete" && !$runEnded && $this->completedCandidateChanged($taskId)) {
+                // The task view reports candidate_changed ahead of complete; so does this listing.
+                $pipelineState = "candidate_changed";
+            }
+
             return [$run?->runId, $pipelineState, $runEnded];
         } catch (Throwable) {
             return [null, "unreadable", false];
         }
+    }
+
+    /**
+     * The same owner-checkout comparison `pipeline status <task-id>` makes for a completed pipeline without
+     * --workspace (driftRoute()). A failed comparison throws, so the entry becomes unreadable, not complete.
+     */
+    private function completedCandidateChanged(string $taskId): bool
+    {
+        $gateway = new ExecutionGateway($this->rootPath);
+        [$recoveryCandidate, $driftHostWork] = $this->driftRoute($gateway, $taskId, $gateway->projection($taskId), null);
+
+        return $recoveryCandidate !== null || $driftHostWork !== null;
     }
 
     /**

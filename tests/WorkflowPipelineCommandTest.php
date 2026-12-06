@@ -731,6 +731,35 @@ final class WorkflowPipelineCommandTest extends TestCase
         self::assertSame(["complete", CommitAuthority::UNKNOWN, CommitAuthority::REASON_NO_PIPELINE_RESTRICTION], $this->entry($entry));
         $taskView = json_decode($this->captureRun($command, ["status", "ALL-DONE", "--format=json"])["stdout"], true, 512, JSON_THROW_ON_ERROR);
         self::assertSame($taskView["commit_authority"], $entry["commit_authority"]);
+
+        // A completed candidate changed afterwards in the owner checkout: both views report candidate_changed, denied.
+        file_put_contents($this->root . "/src/Foo.php", "<?php\nfinal class Foo { public const int EDITED_AFTER_COMPLETION = 1; }\n");
+        $before = $this->agentLoopFiles();
+        $payload = json_decode($this->captureRun($command, ["status", "--all", "--format=json"])["stdout"], true, 512, JSON_THROW_ON_ERROR);
+        self::assertSame($before, $this->agentLoopFiles(), "the drift comparison must not write anything");
+        $entry = array_column($payload["pipelines"], null, "task_id")["ALL-DONE"];
+        self::assertSame(["candidate_changed", CommitAuthority::DENIED, CommitAuthority::REASON_PIPELINE_OWNS_CANDIDATE], $this->entry($entry));
+        $taskView = json_decode($this->captureRun($command, ["status", "ALL-DONE", "--format=json"])["stdout"], true, 512, JSON_THROW_ON_ERROR);
+        self::assertSame("candidate_changed", $taskView["status"]);
+        self::assertSame($taskView["commit_authority"], $entry["commit_authority"]);
+    }
+
+    public function testStatusAllRefusesWorkspaceScopingAndAnUnreadableTaskList(): void
+    {
+        $this->prepareSurgicalRun("ALL-REFUSE");
+        $command = new WorkflowPipelineCommand($this->root);
+        $scoped = $this->captureRun($command, ["status", "--all", "--workspace", $this->root, "--format=json"]);
+        self::assertSame(1, $scoped["exit"]);
+        self::assertStringContainsString("not scoped to a workspace", $scoped["stdout"]);
+
+        $contracts = $this->root . "/.agent-loop/contracts";
+        rename($contracts, $contracts . ".real");
+        symlink($contracts . ".real", $contracts);
+        $unreadable = $this->captureRun($command, ["status", "--all", "--format=json"]);
+        self::assertSame(1, $unreadable["exit"], "an unreadable task list must not read as no pipelines");
+        self::assertSame("error", json_decode($unreadable["stdout"], true, 512, JSON_THROW_ON_ERROR)["status"]);
+        unlink($contracts);
+        rename($contracts . ".real", $contracts);
     }
 
     public function testCommitAuthorityPolicyPrecedenceIsDeterministic(): void
