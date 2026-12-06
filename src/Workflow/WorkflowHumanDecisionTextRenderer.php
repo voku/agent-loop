@@ -73,6 +73,10 @@ final readonly class WorkflowHumanDecisionTextRenderer
             $base = $card->subject['base_commit'] ?? null;
             $head = $card->subject['head_commit'] ?? null;
             $lines[] = $this->baseCommitLine(is_string($base) ? $base : null, is_string($head) ? $head : null, $german);
+            $surfaces = $card->subject['surfaces'] ?? null;
+            if (is_array($surfaces) && $surfaces !== []) {
+                $lines[] = ($german ? 'Oberflächen: ' : 'Surfaces: ') . implode(', ', array_filter($surfaces, is_string(...)));
+            }
         }
         $lines[] = ($german ? 'Warum jetzt: ' : 'Why now: ') . $card->whyNow['summary'];
         foreach ($card->whyNow['changes'] as $change) {
@@ -418,8 +422,8 @@ final readonly class WorkflowHumanDecisionTextRenderer
 
         if ($delta['empty']) {
             $lines[] = '  ' . ($german
-                ? 'Ziel, Basis-Commit, Scope, Validierung, Ausschlüsse, Abnahmekriterien, Verhaltensanker, Tags und Operating-Prompts sind unverändert.'
-                : 'Goal, base commit, scope, validation, non-goals, acceptance criteria, behavior anchors, tags, and operating prompts are unchanged.');
+                ? 'Ziel, Basis-Commit, Scope, Validierung, Ausschlüsse, Abnahmekriterien, Verhaltensanker, Tags, Oberflächen und Operating-Prompts sind unverändert.'
+                : 'Goal, base commit, scope, validation, non-goals, acceptance criteria, behavior anchors, tags, surfaces, and operating prompts are unchanged.');
         }
     }
 
@@ -434,6 +438,7 @@ final readonly class WorkflowHumanDecisionTextRenderer
             'Non-goals' => 'Ausgeschlossen',
             'Acceptance criteria' => 'Abnahmekriterien',
             'Behavior anchors' => 'Verhaltensanker',
+            'Surfaces' => 'Oberflächen',
             'Operating prompt manifest' => 'Operating-Prompt-Manifest',
             'Operating prompts' => 'Operating-Prompts',
             'Operating prompt order' => 'Operating-Prompt-Reihenfolge',

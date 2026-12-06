@@ -158,6 +158,42 @@ implementation discovery, not changed authority. Necessary work outside that
 boundary requires Contract supersession only when the approved mutation boundary
 really changes; goal/policy/acceptance changes remain explicit human-owned intent.
 
+### Contract surfaces and developer hints
+
+`workflow plan --surface <kind>` (repeatable) declares which surfaces the work
+touches: `ui`, `public_api`, `cli`, `auth`, `data_query`, `config`, `library`,
+`docs` or `refactor` (#1492). An unknown or repeated kind is refused and no
+Contract is written. The Contract stores them in that canonical order and has no
+`surfaces` key when none are declared, so existing Contracts are unchanged.
+
+A full revision restates its surfaces: whatever `--surface` options it passes
+replace the previous ones, even with `--supersede`. Added and removed surfaces
+appear in the approval card's `why_now`, and the card shows the declared surfaces
+(`subject.surfaces`, and a `Surfaces:` text line). A scope-only `--add-scope`
+amendment refuses `--surface` and keeps the existing surfaces, so a carried
+focused-test approval always covers unchanged surfaces.
+
+When `finish` completes an approved, unretired Contract that declares surfaces,
+its payload adds `developer_hints`: one entry per surface, in canonical order,
+with `surface`, a suggested `activity`, `entry_points` and `authority: advisory`.
+
+| Surface | Suggested activity |
+| --- | --- |
+| `ui` | simulated-user and accessibility checks |
+| `public_api`, `library` | consumer and compatibility tests |
+| `cli` | usage and error-path checks |
+| `auth` | authorization tests |
+| `data_query` | performance, injection and isolation checks |
+| `config` | secure defaults and recovery |
+| `docs` | executable examples |
+| `refactor` | differential behaviour checks |
+
+The entry points are only the Contract's scope paths and validation commands:
+references, not a claim that verification was sufficient. Nothing executes them.
+Hints are advisory: they add no reviewer or stage, are not review observations or
+Learning inputs, never block, and never change `complete`, `next_action`,
+`next_action_kind` or `blockers`. Surfaces do not select reviewers.
+
 ## Implementation
 
 Once mutation is authorized, implementation is host-native. The host edits real

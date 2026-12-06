@@ -8,6 +8,9 @@
 
 ### Added
 
+- Contract surfaces and advisory developer hints (#1492, #1511 slice 5). `workflow plan --surface <kind>` (repeatable; `ui`, `public_api`, `cli`, `auth`, `data_query`, `config`, `library`, `docs`, `refactor`) records the surfaces a Contract touches, in canonical order. Unknown or repeated kinds are refused before anything is written; a Contract without surfaces has no `surfaces` key, so its bytes are unchanged.
+  - A full revision restates its surfaces and `why_now` lists added and removed ones; the approval card shows them as `subject.surfaces` and a `Surfaces:` line. `--add-scope` refuses `--surface` and keeps the existing surfaces, so a carried focused-test approval never covers changed surfaces.
+  - A complete `finish` of an approved, unretired Contract with surfaces adds `developer_hints`: `surface`, `activity`, `entry_points` (the Contract's scope and validation commands only) and `authority: advisory`. Hints are never executed, select no reviewer, add no stage, are not review observations or Learning inputs, and never change `complete`, `next_action`, `next_action_kind` or `blockers`. See `docs/workflow/lifecycle.md`.
 - Opt-in pre-review validation list (#1518, slice 1). `workflow plan` accepts a repeatable `--pre-review-validation <command>`; the Contract stores it as an optional `pre_review_validation` list and refuses empty entries. It is not enabled by default, not offered by `quick`, and not used by agent-loop's own Contracts. See `docs/workflow/lifecycle.md`.
   - A Contract without the list keeps its exact bytes and behaviour, and its execution plan keeps its payload, digest, PASS-only verify and recovery. Plans persisted before this change load unchanged.
   - The approval card shows the pre-review commands separately from the acceptance (`validation`) commands as `subject.validation_policy`, and its text prints both lists.
