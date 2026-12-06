@@ -296,6 +296,8 @@ final class DecisionExplanationTextRenderer
             return [self::ITEM . $line];
         }
         $indent = self::ITEM . str_repeat(' ', strlen($line) - strlen(ltrim($line, ' ')));
+        // A deep indent is capped so the hanging lines keep the 10 columns TerminalText::wrap needs for text.
+        $indent = substr($indent, 0, $width - 10 - strlen(self::ITEM));
 
         return TerminalText::wrap(ltrim($line, ' '), $width, $indent, $indent . self::ITEM);
     }

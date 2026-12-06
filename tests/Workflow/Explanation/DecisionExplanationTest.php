@@ -135,7 +135,8 @@ final class DecisionExplanationTest extends TestCase
     {
         $token = str_repeat('x', 70);
         $label = '決定は人間が行い、エージェントは説明だけを書く。根拠を確認してください';
-        $source = "flowchart LR\n  click a {$token}\n    a[\"{$label}\"] --> b";
+        $deep = str_repeat(' ', 36) . 'b["one two three four five six seven"] --> c';
+        $source = "flowchart LR\n  click a {$token}\n    a[\"{$label}\"] --> b\n{$deep}";
         $explanation = DecisionExplanation::fromArray(self::document([['kind' => 'diagram', 'title' => 'D', 'mermaid' => $source]]));
         self::assertFalse($explanation->diagrams[0]->isValid());
 
@@ -155,6 +156,7 @@ final class DecisionExplanationTest extends TestCase
         self::assertStringStartsWith('    click a', $sourceLines[1], 'a wrapped line keeps its indent');
         self::assertStringContainsString($token, str_replace(' ', '', implode('', $sourceLines)));
         self::assertStringContainsString($label, str_replace(' ', '', implode('', $sourceLines)));
+        self::assertStringContainsString('b["onetwothreefourfivesixseven"]-->c', str_replace(' ', '', implode('', $sourceLines)), 'a deeply indented line stays within the width');
         self::assertStringStartsWith('      a["', $sourceLines[array_key_last(array_filter($sourceLines, static fn (string $line): bool => str_contains($line, 'a["')))]);
     }
 
@@ -165,7 +167,7 @@ final class DecisionExplanationTest extends TestCase
         $narrow = self::textLines($explanation, 40);
         self::assertContains('-- Agent explanation · not', $narrow);
         self::assertContains('   authoritative · check the evidence', $narrow);
-        self::assertSame([], array_values(array_filter($narrow, static fn (string $line): bool => str_starts_with($line, '·') || str_ends_with($line, ' --'))));
+        self::assertSame([], array_values(array_filter($narrow, static fn (string $line): bool => str_starts_with(ltrim($line), '·') || str_ends_with($line, ' --'))));
 
         $default = self::textLines($explanation, 80);
         self::assertContains('-- Agent explanation · not authoritative · check the evidence ' . str_repeat('-', 18), $default);
