@@ -165,6 +165,58 @@ final class ExecutionVerifyAttributionTest extends TestCase
         self::assertSame('build', $recovered->currentStageId, 'recovery resumes the route that was recorded');
     }
 
+    public function testActorlessRecoveryRefusesARouteOtherThanTheRecordedOne(): void
+    {
+        $attention = $this->failPolicyVerify(['php -r "exit(1);"']);
+        (new AttentionResolutionStore($this->fixture->root))->record($this->plan(), $attention, $this->state()->currentAttempt, 'lars');
+
+        try {
+            (new ExecutionStateStore($this->fixture->root))->resolveAttention($this->plan(), $attention->id, null, null, null, AttentionResolution::ROUTE_REPAIR);
+            self::fail('A recorded retry is never overruled by a later route.');
+        } catch (RuntimeException $exception) {
+            self::assertStringContainsString('ATTENTION_RESOLUTION_STALE', $exception->getMessage());
+        }
+        self::assertSame($attention->id, $this->state()->attention?->id);
+    }
+
+    public function testRepairResponseSurvivesABuildClarificationUntilVerifyPasses(): void
+    {
+        $mode = ExecutionVerifyCandidateValidationTest::modeFile(1);
+        $base = ExecutionVerifyCandidateValidationTest::enterPolicyRun($this->fixture, ['php -l src/Foo.php'], [ExecutionVerifyCandidateValidationTest::exitFromFile($mode)]);
+        ExecutionVerifyCandidateValidationTest::reachPolicyVerify($this->fixture, $base, ExecutionVerifyCandidateValidationTest::VALID_SOURCE);
+        $attention = ExecutionVerifyCandidateValidationTest::validate($this->fixture, 'verify')->attention;
+        self::assertNotNull($attention);
+        $decisions = new WorkflowHumanDecisionService($this->fixture->root);
+        $decisions->resolveAttention('VER-1', $attention->id, 'lars', 'REPAIR-RESPONSE: fix the constant.', route: AttentionResolution::ROUTE_REPAIR);
+        self::assertSame([$attention->id], $this->state()->routedValidationAttentionIds);
+
+        $gateway = new ExecutionGateway($this->fixture->root);
+        $repair = $gateway->prepareStage('VER-1', 'build');
+        $this->fixture->submit($gateway, $repair, StageOutcome::NEEDS_CLARIFICATION, $repair->candidateRevision, 'ctx:clarify');
+        $clarification = $gateway->projection('VER-1')->attention;
+        self::assertNotNull($clarification);
+        self::assertSame(AttentionKind::CLARIFICATION_REQUIRED, $clarification->kind);
+        $decisions->resolveAttention('VER-1', $clarification->id, 'lars', 'Proceed.');
+
+        self::assertStringContainsString('REPAIR-RESPONSE', $gateway->prepareStage('VER-1', 'build')->prompt);
+
+        file_put_contents($mode, '0');
+        ExecutionVerifyCandidateValidationTest::buildPolicyCandidate($this->fixture, $base, 'build', "<?php\nfinal class Foo { public const int X = 2; }\n", 'ctx:build-2');
+        self::assertSame('review', ExecutionVerifyCandidateValidationTest::validate($this->fixture, 'pre-review-validation')->currentStageId);
+        ExecutionVerifyCandidateValidationTest::passPolicyReview($this->fixture, 'ctx:review-2');
+        self::assertTrue(ExecutionVerifyCandidateValidationTest::validate($this->fixture, 'verify')->complete());
+        self::assertSame([], $this->state()->routedValidationAttentionIds, 'the response is consumed once verify passes');
+    }
+
+    public function testRetryKeepsNoRoutedValidationResponse(): void
+    {
+        $attention = $this->failPolicyVerify(['php -r "exit(1);"']);
+
+        (new WorkflowHumanDecisionService($this->fixture->root))->resolveAttention('VER-1', $attention->id, 'lars', 'Retry after the fix.');
+
+        self::assertSame([], $this->state()->routedValidationAttentionIds);
+    }
+
     public function testRecordedRetryCannotBecomeARepair(): void
     {
         $attention = $this->failPolicyVerify(['php -r "exit(1);"']);

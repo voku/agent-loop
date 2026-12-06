@@ -491,8 +491,13 @@ final readonly class ExecutionStateStore
                 $state->attention,
                 $state->currentAttempt,
             );
-            // The persisted resolution, not the caller, decides the route: a recovery resumes what was recorded.
-            $repairStageId = $this->verifyRepairTarget($plan, $state, $resolutions->load($plan->taskId, $attentionId)->route);
+            // The persisted resolution, not the caller, decides the route: a recovery resumes what was recorded, and a
+            // caller that names another route is refused even without an actor, rather than silently overruled.
+            $recordedRoute = $resolutions->load($plan->taskId, $attentionId)->route;
+            if ($route !== null && $route !== $recordedRoute) {
+                throw new RuntimeException('ATTENTION_RESOLUTION_STALE: this Attention was already resolved with a different route.');
+            }
+            $repairStageId = $this->verifyRepairTarget($plan, $state, $recordedRoute);
 
             // A review that exhausted its rounds still requested changes. Once a
             // human resolves that, the Run follows the review's own changes route
@@ -529,7 +534,9 @@ final readonly class ExecutionStateStore
                 $state->attention->kind === AttentionKind::REVIEW_CHANGES_REQUIRED
                     ? $this->appendRoutedReviewAttentionId($state->routedReviewAttentionIds, $attentionId)
                     : $this->restoreLegacyRoutedReviewAttentionId($plan, $state),
-                $state->attention->kind === AttentionKind::VALIDATION_CONFLICT
+                // An authorized verify repair, like a capped validation, keeps its response for every repair stage
+                // attempt (a build clarification included) until verify passes again.
+                $state->attention->kind === AttentionKind::VALIDATION_CONFLICT || $repairStageId !== null
                     ? $this->appendRoutedValidationAttentionId(
                         $this->restoreLegacyRoutedValidationAttentionIds($plan, $state),
                         $attentionId,
