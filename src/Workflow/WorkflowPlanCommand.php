@@ -156,8 +156,7 @@ final readonly class WorkflowPlanCommand
                     $preserveAcceptance && $options['acceptanceObservations'] === [] ? $existing->acceptanceObservations : $options['acceptanceObservations'],
                     $options['replanRejected'],
                     $preReviewValidation,
-                    // A full revision restates its surfaces; only a scope-only amendment keeps them (#1492).
-                    $options['scopeOnly'] ? $existing->surfaces : $options['surfaces'],
+                    self::revisedSurfaces($existing, $options),
                 );
                 if ($activeSession !== null && !$this->continuesInSession($carried, $activeSession)) {
                     // Persist the replacement intent first. If retiring working
@@ -531,6 +530,26 @@ final readonly class WorkflowPlanCommand
     }
 
     /**
+     * The surfaces of a new revision (#1492). A scope-only amendment and a --supersede that names no
+     * surface keep the existing ones; --surface replaces them and --clear-surfaces removes them. Either
+     * change makes an unapproved candidate whose card shows it; only an unchanged list can be carried.
+     *
+     * @param array{scopeOnly: bool, supersede: bool, surfaces: list<string>, clearSurfaces: bool} $options
+     * @return list<string>
+     */
+    private static function revisedSurfaces(TaskContract $existing, array $options): array
+    {
+        if ($options['clearSurfaces']) {
+            return [];
+        }
+        if ($options['scopeOnly'] || ($options['supersede'] && $options['surfaces'] === [])) {
+            return $existing->surfaces;
+        }
+
+        return $options['surfaces'];
+    }
+
+    /**
      * A revision that does not restate its tags keeps them, except the fast-path tags of a `quick` task:
      * re-planning is how a fast-path task escalates to a standard Contract, so it must leave the
      * micro-task ceilings behind (#1296). An explicit --tag fast_path keeps the fast path.
@@ -549,7 +568,7 @@ final readonly class WorkflowPlanCommand
 
     /**
      * @param list<string> $tokens
-     * @return array{by: string, files: list<string>, goal: string, scope: list<string>, scopeOnly: bool, coverageClaims: list<string>, nonGoals: list<string>, validation: list<string>, preReviewValidation: list<string>, acceptanceCriteria: list<string>, acceptanceObservations: list<array{acceptance: string, validations: list<string>}>, tags: list<string>, surfaces: list<string>, behaviorAnchors: list<string>, operatingPromptManifest: string|null, operatingPrompts: list<array{id: string, arguments: array<string, bool|int|string>}>, baseCommit: string|null, supersede: bool, replanRejected: int|null, format: string}
+     * @return array{by: string, files: list<string>, goal: string, scope: list<string>, scopeOnly: bool, coverageClaims: list<string>, nonGoals: list<string>, validation: list<string>, preReviewValidation: list<string>, acceptanceCriteria: list<string>, acceptanceObservations: list<array{acceptance: string, validations: list<string>}>, tags: list<string>, surfaces: list<string>, clearSurfaces: bool, behaviorAnchors: list<string>, operatingPromptManifest: string|null, operatingPrompts: list<array{id: string, arguments: array<string, bool|int|string>}>, baseCommit: string|null, supersede: bool, replanRejected: int|null, format: string}
      */
     private function parse(array $tokens): array
     {
@@ -566,6 +585,7 @@ final readonly class WorkflowPlanCommand
         $acceptanceObservations = [];
         $tags = [];
         $surfaces = [];
+        $clearSurfaces = false;
         $behaviorAnchors = [];
         $operatingPromptManifest = null;
         $operatingPrompts = [];
@@ -582,6 +602,13 @@ final readonly class WorkflowPlanCommand
                     throw new InvalidArgumentException('--supersede may be provided only once.');
                 }
                 $supersede = true;
+                continue;
+            }
+            if ($token === '--clear-surfaces') {
+                if ($clearSurfaces) {
+                    throw new InvalidArgumentException('--clear-surfaces may be provided only once.');
+                }
+                $clearSurfaces = true;
                 continue;
             }
             if ($token === '--replan-rejected') {
@@ -703,7 +730,7 @@ final readonly class WorkflowPlanCommand
             }
             if ($files !== [] || $goal !== null || $scope !== [] || $validation !== [] || $preReviewValidation !== []
                 || $nonGoals !== [] || $acceptanceCriteria !== [] || $acceptanceObservations !== []
-                || $tags !== [] || $surfaces !== [] || $behaviorAnchors !== [] || $operatingPromptManifest !== null
+                || $tags !== [] || $surfaces !== [] || $clearSurfaces || $behaviorAnchors !== [] || $operatingPromptManifest !== null
                 || $operatingPrompts !== [] || $baseCommit !== null) {
                 throw new InvalidArgumentException('--add-scope is a scope-only amendment; do not mix it with other Contract fields.');
             }
@@ -717,6 +744,12 @@ final readonly class WorkflowPlanCommand
             if ($validation === []) {
                 throw new InvalidArgumentException('--validation is required.');
             }
+        }
+        if ($clearSurfaces && !$supersede) {
+            throw new InvalidArgumentException('--clear-surfaces requires --supersede.');
+        }
+        if ($clearSurfaces && $surfaces !== []) {
+            throw new InvalidArgumentException('--clear-surfaces removes every surface; do not combine it with --surface.');
         }
         if ($operatingPrompts !== [] && $operatingPromptManifest === null) {
             throw new InvalidArgumentException('--operating-prompt requires --operating-prompt-manifest.');
@@ -752,6 +785,7 @@ final readonly class WorkflowPlanCommand
             'tags' => $tags,
             // Refused before anything is written: an unknown or repeated surface (#1492).
             'surfaces' => ContractSurface::canonical($surfaces),
+            'clearSurfaces' => $clearSurfaces,
             'behaviorAnchors' => $behaviorAnchors,
             'operatingPromptManifest' => $operatingPromptManifest,
             'operatingPrompts' => $operatingPrompts,

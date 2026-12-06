@@ -211,7 +211,6 @@ final readonly class HostFrontDoorCommand
         return in_array($command, ['enter', 'finish'], true);
     }
 
-    /** Whether `$exception` is agent-session's unreadable-metadata refusal, which run() turns into its repair. */
     /**
      * The advisory hints for a complete finish of an approved, unretired Contract with declared surfaces.
      * They name no reviewer, stage, blocker or Learning input, and nothing runs their entry points.
@@ -233,6 +232,7 @@ final readonly class HostFrontDoorCommand
         return ContractSurface::developerHints($contract);
     }
 
+    /** Whether `$exception` is agent-session's unreadable-metadata refusal, which run() turns into its repair. */
     private static function isUnreadableSession(Throwable $exception): bool
     {
         return UnreadableSessionRecovery::fromThrowable($exception, []) !== null;
