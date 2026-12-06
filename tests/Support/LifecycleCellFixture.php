@@ -225,21 +225,18 @@ final class LifecycleCellFixture
         return ['exit' => proc_close($process), 'stdout' => $stdout, 'stderr' => $stderr];
     }
 
-    /** @return array<string, string> every durable file below .agent-loop except the card board, with its hash */
+    /** @return array<string, string> every durable file below .agent-loop, the card board included, with its hash */
     public function snapshot(): array
     {
         return self::snapshotOf($this->root);
     }
 
-    /** @return array<string, string> every file below $root/.agent-loop except the card board, with its content hash */
+    /** @return array<string, string> every file below $root/.agent-loop, the card board included, with its content hash */
     public static function snapshotOf(string $root): array
     {
         $files = [];
         foreach (new RecursiveIteratorIterator(new RecursiveDirectoryIterator($root . '/.agent-loop', RecursiveDirectoryIterator::SKIP_DOTS)) as $file) {
-            $path = substr($file->getPathname(), strlen($root) + 1);
-            if (!str_starts_with($path, '.agent-loop/todo/')) {
-                $files[$path] = (string) hash_file('sha256', $file->getPathname());
-            }
+            $files[substr($file->getPathname(), strlen($root) + 1)] = (string) hash_file('sha256', $file->getPathname());
         }
         ksort($files);
 

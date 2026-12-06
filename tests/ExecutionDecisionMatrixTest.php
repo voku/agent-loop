@@ -214,6 +214,19 @@ final class ExecutionDecisionMatrixTest extends TestCase
         self::assertStringContainsString($reason($earlierRun, $successor), $result['stderr']);
         self::assertSame($successor, (new GovernedRunStore($fixture->root))->find(LifecycleCellFixture::TASK)?->runId, 'the successor stays the current Run');
         self::assertSame($before, $fixture->snapshot());
+        self::assertSame('incomplete', $this->manifestState($fixture->root), 'workflow status still projects the successor as incomplete');
+    }
+
+    /** The workflow status manifest state for $root, read through the CLI. */
+    private function manifestState(string $root): string
+    {
+        [$exit, $output] = LifecycleCellFixture::cliIn($root, ['workflow', 'status', LifecycleCellFixture::TASK, '--format=json']);
+        $status = json_decode($output, true, flags: JSON_THROW_ON_ERROR);
+        self::assertIsArray($status, 'workflow status exit ' . $exit);
+        self::assertIsArray($status['manifest'] ?? null);
+        self::assertIsString($status['manifest']['state'] ?? null);
+
+        return $status['manifest']['state'];
     }
 
     /**
