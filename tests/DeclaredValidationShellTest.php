@@ -55,6 +55,18 @@ final class DeclaredValidationShellTest extends TestCase
         self::assertSame(['exitCode' => 7, 'output' => ''], $this->execute('exit(7);'));
     }
 
+    public function testCommandKilledByASignalReportsTheShellConventionNotTheBareSignalNumber(): void
+    {
+        $result = (new DeclaredValidationShell())->executeDeclaredValidationShell('echo started; kill -KILL $$', sys_get_temp_dir());
+
+        self::assertSame(['exitCode' => 128 + 9, 'output' => 'started'], $result);
+    }
+
+    public function testExitThatEqualsASignalNumberStaysAnOrdinaryExit(): void
+    {
+        self::assertSame(9, $this->execute('exit(9);')['exitCode']);
+    }
+
     /** @return array{exitCode: int, output: string} */
     private function execute(string $code): array
     {

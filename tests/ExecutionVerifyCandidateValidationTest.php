@@ -8,11 +8,13 @@ use PHPUnit\Framework\TestCase;
 use RuntimeException;
 use voku\AgentLoop\Execution\AttentionKind;
 use voku\AgentLoop\Execution\ExecutionGateway;
+use voku\AgentLoop\Execution\ExecutionPlanStore;
 use voku\AgentLoop\Execution\ExecutionProfileName;
 use voku\AgentLoop\Execution\ExecutionProjection;
 use voku\AgentLoop\Execution\ExecutionStateStore;
 use voku\AgentLoop\Execution\StageCandidateObservation;
 use voku\AgentLoop\Execution\StageOutcome;
+use voku\AgentLoop\Execution\ValidationRepairFeedback;
 use voku\AgentLoop\ProjectLayout;
 use voku\AgentLoop\Tests\Support\VerifyStageRunFixture;
 use voku\AgentLoop\Workflow\HostFrontDoorCommand;
@@ -231,6 +233,30 @@ final class ExecutionVerifyCandidateValidationTest extends TestCase
         }
     }
 
+    public function testBuildRepairAfterAFailedVerifyCarriesTheFailingCommandOutput(): void
+    {
+        $fixture = new VerifyStageRunFixture(inPlace: true);
+        try {
+            $base = self::enterPolicyRun($fixture, ['php -l src/Foo.php'], ['php -l src/Foo.php', 'printf %s%s VERIFY- MARKER; exit 3']);
+            self::reachPolicyVerify($fixture, $base, self::VALID_SOURCE);
+            $gateway = new ExecutionGateway($fixture->root);
+            self::assertSame('build', $gateway->runDeterministicStage('VER-1', 'verify', $fixture->root)->currentStageId);
+
+            $feedback = ValidationRepairFeedback::forRepairStage(
+                (new ExecutionPlanStore($fixture->root))->load('VER-1'),
+                (new ExecutionStateStore($fixture->root))->find('VER-1'),
+                'build',
+            );
+
+            self::assertNotNull($feedback);
+            self::assertStringContainsString('VERIFY-MARKER', $feedback);
+            self::assertStringContainsString('(exit 3)', $feedback);
+            self::assertStringContainsString('VERIFY-MARKER', $gateway->prepareStage('VER-1', 'build')->prompt);
+        } finally {
+            $fixture->remove();
+        }
+    }
+
     public function testCommandNotFoundInPolicyVerifyRaisesAttentionInsteadOfRepair(): void
     {
         $fixture = new VerifyStageRunFixture(inPlace: true);
@@ -265,6 +291,26 @@ final class ExecutionVerifyCandidateValidationTest extends TestCase
             self::assertNotNull($projection->attention);
             self::assertSame(AttentionKind::RUNNER_FAILED, $projection->attention->kind);
             self::assertSame('verify', $projection->currentStageId);
+        } finally {
+            $fixture->remove();
+        }
+    }
+
+    public function testAcceptanceCommandKilledByASignalInPolicyVerifyRaisesAttentionInsteadOfRepair(): void
+    {
+        $fixture = new VerifyStageRunFixture(inPlace: true);
+        try {
+            // A bare signal number (9) would look like a failing exit; the shell must report it as 128 + 9.
+            $base = self::enterPolicyRun($fixture, ['php -l src/Foo.php'], ['kill -KILL $$']);
+            self::reachPolicyVerify($fixture, $base, self::VALID_SOURCE);
+
+            $projection = (new ExecutionGateway($fixture->root))->runDeterministicStage('VER-1', 'verify', $fixture->root);
+
+            self::assertNotNull($projection->attention);
+            self::assertSame(AttentionKind::RUNNER_FAILED, $projection->attention->kind);
+            self::assertSame('verify', $projection->currentStageId);
+            self::assertStringContainsString('(exit 137)', $projection->attention->message);
+            self::assertSame(StageOutcome::BLOCKED, self::lastResult($fixture, 'verify')->outcome);
         } finally {
             $fixture->remove();
         }
