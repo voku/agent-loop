@@ -254,6 +254,37 @@ final readonly class ExecutionProfile
     }
 
     /**
+     * This profile with a FAILED route from verify back to build (#1518), for a plan that freezes a separate pre-review
+     * validation list: a confirmed acceptance-command failure in verify then repairs the candidate, which passes the
+     * whole review chain again, under the ordinary validation repair cap. Every other stage and transition is kept;
+     * the presets and plans without that policy keep their PASS-only verify. A profile without a deterministic verify
+     * stage (manual) is returned unchanged.
+     */
+    public function withVerifyRepair(): self
+    {
+        $stages = [];
+        $changed = false;
+        foreach ($this->stages as $stage) {
+            if ($stage->id !== 'verify' || $stage->kind !== ExecutionStageKind::DETERMINISTIC) {
+                $stages[] = $stage;
+                continue;
+            }
+            $stages[] = new ExecutionStage(
+                $stage->id,
+                $stage->kind,
+                $stage->roleId,
+                $stage->mayMutate,
+                $stage->requires,
+                $stage->transitions + [StageOutcome::FAILED->value => 'build'],
+                $stage->contextPolicy,
+            );
+            $changed = true;
+        }
+
+        return $changed ? new self($this->name, $this->roles, $stages) : $this;
+    }
+
+    /**
      * @param list<non-empty-string> $requires
      * @param array<string, non-empty-string|null> $transitions
      */

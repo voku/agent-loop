@@ -139,7 +139,13 @@ final readonly class WorkflowDecisionCardFactory
                 'focused_test_paths' => $this->focusedTestPaths($presentation),
                 'validation_guidance' => (new ContractValidationGuidance($this->rootPath))->evaluate($contract->validation, $contract->baseCommit),
                 'review_budget' => $reviewPolicy,
-            ],
+            ] + ($contract->preReviewValidation === [] ? [] : [
+                // Only a Contract that declares a pre-review list (#1518) carries both lists, so every other card keeps its bytes.
+                'validation_policy' => [
+                    'pre_review' => $contract->preReviewValidation,
+                    'acceptance' => $contract->validation,
+                ],
+            ]),
             $whyNow,
             $contract->scope,
             $contract->nonGoals,

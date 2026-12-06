@@ -13,12 +13,31 @@ use voku\AgentLoop\Execution\ExecutionStateStore;
 use voku\AgentLoop\Execution\StageCandidateObservation;
 use voku\AgentLoop\Execution\StageOutcome;
 use voku\AgentLoop\Execution\StageResult;
+use voku\AgentLoop\Execution\ExecutionEvidenceKind;
+use voku\AgentLoop\Run\CanonicalJson;
+use voku\AgentLoop\Run\GovernedRunStore;
 use voku\AgentLoop\Tests\Support\VerifyStageRunFixture;
+use voku\AgentLoop\Workflow\HostFrontDoorCommand;
+use voku\AgentLoop\Workflow\TaskContractStore;
+use voku\AgentLoop\Workflow\WorkflowApproveCommand;
 use voku\AgentLoop\Workflow\WorkflowPipelineCommand;
 use voku\AgentLoop\Workflow\WorkflowHumanDecisionService;
+use voku\AgentLoop\Workflow\WorkflowPlanCommand;
 
 final class ExecutionPreReviewValidationTest extends TestCase
 {
+    /** @var list<string> */
+    private array $counterFiles = [];
+
+    protected function tearDown(): void
+    {
+        foreach ($this->counterFiles as $file) {
+            if (is_file($file)) {
+                unlink($file);
+            }
+        }
+    }
+
     public function testProfilesRouteBuildThroughValidationAndManualHasNoPipeline(): void
     {
         self::assertSame([], ExecutionProfile::firstParty(ExecutionProfileName::MANUAL)->stages);
@@ -673,6 +692,250 @@ final class ExecutionPreReviewValidationTest extends TestCase
         } finally {
             $fixture->remove();
         }
+    }
+
+    public function testContractWithoutPreReviewListKeepsItsBytesAndTheRepeatableFlagRoundTrips(): void
+    {
+        $root = $this->gitRoot();
+        try {
+            [$exit, $output] = $this->plan($root, 'PRE-1', []);
+            self::assertSame(0, $exit, $output);
+            $store = new TaskContractStore($root);
+            $plain = (string) file_get_contents($store->path('PRE-1'));
+            self::assertStringNotContainsString('pre_review_validation', $plain);
+            self::assertSame([], $store->load('PRE-1')->preReviewValidation);
+            self::assertSame($plain, CanonicalJson::pretty($store->load('PRE-1')->toArray()));
+            $json = json_decode($output, true, 512, JSON_THROW_ON_ERROR);
+            self::assertIsArray($json);
+            self::assertArrayNotHasKey('pre_review_validation', $json);
+            self::assertArrayNotHasKey('validation_policy', $json['human_decision']['card']['subject']);
+
+            [$exit, $output] = $this->plan($root, 'PRE-2', ['--pre-review-validation', 'composer ci:fast', '--pre-review-validation', 'php -l src/Foo.php']);
+            self::assertSame(0, $exit, $output);
+            self::assertSame(['composer ci:fast', 'php -l src/Foo.php'], $store->load('PRE-2')->preReviewValidation);
+            $json = json_decode($output, true, 512, JSON_THROW_ON_ERROR);
+            self::assertIsArray($json);
+            self::assertSame(['composer ci:fast', 'php -l src/Foo.php'], $json['pre_review_validation']);
+            ob_start();
+            $approved = (new WorkflowApproveCommand($root))->run(['PRE-2', '--revision', '1', '--by', 'approver']);
+            ob_end_clean();
+            self::assertSame(0, $approved);
+            $contract = $store->load('PRE-2');
+            self::assertSame(['composer ci:fast', 'php -l src/Foo.php'], $contract->preReviewValidation);
+            self::assertSame(['composer ci'], $contract->validation);
+            self::assertSame((string) file_get_contents($store->path('PRE-2')), CanonicalJson::pretty($contract->toArray()));
+        } finally {
+            exec('rm -rf ' . escapeshellarg($root));
+        }
+    }
+
+    public function testEmptyPreReviewValidationEntryIsRefused(): void
+    {
+        $root = $this->gitRoot();
+        try {
+            [$exit, $output] = $this->plan($root, 'PRE-1', ['--pre-review-validation', ' ']);
+            self::assertSame(1, $exit);
+            self::assertStringContainsString('--pre-review-validation requires a non-empty value.', $output);
+            [$exit] = $this->plan($root, 'PRE-1', ['--add-scope', 'src/Bar.php', '--pre-review-validation', 'composer ci:fast']);
+            self::assertSame(1, $exit, '--pre-review-validation is not part of a scope-only amendment');
+
+            $store = new TaskContractStore($root);
+            try {
+                $store->create('PRE-2', 'Change Foo.', ['src/Foo.php'], [], ['composer ci'], 'planner', preReviewValidation: ['composer ci:fast', '  ']);
+                self::fail('An empty pre-review entry must be refused.');
+            } catch (\RuntimeException $refused) {
+                self::assertSame('A Contract pre-review validation command must not be empty.', $refused->getMessage());
+            }
+            self::assertNull($store->find('PRE-2'));
+
+            [$exit, $output] = $this->plan($root, 'PRE-3', ['--pre-review-validation', 'composer ci:fast']);
+            self::assertSame(0, $exit, $output);
+            $path = $store->path('PRE-3');
+            $data = json_decode((string) file_get_contents($path), true, 512, JSON_THROW_ON_ERROR);
+            self::assertIsArray($data);
+            foreach ([[], [''], ['composer ci:fast', ' '], 'composer ci:fast'] as $invalid) {
+                $data['pre_review_validation'] = $invalid;
+                file_put_contents($path, CanonicalJson::pretty($data));
+                try {
+                    $store->load('PRE-3');
+                    self::fail('An invalid persisted pre_review_validation must be refused: ' . json_encode($invalid));
+                } catch (\RuntimeException $refused) {
+                    self::assertStringContainsString('pre_review_validation', $refused->getMessage());
+                }
+            }
+        } finally {
+            exec('rm -rf ' . escapeshellarg($root));
+        }
+    }
+
+    public function testApprovalCardShowsPreReviewCommandsSeparatelyFromAcceptanceCommands(): void
+    {
+        $root = $this->gitRoot();
+        try {
+            [$exit, $output] = $this->plan($root, 'PRE-1', ['--pre-review-validation', 'composer ci:fast']);
+            self::assertSame(0, $exit, $output);
+            $json = json_decode($output, true, 512, JSON_THROW_ON_ERROR);
+            self::assertIsArray($json);
+            $card = $json['human_decision']['card'];
+            self::assertSame(['pre_review' => ['composer ci:fast'], 'acceptance' => ['composer ci']], $card['subject']['validation_policy']);
+            self::assertSame(['composer ci'], $card['proof']['validation']['planned']);
+
+            ob_start();
+            (new HostFrontDoorCommand($root))->run('enter', ['PRE-1']);
+            $text = (string) ob_get_clean();
+            $preReview = strpos($text, "Pre-review validation (runs before each review; frozen in the execution plan):\n  - composer ci:fast\n");
+            $acceptance = strpos($text, "Acceptance validation (verify requires every command in this order; a confirmed failure returns to build):\n  - composer ci\n");
+            $choices = strpos($text, 'Available choices:');
+            self::assertIsInt($preReview, $text);
+            self::assertIsInt($acceptance, $text);
+            self::assertIsInt($choices);
+            self::assertLessThan($acceptance, $preReview);
+            self::assertLessThan($choices, $acceptance, 'the approver sees both lists before the choices');
+        } finally {
+            exec('rm -rf ' . escapeshellarg($root));
+        }
+    }
+
+    public function testPreReviewAndPreIndependentValidationRunExactlyTheFrozenPreReviewList(): void
+    {
+        $fixture = new VerifyStageRunFixture(inPlace: true);
+        try {
+            [$fast, $full] = [$this->counterFile(), $this->counterFile()];
+            $base = ExecutionVerifyCandidateValidationTest::enterPolicyRun($fixture, [$this->countingCommand($fast)], [$this->countingCommand($full)], ExecutionProfileName::HARDENED);
+            ExecutionVerifyCandidateValidationTest::reachPolicyPreReview($fixture, $base, "<?php\nfinal class Foo { public const int X = 1; }\n");
+            $gateway = new ExecutionGateway($fixture->root);
+            self::assertSame(['- ' . $this->countingCommand($fast)], array_values(array_filter(
+                explode("\n", $gateway->prepareStage('VER-1', 'pre-review-validation')->prompt),
+                fn (string $line): bool => $line === '- ' . $this->countingCommand($fast),
+            )));
+
+            self::assertSame('correctness-review', ExecutionVerifyCandidateValidationTest::validate($fixture, 'pre-review-validation')->currentStageId);
+            self::assertSame([1, 0], [$this->executionsOf($fast), $this->executionsOf($full)]);
+            $preReview = ExecutionVerifyCandidateValidationTest::lastResult($fixture, 'pre-review-validation');
+            self::assertSame([$this->countingCommand($fast)], $this->validationSources($fixture, $preReview->validationReferences));
+
+            ExecutionVerifyCandidateValidationTest::passPolicyReview($fixture, 'ctx:correctness', 'correctness-review');
+            ExecutionVerifyCandidateValidationTest::passPolicyReview($fixture, 'ctx:architecture', 'architecture-review');
+            ExecutionVerifyCandidateValidationTest::buildPolicyCandidate($fixture, $base, 'hardening', "<?php\nfinal class Foo { public const int X = 2; }\n", 'ctx:hardening');
+            self::assertSame('independent-verification', ExecutionVerifyCandidateValidationTest::validate($fixture, 'pre-independent-validation')->currentStageId);
+            self::assertSame([2, 0], [$this->executionsOf($fast), $this->executionsOf($full)]);
+            $preIndependent = ExecutionVerifyCandidateValidationTest::lastResult($fixture, 'pre-independent-validation');
+            self::assertSame([$this->countingCommand($fast)], $this->validationSources($fixture, $preIndependent->validationReferences));
+        } finally {
+            $fixture->remove();
+        }
+    }
+
+    public function testLaterContractEditDoesNotChangeTheCommandsAFrozenPlanRunsOrRequires(): void
+    {
+        $fixture = new VerifyStageRunFixture(inPlace: true);
+        try {
+            [$fast, $full] = [$this->counterFile(), $this->counterFile()];
+            $base = ExecutionVerifyCandidateValidationTest::enterPolicyRun($fixture, [$this->countingCommand($fast)], [$this->countingCommand($full)]);
+            $frozen = (new ExecutionPlanStore($fixture->root))->load('VER-1')->validationPolicy;
+            self::assertSame(['pre_review' => [$this->countingCommand($fast)], 'acceptance' => [$this->countingCommand($full)]], $frozen);
+
+            // Rewrite the approved Contract's lists behind the plan's back, and rebind the Run, the plan and the state to
+            // the edited bytes before any stage ran: only the plan's frozen lists may decide what runs and is required.
+            $contracts = new TaskContractStore($fixture->root);
+            $data = json_decode((string) file_get_contents($contracts->path('VER-1')), true, 512, JSON_THROW_ON_ERROR);
+            self::assertIsArray($data);
+            $data['validation'] = ['php -r "exit(9);"'];
+            $data['pre_review_validation'] = ['php -r "exit(8);"'];
+            file_put_contents($contracts->path('VER-1'), CanonicalJson::pretty($data));
+            $runPath = (new GovernedRunStore($fixture->root))->path('VER-1');
+            $run = json_decode((string) file_get_contents($runPath), true, 512, JSON_THROW_ON_ERROR);
+            self::assertIsArray($run);
+            $run['contract_source']['sha256'] = 'sha256:' . hash_file('sha256', $contracts->path('VER-1'));
+            file_put_contents($runPath, CanonicalJson::pretty($run));
+            $planPath = (new ExecutionPlanStore($fixture->root))->path('VER-1');
+            $plan = json_decode((string) file_get_contents($planPath), true, 512, JSON_THROW_ON_ERROR);
+            self::assertIsArray($plan);
+            $plan['contract_source'] = $run['contract_source'];
+            unset($plan['digest']);
+            $plan['digest'] = 'sha256:' . hash('sha256', CanonicalJson::pretty($plan));
+            file_put_contents($planPath, CanonicalJson::pretty($plan));
+            $statePath = (new ExecutionStateStore($fixture->root))->path('VER-1');
+            $state = json_decode((string) file_get_contents($statePath), true, 512, JSON_THROW_ON_ERROR);
+            self::assertIsArray($state);
+            self::assertSame([], $state['history']);
+            $state['execution_plan_digest'] = $plan['digest'];
+            file_put_contents($statePath, CanonicalJson::pretty($state));
+            self::assertSame(['php -r "exit(9);"'], $contracts->load('VER-1')->validation);
+
+            ExecutionVerifyCandidateValidationTest::reachPolicyVerify($fixture, $base, "<?php\nfinal class Foo { public const int X = 1; }\n");
+            self::assertTrue(ExecutionVerifyCandidateValidationTest::validate($fixture, 'verify')->complete());
+
+            self::assertSame($frozen, (new ExecutionPlanStore($fixture->root))->load('VER-1')->validationPolicy);
+            self::assertSame([1, 1], [$this->executionsOf($fast), $this->executionsOf($full)], 'the frozen lists ran, not the edited Contract');
+            self::assertSame([$this->countingCommand($full)], $this->validationSources($fixture, ExecutionVerifyCandidateValidationTest::lastResult($fixture, 'verify')->validationReferences));
+        } finally {
+            $fixture->remove();
+        }
+    }
+
+    private function counterFile(): string
+    {
+        $file = sys_get_temp_dir() . '/agent-loop-1518-counter-' . bin2hex(random_bytes(5));
+        $this->counterFiles[] = $file;
+
+        return $file;
+    }
+
+    private function countingCommand(string $counter): string
+    {
+        return 'php -r ' . escapeshellarg('file_put_contents(' . var_export($counter, true) . ', "x", FILE_APPEND);');
+    }
+
+    private function executionsOf(string $counter): int
+    {
+        return is_file($counter) ? strlen((string) file_get_contents($counter)) : 0;
+    }
+
+    /**
+     * @param list<string> $references
+     * @return list<string> the commands that the executed validation evidence names, in order
+     */
+    private function validationSources(VerifyStageRunFixture $fixture, array $references): array
+    {
+        $sources = [];
+        foreach ($references as $reference) {
+            $data = json_decode((string) file_get_contents($fixture->root . '/.agent-loop/runs/VER-1/execution-evidence/' . substr($reference, strlen('execution-evidence:sha256:')) . '.json'), true, 64, JSON_THROW_ON_ERROR);
+            self::assertIsArray($data);
+            self::assertSame(ExecutionEvidenceKind::VALIDATION->value, $data['evidence_kind']);
+            self::assertIsString($data['source_reference']);
+            $sources[] = $data['source_reference'];
+        }
+
+        return $sources;
+    }
+
+    private function gitRoot(): string
+    {
+        $root = sys_get_temp_dir() . '/agent-loop-1518-contract-' . bin2hex(random_bytes(5));
+        mkdir($root . '/src', 0o775, true);
+        file_put_contents($root . '/src/Foo.php', "<?php\nfinal class Foo {}\n");
+        file_put_contents($root . '/.gitignore', "/.agent-loop/\n");
+        $git = 'git -C ' . escapeshellarg($root);
+        exec("$git init -q && $git config user.email tests@example.test && $git config user.name Tests && $git add -A && $git commit -qm base", $output, $exit);
+        self::assertSame(0, $exit, implode("\n", $output));
+
+        return $root;
+    }
+
+    /**
+     * @param list<string> $arguments
+     * @return array{int, string}
+     */
+    private function plan(string $root, string $taskId, array $arguments): array
+    {
+        ob_start();
+        $exit = (new WorkflowPlanCommand($root))->run([
+            $taskId, '--by', 'planner', '--file', 'src/Foo.php', '--goal', 'Change Foo.',
+            '--validation', 'composer ci', ...$arguments, '--format=json',
+        ]);
+
+        return [$exit, (string) ob_get_clean()];
     }
 
     private function build(VerifyStageRunFixture $fixture, ExecutionGateway $gateway, string $source, string $context): void

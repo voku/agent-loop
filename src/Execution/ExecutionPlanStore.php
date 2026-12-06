@@ -85,10 +85,31 @@ final readonly class ExecutionPlanStore
             $policy->reviewAttentionInterval,
             $policy->reviewers,
             $policy->requiredReviewers,
+            $this->validationPolicy($contract),
         );
         $this->write($plan);
 
         return $plan;
+    }
+
+    /**
+     * Frozen only for a Contract with a pre-review list (#1518), so a later Contract edit cannot change what the plan
+     * runs or requires. Without one the plan reads the Contract's validation as before and its payload is unchanged.
+     *
+     * @return array{pre_review: non-empty-list<string>, acceptance: non-empty-list<string>}|null
+     */
+    private function validationPolicy(TaskContract $contract): ?array
+    {
+        $preReview = $contract->preReviewValidation;
+        if ($preReview === []) {
+            return null;
+        }
+        $acceptance = $contract->validation;
+        if ($acceptance === []) {
+            throw new RuntimeException('A Contract with pre-review validation requires acceptance validation commands; no execution plan was written.');
+        }
+
+        return ['pre_review' => $preReview, 'acceptance' => $acceptance];
     }
 
     private function existingFor(ExecutionPlan $existing, GovernedRun $run): ExecutionPlan
@@ -190,6 +211,7 @@ final readonly class ExecutionPlanStore
             $stages,
             $this->requiredString($data, 'prepared_at', $path),
             ...$this->decodeReviewPolicy($data, $path),
+            validationPolicy: $this->decodeValidationPolicy($data, $path),
         );
         $digest = $this->requiredString($data, 'digest', $path);
         if (!hash_equals($plan->digest(), $digest)) {
@@ -248,6 +270,56 @@ final readonly class ExecutionPlanStore
         }
 
         return ['reviewAttentionInterval' => $interval, 'reviewers' => $lists['reviewers'], 'requiredReviewers' => $lists['required_reviewers']];
+    }
+
+    /**
+     * A plan without `validation_policy` was prepared for a Contract without a pre-review list (or before #1518); one
+     * with it holds exactly the two frozen, non-empty command lists.
+     *
+     * @param array<mixed> $data
+     *
+     * @return array{pre_review: non-empty-list<string>, acceptance: non-empty-list<string>}|null
+     */
+    private function decodeValidationPolicy(array $data, string $path): ?array
+    {
+        if (!array_key_exists('validation_policy', $data)) {
+            return null;
+        }
+        $policy = $data['validation_policy'];
+        $invalid = new RuntimeException('Execution plan validation_policy must be {"pre_review": <non-empty list of commands>, "acceptance": <non-empty list of commands>} in ' . $path . '.');
+        if (!is_array($policy)) {
+            throw $invalid;
+        }
+        $keys = array_keys($policy);
+        sort($keys);
+        if ($keys !== ['acceptance', 'pre_review']) {
+            throw $invalid;
+        }
+
+        return [
+            'pre_review' => $this->frozenCommands($policy['pre_review'], $invalid),
+            'acceptance' => $this->frozenCommands($policy['acceptance'], $invalid),
+        ];
+    }
+
+    /** @return non-empty-list<string> distinct, trimmed, non-empty commands in their frozen order */
+    private function frozenCommands(mixed $value, RuntimeException $invalid): array
+    {
+        if (!is_array($value) || !array_is_list($value)) {
+            throw $invalid;
+        }
+        $commands = [];
+        foreach ($value as $command) {
+            if (!is_string($command) || trim($command) === '' || trim($command) !== $command || in_array($command, $commands, true)) {
+                throw $invalid;
+            }
+            $commands[] = $command;
+        }
+        if ($commands === []) {
+            throw $invalid;
+        }
+
+        return $commands;
     }
 
     /** @return list<ExecutionRole> */

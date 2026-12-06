@@ -133,6 +133,10 @@ final readonly class WorkflowHumanDecisionTextRenderer
             if (is_array($budget)) {
                 $this->appendReviewBudget($lines, $budget, $german);
             }
+            $policy = $card->subject['validation_policy'] ?? null;
+            if (is_array($policy)) {
+                $this->appendValidationPolicy($lines, $policy, $german);
+            }
         }
         $lines[] = $german ? 'Nachweis:' : 'Proof:';
         $validation = $card->proof['validation'];
@@ -248,6 +252,34 @@ final readonly class WorkflowHumanDecisionTextRenderer
                     : 'Required reviewers: %s (review.required_reviewers committed at the Contract base commit; must review the final candidate; appended before verify where a profile lacks them; manual and a reviewer selection without them are refused)',
                 implode(', ', array_map(static fn (mixed $id): string => is_string($id) ? $id : '?', $required)),
             );
+        }
+    }
+
+    /**
+     * The two command lists a Contract with a pre-review list (#1518) declares; the execution plan freezes both. A card
+     * without them (no pre-review list, or an older projection) prints nothing.
+     *
+     * @param list<string> $lines
+     * @param array<array-key, mixed> $policy
+     */
+    private function appendValidationPolicy(array &$lines, array $policy, bool $german): void
+    {
+        $commands = static fn (string $key): array => is_array($policy[$key] ?? null) ? array_values(array_filter($policy[$key], is_string(...))) : [];
+        $preReview = $commands('pre_review');
+        if ($preReview === []) {
+            return;
+        }
+        $lines[] = $german
+            ? 'Pre-Review-Validierung (läuft vor jedem Review; der Ausführungsplan friert sie ein):'
+            : 'Pre-review validation (runs before each review; frozen in the execution plan):';
+        foreach ($preReview as $command) {
+            $lines[] = '  - ' . \voku\AgentLoop\Init\InitConfigLoader::oneLine($command);
+        }
+        $lines[] = $german
+            ? 'Abnahme-Validierung (verify verlangt jeden Befehl in dieser Reihenfolge; ein bestätigter Fehlschlag führt zurück zu build):'
+            : 'Acceptance validation (verify requires every command in this order; a confirmed failure returns to build):';
+        foreach ($commands('acceptance') as $command) {
+            $lines[] = '  - ' . \voku\AgentLoop\Init\InitConfigLoader::oneLine($command);
         }
     }
 
