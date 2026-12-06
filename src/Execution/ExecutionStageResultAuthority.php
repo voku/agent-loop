@@ -95,13 +95,41 @@ final readonly class ExecutionStageResultAuthority
                 throw new StageResultRejected('EVIDENCE_MISMATCH: candidate validation cannot claim final consistency evidence.');
             }
             if (ExecutionProfile::isCandidateValidationStage($stage->id) && $result->outcome === StageOutcome::PASS) {
-                $contract = (new TaskContractStore($this->rootPath))->load($plan->taskId);
-                if ($validationCommands !== $contract->validation) {
+                // A plan that froze a validation policy (#1518) requires exactly its frozen pre-review list.
+                $required = $plan->validationPolicy === null
+                    ? (new TaskContractStore($this->rootPath))->load($plan->taskId)->validation
+                    : $plan->validationPolicy['pre_review'];
+                if ($validationCommands !== $required) {
                     throw new StageResultRejected('MISSING_EVIDENCE: pre-review validation requires each declared Contract command in order.');
                 }
             }
+            if ($stage->id === 'verify' && $plan->validationPolicy !== null) {
+                $this->assertFrozenAcceptanceEvidence($plan->validationPolicy['acceptance'], $result, $validationCommands);
+            }
         } elseif ($result->consistencyReferences !== []) {
             throw new StageResultRejected('EVIDENCE_MISMATCH: only deterministic stages may submit consistency receipts.');
+        }
+    }
+
+    /**
+     * Verify of a plan with a frozen validation policy (#1518): a PASS needs current evidence, executed in verify or
+     * validly reused per exact command, for every frozen acceptance command in the approved order. A FAILED result routes
+     * back to build, so it must be one verify confirmed: the consistency check passed (its receipt exists only then) and
+     * the commands ran in the approved order up to the failing one.
+     *
+     * @param non-empty-list<string> $acceptance
+     * @param list<string> $validationCommands
+     */
+    private function assertFrozenAcceptanceEvidence(array $acceptance, StageResult $result, array $validationCommands): void
+    {
+        if ($result->outcome === StageOutcome::PASS && $validationCommands !== $acceptance) {
+            throw new StageResultRejected('MISSING_EVIDENCE: verification requires current evidence for each frozen acceptance command in order.');
+        }
+        if ($result->outcome === StageOutcome::FAILED
+            && (count($result->consistencyReferences) !== 1
+                || $validationCommands === []
+                || $validationCommands !== array_slice($acceptance, 0, count($validationCommands)))) {
+            throw new StageResultRejected('MISSING_EVIDENCE: a failed verification routes to repair only with a passing consistency receipt and the frozen acceptance commands it ran in order.');
         }
     }
 

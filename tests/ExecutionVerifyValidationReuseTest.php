@@ -10,6 +10,13 @@ use voku\AgentLoop\Execution\ExecutionEvidenceClaim;
 use voku\AgentLoop\Execution\ExecutionEvidenceKind;
 use voku\AgentLoop\Execution\ExecutionEvidenceStore;
 use voku\AgentLoop\Execution\ExecutionGateway;
+use voku\AgentLoop\Execution\ExecutionPlan;
+use voku\AgentLoop\Execution\ExecutionProfileName;
+use voku\AgentLoop\Execution\ExecutionRole;
+use voku\AgentLoop\Execution\ExecutionStage;
+use voku\AgentLoop\Execution\ExecutionStageKind;
+use voku\AgentLoop\Execution\ExecutionStageResultAuthority;
+use voku\AgentLoop\Execution\ExecutionState;
 use voku\AgentLoop\Execution\ExecutionStateStore;
 use voku\AgentLoop\Execution\StageOutcome;
 use voku\AgentLoop\Execution\StageResult;
@@ -580,6 +587,152 @@ final class ExecutionVerifyValidationReuseTest extends TestCase
         }
 
         return $sources;
+    }
+
+    public function testPolicyVerifyReusesOnlyTheExactCommandsPreReviewRanAndExecutesTheRest(): void
+    {
+        $fixture = new VerifyStageRunFixture(inPlace: true);
+        try {
+            [$shared, $acceptanceOnly] = [$this->counter(), $this->counter()];
+            $base = ExecutionVerifyCandidateValidationTest::enterPolicyRun(
+                $fixture,
+                [$this->countingCommand($shared)],
+                [$this->countingCommand($shared), $this->countingCommand($acceptanceOnly)],
+            );
+            ExecutionVerifyCandidateValidationTest::reachPolicyPreReview($fixture, $base, self::VALID);
+            self::assertSame('review', ExecutionVerifyCandidateValidationTest::validate($fixture, 'pre-review-validation')->currentStageId);
+            self::assertSame([1, 0], [$this->executions($shared), $this->executions($acceptanceOnly)], 'pre-review runs exactly its frozen list');
+            ExecutionVerifyCandidateValidationTest::passPolicyReview($fixture, 'ctx:review-1');
+
+            self::assertTrue(ExecutionVerifyCandidateValidationTest::validate($fixture, 'verify')->complete());
+
+            self::assertSame([1, 1], [$this->executions($shared), $this->executions($acceptanceOnly)]);
+            $verify = $this->verifyResult($fixture);
+            self::assertSame(StageOutcome::PASS, $verify->outcome);
+            self::assertSame(
+                [ExecutionEvidenceKind::REUSED_VALIDATION->value, ExecutionEvidenceKind::VALIDATION->value],
+                $this->kinds($fixture, $verify->validationReferences),
+            );
+        } finally {
+            $fixture->remove();
+        }
+    }
+
+    public function testPreReviewEvidenceNeverSatisfiesAnAcceptanceCommandItDidNotRun(): void
+    {
+        $fixture = new VerifyStageRunFixture(inPlace: true);
+        try {
+            [$fast, $full] = [$this->counter(), $this->counter()];
+            $base = ExecutionVerifyCandidateValidationTest::enterPolicyRun($fixture, [$this->countingCommand($fast)], [$this->countingCommand($full)]);
+            ExecutionVerifyCandidateValidationTest::reachPolicyVerify($fixture, $base, self::VALID);
+
+            self::assertTrue(ExecutionVerifyCandidateValidationTest::validate($fixture, 'verify')->complete());
+
+            self::assertSame([1, 1], [$this->executions($fast), $this->executions($full)]);
+            $verify = $this->verifyResult($fixture);
+            self::assertSame([ExecutionEvidenceKind::VALIDATION->value], $this->kinds($fixture, $verify->validationReferences));
+            self::assertStringNotContainsString('[REUSED]', $verify->summary);
+        } finally {
+            $fixture->remove();
+        }
+    }
+
+    public function testPolicyVerifyPassRequiresEvidenceForEveryFrozenAcceptanceCommandInOrder(): void
+    {
+        $root = sys_get_temp_dir() . '/agent-loop-1518-authority-' . bin2hex(random_bytes(5));
+        mkdir($root, 0o775, true);
+        try {
+            [$plan, $state] = $this->policyVerifyContext();
+            $consistency = $this->recordVerify($root, $plan, $state, ExecutionEvidenceKind::CONSISTENCY, 'agent-loop verify --task-id=TEST-1518');
+            $first = $this->recordVerify($root, $plan, $state, ExecutionEvidenceKind::VALIDATION, 'composer test');
+            $second = $this->recordVerify($root, $plan, $state, ExecutionEvidenceKind::VALIDATION, 'composer ci');
+            $fast = $this->recordVerify($root, $plan, $state, ExecutionEvidenceKind::VALIDATION, 'composer ci:fast');
+            $authority = new ExecutionStageResultAuthority($root);
+
+            $authority->assertAcceptable($plan, $state, $plan->stage('verify'), $this->policyVerifyResult($plan, $state, StageOutcome::PASS, [$first, $second], [$consistency]));
+            foreach ([[$first], [$second, $first], [$fast, $second], [$first, $second, $fast]] as $index => $references) {
+                try {
+                    $authority->assertAcceptable($plan, $state, $plan->stage('verify'), $this->policyVerifyResult($plan, $state, StageOutcome::PASS, $references, [$consistency]));
+                    self::fail('case ' . $index . ' must be refused');
+                } catch (RuntimeException $refused) {
+                    self::assertStringContainsString('MISSING_EVIDENCE: verification requires current evidence for each frozen acceptance command in order', $refused->getMessage());
+                }
+            }
+            // A failed verify routes to repair only with the passing consistency receipt and the commands it ran in order.
+            $authority->assertAcceptable($plan, $state, $plan->stage('verify'), $this->policyVerifyResult($plan, $state, StageOutcome::FAILED, [$first], [$consistency]));
+            foreach ([[[$first], []], [[], [$consistency]], [[$second], [$consistency]]] as $index => [$references, $receipts]) {
+                try {
+                    $authority->assertAcceptable($plan, $state, $plan->stage('verify'), $this->policyVerifyResult($plan, $state, StageOutcome::FAILED, $references, $receipts));
+                    self::fail('failed case ' . $index . ' must be refused');
+                } catch (RuntimeException $refused) {
+                    self::assertStringContainsString('MISSING_EVIDENCE: a failed verification routes to repair only', $refused->getMessage());
+                }
+            }
+        } finally {
+            exec('rm -rf ' . escapeshellarg($root));
+        }
+    }
+
+    /** @return array{ExecutionPlan, ExecutionState} */
+    private function policyVerifyContext(): array
+    {
+        $plan = ExecutionPlan::resolve(
+            new \voku\AgentLoop\Execution\ExecutionProfile(ExecutionProfileName::SURGICAL, [new ExecutionRole('builder', true, ['inspect', 'mutate', 'validate'])], [
+                new ExecutionStage('build', ExecutionStageKind::AGENT, 'builder', true, [], [StageOutcome::COMPLETED->value => 'verify']),
+                new ExecutionStage('verify', ExecutionStageKind::DETERMINISTIC, null, false, ['build'], [StageOutcome::PASS->value => null]),
+            ]),
+            'TEST-1518',
+            'run:TEST-1518',
+            1,
+            ['path' => '.agent-loop/contracts/TEST-1518.json', 'sha256' => 'sha256:' . str_repeat('1', 64)],
+            str_repeat('2', 40),
+            '2026-12-06T00:00:00+00:00',
+            validationPolicy: ['pre_review' => ['composer ci:fast'], 'acceptance' => ['composer test', 'composer ci']],
+        );
+        $state = new ExecutionState($plan->taskId, $plan->runId, $plan->contractRevision, $plan->digest(), 'verify', 1, (string) $plan->baseCommit, null, []);
+
+        return [$plan, $state];
+    }
+
+    /** @return non-empty-string */
+    private function recordVerify(string $root, ExecutionPlan $plan, ExecutionState $state, ExecutionEvidenceKind $kind, string $command): string
+    {
+        return (new ExecutionEvidenceStore($root))->record(new ExecutionEvidenceClaim(
+            $plan->taskId,
+            $plan->runId,
+            $plan->contractRevision,
+            $plan->digest(),
+            'verify',
+            1,
+            $state->candidateRevision,
+            $kind,
+            $command,
+            'sha256:' . hash('sha256', $command),
+        ));
+    }
+
+    /**
+     * @param list<non-empty-string> $validations
+     * @param list<non-empty-string> $consistency
+     */
+    private function policyVerifyResult(ExecutionPlan $plan, ExecutionState $state, StageOutcome $outcome, array $validations, array $consistency): StageResult
+    {
+        return new StageResult(
+            'submission:verify:' . bin2hex(random_bytes(4)),
+            $plan->taskId,
+            $plan->runId,
+            $plan->contractRevision,
+            $plan->digest(),
+            'verify',
+            1,
+            $outcome,
+            $state->candidateRevision,
+            [],
+            $validations,
+            'Owner verification.',
+            null,
+            $consistency,
+        );
     }
 
     /** @param list<string> $validation */

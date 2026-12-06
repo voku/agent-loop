@@ -88,6 +88,7 @@ final readonly class WorkflowPlanCommand
                     $options['operatingPrompts'],
                     $options['acceptanceCriteria'],
                     $options['acceptanceObservations'],
+                    $options['preReviewValidation'],
                 );
                 $action = 'created';
             } else {
@@ -95,6 +96,7 @@ final readonly class WorkflowPlanCommand
                 $goal = $options['goal'];
                 $scope = $options['scope'];
                 $validation = $options['validation'];
+                $preReviewValidation = $options['preReviewValidation'];
                 $carried = null;
                 if ($options['scopeOnly']) {
                     $approvedScope = ApprovedScope::fromContract($existing);
@@ -108,6 +110,7 @@ final readonly class WorkflowPlanCommand
                     $goal = $existing->goal;
                     $scope = [...$existing->scope, ...$additions];
                     $validation = $existing->validation;
+                    $preReviewValidation = $existing->preReviewValidation;
                     $coverageClaims = [];
                     foreach ($options['coverageClaims'] as $coverage) {
                         $coverageClaims[] = FocusedTestCoverageClaims::parse($coverage, $existing->acceptanceCriteria);
@@ -151,6 +154,7 @@ final readonly class WorkflowPlanCommand
                     $preserveAcceptance ? $existing->acceptanceCriteria : $options['acceptanceCriteria'],
                     $preserveAcceptance && $options['acceptanceObservations'] === [] ? $existing->acceptanceObservations : $options['acceptanceObservations'],
                     $options['replanRejected'],
+                    $preReviewValidation,
                 );
                 if ($activeSession !== null && !$this->continuesInSession($carried, $activeSession)) {
                     // Persist the replacement intent first. If retiring working
@@ -263,6 +267,7 @@ final readonly class WorkflowPlanCommand
                 'goal' => $contract->goal,
                 'scope' => $contract->scope,
                 'validation' => $contract->validation,
+                ...($contract->preReviewValidation === [] ? [] : ['pre_review_validation' => $contract->preReviewValidation]),
                 'warnings' => $warnings,
                 'next_action' => $nextAction,
                 'next_action_kind' => $decisionKind,
@@ -541,7 +546,7 @@ final readonly class WorkflowPlanCommand
 
     /**
      * @param list<string> $tokens
-     * @return array{by: string, files: list<string>, goal: string, scope: list<string>, scopeOnly: bool, coverageClaims: list<string>, nonGoals: list<string>, validation: list<string>, acceptanceCriteria: list<string>, acceptanceObservations: list<array{acceptance: string, validations: list<string>}>, tags: list<string>, behaviorAnchors: list<string>, operatingPromptManifest: string|null, operatingPrompts: list<array{id: string, arguments: array<string, bool|int|string>}>, baseCommit: string|null, supersede: bool, replanRejected: int|null, format: string}
+     * @return array{by: string, files: list<string>, goal: string, scope: list<string>, scopeOnly: bool, coverageClaims: list<string>, nonGoals: list<string>, validation: list<string>, preReviewValidation: list<string>, acceptanceCriteria: list<string>, acceptanceObservations: list<array{acceptance: string, validations: list<string>}>, tags: list<string>, behaviorAnchors: list<string>, operatingPromptManifest: string|null, operatingPrompts: list<array{id: string, arguments: array<string, bool|int|string>}>, baseCommit: string|null, supersede: bool, replanRejected: int|null, format: string}
      */
     private function parse(array $tokens): array
     {
@@ -553,6 +558,7 @@ final readonly class WorkflowPlanCommand
         $coverageClaims = [];
         $nonGoals = [];
         $validation = [];
+        $preReviewValidation = [];
         $acceptanceCriteria = [];
         $acceptanceObservations = [];
         $tags = [];
@@ -605,7 +611,7 @@ final readonly class WorkflowPlanCommand
                 $format = $formatVal;
                 continue;
             }
-            if (!in_array($token, ['--by', '--file', '--goal', '--scope', '--add-scope', '--add-scope-covers', '--non-goal', '--validation', '--acceptance', '--acceptance-observation', '--tag', '--behavior-anchor', '--operating-prompt-manifest', '--operating-prompt', '--base-commit'], true)) {
+            if (!in_array($token, ['--by', '--file', '--goal', '--scope', '--add-scope', '--add-scope-covers', '--non-goal', '--validation', '--pre-review-validation', '--acceptance', '--acceptance-observation', '--tag', '--behavior-anchor', '--operating-prompt-manifest', '--operating-prompt', '--base-commit'], true)) {
                 throw new InvalidArgumentException('Unknown option: ' . $token);
             }
             if (!isset($tokens[$i + 1]) || str_starts_with($tokens[$i + 1], '--')) {
@@ -641,6 +647,9 @@ final readonly class WorkflowPlanCommand
                     break;
                 case '--validation':
                     $validation[] = $value;
+                    break;
+                case '--pre-review-validation':
+                    $preReviewValidation[] = $value;
                     break;
                 case '--acceptance':
                     $acceptanceCriteria[] = $value;
@@ -685,7 +694,7 @@ final readonly class WorkflowPlanCommand
             if (!$supersede) {
                 throw new InvalidArgumentException('--add-scope requires --supersede.');
             }
-            if ($files !== [] || $goal !== null || $scope !== [] || $validation !== []
+            if ($files !== [] || $goal !== null || $scope !== [] || $validation !== [] || $preReviewValidation !== []
                 || $nonGoals !== [] || $acceptanceCriteria !== [] || $acceptanceObservations !== []
                 || $tags !== [] || $behaviorAnchors !== [] || $operatingPromptManifest !== null
                 || $operatingPrompts !== [] || $baseCommit !== null) {
@@ -730,6 +739,7 @@ final readonly class WorkflowPlanCommand
             'coverageClaims' => $coverageClaims,
             'nonGoals' => $nonGoals,
             'validation' => $validation,
+            'preReviewValidation' => $preReviewValidation,
             'acceptanceCriteria' => $acceptanceCriteria,
             'acceptanceObservations' => $acceptanceObservations,
             'tags' => $tags,

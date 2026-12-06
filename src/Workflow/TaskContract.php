@@ -82,6 +82,14 @@ final readonly class TaskContract
         public ?string $retirementReason = null,
         /** Who entered the retirement, when it was not the decision-maker; attribution, not authentication. */
         public ?string $retirementRecordedBy = null,
+        /**
+         * Optional, explicitly approved commands the candidate-validation stages run before review (#1518); empty
+         * when the Contract declares none, and then those stages run `validation` exactly as before. `validation`
+         * stays the acceptance list that verify requires.
+         *
+         * @var list<string>
+         */
+        public array $preReviewValidation = [],
     ) {
     }
 
@@ -184,6 +192,10 @@ final readonly class TaskContract
             'scope' => $this->scope,
             'non_goals' => $this->nonGoals,
             'validation' => $this->validation,
+        ] + ($this->preReviewValidation === [] ? [] : [
+            // Written only when declared, so a Contract without it keeps its exact bytes and source digest.
+            'pre_review_validation' => $this->preReviewValidation,
+        ]) + [
             'acceptance_criteria' => $this->acceptanceCriteria,
             'acceptance_observations' => $this->acceptanceObservations,
             'tags' => $this->tags,

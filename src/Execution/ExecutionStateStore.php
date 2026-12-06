@@ -25,7 +25,11 @@ final readonly class ExecutionStateStore
      */
     public const int MAX_REVIEW_ROUNDS = 3;
 
-    /** Consecutive failed runs of one candidate-validation stage before a human decides. */
+    /**
+     * Consecutive failed runs of one deterministic validation stage with a repair route before a human decides: the
+     * candidate-validation stages, and verify of a plan that froze a validation policy (#1518). Counted per stage, so
+     * a passing pre-review validation between two failed verify runs does not reset the verify count.
+     */
     public const int MAX_VALIDATION_FAILURES = 3;
 
     public function __construct(private string $rootPath)

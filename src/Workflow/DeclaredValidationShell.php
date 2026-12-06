@@ -40,7 +40,15 @@ final readonly class DeclaredValidationShell
         $output = trim((string) stream_get_contents($pipes[1]));
         fclose($pipes[1]);
 
-        $exitCode = proc_close($process);
+        // proc_close() reports a signal-killed command as the bare signal number (9, 15, ...), which would read as an
+        // ordinary failing exit. The shell convention 128 + signal keeps it apart from exits the command chose.
+        $status = proc_get_status($process);
+        while ($status['running']) {
+            usleep(1000);
+            $status = proc_get_status($process);
+        }
+        proc_close($process);
+        $exitCode = $status['signaled'] ? 128 + $status['termsig'] : $status['exitcode'];
         if ($exitCode < 0) {
             throw new RuntimeException('Declared validation command terminated without an observable exit code: ' . $command);
         }
