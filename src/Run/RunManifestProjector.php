@@ -17,10 +17,9 @@ use voku\AgentKanban\Repository\BoardContextResolution;
 use voku\AgentKanban\Repository\BoardContextResolver;
 use voku\AgentLearning\RunLearningDecision;
 use voku\AgentLearning\RunLearningDecisionStore;
+use voku\AgentLoop\Execution\EffectiveReviewPolicy;
 use voku\AgentLoop\Execution\ExecutionPlan;
 use voku\AgentLoop\Execution\ExecutionPlanStore;
-use voku\AgentLoop\Execution\ExecutionProfile;
-use voku\AgentLoop\Execution\ExecutionProfileSelectionStore;
 use voku\AgentLoop\Execution\ExecutionStage;
 use voku\AgentLoop\Execution\ExecutionStateStore;
 use voku\AgentLoop\PathResolver;
@@ -989,16 +988,22 @@ final class RunManifestProjector
             if ($contract === null || $contract->status !== TaskContract::APPROVED) {
                 return ['owner' => 'agent-loop', 'state' => 'none', 'observation_mode' => 'checked'];
             }
-            $profile = ExecutionProfile::firstParty((new ExecutionProfileSelectionStore($this->rootPath))->resolve($contract));
+            // The same resolver plan preparation uses, so the stages shown are the stages that will be frozen.
+            $policy = EffectiveReviewPolicy::resolve($this->rootPath, $contract);
+            $review = $policy->reviewers === null && $policy->requiredReviewers === null ? [] : ['review_policy' => [
+                'reviewers' => $policy->reviewers,
+                'reviewers_source' => $policy->reviewersSource,
+                'required_reviewers' => $policy->requiredReviewers,
+            ]];
 
             return [
                 'owner' => 'agent-loop',
                 'state' => 'selected',
                 'observation_mode' => 'checked',
                 'source' => 'execution_profile',
-                'profile' => $profile->name->value,
-                'stages' => self::stageIds($profile->stages),
-            ];
+                'profile' => $policy->profile->name->value,
+                'stages' => self::stageIds($policy->profile->stages),
+            ] + $review;
         } catch (Throwable $exception) {
             return [
                 'owner' => 'agent-loop',

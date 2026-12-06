@@ -148,6 +148,112 @@ final readonly class ExecutionProfile
     }
 
     /**
+     * The catalog reviewers whose review stages run after this profile's final mutating stage, in stage order: the
+     * reviews the close gate binds to the final candidate. A review before a later mutator (hardened's correctness
+     * review before hardening) or a stage without review capability does not count.
+     *
+     * @return list<string>
+     */
+    public function finalCandidateReviewers(): array
+    {
+        $lastMutating = -1;
+        foreach ($this->stages as $index => $stage) {
+            if ($stage->kind === ExecutionStageKind::AGENT && $stage->mayMutate) {
+                $lastMutating = $index;
+            }
+        }
+        $roles = [];
+        foreach ($this->roles as $role) {
+            $roles[$role->id] = $role;
+        }
+        $reviewers = [];
+        foreach (array_slice($this->stages, $lastMutating + 1) as $stage) {
+            $reviewer = $stage->roleId === null ? null : ReviewerCatalog::idForRole($stage->roleId);
+            $role = $stage->roleId === null ? null : ($roles[$stage->roleId] ?? null);
+            if ($reviewer !== null && $role !== null && $stage->kind === ExecutionStageKind::AGENT && !$stage->mayMutate
+                && (in_array('review', $role->requiredCapabilities, true) || in_array('architecture-review', $role->requiredCapabilities, true))) {
+                $reviewers[] = $reviewer;
+            }
+        }
+
+        return $reviewers;
+    }
+
+    /**
+     * This profile with a read-only, fresh-context review stage appended before verify for each $required reviewer that
+     * does not already review the final candidate (#1511 slice 3). Every other stage and transition is kept; only the
+     * stage that passed to verify now passes to the first appended review. Unchanged when nothing is missing.
+     *
+     * @param non-empty-list<string> $required available ReviewerCatalog ids, without duplicates
+     */
+    public function withRequiredReviewers(array $required): self
+    {
+        if ($this->name === ExecutionProfileName::MANUAL) {
+            throw new InvalidArgumentException('A manual profile has no review stages and cannot satisfy required reviewers.');
+        }
+        foreach ($required as $reviewer) {
+            if (!ReviewerCatalog::isAvailable($reviewer)) {
+                throw new InvalidArgumentException('Reviewer is unknown or not executable: ' . $reviewer);
+            }
+        }
+        $missing = array_values(array_diff($required, $this->finalCandidateReviewers()));
+        if ($missing === []) {
+            return $this;
+        }
+
+        $stageIds = array_map(static fn (ExecutionStage $stage): string => $stage->id, $this->stages);
+        $roleIds = array_map(static fn (ExecutionRole $role): string => $role->id, $this->roles);
+        $roles = $this->roles;
+        $appended = [];
+        foreach ($missing as $reviewer) {
+            $roleId = ReviewerCatalog::roleId($reviewer);
+            if (!in_array($roleId, $roleIds, true)) {
+                $roles[] = ReviewerCatalog::role($reviewer);
+                $roleIds[] = $roleId;
+            }
+            // Hardened already has a correctness-review stage before hardening; the final-candidate review needs its own id.
+            $stageId = in_array($roleId, $stageIds, true) ? $roleId . '-final' : $roleId;
+            $stageIds[] = $stageId;
+            $appended[] = ['id' => $stageId, 'role' => $roleId];
+        }
+
+        $stages = [];
+        $tail = null;
+        foreach ($this->stages as $stage) {
+            if ($stage->id === 'verify') {
+                continue;
+            }
+            if (($stage->transitions[StageOutcome::PASS->value] ?? null) !== 'verify') {
+                $stages[] = $stage;
+                continue;
+            }
+            $tail = $stage->id;
+            $stages[] = new ExecutionStage(
+                $stage->id,
+                $stage->kind,
+                $stage->roleId,
+                $stage->mayMutate,
+                $stage->requires,
+                array_replace($stage->transitions, [StageOutcome::PASS->value => $appended[0]['id']]),
+                $stage->contextPolicy,
+            );
+        }
+        if ($tail === null || $tail === '') {
+            throw new InvalidArgumentException('Execution profile ' . $this->name->value . ' has no stage that passes to verify.');
+        }
+        foreach ($appended as $index => $stage) {
+            $stages[] = self::agent($stage['id'], $stage['role'], false, [$tail], [
+                StageOutcome::PASS->value => $appended[$index + 1]['id'] ?? 'verify',
+                StageOutcome::CHANGES_REQUIRED->value => 'build',
+            ], ExecutionContextPolicy::FRESH_REQUIRED);
+            $tail = $stage['id'];
+        }
+        $stages[] = self::deterministic('verify', [$tail], [StageOutcome::PASS->value => null]);
+
+        return new self($this->name, $roles, $stages);
+    }
+
+    /**
      * @param list<non-empty-string> $requires
      * @param array<string, non-empty-string|null> $transitions
      */

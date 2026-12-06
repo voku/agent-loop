@@ -115,6 +115,8 @@ final readonly class WorkflowDecisionCardFactory
             )];
         $review = $bound !== null ? $bound['review'] : ['state' => self::NOT_RUN, 'detail' => null];
         $validation['planned'] = $contract->validation;
+        // The review policy the execution plan will freeze for this revision, so approving it is a visible choice.
+        $reviewPolicy = (new InitReviewPolicySettings($this->rootPath))->effective($contract->baseCommit);
 
         return new WorkflowDecisionCard(
             'contract_approval',
@@ -136,8 +138,7 @@ final readonly class WorkflowDecisionCardFactory
                 'owner_attributions' => $this->ownerAttributions($presentation),
                 'focused_test_paths' => $this->focusedTestPaths($presentation),
                 'validation_guidance' => (new ContractValidationGuidance($this->rootPath))->evaluate($contract->validation, $contract->baseCommit),
-                // The review budget the execution plan will freeze for this revision, so approving it is a visible choice.
-                'review_budget' => (new InitReviewPolicySettings($this->rootPath))->effective($contract->baseCommit),
+                'review_budget' => $reviewPolicy,
             ],
             $whyNow,
             $contract->scope,
@@ -147,10 +148,7 @@ final readonly class WorkflowDecisionCardFactory
                 'review' => $review,
             ],
             [
-                $this->choice('contract_approval', 'approve', $this->t('Approve', 'Freigeben'), $this->t(
-                    'Work may begin within the described scope. Without an explicit selection the profile defaults to standard: independent correctness and blindspot reviews. Surgical has one fresh review. After approval, select a different profile before the first enter fixes it; consider technical and user impact and uncertainty.',
-                    'Die Arbeit darf innerhalb des beschriebenen Scope beginnen. Ohne ausdrückliche Auswahl gilt standard: unabhängige Correctness- und Blindspot-Reviews. Surgical hat ein Review in frischem Kontext. Ein anderes Profil nach der Freigabe wählen, bevor das erste enter es festlegt; technische Auswirkungen, Auswirkungen auf Nutzer und Unsicherheit berücksichtigen.',
-                ), $presentation->action === '' ? null : $presentation->action),
+                $this->choice('contract_approval', 'approve', $this->t('Approve', 'Freigeben'), $this->approveText($reviewPolicy), $presentation->action === '' ? null : $presentation->action),
                 $this->choice('contract_approval', 'request_changes', $this->t('Request changes', 'Änderungen anfordern'), $this->t(
                     'Describe what must change. The Contract remains unapproved until a revised version is presented and explicitly approved.',
                     'Beschreibe die nötigen Änderungen. Der Contract bleibt nicht freigegeben, bis eine neue Revision vorgelegt und ausdrücklich freigegeben wird.',
@@ -171,6 +169,28 @@ final readonly class WorkflowDecisionCardFactory
                 'Aktuelles Verhalten: keine separat erfasste Baseline-Beobachtung; Verhaltensanker sind Contract-Angaben.',
             ), ...$this->translationGap()],
             $this->proposedOutcomes($presentation),
+        );
+    }
+
+    /**
+     * Describes the preset chains only when the project configured none: with committed reviewers or required
+     * reviewers the preset text would describe a sequence that does not run.
+     *
+     * @param array<string, mixed> $reviewPolicy
+     */
+    private function approveText(array $reviewPolicy): string
+    {
+        $configured = static fn (string $key): bool => ($reviewPolicy[$key . '_source'] ?? null) === InitReviewPolicySettings::SOURCE_COMMITTED;
+        if (!$configured('reviewers') && !$configured('required_reviewers') && !is_string($reviewPolicy['error'] ?? null)) {
+            return $this->t(
+                'Work may begin within the described scope. Without an explicit selection the profile defaults to standard: independent correctness and blindspot reviews. Surgical has one fresh review. After approval, select a different profile before the first enter fixes it; consider technical and user impact and uncertainty.',
+                'Die Arbeit darf innerhalb des beschriebenen Scope beginnen. Ohne ausdrückliche Auswahl gilt standard: unabhängige Correctness- und Blindspot-Reviews. Surgical hat ein Review in frischem Kontext. Ein anderes Profil nach der Freigabe wählen, bevor das erste enter es festlegt; technische Auswirkungen, Auswirkungen auf Nutzer und Unsicherheit berücksichtigen.',
+            );
+        }
+
+        return $this->t(
+            'Work may begin within the described scope. Without an explicit selection the profile defaults to standard, run with the committed review policy shown in the subject. After approval, select a different profile or reviewer sequence before the first enter fixes it; `agent-loop workflow execution-profile` prints the review stages that will run. Consider technical and user impact and uncertainty.',
+            'Die Arbeit darf innerhalb des beschriebenen Scope beginnen. Ohne ausdrückliche Auswahl gilt standard mit der im Gegenstand gezeigten committeten Review-Policy. Ein anderes Profil oder eine andere Reviewer-Reihenfolge nach der Freigabe wählen, bevor das erste enter es festlegt; `agent-loop workflow execution-profile` zeigt die Review-Stages, die laufen werden. Technische Auswirkungen, Auswirkungen auf Nutzer und Unsicherheit berücksichtigen.',
         );
     }
 

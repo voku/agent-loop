@@ -71,30 +71,20 @@ final readonly class ExecutionPlanStore
             throw new RuntimeException('Execution plan of the continued governed Run ' . $run->runId . ' is missing.');
         }
 
-        $profileName = (new ExecutionProfileSelectionStore($this->rootPath))->resolve($contract);
-        // The budget the approval card showed: read from the config committed at the Contract base commit, frozen here.
-        // An invalid committed section refuses preparation before any plan is written.
-        $policy = $profileName === ExecutionProfileName::MANUAL
-            ? ['attention_every_changes_required' => null, 'reviewers' => null]
-            : (new InitReviewPolicySettings($this->rootPath))->committedPolicy($contract->baseCommit);
-        $profile = ExecutionProfile::firstParty($profileName);
-        // The reviewer selection replaces only a plain review chain; hardened keeps its fixed chain.
-        $reviewers = in_array($profileName->value, InitReviewPolicySettings::REVIEWERS_APPLY_TO_PROFILES, true)
-            ? $policy['reviewers']
-            : null;
-        if ($reviewers !== null) {
-            $profile = $profile->withReviewers($reviewers);
-        }
+        // Preset, then the policy committed at the Contract base commit, then the authorized task override: frozen here.
+        // An invalid or unsatisfiable policy refuses preparation before any plan is written.
+        $policy = EffectiveReviewPolicy::resolve($this->rootPath, $contract);
         $plan = ExecutionPlan::resolve(
-            $profile,
+            $policy->profile,
             $run->taskId,
             $run->runId,
             $run->contractRevision,
             $this->contractSource($run),
-            $this->effectiveBaseCommit($contract, $profileName),
+            $this->effectiveBaseCommit($contract, $policy->profile->name),
             $run->preparedAt,
-            $policy['attention_every_changes_required'],
-            $reviewers,
+            $policy->reviewAttentionInterval,
+            $policy->reviewers,
+            $policy->requiredReviewers,
         );
         $this->write($plan);
 
@@ -215,21 +205,21 @@ final readonly class ExecutionPlanStore
      *
      * @param array<mixed> $data
      *
-     * @return array{reviewAttentionInterval: int|null, reviewers: non-empty-list<string>|null}
+     * @return array{reviewAttentionInterval: int|null, reviewers: non-empty-list<string>|null, requiredReviewers: non-empty-list<string>|null}
      */
     private function decodeReviewPolicy(array $data, string $path): array
     {
         if (!array_key_exists('review_policy', $data)) {
-            return ['reviewAttentionInterval' => null, 'reviewers' => null];
+            return ['reviewAttentionInterval' => null, 'reviewers' => null, 'requiredReviewers' => null];
         }
         $policy = $data['review_policy'];
         $invalid = new RuntimeException(sprintf(
-            'Execution plan review_policy must be {"attention_every_changes_required"?: <integer %d..%d>, "reviewers"?: <non-empty list of reviewer ids>} with at least one key in %s.',
+            'Execution plan review_policy must be {"attention_every_changes_required"?: <integer %d..%d>, "reviewers"?: <non-empty list of reviewer ids>, "required_reviewers"?: <non-empty list of reviewer ids>} with at least one key in %s.',
             InitReviewPolicySettings::MIN,
             InitReviewPolicySettings::MAX,
             $path,
         ));
-        if (!is_array($policy) || $policy === [] || array_diff(array_keys($policy), ['attention_every_changes_required', 'reviewers']) !== []) {
+        if (!is_array($policy) || $policy === [] || array_diff(array_keys($policy), ['attention_every_changes_required', 'reviewers', 'required_reviewers']) !== []) {
             throw $invalid;
         }
         $interval = null;
@@ -239,21 +229,25 @@ final readonly class ExecutionPlanStore
                 throw $invalid;
             }
         }
-        $reviewers = null;
-        if (array_key_exists('reviewers', $policy)) {
-            $reviewers = [];
-            foreach (is_array($policy['reviewers']) && array_is_list($policy['reviewers']) ? $policy['reviewers'] : [] as $reviewer) {
-                if (!is_string($reviewer) || !ReviewerCatalog::isAvailable($reviewer)) {
+        $lists = ['reviewers' => null, 'required_reviewers' => null];
+        foreach (array_keys($lists) as $key) {
+            if (!array_key_exists($key, $policy)) {
+                continue;
+            }
+            $list = [];
+            foreach (is_array($policy[$key]) && array_is_list($policy[$key]) ? $policy[$key] : [] as $reviewer) {
+                if (!is_string($reviewer) || !ReviewerCatalog::isAvailable($reviewer) || in_array($reviewer, $list, true)) {
                     throw $invalid;
                 }
-                $reviewers[] = $reviewer;
+                $list[] = $reviewer;
             }
-            if ($reviewers === []) {
+            if ($list === []) {
                 throw $invalid;
             }
+            $lists[$key] = $list;
         }
 
-        return ['reviewAttentionInterval' => $interval, 'reviewers' => $reviewers];
+        return ['reviewAttentionInterval' => $interval, 'reviewers' => $lists['reviewers'], 'requiredReviewers' => $lists['required_reviewers']];
     }
 
     /** @return list<ExecutionRole> */

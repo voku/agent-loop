@@ -211,9 +211,8 @@ final readonly class WorkflowHumanDecisionTextRenderer
         if (is_string($error)) {
             $lines[] = sprintf(
                 $german
-                    ? 'Review-Policy: ungültig (%s); enter bereitet für diese Profile keinen Ausführungsplan vor: %s'
-                    : 'Review policy: invalid (%s); enter prepares no execution plan for those profiles: %s',
-                $scope,
+                    ? 'Review-Policy: ungültig; enter bereitet für surgical, standard und hardened keinen Ausführungsplan vor, für manual ebenfalls nicht, wenn review.required_reviewers unlesbar ist: %s'
+                    : 'Review policy: invalid; enter prepares no execution plan for surgical, standard or hardened, nor for manual when review.required_reviewers is unreadable: %s',
                 $error,
             );
 
@@ -239,6 +238,15 @@ final readonly class WorkflowHumanDecisionTextRenderer
                     ? 'Reviewer: %s, in dieser Reihenfolge (review.reviewers im Basis-Commit des Contracts; ersetzt die Review-Stages von surgical und standard; hardened behält seine feste Kette; manual hat keine Review-Stages)'
                     : 'Reviewers: %s, in this order (review.reviewers committed at the Contract base commit; replaces the review stages of surgical and standard; hardened keeps its fixed chain; manual has no review stages)',
                 implode(', ', array_map(static fn (mixed $id): string => is_string($id) ? $id : '?', $reviewers)),
+            );
+        }
+        $required = $budget['required_reviewers'] ?? null;
+        if (($budget['required_reviewers_source'] ?? null) === InitReviewPolicySettings::SOURCE_COMMITTED && is_array($required) && $required !== []) {
+            $lines[] = sprintf(
+                $german
+                    ? 'Pflicht-Reviewer: %s (review.required_reviewers im Basis-Commit des Contracts; müssen den finalen Kandidaten prüfen; fehlen sie in einem Profil, werden sie vor verify angehängt; manual und eine Reviewer-Auswahl ohne sie werden abgelehnt)'
+                    : 'Required reviewers: %s (review.required_reviewers committed at the Contract base commit; must review the final candidate; appended before verify where a profile lacks them; manual and a reviewer selection without them are refused)',
+                implode(', ', array_map(static fn (mixed $id): string => is_string($id) ? $id : '?', $required)),
             );
         }
     }

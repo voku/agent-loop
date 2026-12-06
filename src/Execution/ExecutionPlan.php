@@ -21,6 +21,8 @@ final readonly class ExecutionPlan
      *                                          means ExecutionStateStore::MAX_REVIEW_ROUNDS and keeps the payload unchanged
      * @param non-empty-list<string>|null $reviewers the project's reviewer selection the review stages were compiled from;
      *                                               null when the profile's own reviewers apply (payload unchanged)
+     * @param non-empty-list<string>|null $requiredReviewers the project's mandatory reviewers; each must review the final
+     *                                                       candidate in this plan; null when none (payload unchanged)
      */
     public function __construct(
         public string $taskId,
@@ -34,6 +36,7 @@ final readonly class ExecutionPlan
         public string $preparedAt,
         public ?int $reviewAttentionInterval = null,
         public ?array $reviewers = null,
+        public ?array $requiredReviewers = null,
     ) {
         if ($this->reviewAttentionInterval !== null
             && ($this->reviewAttentionInterval < InitReviewPolicySettings::MIN || $this->reviewAttentionInterval > InitReviewPolicySettings::MAX)) {
@@ -46,6 +49,14 @@ final readonly class ExecutionPlan
         if ($this->reviewers !== null
             && !in_array($this->profile->value, InitReviewPolicySettings::REVIEWERS_APPLY_TO_PROFILES, true)) {
             throw new InvalidArgumentException('Only surgical and standard execution plans take a reviewer selection.');
+        }
+        if ($this->requiredReviewers !== null) {
+            $missing = $this->profile === ExecutionProfileName::MANUAL
+                ? $this->requiredReviewers
+                : array_diff($this->requiredReviewers, (new ExecutionProfile($this->profile, $this->roles, $this->stages))->finalCandidateReviewers());
+            if ($missing !== []) {
+                throw new InvalidArgumentException('Execution plan does not review its final candidate with required reviewer ' . implode(', ', $missing) . '.');
+            }
         }
         if ($this->reviewers !== null && $this->reviewers !== $this->reviewerStageOrder()) {
             // The frozen selection is provenance for the stages; it must name exactly the catalog review stages, in order.
@@ -93,6 +104,7 @@ final readonly class ExecutionPlan
     /**
      * @param array{path: non-empty-string, sha256: non-empty-string} $contractSource
      * @param non-empty-list<string>|null $reviewers the selection $profile was compiled with, if any
+     * @param non-empty-list<string>|null $requiredReviewers the mandatory reviewers $profile was completed with, if any
      */
     public static function resolve(
         ExecutionProfile $profile,
@@ -104,6 +116,7 @@ final readonly class ExecutionPlan
         string $preparedAt,
         ?int $reviewAttentionInterval = null,
         ?array $reviewers = null,
+        ?array $requiredReviewers = null,
     ): self {
         return new self(
             $taskId,
@@ -117,6 +130,7 @@ final readonly class ExecutionPlan
             $preparedAt,
             $reviewAttentionInterval,
             $reviewers,
+            $requiredReviewers,
         );
     }
 
@@ -241,11 +255,12 @@ final readonly class ExecutionPlan
         ]);
     }
 
-    /** @return array{attention_every_changes_required?: int, reviewers?: non-empty-list<string>} */
+    /** @return array{attention_every_changes_required?: int, reviewers?: non-empty-list<string>, required_reviewers?: non-empty-list<string>} */
     private function reviewPolicy(): array
     {
         return ($this->reviewAttentionInterval === null ? [] : ['attention_every_changes_required' => $this->reviewAttentionInterval])
-            + ($this->reviewers === null ? [] : ['reviewers' => $this->reviewers]);
+            + ($this->reviewers === null ? [] : ['reviewers' => $this->reviewers])
+            + ($this->requiredReviewers === null ? [] : ['required_reviewers' => $this->requiredReviewers]);
     }
 
     /** @return list<string> the catalog reviewers of this plan's agent stages, in stage order */
