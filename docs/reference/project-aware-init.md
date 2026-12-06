@@ -146,7 +146,31 @@ Each entry is an exact declared validation command, compared after trimming, tha
 - **Nothing is inferred.** Loop does not decide from a command's text whether it reads Git.
 - **Accepted risk.** A wrong declaration lets `finish` reuse a command that does read Git metadata, for example a file enumeration based on `git ls-files`, a commit-message or `git log -1` lint, or a changelog check against a tag, after a commit changed what it would read. List only commands whose every step you know to be independent of HEAD, the index and the refs.
 
-This is a separate top-level `validation` section. `contract.validation` stays guidance only and never decides reuse.
+This is a separate top-level `validation` section. `contract.validation.prepare` and `contract.validation.checks` stay guidance only and never decide reuse.
+
+## Declaring a project pre-review validation default
+
+`init recommend` never proposes `contract.validation.pre_review` either. A maintainer may add it by hand (#1518):
+
+```json
+{
+  "contract": {
+    "validation": {
+      "checks": ["composer ci"],
+      "pre_review": ["composer install --no-interaction --no-progress", "composer ci:pre-review-static", "vendor/bin/paratest --functional --exclude-group slow --fail-on-warning"]
+    }
+  }
+}
+```
+
+- **Prepare dependencies in the list.** When the shared checkout holds files outside the approved scope, pre-review runs in an export of the tracked files without `vendor/`, so a list that needs installed dependencies starts with their preparation, as the acceptance list does.
+- **Copied when a Contract is created.** `workflow plan` for a new task copies the list, as committed at the Contract base, into the candidate's `pre_review_validation` and prints a `[NOTE]` (JSON: `notes`). Nothing runs before a human approves that revision, and the approved execution plan freezes it like an explicit list. The acceptance list (`validation`) is unchanged: `verify` and `finish` still run it in full.
+- **Explicit choices win.** `--pre-review-validation <command>` replaces the default (it is never merged with it). `--no-pre-review-validation` plans no list, so every pre-review stage runs the full validation list.
+- **Revisions keep their list.** A revision or `--supersede` without either flag keeps the previous revision's list or opt-out, even when the project default changed or was added later. Approved Contracts and existing Runs never change.
+- **Fails closed.** A declared value that is not a non-empty list of non-empty one-line commands, or a committed file that is not a JSON object, refuses planning of a new Contract instead of falling back; fix it, or pass one of the flags. A missing file, or a file not committed at the base, declares no default.
+- **Card label.** The approval card's `subject.validation_policy_source` compares the Contract's list with the default at its base: `Matches project default at Contract base`, `Differs from project default at Contract base`, `No project default configured`, or `Full pre-review validation (no focused policy)`; `No usable project default at Contract base` when the committed default is invalid. It states a comparison, not where the list came from.
+
+Without the key, nothing changes: no Contract gets a pre-review list unless it declares one.
 
 ## Next slices
 

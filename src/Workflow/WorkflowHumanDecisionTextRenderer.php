@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace voku\AgentLoop\Workflow;
 
+use voku\AgentLoop\Init\InitConfigLoader;
 use voku\AgentLoop\Init\InitReviewPolicySettings;
 
 /**
@@ -138,8 +139,9 @@ final readonly class WorkflowHumanDecisionTextRenderer
                 $this->appendReviewBudget($lines, $budget, $german);
             }
             $policy = $card->subject['validation_policy'] ?? null;
-            if (is_array($policy)) {
-                $this->appendValidationPolicy($lines, $policy, $german);
+            $policySource = $card->subject['validation_policy_source'] ?? null;
+            if (is_array($policy) || is_string($policySource)) {
+                $this->appendValidationPolicy($lines, is_array($policy) ? $policy : [], is_string($policySource) ? $policySource : null, $german);
             }
         }
         $lines[] = $german ? 'Nachweis:' : 'Proof:';
@@ -192,7 +194,7 @@ final readonly class WorkflowHumanDecisionTextRenderer
         }
         foreach ($patterns as $pattern) {
             // A committed glob is repository data: one line per glob, control characters escaped. JSON keeps it as is.
-            $lines[] = '  - ' . \voku\AgentLoop\Init\InitConfigLoader::oneLine($pattern);
+            $lines[] = '  - ' . InitConfigLoader::oneLine($pattern);
         }
         foreach (is_array($focused['warnings'] ?? null) ? $focused['warnings'] : [] as $warning) {
             if (is_string($warning)) {
@@ -265,11 +267,20 @@ final readonly class WorkflowHumanDecisionTextRenderer
      *
      * @param list<string> $lines
      * @param array<array-key, mixed> $policy
+     * @param string|null $source the owner's label comparing the Contract's list with the project default at its base
      */
-    private function appendValidationPolicy(array &$lines, array $policy, bool $german): void
+    private function appendValidationPolicy(array &$lines, array $policy, ?string $source, bool $german): void
     {
         $commands = static fn (string $key): array => is_array($policy[$key] ?? null) ? array_values(array_filter($policy[$key], is_string(...))) : [];
         $preReview = $commands('pre_review');
+        $source = $source === null ? null : InitConfigLoader::oneLine($source);
+        if ($preReview === [] && $source === null) {
+            return;
+        }
+        if ($source !== null) {
+            // The owner's label compares the Contract's list with the project default at its base; it is not provenance.
+            $lines[] = ($german ? 'Validierungsrichtlinie: ' : 'Validation policy: ') . $source;
+        }
         if ($preReview === []) {
             return;
         }
@@ -277,13 +288,13 @@ final readonly class WorkflowHumanDecisionTextRenderer
             ? 'Pre-Review-Validierung (läuft vor jedem Review; der Ausführungsplan friert sie ein):'
             : 'Pre-review validation (runs before each review; frozen in the execution plan):';
         foreach ($preReview as $command) {
-            $lines[] = '  - ' . \voku\AgentLoop\Init\InitConfigLoader::oneLine($command);
+            $lines[] = '  - ' . InitConfigLoader::oneLine($command);
         }
         $lines[] = $german
             ? 'Abnahme-Validierung (verify verlangt jeden Befehl in dieser Reihenfolge; ein bestätigter Fehlschlag führt zurück zu build):'
             : 'Acceptance validation (verify requires every command in this order; a confirmed failure returns to build):';
         foreach ($commands('acceptance') as $command) {
-            $lines[] = '  - ' . \voku\AgentLoop\Init\InitConfigLoader::oneLine($command);
+            $lines[] = '  - ' . InitConfigLoader::oneLine($command);
         }
     }
 
