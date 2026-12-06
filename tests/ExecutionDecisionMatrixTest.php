@@ -12,14 +12,16 @@ use voku\AgentLoop\Execution\ExecutionGateway;
 use voku\AgentLoop\Execution\ExecutionProfileName;
 use voku\AgentLoop\Execution\StageOutcome;
 use voku\AgentLoop\Run\GovernedRunStore;
+use voku\AgentLoop\Run\RunManifestProjector;
 use voku\AgentLoop\Run\RunPolicyEvaluation;
 use voku\AgentLoop\Run\RunPolicyEvaluator;
-use voku\AgentLoop\Tests\Support\LifecycleMatrixFixture;
+use voku\AgentLoop\Tests\Support\LifecycleCellFixture;
 use voku\AgentLoop\Tests\Support\VerifyStageRunFixture;
 use voku\AgentLoop\Workflow\HostFrontDoorApplication;
 use voku\AgentLoop\Workflow\TaskValidity;
 use voku\AgentLoop\Workflow\WorkflowHumanDecisionService;
 use voku\AgentLoop\Workflow\WorkflowPipelineCommand;
+use voku\AgentLearning\RunLearningDecisionStore;
 
 /**
  * #1482, execution and recovery dimension, kept apart from the Run x revision matrix (LifecycleDecisionMatrixTest).
@@ -39,7 +41,7 @@ final class ExecutionDecisionMatrixTest extends TestCase
 
     private ?VerifyStageRunFixture $run = null;
 
-    private ?LifecycleMatrixFixture $lifecycle = null;
+    private ?LifecycleCellFixture $lifecycle = null;
 
     protected function tearDown(): void
     {
@@ -95,6 +97,9 @@ final class ExecutionDecisionMatrixTest extends TestCase
         self::assertSame($kind, $policy->nextActionKind);
         self::assertSame($action, $policy->nextAction);
         self::assertFalse($policy->ordinaryCloseAllowed, 'no execution gate allows closing');
+        // Only host work may mutate: a decision (task validity, a stopped execution Contract, a pending Attention)
+        // is never mutation-ready, while failing validation, which outranks the Attention, needs a code change.
+        self::assertSame(in_array($winner, ['failing_validation', 'pipeline'], true), $policy->mutationAllowed, 'mutation readiness of the winning gate');
     }
 
     /**
@@ -107,25 +112,16 @@ final class ExecutionDecisionMatrixTest extends TestCase
         $attentionId = $this->reviewQuestion();
         $resolve = 'agent-loop workflow attention VER-1 --resolve ' . $attentionId . ' --by <actor>';
         $runId = (new GovernedRunStore($this->root()))->find('VER-1')?->runId;
-        $before = LifecycleMatrixFixture::snapshotOf($this->root());
+        $before = LifecycleCellFixture::snapshotOf($this->root());
 
         $pipeline = $this->pipelineStatus();
         $status = $this->workflowStatus();
         $enter = $this->frontDoor('enter');
-        self::assertSame($before, LifecycleMatrixFixture::snapshotOf($this->root()), 'pipeline status, workflow status and enter write nothing while the Attention is pending');
-
-        // finish differs from the other doors: its first call still runs the declared validation and drafts the review
-        // reports, which are evidence below the Session and the Recall reviews, not decisions. Whether finish should
-        // skip them while an Attention is pending is an open question reported with #1482. This row pins that it
-        // touches no decision-bearing state and writes nothing on a repeat.
         $finish = $this->frontDoor('finish');
-        $written = array_keys(array_diff_assoc(LifecycleMatrixFixture::snapshotOf($this->root()), $before) + array_diff_key($before, LifecycleMatrixFixture::snapshotOf($this->root())));
-        foreach ($written as $path) {
-            self::assertMatchesRegularExpression('#^\.agent-loop/(sessions/[^/]+/validation[^/]*|recall/VER-1/reviews/[^/]+)$#', $path, 'finish writes only evidence');
-        }
-        $afterFinish = LifecycleMatrixFixture::snapshotOf($this->root());
         self::assertSame($finish, $this->frontDoor('finish'), 'a repeated finish returns the same result');
-        self::assertSame($afterFinish, LifecycleMatrixFixture::snapshotOf($this->root()), 'and writes nothing');
+        // While the human decision is pending no front door writes durable state: finish neither validates nor drafts
+        // review reports, on its first call or any later one.
+        self::assertSame($before, LifecycleCellFixture::snapshotOf($this->root()), 'no front door writes while the Attention is pending');
 
         foreach (['pipeline status' => $pipeline, 'enter' => $enter, 'finish' => $finish] as $door => $payload) {
             self::assertSame('decision_required', $payload['next_action_kind'], $door);
@@ -136,11 +132,119 @@ final class ExecutionDecisionMatrixTest extends TestCase
         }
         self::assertSame('decision_required', $status['policy']['next_action_kind']);
         self::assertSame($resolve, $status['policy']['next_action'], 'workflow status names the decision without a card');
-        // mutation_ready reports the Contract-level authority (RunPolicyEvaluator::mutationAllowed), which does not read
-        // the pipeline's Attention. Whether it should be false beside a decision_required next action is an open
-        // question reported with #1482; this row pins only that enter and workflow status agree on it.
-        self::assertSame($status['policy']['mutation_allowed'], $enter['mutation_ready']);
+        self::assertFalse($enter['mutation_ready'], 'a Run waiting for a human decision is not mutation-ready');
+        self::assertFalse($status['policy']['mutation_allowed']);
+
+        // Once the human answers, the review resumes and finish validates and drafts the review reports as before.
+        (new WorkflowHumanDecisionService($this->root()))->resolveAttention('VER-1', $attentionId, 'lars', 'Keep the approved scope.');
+        $afterResolve = LifecycleCellFixture::snapshotOf($this->root());
+        $this->frontDoor('finish');
+        $written = array_keys(array_diff_assoc(LifecycleCellFixture::snapshotOf($this->root()), $afterResolve));
+        self::assertNotSame([], preg_grep('#^\.agent-loop/sessions/[^/]+/validation#', $written), 'finish validates after the decision');
+        self::assertNotSame([], preg_grep('#^\.agent-loop/recall/VER-1/reviews/#', $written), 'and drafts the review reports');
         self::assertSame($runId, (new GovernedRunStore($this->root()))->find('VER-1')?->runId);
+    }
+
+    /**
+     * A finish the host ran before the review asked its question already drafted the review reports. While the
+     * Attention is pending, a later finish only re-renders the disposable reviews/<task>.human.html from them; it
+     * writes nothing else.
+     */
+    public function testAFinishAfterAnEarlierReviewDraftOnlyReRendersTheHumanReview(): void
+    {
+        $attentionId = $this->reviewQuestion(inPlace: true, afterBuild: fn () => $this->frontDoor('finish'));
+        self::assertFileExists($this->root() . '/.agent-loop/recall/VER-1/reviews/VER-1.blindspots.json', 'the earlier finish drafted the review report');
+        $before = LifecycleCellFixture::snapshotOf($this->root());
+
+        $finish = $this->frontDoor('finish');
+
+        self::assertSame('decision_required', $finish['next_action_kind']);
+        self::assertSame($attentionId, $finish['human_decision']['subject']['attention_id'] ?? null);
+        self::assertSame([], $this->changedPaths($before, '#^\.agent-loop/recall/VER-1/reviews/VER-1\.human\.html$#'), 'finish writes nothing beyond the review presentation');
+    }
+
+    /**
+     * A fast_path finish acknowledges the review and closes Learning on its own once validation and the review pass.
+     * While an execution Attention is pending it must not: the human decides first (#1482). The earlier finish
+     * validated and drafted the review, then stopped at the fast-path scope check on a stray file, so only the
+     * pending Attention stands between the later finish and the automatic acknowledgement.
+     */
+    public function testAFastPathFinishDoesNotAcknowledgeOrCloseWhileAnAttentionIsPending(): void
+    {
+        $attentionId = $this->fastPathAttention();
+        $acknowledgement = $this->root() . '/.agent-loop/runs/VER-1/review-acknowledgement.json';
+        self::assertFileExists($this->root() . '/.agent-loop/recall/VER-1/reviews/VER-1.blindspots.json', 'the earlier finish drafted the review report');
+        self::assertFileDoesNotExist($acknowledgement);
+        $before = LifecycleCellFixture::snapshotOf($this->root());
+
+        $finish = $this->frontDoor('finish');
+
+        self::assertSame('decision_required', $finish['next_action_kind']);
+        self::assertSame($attentionId, $finish['human_decision']['subject']['attention_id'] ?? null);
+        self::assertFileDoesNotExist($acknowledgement, 'no automatic review acknowledgement while the Attention is pending');
+        self::assertSame([], $this->changedPaths($before, '#^\.agent-loop/recall/VER-1/reviews/VER-1\.human\.html$#'), 'and no Learning decision or other write');
+
+        // Once the human answers, the automatic acknowledgement works as before.
+        (new WorkflowHumanDecisionService($this->root()))->resolveAttention('VER-1', $attentionId, 'lars', 'Keep the approved scope.');
+        $this->frontDoor('finish');
+        self::assertFileExists($acknowledgement, 'finish acknowledges the review once the Attention is resolved');
+    }
+
+    /**
+     * A blocker that outranks the Attention changes the next action, not the human's authority: while the Attention
+     * is pending, a fast_path finish neither acknowledges the review nor closes Learning, whichever action leads.
+     *
+     * @return iterable<string, array{0: callable(string): void, 1: string}>
+     */
+    public static function blockersOutrankingTheAttention(): iterable
+    {
+        yield 'unreadable board configuration (host work)' => [
+            static function (string $root): void {
+                mkdir($root . '/.agent-loop/todo', 0o775, true);
+                file_put_contents($root . '/.agent-loop/todo/kanban.config.json', "{not json\n");
+            },
+            RunPolicyEvaluation::KIND_HOST_WORK,
+        ];
+        yield 'unreadable Learning decision record (host work)' => [
+            static function (string $root): void {
+                $runId = (new GovernedRunStore($root))->find('VER-1')?->runId;
+                self::assertIsString($runId);
+                $path = (new RunLearningDecisionStore($root . '/.agent-loop/learning'))->path($runId);
+                mkdir(dirname($path), 0o775, true);
+                file_put_contents($path, "{not json\n");
+            },
+            RunPolicyEvaluation::KIND_HOST_WORK,
+        ];
+    }
+
+    /** @param callable(string): void $block */
+    #[DataProvider('blockersOutrankingTheAttention')]
+    public function testAFastPathFinishDoesNotAcknowledgeWhileAnOutrankedAttentionIsPending(callable $block, string $leadingKind): void
+    {
+        $attentionId = $this->fastPathAttention();
+        $block($this->root());
+        $acknowledgement = $this->root() . '/.agent-loop/runs/VER-1/review-acknowledgement.json';
+        $before = LifecycleCellFixture::snapshotOf($this->root());
+
+        $finish = $this->frontDoor('finish');
+
+        self::assertSame($leadingKind, $finish['next_action_kind'], 'the blocker leads');
+        self::assertSame($attentionId, (new RunPolicyEvaluator())->pendingAttention((new RunManifestProjector($this->root()))->project('VER-1')), 'the Attention is still pending');
+        self::assertFileDoesNotExist($acknowledgement, 'no automatic review acknowledgement while the Attention is pending');
+        self::assertSame([], $this->changedPaths($before, '#^\.agent-loop/recall/VER-1/reviews/VER-1\.human\.html$#'), 'and no Learning decision or other write');
+    }
+
+    /** Without an Attention the fast path still acknowledges the review and closes Learning on its own. */
+    public function testAFastPathFinishWithoutAnAttentionStillAcknowledgesAndCloses(): void
+    {
+        $this->run = new VerifyStageRunFixture(true);
+        $this->run->reachPreReviewWith("<?php\nfinal class Foo { public const int VALUE = 1; }\n", profile: ExecutionProfileName::STANDARD, tags: ['fast_path']);
+        self::assertNull((new RunPolicyEvaluator())->pendingAttention((new RunManifestProjector($this->root()))->project('VER-1')));
+
+        $this->frontDoor('finish');
+
+        self::assertFileExists($this->root() . '/.agent-loop/runs/VER-1/review-acknowledgement.json', 'the fast path acknowledges the review');
+        self::assertSame('decided', $this->manifestReference('learning'), 'and records the automatic Learning decision');
     }
 
     /**
@@ -154,9 +258,9 @@ final class ExecutionDecisionMatrixTest extends TestCase
         (new WorkflowHumanDecisionService($this->root()))->resolveAttention('VER-1', $attentionId, 'lars', 'Also cover tests/FooTest.php.');
         self::assertNotSame('decision_required', $this->frontDoor('enter')['next_action_kind'], 'the resolved Attention no longer blocks');
 
-        self::assertSame(0, $this->dispatch(['agent-loop', 'workflow', 'plan', 'VER-1', '--by', 'lars', '--supersede', '--add-scope', 'tests/FooTest.php']), 'revise the Contract');
+        $this->mustRun(['workflow', 'plan', 'VER-1', '--by', 'lars', '--supersede', '--add-scope', 'tests/FooTest.php']);
         $runId = (new GovernedRunStore($this->root()))->find('VER-1')?->runId;
-        $before = LifecycleMatrixFixture::snapshotOf($this->root());
+        $before = LifecycleCellFixture::snapshotOf($this->root());
 
         $status = $this->workflowStatus();
         $enter = $this->frontDoor('enter');
@@ -168,55 +272,106 @@ final class ExecutionDecisionMatrixTest extends TestCase
         self::assertSame('contract_approval', $enter['human_decision']['type'] ?? null);
         self::assertFalse($enter['mutation_ready']);
         self::assertSame($runId, (new GovernedRunStore($this->root()))->find('VER-1')?->runId);
-        self::assertSame($before, LifecycleMatrixFixture::snapshotOf($this->root()));
+        self::assertSame($before, LifecycleCellFixture::snapshotOf($this->root()));
     }
 
     /**
-     * @return iterable<string, array{0: callable(string): list<string>}>
+     * @return iterable<string, array{0: callable(string): list<string>, 1: callable(string, string): string}>
      */
     public static function staleSubmissions(): iterable
     {
-        yield 'retire the earlier Run' => [static fn (string $earlierRun): array => ['agent-loop', 'workflow', 'retire', LifecycleMatrixFixture::TASK, '--run', $earlierRun, '--status', 'abandoned', '--reason', 'Given up.', '--by', 'lars']];
-        yield 'approve the earlier revision' => [static fn (string $earlierRun): array => ['agent-loop', 'workflow', 'approve', LifecycleMatrixFixture::TASK, '--revision', '1', '--by', 'lars']];
-        yield 'retire the earlier revision' => [static fn (string $earlierRun): array => ['agent-loop', 'workflow', 'retire', LifecycleMatrixFixture::TASK, '--revision', '1', '--status', 'abandoned', '--reason', 'Given up.', '--by', 'lars']];
-        yield 'resolve an Attention the successor never raised' => [static fn (string $earlierRun): array => ['agent-loop', 'workflow', 'attention', LifecycleMatrixFixture::TASK, '--resolve', 'attention:earlier', '--by', 'lars']];
+        yield 'retire the earlier Run' => [
+            static fn (string $earlierRun): array => ['workflow', 'retire', LifecycleCellFixture::TASK, '--run', $earlierRun, '--status', 'abandoned', '--reason', 'Given up.', '--by', 'lars'],
+            static fn (string $earlierRun, string $successor): string => 'RUN_RETIREMENT_STALE: the command names Run ' . $earlierRun . ', but the current Run of KAN-1482 is ' . $successor . '; nothing was retired.',
+        ];
+        yield 'approve the earlier revision' => [
+            static fn (string $earlierRun): array => ['workflow', 'approve', LifecycleCellFixture::TASK, '--revision', '1', '--by', 'lars'],
+            static fn (): string => 'Contract revision changed since it was reviewed (reviewed 1, current 2)',
+        ];
+        yield 'retire the earlier revision' => [
+            static fn (string $earlierRun): array => ['workflow', 'retire', LifecycleCellFixture::TASK, '--revision', '1', '--status', 'abandoned', '--reason', 'Given up.', '--by', 'lars'],
+            static fn (): string => '--revision 1 does not name the current Contract revision 2 of KAN-1482',
+        ];
     }
 
     /**
-     * A decision rendered for an earlier Run, submitted after a successor Run exists, is refused and writes nothing.
+     * A decision rendered for an earlier Run, submitted after a successor Run exists, is refused with its reason and
+     * writes nothing.
      *
      * @param callable(string): list<string> $command
+     * @param callable(string, string): string $reason
      */
     #[DataProvider('staleSubmissions')]
-    public function testADecisionRenderedForAnEarlierRunIsRefusedOnceASuccessorExists(callable $command): void
+    public function testADecisionRenderedForAnEarlierRunIsRefusedOnceASuccessorExists(callable $command, callable $reason): void
     {
-        $fixture = $this->lifecycle = new LifecycleMatrixFixture();
-        $fixture->plan();
-        $fixture->approve(1);
-        $fixture->enter();
-        $earlierRun = $fixture->runId();
+        // The Run of revision 1 was retired and revision 2 approved; the successor Run belongs to revision 2.
+        $fixture = $this->lifecycle = LifecycleCellFixture::build('retired older/approved');
+        $earlierRun = $fixture->run()?->runId;
         self::assertIsString($earlierRun);
-        $fixture->retireRun();
-        $fixture->plan(true);
-        $fixture->approve(2);
-        $fixture->enter();
-        $successor = $fixture->runId();
+        $successor = $fixture->prepareRun()->runId;
         self::assertNotSame($earlierRun, $successor);
         $before = $fixture->snapshot();
 
-        self::assertNotSame(0, $fixture->dispatch($command($earlierRun)));
+        $result = LifecycleCellFixture::process($fixture->root, $command($earlierRun));
 
-        self::assertSame($successor, $fixture->runId(), 'the successor stays the current Run');
+        self::assertNotSame(0, $result['exit']);
+        self::assertStringContainsString($reason($earlierRun, $successor), $result['stderr']);
+        self::assertSame($successor, (new GovernedRunStore($fixture->root))->find(LifecycleCellFixture::TASK)?->runId, 'the successor stays the current Run');
         self::assertSame($before, $fixture->snapshot());
-        [, $status] = $fixture->status();
-        self::assertSame('incomplete', $status['manifest']['state']);
+        self::assertSame('incomplete', $this->manifestState($fixture->root), 'workflow status still projects the successor as incomplete');
     }
 
-    /** Reaches correctness-review with the standard profile and lets the review ask a question; returns the Attention id. */
-    private function reviewQuestion(): string
+    /** The workflow status manifest state for $root, read through the CLI. */
+    private function manifestState(string $root): string
     {
-        $this->run = new VerifyStageRunFixture();
-        $this->run->reachPreReviewWith("<?php\nfinal class Foo { public const int VALUE = 1; }\n", profile: ExecutionProfileName::STANDARD);
+        [$exit, $output] = LifecycleCellFixture::cliIn($root, ['workflow', 'status', LifecycleCellFixture::TASK, '--format=json']);
+        $status = json_decode($output, true, flags: JSON_THROW_ON_ERROR);
+        self::assertIsArray($status, 'workflow status exit ' . $exit);
+        self::assertIsArray($status['manifest'] ?? null);
+        self::assertIsString($status['manifest']['state'] ?? null);
+
+        return $status['manifest']['state'];
+    }
+
+    /**
+     * An Attention a predecessor Run raised cannot be resolved once a successor Run replaced it: the owner refuses it
+     * as no longer pending for the current execution, and nothing is written.
+     */
+    public function testAnAttentionRaisedByAPredecessorRunIsRefusedForTheSuccessor(): void
+    {
+        $attentionId = $this->reviewQuestion();
+        $earlierRun = (new GovernedRunStore($this->root()))->find('VER-1')?->runId;
+        self::assertIsString($earlierRun);
+        $this->mustRun(['workflow', 'retire', 'VER-1', '--run', $earlierRun, '--status', 'abandoned', '--reason', 'Replaced by revision 2.', '--by', 'lars']);
+        $this->mustRun(['workflow', 'plan', 'VER-1', '--by', 'lars', '--supersede', '--add-scope', 'tests/FooTest.php']);
+        $this->mustRun(['workflow', 'approve', 'VER-1', '--revision', '2', '--by', 'lars']);
+        $enter = $this->frontDoor('enter');
+        $successor = (new GovernedRunStore($this->root()))->find('VER-1')?->runId;
+        self::assertNotSame($earlierRun, $successor, 'enter prepared the successor Run: ' . json_encode($enter['next_action'] ?? null));
+        $before = LifecycleCellFixture::snapshotOf($this->root());
+
+        $result = LifecycleCellFixture::process($this->root(), ['workflow', 'attention', 'VER-1', '--resolve', $attentionId, '--by', 'lars']);
+
+        self::assertNotSame(0, $result['exit']);
+        // The owner refuses with its generic reason; it does not name the stale Attention id (reported with #1482).
+        self::assertStringContainsString('No matching pending Attention exists for this execution.', $result['stderr']);
+        self::assertSame($successor, (new GovernedRunStore($this->root()))->find('VER-1')?->runId);
+        self::assertSame($before, LifecycleCellFixture::snapshotOf($this->root()));
+    }
+
+    /**
+     * Reaches correctness-review with the standard profile and lets the review ask a question; returns the Attention id.
+     *
+     * @param list<string>  $tags        Contract tags, such as fast_path
+     * @param null|callable $afterBuild  host work between the build and pre-review validation, such as an early finish
+     */
+    private function reviewQuestion(bool $inPlace = false, array $tags = [], ?callable $afterBuild = null): string
+    {
+        $this->run = new VerifyStageRunFixture($inPlace);
+        $this->run->reachPreReviewWith("<?php\nfinal class Foo { public const int VALUE = 1; }\n", profile: ExecutionProfileName::STANDARD, tags: $tags);
+        if ($afterBuild !== null) {
+            $afterBuild();
+        }
         $gateway = new ExecutionGateway($this->run->root);
         self::assertSame('correctness-review', $gateway->runDeterministicStage('VER-1', 'pre-review-validation', $this->run->workspace)->currentStageId);
         $candidate = $gateway->projection('VER-1')->candidateRevision;
@@ -225,6 +380,29 @@ final class ExecutionDecisionMatrixTest extends TestCase
         self::assertNotNull($attention);
 
         return $attention->id;
+    }
+
+    /**
+     * A fast_path Run whose earlier finish validated and drafted a passing review, then stopped at the fast-path scope
+     * check on a stray file, and whose correctness review then asked a question; returns the Attention id.
+     */
+    private function fastPathAttention(): string
+    {
+        return $this->reviewQuestion(inPlace: true, tags: ['fast_path'], afterBuild: function (): void {
+            file_put_contents($this->root() . '/stray.txt', "x\n");
+            try {
+                $this->frontDoorExit('finish');
+            } finally {
+                unlink($this->root() . '/stray.txt');
+            }
+        });
+    }
+
+    private function manifestReference(string $name): ?string
+    {
+        $state = (new RunManifestProjector($this->root()))->project('VER-1')->references[$name]['state'] ?? null;
+
+        return is_string($state) ? $state : null;
     }
 
     private function root(): string
@@ -249,7 +427,7 @@ final class ExecutionDecisionMatrixTest extends TestCase
                 'failing validation' => ['owner' => 'agent-loop', 'state' => 'blocked', 'gate' => 'validation', 'validation_failed' => true, 'reason' => 'phpunit failed'],
                 default => self::fail('Unknown verification ' . $verification),
             },
-            'review' => ['owner' => 'agent-recall-compiler', 'state' => 'unacknowledged', 'source' => ['sha256' => 'sha256:' . str_repeat('a', 64)]],
+            'review' => ['owner' => 'agent-recall-compiler', 'state' => 'missing'],
             'learning' => ['owner' => 'agent-learning', 'state' => 'missing'],
             'execution_plan' => ['owner' => 'agent-loop', 'state' => 'prepared', 'pipeline' => $attention
                 ? ['state' => 'waiting_for_attention', 'attention_id' => 'attention:abc', 'current_stage' => 'correctness-review']
@@ -275,10 +453,44 @@ final class ExecutionDecisionMatrixTest extends TestCase
         return $this->json(fn (): int => (new HostFrontDoorApplication($this->root()))->run($command, ['VER-1', '--format=json']));
     }
 
-    /** @param list<string> $argv */
-    private function dispatch(array $argv): int
+    /**
+     * The .agent-loop paths written, changed or removed since `$before`, except those matching `$allowed`.
+     *
+     * @param array<string, string> $before
+     * @return list<string>
+     */
+    private function changedPaths(array $before, string $allowed): array
     {
-        return LifecycleMatrixFixture::dispatchIn($this->root(), $argv);
+        $after = LifecycleCellFixture::snapshotOf($this->root());
+        $changed = array_keys(array_diff_assoc($after, $before) + array_diff_key($before, $after));
+
+        return array_values(array_filter($changed, static fn (string $path): bool => preg_match($allowed, $path) !== 1));
+    }
+
+    /** Runs a front door whose output may not be JSON (a refused fast-path finish) and returns its exit code. */
+    private function frontDoorExit(string $command): int
+    {
+        $level = ob_get_level();
+        $cwd = getcwd();
+        chdir($this->root());
+        ob_start();
+        try {
+            return (new HostFrontDoorApplication($this->root()))->run($command, ['VER-1', '--format=json']);
+        } finally {
+            while (ob_get_level() > $level) {
+                ob_end_clean();
+            }
+            if (is_string($cwd)) {
+                chdir($cwd);
+            }
+        }
+    }
+
+    /** @param list<string> $argv without the leading `agent-loop` */
+    private function mustRun(array $argv): void
+    {
+        [$exit, $output] = LifecycleCellFixture::cliIn($this->root(), $argv);
+        self::assertSame(0, $exit, implode(' ', $argv) . "\n" . $output);
     }
 
     /**

@@ -684,7 +684,17 @@ final readonly class HostFrontDoorCommand
                             ));
                         }
 
-                        if ($this->validationComplete($boundary) && $reviewSha256 !== null && !$review['invalid'] && in_array($review['report_status'], ['ok', 'warn'], true)) {
+                        // A pending human decision is not the host's to settle: the micro-task closes on its
+                        // own only once nothing awaits a human. A pending execution Attention keeps that
+                        // authority even when a blocker outranks it as the next action (#1482).
+                        if (
+                            $policy->nextActionKind !== RunPolicyEvaluation::KIND_DECISION_REQUIRED
+                            && (new RunPolicyEvaluator())->pendingAttention($manifest) === null
+                            && $this->validationComplete($boundary)
+                            && $reviewSha256 !== null
+                            && !$review['invalid']
+                            && in_array($review['report_status'], ['ok', 'warn'], true)
+                        ) {
                             $ackStore = new ReviewAcknowledgementStore($this->rootPath);
                             $explicitSha256 = $options['reviewedReportSha256'];
                             if ($ackStore->find($run->taskId) === null) {

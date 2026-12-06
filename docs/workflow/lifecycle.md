@@ -80,7 +80,21 @@ stays with the host and the human approval boundary.
 
 The structured lifecycle result exposes the facts needed for routing:
 
-- `mutation_ready` — whether implementation work is currently authorized;
+- `mutation_ready` — whether implementation work is currently authorized. It is
+  never true while the next action is a human decision (`decision_required`, for
+  example a pending execution Attention). While an execution Attention is
+  pending, a plain `finish` runs no validation and drafts no review report; it
+  only re-renders `reviews/<task>.human.html` from reports an earlier `finish`
+  drafted, and a `fast_path` Run is not acknowledged or closed automatically,
+  even when another blocker leads as the next action (#1482). A validation
+  failure that would first appear then is found only after the decision; a
+  failure recorded before the Attention, and still current, outranks it.
+  Explicit `finish` options such as `--recall-outcome-draft` are not gated yet
+  (#1482). While an Attention is pending, `enter` exits 1 for a Run that is
+  still in progress, as it does for an unapproved first revision, and 2 once
+  the Run is blocked, for example after its review was acknowledged with
+  `finish --reviewed-report-sha256`. Route on `next_action_kind`, not on the
+  exit code;
 - `next_action_kind` — how the host must treat the next step;
 - `next_action` — the canonical next step;
 - `manifest.references` — owner-backed states/reasons supporting that decision.

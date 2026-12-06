@@ -1,0 +1,61 @@
+{
+    "id": "finding.2026-12-06.abc57d",
+    "task_id": "GH-1482-B",
+    "session": "2026-12-06-gh-1482-b-r3-4998f52f",
+    "created_at": "2026-12-06T07:25:54+00:00",
+    "created_by": "Claude Code session ccr-4a670cee (Learning decision by Lars Moelleken: findings_recorded)",
+    "scope": [
+        "src/Workflow/HostFrontDoorCommand.php",
+        "src/Run/RunPolicyEvaluator.php"
+    ],
+    "observation": "GH-1482-B (Contract revision 3): a fast_path finish wrote runs/<task>/review-acknowledgement.json and the automatic no_durable_learning decision while an execution Attention was pending, whenever a blocker outranked the Attention as the next action (reproduced with an unreadable board configuration: next_action_kind host_work, pipeline waiting_for_attention). The first gate checked only whether the next action was decision_required. Fixed in 69e14562: the block also requires RunPolicyEvaluator::pendingAttention() === null, the policy's own pendingAttentionId reading; regression rows with two outranking blockers fail without it. The blindspot review left two unverified paths: finish --revalidate can run validation and draft review reports while an Attention is pending when an earlier failure outranks it, and needsValidationReconciliation is not Attention-gated (no reachable state shown).",
+    "evidence": [
+        {
+            "type": "file_reference",
+            "path": "src/Workflow/HostFrontDoorCommand.php",
+            "line": 677
+        },
+        {
+            "type": "file_reference",
+            "path": "src/Run/RunPolicyEvaluator.php",
+            "line": 32
+        },
+        {
+            "type": "file_reference",
+            "path": "tests/ExecutionDecisionMatrixTest.php",
+            "line": 222
+        },
+        {
+            "type": "commit",
+            "commit": "69e145620b4ca18a5957c7867c569562c5241ee4"
+        },
+        {
+            "type": "test_result",
+            "command": "vendor/bin/phpunit tests/ExecutionDecisionMatrixTest.php --filter FastPath (pendingAttention condition removed)",
+            "summary": "Both outranked-blocker rows fail: review-acknowledgement.json written while the Attention is pending (build/evidence/GH-1482-B/regression-r3b-red.txt)."
+        },
+        {
+            "type": "test_result",
+            "command": "vendor/bin/phpunit tests/ExecutionDecisionMatrixTest.php",
+            "summary": "35 tests, 311 assertions pass with the condition (build/evidence/GH-1482-B/regression-r3b-green.txt)."
+        },
+        {
+            "type": "review_comment",
+            "reference": "GH-1482-B correctness-review attempt 3 (changes_required) and blindspot-review attempt 1 observations, run:GH-1482-B:0ce1e18c67ccb4f1"
+        },
+        {
+            "type": "issue_reference",
+            "issue": "voku/agent-loop#1483"
+        },
+        {
+            "type": "human_report",
+            "summary": "Lars Moelleken, 2026-12-06: action priority is not mutation authority; fast-path defect confirmed, other paths unverified, consolidate under #1483 with #1482."
+        }
+    ],
+    "hypothesis": "Action priority (which next action the policy ranks first) is being used as a proxy for mutation authority (what may change while a human decision is pending). Wherever a front door derives permission from the leading action kind, a higher-priority action can implicitly authorize mutations unrelated to it while the human decision stays pending.",
+    "validated_conclusion": "Confirmed for one path only: fast-path review acknowledgement and automatic Learning in finish (fixed, regression-covered). Not established as a general invariant: other mutation paths (finish --revalidate, needsValidationReconciliation, unreadable execution state hiding the pending Attention) are unverified. The remaining owner-boundary work belongs to #1483, coordinated with #1482. Do not cite this Finding as proof that the wider mutation-authority boundary is complete.",
+    "confidence": "high",
+    "validation_status": "validated",
+    "status": "validated",
+    "sensitivity": "public"
+}

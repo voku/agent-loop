@@ -220,7 +220,12 @@ final class CarriedRunContinuationTest extends TestCase
         self::assertNotContains('tests/FooTest.php', $reviewed->scope);
 
         $this->planJson('--add-scope', 'tests/FooTest.php');
-        self::assertSame('continued', $this->enterJson()['run_transition']);
+        // The continued Run still waits on the human (#1482): enter reports the decision, is not mutation-ready
+        // and exits 1, the same exit an unapproved revision gives; hosts route on next_action_kind.
+        $entered = $this->enterJson(1);
+        self::assertSame('continued', $entered['run_transition']);
+        self::assertSame('decision_required', $entered['next_action_kind']);
+        self::assertFalse($entered['mutation_ready']);
 
         try {
             $service->resolveAttention(self::TASK, $reviewed->attention->id, 'lars', 'Proceed.', $reviewed);
@@ -1370,7 +1375,7 @@ final class CarriedRunContinuationTest extends TestCase
     }
 
     /** @return array<string, mixed> */
-    private function enterJson(): array
+    private function enterJson(int $expectedExit = 0): array
     {
         ob_start();
         try {
@@ -1379,7 +1384,7 @@ final class CarriedRunContinuationTest extends TestCase
         } finally {
             ob_end_clean();
         }
-        self::assertSame(0, $exit, $output);
+        self::assertSame($expectedExit, $exit, $output);
 
         return $this->decode($output);
     }

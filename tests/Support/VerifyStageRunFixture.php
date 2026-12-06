@@ -74,6 +74,7 @@ final class VerifyStageRunFixture
     /**
      * @param list<string> $validation
      * @param list<string> $additionalScope
+     * @param list<string> $tags            Contract tags, such as fast_path
      */
     public function reachPreReviewWith(
         string $source,
@@ -81,8 +82,9 @@ final class VerifyStageRunFixture
         bool $legacyPlan = false,
         array $additionalScope = [],
         ExecutionProfileName $profile = ExecutionProfileName::SURGICAL,
+        array $tags = [],
     ): void {
-        $this->enter($validation, $additionalScope, $profile);
+        $this->enter($validation, $additionalScope, $profile, $tags);
         if ($legacyPlan) {
             $this->installLegacyPlan();
         }
@@ -156,11 +158,13 @@ final class VerifyStageRunFixture
     /**
      * @param list<string> $validation
      * @param list<string> $additionalScope
+     * @param list<string> $tags
      */
     private function enter(
         array $validation,
         array $additionalScope = [],
         ExecutionProfileName $profile = ExecutionProfileName::SURGICAL,
+        array $tags = [],
     ): void {
         mkdir($this->root . '/.agent-loop/learning', 0o775, true);
         mkdir($this->root . '/src', 0o775, true);
@@ -185,6 +189,7 @@ final class VerifyStageRunFixture
                     'VER-1', '--by', 'planner', '--file', 'src/Foo.php', '--goal', 'Change Foo.',
                     ...array_merge(...array_map(static fn (string $command): array => ['--validation', $command], $validation)),
                     ...array_merge(...array_map(static fn (string $path): array => ['--scope', $path], $additionalScope)),
+                    ...array_merge(...array_map(static fn (string $tag): array => ['--tag', $tag], $tags)),
                     '--base-commit', $this->base,
                 ]),
                 (new WorkflowApproveCommand($this->root))->run(['VER-1', '--revision', '1', '--by', 'approver']),

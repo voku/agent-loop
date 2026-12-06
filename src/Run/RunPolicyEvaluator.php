@@ -26,6 +26,15 @@ final readonly class RunPolicyEvaluator
     }
 
     /**
+     * The id of the execution Attention the Run's pipeline waits for, or null. It is pending whatever action the policy
+     * ranks first: a blocker that outranks it changes the next action, not the human's authority over the Run (#1482).
+     */
+    public function pendingAttention(RunManifest $manifest): ?string
+    {
+        return $this->pendingAttentionId($manifest->references);
+    }
+
+    /**
      * @param array<string, array<string, mixed>> $references
      * @param list<array{code: string, owner: string, message: string, repair_action?: string, repair_invocation?: array{executable: non-empty-string, arguments: list<string>, template: bool}}> $disagreements
      */
@@ -36,7 +45,10 @@ final readonly class RunPolicyEvaluator
 
         return new RunPolicyEvaluation(
             $state,
-            $this->mutationAllowed($state, $mode, $references, $disagreements),
+            // A Run whose next action is a human decision is not mutation-ready (#1482): enter must not report it, and
+            // finish, which gates validation and review drafting on this flag, writes nothing until the human decides.
+            $step['kind'] !== RunPolicyEvaluation::KIND_DECISION_REQUIRED
+                && $this->mutationAllowed($state, $mode, $references, $disagreements),
             in_array($state, ['ready_to_close', 'complete'], true),
             $this->blockers($state, $references, $disagreements),
             $step['action'],

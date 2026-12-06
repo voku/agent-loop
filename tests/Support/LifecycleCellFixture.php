@@ -67,14 +67,36 @@ final class LifecycleCellFixture
 
     public static function build(string $cell): self
     {
-        $fixture = self::approvedTask();
         [$run, $revision] = explode('/', $cell, 2);
+        // A first revision that never was approved: no Run can exist yet.
+        if (str_starts_with($revision, 'first ')) {
+            if ($run !== 'none') {
+                throw new RuntimeException('A first revision has no Run: ' . $cell);
+            }
+            $fixture = self::plannedTask();
+            $service = new WorkflowHumanDecisionService($fixture->root);
+            match ($revision) {
+                'first candidate' => null,
+                'first change request' => $service->requestContractChanges(self::TASK, self::ACTOR, 1, 'Narrow it.'),
+                'first rejected' => $service->rejectContract(self::TASK, self::ACTOR, 1, 'Not this.'),
+                'first retired' => [
+                    $service->rejectContract(self::TASK, self::ACTOR, 1, 'Not this.'),
+                    $service->retireRejectedContract(self::TASK, 1, 'abandoned', 'Ends here.', self::ACTOR),
+                ],
+                default => throw new RuntimeException('Unknown Contract state ' . $revision),
+            };
+
+            return $fixture;
+        }
+        $fixture = self::approvedTask();
         match ($run) {
             'none' => null,
             'open', 'open older' => $fixture->prepareRun(),
             'open (Session done)' => $fixture->sessionDoneWithoutReceipt(),
-            'ready_to_close' => $fixture->readyToClose(),
+            'ready_to_close', 'ready_to_close older' => $fixture->readyToClose(),
             'closed', 'closed older' => $fixture->closed(),
+            // The card stays archived as completed, as finish leaves it when it closes the Run.
+            'closed (card archived)' => $fixture->closed(restoreCard: false),
             'retired', 'retired older' => $fixture->retiredRun(),
             default => throw new RuntimeException('Unknown Run state ' . $run),
         };
@@ -93,6 +115,15 @@ final class LifecycleCellFixture
 
     /** An approved revision 1 of a task whose card is active on its board, without a Run. */
     public static function approvedTask(): self
+    {
+        $fixture = self::plannedTask();
+        (new WorkflowHumanDecisionService($fixture->root))->approveContract(self::TASK, self::ACTOR, 1);
+
+        return $fixture;
+    }
+
+    /** A candidate revision 1, not yet decided, of a task whose card is active on its board. */
+    public static function plannedTask(): self
     {
         $root = (getenv('TMPDIR') ?: sys_get_temp_dir()) . '/agent-loop-lifecycle-cell-' . bin2hex(random_bytes(6));
         foreach (['/src', '/.agent-loop/todo/cards'] as $directory) {
@@ -118,12 +149,9 @@ final class LifecycleCellFixture
         file_put_contents($root . '/.agent-loop/todo/cards/' . self::TASK . '.md', '# ' . self::TASK . ": Lifecycle cell\n\n- **Ticket:** " . self::TASK
             . "\n- **Lane:** READY\n- **Status:** Selected\n\n## Agent Task Brief\n\nKeep the lifecycle consistent.\n");
         file_put_contents($root . '/src/Greeter.php', "<?php\n\ndeclare(strict_types=1);\n\nfinal class Greeter\n{\n}\n");
-        $fixture = new self($root);
-        $contracts = new TaskContractStore($root);
-        $contracts->create(self::TASK, 'Keep the lifecycle consistent.', ['src/Greeter.php'], [], ['php -l src/Greeter.php'], self::ACTOR);
-        (new WorkflowHumanDecisionService($root))->approveContract(self::TASK, self::ACTOR, 1);
+        (new TaskContractStore($root))->create(self::TASK, 'Keep the lifecycle consistent.', ['src/Greeter.php'], [], ['php -l src/Greeter.php'], self::ACTOR);
 
-        return $fixture;
+        return new self($root);
     }
 
     public function contract(): TaskContract
@@ -159,11 +187,22 @@ final class LifecycleCellFixture
      */
     public function cli(array $argv): array
     {
+        return self::cliIn($this->root, $argv);
+    }
+
+    /**
+     * The same in-process run for any governed root, e.g. a VerifyStageRunFixture.
+     *
+     * @param list<string> $argv without the leading `agent-loop`
+     * @return array{0: int, 1: string}
+     */
+    public static function cliIn(string $root, array $argv): array
+    {
         $cwd = getcwd();
-        chdir($this->root);
+        chdir($root);
         ob_start();
         try {
-            $exit = (new Dispatcher($this->root))->run(['agent-loop', ...$argv]);
+            $exit = (new Dispatcher($root))->run(['agent-loop', ...$argv]);
         } finally {
             $output = (string) ob_get_clean();
             if (is_string($cwd)) {
@@ -174,21 +213,39 @@ final class LifecycleCellFixture
         return [$exit, $output];
     }
 
-    /** @return array<string, string> every durable file below .agent-loop except the card board, with its hash */
+    /**
+     * Runs bin/agent-loop as a separate process in $root. Owner refusals go to standard error, which an in-process
+     * run cannot capture; this returns the exit code and both streams so a test can assert the refusal reason.
+     *
+     * @param list<string> $argv without the leading `agent-loop`
+     * @return array{exit: int, stdout: string, stderr: string}
+     */
+    public static function process(string $root, array $argv): array
+    {
+        $process = proc_open([PHP_BINARY, dirname(__DIR__, 2) . '/bin/agent-loop', ...$argv], [1 => ['pipe', 'w'], 2 => ['pipe', 'w']], $pipes, $root);
+        if (!is_resource($process)) {
+            throw new RuntimeException('Unable to start bin/agent-loop.');
+        }
+        $stdout = (string) stream_get_contents($pipes[1]);
+        $stderr = (string) stream_get_contents($pipes[2]);
+        fclose($pipes[1]);
+        fclose($pipes[2]);
+
+        return ['exit' => proc_close($process), 'stdout' => $stdout, 'stderr' => $stderr];
+    }
+
+    /** @return array<string, string> every durable file below .agent-loop, the card board included, with its hash */
     public function snapshot(): array
     {
         return self::snapshotOf($this->root);
     }
 
-    /** @return array<string, string> every file below $root/.agent-loop except the card board, with its content hash */
+    /** @return array<string, string> every file below $root/.agent-loop, the card board included, with its content hash */
     public static function snapshotOf(string $root): array
     {
         $files = [];
         foreach (new RecursiveIteratorIterator(new RecursiveDirectoryIterator($root . '/.agent-loop', RecursiveDirectoryIterator::SKIP_DOTS)) as $file) {
-            $path = substr($file->getPathname(), strlen($root) + 1);
-            if (!str_starts_with($path, '.agent-loop/todo/')) {
-                $files[$path] = (string) hash_file('sha256', $file->getPathname());
-            }
+            $files[substr($file->getPathname(), strlen($root) + 1)] = (string) hash_file('sha256', $file->getPathname());
         }
         ksort($files);
 
@@ -275,15 +332,20 @@ final class LifecycleCellFixture
         $service->recordLearning(self::TASK, 'no_durable_learning', self::ACTOR, 'Nothing reusable from this fixture.');
     }
 
-    /** A Run closed by `workflow close`, which archives its card as completed; the card is restored for later revisions. */
-    public function closed(): void
+    /**
+     * A Run closed by `workflow close`, which archives its card as completed; unless $restoreCard is false, the card is
+     * restored for later revisions.
+     */
+    public function closed(bool $restoreCard = true): void
     {
         $this->readyToClose();
         $outcome = (new WorkflowCloseCommand($this->root))->close(self::TASK, null, null)['outcome'];
         if ($outcome !== 'closed') {
             throw new RuntimeException('The fixture Run did not close: ' . $outcome);
         }
-        $this->board(['restore', self::TASK]);
+        if ($restoreCard) {
+            $this->board(['restore', self::TASK]);
+        }
     }
 
     /** An open Run that a human retired as abandoned through the owner service. */
