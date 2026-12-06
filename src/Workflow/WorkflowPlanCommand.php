@@ -9,6 +9,7 @@ use JsonException;
 use RuntimeException;
 use Throwable;
 use voku\AgentLoop\GitWorkTree;
+use voku\AgentLoop\Init\InitContractSettings;
 use voku\AgentLoop\PathResolver;
 use voku\AgentLoop\ProjectLayout;
 use voku\AgentLoop\Run\GovernedRunStore;
@@ -42,6 +43,7 @@ final readonly class WorkflowPlanCommand
     public function run(array $args): int
     {
         $carryWarnings = [];
+        $planNotes = [];
         try {
             $taskId = new WorkflowTaskId($args[0] ?? '');
             $options = $this->parse(array_slice($args, 1));
@@ -74,6 +76,7 @@ final readonly class WorkflowPlanCommand
                 if ($options['replanRejected'] !== null) {
                     throw new RuntimeException('--replan-rejected requires an existing rejected Contract revision.');
                 }
+                $preReviewValidation = $this->resolvePreReviewValidation($options['preReviewValidation'], $options['noPreReviewValidation'], null, $options['baseCommit'] ?? $defaultBaseCommit, $planNotes);
                 $contract = $contracts->create(
                     $taskId->value,
                     $options['goal'],
@@ -88,7 +91,7 @@ final readonly class WorkflowPlanCommand
                     $options['operatingPrompts'],
                     $options['acceptanceCriteria'],
                     $options['acceptanceObservations'],
-                    $options['preReviewValidation'],
+                    $preReviewValidation,
                     $options['surfaces'],
                 );
                 $action = 'created';
@@ -97,7 +100,7 @@ final readonly class WorkflowPlanCommand
                 $goal = $options['goal'];
                 $scope = $options['scope'];
                 $validation = $options['validation'];
-                $preReviewValidation = $options['preReviewValidation'];
+                $preReviewValidation = $existing->preReviewValidation;
                 $carried = null;
                 if ($options['scopeOnly']) {
                     $approvedScope = ApprovedScope::fromContract($existing);
@@ -140,6 +143,9 @@ final readonly class WorkflowPlanCommand
                 $preserveAcceptance = $preserve && $options['acceptanceCriteria'] === [];
                 // A plain revision must not lose the original evidence for scoped files deleted since its base.
                 $baseCommit = $options['baseCommit'] ?? $existing->baseCommit ?? $defaultBaseCommit;
+                if (!$options['scopeOnly']) {
+                    $preReviewValidation = $this->resolvePreReviewValidation($options['preReviewValidation'], $options['noPreReviewValidation'], $existing, $baseCommit, $planNotes);
+                }
                 $contract = $carried ?? $contracts->revise(
                     $taskId->value,
                     $goal,
@@ -272,6 +278,7 @@ final readonly class WorkflowPlanCommand
                 'validation' => $contract->validation,
                 ...($contract->preReviewValidation === [] ? [] : ['pre_review_validation' => $contract->preReviewValidation]),
                 'warnings' => $warnings,
+                ...($planNotes === [] ? [] : ['notes' => $planNotes]),
                 'next_action' => $nextAction,
                 'next_action_kind' => $decisionKind,
                 'human_decision' => $decision,
@@ -283,6 +290,9 @@ final readonly class WorkflowPlanCommand
 
         echo "[OK] workflow plan: candidate Contract {$action} for {$taskId->value} revision {$contract->revision}\n";
         echo "[OK] workflow plan: durable source {$contract->path}\n";
+        foreach ($planNotes as $note) {
+            echo '[NOTE] workflow plan: ' . $note . "\n";
+        }
         foreach ($warnings as $warning) {
             echo '[WARN] workflow plan: ' . $warning . "\n";
         }
@@ -548,8 +558,53 @@ final readonly class WorkflowPlanCommand
     }
 
     /**
+     * The pre-review list (#1518) of the revision being written, and a note on how it was chosen. An explicit list
+     * replaces any default; --no-pre-review-validation plans none. Otherwise a later revision keeps the list of the
+     * revision it replaces, so supersession never drops a policy or an earlier opt-out, and only a new Contract takes
+     * `contract.validation.pre_review` from `.agent-loop/init.json` as committed at its base. An invalid project list
+     * refuses planning (InitContractSettings throws). A list that differs from the previous revision's is noted.
+     *
+     * @param list<string> $explicit
+     * @param list<string> $notes
+     * @return list<string>
+     */
+    private function resolvePreReviewValidation(array $explicit, bool $optOut, ?TaskContract $existing, ?string $baseCommit, array &$notes): array
+    {
+        if ($explicit !== []) {
+            $resolved = $explicit;
+            $notes[] = 'pre-review validation as given with --pre-review-validation';
+        } elseif ($optOut) {
+            $resolved = [];
+            $notes[] = 'no pre-review list (--no-pre-review-validation): every pre-review stage runs the full validation list';
+        } elseif ($existing !== null) {
+            $resolved = $existing->preReviewValidation;
+            if ($resolved !== []) {
+                $notes[] = sprintf('pre-review validation kept from revision %d', $existing->revision);
+            }
+        } else {
+            $resolved = (new InitContractSettings($this->rootPath))->committedPreReviewValidation($baseCommit);
+            if ($resolved !== []) {
+                $notes[] = sprintf(
+                    'pre-review validation copied from contract.validation.pre_review in .agent-loop/init.json at %s; it runs only once this revision is approved',
+                    (string) $baseCommit,
+                );
+            }
+        }
+        if ($existing !== null && $resolved !== $existing->preReviewValidation) {
+            $notes[] = sprintf(
+                'the pre-review list differs from revision %d (was: %s; now: %s)',
+                $existing->revision,
+                $existing->preReviewValidation === [] ? 'none' : implode(' | ', $existing->preReviewValidation),
+                $resolved === [] ? 'none' : implode(' | ', $resolved),
+            );
+        }
+
+        return $resolved;
+    }
+
+    /**
      * @param list<string> $tokens
-     * @return array{by: string, files: list<string>, goal: string, scope: list<string>, scopeOnly: bool, coverageClaims: list<string>, nonGoals: list<string>, validation: list<string>, preReviewValidation: list<string>, acceptanceCriteria: list<string>, acceptanceObservations: list<array{acceptance: string, validations: list<string>}>, tags: list<string>, surfaces: list<string>, behaviorAnchors: list<string>, operatingPromptManifest: string|null, operatingPrompts: list<array{id: string, arguments: array<string, bool|int|string>}>, baseCommit: string|null, supersede: bool, replanRejected: int|null, format: string}
+     * @return array{by: string, files: list<string>, goal: string, scope: list<string>, scopeOnly: bool, coverageClaims: list<string>, nonGoals: list<string>, validation: list<string>, preReviewValidation: list<string>, noPreReviewValidation: bool, acceptanceCriteria: list<string>, acceptanceObservations: list<array{acceptance: string, validations: list<string>}>, tags: list<string>, surfaces: list<string>, behaviorAnchors: list<string>, operatingPromptManifest: string|null, operatingPrompts: list<array{id: string, arguments: array<string, bool|int|string>}>, baseCommit: string|null, supersede: bool, replanRejected: int|null, format: string}
      */
     private function parse(array $tokens): array
     {
@@ -562,6 +617,7 @@ final readonly class WorkflowPlanCommand
         $nonGoals = [];
         $validation = [];
         $preReviewValidation = [];
+        $noPreReviewValidation = false;
         $acceptanceCriteria = [];
         $acceptanceObservations = [];
         $tags = [];
@@ -594,6 +650,10 @@ final readonly class WorkflowPlanCommand
                 }
                 $replanRejected = (int) $value;
                 ++$i;
+                continue;
+            }
+            if ($token === '--no-pre-review-validation') {
+                $noPreReviewValidation = true;
                 continue;
             }
             if ($token === '--json') {
@@ -701,7 +761,7 @@ final readonly class WorkflowPlanCommand
             if (!$supersede) {
                 throw new InvalidArgumentException('--add-scope requires --supersede.');
             }
-            if ($files !== [] || $goal !== null || $scope !== [] || $validation !== [] || $preReviewValidation !== []
+            if ($files !== [] || $goal !== null || $scope !== [] || $validation !== [] || $preReviewValidation !== [] || $noPreReviewValidation
                 || $nonGoals !== [] || $acceptanceCriteria !== [] || $acceptanceObservations !== []
                 || $tags !== [] || $surfaces !== [] || $behaviorAnchors !== [] || $operatingPromptManifest !== null
                 || $operatingPrompts !== [] || $baseCommit !== null) {
@@ -717,6 +777,9 @@ final readonly class WorkflowPlanCommand
             if ($validation === []) {
                 throw new InvalidArgumentException('--validation is required.');
             }
+        }
+        if ($noPreReviewValidation && $preReviewValidation !== []) {
+            throw new InvalidArgumentException('--no-pre-review-validation cannot be combined with --pre-review-validation.');
         }
         if ($operatingPrompts !== [] && $operatingPromptManifest === null) {
             throw new InvalidArgumentException('--operating-prompt requires --operating-prompt-manifest.');
@@ -747,6 +810,7 @@ final readonly class WorkflowPlanCommand
             'nonGoals' => $nonGoals,
             'validation' => $validation,
             'preReviewValidation' => $preReviewValidation,
+            'noPreReviewValidation' => $noPreReviewValidation,
             'acceptanceCriteria' => $acceptanceCriteria,
             'acceptanceObservations' => $acceptanceObservations,
             'tags' => $tags,
