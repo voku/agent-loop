@@ -1,0 +1,154 @@
+name: StaticPHP distribution spike
+
+# Throwaway feasibility spike on branch claude/static-php-spike only. Not for merge.
+# Compares option B (static PHP CLI + PHAR) and option C (micro single file)
+# against the stock Zend CLI. Evidence only; no release artifacts.
+
+on:
+  push:
+    branches: [claude/static-php-spike]
+
+permissions:
+  contents: read
+
+env:
+  SPC_BASE: https://dl.static-php.dev/static-php-cli
+
+jobs:
+  phar:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - uses: shivammathur/setup-php@eb7c497e18156a6bbabfef1d3a82760b9eda3962 # v2
+        with:
+          php-version: '8.3'
+          ini-values: phar.readonly=0
+          coverage: none
+      - name: Production install
+        run: composer install --no-dev --classmap-authoritative --no-progress --no-interaction
+      - name: Build uncompressed PHAR (no Box, no compaction, no scoping)
+        run: |
+          php .github/spike/build-phar.php "$PWD" "$RUNNER_TEMP/agent-loop.phar"
+          sha256sum "$RUNNER_TEMP/agent-loop.phar" | tee "$RUNNER_TEMP/agent-loop.phar.sha256"
+          ls -la "$RUNNER_TEMP/agent-loop.phar"
+      - name: Zend reference run
+        run: php "$RUNNER_TEMP/agent-loop.phar" help >/dev/null
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: phar
+          path: |
+            ${{ runner.temp }}/agent-loop.phar
+            ${{ runner.temp }}/agent-loop.phar.sha256
+
+  runtime:
+    needs: phar
+    name: ${{ matrix.platform }} / ${{ matrix.flavor }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        platform: [linux-x86_64, linux-aarch64, macos-aarch64]
+        flavor: [common, bulk]
+        include:
+          - platform: linux-x86_64
+            os: ubuntu-24.04
+          - platform: linux-aarch64
+            os: ubuntu-24.04-arm
+          - platform: macos-aarch64
+            os: macos-15
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - uses: shivammathur/setup-php@eb7c497e18156a6bbabfef1d3a82760b9eda3962 # v2
+        with:
+          php-version: '8.3'
+          coverage: none
+      - uses: actions/download-artifact@v4
+        with:
+          name: phar
+          path: ${{ runner.temp }}/dist
+
+      - name: Fetch newest prebuilt PHP 8.4 cli + micro and record checksums
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/rt" && cd "$RUNNER_TEMP/rt"
+          curl -fsSL "$SPC_BASE/${{ matrix.flavor }}/" -o index.html || { echo "index fetch failed"; exit 1; }
+          pick() { grep -oE "php-8\.4\.[0-9]+-$1-${{ matrix.platform }}\.tar\.gz" index.html | sort -uV | tail -1; }
+          CLI=$(pick cli); MICRO=$(pick micro)
+          if [ -z "$CLI" ]; then echo "No 8.4 cli for ${{ matrix.platform }}"; head -c 3000 index.html; exit 1; fi
+          for f in $CLI $MICRO; do curl -fsSLO "$SPC_BASE/${{ matrix.flavor }}/$f"; tar xzf "$f"; done
+          shasum -a 256 *.tar.gz | tee checksums.txt
+          ls -la
+          ./php -v
+
+      - name: Extension inventory (with -n, as child processes run)
+        run: |
+          cd "$RUNNER_TEMP/rt"
+          ./php -n -m | tee modules.txt
+          missing=""
+          for e in Core ctype fileinfo iconv intl json mbstring openssl pcntl pcre PDO pdo_sqlite Phar posix sqlite3 tokenizer filter; do
+            grep -qix "$e" modules.txt || missing="$missing $e"
+          done
+          echo "MISSING:${missing:- none}" | tee -a "$GITHUB_STEP_SUMMARY"
+
+      - name: B — static php -n runs the PHAR from a path with spaces
+        run: |
+          set -euo pipefail
+          D="$RUNNER_TEMP/dir with space"; mkdir -p "$D"
+          cp "$RUNNER_TEMP/dist/agent-loop.phar" "$D/"
+          start=$(python3 -c "import time;print(time.time_ns())"); "$RUNNER_TEMP/rt/php" -n "$D/agent-loop.phar" help >/dev/null; end=$(python3 -c "import time;print(time.time_ns())")
+          echo "B help: $(( (end-start)/1000000 )) ms" | tee -a "$GITHUB_STEP_SUMMARY"
+          start=$(python3 -c "import time;print(time.time_ns())"); php "$D/agent-loop.phar" help >/dev/null; end=$(python3 -c "import time;print(time.time_ns())")
+          echo "Zend help: $(( (end-start)/1000000 )) ms" | tee -a "$GITHUB_STEP_SUMMARY"
+
+      - name: B — map build parity (static vs Zend) on this repository's src
+        run: |
+          set -euo pipefail
+          for v in static zend; do
+            mkdir -p "$RUNNER_TEMP/fx/$v" && cp -R src "$RUNNER_TEMP/fx/$v/src"
+            (cd "$RUNNER_TEMP/fx/$v" && git init -q && git add -A && git -c user.email=s@s -c user.name=s commit -qm s)
+          done
+          (cd "$RUNNER_TEMP/fx/static" && time "$RUNNER_TEMP/rt/php" -n "$RUNNER_TEMP/dist/agent-loop.phar" map build --format=json >/dev/null)
+          (cd "$RUNNER_TEMP/fx/zend" && time php "$RUNNER_TEMP/dist/agent-loop.phar" map build --format=json >/dev/null)
+          a=$(sed "s#$RUNNER_TEMP/fx/static#ROOT#g" "$RUNNER_TEMP/fx/static/.agent-loop/map/php-symbols.json" | shasum -a 256)
+          b=$(sed "s#$RUNNER_TEMP/fx/zend#ROOT#g" "$RUNNER_TEMP/fx/zend/.agent-loop/map/php-symbols.json" | shasum -a 256)
+          echo "map static=$a zend=$b" | tee -a "$GITHUB_STEP_SUMMARY"
+          [ "$a" = "$b" ]
+
+      - name: B — child lint via PHP_BINARY -n -l
+        run: |
+          mkdir -p "$RUNNER_TEMP/lintB"
+          "$RUNNER_TEMP/rt/php" -n .github/spike/lint-probe.php "$RUNNER_TEMP/lintB" | tee lintB.json
+          { echo '```json'; cat lintB.json; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: C — micro single file, same lint probe
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP/rt"
+          [ -f micro.sfx ] || { echo "no micro.sfx in this flavor" | tee -a "$GITHUB_STEP_SUMMARY"; exit 0; }
+          mkdir -p probe-src && cp "$GITHUB_WORKSPACE/.github/spike/lint-probe.php" probe-src/
+          php -d phar.readonly=0 -r '$p=new Phar("probe.phar"); $p->addFile("probe-src/lint-probe.php","lint-probe.php"); $p->setStub("<?php Phar::mapPhar(\"probe.phar\"); require \"phar://probe.phar/lint-probe.php\"; __HALT_COMPILER();");'
+          cat micro.sfx probe.phar > probe && chmod +x probe
+          mkdir -p lintC && ./probe "$PWD/lintC" | tee lintC.json || true
+          { echo '```json'; cat lintC.json; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+          cat micro.sfx "$RUNNER_TEMP/dist/agent-loop.phar" > agent-loop && chmod +x agent-loop
+          start=$(python3 -c "import time;print(time.time_ns())"); ./agent-loop help >/dev/null; end=$(python3 -c "import time;print(time.time_ns())")
+          echo "C help: $(( (end-start)/1000000 )) ms, size $(wc -c < agent-loop) bytes" | tee -a "$GITHUB_STEP_SUMMARY"
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        if: always()
+        with:
+          name: evidence-${{ matrix.platform }}-${{ matrix.flavor }}
+          path: |
+            ${{ runner.temp }}/rt/checksums.txt
+            ${{ runner.temp }}/rt/modules.txt
+            ${{ runner.temp }}/rt/lintC.json
+            lintB.json
