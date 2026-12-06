@@ -12,6 +12,12 @@ use Throwable;
 use voku\AgentLoop\AgentGuidance\HostSessionBinding;
 use voku\AgentLoop\AgentGuidance\InteractionPreference;
 use voku\AgentLoop\AgentGuidance\InteractionPreferenceStore;
+use voku\AgentLoop\Execution\EffectiveReviewPolicy;
+use voku\AgentLoop\Execution\ExecutionProfile;
+use voku\AgentLoop\Execution\ExecutionProfileName;
+use voku\AgentLoop\Execution\ExecutionStateStore;
+use voku\AgentLoop\Execution\ReviewerCatalog;
+use voku\AgentLoop\GitWorkTree;
 use voku\AgentLoop\ProjectLayout;
 use voku\AgentLoop\Workflow\WorkflowPresentationLanguage;
 use voku\AgentMap\IO\SourceLanguage;
@@ -23,7 +29,8 @@ use voku\AgentMap\IO\SourceLanguage;
  * whether a conditional question is asked and what its default is. Answers are
  * validated and turned into changes with provenance, each routed to the writer that
  * already owns it (the evidence-guarded `init apply` for the project language, the
- * user's default-language preference for a personal language). The step protocol
+ * user's default-language preference for a personal language, a reviewed fragment for
+ * map, skills and review policy). The step protocol
  * (`--next`) and the terminal flow (`--interactive`) walk the same questions one at a
  * time; Loop owns their order and progression. The wizard itself never writes a file
  * and never runs a project script, so rerunning it is always safe.
@@ -31,11 +38,11 @@ use voku\AgentMap\IO\SourceLanguage;
 final readonly class InitWizardCommand
 {
     public const string SCHEMA = 'agent-loop.setup-wizard';
-    /** Version 4 adds the optional agent_skills.optional question. */
-    public const int VERSION = 4;
+    /** Version 5 appends the review budget and reviewer policy questions (#1511 slice 4). */
+    public const int VERSION = 5;
 
     /** Answers files of every version share one shape. */
-    private const array ANSWERS_VERSIONS = [1, 2, 3, 4];
+    private const array ANSWERS_VERSIONS = [1, 2, 3, 4, 5];
 
     /** What answering a question touches; nothing runs without confirmation. */
     private const array CONSEQUENCES = [
@@ -46,6 +53,24 @@ final readonly class InitWizardCommand
         'prompting.language' => 'Changes prompting.language in .agent-loop/init.json through setup apply after confirmation; it applies to everyone working on this project.',
         'personal.language' => 'Changes only your own default language in your user state directory through workflow interaction --default-language after confirmation; never tracked project config.',
         'agent_skills.optional' => 'Proposes the agent_skills fragment for .agent-loop/init.json (manual review); setup install-assets then projects the selected skills, after confirmation.',
+        'review.attention_every_changes_required' => self::REVIEW_CONSEQUENCE,
+        'review.reviewers' => self::REVIEW_CONSEQUENCE,
+        'review.required_reviewers' => self::REVIEW_CONSEQUENCE,
+    ];
+
+    private const string REVIEW_CONSEQUENCE = 'Proposes a replacement review section for .agent-loop/init.json (manual review). Plans read it only once it is committed at a Contract base commit; existing and recovered Runs keep their frozen plan.';
+
+    /** The review.reviewers answer that removes the key, so each profile keeps its own reviewers. */
+    public const string PRESET = 'preset';
+
+    /** The profile setup recommends; review.reviewers then keeps its preset reviewers. */
+    private const ExecutionProfileName RECOMMENDED_PROFILE = ExecutionProfileName::STANDARD;
+
+    /** Question ID => key of the init.json review section. */
+    private const array REVIEW_QUESTIONS = [
+        'review.attention_every_changes_required' => 'attention_every_changes_required',
+        'review.reviewers' => 'reviewers',
+        'review.required_reviewers' => 'required_reviewers',
     ];
 
     /** Stable IDs in their fixed order. A new question gets a new ID and a new schema version. */
@@ -57,6 +82,9 @@ final readonly class InitWizardCommand
         'prompting.language',
         'personal.language',
         'agent_skills.optional',
+        'review.attention_every_changes_required',
+        'review.reviewers',
+        'review.required_reviewers',
     ];
 
     /** How a skipped optional question is recorded in the normalized answers. */
@@ -176,7 +204,8 @@ final readonly class InitWizardCommand
         $skipped = [];
         // An init.json that is not valid JSON is ignored by every reader; its values are defaults, not configuration.
         $configUnreadable = in_array('[WARN] setup config: invalid JSON', $config['warnings'], true);
-        foreach ($this->questions($evidence, $config, $configUnreadable, $preference, $defaultLanguage) as $order => $question) {
+        $reviewPolicy = $this->reviewPolicy();
+        foreach ([...$this->questions($evidence, $config, $configUnreadable, $preference, $defaultLanguage), ...$this->reviewQuestions($reviewPolicy['working_tree'])] as $order => $question) {
             $question = ['order' => $order + 1, ...$question];
             if (isset($question['skipped_because'])) {
                 $skipped[] = ['id' => $question['id'], 'order' => $question['order'], 'reason' => $question['skipped_because']];
@@ -192,10 +221,18 @@ final readonly class InitWizardCommand
             'evidence_sha256' => $plan['evidence_sha256'],
             'questions' => $questions,
             'skipped' => $skipped,
+            'review_policy' => $reviewPolicy,
         ];
         if ($answers !== null) {
             $configWarnings = array_values(array_filter($evidence['warnings'], static fn (string $warning): bool => str_contains($warning, 'setup config:')));
-            $result += $this->evaluate($this->validate($answers, $questions, $skipped), $questions, $session, $store !== null && $hasSharedDefault, $configWarnings, $this->storedLanguages($config));
+            $normalized = $this->validate($answers, $questions, $skipped);
+            $result += $this->evaluate($normalized, $questions, $session, $store !== null && $hasSharedDefault, $configWarnings, $this->storedLanguages($config));
+            $review = $this->reviewProposal($normalized, $reviewPolicy['working_tree']);
+            if ($review !== null) {
+                $result['review_policy']['proposed'] = $review['proposed'];
+                array_push($result['changes'], ...$review['changes']);
+                array_push($result['next_actions'], ...$review['next_actions']);
+            }
         }
 
         return $result + [
@@ -297,6 +334,10 @@ final readonly class InitWizardCommand
      */
     private function recommendedProposes(array $answers, array $question): bool
     {
+        if (isset(self::REVIEW_QUESTIONS[$question['id']]) && $question['current_source'] === 'invalid_config') {
+            // Any answer is part of the replacement of an invalid review section, even the default.
+            return true;
+        }
         if ($question['default'] === [] && $question['required']) {
             return false;
         }
@@ -373,6 +414,176 @@ final readonly class InitWizardCommand
     }
 
     /**
+     * The review policy in three views that must not be confused: what `.agent-loop/init.json` says in the working
+     * tree, what is committed at HEAD (what a Contract planned now would freeze) and, with answers, the proposal.
+     *
+     * @return array{working_tree: array{attention_every_changes_required: int|null, reviewers: non-empty-list<string>|null, required_reviewers: non-empty-list<string>|null, source: string, error: string|null}, committed: array<string, mixed>, note: string}
+     */
+    private function reviewPolicy(): array
+    {
+        $settings = new InitReviewPolicySettings($this->rootPath);
+        try {
+            $policy = $settings->workingTreePolicy();
+            $source = array_filter($policy, static fn (int|array|null $value): bool => $value !== null) === [] ? 'not_configured' : ProjectLayout::CONFIG_RELATIVE;
+            $workingTree = [...$policy, 'source' => $source, 'error' => null];
+        } catch (RuntimeException $exception) {
+            // Invalid stays invalid: no value is shown and no default is substituted for it.
+            $workingTree = ['attention_every_changes_required' => null, 'reviewers' => null, 'required_reviewers' => null, 'source' => 'invalid_config', 'error' => $exception->getMessage()];
+        }
+        $head = GitWorkTree::headCommit($this->rootPath);
+
+        return [
+            'working_tree' => $workingTree,
+            'committed' => ['commit' => $head, ...$settings->effective($head)],
+            'note' => 'Plans read the review section as committed at the Contract base commit, never the working tree. A change takes effect for Contracts planned on a commit that contains it; existing and recovered Runs keep their frozen plan.',
+        ];
+    }
+
+    /**
+     * @param array{attention_every_changes_required: int|null, reviewers: non-empty-list<string>|null, required_reviewers: non-empty-list<string>|null, source: string, error: string|null} $workingTree
+     * @return list<array<string, mixed>>
+     */
+    private function reviewQuestions(array $workingTree): array
+    {
+        $invalid = $workingTree['source'] === 'invalid_config';
+        $source = static fn (int|array|null $value): string => $invalid ? 'invalid_config' : ($value === null ? 'not_configured' : ProjectLayout::CONFIG_RELATIVE);
+        $diagnostic = $invalid ? ['diagnostic' => $workingTree['error']] : [];
+        $presets = [];
+        foreach ([ExecutionProfileName::SURGICAL, ExecutionProfileName::STANDARD] as $profile) {
+            $preset = ExecutionProfile::firstParty($profile);
+            $presets[$profile->value] = EffectiveReviewPolicy::reviewStages($preset->roles, $preset->stages);
+        }
+
+        return [
+            $this->question('review.attention_every_changes_required', 'project', 'integer_range', true, 'After how many changes_required review results should a Run stop for human Attention?', [
+                'allowed' => ['min' => InitReviewPolicySettings::MIN, 'max' => InitReviewPolicySettings::MAX],
+                'default' => ExecutionStateStore::MAX_REVIEW_ROUNDS,
+                'default_source' => 'agent-loop default',
+                'current' => $workingTree['attention_every_changes_required'],
+                'current_source' => $source($workingTree['attention_every_changes_required']),
+                ...$diagnostic,
+            ]),
+            $this->question('review.reviewers', 'project', 'reviewer_sequence', true, 'Which reviewers should surgical and standard plans run, in order? (preset keeps each profile\'s own reviewers)', [
+                'options' => ReviewerCatalog::availableIds(),
+                'default' => self::PRESET,
+                'default_source' => 'profile_presets',
+                'recommended_profile' => self::RECOMMENDED_PROFILE->value,
+                'preset_review_stages' => $presets,
+                'current' => $workingTree['reviewers'],
+                'current_source' => $source($workingTree['reviewers']),
+                ...$diagnostic,
+            ]),
+            // A skipped answer would drop an unreadable requirement from the replacement, so it is required then.
+            $this->question('review.required_reviewers', 'project', 'reviewer_set', $invalid, 'Which reviewers must review the final candidate of every surgical, standard and hardened Run? (manual is then refused)', [
+                'options' => ReviewerCatalog::availableIds(),
+                'default' => [],
+                'default_source' => 'opt_in',
+                'current' => $workingTree['required_reviewers'],
+                'current_source' => $source($workingTree['required_reviewers']),
+                ...$diagnostic,
+            ]),
+        ];
+    }
+
+    /**
+     * The review section the answers propose: the working-tree section with each answered key replaced, validated as a
+     * whole, and one manual-review change per answer that differs from the working tree. Null without review answers.
+     *
+     * @param array<string, mixed> $answers normalized
+     * @param array{attention_every_changes_required: int|null, reviewers: non-empty-list<string>|null, required_reviewers: non-empty-list<string>|null, source: string, error: string|null} $workingTree
+     * @return array{proposed: array<string, mixed>|null, changes: list<array<string, mixed>>, next_actions: list<array<string, mixed>>}|null
+     */
+    private function reviewProposal(array $answers, array $workingTree): ?array
+    {
+        $answered = array_intersect_key(array_filter($answers, static fn (int|array|string $answer): bool => $answer !== self::SKIP), self::REVIEW_QUESTIONS);
+        if ($answered === []) {
+            return null;
+        }
+        $invalid = $workingTree['source'] === 'invalid_config';
+        if ($invalid && count($answered) < count(self::REVIEW_QUESTIONS)) {
+            // The invalid section's keys are unknown, so only a replacement that states every key may be proposed.
+            return ['proposed' => null, 'changes' => [], 'next_actions' => [[
+                'id' => 'review',
+                'status' => 'prerequisite_required',
+                'prerequisite' => 'The review section of ' . ProjectLayout::CONFIG_RELATIVE . ' is invalid (' . rtrim($workingTree['error'] ?? '', '.') . '). Answer every review question to propose a complete replacement, or fix the section by hand.',
+                'requires_confirmation' => true,
+            ]]];
+        }
+
+        $section = [];
+        foreach (self::REVIEW_QUESTIONS as $id => $key) {
+            $section[$key] = array_key_exists($id, $answered) ? self::reviewValue($id, $answered[$id], $workingTree[$key]) : $workingTree[$key];
+        }
+        try {
+            $proposed = InitReviewPolicySettings::proposal($section);
+        } catch (RuntimeException $exception) {
+            throw new InvalidArgumentException('The review answers do not form a valid review section: ' . $exception->getMessage(), 0, $exception);
+        }
+
+        $configured = array_keys(array_filter(array_intersect_key($workingTree, $section), static fn (int|array|null $value): bool => $value !== null));
+        // An invalid section is replaced whole; otherwise each configured key the proposal leaves out is deleted.
+        $remove = $invalid ? ['/review'] : array_values(array_map(static fn (string $key): string => '/review/' . $key, array_diff($configured, array_keys($proposed))));
+        if ($proposed === [] && $remove !== []) {
+            // Nothing is left: the whole section goes, because an empty review section is refused.
+            $remove = ['/review'];
+        }
+        $apply = [
+            'status' => 'manual_review',
+            'operation' => 'replace_section',
+            'pointer' => '/review',
+            'fragment' => $proposed === [] ? null : ['review' => $proposed],
+            // Merging the fragment alone would keep a key it leaves out; each of these must be deleted.
+            'remove' => $remove,
+            'instruction' => match (true) {
+                $proposed === [] => 'Delete the review section of ' . ProjectLayout::CONFIG_RELATIVE . '.',
+                $invalid => 'Replace the whole invalid review section of ' . ProjectLayout::CONFIG_RELATIVE . ' with the fragment; none of its current keys is kept.',
+                $remove === [] => 'Replace the review section of ' . ProjectLayout::CONFIG_RELATIVE . ' with the fragment.',
+                default => 'Replace the review section of ' . ProjectLayout::CONFIG_RELATIVE . ' with the fragment; merging it is not enough, because ' . implode(', ', $remove) . ' must be deleted.',
+            },
+        ];
+
+        $changes = [];
+        foreach (self::REVIEW_QUESTIONS as $id => $key) {
+            if (!array_key_exists($id, $answered) || (!$invalid && $section[$key] === $workingTree[$key])) {
+                continue;
+            }
+            $changes[] = [
+                'id' => $id,
+                'target' => ProjectLayout::CONFIG_RELATIVE,
+                'pointer' => '/review/' . $key,
+                'before' => $workingTree[$key],
+                'before_source' => $invalid ? 'invalid_config' : ($workingTree[$key] === null ? 'not_configured' : ProjectLayout::CONFIG_RELATIVE),
+                'after' => $section[$key],
+                'apply' => $apply,
+                'takes_effect' => 'For Contracts planned on a commit that contains the committed change; existing and recovered Runs keep their frozen plan.',
+                'requires_confirmation' => true,
+            ];
+        }
+
+        return ['proposed' => $proposed === [] ? null : $proposed, 'changes' => $changes, 'next_actions' => []];
+    }
+
+    /**
+     * The key value an answer stands for: `preset` and an empty required list are an absent key, and the default
+     * budget for an unset budget stays unset, so taking the recommendation proposes nothing.
+     *
+     * @param int|list<string>|string $answer a normalized review answer
+     * @param int|list<string>|null $current
+     * @return int|non-empty-list<string>|null
+     */
+    private static function reviewValue(string $id, int|array|string $answer, int|array|null $current): int|array|null
+    {
+        if (is_string($answer) || $answer === []) {
+            return null;
+        }
+        if (is_int($answer)) {
+            return $current === null && $answer === ExecutionStateStore::MAX_REVIEW_ROUNDS && $id === 'review.attention_every_changes_required' ? null : $answer;
+        }
+
+        return $answer;
+    }
+
+    /**
      * @param array<string, mixed> $answers
      * @param list<array<string, mixed>> $questions
      * @param list<array{id: string, order: int, reason: string}> $skipped
@@ -426,6 +637,10 @@ final readonly class InitWizardCommand
             if ($action === 'keep' && $question['current'] === null) {
                 throw new InvalidArgumentException($id . ' has no current value to keep (' . $question['current_source'] . ').');
             }
+            if ($action === 'recommended' && $question['default'] === [] && $question['required']) {
+                // Not offered (see actions()): an empty default would answer a required question nobody answered.
+                throw new InvalidArgumentException($id . ' has no recommendation to take; give a value.');
+            }
             $value = match ($action) {
                 'keep' => $question['current'],
                 'recommended' => $question['default'],
@@ -433,6 +648,9 @@ final readonly class InitWizardCommand
             };
         }
 
+        if (isset(self::REVIEW_QUESTIONS[$id])) {
+            return $this->reviewAnswer($question, $value);
+        }
         $isLanguage = in_array($question['kind'], ['bcp47', 'bcp47_or_inherit'], true);
         if ($isLanguage ? !is_string($value) : !is_array($value) || !array_is_list($value)) {
             throw new InvalidArgumentException($id . ($isLanguage ? ' must be a BCP 47 language tag such as de-DE or en.' : ' must be a list.'));
@@ -443,6 +661,35 @@ final readonly class InitWizardCommand
             'path_list' => $this->paths($id, $value),
             default => $value === 'inherit' && $question['kind'] === 'bcp47_or_inherit' ? 'inherit' : WorkflowPresentationLanguage::normalize($value),
         };
+    }
+
+    /**
+     * A review answer, checked by the rules plan preparation applies to the committed section: the budget is an
+     * integer from 1 to 10, reviewers are known, executable and listed once. `preset` (review.reviewers) and an empty
+     * list (review.required_reviewers) stand for an absent key.
+     *
+     * @param array<string, mixed> $question
+     * @param array<mixed>|scalar|null $value as decoded from the answers
+     * @return int|list<string>|string
+     */
+    private function reviewAnswer(array $question, int|float|string|bool|array|null $value): int|array|string
+    {
+        $id = $question['id'];
+        if ($question['kind'] === 'reviewer_sequence' && $value === self::PRESET) {
+            return self::PRESET;
+        }
+        if ($question['kind'] === 'reviewer_set' && $value === []) {
+            return [];
+        }
+        if ($value === null) {
+            throw new InvalidArgumentException($id . ' needs a value.');
+        }
+        $key = self::REVIEW_QUESTIONS[$id];
+        try {
+            return InitReviewPolicySettings::proposal([$key => $value])[$key];
+        } catch (RuntimeException $exception) {
+            throw new InvalidArgumentException($id . ' is invalid: ' . $exception->getMessage(), 0, $exception);
+        }
     }
 
     /**

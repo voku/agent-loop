@@ -69,9 +69,9 @@ final readonly class InitWizardInteractive
      *
      * @param array<string, mixed> $question
      * @param array<string, mixed> $answers
-     * @return array<mixed>|string|null
+     * @return array<mixed>|string|int|null
      */
-    private function ask(array $question, array $answers): array|string|null
+    private function ask(array $question, array $answers): array|string|int|null
     {
         while (($line = ($this->readLine)()) !== null) {
             $answer = $this->parse(trim($line), $question);
@@ -90,9 +90,9 @@ final readonly class InitWizardInteractive
 
     /**
      * @param array<string, mixed> $question
-     * @return array<mixed>|string
+     * @return array<mixed>|string|int
      */
-    private function parse(string $line, array $question): array|string
+    private function parse(string $line, array $question): array|string|int
     {
         $actions = array_column($question['actions'], 'action');
         if ($line === '') {
@@ -103,9 +103,14 @@ final readonly class InitWizardInteractive
             'k', 'keep' => ['action' => 'keep'],
             'r', 'recommended' => ['action' => 'recommended'],
             's', 'skip' => ['action' => 'skip'],
-            default => in_array($question['kind'], ['multi_choice', 'path_list'], true)
-                ? array_values(array_filter(array_map('trim', explode(',', $line)), static fn (string $part): bool => $part !== ''))
-                : $line,
+            default => match (true) {
+                // A number; anything else goes to the wizard as typed and is explained there.
+                $question['kind'] === 'integer_range' => preg_match('/^[0-9]{1,2}$/', $line) === 1 ? (int) $line : $line,
+                $question['kind'] === 'reviewer_sequence' && $line === InitWizardCommand::PRESET => $line,
+                $question['kind'] === 'reviewer_set' && $line === 'none' => [],
+                self::isList($question) => array_values(array_filter(array_map('trim', explode(',', $line)), static fn (string $part): bool => $part !== '')),
+                default => $line,
+            },
         };
     }
 
@@ -118,6 +123,14 @@ final readonly class InitWizardInteractive
         $text = sprintf("\n[%d/%d] %s\n  %s\n", $progress['position'], $progress['total'], $question['id'], $question['prompt']);
         $text .= sprintf("  current:     %s (%s)\n", self::value($question['current']), $question['current_source']);
         $text .= sprintf("  recommended: %s (%s)\n", self::value($question['default']), $question['default_source']);
+        if (isset($question['diagnostic'])) {
+            $text .= '  invalid:     ' . $question['diagnostic'] . "\n";
+        }
+        if (isset($question['preset_review_stages'])) {
+            foreach ($question['preset_review_stages'] as $profile => $stages) {
+                $text .= sprintf("  preset %s review stages: %s\n", $profile, implode(', ', $stages));
+            }
+        }
         if (isset($question['options'])) {
             $text .= '  options:     ' . implode(', ', $question['options']) . "\n";
         }
@@ -149,18 +162,29 @@ final readonly class InitWizardInteractive
         if (in_array('skip', $actions, true)) {
             $parts[] = 's = skip';
         }
-        $list = in_array($question['kind'], ['multi_choice', 'path_list'], true) ? ' (comma-separated)' : '';
+        $list = match ($question['kind']) {
+            'reviewer_sequence' => ' (comma-separated, in order, or preset)',
+            'reviewer_set' => ' (comma-separated, or none)',
+            'integer_range' => sprintf(' (%d to %d)', $question['allowed']['min'], $question['allowed']['max']),
+            default => self::isList($question) ? ' (comma-separated)' : '',
+        };
 
         return ($parts === [] ? 'Type a value' : implode(', ', $parts) . ', or type a value') . $list . '.' . ($question['required'] ? ' Required.' : '');
     }
 
-    /** @param list<string>|string|null $value */
-    private static function value(array|string|null $value): string
+    /** @param array<string, mixed> $question */
+    private static function isList(array $question): bool
+    {
+        return in_array($question['kind'], ['multi_choice', 'path_list', 'reviewer_sequence', 'reviewer_set'], true);
+    }
+
+    /** @param list<string>|string|int|null $value */
+    private static function value(array|string|int|null $value): string
     {
         return match (true) {
             $value === null, $value === [] => '(none)',
             is_array($value) => implode(', ', $value),
-            default => $value,
+            default => (string) $value,
         };
     }
 }

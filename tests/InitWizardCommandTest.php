@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace voku\AgentLoop\Tests;
 
+use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 use RecursiveDirectoryIterator;
 use RecursiveIteratorIterator;
@@ -16,6 +17,8 @@ use voku\AgentLoop\Workflow\WorkflowPresentationLanguage;
 final class InitWizardCommandTest extends TestCase
 {
     private const array ENVIRONMENT = ['AGENT_LOOP_HOST_SESSION_ID', 'CLAUDE_CODE_SESSION_ID', 'AGENT_LOOP_INTERACTION_DIR'];
+
+    private const array REVIEW_IDS = ['review.attention_every_changes_required', 'review.reviewers', 'review.required_reviewers'];
 
     private string $root;
 
@@ -59,7 +62,7 @@ final class InitWizardCommandTest extends TestCase
         self::assertSame($first, $second);
         $payload = json_decode($first, true, 512, JSON_THROW_ON_ERROR);
         self::assertSame(InitWizardCommand::SCHEMA, $payload['schema']);
-        self::assertSame(4, $payload['version']);
+        self::assertSame(5, $payload['version']);
         $order = array_merge(array_column($payload['questions'], 'order', 'id'), array_column($payload['skipped'], 'order', 'id'));
         asort($order);
         self::assertSame(InitWizardCommand::QUESTION_IDS, array_keys($order), 'Asked and skipped questions keep their fixed positions.');
@@ -72,7 +75,7 @@ final class InitWizardCommandTest extends TestCase
 
         $wizard = (new InitWizardCommand($this->root))->inspect();
 
-        self::assertSame(['map.languages', 'map.paths', 'checks.composer_scripts', 'prompting.language', 'personal.language', 'agent_skills.optional'], array_column($wizard['questions'], 'id'));
+        self::assertSame(['map.languages', 'map.paths', 'checks.composer_scripts', 'prompting.language', 'personal.language', 'agent_skills.optional', ...self::REVIEW_IDS], array_column($wizard['questions'], 'id'));
         self::assertSame([['id' => 'checks.package_scripts', 'order' => 4, 'reason' => 'no package.json']], $wizard['skipped']);
         $questions = array_column($wizard['questions'], null, 'id');
         self::assertSame(['php'], $questions['map.languages']['default']);
@@ -117,7 +120,7 @@ final class InitWizardCommandTest extends TestCase
     {
         $wizard = (new InitWizardCommand($this->root))->inspect();
 
-        self::assertSame(['map.languages', 'map.paths', 'prompting.language', 'personal.language', 'agent_skills.optional'], array_column($wizard['questions'], 'id'));
+        self::assertSame(['map.languages', 'map.paths', 'prompting.language', 'personal.language', 'agent_skills.optional', ...self::REVIEW_IDS], array_column($wizard['questions'], 'id'));
         self::assertSame(['no composer.json', 'no package.json'], array_column($wizard['skipped'], 'reason'));
         $questions = array_column($wizard['questions'], null, 'id');
         self::assertSame([], $questions['map.paths']['default']);
@@ -539,6 +542,215 @@ final class InitWizardCommandTest extends TestCase
 
         self::assertSame([0, 0], [$setupExit, $initExit]);
         self::assertSame($setup, $init);
+    }
+
+    public function testReviewQuestionsRecommendTheStandardPresetAndProposeNothingWhenTaken(): void
+    {
+        $this->writePhpProject();
+        $wizard = new InitWizardCommand($this->root);
+
+        $questions = array_column($wizard->inspect()['questions'], null, 'id');
+        self::assertSame([8, 9, 10], array_column(array_intersect_key($questions, array_flip(self::REVIEW_IDS)), 'order'), 'Appended after every earlier question.');
+        $budget = $questions['review.attention_every_changes_required'];
+        self::assertSame(['integer_range', 3, 'agent-loop default', ['min' => 1, 'max' => 10], null, 'not_configured'], [$budget['kind'], $budget['default'], $budget['default_source'], $budget['allowed'], $budget['current'], $budget['current_source']]);
+        $reviewers = $questions['review.reviewers'];
+        self::assertSame(['preset', 'standard', 'not_configured'], [$reviewers['default'], $reviewers['recommended_profile'], $reviewers['current_source']]);
+        self::assertSame(['surgical' => ['review'], 'standard' => ['correctness-review', 'blindspot-review']], $reviewers['preset_review_stages']);
+        self::assertNotContains('simulated-user', $reviewers['options'], 'Only executable reviewers are offered.');
+        $required = $questions['review.required_reviewers'];
+        self::assertSame([[], false], [$required['default'], $required['required']]);
+
+        $recommended = $wizard->inspect(array_fill_keys(self::REVIEW_IDS, ['action' => 'recommended']));
+        self::assertSame([], $recommended['changes'], 'The default budget and the presets are what an unconfigured project already runs.');
+        self::assertNull($recommended['review_policy']['proposed'] ?? null);
+        $earlier = ['map.languages' => ['php'], 'map.paths' => ['src'], 'prompting.language' => 'en'];
+        foreach (array_keys($questions) as $id) {
+            if (!isset($earlier[$id]) && !in_array($id, self::REVIEW_IDS, true)) {
+                $earlier[$id] = ['action' => 'skip'];
+            }
+        }
+        $step = $wizard->next($earlier)['step'];
+        self::assertSame('review.attention_every_changes_required', $step['id']);
+        self::assertSame([['action' => 'recommended', 'value' => 3, 'effect' => 'No change.'], ['action' => 'change', 'effect' => $step['consequence']]], $step['actions'], 'Nothing to keep while unset; the recommendation keeps it unset.');
+    }
+
+    public function testReviewPolicyShowsTheWorkingTreeApartFromTheCommittedPolicy(): void
+    {
+        $this->writePhpProject();
+        $this->writeConfig(['review' => ['attention_every_changes_required' => 4]]);
+        $this->git('init', '-q');
+        $this->git('add', '-A');
+        $this->git('-c', 'user.name=t', '-c', 'user.email=t@example.invalid', 'commit', '-qm', 'init');
+        $this->writeConfig(['review' => ['attention_every_changes_required' => 6, 'reviewers' => ['correctness', 'security']]]);
+
+        $policy = (new InitWizardCommand($this->root))->inspect(['review.attention_every_changes_required' => 7])['review_policy'];
+
+        self::assertSame(['attention_every_changes_required' => 6, 'reviewers' => ['correctness', 'security'], 'required_reviewers' => null, 'source' => '.agent-loop/init.json', 'error' => null], $policy['working_tree']);
+        self::assertSame([4, 'committed_config', null], [$policy['committed']['attention_every_changes_required'], $policy['committed']['source'], $policy['committed']['reviewers']]);
+        self::assertSame(40, strlen((string) $policy['committed']['commit']));
+        self::assertSame(['attention_every_changes_required' => 7, 'reviewers' => ['correctness', 'security']], $policy['proposed']);
+    }
+
+    public function testAReviewAnswerReplacesTheSectionAndKeepsUnansweredKeys(): void
+    {
+        $this->writePhpProject();
+        $config = $this->writeConfig(['map' => ['paths' => ['src']], 'review' => ['attention_every_changes_required' => 4, 'reviewers' => ['correctness', 'security'], 'required_reviewers' => ['security']]]);
+        $wizard = new InitWizardCommand($this->root);
+
+        $result = $wizard->inspect(['review.attention_every_changes_required' => 6, 'review.reviewers' => ['action' => 'keep']]);
+
+        self::assertCount(1, $result['changes'], 'A kept answer proposes nothing.');
+        $change = $result['changes'][0];
+        self::assertSame(['review.attention_every_changes_required', '/review/attention_every_changes_required', 4, '.agent-loop/init.json', 6, true], [$change['id'], $change['pointer'], $change['before'], $change['before_source'], $change['after'], $change['requires_confirmation']]);
+        self::assertSame([
+            'status' => 'manual_review',
+            'operation' => 'replace_section',
+            'pointer' => '/review',
+            'fragment' => ['review' => ['attention_every_changes_required' => 6, 'reviewers' => ['correctness', 'security'], 'required_reviewers' => ['security']]],
+            'remove' => [],
+            'instruction' => 'Replace the review section of .agent-loop/init.json with the fragment.',
+        ], $change['apply']);
+        self::assertStringContainsString('existing and recovered Runs keep their frozen plan', $change['takes_effect']);
+        self::assertSame($config, file_get_contents($this->root . '/.agent-loop/init.json'), 'Answering never writes the config.');
+    }
+
+    public function testPresetNamesTheReviewerKeyThatMustBeDeleted(): void
+    {
+        $this->writePhpProject();
+        $this->writeConfig(['review' => ['attention_every_changes_required' => 4, 'reviewers' => ['correctness', 'security'], 'required_reviewers' => ['security']]]);
+        $wizard = new InitWizardCommand($this->root);
+
+        $kept = $wizard->inspect(['review.reviewers' => 'preset'])['changes'];
+        self::assertSame(['review.reviewers'], array_column($kept, 'id'));
+        self::assertSame([['correctness', 'security'], null], [$kept[0]['before'], $kept[0]['after']]);
+        self::assertSame(['review' => ['attention_every_changes_required' => 4, 'required_reviewers' => ['security']]], $kept[0]['apply']['fragment'], 'The required reviewer stays: each profile appends it.');
+        self::assertSame(['/review/reviewers'], $kept[0]['apply']['remove']);
+        self::assertSame('Replace the review section of .agent-loop/init.json with the fragment; merging it is not enough, because /review/reviewers must be deleted.', $kept[0]['apply']['instruction']);
+
+        $cleared = $wizard->inspect(['review.attention_every_changes_required' => 4, 'review.reviewers' => 'preset', 'review.required_reviewers' => []])['changes'];
+        self::assertSame(['review.reviewers', 'review.required_reviewers'], array_column($cleared, 'id'));
+        self::assertSame(['/review/reviewers', '/review/required_reviewers'], $cleared[0]['apply']['remove']);
+
+        $this->writeConfig(['review' => ['reviewers' => ['correctness', 'security']]]);
+        $deleted = (new InitWizardCommand($this->root))->inspect(['review.reviewers' => 'preset'])['changes'][0]['apply'];
+        self::assertSame([null, ['/review'], 'Delete the review section of .agent-loop/init.json.'], [$deleted['fragment'], $deleted['remove'], $deleted['instruction']], 'An empty review section is refused, so the whole section goes.');
+    }
+
+    /**
+     * @param array<string, mixed> $config
+     * @param array<string, mixed> $answers
+     */
+    #[DataProvider('invalidReviewAnswers')]
+    public function testInvalidReviewAnswersFail(array $config, array $answers, string $message): void
+    {
+        $this->writePhpProject();
+        $before = $this->writeConfig($config);
+
+        [$exit, $stdout, $stderr] = $this->runWizard(['--answers=' . $this->answersFile($answers), '--format=json']);
+
+        self::assertSame([1, ''], [$exit, $stdout]);
+        self::assertStringContainsString('[FAIL] setup wizard: ', $stderr);
+        self::assertStringContainsString($message, $stderr);
+        self::assertSame($before, file_get_contents($this->root . '/.agent-loop/init.json'));
+    }
+
+    /** @return iterable<string, array{array<string, mixed>, array<string, mixed>, string}> */
+    public static function invalidReviewAnswers(): iterable
+    {
+        $budget = 'review.attention_every_changes_required must be an integer from 1 to 10';
+        yield 'zero budget' => [[], ['review.attention_every_changes_required' => 0], $budget];
+        yield 'budget above 10' => [[], ['review.attention_every_changes_required' => 11], $budget];
+        yield 'string budget' => [[], ['review.attention_every_changes_required' => '3'], $budget];
+        yield 'fractional budget' => [[], ['review.attention_every_changes_required' => 2.5], $budget];
+        yield 'change without value' => [[], ['review.attention_every_changes_required' => ['action' => 'change']], 'review.attention_every_changes_required needs a value.'];
+        yield 'empty reviewers' => [[], ['review.reviewers' => []], 'review.reviewers is empty'];
+        yield 'unknown reviewer' => [[], ['review.reviewers' => ['correctness', 'typo']], 'review.reviewers names unknown reviewer typo'];
+        yield 'unavailable reviewer' => [[], ['review.reviewers' => ['simulated-user']], 'review.reviewers names reviewer simulated-user, which agent-loop cannot execute yet'];
+        yield 'duplicate reviewer' => [[], ['review.reviewers' => ['correctness', 'correctness']], 'review.reviewers names reviewer correctness more than once'];
+        yield 'duplicate required reviewer' => [[], ['review.required_reviewers' => ['security', 'security']], 'review.required_reviewers names reviewer security more than once'];
+        yield 'answered required reviewer omitted' => [[], ['review.reviewers' => ['correctness'], 'review.required_reviewers' => ['security']], 'review.reviewers omits required reviewer security'];
+        yield 'configured required reviewer omitted' => [['review' => ['required_reviewers' => ['security']]], ['review.reviewers' => ['correctness', 'blindspot']], 'review.reviewers omits required reviewer security'];
+    }
+
+    public function testAnInvalidReviewSectionStaysInvalidUntilEveryKeyIsAnswered(): void
+    {
+        $this->writePhpProject();
+        $config = $this->writeConfig(['review' => ['attention_every_changes_required' => 40, 'reviewer' => ['security']]]);
+        $wizard = new InitWizardCommand($this->root);
+
+        $inspected = $wizard->inspect();
+        $questions = array_column($inspected['questions'], null, 'id');
+        foreach (self::REVIEW_IDS as $id) {
+            self::assertSame([null, 'invalid_config', true], [$questions[$id]['current'], $questions[$id]['current_source'], $questions[$id]['required']], $id . ': no default is substituted, and a requirement cannot be skipped away.');
+            self::assertStringContainsString('review.reviewer is not supported', $questions[$id]['diagnostic']);
+        }
+        self::assertSame('invalid_config', $inspected['review_policy']['working_tree']['source']);
+        self::assertStringContainsString('in .agent-loop/init.json in the working tree', (string) $inspected['review_policy']['working_tree']['error']);
+
+        $earlier = [];
+        foreach ($inspected['questions'] as $question) {
+            if (!in_array($question['id'], self::REVIEW_IDS, true)) {
+                $earlier[$question['id']] = $question['required'] ? ['action' => 'recommended'] : ['action' => 'skip'];
+            }
+        }
+        $step = $wizard->next($earlier)['step'];
+        self::assertSame('review.attention_every_changes_required', $step['id']);
+        self::assertSame([['action' => 'recommended', 'value' => 3, 'effect' => $step['consequence']], ['action' => 'change', 'effect' => $step['consequence']]], $step['actions'], 'No keep, and the default repairs the section instead of claiming no change.');
+
+        $partial = $wizard->inspect(['review.attention_every_changes_required' => 5]);
+        self::assertSame([], $partial['changes']);
+        self::assertSame(['review', 'prerequisite_required'], [$partial['next_actions'][0]['id'], $partial['next_actions'][0]['status']]);
+
+        $complete = $wizard->inspect(['review.attention_every_changes_required' => 3, 'review.reviewers' => 'preset', 'review.required_reviewers' => ['security']]);
+        self::assertSame(self::REVIEW_IDS, array_column($complete['changes'], 'id'), 'Even an answer equal to the default repairs the file.');
+        self::assertSame(['review' => ['required_reviewers' => ['security']]], $complete['changes'][0]['apply']['fragment']);
+        self::assertSame(['/review'], $complete['changes'][0]['apply']['remove']);
+        self::assertSame($config, file_get_contents($this->root . '/.agent-loop/init.json'));
+
+        self::assertSame('Replace the whole invalid review section of .agent-loop/init.json with the fragment; none of its current keys is kept.', $complete['changes'][0]['apply']['instruction']);
+
+        [$exit, , $stderr] = $this->runWizard(['--answers=' . $this->answersFile(['review.attention_every_changes_required' => ['action' => 'keep']]), '--format=json']);
+        self::assertSame(1, $exit);
+        self::assertStringContainsString('has no current value to keep (invalid_config)', $stderr);
+
+        // The requirement the invalid file may hold is not dropped by a default nobody chose.
+        $unchosen = ['review.attention_every_changes_required' => 3, 'review.reviewers' => 'preset', 'review.required_reviewers' => ['action' => 'recommended']];
+        [$exit, $stdout, $stderr] = $this->runWizard(['--answers=' . $this->answersFile($unchosen), '--format=json']);
+        self::assertSame([1, ''], [$exit, $stdout]);
+        self::assertStringContainsString('review.required_reviewers has no recommendation to take; give a value.', $stderr);
+        self::assertSame(['change'], array_column($wizard->next(array_diff_key($unchosen, ['review.required_reviewers' => true]) + $earlier)['step']['actions'], 'action'));
+    }
+
+    public function testVersionFourAnswersAreStillRead(): void
+    {
+        $this->writePhpProject();
+
+        [$exit, $stdout, $stderr] = $this->runWizard(['--answers=' . $this->answersFile(['prompting.language' => 'de'], 4), '--format=json']);
+
+        self::assertSame(0, $exit, $stderr);
+        $payload = json_decode($stdout, true, 512, JSON_THROW_ON_ERROR);
+        self::assertSame([5, ['prompting.language']], [$payload['version'], array_column($payload['changes'], 'id')]);
+    }
+
+    /**
+     * @param array<string, mixed> $config
+     * @return string the bytes written
+     */
+    private function writeConfig(array $config): string
+    {
+        if (!is_dir($this->root . '/.agent-loop')) {
+            mkdir($this->root . '/.agent-loop', 0o775, true);
+        }
+        $bytes = json_encode($config === [] ? new \stdClass() : $config, JSON_PRETTY_PRINT | JSON_THROW_ON_ERROR) . "\n";
+        file_put_contents($this->root . '/.agent-loop/init.json', $bytes);
+
+        return $bytes;
+    }
+
+    private function git(string ...$arguments): void
+    {
+        exec('git -C ' . escapeshellarg($this->root) . ' ' . implode(' ', array_map('escapeshellarg', $arguments)) . ' 2>&1', $output, $exit);
+        self::assertSame(0, $exit, implode("\n", $output));
     }
 
     /** @param list<string> $arguments */
