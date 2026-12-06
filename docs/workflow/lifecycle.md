@@ -508,7 +508,7 @@ because the next useful action is to repair implementation rather than re-run
 instead expose an executable deterministic action. The host should not infer
 that distinction by parsing error text.
 
-### Separate pre-review and acceptance validation (opt-in)
+### Separate pre-review and acceptance validation
 
 A Contract may declare an explicit pre-review list next to its `validation`
 (#1518, slice 1):
@@ -523,6 +523,13 @@ The flag is repeatable; an empty entry is refused. The Contract stores it as
 `pre_review_validation` only when declared, so a Contract without it keeps its
 exact bytes and behaviour. The approval card shows the pre-review commands
 separately from the acceptance commands (`subject.validation_policy`).
+
+A project may declare a default list as `contract.validation.pre_review` in
+`.agent-loop/init.json`; `workflow plan` copies it, as committed at the base,
+into a new Contract that passes neither `--pre-review-validation` nor
+`--no-pre-review-validation`. A later revision keeps the previous revision's
+list or opt-out unless one of the flags is passed. See
+[Declaring a project pre-review validation default](../reference/project-aware-init.md#declaring-a-project-pre-review-validation-default).
 
 When such a Contract is approved, the execution plan freezes both lists as
 `validation_policy: {pre_review, acceptance}`. Pre-review validation (and
