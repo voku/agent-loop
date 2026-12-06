@@ -226,6 +226,85 @@ final class HostFinishFindingIdContractTest extends TestCase
 
 
     /**
+     * #1535: the agent-loop-learning-boundary capture example omitted --session, so the
+     * Finding got a manual:<id> session that finish refused (GH-1497). Runs the documented
+     * commands through the binary; the lineage check itself stays strict.
+     */
+    public function testDocumentedCaptureWithRunSessionCanBeRecordedAndCaptureWithoutItIsRefused(): void
+    {
+        [$run, $session, $reviewSha256] = $this->prepareReview('FINISH-1535');
+        // The Learning CLI resolves a root only once it has the layout `init` scaffolds.
+        if (!is_dir($this->root . '/.agent-loop/learning/findings')) {
+            mkdir($this->root . '/.agent-loop/learning/findings', 0o775, true);
+        }
+
+        $status = $this->runBinary(['workflow', 'status', 'FINISH-1535', '--format=json']);
+        $sessionId = json_decode($status['stdout'], true, 512, JSON_THROW_ON_ERROR)['manifest']['references']['session']['session_id'] ?? null;
+        self::assertSame($session->id, $sessionId, $status['stdout'] . $status['stderr']);
+
+        $withoutSession = $this->captureAndValidate([]);
+        $refused = $this->finishJson('FINISH-1535', [
+            '--reviewed-report-sha256', $reviewSha256,
+            '--learning', 'findings_recorded',
+            '--by', 'fixture-reviewer',
+            '--finding', $withoutSession,
+        ]);
+        self::assertSame(1, $refused['exit']);
+        self::assertSame('refused', $refused['payload']['mutation_status'] ?? null);
+        self::assertStringContainsString(
+            'does not belong to the governed task/session lineage',
+            (string) ($refused['payload']['error']['message'] ?? ''),
+        );
+
+        $withSession = $this->captureAndValidate(['--session', $sessionId]);
+        $recorded = $this->finishJson('FINISH-1535', [
+            '--reviewed-report-sha256', $reviewSha256,
+            '--learning', 'findings_recorded',
+            '--by', 'fixture-reviewer',
+            '--finding', $withSession,
+        ]);
+        self::assertSame(0, $recorded['exit'], json_encode($recorded['payload'], JSON_THROW_ON_ERROR));
+        self::assertTrue($recorded['payload']['complete'] ?? false);
+
+        $decision = (new RunLearningDecisionStore($this->root . '/.agent-loop/learning'))->find($run->runId);
+        self::assertNotNull($decision);
+        self::assertSame('findings_recorded', $decision->decision->value);
+        self::assertSame([$withSession], $decision->findingIds);
+    }
+
+    /**
+     * #1483: `workflow learn --finding` recorded any Finding id without the task/session lineage check
+     * that `finish` enforces. Both entry points now share one check.
+     */
+    public function testWorkflowLearnEnforcesTheSameFindingLineageAsFinish(): void
+    {
+        [$run, $session] = $this->prepareReview('FINISH-1535');
+        if (!is_dir($this->root . '/.agent-loop/learning/findings')) {
+            mkdir($this->root . '/.agent-loop/learning/findings', 0o775, true);
+        }
+        $decisions = new RunLearningDecisionStore($this->root . '/.agent-loop/learning');
+
+        $foreign = $this->createFindings($run, $session, 1, 'FOREIGN-1483')[0];
+        foreach (['missing' => 'finding.2026-01-01.000000', 'manual session' => $this->captureAndValidate([]), 'foreign task' => $foreign] as $case => $findingId) {
+            $refused = $this->runBinary(['workflow', 'learn', 'FINISH-1535', '--finding', $findingId, '--by', 'fixture-reviewer']);
+            self::assertSame(1, $refused['exit'], $case . ': ' . $refused['stdout']);
+            self::assertMatchesRegularExpression(
+                '/not a validated Finding in the active Learning root|does not belong to the governed task\/session lineage/',
+                $refused['stderr'],
+                $case,
+            );
+            self::assertNull($decisions->find($run->runId), $case . ' must record no decision');
+        }
+
+        $own = $this->captureAndValidate(['--session', $session->id]);
+        $recorded = $this->runBinary(['workflow', 'learn', 'FINISH-1535', '--finding', $own, '--by', 'fixture-reviewer']);
+        self::assertSame(0, $recorded['exit'], $recorded['stdout'] . $recorded['stderr']);
+        $decision = (new RunLearningDecisionStore($this->root . '/.agent-loop/learning'))->find($run->runId);
+        self::assertNotNull($decision);
+        self::assertSame([$own], $decision->findingIds);
+    }
+
+    /**
      * T10 run R7 (#1123): Loop accepted the task id OBS-5E1F07, but the Learning
      * owner refused its Finding at the final decision ("missing task references").
      */
@@ -323,6 +402,61 @@ final class HostFinishFindingIdContractTest extends TestCase
         sort($ids, SORT_STRING);
 
         return $ids;
+    }
+
+    /** @param list<string> $sessionOption */
+    private function captureAndValidate(array $sessionOption): string
+    {
+        $capture = $this->runBinary([
+            'learn', 'capture',
+            '--task', 'FINISH-1535',
+            ...$sessionOption,
+            '--by', 'fixture-agent',
+            '--observation', 'A reusable lesson surfaced during the Run.',
+            '--hypothesis', 'It will recur in later Runs.',
+            '--evidence', 'Observed in the fixture Run.',
+        ]);
+        self::assertSame(0, $capture['exit'], $capture['stdout'] . $capture['stderr']);
+        $id = json_decode($capture['stdout'], true, 512, JSON_THROW_ON_ERROR)['id'] ?? null;
+        self::assertIsString($id);
+
+        $validate = $this->runBinary([
+            'learn', 'finding-transition', $id, 'validated',
+            '--by', 'fixture-human',
+            '--conclusion', 'The lesson is confirmed by the fixture Run.',
+        ]);
+        self::assertSame(0, $validate['exit'], $validate['stdout'] . $validate['stderr']);
+
+        return $id;
+    }
+
+    /**
+     * @param list<string> $args
+     * @return array{exit: int, stdout: string, stderr: string}
+     */
+    private function runBinary(array $args): array
+    {
+        $pipes = [];
+        $process = proc_open(
+            [PHP_BINARY, '-d', 'error_reporting=24575', dirname(__DIR__) . '/bin/agent-loop', ...$args],
+            [0 => ['pipe', 'r'], 1 => ['pipe', 'w'], 2 => ['pipe', 'w']],
+            $pipes,
+            $this->root,
+        );
+        if (!is_resource($process)) {
+            throw new RuntimeException('Unable to start agent-loop binary.');
+        }
+        fclose($pipes[0]);
+        $stdout = stream_get_contents($pipes[1]);
+        $stderr = stream_get_contents($pipes[2]);
+        fclose($pipes[1]);
+        fclose($pipes[2]);
+
+        return [
+            'exit' => proc_close($process),
+            'stdout' => is_string($stdout) ? $stdout : '',
+            'stderr' => is_string($stderr) ? $stderr : '',
+        ];
     }
 
     /**

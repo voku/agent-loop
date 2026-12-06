@@ -12,6 +12,7 @@ use RecursiveIteratorIterator;
 use RuntimeException;
 use voku\AgentLoop\Dispatcher;
 use voku\AgentLoop\ProjectLayout;
+use voku\AgentLoop\Run\RunManifest;
 use voku\AgentLoop\Tests\Support\ManualProfileLifecycleFixture;
 use voku\AgentLoop\Workflow\ContractSurface;
 use voku\AgentLoop\Workflow\HostFrontDoorCommand;
@@ -255,6 +256,53 @@ final class ContractSurfacesTest extends TestCase
         ], $hints);
     }
 
+    public function testTaskHintsFollowTheContractGatingAndAManifestOffersThemOnlyWhenComplete(): void
+    {
+        $this->plan('--surface', 'cli');
+        self::assertSame([], ContractSurface::developerHintsForTask($this->root, self::TASK), 'a candidate Contract offers none');
+
+        self::assertSame(0, $this->dispatch(['agent-loop', 'workflow', 'approve', self::TASK, '--revision', '1', '--by', 'lars']), 'approve');
+        $hints = ContractSurface::developerHintsForTask($this->root, self::TASK);
+        self::assertSame(ContractSurface::developerHints((new TaskContractStore($this->root))->load(self::TASK)), $hints);
+        self::assertSame('cli', $hints[0]['surface'] ?? null);
+
+        self::assertSame($hints, ContractSurface::developerHintsForManifest($this->root, $this->manifest('complete')));
+        foreach (['incomplete', 'ready_to_close', 'blocked', 'retired', 'an-unknown-state'] as $state) {
+            self::assertSame([], ContractSurface::developerHintsForManifest($this->root, $this->manifest($state)), $state);
+        }
+        self::assertSame([], ContractSurface::developerHintsForTask($this->root, 'GH-9999'), 'no Contract, no hints');
+    }
+
+    public function testARejectedOrRetiredContractOffersNoTaskHints(): void
+    {
+        $this->plan('--surface', 'cli');
+        self::assertSame(0, $this->dispatch(['agent-loop', 'workflow', 'reject', self::TASK, '--revision', '1', '--by', 'lars', '--reason', 'Not this work.']), 'reject');
+        self::assertSame([], ContractSurface::developerHintsForTask($this->root, self::TASK), 'rejected');
+
+        self::assertSame(0, $this->dispatch(['agent-loop', 'workflow', 'retire', self::TASK, '--revision', '1', '--status', 'abandoned', '--by', 'lars', '--reason', 'Dropped.']), 'retire');
+        self::assertTrue((new TaskContractStore($this->root))->load(self::TASK)->isRetired());
+        self::assertSame([], ContractSurface::developerHintsForTask($this->root, self::TASK), 'retired');
+        self::assertSame([], ContractSurface::developerHintsForManifest($this->root, $this->manifest('complete')));
+    }
+
+    public function testAMissingContractOffersNoHintsAndAnUnreadableOneThrows(): void
+    {
+        self::assertSame([], ContractSurface::developerHintsForTask($this->root, self::TASK));
+        self::assertSame([], ContractSurface::developerHintsForManifest($this->root, $this->manifest('complete')));
+
+        $this->plan('--surface', 'cli');
+        self::assertSame(0, $this->dispatch(['agent-loop', 'workflow', 'approve', self::TASK, '--revision', '1', '--by', 'lars']), 'approve');
+        $files = glob($this->root . '/.agent-loop/contracts/' . self::TASK . '/contract.json');
+        self::assertIsArray($files);
+        self::assertCount(1, $files);
+        file_put_contents($files[0], '{not json');
+
+        self::assertSame([], ContractSurface::developerHintsForManifest($this->root, $this->manifest('running')));
+        $this->expectException(RuntimeException::class);
+        $this->expectExceptionMessage('Invalid Contract JSON');
+        ContractSurface::developerHintsForTask($this->root, self::TASK);
+    }
+
     #[Group('slow')]
     public function testACompleteFinishAddsAdvisoryHintsWithoutChangingItsRouting(): void
     {
@@ -308,6 +356,11 @@ final class ContractSurfacesTest extends TestCase
         self::assertTrue((new TaskContractStore($this->root))->load(self::TASK)->isRetired());
         $retired = $this->finishJson([]);
         self::assertArrayNotHasKey('developer_hints', $retired);
+    }
+
+    private function manifest(string $state): RunManifest
+    {
+        return new RunManifest(self::TASK, 'run:' . self::TASK . ':test', 'governed', $state, [], [], 'none');
     }
 
     /**

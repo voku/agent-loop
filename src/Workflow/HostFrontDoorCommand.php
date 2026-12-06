@@ -212,24 +212,19 @@ final readonly class HostFrontDoorCommand
     }
 
     /**
-     * The advisory hints for a complete finish of an approved, unretired Contract with declared surfaces.
-     * They name no reviewer, stage, blocker or Learning input, and nothing runs their entry points.
+     * The advisory hints for a complete finish. They name no reviewer, stage, blocker or Learning input,
+     * and nothing runs their entry points.
      *
      * @return list<array{surface: string, activity: string, entry_points: list<string>, authority: 'advisory'}>
      */
     private function developerHints(string $taskId): array
     {
         try {
-            $contract = (new TaskContractStore($this->rootPath))->load($taskId);
+            return ContractSurface::developerHintsForTask($this->rootPath, $taskId);
         } catch (Throwable) {
             // Hints are advisory; an unreadable Contract only means none are offered.
             return [];
         }
-        if ($contract->status !== TaskContract::APPROVED || $contract->isRetired()) {
-            return [];
-        }
-
-        return ContractSurface::developerHints($contract);
     }
 
     /** Whether `$exception` is agent-session's unreadable-metadata refusal, which run() turns into its repair. */

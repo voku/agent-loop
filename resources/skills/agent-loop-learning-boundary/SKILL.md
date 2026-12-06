@@ -45,10 +45,12 @@ Findings are **not** durable memory. A Run learning close-out records what happe
    ```
 3. **Evaluate Reusable Learning, Then Record the Decision:** Before choosing the Learning disposition, decide whether the run exposed an evidence-backed reusable lesson. Finding creation stays sparse, but this evaluation is not optional.
    - First read the observations that passing reviews recorded: `review_observations` in `vendor/bin/agent-loop pipeline status <task-id> --format=json`, also projected under `learning_disposition` in the `finish` JSON. While any exist, `no_durable_learning` is refused: capture the reusable ones as Findings and/or link the issue that tracks the rest with a follow-up reference.
-   - Reusable lesson: capture it through the Learning owner, then reference the resulting Finding:
+   - Reusable lesson: capture it through the Learning owner with the governed Run's session, then reference the resulting Finding. `finish` and `workflow learn` accept only a validated Finding whose task and session match the Run; without `--session` the owner stores `manual:<finding-id>` and both refuse the Finding for this Run. A captured Finding stays a candidate until a human validates it; when the human's validated conclusion is already known at finish time, `finish` records it with the Run's session instead, from one aligned set of `--finding-observation`, `--finding-hypothesis`, `--finding-conclusion`, `--finding-confidence` and `--finding-sensitivity`.
      ```bash
+     vendor/bin/agent-loop workflow status <task-id> --format=json  # session id: manifest.references.session.session_id
      vendor/bin/agent-loop learn capture \
        --task <task-id> \
+       --session <session-id> \
        --by <actor> \
        --observation "<what happened>" \
        --hypothesis "<why it happened>" \
