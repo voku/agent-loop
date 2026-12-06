@@ -61,7 +61,8 @@ final class DecisionExplanationTextRenderer
             $out[] = '';
         }
         array_push($out, ...TerminalText::wrap($w->text('foot'), $width));
-        $out[] = $w->text('explanation.digest') . ': ' . $explanation->digest();
+        // Over-wide, the digest moves below its label and splits only by width, so its lines join back to it.
+        array_push($out, ...TerminalText::wrap($w->text('explanation.digest') . ': ' . $explanation->digest(), $width));
 
         return implode("\n", array_map(rtrim(...), $out)) . "\n";
     }
@@ -87,13 +88,13 @@ final class DecisionExplanationTextRenderer
         $lines = $this->rule($w->text('authority.label'), $width);
         $pending = $binding->pendingView();
         if ($pending === null) {
-            $lines[] = $w->text('authority.none');
+            array_push($lines, ...TerminalText::wrap($w->text('authority.none'), $width));
 
             return $lines;
         }
         $card = $binding->cardView();
         if ($card === null) {
-            $lines[] = $w->text('authority.action') . ': ' . TerminalText::line($pending->text('action'));
+            array_push($lines, ...TerminalText::wrap($w->text('authority.action') . ': ' . TerminalText::line($pending->text('action')), $width));
 
             return $lines;
         }
@@ -228,7 +229,7 @@ final class DecisionExplanationTextRenderer
             }
             $lines[] = $w->text('diagram.source') . ':';
             foreach (explode("\n", TerminalText::sanitize($diagram->source)) as $line) {
-                $lines[] = self::ITEM . $line;
+                array_push($lines, ...$this->sourceLine($line, $width));
             }
 
             return $lines;
@@ -288,12 +289,23 @@ final class DecisionExplanationTextRenderer
         return TerminalText::wrap('- ' . $text, $width, self::ITEM, self::HANG);
     }
 
+    /** @return list<string> a source line as written; only an over-wide one is wrapped, keeping its indent */
+    private function sourceLine(string $line, int $width): array
+    {
+        if (TerminalText::width(self::ITEM . $line) <= $width) {
+            return [self::ITEM . $line];
+        }
+        $indent = self::ITEM . str_repeat(' ', strlen($line) - strlen(ltrim($line, ' ')));
+
+        return TerminalText::wrap(ltrim($line, ' '), $width, $indent, $indent . self::ITEM);
+    }
+
     /** @return list<string> */
     private function rule(string $label, int $width): array
     {
-        $label = '-- ' . $label . ' ';
-        $fill = $width - TerminalText::width($label);
+        $rule = '-- ' . $label . ' ';
+        $fill = $width - TerminalText::width($rule);
 
-        return $fill > 0 ? [$label . str_repeat('-', min($fill, 20))] : TerminalText::wrap('-- ' . trim($label, ' -') . ' --', $width);
+        return $fill > 0 ? [$rule . str_repeat('-', min($fill, 20))] : TerminalText::wrap('-- ' . $label, $width, '', '   ');
     }
 }

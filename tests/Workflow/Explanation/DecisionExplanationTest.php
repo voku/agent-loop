@@ -8,6 +8,7 @@ use PHPUnit\Framework\TestCase;
 use voku\AgentLoop\Workflow\Explanation\DecisionBinding;
 use voku\AgentLoop\Workflow\Explanation\DecisionExplanation;
 use voku\AgentLoop\Workflow\Explanation\DecisionExplanationInvalid;
+use voku\AgentLoop\Workflow\Explanation\DecisionExplanationTextRenderer;
 
 final class DecisionExplanationTest extends TestCase
 {
@@ -130,6 +131,47 @@ final class DecisionExplanationTest extends TestCase
         );
     }
 
+    public function testNarrowTextKeepsEveryLineWithinTheWidthAndTheDigestAndSourceRecoverable(): void
+    {
+        $token = str_repeat('x', 70);
+        $label = '決定は人間が行い、エージェントは説明だけを書く。根拠を確認してください';
+        $source = "flowchart LR\n  click a {$token}\n    a[\"{$label}\"] --> b";
+        $explanation = DecisionExplanation::fromArray(self::document([['kind' => 'diagram', 'title' => 'D', 'mermaid' => $source]]));
+        self::assertFalse($explanation->diagrams[0]->isValid());
+
+        $lines = self::textLines($explanation, 40);
+
+        foreach ($lines as $line) {
+            self::assertLessThanOrEqual(40, mb_strwidth($line, 'UTF-8'), $line);
+        }
+        $digestLabel = array_search('Explanation:', $lines, true);
+        self::assertIsInt($digestLabel, 'an over-wide digest moves below its label');
+        self::assertSame($explanation->digest(), implode('', array_slice($lines, $digestLabel + 1)));
+
+        $sourceStart = array_search('Mermaid source:', $lines, true);
+        self::assertIsInt($sourceStart);
+        $sourceLines = array_slice($lines, $sourceStart + 1, array_search('Explanation:', $lines, true) - $sourceStart - 1);
+        self::assertSame('  flowchart LR', $sourceLines[0], 'a line that fits is kept as written');
+        self::assertStringStartsWith('    click a', $sourceLines[1], 'a wrapped line keeps its indent');
+        self::assertStringContainsString($token, str_replace(' ', '', implode('', $sourceLines)));
+        self::assertStringContainsString($label, str_replace(' ', '', implode('', $sourceLines)));
+        self::assertStringStartsWith('      a["', $sourceLines[array_key_last(array_filter($sourceLines, static fn (string $line): bool => str_contains($line, 'a["')))]);
+    }
+
+    public function testSectionLabelWiderThanTheWidthWrapsByWordsUnderOneRule(): void
+    {
+        $explanation = DecisionExplanation::fromArray(self::document([self::alternatives()]));
+
+        $narrow = self::textLines($explanation, 40);
+        self::assertContains('-- Agent explanation · not', $narrow);
+        self::assertContains('   authoritative · check the evidence', $narrow);
+        self::assertSame([], array_values(array_filter($narrow, static fn (string $line): bool => str_starts_with($line, '·') || str_ends_with($line, ' --'))));
+
+        $default = self::textLines($explanation, 80);
+        self::assertContains('-- Agent explanation · not authoritative · check the evidence ' . str_repeat('-', 18), $default);
+        self::assertContains('-- Authoritative · from agent-loop when this view was generated ' . str_repeat('-', 16), $default);
+    }
+
     /** @return array<string, mixed> */
     private static function alternatives(): array
     {
@@ -137,6 +179,14 @@ final class DecisionExplanationTest extends TestCase
             ['id' => 'a', 'label' => 'A', 'summary' => 'First.'],
             ['id' => 'b', 'label' => 'B', 'summary' => 'Second.'],
         ]];
+    }
+
+    /** @return list<string> */
+    private static function textLines(DecisionExplanation $explanation, int $width): array
+    {
+        $text = (new DecisionExplanationTextRenderer(null))->render('T-1', $explanation, DecisionBinding::resolve(null, null), $width);
+
+        return explode("\n", rtrim($text, "\n"));
     }
 
     /**
