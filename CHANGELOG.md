@@ -1,13 +1,5 @@
 ## [Unreleased]
 
-### Fixed
-
-- A failed final `verify` no longer repairs source automatically (#1528, corrective for 0.21.12, which ships the focused pre-review default). A failed validation establishes failure, not its cause, so every failed `verify` of a plan with a frozen validation policy now stops with `runner_failed` Attention on the exact Run, candidate and attempt instead of returning to `build` for an ordinary non-zero exit. A human retries validation on the unchanged candidate (its reviews stay valid), authorizes exactly one source repair with the new `workflow attention … --repair`, or retires the Run. Successful `verify`, the pre-review repair loops and their `MAX_VALIDATION_FAILURES` cap are unchanged; the execution plan schema is unchanged.
-  - The Attention resolution records `route: repair` only for an authorized repair; resolutions without it load as before and resume the stopped stage. `--repair` is refused before recording unless the pending Attention is this attempt's failed `verify` of the current candidate. An interrupted resolution completes with its recorded route; a call with another route is refused as `ATTENTION_RESOLUTION_STALE`, and an invalid recorded route never grants a repair.
-  - The `execution_attention` card for such a failure offers `fix_then_resolve` (retry), the new `authorize_repair` and `retire_run`, and its subject adds `repair_stage_id`. `WorkflowHumanDecisionService::resolveAttention()` takes an optional `$route`.
-  - The Attention message lists the failing command, exit code and bounded output tail before the consistency output, strips control characters from command output and marks it as untrusted. The authorized repair's build prompt receives that failure evidence.
-  - A FAILED `verify` result is never accepted as an automatic repair any more; it raises Attention.
-
 ### Changed
 
 - The published-consumer onboarding check installs the published 0.21.12 instead of 0.21.3 (#1530). It expects exit 2 from `enter` on an unapproved Contract revision, as #1482 defines for a pending human decision; every other step keeps its expected exit code and `next_action_kind`.
@@ -16,6 +8,12 @@
 
 ### Fixed
 
+- A failed final `verify` no longer repairs source automatically (#1528, corrective for 0.21.12, which ships the focused pre-review default). A failed validation establishes failure, not its cause, so every failed `verify` of a plan with a frozen validation policy now stops with `runner_failed` Attention on the exact Run, candidate and attempt instead of returning to `build` for an ordinary non-zero exit. A human retries validation on the unchanged candidate (its reviews stay valid), authorizes exactly one source repair with the new `workflow attention … --repair`, or retires the Run. Successful `verify`, the pre-review repair loops and their `MAX_VALIDATION_FAILURES` cap are unchanged; the execution plan schema is unchanged.
+  - The Attention resolution records `route: repair` only for an authorized repair; resolutions without it load as before and resume the stopped stage. `--repair` is refused before recording unless the pending Attention is this attempt's failed `verify` of the current candidate. An interrupted resolution completes with its recorded route; a call with another route is refused as `ATTENTION_RESOLUTION_STALE`, and an invalid recorded route never grants a repair.
+  - The `execution_attention` card for such a failure offers `fix_then_resolve` (retry), the new `authorize_repair` and `retire_run`, and its subject adds `repair_stage_id`. `WorkflowHumanDecisionService::resolveAttention()` takes an optional `$route`.
+  - The Attention message lists the failing command, exit code and bounded output tail before the consistency output, strips control characters from command output and marks it as untrusted. The authorized repair's build prompt receives that failure evidence.
+  - A FAILED `verify` result is never accepted as an automatic repair any more; it raises Attention.
+  - Stage prompts and the Contract approval text no longer say a failed `verify` returns to `build`; they say it stops for a human decision.
 - The agent-map refresh Git hook now also refreshes after a merge or checkout that changed only `.agent-loop/init.json`, or only the PHPStan configuration file that `map.phpstan_config` names when its name does not end in `.neon` or `.neon.dist` (#1403). Before, both cases exited before refresh and left the map built with the old configuration. The declared path is read only when `init.json` mentions `phpstan_config`, through the same validation as the refresh; an undeclared, missing or invalid value adds nothing and never fails the Git operation.
 
 ## [0.21.12] - 2026-12-06
