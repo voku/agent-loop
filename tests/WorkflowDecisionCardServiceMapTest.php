@@ -69,6 +69,7 @@ final class WorkflowDecisionCardServiceMapTest extends TestCase
         'answer_then_resolve' => [self::SERVICE, 'resolveAttention'],
         'resolve_to_rework' => [self::SERVICE, 'resolveAttention'],
         'fix_then_resolve' => [self::SERVICE, 'resolveAttention'],
+        'authorize_repair' => [self::SERVICE, 'resolveAttention'],
         'resolve' => [self::SERVICE, 'resolveAttention'],
         // risk_acceptance
         'accept_risk' => [self::SERVICE, 'acceptRiskAndClose'],
@@ -109,6 +110,7 @@ final class WorkflowDecisionCardServiceMapTest extends TestCase
         'answer_then_resolve' => [self::ATTENTION, ['--response']],
         'resolve_to_rework' => [self::ATTENTION, ['--response']],
         'fix_then_resolve' => [self::ATTENTION, ['--response']],
+        'authorize_repair' => [self::ATTENTION + ['--repair' => 'route'], ['--response']],
         'resolve' => [self::ATTENTION, ['--response']],
         'accept_risk' => [['--status' => null, '--accept-risk' => 'reason', '--accept-risk-by' => 'acceptedBy'], []],
         'replan' => [self::PLAN + ['--replan-rejected' => 'replanRejectedRevision'], []],
@@ -425,6 +427,7 @@ final class WorkflowDecisionCardServiceMapTest extends TestCase
                 static fn (string $kind): array => ['execution_attention', $attention, ['attention_kind' => $kind, 'stage_id' => 'build', 'resumes_stage_id' => 'build', 'run_id' => 'run:T-1:0000000000000000']],
                 ['clarification_required', 'review_changes_required', 'runner_failed', 'validation_failed'],
             ),
+            ['execution_attention', $attention, ['attention_kind' => 'runner_failed', 'stage_id' => 'verify', 'resumes_stage_id' => 'verify', 'repair_stage_id' => 'build', 'run_id' => 'run:T-1:0000000000000000']],
         ] as [$type, $action, $subject]) {
             $built[] = [$type, $factory->forDecision($type, 'T-1', $action, $subject)];
         }

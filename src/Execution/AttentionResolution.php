@@ -8,6 +8,9 @@ use InvalidArgumentException;
 
 final readonly class AttentionResolution
 {
+    /** The only recorded route: the human authorized one source-repair transition instead of a retry (#1528). */
+    public const string ROUTE_REPAIR = 'repair';
+
     public string $attentionId;
     public string $taskId;
     public string $runId;
@@ -28,6 +31,7 @@ final readonly class AttentionResolution
         string $resolvedAt,
         public ?string $response = null,
         public ?AttentionKind $attentionKind = null,
+        public ?string $route = null,
     ) {
         $this->attentionId = trim($attentionId);
         $this->taskId = trim($taskId);
@@ -46,6 +50,9 @@ final readonly class AttentionResolution
         if ($response !== null && (trim($response) === '' || strlen($response) > 4000)) {
             throw new InvalidArgumentException('Attention response must be non-empty and at most 4000 bytes.');
         }
+        if ($route !== null && $route !== self::ROUTE_REPAIR) {
+            throw new InvalidArgumentException('Attention resolution route must be absent or "repair".');
+        }
         if (preg_match('/^sha256:[a-f0-9]{64}$/', $this->executionPlanDigest) !== 1) {
             throw new InvalidArgumentException('Attention resolution requires an execution-plan sha256 digest.');
         }
@@ -53,7 +60,8 @@ final readonly class AttentionResolution
 
     /**
      * `attention_kind` is written only when known; a resolution recorded before
-     * the kind was kept has none and still loads.
+     * the kind was kept has none and still loads. `route` is written only for an
+     * authorized repair; a resolution without it resumes the stopped stage.
      *
      * @return array<string, int|string|null>
      */
@@ -75,6 +83,9 @@ final readonly class AttentionResolution
         ];
         if ($this->attentionKind !== null) {
             $data['attention_kind'] = $this->attentionKind->value;
+        }
+        if ($this->route !== null) {
+            $data['route'] = $this->route;
         }
 
         return $data;
