@@ -130,14 +130,25 @@ final readonly class EffectiveReviewPolicy
     /** @return list<string> the review stages the plan will run, in order (hardened's independent verification is no review) */
     public function reviewStageIds(): array
     {
+        return self::reviewStages($this->profile->roles, $this->profile->stages);
+    }
+
+    /**
+     * @param list<ExecutionRole>  $roles
+     * @param list<ExecutionStage> $stages
+     *
+     * @return list<string> the stages of $stages whose role reviews, in order
+     */
+    public static function reviewStages(array $roles, array $stages): array
+    {
         $reviewing = [];
-        foreach ($this->profile->roles as $role) {
+        foreach ($roles as $role) {
             if (in_array('review', $role->requiredCapabilities, true) || in_array('architecture-review', $role->requiredCapabilities, true)) {
                 $reviewing[$role->id] = true;
             }
         }
         $ids = [];
-        foreach ($this->profile->stages as $stage) {
+        foreach ($stages as $stage) {
             if ($stage->kind === ExecutionStageKind::AGENT && !$stage->mayMutate && isset($reviewing[$stage->roleId ?? ''])) {
                 $ids[] = $stage->id;
             }

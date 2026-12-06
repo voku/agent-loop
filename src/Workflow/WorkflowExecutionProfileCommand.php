@@ -7,6 +7,9 @@ namespace voku\AgentLoop\Workflow;
 use InvalidArgumentException;
 use Throwable;
 use voku\AgentLoop\Execution\EffectiveReviewPolicy;
+use voku\AgentLoop\Execution\ExecutionPlanStore;
+use voku\AgentLoop\Execution\ExecutionStateStore;
+use voku\AgentLoop\Run\GovernedRunStore;
 use voku\AgentLoop\Execution\ExecutionProfileName;
 use voku\AgentLoop\Execution\ExecutionProfileSelectionStore;
 
@@ -24,6 +27,24 @@ final readonly class WorkflowExecutionProfileCommand
             $tokens = array_slice($args, 1);
             if ($tokens === []) {
                 $contract = (new TaskContractStore($this->rootPath))->load($taskId);
+                // Only a Run of this revision (a continued one included) has fixed what runs; an older Run's plan
+                // is replaced by the next enter, so the current selection is reported instead.
+                $run = (new GovernedRunStore($this->rootPath))->findForContract($contract);
+                $plan = (new ExecutionPlanStore($this->rootPath))->find($taskId);
+                if ($run !== null && $plan !== null && $plan->isBoundToRun($run)) {
+                    // The Run has fixed its plan: report what runs, not what a fresh selection would compile.
+                    echo $plan->profile->value . "\n";
+                    if ($plan->reviewers !== null || $plan->requiredReviewers !== null || $plan->reviewAttentionInterval !== null) {
+                        $this->printReview(
+                            EffectiveReviewPolicy::reviewStages($plan->roles, $plan->stages),
+                            'the execution plan of ' . $run->runId,
+                            $plan->requiredReviewers,
+                            $plan->reviewAttentionInterval,
+                        );
+                    }
+
+                    return 0;
+                }
                 $policy = EffectiveReviewPolicy::resolve($this->rootPath, $contract);
                 echo $policy->profile->name->value . "\n";
                 // A project on the presets keeps the bare profile name; a configured policy shows what will run.
@@ -82,13 +103,24 @@ final readonly class WorkflowExecutionProfileCommand
     /** What the execution plan will freeze, so the selection is checked before the Run exists. */
     private function printEffectiveReview(EffectiveReviewPolicy $policy): void
     {
-        $stages = $policy->reviewStageIds();
+        $this->printReview($policy->reviewStageIds(), 'reviewers from ' . $policy->reviewersSource, $policy->requiredReviewers, $policy->reviewAttentionInterval);
+    }
+
+    /**
+     * @param list<string>      $stages
+     * @param list<string>|null $required
+     */
+    private function printReview(array $stages, string $source, ?array $required, ?int $interval): void
+    {
         echo sprintf(
-            "Review stages: %s (reviewers from %s)\nRequired reviewers: %s\nReview budget: %s\n",
+            "Review stages: %s (%s)\nRequired reviewers: %s\nReview budget: %s\n",
             $stages === [] ? 'none' : implode(' -> ', $stages),
-            $policy->reviewersSource,
-            $policy->requiredReviewers === null ? 'none' : implode(', ', $policy->requiredReviewers),
-            $policy->reviewAttentionInterval === null ? 'not configured' : 'human Attention after every ' . $policy->reviewAttentionInterval . ' CHANGES_REQUIRED',
+            $source,
+            $required === null ? 'none' : implode(', ', $required),
+            // A plan without a frozen budget runs the default one.
+            $interval === null
+                ? 'default (' . ExecutionStateStore::MAX_REVIEW_ROUNDS . ')'
+                : 'human Attention after every ' . $interval . ' CHANGES_REQUIRED',
         );
     }
 }
