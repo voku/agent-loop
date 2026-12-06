@@ -52,6 +52,9 @@ final readonly class WorkflowPlanCommand
             if ($options['scopeOnly'] && $existing === null) {
                 throw new RuntimeException('--add-scope requires an existing Contract to supersede.');
             }
+            if ($options['clearSurfaces'] && $existing === null) {
+                throw new RuntimeException('--clear-surfaces requires an existing Contract revision; a new Contract has no surfaces to clear.');
+            }
 
             $activeSession = $existing !== null ? $this->activeSession($taskId->value) : null;
             if ($activeSession !== null && !$options['supersede']) {
@@ -540,11 +543,12 @@ final readonly class WorkflowPlanCommand
     }
 
     /**
-     * The surfaces of a new revision (#1492). A scope-only amendment and a --supersede that names no
-     * surface keep the existing ones; --surface replaces them and --clear-surfaces removes them. Either
-     * change makes an unapproved candidate whose card shows it; only an unchanged list can be carried.
+     * The surfaces of a new revision (#1492). Like the pre-review list (#1518), a revision that names no
+     * surface keeps the existing ones, with or without --supersede; --surface replaces them and
+     * --clear-surfaces removes them. Either change makes an unapproved candidate whose card shows it;
+     * only an unchanged list can be carried.
      *
-     * @param array{scopeOnly: bool, supersede: bool, surfaces: list<string>, clearSurfaces: bool} $options
+     * @param array{scopeOnly: bool, surfaces: list<string>, clearSurfaces: bool} $options
      * @return list<string>
      */
     private static function revisedSurfaces(TaskContract $existing, array $options): array
@@ -552,7 +556,7 @@ final readonly class WorkflowPlanCommand
         if ($options['clearSurfaces']) {
             return [];
         }
-        if ($options['scopeOnly'] || ($options['supersede'] && $options['surfaces'] === [])) {
+        if ($options['scopeOnly'] || $options['surfaces'] === []) {
             return $existing->surfaces;
         }
 
@@ -804,9 +808,6 @@ final readonly class WorkflowPlanCommand
             if ($validation === []) {
                 throw new InvalidArgumentException('--validation is required.');
             }
-        }
-        if ($clearSurfaces && !$supersede) {
-            throw new InvalidArgumentException('--clear-surfaces requires --supersede.');
         }
         if ($clearSurfaces && $surfaces !== []) {
             throw new InvalidArgumentException('--clear-surfaces removes every surface; do not combine it with --surface.');

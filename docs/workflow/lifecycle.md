@@ -166,10 +166,10 @@ touches: `ui`, `public_api`, `cli`, `auth`, `data_query`, `config`, `library`,
 Contract is written. The Contract stores them in that canonical order and has no
 `surfaces` key when none are declared, so existing Contracts are unchanged.
 
-A `--supersede` revision that passes no `--surface` keeps the existing
-surfaces. Passing `--surface` replaces them, and `--clear-surfaces` removes them;
-`--clear-surfaces` requires `--supersede` and is refused with `--surface` or
-`--add-scope`. Either change makes an unapproved candidate revision: added and
+A revision that passes no `--surface` keeps the existing surfaces, with or
+without `--supersede`, the same way it keeps the pre-review list. Passing
+`--surface` replaces them, and `--clear-surfaces` removes them; `--clear-surfaces`
+is refused on a new Contract and with `--surface` or `--add-scope`. Either change makes an unapproved candidate revision: added and
 removed surfaces appear in the approval card's `why_now`, and the card shows the
 declared surfaces (`subject.surfaces`, and a `Surfaces:` text line). A scope-only
 `--add-scope` amendment refuses `--surface` and keeps the existing surfaces.

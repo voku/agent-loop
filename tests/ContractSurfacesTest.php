@@ -104,19 +104,26 @@ final class ContractSurfacesTest extends TestCase
     }
 
     /**
-     * Supersession keeps surfaces unless they are explicitly replaced or cleared (#1492). Every outcome is an
-     * unapproved candidate; only an explicit change shows up as a Surfaces change on the card.
+     * A revision keeps surfaces unless they are explicitly replaced or cleared, with or without --supersede, as
+     * a revision keeps its pre-review list (#1492, #1518). Every outcome is an unapproved candidate; only an
+     * explicit change shows up as a Surfaces change on the card.
      *
      * @return iterable<string, array{0: list<string>, 1: list<string>, 2: list<string>, 3: list<string>}>
      */
     public static function supersessions(): iterable
     {
-        yield 'unchanged' => [['cli'], [], ['cli'], []];
-        yield 'added' => [[], ['--surface', 'auth'], ['auth'], ['Surfaces: + auth']];
-        yield 'added to existing' => [['cli'], ['--surface', 'cli', '--surface', 'auth'], ['cli', 'auth'], ['Surfaces: + auth']];
-        yield 'replaced' => [['cli'], ['--surface', 'ui'], ['ui'], ['Surfaces: + ui', 'Surfaces: - cli']];
-        yield 'removed' => [['cli', 'docs'], ['--clear-surfaces'], [], ['Surfaces: - cli', 'Surfaces: - docs']];
-        yield 'historical without surfaces' => [[], [], [], []];
+        $cases = [
+            'unchanged' => [['cli'], [], ['cli'], []],
+            'added' => [[], ['--surface', 'auth'], ['auth'], ['Surfaces: + auth']],
+            'added to existing' => [['cli'], ['--surface', 'cli', '--surface', 'auth'], ['cli', 'auth'], ['Surfaces: + auth']],
+            'replaced' => [['cli'], ['--surface', 'ui'], ['ui'], ['Surfaces: + ui', 'Surfaces: - cli']],
+            'removed' => [['cli', 'docs'], ['--clear-surfaces'], [], ['Surfaces: - cli', 'Surfaces: - docs']],
+            'historical without surfaces' => [[], [], [], []],
+        ];
+        foreach ($cases as $name => [$before, $arguments, $after, $changes]) {
+            yield 'supersede, ' . $name => [$before, ['--supersede', ...$arguments], $after, $changes];
+            yield 'plain revision, ' . $name => [$before, $arguments, $after, $changes];
+        }
     }
 
     /**
@@ -132,7 +139,7 @@ final class ContractSurfacesTest extends TestCase
         $contracts = new TaskContractStore($this->root);
         $contracts->approve(self::TASK, 'lars', 1);
 
-        $result = $this->planJson('--supersede', ...$arguments);
+        $result = $this->planJson(...$arguments);
 
         self::assertSame('decision_required', $result['next_action_kind']);
         $contract = $contracts->load(self::TASK);
@@ -151,10 +158,16 @@ final class ContractSurfacesTest extends TestCase
         }
     }
 
+    public function testClearSurfacesIsRefusedOnANewContractAndNothingIsWritten(): void
+    {
+        self::assertStringContainsString('a new Contract has no surfaces to clear', $this->planError('--clear-surfaces'));
+
+        self::assertNull((new TaskContractStore($this->root))->find(self::TASK));
+    }
+
     /** @return iterable<string, array{0: list<string>, 1: string}> */
     public static function refusedClearSurfaces(): iterable
     {
-        yield 'without --supersede' => [['--clear-surfaces'], '--clear-surfaces requires --supersede.'];
         yield 'with --surface' => [['--supersede', '--clear-surfaces', '--surface', 'ui'], 'do not combine it with --surface'];
         yield 'repeated' => [['--supersede', '--clear-surfaces', '--clear-surfaces'], '--clear-surfaces may be provided only once.'];
         yield 'with --add-scope' => [['--supersede', '--add-scope', 'tests/GreeterTest.php', '--clear-surfaces'], 'scope-only amendment'];
@@ -162,7 +175,7 @@ final class ContractSurfacesTest extends TestCase
 
     /** @param list<string> $arguments */
     #[DataProvider('refusedClearSurfaces')]
-    public function testClearSurfacesIsRefusedOutsideAPlainSupersessionAndNothingIsWritten(array $arguments, string $message): void
+    public function testClearSurfacesIsRefusedWithConflictingOptionsAndNothingIsWritten(array $arguments, string $message): void
     {
         $this->plan('--surface', 'cli');
         $contracts = new TaskContractStore($this->root);
