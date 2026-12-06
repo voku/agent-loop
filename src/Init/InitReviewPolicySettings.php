@@ -65,6 +65,13 @@ final readonly class InitReviewPolicySettings
     /** @var list<string> */
     private const array REVIEW_KEYS = ['attention_every_changes_required', 'reviewers', 'required_reviewers'];
 
+    /** Where an invalid policy was read, for its diagnostic. */
+    private const string COMMITTED = 'committed';
+    private const string WORKING_TREE = 'working_tree';
+    private const string PROPOSED = 'proposed';
+
+    private const array NONE = ['attention_every_changes_required' => null, 'reviewers' => null, 'required_reviewers' => null];
+
     public function __construct(private string $rootPath)
     {
     }
@@ -103,9 +110,7 @@ final readonly class InitReviewPolicySettings
     {
         $review = $this->committedSection($commit);
 
-        return $review === null
-            ? ['attention_every_changes_required' => null, 'reviewers' => null, 'required_reviewers' => null]
-            : self::policy($review);
+        return $review === null ? self::NONE : self::policy($review, self::COMMITTED);
     }
 
     /**
@@ -124,7 +129,7 @@ final readonly class InitReviewPolicySettings
     {
         $review = $this->committedSection($commit);
 
-        return $review !== null && property_exists($review, 'required_reviewers') ? self::reviewerList($review, 'required_reviewers') : null;
+        return $review !== null && property_exists($review, 'required_reviewers') ? self::reviewerList($review, 'required_reviewers', self::COMMITTED) : null;
     }
 
     /**
@@ -141,13 +146,67 @@ final readonly class InitReviewPolicySettings
         // null: the file is not committed there (no configuration). '': it is committed but empty or whitespace-only,
         // because fileAt() trims; that is a malformed config, not a missing one.
         $content = GitWorkTree::fileAt($this->rootPath, $commit, ProjectLayout::CONFIG_RELATIVE);
-        if ($content === null) {
-            return null;
+
+        return $content === null ? null : self::section($content, self::COMMITTED);
+    }
+
+    /**
+     * The review policy `.agent-loop/init.json` declares in the working tree, validated by the same rules as the
+     * committed one, for setup to show what the file says now (#1511 slice 4). Plans never read it: they read the
+     * file as committed at the Contract base commit.
+     *
+     * @return array{attention_every_changes_required: int|null, reviewers: non-empty-list<string>|null, required_reviewers: non-empty-list<string>|null}
+     *
+     * @throws RuntimeException `REVIEW_POLICY_INVALID` when the file or its `review` section is invalid
+     */
+    public function workingTreePolicy(): array
+    {
+        $path = (new ProjectLayout($this->rootPath))->configPath();
+        $content = is_file($path) ? file_get_contents($path) : null;
+        if ($content === false) {
+            throw self::invalid('init config is not readable', self::WORKING_TREE);
         }
+        $review = $content === null ? null : self::section(trim($content), self::WORKING_TREE);
+
+        return $review === null ? self::NONE : self::policy($review, self::WORKING_TREE);
+    }
+
+    /**
+     * Validates a complete proposed `review` section by the rules plans apply, so setup never proposes one that plan
+     * preparation would refuse. A null value means the key is absent.
+     *
+     * @param array{attention_every_changes_required?: mixed, reviewers?: mixed, required_reviewers?: mixed} $policy
+     *
+     * @return array<string, int|non-empty-list<string>> the section to write, keys in REVIEW_KEYS order; empty when no key is set
+     *
+     * @throws RuntimeException `REVIEW_POLICY_INVALID`
+     */
+    public static function proposal(array $policy): array
+    {
+        $section = [];
+        foreach (self::REVIEW_KEYS as $key) {
+            if (($policy[$key] ?? null) !== null) {
+                $section[$key] = $policy[$key];
+            }
+        }
+        if ($section !== []) {
+            self::policy((object) $section, self::PROPOSED);
+        }
+
+        return $section;
+    }
+
+    /**
+     * Decodes init config and returns its `review` section, or null when it declares none.
+     *
+     * @throws RuntimeException `REVIEW_POLICY_INVALID` when the file is not a JSON object or the section is malformed
+     */
+    private static function section(string $content, string $where): ?stdClass
+    {
         $shape = $content === '' ? null : json_decode($content);
         if (!$shape instanceof stdClass) {
             // An unreadable config may hide a stricter policy; do not guess the default.
-            throw self::invalid($content === '' ? 'init config is empty' : 'init config is not a JSON object');
+            throw self::invalid($content === '' ? 'init config is empty' : 'init config is not a JSON object', $where);
         }
 
         if (!property_exists($shape, 'review')) {
@@ -156,11 +215,11 @@ final readonly class InitReviewPolicySettings
         $review = $shape->review;
         $supported = implode(', ', self::REVIEW_KEYS);
         if (!$review instanceof stdClass) {
-            throw self::invalid('review must be an object with ' . $supported);
+            throw self::invalid('review must be an object with ' . $supported, $where);
         }
         $unknown = array_values(array_diff(array_keys(get_object_vars($review)), self::REVIEW_KEYS));
         if ($unknown !== []) {
-            throw self::invalid('review.' . InitConfigLoader::untrustedValue(implode(', review.', array_map('strval', $unknown))) . ' is not supported (' . $supported . ')');
+            throw self::invalid('review.' . InitConfigLoader::untrustedValue(implode(', review.', array_map('strval', $unknown))) . ' is not supported (' . $supported . ')', $where);
         }
 
         return $review;
@@ -177,7 +236,7 @@ final readonly class InitReviewPolicySettings
             $policy = $this->committedPolicy($commit);
         } catch (RuntimeException $exception) {
             // An invalid section is committed config whose values are unknown: no value is shown for any key.
-            return self::view(['attention_every_changes_required' => null, 'reviewers' => null, 'required_reviewers' => null], true, $exception->getMessage());
+            return self::view(self::NONE, true, $exception->getMessage());
         }
 
         return self::view($policy, false, null);
@@ -212,15 +271,15 @@ final readonly class InitReviewPolicySettings
     }
 
     /** @return array{attention_every_changes_required: int|null, reviewers: non-empty-list<string>|null, required_reviewers: non-empty-list<string>|null} */
-    private static function policy(stdClass $review): array
+    private static function policy(stdClass $review, string $where): array
     {
         $keys = array_keys(get_object_vars($review));
         if ($keys === []) {
-            throw self::invalid('review must declare ' . implode(' or ', self::REVIEW_KEYS));
+            throw self::invalid('review must declare ' . implode(' or ', self::REVIEW_KEYS), $where);
         }
 
-        $reviewers = property_exists($review, 'reviewers') ? self::reviewerList($review, 'reviewers') : null;
-        $required = property_exists($review, 'required_reviewers') ? self::reviewerList($review, 'required_reviewers') : null;
+        $reviewers = property_exists($review, 'reviewers') ? self::reviewerList($review, 'reviewers', $where) : null;
+        $required = property_exists($review, 'required_reviewers') ? self::reviewerList($review, 'required_reviewers', $where) : null;
         $missing = $reviewers === null || $required === null ? [] : array_values(array_diff($required, $reviewers));
         if ($missing !== []) {
             throw self::invalid(sprintf(
@@ -230,56 +289,56 @@ final readonly class InitReviewPolicySettings
                 self::REQUIRED_REVIEWERS_KEY,
                 self::REVIEWERS_KEY,
                 self::REQUIRED_REVIEWERS_KEY,
-            ));
+            ), $where);
         }
 
         return [
             'attention_every_changes_required' => property_exists($review, 'attention_every_changes_required')
-                ? self::interval($review)
+                ? self::interval($review, $where)
                 : null,
             'reviewers' => $reviewers,
             'required_reviewers' => $required,
         ];
     }
 
-    private static function interval(stdClass $review): int
+    private static function interval(stdClass $review, string $where): int
     {
         $value = $review->attention_every_changes_required;
         if (!is_int($value) || $value < self::MIN || $value > self::MAX) {
-            throw self::invalid(sprintf('%s must be an integer from %d to %d', self::KEY, self::MIN, self::MAX));
+            throw self::invalid(sprintf('%s must be an integer from %d to %d', self::KEY, self::MIN, self::MAX), $where);
         }
 
         return $value;
     }
 
     /** @return non-empty-list<string> */
-    private static function reviewerList(stdClass $review, string $property): array
+    private static function reviewerList(stdClass $review, string $property, string $where): array
     {
         $key = 'review.' . $property;
         $value = $review->{$property};
         $available = implode(', ', ReviewerCatalog::availableIds());
         if (!is_array($value) || !array_is_list($value)) {
-            throw self::invalid($key . ' must be a list of reviewer ids (' . $available . ')');
+            throw self::invalid($key . ' must be a list of reviewer ids (' . $available . ')', $where);
         }
         if ($value === []) {
             throw self::invalid($key === self::REVIEWERS_KEY
                 ? $key . ' is empty; remove it to keep the profile\'s reviewers, or select the manual profile for a Run without review stages'
-                : $key . ' is empty; remove it when no reviewer is mandatory');
+                : $key . ' is empty; remove it when no reviewer is mandatory', $where);
         }
         $reviewers = [];
         foreach ($value as $index => $id) {
             if (!is_string($id)) {
-                throw self::invalid(sprintf('%s[%d] must be a reviewer id string (%s)', $key, $index, $available));
+                throw self::invalid(sprintf('%s[%d] must be a reviewer id string (%s)', $key, $index, $available), $where);
             }
             $shown = InitConfigLoader::untrustedValue($id);
             if (!ReviewerCatalog::isKnown($id)) {
-                throw self::invalid(sprintf('%s names unknown reviewer %s (available: %s)', $key, $shown, $available));
+                throw self::invalid(sprintf('%s names unknown reviewer %s (available: %s)', $key, $shown, $available), $where);
             }
             if (!ReviewerCatalog::isAvailable($id)) {
-                throw self::invalid(sprintf('%s names reviewer %s, which agent-loop cannot execute yet (available: %s)', $key, $shown, $available));
+                throw self::invalid(sprintf('%s names reviewer %s, which agent-loop cannot execute yet (available: %s)', $key, $shown, $available), $where);
             }
             if (in_array($id, $reviewers, true)) {
-                throw self::invalid(sprintf('%s names reviewer %s more than once', $key, $shown));
+                throw self::invalid(sprintf('%s names reviewer %s more than once', $key, $shown), $where);
             }
             $reviewers[] = $id;
         }
@@ -287,12 +346,16 @@ final readonly class InitReviewPolicySettings
         return $reviewers;
     }
 
-    private static function invalid(string $reason): RuntimeException
+    private static function invalid(string $reason, string $where): RuntimeException
     {
-        return new RuntimeException(sprintf(
-            'REVIEW_POLICY_INVALID: %s in %s as committed at the Contract base commit; fix and commit it, then plan the task again. No execution plan was written.',
-            $reason,
-            ProjectLayout::CONFIG_RELATIVE,
-        ));
+        return new RuntimeException(match ($where) {
+            self::COMMITTED => sprintf(
+                'REVIEW_POLICY_INVALID: %s in %s as committed at the Contract base commit; fix and commit it, then plan the task again. No execution plan was written.',
+                $reason,
+                ProjectLayout::CONFIG_RELATIVE,
+            ),
+            self::WORKING_TREE => sprintf('REVIEW_POLICY_INVALID: %s in %s in the working tree.', $reason, ProjectLayout::CONFIG_RELATIVE),
+            default => sprintf('REVIEW_POLICY_INVALID: %s in the proposed review section.', $reason),
+        });
     }
 }
