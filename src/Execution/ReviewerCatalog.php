@@ -11,9 +11,16 @@ use InvalidArgumentException;
  * fresh-context review stage.
  *
  * A reviewer is executable only when the guidance it names ships with agent-loop's own required dependencies:
- * `agent-loop-code-review` and `agent-loop-blindspot-review` with agent-loop, the `code-review-*` lenses with
- * voku/agent-skills. A known reviewer without such guidance (simulated-user) is refused, never replaced by a
- * generic review.
+ * `agent-loop-code-review` and `agent-loop-blindspot-review` with agent-loop, the `code-review-*` lenses and
+ * `simulated-user-testing` with voku/agent-skills. A known reviewer without such guidance would be refused, never
+ * replaced by a generic review.
+ *
+ * An advisory reviewer (simulated-user) may be selected in `review.reviewers` but never required: its guidance is
+ * not a gate, so `review.required_reviewers` refuses it.
+ *
+ * Capabilities describe the lens and identify review roles; they grant no execution authority. Every reviewer is
+ * read-only, so `verify` (independent-verification, simulated-user) adds no permission a host does not already give
+ * a read-only stage.
  */
 final class ReviewerCatalog
 {
@@ -65,12 +72,21 @@ final class ReviewerCatalog
         ],
         'simulated-user' => [
             'role' => 'simulated-user-review',
-            'capabilities' => ['inspect', 'review'],
-            'skill' => null,
-            'available' => false,
-            'focus' => 'Exercise the running software through its public interfaces as a user would.',
+            'capabilities' => ['inspect', 'review', 'verify'],
+            'skill' => 'simulated-user-testing',
+            'available' => true,
+            'focus' => 'Pursue the user goal from a goal-only brief through the running software\'s public interfaces (CLI, API or browser), '
+                . 'in an isolated environment with synthetic data, changing nothing in the candidate. Submit `blocked` when this host '
+                . 'cannot run or reach the software or the simulation is inconclusive, never `pass`; submit `changes_required` only for '
+                . 'a Contract defect; record advisory usability notes as observations of a `pass`. The general note that the verify stage runs the '
+                . 'acceptance validation, and that being unable to run it here is no reason to block, does not apply to this '
+                . 'lens: a simulation that exercised nothing is `blocked`. Label every finding as '
+                . 'LLM-simulated: it does not replace acceptance validation or establish real human usability.',
         ],
     ];
+
+    /** @var list<string> reviewers whose guidance is advisory and therefore never a required reviewer */
+    private const array ADVISORY = ['simulated-user'];
 
     /** @return list<string> every known reviewer id, available or not, in catalog order */
     public static function ids(): array
@@ -82,6 +98,17 @@ final class ReviewerCatalog
     public static function availableIds(): array
     {
         return array_keys(array_filter(self::REVIEWERS, static fn (array $reviewer): bool => $reviewer['available']));
+    }
+
+    /** @return list<string> the available reviewer ids `review.required_reviewers` may name */
+    public static function requirableIds(): array
+    {
+        return array_values(array_diff(self::availableIds(), self::ADVISORY));
+    }
+
+    public static function isRequirable(string $id): bool
+    {
+        return self::isAvailable($id) && !in_array($id, self::ADVISORY, true);
     }
 
     public static function isKnown(string $id): bool

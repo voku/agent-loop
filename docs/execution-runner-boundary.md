@@ -449,17 +449,36 @@ and changes-required route all match.
 A project may also select and order the reviewers of surgical and standard
 plans with `review.reviewers` in `.agent-loop/init.json`: an ordered,
 non-empty list of `ReviewerCatalog` ids (`correctness`, `blindspot`,
-`architecture`, `security`, `performance`, `independent-verification`). It is
+`architecture`, `security`, `performance`, `independent-verification`,
+`simulated-user`). It is
 read from the config committed at the Contract base commit and compiled into
 the plan's stages: after pre-review validation, one read-only,
 `fresh_required` review stage per reviewer in the listed order, each returning
 to build on `CHANGES_REQUIRED`, the last passing to verify. The plan freezes
 the selection as `review_policy.reviewers` and is refused on load if it does not
 name exactly its review stages in order. Absent keeps the profile's reviewers;
-an empty list, unknown, duplicate or not yet executable reviewers
-(`simulated-user`) refuse plan preparation with `REVIEW_POLICY_INVALID`.
+an empty list, unknown or duplicate reviewers refuse plan preparation with
+`REVIEW_POLICY_INVALID`.
 Hardened keeps its fixed chain; manual neither freezes nor is refused for an invalid budget or reviewer list, but reads the section's shape and `review.required_reviewers` (below). A selected
 reviewer's stage prompt names its lens and the skill that carries it.
+
+`simulated-user` runs only when `review.reviewers` names it; installing its
+`simulated-user-testing` skill (a default voku/agent-skills export) does not
+select it. It is advisory, so `review.required_reviewers` refuses it with
+`REVIEW_POLICY_INVALID` and `setup wizard` does not offer it as required. Its stage is read-only like every
+reviewer: the capabilities `inspect`, `review` and `verify` describe the lens and
+grant no execution authority. The prompt asks for a goal-only brief pursued
+through the software's public interfaces (CLI, API or browser) in an isolated
+environment with synthetic data, without changing the candidate. A host that
+cannot run or reach the software, or a simulation that stays inconclusive,
+submits `blocked`, never `pass`: Runner's headless Claude adapter, for example,
+gives read-only stages no command permissions. Its lens overrides the general read-only note that
+being unable to run something is no reason to block. Only a Contract defect
+submits `changes_required`; advisory usability notes are observations of a
+`pass`. A `blocked` result opens Attention for a human; on a host that can never
+run the software it blocks again on every retry, so select simulated-user only
+where the host can exercise the software, or drop it with a Contract revision. Findings are LLM-simulated; they do not replace acceptance
+validation or establish real human usability.
 
 `review.required_reviewers` names reviewers that every surgical, standard or
 hardened plan must run on its final candidate. One resolver,
