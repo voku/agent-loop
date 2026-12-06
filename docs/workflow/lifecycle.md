@@ -166,12 +166,21 @@ touches: `ui`, `public_api`, `cli`, `auth`, `data_query`, `config`, `library`,
 Contract is written. The Contract stores them in that canonical order and has no
 `surfaces` key when none are declared, so existing Contracts are unchanged.
 
-A full revision restates its surfaces: whatever `--surface` options it passes
-replace the previous ones, even with `--supersede`. Added and removed surfaces
-appear in the approval card's `why_now`, and the card shows the declared surfaces
-(`subject.surfaces`, and a `Surfaces:` text line). A scope-only `--add-scope`
-amendment refuses `--surface` and keeps the existing surfaces, so a carried
-focused-test approval always covers unchanged surfaces.
+A revision that passes no `--surface` keeps the existing surfaces, with or
+without `--supersede`, the same way it keeps the pre-review list. Passing
+`--surface` replaces them, and `--clear-surfaces` removes them; `--clear-surfaces`
+is refused on a new Contract and with `--surface` or `--add-scope`. Either change makes an unapproved candidate revision: added and
+removed surfaces appear in the approval card's `why_now`, and the card shows the
+declared surfaces (`subject.surfaces`, and a `Surfaces:` text line). A scope-only
+`--add-scope` amendment refuses `--surface` and keeps the existing surfaces.
+
+A carried focused-test approval continues a Run only while the approved intent
+is unchanged. Next to the goal, validation, acceptance criteria and the other
+intent fields, the Run's revision and the carried revision must have the same
+surfaces and the same ordered `pre_review_validation` list. Any added, removed,
+replaced or reordered entry refuses the continuation (`its intent differs`).
+Contracts that have neither field compare as empty lists, so they continue as
+before.
 
 When `finish` completes an approved, unretired Contract that declares surfaces,
 its payload adds `developer_hints`: one entry per surface, in canonical order,
