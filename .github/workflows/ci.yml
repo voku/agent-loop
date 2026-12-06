@@ -464,6 +464,12 @@ jobs:
           test -f .github/skills/code-review-security/SKILL.md
           test -f .agents/skills/code-review-security/SKILL.md
           test -f .cursor/skills/code-review-security/SKILL.md
+          # simulated-user's lens ships with voku/agent-skills ^0.3.0 and is projected; selecting the reviewer stays opt-in.
+          test -f .claude/skills/simulated-user-testing/SKILL.md
+          test -f .github/skills/simulated-user-testing/SKILL.md
+          test -f .agents/skills/simulated-user-testing/SKILL.md
+          test -f .cursor/skills/simulated-user-testing/SKILL.md
+          grep -Fq 'name: simulated-user-testing' .codex/skills/simulated-user-testing/SKILL.md
           grep -Fq 'name: engineering-codelight' .codex/skills/engineering-codelight/SKILL.md
           grep -Fq '`engineering-codelight`' .codex/skills/agent-loop-discipline/SKILL.md
           ! grep -Fq '`php-best-practices`' .codex/skills/agent-loop-discipline/SKILL.md

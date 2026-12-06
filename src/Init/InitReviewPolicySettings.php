@@ -337,6 +337,9 @@ final readonly class InitReviewPolicySettings
             if (!ReviewerCatalog::isAvailable($id)) {
                 throw self::invalid(sprintf('%s names reviewer %s, which agent-loop cannot execute yet (available: %s)', $key, $shown, $available), $where);
             }
+            if ($property === 'required_reviewers' && !ReviewerCatalog::isRequirable($id)) {
+                throw self::invalid(sprintf('%s names reviewer %s, which is advisory and cannot be required; select it in %s instead (requirable: %s)', $key, $shown, self::REVIEWERS_KEY, implode(', ', ReviewerCatalog::requirableIds())), $where);
+            }
             if (in_array($id, $reviewers, true)) {
                 throw self::invalid(sprintf('%s names reviewer %s more than once', $key, $shown), $where);
             }

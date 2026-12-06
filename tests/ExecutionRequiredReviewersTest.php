@@ -170,7 +170,7 @@ final class ExecutionRequiredReviewersTest extends TestCase
     public static function unusableRequiredReviewers(): iterable
     {
         yield 'unknown reviewer' => ['{"review":{"required_reviewers":["fuzzing"]}}'];
-        yield 'unavailable reviewer' => ['{"review":{"required_reviewers":["simulated-user"]}}'];
+        yield 'advisory reviewer' => ['{"review":{"required_reviewers":["simulated-user"]}}'];
         yield 'not a list' => ['{"review":{"required_reviewers":"security"}}'];
         yield 'review section not an object' => ['{"review":["security"]}'];
         yield 'misspelled required key' => ['{"review":{"required_reviewer":["security"]}}'];
