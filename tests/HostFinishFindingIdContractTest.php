@@ -299,7 +299,7 @@ final class HostFinishFindingIdContractTest extends TestCase
         $own = $this->captureAndValidate(['--session', $session->id]);
         $recorded = $this->runBinary(['workflow', 'learn', 'FINISH-1535', '--finding', $own, '--by', 'fixture-reviewer']);
         self::assertSame(0, $recorded['exit'], $recorded['stdout'] . $recorded['stderr']);
-        $decision = $decisions->find($run->runId);
+        $decision = (new RunLearningDecisionStore($this->root . '/.agent-loop/learning'))->find($run->runId);
         self::assertNotNull($decision);
         self::assertSame([$own], $decision->findingIds);
     }
