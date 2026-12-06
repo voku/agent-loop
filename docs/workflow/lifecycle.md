@@ -155,6 +155,40 @@ rules. Constructing that project-specific L1 from approved intent/evidence is a
 `command_template` unless the lifecycle explicitly reports a human authority
 boundary.
 
+### Commits while the pipeline runs
+
+Every stage prompt says "Do not commit, push, merge, …": the governed pipeline
+owns the uncommitted candidate, and a commit would change the candidate under
+review. `pipeline status --format=json` reports the same rule as a
+host-neutral fact, so a host or hook can read it instead of guessing from Git
+state (#1481):
+
+```json
+"commit_authority": {
+  "status": "denied",
+  "reason_code": "pipeline_owns_candidate",
+  "reason": "The governed pipeline owns the uncommitted candidate. ...",
+  "task_id": "GH-1481-A",
+  "run_id": "run:GH-1481-A:..."
+}
+```
+
+- `denied` (`pipeline_owns_candidate`) while the pipeline is `in_progress`,
+  `waiting_for_attention` or `candidate_changed`.
+- `unknown` (`no_pipeline_restriction`) once it is `complete`. agent-loop then
+  places no pipeline restriction, but that is not permission: host, sandbox and
+  repository rules still apply.
+- There is no `allowed` value. When `pipeline status` fails (its JSON is
+  `status: error`: no approved Contract or governed Run, a retired Run, or
+  stale or corrupt execution state), the field is absent; treat that as
+  `unknown`, never as permission. A pending task-validity decision does not
+  hide it.
+
+`reason_code` is stable for machines; `reason` is explanatory text and may
+change. The text output shows one `Commits:` line. The fact is a projection,
+not enforcement: it changes no hook and grants nothing. It is scoped to the
+named task and Run; it says nothing about other checkouts or tasks.
+
 ## Recovering a Changed Candidate
 
 If implementation changes after the fresh-context reviews passed, either after

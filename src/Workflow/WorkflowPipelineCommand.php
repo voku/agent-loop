@@ -8,6 +8,7 @@ use InvalidArgumentException;
 use RuntimeException;
 use Throwable;
 use voku\AgentLoop\Cli\OptionTokens;
+use voku\AgentLoop\Execution\CommitAuthority;
 use voku\AgentLoop\Execution\ExecutionGateway;
 use voku\AgentLoop\Execution\ExecutionPlanStore;
 use voku\AgentLoop\Execution\ExecutionProfileName;
@@ -236,6 +237,10 @@ final readonly class WorkflowPipelineCommand
             ? "Run this stage in a separate host context from its predecessor; submit its distinct context ID. Use host-native delegation or an available execution consumer; agent-loop does not start one."
             : null;
 
+        // #1481: only a completed pipeline lifts its own commit restriction, and even then agent-loop does not
+        // grant permission; candidate_changed is reported before complete, so a drifted candidate stays denied.
+        $commitAuthority = $statusStr === "complete" ? CommitAuthority::completedPipeline() : CommitAuthority::activePipeline();
+
         $payload = [
             "schema_version" => "1.0",
             "command" => "pipeline status",
@@ -259,6 +264,7 @@ final readonly class WorkflowPipelineCommand
             "handoffs_count" => count($projection->handoffs),
             "handoffs" => $handoffs,
             "review_observations" => $observations,
+            "commit_authority" => $commitAuthority->toArray($taskId, $plan->runId),
             "next_action" => $nextAction,
             "next_action_kind" => $nextActionKind,
         ];
@@ -271,6 +277,7 @@ final readonly class WorkflowPipelineCommand
             echo "Profile: " . $projection->profile->value . "\n";
             echo "Status: " . $statusStr . "\n";
             echo "Complete: " . ($isComplete ? "yes" : "no") . "\n";
+            echo "Commits: " . $commitAuthority->status . " (" . $commitAuthority->reasonCode . ")\n";
             if ($currentStage !== null) {
                 echo "Current stage: " . $currentStage . " (attempt " . $projection->currentAttempt . ")\n";
                 echo "Stage role: " . ($currentRole ?? "none") . " (mutation: " . ($mayMutate ? "allowed" : "read-only") . ")\n";
