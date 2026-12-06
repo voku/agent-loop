@@ -12,6 +12,7 @@ use voku\AgentLoop\Execution\ExecutionPlan;
 use voku\AgentLoop\Execution\ExecutionPlanStore;
 use voku\AgentLoop\Execution\ExecutionProfile;
 use voku\AgentLoop\Execution\ExecutionProfileName;
+use voku\AgentLoop\Execution\ExecutionStage;
 use voku\AgentLoop\Execution\StageOutcome;
 use voku\AgentLoop\Run\CanonicalJson;
 use voku\AgentLoop\Tests\Support\VerifyStageRunFixture;
@@ -122,7 +123,14 @@ final class ExecutionPlanCompatibilityTest extends TestCase
         self::assertSame(['composer ci:fast'], $with->requiredValidation('pre-independent-validation', ['contract edit']));
         self::assertSame(['composer install', 'composer ci'], $with->requiredValidation('verify', ['contract edit']));
         // The profile itself is unchanged; only the plan resolved with the policy carries the route.
-        self::assertSame([StageOutcome::PASS->value => null], $profile->stages[array_key_last($profile->stages)]->transitions);
+        $presetVerify = null;
+        foreach ($profile->stages as $stage) {
+            if ($stage->id === 'verify') {
+                $presetVerify = $stage;
+            }
+        }
+        self::assertInstanceOf(ExecutionStage::class, $presetVerify);
+        self::assertSame([StageOutcome::PASS->value => null], $presetVerify->transitions);
 
         $store = new ExecutionPlanStore($this->root);
         mkdir(dirname($store->path('TEST-1518')), 0o775, true);
