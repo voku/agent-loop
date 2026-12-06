@@ -213,6 +213,27 @@ final readonly class HostFrontDoorCommand
     }
 
     /** Whether `$exception` is agent-session's unreadable-metadata refusal, which run() turns into its repair. */
+    /**
+     * The advisory hints for a complete finish of an approved, unretired Contract with declared surfaces.
+     * They name no reviewer, stage, blocker or Learning input, and nothing runs their entry points.
+     *
+     * @return list<array{surface: string, activity: string, entry_points: list<string>, authority: 'advisory'}>
+     */
+    private function developerHints(string $taskId): array
+    {
+        try {
+            $contract = (new TaskContractStore($this->rootPath))->load($taskId);
+        } catch (Throwable) {
+            // Hints are advisory; an unreadable Contract only means none are offered.
+            return [];
+        }
+        if ($contract->status !== TaskContract::APPROVED || $contract->isRetired()) {
+            return [];
+        }
+
+        return ContractSurface::developerHints($contract);
+    }
+
     private static function isUnreadableSession(Throwable $exception): bool
     {
         return UnreadableSessionRecovery::fromThrowable($exception, []) !== null;
@@ -855,6 +876,11 @@ final readonly class HostFrontDoorCommand
         if ($hookResults !== []) {
             $payload['hooks'] = $hookResults;
         }
+        // Advisory only (#1492): read after every routing field above is final and never fed back into them.
+        $developerHints = $complete ? $this->developerHints($taskId->value) : [];
+        if ($developerHints !== []) {
+            $payload['developer_hints'] = $developerHints;
+        }
         $learningMaintenance = $this->learningMaintenance($taskId->value);
         if ($learningMaintenance !== []) {
             $payload['learning_maintenance'] = $learningMaintenance;
@@ -891,6 +917,12 @@ final readonly class HostFrontDoorCommand
             $this->printHumanDecision($taskId->value, $policy, $showDecisionPresentation);
             foreach (WorkflowCloseCommand::boardLines($taskId->value, $board) as $line) {
                 echo $line . "\n";
+            }
+            if ($developerHints !== []) {
+                echo "Developer hints (advisory; not run, not required, not evidence):\n";
+                foreach ($developerHints as $hint) {
+                    echo '  - ' . $hint['surface'] . ': ' . $hint['activity'] . ' (entry points: ' . implode(', ', $hint['entry_points']) . ")\n";
+                }
             }
             if ($verifyRecovery !== null) {
                 echo implode("\n", $verifyRecovery->textLines()) . "\n";

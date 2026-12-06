@@ -144,6 +144,7 @@ final readonly class WorkflowContractApprovalPresentation
             'Acceptance criteria' => [$previous->acceptanceCriteria, $this->contract->acceptanceCriteria],
             'Behavior anchors' => [$previous->behaviorAnchors, $this->contract->behaviorAnchors],
             'Tags' => [$previous->tags, $this->contract->tags],
+            'Surfaces' => [$previous->surfaces, $this->contract->surfaces],
             'Operating prompt manifest' => [
                 $previous->operatingPromptManifest === null ? [] : [$previous->operatingPromptManifest],
                 $this->contract->operatingPromptManifest === null ? [] : [$this->contract->operatingPromptManifest],

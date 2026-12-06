@@ -82,6 +82,13 @@ final readonly class TaskContract
         public ?string $retirementReason = null,
         /** Who entered the retirement, when it was not the decision-maker; attribution, not authentication. */
         public ?string $retirementRecordedBy = null,
+        /**
+         * The typed surfaces this revision declares, in ContractSurface canonical order (#1492).
+         * They only feed advisory developer hints; they select no reviewer and add no stage.
+         *
+         * @var list<string>
+         */
+        public array $surfaces = [],
     ) {
     }
 
@@ -187,6 +194,7 @@ final readonly class TaskContract
             'acceptance_criteria' => $this->acceptanceCriteria,
             'acceptance_observations' => $this->acceptanceObservations,
             'tags' => $this->tags,
+        ] + ($this->surfaces === [] ? [] : ['surfaces' => $this->surfaces]) + [
             'behavior_anchors' => $this->behaviorAnchors,
             'operating_prompt_manifest' => $this->operatingPromptManifest,
             'operating_prompts' => $this->operatingPrompts,
