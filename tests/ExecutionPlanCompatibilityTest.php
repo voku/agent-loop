@@ -48,7 +48,8 @@ final class ExecutionPlanCompatibilityTest extends TestCase
     #[DataProvider('persistedPlans')]
     public function testPlanPersistedBeforeTheChangeLoadsWithUnchangedDigestAndPassOnlyVerify(string $fixture, string $profile): void
     {
-        $bytes = (string) file_get_contents(__DIR__ . '/fixtures/execution-plans/' . $fixture);
+        $bytes = file_get_contents(__DIR__ . '/fixtures/execution-plans/' . $fixture);
+        self::assertIsString($bytes);
         $persisted = json_decode($bytes, true, 512, JSON_THROW_ON_ERROR);
         self::assertIsArray($persisted);
         $store = new ExecutionPlanStore($this->root);
@@ -73,7 +74,9 @@ final class ExecutionPlanCompatibilityTest extends TestCase
         try {
             $fixture->enterWith(ExecutionProfileName::STANDARD);
             $store = new ExecutionPlanStore($fixture->root);
-            $persisted = json_decode((string) file_get_contents($store->path('VER-1')), true, 512, JSON_THROW_ON_ERROR);
+            $persistedBytes = file_get_contents($store->path('VER-1'));
+            self::assertIsString($persistedBytes);
+            $persisted = json_decode($persistedBytes, true, 512, JSON_THROW_ON_ERROR);
             self::assertIsArray($persisted);
 
             self::assertArrayNotHasKey('validation_policy', $persisted);
@@ -129,10 +132,11 @@ final class ExecutionPlanCompatibilityTest extends TestCase
         self::assertSame(self::POLICY, $loaded->validationPolicy);
     }
 
-    /** @return iterable<string, array{mixed}> */
+    /** @return iterable<string, array{array<mixed>|string}> */
     public static function malformedPolicies(): iterable
     {
-        yield 'not an object' => [['composer ci']];
+        yield 'not an object' => ['composer ci'];
+        yield 'a list, not an object' => [['composer ci']];
         yield 'empty object' => [[]];
         yield 'missing acceptance' => [['pre_review' => ['composer ci:fast']]];
         yield 'unknown key' => [self::POLICY + ['prepare' => ['composer install']]];
@@ -145,7 +149,8 @@ final class ExecutionPlanCompatibilityTest extends TestCase
     }
 
     #[DataProvider('malformedPolicies')]
-    public function testMalformedValidationPolicyIsRefused(mixed $policy): void
+    /** @param array<mixed>|string $policy */
+    public function testMalformedValidationPolicyIsRefused(array|string $policy): void
     {
         $payload = $this->resolve(ExecutionProfile::firstParty(ExecutionProfileName::STANDARD), self::POLICY)->toArray();
         $payload['validation_policy'] = $policy;

@@ -430,7 +430,7 @@ final class ExecutionVerifyCandidateValidationTest extends TestCase
         self::fail('No accepted ' . $stageId . ' result.');
     }
 
-    /** A temporary file outside the candidate holding the exit code of exitFromFile(). */
+    /** A scratch file outside the candidate holding the exit code of exitFromFile(). */
     public static function modeFile(int $exitCode): string
     {
         $file = sys_get_temp_dir() . '/agent-loop-1518-mode-' . bin2hex(random_bytes(5));

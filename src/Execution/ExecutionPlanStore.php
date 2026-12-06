@@ -297,14 +297,19 @@ final readonly class ExecutionPlanStore
         }
 
         return [
-            'pre_review' => $this->frozenCommands($policy['pre_review'], $invalid),
-            'acceptance' => $this->frozenCommands($policy['acceptance'], $invalid),
+            'pre_review' => $this->frozenCommands($policy, 'pre_review', $invalid),
+            'acceptance' => $this->frozenCommands($policy, 'acceptance', $invalid),
         ];
     }
 
-    /** @return non-empty-list<string> distinct, trimmed, non-empty commands in their frozen order */
-    private function frozenCommands(mixed $value, RuntimeException $invalid): array
+    /**
+     * @param array<mixed> $policy
+     *
+     * @return non-empty-list<string> distinct, trimmed, non-empty commands in their frozen order
+     */
+    private function frozenCommands(array $policy, string $key, RuntimeException $invalid): array
     {
+        $value = $policy[$key];
         if (!is_array($value) || !array_is_list($value)) {
             throw $invalid;
         }
