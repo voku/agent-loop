@@ -8,6 +8,7 @@ use Closure;
 use InvalidArgumentException;
 use RuntimeException;
 use Throwable;
+use voku\AgentKanban\ExternalIssue\ExternalIssueProvider;
 use voku\AgentLoop\AgentLoopVerifier;
 use voku\AgentLoop\Execution\ExecutionProfileName;
 use voku\AgentLoop\Execution\ExecutionProfileSelectionStore;
@@ -53,6 +54,9 @@ final readonly class HostFrontDoorCommand
 
     private Closure $targetEvidenceProjector;
 
+    /** Only set when the embedding host hands over an external issue provider (#1478); never configured by Loop itself. */
+    private ?RemoteTaskIssueCheck $remoteTaskIssueCheck;
+
     /**
      * @param null|callable(CompileRequest): CompileResult $recallCompiler
      * @param null|callable(OutcomeLoggingConfig): string $recallOutcomeCloser
@@ -63,8 +67,13 @@ final readonly class HostFrontDoorCommand
         ?callable $recallCompiler = null,
         ?callable $recallOutcomeCloser = null,
         ?callable $targetEvidenceProjector = null,
+        ?ExternalIssueProvider $externalIssueProvider = null,
+        string $externalIssueQuery = '',
     ) {
         $this->rootPath = $rootPath;
+        $this->remoteTaskIssueCheck = $externalIssueProvider === null
+            ? null
+            : new RemoteTaskIssueCheck($rootPath, $externalIssueProvider, $externalIssueQuery);
         $this->targetEvidenceProjector = $targetEvidenceProjector === null
             ? (new WorkflowTargetEvidenceProjector($rootPath))->project(...)
             : Closure::fromCallable($targetEvidenceProjector);
@@ -259,6 +268,8 @@ final readonly class HostFrontDoorCommand
         }
 
         $manifest = (new RunManifestProjector($this->rootPath))->project($taskId->value);
+        $remoteDisagreement = $this->remoteTaskIssueCheck?->disagreement($manifest);
+        $manifest = $this->withDisagreement($manifest, $remoteDisagreement);
         $preparationFailure = null;
         $preparationResult = null;
         if ($this->needsPreparation($manifest)) {
@@ -270,7 +281,7 @@ final readonly class HostFrontDoorCommand
                 }
                 $preparationFailure = $exception;
             }
-            $manifest = (new RunManifestProjector($this->rootPath))->project($taskId->value);
+            $manifest = $this->projectManifest($taskId->value, $remoteDisagreement);
         }
 
         if ($preparationFailure !== null) {
@@ -576,9 +587,17 @@ final readonly class HostFrontDoorCommand
         $board = null;
 
         $manifest = (new RunManifestProjector($this->rootPath))->project($taskId->value);
+        $remoteDisagreement = $this->remoteTaskIssueCheck?->disagreement($manifest);
+        $manifest = $this->withDisagreement($manifest, $remoteDisagreement);
         $policy = (new RunPolicyEvaluator())->evaluateManifest($manifest);
+        // Work whose card was dropped or went missing, or whose issue is no longer active remotely, waits for a
+        // human (#1478): finish neither validates, reviews, records judgments nor closes it in the meantime.
+        $taskValidityBlocked = array_intersect(
+            array_column($policy->blockers, 'code'),
+            RunManifestProjector::TASK_VALIDITY_CODES,
+        ) !== [];
 
-        if ($policy->state !== 'complete') {
+        if ($policy->state !== 'complete' && !$taskValidityBlocked) {
             try {
                 // A failed result for the current snapshot is not re-run on every finish, so
                 // finish stays idempotent. --revalidate is the explicit re-run after a failure
@@ -592,7 +611,7 @@ final readonly class HostFrontDoorCommand
                     if ($this->validationComplete($boundary)) {
                         (new WorkflowReviewPreparer($this->rootPath))->prepare($contract);
                     }
-                    $manifest = (new RunManifestProjector($this->rootPath))->project($taskId->value);
+                    $manifest = $this->projectManifest($taskId->value, $remoteDisagreement);
                     $policy = (new RunPolicyEvaluator())->evaluateManifest($manifest);
                 } elseif (($manifest->references['review']['state'] ?? null) === 'invalid') {
                     // An unreadable persisted report blocks the Run, but reconciling
@@ -692,7 +711,7 @@ final readonly class HostFrontDoorCommand
                                     'Fast-path micro-task completed within declared surgical bounds.',
                                 );
                             }
-                            $manifest = (new RunManifestProjector($this->rootPath))->project($taskId->value);
+                            $manifest = $this->projectManifest($taskId->value, $remoteDisagreement);
                             $policy = (new RunPolicyEvaluator())->evaluateManifest($manifest);
                         }
                     }
@@ -719,7 +738,7 @@ final readonly class HostFrontDoorCommand
                             $options['by'],
                             $options['recordedBy'],
                         );
-                        $manifest = (new RunManifestProjector($this->rootPath))->project($taskId->value);
+                        $manifest = $this->projectManifest($taskId->value, $remoteDisagreement);
                         $policy = (new RunPolicyEvaluator())->evaluateManifest($manifest);
                     }
 
@@ -743,7 +762,7 @@ final readonly class HostFrontDoorCommand
                             $options['findingInputs'],
                             $options['followUpRef'],
                         );
-                        $manifest = (new RunManifestProjector($this->rootPath))->project($taskId->value);
+                        $manifest = $this->projectManifest($taskId->value, $remoteDisagreement);
                         $policy = (new RunPolicyEvaluator())->evaluateManifest($manifest);
                     }
                 }
@@ -754,13 +773,13 @@ final readonly class HostFrontDoorCommand
                         $options['by'],
                         $options['commit'],
                     );
-                    $manifest = (new RunManifestProjector($this->rootPath))->project($taskId->value);
+                    $manifest = $this->projectManifest($taskId->value, $remoteDisagreement);
                     $policy = (new RunPolicyEvaluator())->evaluateManifest($manifest);
                 }
 
                 if ($policy->ordinaryCloseAllowed && $policy->state !== 'complete') {
                     $board = $this->closeOrdinaryRun($taskId->value);
-                    $manifest = (new RunManifestProjector($this->rootPath))->project($taskId->value);
+                    $manifest = $this->projectManifest($taskId->value, $remoteDisagreement);
                     $policy = (new RunPolicyEvaluator())->evaluateManifest($manifest);
                 }
             } catch (Throwable $exception) {
@@ -769,7 +788,7 @@ final readonly class HostFrontDoorCommand
                     throw $exception;
                 }
                 $closeoutFailure = $exception;
-                $manifest = (new RunManifestProjector($this->rootPath))->project($taskId->value);
+                $manifest = $this->projectManifest($taskId->value, $remoteDisagreement);
                 $policy = (new RunPolicyEvaluator())->evaluateManifest($manifest);
             }
         }
@@ -1232,12 +1251,32 @@ final readonly class HostFrontDoorCommand
 
     private function withPreparationDisagreement(RunManifest $manifest, Throwable $failure): RunManifest
     {
-        $disagreements = $manifest->disagreements;
-        $disagreements[] = [
+        return $this->withDisagreement($manifest, [
             'code' => 'enter.preparation_failed',
             'owner' => 'agent-loop',
             'message' => $failure->getMessage(),
-        ];
+        ]);
+    }
+
+    /**
+     * The manifest the front door routes on: the owners' projection plus the remote task-validity
+     * disagreement, when the host's external issue provider reported one (#1478).
+     *
+     * @param array{code: string, owner: string, message: string}|null $remoteDisagreement
+     */
+    private function projectManifest(string $taskId, ?array $remoteDisagreement): RunManifest
+    {
+        return $this->withDisagreement((new RunManifestProjector($this->rootPath))->project($taskId), $remoteDisagreement);
+    }
+
+    /** @param array{code: string, owner: string, message: string}|null $disagreement */
+    private function withDisagreement(RunManifest $manifest, ?array $disagreement): RunManifest
+    {
+        if ($disagreement === null) {
+            return $manifest;
+        }
+        $disagreements = $manifest->disagreements;
+        $disagreements[] = $disagreement;
         $policy = (new RunPolicyEvaluator())->evaluate(
             $manifest->taskId,
             $manifest->mode,

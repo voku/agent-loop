@@ -62,6 +62,17 @@ final class RunManifestProjector
     public const string COMPLETED_WITHOUT_GOVERNANCE_EVIDENCE = 'board.completed_without_governance_evidence';
     /** Board reference state of a card a human archived with the `completed` disposition. */
     public const string ARCHIVED_COMPLETED = 'archived_completed';
+    /** Disagreement code: the task's card was archived as `dropped` while its Contract or open Run remains (#1478). */
+    public const string TASK_CARD_DROPPED = 'board.task_card_dropped';
+    /** Disagreement code: the task's card id belongs to a board that holds it neither active nor archived (#1478). */
+    public const string TASK_CARD_MISSING = 'board.task_card_missing';
+    /** Disagreement code: a host-provided external issue provider no longer reports the task's issue as active (#1478). */
+    public const string TASK_ISSUE_INACTIVE_REMOTELY = 'board.task_issue_no_longer_active_remotely';
+    /**
+     * Task-validity disagreements: whether work nobody may want any more continues is a human decision,
+     * never an artifact an agent repairs (#1478).
+     */
+    public const array TASK_VALIDITY_CODES = [self::TASK_CARD_DROPPED, self::TASK_CARD_MISSING, self::TASK_ISSUE_INACTIVE_REMOTELY];
 
     private bool $batchProjectionActive = false;
 
@@ -491,6 +502,46 @@ final class RunManifestProjector
                     'archive_disposition' => ArchiveDisposition::COMPLETED->value,
                     'configuration' => $configuration,
                 ];
+            }
+            if (
+                $context !== null
+                && ($contract !== null || $run !== null)
+                && !$closedRun
+                && !$context->repository->exists($cardId)
+            ) {
+                // Task validity (#1478): the card that names this work left the board while a Contract or
+                // open Run still holds it. Only agent-kanban's typed reads decide how it left; a card archived
+                // as completed or without a disposition keeps today's not_linked route.
+                $archived = $context->repository->findArchived($cardId) !== null;
+                $dropped = $archived && $context->repository->archivedDisposition($cardId) === ArchiveDisposition::DROPPED;
+                if ($dropped || !$archived) {
+                    $disagreements[] = [
+                        'code' => $dropped ? self::TASK_CARD_DROPPED : self::TASK_CARD_MISSING,
+                        'owner' => 'agent-kanban',
+                        'message' => sprintf(
+                            $dropped
+                                ? 'Board card %1$s was archived with disposition `dropped`: the board records this work as abandoned, '
+                                    . 'while agent-loop still holds a Contract or open Run for it. Loop does not continue it silently. '
+                                    . 'A human decides: restore the card to continue the work (agent-loop board card restore %1$s%2$s), '
+                                    . 'or give the work up on the record (agent-loop workflow retire %1$s).'
+                                : 'Board card %1$s is neither active nor archived on its board, while agent-loop still holds a '
+                                    . 'Contract or open Run for it. Loop does not continue it silently. A human decides whether '
+                                    . 'the work is still wanted: recreate or restore its card through agent-kanban, or give the work '
+                                    . 'up on the record (agent-loop workflow retire %1$s).',
+                            $taskId,
+                            $boardSelector,
+                        ),
+                    ];
+
+                    return [
+                        'owner' => 'agent-kanban',
+                        'state' => $dropped ? 'archived_dropped' : 'missing',
+                        'observation_mode' => 'checked',
+                        'card_id' => $taskId,
+                        ...($dropped ? ['archive_disposition' => ArchiveDisposition::DROPPED->value] : []),
+                        'configuration' => $configuration,
+                    ];
+                }
             }
             if ($context === null || !$context->repository->exists($cardId)) {
                 return [

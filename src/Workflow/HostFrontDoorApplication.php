@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace voku\AgentLoop\Workflow;
 
+use voku\AgentKanban\ExternalIssue\ExternalIssueProvider;
 use InvalidArgumentException;
 use JsonException;
 use Throwable;
@@ -29,9 +30,17 @@ final readonly class HostFrontDoorApplication
 
     private ControlPlanePresentationProjector $controlPlane;
 
-    public function __construct(private string $rootPath)
-    {
-        $this->command = new HostFrontDoorCommand($rootPath);
+    /**
+     * @param ExternalIssueProvider|null $externalIssueProvider an embedding host's tracker adapter; with it,
+     *        enter and finish also ask whether the task's issue is still active remotely (#1478). Loop never
+     *        configures one itself, so the CLI makes no network call.
+     */
+    public function __construct(
+        private string $rootPath,
+        ?ExternalIssueProvider $externalIssueProvider = null,
+        string $externalIssueQuery = '',
+    ) {
+        $this->command = new HostFrontDoorCommand($rootPath, externalIssueProvider: $externalIssueProvider, externalIssueQuery: $externalIssueQuery);
         $this->findingIdAdapter = new HostFinishFindingIdAdapter($rootPath);
         $this->learningNoteFollowUps = new HostLearningNoteFollowUpProjector($rootPath);
         $this->controlPlane = new ControlPlanePresentationProjector($rootPath);

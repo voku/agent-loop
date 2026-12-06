@@ -93,6 +93,11 @@ final readonly class WorkflowHumanDecisionProjector
             ]);
         }
 
+        // Whether work nobody may want any more continues outranks any review or Learning judgment on it (#1478).
+        if (array_intersect(array_column($blockers, 'code'), RunManifestProjector::TASK_VALIDITY_CODES) !== []) {
+            return $this->genericDecision($taskId, $nextAction, $blockers);
+        }
+
         $available = (new WorkflowHumanDecisionService($this->rootPath))->availableActions($taskId);
         if ($available->allows(WorkflowHumanDecisionProjection::ACKNOWLEDGE_REVIEW)) {
             return $this->reviewAcknowledgement($taskId, $nextAction);

@@ -17,6 +17,10 @@
   Each names its owner, where it applies and a mechanism that would verify the prevention. None is validated or promoted.
 - Report-only workflow `downstream-agent-ui-projection.yml`. On pull requests that change skill, subagent or instruction sources, `src/Init` or the Composer files, it installs the candidate into `voku/agent-ui` `main` and runs agent-ui's `ManagedSkillProjectionTest`. When the test fails, it warns that agent-ui will need a projection refresh after the release. The release-set gate uses a clean consumer and missed this after 0.21.11 (agent-ui#236). `docs/architecture/supported-release-set.md` describes the gap.
 
+### Fixed
+
+- Task validity (#1478): `enter` and `finish` no longer continue a governed task silently when its board card (card id = task id) left the board. A card archived with the disposition `dropped`, or a card id of a configured board that is neither active nor archived, now blocks the task with `board.task_card_dropped` or `board.task_card_missing`: `enter` prepares no Run and reports no mutation readiness, `finish` neither validates, reviews nor closes, and both route to a human decision that names the reason. Cards archived as completed or without a disposition, tasks without a board and task ids that are no card ids keep their behaviour. An embedding host can pass an agent-kanban `ExternalIssueProvider` to `HostFrontDoorApplication`; when it no longer reports the task's issue as active, the same decision follows (`board.task_issue_no_longer_active_remotely`). Loop configures no provider itself, so the CLI makes no network call. Card state is read only through agent-kanban's typed API.
+
 ### Removed
 
 - `docs/dogfood/2026-12-03-agent-stack/devto-draft.md`, an unpublished editorial draft committed by mistake with the 2026-12-03 dogfood records. It was not experiment evidence, and no record links to it. The history is unchanged.
