@@ -2,16 +2,14 @@
 
 ### Added
 
+- PR CI now fails when integrating the branch into its target would drop target work (#1533). `tools/verify-merge-scope.php` simulates the merge with `git merge-tree` and compares the paths it changes with the paths the branch's own non-merge commits changed. A path outside them that goes back to an earlier target version, or is deleted, fails the check, as the reverted files of #1497 would have; one with new content (a deliberate adaptation inside a merge) is listed for review. It cannot see a merge that drops part of a file the branch also changed.
 - Typed access to the advisory developer hints for embedding hosts (#1492, for voku/agent-ui#241). `ContractSurface::developerHintsForTask(rootPath, taskId)` returns the hints of an approved, unretired Contract and none for a missing, candidate, rejected or retired one; it throws a `RuntimeException` for an unreadable Contract, so the host decides. `ContractSurface::developerHintsForManifest(rootPath, RunManifest)` returns them only when the manifest's state is `complete`. `finish` now uses the same gating instead of a private copy and still offers no hints for an unreadable Contract; its `developer_hints`, routing and exit codes are unchanged.
 
 ### Changed
 
 - An approval stays bound to the intent it approved (#1492). A carried focused-test approval now continues a Run only when the carried revision has the same surfaces and the same ordered `pre_review_validation` list as the Run's revision; an added, removed, replaced or reordered entry refuses the continuation with `its intent differs`. Contracts without either field compare as empty lists and continue as before.
   - A Contract revision without `--surface`, with or without `--supersede`, now keeps the existing surfaces instead of dropping them, the same way it keeps the pre-review list (#1532). `--surface` replaces them and the new `--clear-surfaces` removes them; `--clear-surfaces` is refused on a new Contract and with `--surface` or `--add-scope`. Either change makes an unapproved candidate whose approval card shows it.
-
 - The published-consumer onboarding check installs the published 0.21.12 instead of 0.21.3 (#1530). It expects exit 2 from `enter` on an unapproved Contract revision, as #1482 defines for a pending human decision; every other step keeps its expected exit code and `next_action_kind`.
-- An approval stays bound to the intent it approved (#1492). A carried focused-test approval now continues a Run only when the carried revision has the same surfaces and the same ordered `pre_review_validation` list as the Run's revision; an added, removed, replaced or reordered entry refuses the continuation with `its intent differs`. Contracts without either field compare as empty lists and continue as before.
-  - A Contract revision without `--surface`, with or without `--supersede`, now keeps the existing surfaces instead of dropping them, the same way it keeps the pre-review list (#1532). `--surface` replaces them and the new `--clear-surfaces` removes them; `--clear-surfaces` is refused on a new Contract and with `--surface` or `--add-scope`. Either change makes an unapproved candidate whose approval card shows it.
 
 ### Fixed
 

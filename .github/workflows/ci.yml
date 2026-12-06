@@ -173,6 +173,11 @@ jobs:
         run: |
           git fetch --quiet --tags origin
           php tools/verify-released-changelog.php
+      - name: Integration keeps target work outside the branch's own commits
+        shell: bash
+        env:
+          BASE_REF: ${{ github.base_ref }}
+        run: php tools/verify-merge-scope.php "origin/${BASE_REF}" HEAD
       - name: Classify Self-Shape applicability
         id: self-shape-scope
         shell: bash
