@@ -1,5 +1,7 @@
 ## [Unreleased]
 
+## [0.21.13] - 2026-12-06
+
 ### Added
 
 - `simulated-user` is a selectable, advisory reviewer (#1511). `review.reviewers` accepts it and compiles one read-only, fresh-context `simulated-user-review` stage whose prompt names the `simulated-user-testing` skill; `review.required_reviewers` refuses it with `REVIEW_POLICY_INVALID`, and `setup wizard` does not offer it as required. The prompt asks for a goal-only brief pursued through the software's public interfaces in an isolated environment with synthetic data, and findings labelled LLM-simulated that do not replace acceptance validation. A host that cannot run or reach the software, or an inconclusive simulation, submits `blocked`, never `pass`, overriding the general read-only note that being unable to run something is no reason to block (Runner's headless Claude adapter gives read-only stages no command permissions, so selecting it there stops the Run at Attention); only a Contract defect submits `changes_required`. Its capabilities `inspect`, `review` and `verify` grant no execution authority. Nothing selects it by default.
