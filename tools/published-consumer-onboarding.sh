@@ -14,7 +14,7 @@
 #
 # Usage: tools/published-consumer-onboarding.sh <empty-work-dir> <evidence-dir>
 # Environment:
-#   LOOP_RELEASE                        released voku/agent-loop version to install (required, e.g. 0.21.3)
+#   LOOP_RELEASE                        released voku/agent-loop version to install (required, e.g. 0.21.12)
 #   ONBOARDING_COMPOSER_PREFER_SOURCE=1 opt-in: install with --prefer-source instead of --prefer-dist, for proxied
 #                                       local sandboxes whose network refuses dist downloads; leave unset in CI
 set -euo pipefail
@@ -137,7 +137,7 @@ step workflow-plan 0 decision_required "$loop" workflow plan "$task" \
   --acceptance 'retryDelay() returns 200 and composer test passes.' \
   --validation 'composer test' \
   --format=json
-step enter-unapproved 1 decision_required "$loop" enter "$task" --format=json
+step enter-unapproved 2 decision_required "$loop" enter "$task" --format=json
 check '.human_decision.card != null'
 
 # --- Fixture approval: a synthetic actor, recorded as such (quick-start.md:73-86). ---
