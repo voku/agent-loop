@@ -97,7 +97,9 @@ still open (neither retired nor closed), the same call also records that Run's
 ordinary retirement. `references.retirement` then carries `scope: contract` and
 the retired `contract_revision`, and `workflow status`, `enter` and `finish`
 report the task as `retired` with next action `none`
-(`workflow status --expect retired` exits 0). Retirement is final:
+(`workflow status --expect retired` exits 0, and so do `enter` and `finish`;
+`finish` writes nothing for a retired task and never reports it complete).
+Retirement is final:
 `workflow plan --supersede --replan-rejected` is refused afterwards. The owner
 refuses, and writes nothing for, a change request (re-plan it with
 `workflow plan --supersede` instead), a candidate or approved revision, a

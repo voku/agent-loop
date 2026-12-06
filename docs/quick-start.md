@@ -68,7 +68,9 @@ vendor/bin/agent-loop workflow plan EMAIL-1 \
 
 Planning exited 0, wrote revision 1 and authorized nothing; its own
 `next_action_kind` was already `decision_required`. The next `enter` exited 1 with
-`next_action_kind=decision_required` and a `human_decision.card`.
+`next_action_kind=decision_required` and a `human_decision.card`. That was the
+exit on 0.20.112; since #1482 `enter` exits 2 here, as it does for every pending
+human decision (see [What the run showed](#what-the-run-showed)).
 
 ### The one human decision
 
@@ -187,6 +189,12 @@ and each `pipeline stage` also exited 0.
   this page.
 - In this run, `enter` exited 1 until the task was ready for mutation, and
   `finish` exited 1 until the Run was complete.
+- The table records the observed 0.20.112 run and is not rewritten. Since #1482,
+  `enter` and `finish` share one exit code: 0 once the Run is complete or the
+  task is retired, 1 while agent work remains, and 2 whenever the next step is a
+  human decision (`decision_required`, with or without a Run) or the task is
+  otherwise blocked. The `enter` (unapproved revision) row therefore exits 2 on a
+  current release; every other row is unchanged.
 - There is no `--version` command (it exited 1 with "Unknown command"). The
   loaded release is visible through Composer (`composer show voku/agent-loop`).
 

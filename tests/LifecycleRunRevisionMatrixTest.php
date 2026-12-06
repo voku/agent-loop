@@ -10,6 +10,8 @@ use PHPUnit\Framework\Attributes\Group;
 use PHPUnit\Framework\TestCase;
 use RuntimeException;
 use voku\AgentLoop\Execution\ExecutionGateway;
+use voku\AgentLoop\Execution\ExecutionProfileName;
+use voku\AgentLoop\Execution\ExecutionProfileSelectionStore;
 use voku\AgentLoop\Execution\ExecutionPlanStore;
 use voku\AgentLoop\ProjectLayout;
 use voku\AgentLoop\Run\ClosedRunRecord;
@@ -229,15 +231,16 @@ final class LifecycleRunRevisionMatrixTest extends TestCase
      */
     public static function frontDoorCells(): iterable
     {
-        $noRunDecision = 'Without a Run the policy state stays incomplete, so the same human decision exits 1 where a cell with a Run, projected blocked, exits 2.';
-        $retiredFinish = 'enter exits 0 on a retired task, but finish exits 0 only once the Run is complete: a retired task is no successful close.';
+        // A pending human decision exits 2 with or without a Run (#1482), although the policy state is incomplete
+        // without one and blocked with one.
+        $retiredFinish = 'a retired task exits 0 from enter and finish, but finish closes nothing: it stays retired, never complete.';
         $decision = [2, 'decision_required', 'unchanged'];
         $decisionFinish = [2, 'decision_required', false];
 
         yield 'none/approved' => ['none/approved', [0, 'command', 'prepares'], [1, 'command', false], null];
-        yield 'none/candidate after approved' => ['none/candidate after approved', [1, 'decision_required', 'unchanged'], [1, 'decision_required', false], $noRunDecision];
-        yield 'none/rejected' => ['none/rejected', [1, 'decision_required', 'unchanged'], [1, 'decision_required', false], $noRunDecision];
-        yield 'none/retired' => ['none/retired', [0, 'none', 'unchanged'], [1, 'none', false], $retiredFinish];
+        yield 'none/candidate after approved' => ['none/candidate after approved', $decision, $decisionFinish, null];
+        yield 'none/rejected' => ['none/rejected', $decision, $decisionFinish, null];
+        yield 'none/retired' => ['none/retired', [0, 'none', 'unchanged'], [0, 'none', false], $retiredFinish];
         yield 'open/approved' => ['open/approved', [0, 'command', 'keeps'], [1, 'command', false], null];
         // enter reopens the Session marked done and keeps the Run: the Session decided nothing about it.
         yield 'open (Session done)/approved' => ['open (Session done)/approved', [0, 'command', 'keeps'], [1, 'command', false], null];
@@ -248,9 +251,9 @@ final class LifecycleRunRevisionMatrixTest extends TestCase
         yield 'closed/approved' => ['closed/approved', [0, 'none', 'unchanged'], [0, 'none', false], null];
         yield 'closed older/candidate' => ['closed older/candidate', $decision, $decisionFinish, null];
         yield 'closed older/rejected' => ['closed older/rejected', $decision, $decisionFinish, null];
-        yield 'closed older/retired' => ['closed older/retired', [0, 'none', 'unchanged'], [1, 'none', false], $retiredFinish];
+        yield 'closed older/retired' => ['closed older/retired', [0, 'none', 'unchanged'], [0, 'none', false], $retiredFinish];
         yield 'closed older/approved follow-up' => ['closed older/approved follow-up', [0, 'command', 'replaces'], [1, 'command', false], null];
-        yield 'retired/approved' => ['retired/approved', [0, 'none', 'unchanged'], [1, 'none', false], $retiredFinish];
+        yield 'retired/approved' => ['retired/approved', [0, 'none', 'unchanged'], [0, 'none', false], $retiredFinish];
         yield 'retired older/approved' => ['retired older/approved', [0, 'command', 'replaces'], [1, 'command', false], null];
         yield 'retired older/candidate' => ['retired older/candidate', $decision, $decisionFinish, null];
         yield 'retired older/rejected' => ['retired older/rejected', $decision, $decisionFinish, null];
@@ -326,6 +329,112 @@ final class LifecycleRunRevisionMatrixTest extends TestCase
         }
         // Finish on a complete Run reconciles discovery, which may rebuild the derived map index; nothing else changes.
         self::assertSame($before, $this->withoutDerivedMap($fixture->snapshot()), $label . ': finish writes nothing');
+    }
+
+    /**
+     * Text output exits like JSON in every cell (#1482): the exit code comes from the same policy in both formats.
+     *
+     * @param array{0: int, 1: string, 2: string} $enter
+     * @param array{0: int, 1: string, 2: bool} $finish
+     */
+    #[DataProvider('frontDoorCells')]
+    public function testTextEnterAndFinishExitAsTheirJsonDoes(string $cell, array $enter, array $finish, ?string $why): void
+    {
+        foreach (['enter' => $enter[0], 'finish' => $finish[0]] as $command => $expected) {
+            $fixture = $this->cell($cell);
+            $fixture->commitToGit();
+
+            [$exit, $output] = $this->frontDoorText($fixture, $command);
+
+            self::assertSame($expected, $exit, $cell . ' ' . $command . "\n" . $output);
+        }
+    }
+
+    /**
+     * #1482 item 7: finish on a retired Run that still sits at its finish boundary (Session active, Recall compiled,
+     * declared validation pending for a changed implementation) exits 0 with next action none, stays retired and
+     * never complete, and writes nothing: no validation, no review draft, no Learning. Repeating it changes nothing.
+     * On 51872dd it exited 1, ran the validation and drafted the review reports.
+     */
+    public function testFinishOnARetiredRunAtItsFinishBoundaryExitsZeroAndWritesNothing(): void
+    {
+        $fixture = $this->cell('none/approved');
+        (new ExecutionProfileSelectionStore($fixture->root))->select(self::TASK, ExecutionProfileName::MANUAL, 'lars');
+        $fixture->commitToGit();
+        self::assertSame(0, $this->frontDoor($fixture, 'enter')[0], 'enter prepares the manual Run');
+        file_put_contents($fixture->root . '/src/Greeter.php', "<?php\n\ndeclare(strict_types=1);\n\nfinal class Greeter\n{\n    public const HELLO = 'Hello';\n}\n");
+        (new WorkflowHumanDecisionService($fixture->root))->retireRun(self::TASK, 'abandoned', 'Given up at the finish boundary.', 'lars');
+        $references = (new RunManifestProjector($fixture->root))->project(self::TASK)->references;
+        self::assertSame(
+            ['active', 'compiled', 'blocked', 'validation', false],
+            [
+                $references['session']['state'] ?? null,
+                $references['recall']['state'] ?? null,
+                $references['verification']['state'] ?? null,
+                $references['verification']['gate'] ?? null,
+                $references['verification']['validation_failed'] ?? null,
+            ],
+            'the retired Run still sits at its finish boundary with validation to reconcile',
+        );
+        $before = $fixture->snapshot();
+
+        foreach (['first', 'repeated'] as $round) {
+            [$exit, $payload] = $this->frontDoor($fixture, 'finish');
+            self::assertSame(
+                [0, 'none', 'none', 'retired', false],
+                [$exit, $payload['next_action_kind'], $payload['next_action'], $payload['manifest']['state'], $payload['complete']],
+                $round . ' finish',
+            );
+            self::assertSame($before, $fixture->snapshot(), $round . ' finish writes nothing');
+        }
+        [$exit, $output] = $this->frontDoorText($fixture, 'finish');
+        self::assertSame(0, $exit, $output);
+        self::assertStringContainsString("State: retired\nComplete: no", $output);
+        self::assertSame($before, $fixture->snapshot(), 'text finish writes nothing');
+    }
+
+    /**
+     * #1482 item 8: without Git, the standard profile has no base commit. enter refuses with enter.preparation_failed
+     * before any Run, Session or Recall input exists, in JSON and text; only the derived map index may change. On
+     * 51872dd it wrote the Run and Session first.
+     */
+    public function testEnterWithoutGitRefusesBeforeWritingARunOrSession(): void
+    {
+        foreach (['json', 'text'] as $format) {
+            $fixture = $this->cell('none/approved');
+            $before = $this->withoutDerivedMap($fixture->snapshot());
+
+            if ($format === 'json') {
+                [$exit, $payload] = $this->frontDoor($fixture, 'enter');
+                self::assertSame('enter.preparation_failed', $payload['blockers'][0]['code'] ?? null, json_encode($payload, JSON_THROW_ON_ERROR));
+                self::assertStringContainsString('requires an exact Git base commit', (string) ($payload['blockers'][0]['message'] ?? ''));
+            } else {
+                [$exit] = $this->frontDoorText($fixture, 'enter');
+            }
+
+            self::assertSame(1, $exit, $format);
+            self::assertNull($fixture->run(), $format . ': no Run');
+            self::assertSame($before, $this->withoutDerivedMap($fixture->snapshot()), $format . ': no Run, Session or Recall input is written');
+        }
+    }
+
+    /**
+     * A usage or argument error exits 1 even while a human decision is pending (#1482): it is rejected before the
+     * task's policy is projected, so the pending decision's exit 2 does not apply, in JSON and text alike.
+     */
+    public function testAUsageErrorOnATaskAwaitingADecisionExitsOne(): void
+    {
+        $fixture = $this->cell('none/candidate after approved');
+        $before = $fixture->snapshot();
+        foreach ([['enter', ['--bogus']], ['finish', ['--bogus']], ['enter', ['--max-lines=3']], ['finish', ['--learning=bogus']]] as [$command, $extra]) {
+            $label = $command . ' ' . implode(' ', $extra);
+            [$exit, $payload] = $this->frontDoor($fixture, $command, $extra);
+            self::assertSame(1, $exit, $label . ' (json): ' . json_encode($payload, JSON_THROW_ON_ERROR));
+            self::assertSame('error', $payload['status'] ?? null, $label);
+            [$exit] = $this->frontDoorText($fixture, $command, $extra);
+            self::assertSame(1, $exit, $label . ' (text)');
+        }
+        self::assertSame($before, $fixture->snapshot(), 'a usage error writes nothing');
     }
 
     /** @return iterable<string, array{0: Closure(self): array{0: LifecycleCellFixture, 1: Closure(): mixed}, 1: string}> */
@@ -520,16 +629,17 @@ final class LifecycleRunRevisionMatrixTest extends TestCase
     /**
      * Runs the front door's `enter` or `finish` with JSON output; returns the exit code and the decoded payload.
      *
+     * @param list<string> $extra
      * @return array{0: int, 1: array<string, mixed>}
      */
-    private function frontDoor(LifecycleCellFixture $fixture, string $command): array
+    private function frontDoor(LifecycleCellFixture $fixture, string $command, array $extra = []): array
     {
         $cwd = getcwd();
         chdir($fixture->root);
         $level = ob_get_level();
         ob_start();
         try {
-            $exit = (new HostFrontDoorApplication($fixture->root))->run($command, [self::TASK, '--format=json']);
+            $exit = (new HostFrontDoorApplication($fixture->root))->run($command, [self::TASK, '--format=json', ...$extra]);
         } finally {
             $output = '';
             while (ob_get_level() > $level) {
@@ -543,6 +653,33 @@ final class LifecycleRunRevisionMatrixTest extends TestCase
         self::assertIsArray($payload, $command . ' prints a JSON object');
 
         return [$exit, $payload];
+    }
+
+    /**
+     * Runs the front door's `enter` or `finish` with text output; returns the exit code and standard output.
+     *
+     * @param list<string> $extra
+     * @return array{0: int, 1: string}
+     */
+    private function frontDoorText(LifecycleCellFixture $fixture, string $command, array $extra = []): array
+    {
+        $cwd = getcwd();
+        chdir($fixture->root);
+        $level = ob_get_level();
+        ob_start();
+        try {
+            $exit = (new HostFrontDoorApplication($fixture->root))->run($command, [self::TASK, ...$extra]);
+        } finally {
+            $output = '';
+            while (ob_get_level() > $level) {
+                $output = (string) ob_get_clean() . $output;
+            }
+            if (is_string($cwd)) {
+                chdir($cwd);
+            }
+        }
+
+        return [$exit, $output];
     }
 
     /**

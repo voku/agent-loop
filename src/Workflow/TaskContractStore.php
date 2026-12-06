@@ -10,7 +10,6 @@ use DateTimeInterface;
 use InvalidArgumentException;
 use JsonException;
 use RuntimeException;
-use Throwable;
 use voku\AgentLoop\Execution\ExecutionPlan;
 use voku\AgentLoop\Execution\ExecutionProfileName;
 use voku\AgentLoop\Execution\ExecutionProfileSelectionStore;
@@ -1080,20 +1079,23 @@ final class TaskContractStore
      * vanished) and that task validity asks about. Approving it, or asking for a revised candidate to approve, would
      * revive the work the board dropped.
      * The same rule as WorkflowHumanDecisionService::availableActions(), checked here under the mutation lock for
-     * every caller. A board whose card state cannot be read is left to the projection, as the service leaves it.
+     * every caller. A board whose card state cannot be read refuses too, naming the read error (fail closed).
      */
     private function assertCandidateDoesNotGiveTheTaskUp(TaskContract $contract, string $action): void
     {
-        try {
-            $code = TaskValidity::unlistedCardCode($this->rootPath, $contract->taskId);
-        } catch (Throwable) {
+        $code = TaskValidity::candidateGiveUpCode($this->rootPath, $contract);
+        if ($code === null) {
             return;
         }
-        if (
-            $code === null
-            || TaskValidity::askedWithOpenRun($this->rootPath, $contract, (new GovernedRunStore($this->rootPath))->find($contract->taskId)) === null
-        ) {
-            return;
+        if (str_starts_with($code, TaskValidity::BOARD_UNREADABLE)) {
+            // Fail closed (#1482): an unread card may be one the board dropped.
+            throw new RuntimeException(sprintf(
+                '%s refused (%s): the board card of %s could not be read, so whether candidate revision %d gives the task up is unknown; repair the board and decide again, or reject it.',
+                $action,
+                $code,
+                $contract->taskId,
+                $contract->revision,
+            ));
         }
 
         throw new RuntimeException(sprintf(

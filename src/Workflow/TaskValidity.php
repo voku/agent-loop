@@ -44,6 +44,9 @@ final readonly class TaskValidity
     /** The host's external issue provider failed, so the issue is not known to be active (fail closed). */
     public const string ISSUE_PROVIDER_FAILED = 'board.task_issue_provider_failed';
 
+    /** Prefix of {@see self::candidateGiveUpCode()} when the task's card cannot be read; not a decision code. */
+    public const string BOARD_UNREADABLE = 'board.unreadable';
+
     /** Every code that stops enter and finish at a human decision. */
     public const array CODES = [self::CARD_DROPPED, self::CARD_MISSING, self::ISSUE_INACTIVE_REMOTELY, self::ISSUE_PROVIDER_FAILED];
 
@@ -305,6 +308,27 @@ final readonly class TaskValidity
         }
 
         return null;
+    }
+
+    /**
+     * Why candidate `$contract` is only a step of giving the task up, or null: the task-validity code of its unlisted
+     * card (CARD_DROPPED, CARD_MISSING) while the candidate follows an approved revision and no Run is open
+     * ({@see self::askedWithOpenRun()}). Fails closed (#1482): a card agent-kanban cannot read yields
+     * `board.unreadable: <read error>`, so approval and a change request are refused until the board can be read.
+     * The card is read first, so a task whose card is listed never reads its Run.
+     */
+    public static function candidateGiveUpCode(string $rootPath, TaskContract $contract): ?string
+    {
+        try {
+            $code = self::unlistedCardCode($rootPath, $contract->taskId);
+        } catch (Throwable $exception) {
+            $code = self::BOARD_UNREADABLE . ': ' . $exception->getMessage();
+        }
+        if ($code === null || self::askedWithOpenRun($rootPath, $contract, (new GovernedRunStore($rootPath))->find($contract->taskId)) === null) {
+            return null;
+        }
+
+        return $code;
     }
 
     public static function restoreCommand(string $cardId, string $boardSelector): string

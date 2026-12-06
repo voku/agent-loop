@@ -53,7 +53,7 @@ final readonly class WorkflowHumanDecisionService
             // step, stays legal. Whether an action is legal now is checked here, apart from who may act.
             return new WorkflowHumanDecisionProjection(
                 $task->value,
-                $this->taskValidityBlocks($task->value)
+                $this->taskValidityRefusal($task->value) !== null
                     ? [WorkflowHumanDecisionProjection::REJECT_CONTRACT]
                     : [WorkflowHumanDecisionProjection::APPROVE_CONTRACT, WorkflowHumanDecisionProjection::REJECT_CONTRACT],
                 null,
@@ -123,11 +123,8 @@ final readonly class WorkflowHumanDecisionService
         ) {
             throw new RuntimeException(match ($current?->status) {
                 null => 'Contract approval is not a currently available human action.',
-                TaskContract::CANDIDATE => sprintf(
-                    'Contract approval is not a currently available human action: the board no longer wants %s (task validity), so candidate revision %d is only a step of giving the task up; reject it as printed, or restore or recreate the card and plan again.',
-                    $task->value,
-                    $current->revision,
-                ),
+                TaskContract::CANDIDATE => 'Contract approval is not a currently available human action: '
+                    . $this->taskValidityRefusalReason($task->value, $current->revision, 'reject it as printed, or restore or recreate the card and plan again.'),
                 default => sprintf('Contract approval is not a currently available human action: revision %d is %s, not awaiting approval.', $current->revision, $current->status),
             });
         }
@@ -165,11 +162,12 @@ final readonly class WorkflowHumanDecisionService
         }
         if ($kind === TaskContract::CHANGE_REQUEST && !$available->allows(WorkflowHumanDecisionProjection::APPROVE_CONTRACT)) {
             // The printed command names the candidate as it is now, not the revision the caller may have read earlier.
-            throw new RuntimeException(sprintf(
-                'A change request is not a currently available human action: the board no longer wants %s (task validity), so no revised candidate can be approved; reject the candidate as printed (agent-loop workflow reject %s --revision %d ...) to give the task up, or restore or recreate the card.',
+            $revision = (new TaskContractStore($this->rootPath))->load($task->value)->revision;
+            throw new RuntimeException('A change request is not a currently available human action: ' . $this->taskValidityRefusalReason(
                 $task->value,
-                $task->value,
-                (new TaskContractStore($this->rootPath))->load($task->value)->revision,
+                $revision,
+                sprintf('reject the candidate as printed (agent-loop workflow reject %s --revision %d ...) to give the task up, or restore or recreate the card.', $task->value, $revision),
+                'no revised candidate can be approved',
             ));
         }
 
@@ -465,22 +463,42 @@ final readonly class WorkflowHumanDecisionService
     }
 
     /**
-     * Whether the projected manifest carries a task-validity blocker (#1478). Only a linked card that left its
-     * board can block here (the remote check needs a provider only enter and finish have), so the manifest is
-     * projected only then: a candidate of any other task keeps today's behaviour, also over owner state the
-     * projection cannot read. A board whose card state cannot be read is left to the projection, which reports it.
+     * Why the candidate of `$taskId` takes no approval and no change request (#1478, #1482), or null. Only a linked
+     * card that left its board can block here (the remote check needs a provider only enter and finish have), so the
+     * manifest is projected only then: a candidate of any other task keeps today's behaviour, also over owner state
+     * the projection cannot read. A card that cannot be read blocks with `board.unreadable: <read error>` while the
+     * candidate follows an approved revision and no Run is open (fail closed, {@see TaskValidity::candidateGiveUpCode()}).
      */
-    private function taskValidityBlocks(string $taskId): bool
+    private function taskValidityRefusal(string $taskId): ?string
     {
-        try {
-            if (TaskValidity::unlistedCardCode($this->rootPath, $taskId) === null) {
-                return false;
-            }
-        } catch (Throwable) {
-            // The projection decides and reports the unreadable board.
+        $contract = (new TaskContractStore($this->rootPath))->find($taskId);
+        $code = $contract === null ? null : TaskValidity::candidateGiveUpCode($this->rootPath, $contract);
+        if ($code === null || str_starts_with($code, TaskValidity::BOARD_UNREADABLE)) {
+            return $code;
         }
 
-        return $this->manifestWithoutTaskValidityBlocker($taskId) === null;
+        return $this->manifestWithoutTaskValidityBlocker($taskId) === null ? $code : null;
+    }
+
+    /** The refusal text for an approval or change request {@see self::taskValidityRefusal()} refuses. */
+    private function taskValidityRefusalReason(string $taskId, int $revision, string $remedy, ?string $consequence = null): string
+    {
+        $refusal = $this->taskValidityRefusal($taskId);
+        if ($refusal !== null && str_starts_with($refusal, TaskValidity::BOARD_UNREADABLE)) {
+            return sprintf(
+                'the board card of %s could not be read (%s), so whether candidate revision %d gives the task up is unknown; repair the board and decide again, or reject the candidate.',
+                $taskId,
+                $refusal,
+                $revision,
+            );
+        }
+
+        return sprintf(
+            'the board no longer wants %s (task validity), so %s; %s',
+            $taskId,
+            $consequence ?? sprintf('candidate revision %d is only a step of giving the task up', $revision),
+            $remedy,
+        );
     }
 
     /** The projected manifest of the task, or null while it carries a task-validity blocker (#1478). */

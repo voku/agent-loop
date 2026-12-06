@@ -696,7 +696,7 @@ CARD,
             ob_start();
             $enterExit = (new HostFrontDoorApplication($root))->run('enter', ['ABC-JSON', '--format=json']);
             $enterOutput = (string) ob_get_clean();
-            self::assertSame(1, $enterExit, $enterOutput);
+            self::assertSame(2, $enterExit, $enterOutput);
             $enter = json_decode($enterOutput, true, 512, JSON_THROW_ON_ERROR);
             self::assertSame($enter['human_decision'], $decoded['human_decision'], 'PLAN and ENTER must present the same owner decision.');
             self::assertSame(TaskContract::CANDIDATE, (new TaskContractStore($root))->load('ABC-JSON')->status);
