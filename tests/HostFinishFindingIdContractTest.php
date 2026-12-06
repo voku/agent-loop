@@ -273,6 +273,38 @@ final class HostFinishFindingIdContractTest extends TestCase
     }
 
     /**
+     * #1483: `workflow learn --finding` recorded any Finding id without the task/session lineage check
+     * that `finish` enforces. Both entry points now share one check.
+     */
+    public function testWorkflowLearnEnforcesTheSameFindingLineageAsFinish(): void
+    {
+        [$run, $session] = $this->prepareReview('FINISH-1535');
+        if (!is_dir($this->root . '/.agent-loop/learning/findings')) {
+            mkdir($this->root . '/.agent-loop/learning/findings', 0o775, true);
+        }
+        $decisions = new RunLearningDecisionStore($this->root . '/.agent-loop/learning');
+
+        $foreign = $this->createFindings($run, $session, 1, 'FOREIGN-1483')[0];
+        foreach (['missing' => 'finding.2026-01-01.000000', 'manual session' => $this->captureAndValidate([]), 'foreign task' => $foreign] as $case => $findingId) {
+            $refused = $this->runBinary(['workflow', 'learn', 'FINISH-1535', '--finding', $findingId, '--by', 'fixture-reviewer']);
+            self::assertSame(1, $refused['exit'], $case . ': ' . $refused['stdout']);
+            self::assertMatchesRegularExpression(
+                '/not a validated Finding in the active Learning root|does not belong to the governed task\/session lineage/',
+                $refused['stderr'],
+                $case,
+            );
+            self::assertNull($decisions->find($run->runId), $case . ' must record no decision');
+        }
+
+        $own = $this->captureAndValidate(['--session', $session->id]);
+        $recorded = $this->runBinary(['workflow', 'learn', 'FINISH-1535', '--finding', $own, '--by', 'fixture-reviewer']);
+        self::assertSame(0, $recorded['exit'], $recorded['stdout'] . $recorded['stderr']);
+        $decision = $decisions->find($run->runId);
+        self::assertNotNull($decision);
+        self::assertSame([$own], $decision->findingIds);
+    }
+
+    /**
      * T10 run R7 (#1123): Loop accepted the task id OBS-5E1F07, but the Learning
      * owner refused its Finding at the final decision ("missing task references").
      */
