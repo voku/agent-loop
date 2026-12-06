@@ -987,8 +987,12 @@ final class TaskContractStore
             // carried one must not reopen the task. A profile selection binds to its exact revision: the
             // replacement Run would silently fall back to standard, so a human who chose another profile
             // must see it again through workflow approve.
+            // A task reviewer override binds to its revision the same way, so it is not carried silently either.
+            $selections = new ExecutionProfileSelectionStore($this->rootPath);
+
             return $this->runStillOpenFor($previous)
-                && (new ExecutionProfileSelectionStore($this->rootPath))->resolve($previous) === ExecutionProfileName::STANDARD;
+                && $selections->resolve($previous) === ExecutionProfileName::STANDARD
+                && $selections->resolveReviewers($previous) === null;
         } catch (RuntimeException $exception) {
             $warnings[] = 'approval was not carried, so this revision needs a human approval: ' . $exception->getMessage();
         }

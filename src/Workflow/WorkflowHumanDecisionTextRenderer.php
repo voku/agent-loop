@@ -211,8 +211,8 @@ final readonly class WorkflowHumanDecisionTextRenderer
         if (is_string($error)) {
             $lines[] = sprintf(
                 $german
-                    ? 'Review-Policy: ungültig; enter bereitet für surgical, standard und hardened keinen Ausführungsplan vor, für manual ebenfalls nicht, wenn review.required_reviewers unlesbar ist: %s'
-                    : 'Review policy: invalid; enter prepares no execution plan for surgical, standard or hardened, nor for manual when review.required_reviewers is unreadable: %s',
+                    ? 'Review-Policy: ungültig; enter bereitet für surgical, standard und hardened keinen Ausführungsplan vor, für manual ebenfalls nicht, außer wenn nur das Budget oder review.reviewers ungültig ist: %s'
+                    : 'Review policy: invalid; enter prepares no execution plan for surgical, standard or hardened, nor for manual unless only the budget or review.reviewers is invalid: %s',
                 $error,
             );
 

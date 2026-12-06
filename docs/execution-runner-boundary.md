@@ -458,7 +458,7 @@ the selection as `review_policy.reviewers` and is refused on load if it does not
 name exactly its review stages in order. Absent keeps the profile's reviewers;
 an empty list, unknown, duplicate or not yet executable reviewers
 (`simulated-user`) refuse plan preparation with `REVIEW_POLICY_INVALID`.
-Hardened keeps its fixed chain and manual reads neither key. A selected
+Hardened keeps its fixed chain; manual neither freezes nor is refused for an invalid budget or reviewer list, but reads the section's shape and `review.required_reviewers` (below). A selected
 reviewer's stage prompt names its lens and the skill that carries it.
 
 `review.required_reviewers` names reviewers that every surgical, standard or
@@ -478,8 +478,15 @@ list or task override that omits one is refused with `REVIEW_POLICY_REQUIRED`
 naming it, and an unreadable section or an unknown or unavailable required
 reviewer refuses every profile, manual included, with `REVIEW_POLICY_INVALID`.
 A plan whose required reviewers do not all review its final candidate is
-refused on load. `workflow execution-profile` prints the review stages,
-required reviewers and budget after a selection, and the pre-Run manifest's
+refused on load. A required reviewer's stage prompt names its lens and skill
+even without a reviewer selection. A task reviewer override binds to its
+Contract revision like the profile: it is not carried to a superseding
+revision, and a carried revision whose compiled stages differ from the open
+Run's plan is refused at continuation. `quick` checks the policy before it
+creates its Contract. `workflow execution-profile` prints the review stages,
+required reviewers and budget after a selection; its query form reports the
+plan of a Run of the current revision once one exists, and exits 1 with the
+diagnostic while the committed policy is invalid, and the pre-Run manifest's
 `execution_plan` reports the same stages.
 
 A candidate workspace may hold commits on top of the governed base: the

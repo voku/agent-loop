@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace voku\AgentLoop\Workflow;
 
+use voku\AgentLoop\Init\InitReviewPolicySettings;
 use Closure;
 use InvalidArgumentException;
 use RuntimeException;
@@ -1805,6 +1806,17 @@ final readonly class HostFrontDoorCommand
         }
 
         $baseCommit = GitWorkTree::headCommit($this->rootPath);
+        // quick selects manual; a committed required reviewer, or a review section that cannot be read, forbids
+        // that, so refuse here, while a retry still finds no Contract.
+        $required = (new InitReviewPolicySettings($this->rootPath))->committedRequiredReviewers($baseCommit);
+        if ($required !== null) {
+            throw new InvalidArgumentException(sprintf(
+                'REVIEW_POLICY_REQUIRED: agent-loop quick runs the manual profile, which has no review stages, and %s requires reviewer %s for every Run. quick created no Contract; use the governed workflow (agent-loop workflow plan %s ...), whose Run includes the required reviews.',
+                InitReviewPolicySettings::REQUIRED_REVIEWERS_KEY,
+                implode(', ', $required),
+                $taskId->value,
+            ));
+        }
         $contract = $contractStore->create(
             taskId: $taskId->value,
             goal: $goal,

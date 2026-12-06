@@ -7,6 +7,7 @@ namespace voku\AgentLoop\Tests;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 use RuntimeException;
+use voku\AgentLoop\Execution\ExecutionGateway;
 use voku\AgentLoop\Execution\ExecutionPlan;
 use voku\AgentLoop\Execution\ExecutionPlanStore;
 use voku\AgentLoop\Execution\ExecutionProfile;
@@ -17,6 +18,9 @@ use voku\AgentLoop\Workflow\HostFrontDoorApplication;
 use voku\AgentLoop\Workflow\HostFrontDoorCommand;
 use voku\AgentLoop\Workflow\WorkflowApproveCommand;
 use voku\AgentLoop\Workflow\WorkflowExecutionProfileCommand;
+use voku\AgentLoop\Workflow\TaskContract;
+use voku\AgentLoop\Workflow\TaskContractStore;
+use voku\AgentLoop\Workflow\WorkflowPipelineCommand;
 use voku\AgentLoop\Workflow\WorkflowPlanCommand;
 
 /**
@@ -50,7 +54,7 @@ final class ExecutionRequiredReviewersTest extends TestCase
         foreach ($this->environment as $name => $value) {
             putenv($value === false ? $name : $name . '=' . $value);
         }
-        exec('rm -rf ' . escapeshellarg($this->root));
+        exec('rm -rf ' . escapeshellarg($this->root) . ' ' . escapeshellarg($this->root . '-ws'));
     }
 
     public function testManualIsAllowedWithoutRequiredReviewers(): void
@@ -266,6 +270,132 @@ final class ExecutionRequiredReviewersTest extends TestCase
         ob_start();
         (new HostFrontDoorCommand($this->root))->run('enter', ['DEMO-1']);
         self::assertStringContainsString('Required reviewers: security (review.required_reviewers committed at the Contract base commit;', (string) ob_get_clean());
+    }
+
+    public function testARequiredReviewerStageCarriesItsLensWithoutAReviewerSelection(): void
+    {
+        $this->approve('{"review":{"required_reviewers":["security"]}}');
+        $this->select(ExecutionProfileName::SURGICAL);
+        $this->enter();
+        $workspace = $this->root . '-ws';
+        exec('git -C ' . escapeshellarg($this->root) . ' worktree add -q --detach ' . escapeshellarg($workspace) . ' HEAD', $output, $exit);
+        self::assertSame(0, $exit, implode("\n", $output));
+
+        $this->submitStage($workspace, '--outcome', 'completed');
+        file_put_contents($workspace . '/src/Foo.php', "<?php\nfinal class Foo { public int \$x = 1; }\n");
+        $this->submitStage($workspace, '--outcome', 'completed', '--context-id', 'ctx:build', '--auto-verify');
+        $gateway = new ExecutionGateway($this->root);
+        // The preset review of the same plan keeps its prompt.
+        self::assertStringNotContainsString('Reviewer: ', $gateway->prepareStage('DEMO-1', 'review')->prompt);
+        $this->submitStage($workspace, '--outcome', 'pass', '--artifact', 'src/Foo.php', '--context-id', 'ctx:review');
+
+        $prompt = $gateway->prepareStage('DEMO-1', 'security-review')->prompt;
+        self::assertStringContainsString('Reviewer: security. ', $prompt);
+        self::assertStringContainsString('Use the `code-review-security` skill for this lens', $prompt);
+    }
+
+    private function submitStage(string $workspace, string ...$arguments): void
+    {
+        ob_start();
+        $exit = (new WorkflowPipelineCommand($this->root))->run(['submit', 'DEMO-1', ...array_values($arguments), '--workspace', $workspace, '--format=json']);
+        $output = (string) ob_get_clean();
+        self::assertSame(0, $exit, $output);
+    }
+
+    public function testTheQueryFormReportsTheFrozenPlanOnceTheRunExists(): void
+    {
+        $this->approve('{"review":{"required_reviewers":["security"]}}');
+        $this->select(ExecutionProfileName::STANDARD, ['correctness', 'security']);
+        $run = $this->enter()->runId;
+
+        self::assertSame(
+            "standard\nReview stages: correctness-review -> security-review (the execution plan of {$run})\nRequired reviewers: security\nReview budget: default (3)\n",
+            $this->query(),
+        );
+    }
+
+    public function testTheQueryFormIgnoresThePlanOfARunFromAnEarlierRevision(): void
+    {
+        file_put_contents($this->root . '/src/Bar.php', "<?php\nfinal class Bar {}\n");
+        $this->approve(null);
+        $this->enter();
+
+        // A superseding revision a human approves gets a new selection; the old Run's plan is replaced at the next enter.
+        $this->supersede('--add-scope', 'src/Bar.php');
+        ob_start();
+        $exit = (new WorkflowApproveCommand($this->root))->run(['DEMO-1', '--revision', '2', '--by', 'lars']);
+        $output = (string) ob_get_clean();
+        self::assertSame(0, $exit, $output);
+        $this->select(ExecutionProfileName::SURGICAL);
+
+        self::assertSame("surgical\n", $this->query());
+    }
+
+    public function testQuickRefusesWhenAReviewerIsRequired(): void
+    {
+        $this->commit('{"review":{"required_reviewers":["security"]}}');
+
+        ob_start();
+        $exit = (new HostFrontDoorCommand($this->root))->run('quick', ['QUICK-1', 'Fix Foo', '--file=src/Foo.php', '--format=json']);
+        $output = (string) ob_get_clean();
+        self::assertNotSame(0, $exit, $output);
+        self::assertStringContainsString('REVIEW_POLICY_REQUIRED', $output);
+        self::assertStringContainsString('requires reviewer security', $output);
+        self::assertNull((new TaskContractStore($this->root))->find('QUICK-1'));
+    }
+
+    public function testQuickRefusesBeforeItCreatesAContractWhenManualIsForbidden(): void
+    {
+        $this->commit('{"review":{"required_reviewer":["security"]}}');
+
+        foreach ([1, 2] as $attempt) {
+            ob_start();
+            $exit = (new HostFrontDoorCommand($this->root))->run('quick', ['QUICK-1', 'Fix Foo', '--file=src/Foo.php', '--format=json']);
+            $output = (string) ob_get_clean();
+            self::assertNotSame(0, $exit, $output);
+            self::assertStringContainsString('REVIEW_POLICY_INVALID', $output, 'attempt ' . $attempt);
+            self::assertNull((new TaskContractStore($this->root))->find('QUICK-1'), 'A refused quick leaves no Contract to block a retry.');
+        }
+    }
+
+    public function testATaskReviewerOverrideIsNotCarriedToASupersedingRevision(): void
+    {
+        $this->commit('{"contract":{"focused_test_paths":["tests/**/*Test.php"]}}');
+        $this->plan();
+        ob_start();
+        (new WorkflowApproveCommand($this->root))->run(['DEMO-1', '--revision', '1', '--by', 'lars']);
+        ob_end_clean();
+        $this->select(ExecutionProfileName::STANDARD, ['correctness', 'security']);
+        $this->enter();
+
+        $this->supersede('--add-scope', 'tests/FooTest.php');
+        self::assertNotSame(TaskContract::APPROVED, (new TaskContractStore($this->root))->load('DEMO-1')->status, 'The override bound to revision 1 needs a human approval of revision 2.');
+    }
+
+    public function testAReviewerOverrideForACarriedRevisionRefusesTheContinuation(): void
+    {
+        $this->commit('{"contract":{"focused_test_paths":["tests/**/*Test.php"]}}');
+        $this->plan();
+        ob_start();
+        (new WorkflowApproveCommand($this->root))->run(['DEMO-1', '--revision', '1', '--by', 'lars']);
+        ob_end_clean();
+        $this->enter();
+
+        $this->supersede('--add-scope', 'tests/FooTest.php');
+        self::assertSame(TaskContract::APPROVED, (new TaskContractStore($this->root))->load('DEMO-1')->status, 'A focused-test revision carries the approval.');
+        $this->select(ExecutionProfileName::STANDARD, ['correctness', 'security']);
+
+        $output = $this->enterOutput();
+        self::assertStringContainsString('revision 2 would run the stages investigate -> build -> pre-review-validation -> correctness-review -> security-review -> verify', $output);
+        self::assertStringContainsString('correctness-review -> blindspot-review -> verify', $output);
+    }
+
+    private function supersede(string ...$arguments): void
+    {
+        ob_start();
+        $exit = (new WorkflowPlanCommand($this->root))->run(['DEMO-1', '--by', 'lars', '--supersede', ...array_values($arguments)]);
+        $output = (string) ob_get_clean();
+        self::assertSame(0, $exit, $output);
     }
 
     /** @param list<string>|null $reviewers */

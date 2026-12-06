@@ -10,8 +10,10 @@ use JsonException;
 use RuntimeException;
 use voku\AgentLearning\RunLearningDecisionStore;
 use voku\AgentLoop\Execution\AttentionResolutionStore;
+use voku\AgentLoop\Execution\EffectiveReviewPolicy;
 use voku\AgentLoop\Execution\ExecutionPlanStore;
 use voku\AgentLoop\Execution\ExecutionProfileSelectionStore;
+use voku\AgentLoop\Execution\ExecutionStage;
 use voku\AgentLoop\Execution\ExecutionStateStore;
 use voku\AgentLoop\Init\InitContractSettings;
 use voku\AgentLoop\PathResolver;
@@ -232,6 +234,18 @@ final class GovernedRunStore
                     $selected->value,
                     $contract->revision,
                     $plan->profile->value,
+                ));
+            }
+            // A reviewer selection (task override or committed list) is a second dimension of the same choice:
+            // the kept plan must run the stages this revision would compile, or the selection is silently dropped.
+            $wanted = array_map(static fn (ExecutionStage $stage): string => $stage->id, EffectiveReviewPolicy::resolve($this->rootPath, $contract)->profile->stages);
+            $kept = array_map(static fn (ExecutionStage $stage): string => $stage->id, $plan->stages);
+            if ($wanted !== $kept) {
+                throw $this->refusal($run, $contract, sprintf(
+                    'revision %d would run the stages %s, but the Run\'s execution plan runs %s',
+                    $contract->revision,
+                    implode(' -> ', $wanted),
+                    implode(' -> ', $kept),
                 ));
             }
         }

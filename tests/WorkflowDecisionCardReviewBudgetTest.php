@@ -92,7 +92,7 @@ final class WorkflowDecisionCardReviewBudgetTest extends TestCase
 
         self::assertNull($card['subject']['review_budget']['attention_every_changes_required']);
         self::assertStringContainsString('REVIEW_POLICY_INVALID', (string) $card['subject']['review_budget']['error']);
-        self::assertStringContainsString('Review policy: invalid; enter prepares no execution plan for surgical, standard or hardened, nor for manual when review.required_reviewers is unreadable: REVIEW_POLICY_INVALID', $this->text());
+        self::assertStringContainsString('Review policy: invalid; enter prepares no execution plan for surgical, standard or hardened, nor for manual unless only the budget or review.reviewers is invalid: REVIEW_POLICY_INVALID', $this->text());
     }
 
     public function testAManualRunNeitherReadsNorFreezesTheConfiguredBudget(): void
