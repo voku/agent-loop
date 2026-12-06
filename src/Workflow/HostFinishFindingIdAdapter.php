@@ -67,7 +67,7 @@ final readonly class HostFinishFindingIdAdapter
                 throw new InvalidArgumentException('The standing: actor prefix is reserved and cannot authorize a Finding-ID finish.');
             }
 
-            $provider = $this->externalIssueProvider === null ? null : new AnswerOnceExternalIssueProvider($this->externalIssueProvider);
+            $provider = $this->externalIssueProvider === null ? null : AnswerOnceExternalIssueProvider::wrap($this->externalIssueProvider);
             $command = new HostFrontDoorCommand($this->rootPath, externalIssueProvider: $provider, externalIssueQuery: $this->externalIssueQuery);
             // The preparing finish runs without the learning input, but a Session repair must name the full rerun.
             $preparation = $this->runQuietly($command, $this->withoutLearningInput($args), ['agent-loop', 'finish', ...$args]);

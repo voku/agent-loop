@@ -4,7 +4,7 @@
         "Read more about it at https://getcomposer.org/doc/01-basic-usage.md#installing-dependencies",
         "This file is @generated automatically"
     ],
-    "content-hash": "a2a9cbfd570d10cbac1324a1684b1a12",
+    "content-hash": "6620e3dce84a168d0edfa963c2ba36a5",
     "packages": [
         {
             "name": "doctrine/deprecations",
@@ -1040,16 +1040,16 @@
         },
         {
             "name": "voku/agent-kanban",
-            "version": "0.4.11",
+            "version": "0.5.0",
             "source": {
                 "type": "git",
                 "url": "https://github.com/voku/agent-kanban.git",
-                "reference": "f04199cd62a0dea674b6badcdbb235a8bc1391a2"
+                "reference": "051fffacb739f31cd84d97a0361a48e5c84ed94d"
             },
             "dist": {
                 "type": "zip",
-                "url": "https://api.github.com/repos/voku/agent-kanban/zipball/f04199cd62a0dea674b6badcdbb235a8bc1391a2",
-                "reference": "f04199cd62a0dea674b6badcdbb235a8bc1391a2",
+                "url": "https://api.github.com/repos/voku/agent-kanban/zipball/051fffacb739f31cd84d97a0361a48e5c84ed94d",
+                "reference": "051fffacb739f31cd84d97a0361a48e5c84ed94d",
                 "shasum": ""
             },
             "require": {
@@ -1084,8 +1084,10 @@
             "homepage": "https://github.com/voku/agent-kanban",
             "keywords": [
                 "Agent",
+                "agent-loop",
                 "ai",
                 "coding-agent",
+                "deterministic",
                 "git-native",
                 "kanban",
                 "llm",
@@ -1103,7 +1105,7 @@
                     "type": "github"
                 }
             ],
-            "time": "2026-11-29T11:55:51+00:00"
+            "time": "2026-12-05T23:02:47+00:00"
         },
         {
             "name": "voku/agent-learning",

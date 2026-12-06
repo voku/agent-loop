@@ -6,12 +6,11 @@ namespace voku\AgentLoop\Workflow;
 
 use Throwable;
 use voku\AgentKanban\Domain\ArchiveDisposition;
-use voku\AgentKanban\Domain\CardCollection;
 use voku\AgentKanban\Domain\CardId;
 use voku\AgentKanban\Exception\ValidationException;
-use voku\AgentKanban\ExternalIssue\DriftKind;
-use voku\AgentKanban\ExternalIssue\ExternalIssueComparator;
+use voku\AgentKanban\ExternalIssue\CardIssueObserver;
 use voku\AgentKanban\ExternalIssue\ExternalIssueProvider;
+use voku\AgentKanban\ExternalIssue\ExternalIssueStatus;
 use voku\AgentKanban\Repository\BoardContext;
 use voku\AgentKanban\Repository\BoardContextResolver;
 use voku\AgentLoop\Init\InitConfigLoader;
@@ -27,7 +26,7 @@ use voku\AgentLoop\Run\RunVerificationReceiptStore;
  *
  * The linked card is the card whose id is the task id. Its state is read only through agent-kanban's typed
  * repository API (exists, findArchived, archivedDisposition) and, when an embedding host injects one, an
- * agent-kanban {@see ExternalIssueProvider} compared through {@see ExternalIssueComparator}. Loop configures no
+ * agent-kanban {@see ExternalIssueProvider} observed through {@see CardIssueObserver}. Loop configures no
  * provider itself, so the CLI never reaches a network. Each outcome is a disagreement that routes to a human
  * decision; Loop restores, recreates and retires nothing on its own.
  */
@@ -39,7 +38,7 @@ final readonly class TaskValidity
     /** The task id is a card id of a configured board, but that card is neither on the board nor archived. */
     public const string CARD_MISSING = 'board.task_card_missing';
 
-    /** The host's external issue provider no longer reports the linked card's issue as active. */
+    /** The host's external issue provider explicitly reports the linked card's issue as inactive. */
     public const string ISSUE_INACTIVE_REMOTELY = 'board.task_issue_inactive_remotely';
 
     /** The host's external issue provider failed, so the issue is not known to be active (fail closed). */
@@ -49,10 +48,9 @@ final readonly class TaskValidity
     public const array CODES = [self::CARD_DROPPED, self::CARD_MISSING, self::ISSUE_INACTIVE_REMOTELY, self::ISSUE_PROVIDER_FAILED];
 
     /**
-     * @param ExternalIssueProvider $provider agent-kanban's ExternalIssueComparator matches a card without an
-     *        explicit External issue reference by its card id, so the provider's active issues for $query must
-     *        include the task's card id (or the card must name its issue); otherwise the task blocks as no longer
-     *        active remotely.
+     * @param ExternalIssueProvider $provider agent-kanban's CardIssueObserver asks a provider that implements
+     *        ExternalIssueStatusLookup for the issue's status; only an explicit inactive answer blocks. A key absent
+     *        from a listing-only provider's active issues for $query is unknown and blocks nothing (#1479).
      */
     public function __construct(
         private string $rootPath,
@@ -137,8 +135,9 @@ final readonly class TaskValidity
         $giveUp = self::giveUp($taskId, $hasRun ? $run?->runId : null, $contract->revision, $contract->status);
 
         try {
-            $system = $this->provider->systemName();
-            $issues = $this->provider->fetchActiveIssues($this->query);
+            // Absence from a filtered or paged active query is unknown, never closure (#1479): only an explicit
+            // inactive status from a provider that implements ExternalIssueStatusLookup blocks.
+            $observation = (new CardIssueObserver())->observe($card, $this->provider, $this->query);
         } catch (Throwable $exception) {
             // Only the failure kind is reported: a client's exception message may carry a credentialed URL.
             return self::disagreement(self::ISSUE_PROVIDER_FAILED, sprintf(
@@ -152,20 +151,16 @@ final readonly class TaskValidity
             ));
         }
 
-        $drift = (new ExternalIssueComparator())->compare(CardCollection::fromArray([$card]), $issues, $context->config, $system);
-        foreach ($drift->entries as $entry) {
-            // agent-kanban reports the card id in its canonical case; the task id may differ from it in case.
-            if ($entry->kind === DriftKind::NoLongerActiveRemotely && $entry->cardId === $cardId->toString()) {
-                return self::disagreement(self::ISSUE_INACTIVE_REMOTELY, sprintf(
-                    'Board card %s is active, but its %s issue %s is no longer active remotely: the work this task\'s '
-                    . 'Contract names may no longer be wanted. agent-loop prepares, continues and closes nothing for it '
-                    . 'until a human decides: reactivate the issue (or remove the card\'s issue reference) to continue, or %s',
-                    $cardId->toString(),
-                    InitConfigLoader::untrustedValue($system),
-                    InitConfigLoader::untrustedValue($entry->externalKey),
-                    $giveUp,
-                ));
-            }
+        if ($observation->status === ExternalIssueStatus::Inactive) {
+            return self::disagreement(self::ISSUE_INACTIVE_REMOTELY, sprintf(
+                'Board card %s is active, but its %s issue %s is no longer active remotely: the work this task\'s '
+                . 'Contract names may no longer be wanted. agent-loop prepares, continues and closes nothing for it '
+                . 'until a human decides: reactivate the issue (or remove the card\'s issue reference) to continue, or %s',
+                $cardId->toString(),
+                InitConfigLoader::untrustedValue($observation->system),
+                InitConfigLoader::untrustedValue($observation->key),
+                $giveUp,
+            ));
         }
 
         return null;
