@@ -1,5 +1,9 @@
 ## [Unreleased]
 
+### Added
+
+- Typed access to the advisory developer hints for embedding hosts (#1492, for voku/agent-ui#241). `ContractSurface::developerHintsForTask(rootPath, taskId)` returns the hints of an approved, unretired Contract and none for a missing, candidate, rejected or retired one; it throws a `RuntimeException` for an unreadable Contract, so the host decides. `ContractSurface::developerHintsForManifest(rootPath, RunManifest)` returns them only when the manifest's state is `complete`. `finish` now uses the same gating instead of a private copy and still offers no hints for an unreadable Contract; its `developer_hints`, routing and exit codes are unchanged.
+
 ### Changed
 
 - The published-consumer onboarding check installs the published 0.21.12 instead of 0.21.3 (#1530). It expects exit 2 from `enter` on an unapproved Contract revision, as #1482 defines for a pending human decision; every other step keeps its expected exit code and `next_action_kind`.
@@ -14,6 +18,7 @@
   - The Attention message lists the failing command, exit code and bounded output tail before the consistency output, strips control characters from command output and marks it as untrusted. The authorized repair's build prompt receives that failure evidence.
   - A FAILED `verify` result is never accepted as an automatic repair any more; it raises Attention.
   - Stage prompts and the Contract approval text no longer say a failed `verify` returns to `build`; they say it stops for a human decision.
+- The `agent-loop-learning-boundary` skill's `learn capture` example now passes the governed Run's session (`--session`, read from `workflow status <task-id> --format=json` at `manifest.references.session.session_id`) (#1535). Without it the Learning owner stored `manual:<finding-id>`, and `finish` refused the validated Finding for `findings_recorded` because it did not belong to the Run's task/session lineage (seen in GH-1497). The lineage check is unchanged. The skill also points to `finish`'s inline Finding options for a conclusion that is already validated. A regression test runs capture, validation and `finish` through the binary, with and without `--session`.
 - The agent-map refresh Git hook now also refreshes after a merge or checkout that changed only `.agent-loop/init.json`, or only the PHPStan configuration file that `map.phpstan_config` names when its name does not end in `.neon` or `.neon.dist` (#1403). Before, both cases exited before refresh and left the map built with the old configuration. The declared path is read only when `init.json` mentions `phpstan_config`, through the same validation as the refresh; an undeclared, missing or invalid value adds nothing and never fails the Git operation.
 
 ## [0.21.12] - 2026-12-06
