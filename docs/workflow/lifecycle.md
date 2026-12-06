@@ -546,8 +546,22 @@ Attention. A failed `verify` never completes the pipeline.
 
 The policy is opt-in per Contract and not enabled by default, in `quick`, or in
 this repository's own Contracts. Plans without it keep their payload, digest,
-PASS-only `verify` and recovery behaviour. `finish` does not yet reuse the full
-`verify` pass (slice 2), so until then it may run the acceptance commands again.
+PASS-only `verify` and recovery behaviour.
+
+`finish` reuses the full `verify` pass (#1518, slice 2). For a plan with a
+frozen policy, an in-place `verify` (not an exported copy) records, for each
+acceptance command it executed and that passed, the same identity receipt
+pre-review validation records, and the Git-independent receipt for a command
+`validation.reuse.git_independent_commands` declares at the Contract base. Each
+is recorded only when the identity is the same before and after the command.
+After the pipeline completed, `finish` looks up the `verify` receipt first and
+then the pre-review receipt, which covers a command `verify` itself reused; the
+reuse note names the stage and attempt that passed it. Every other `finish`
+reuse rule is unchanged: a command after one that executed executes too, a
+`finish` failure or a change outside the approved scope stops reuse, and the
+snapshot is checked again. After a commit only a declared command is reused.
+`verify` of a plan without a policy records no receipt, so `finish` reuses
+exactly what it did before.
 
 ## Review And Learning
 

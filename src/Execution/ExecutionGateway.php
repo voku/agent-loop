@@ -827,9 +827,13 @@ final readonly class ExecutionGateway
             ? ['[export] Validation ran against an exported copy of the accepted candidate (tracked files only) because the shared checkout holds files outside the approved scope. Ignored files such as vendor/ are absent; declare their preparation in the Contract.']
             : [];
         $isPreReviewValidation = ExecutionProfile::isCandidateValidationStage($bundle->stageId);
+        // Verify of a plan that froze a validation policy (#1518) records identity receipts for the acceptance commands
+        // it executes too, so finish can reuse the full verify pass; verify of any other plan records none, as before.
+        $recordsIdentity = $isPreReviewValidation
+            || ($bundle->stageId === 'verify' && $this->current($bundle->taskId)[2]->validationPolicy !== null);
         // Commands a human declared Git-metadata-independent at the Contract base also get a Git-independent receipt,
         // which only finish may use. Read from the base commit only, never from the working tree.
-        $gitIndependent = $isPreReviewValidation && !$exported && $inPlaceTree !== null
+        $gitIndependent = $recordsIdentity && !$exported && $inPlaceTree !== null
             ? (new InitValidationReuseSettings($this->rootPath))->committedGitIndependentCommands($bundle->baseCommit)['commands']
             : [];
         foreach ($bundle->requiredValidation as $commandOffset => $command) {
@@ -860,7 +864,7 @@ final readonly class ExecutionGateway
             $reuseTree = null;
             // The identity the command starts from, observed just before it runs; a receipt is recorded only if the
             // command leaves it unchanged.
-            $treeBefore = $isPreReviewValidation && !$exported && $inPlaceTree !== null
+            $treeBefore = $recordsIdentity && !$exported && $inPlaceTree !== null
                 ? ($observeWholeTree !== null ? $observeWholeTree() : $inPlaceTree)
                 : null;
             $identityBefore = $treeBefore !== null ? $reuseIdentity->digest($workspace, $treeBefore, $command) : null;
@@ -1053,6 +1057,8 @@ final readonly class ExecutionGateway
             $projection->candidateRevision,
             $sourceReference,
             $digest,
+            // Only verify of a plan with a frozen validation policy records receipts; any other plan keeps today's lookup.
+            $plan->validationPolicy === null ? null : $verify,
         );
         $reused = $receipt($command, static fn (): ?string => $reuseIdentity->digest($workspace, $wholeTree, $command));
         if (is_array($reused)) {
@@ -1117,6 +1123,10 @@ final readonly class ExecutionGateway
      * The receipt that the latest accepted candidate-validation pass recorded under `$sourceReference` on
      * `$candidateRevision`, with the identity `$digest` recomputes from the workspace now, or the reason there is none.
      *
+     * finish also passes the verify PASS it reuses: verify of a plan that froze a validation policy recorded receipts
+     * for the acceptance commands it executed, and that newer pass is looked up first. A command verify itself reused
+     * has no verify receipt, so the candidate-validation receipt it reused still applies.
+     *
      * @param \Closure(): ?string $digest
      * @return array{reference: non-empty-string, stage_id: string, attempt: int}|non-empty-string
      */
@@ -1128,21 +1138,22 @@ final readonly class ExecutionGateway
         string $candidateRevision,
         string $sourceReference,
         \Closure $digest,
+        ?StageResult $verifyPass = null,
     ): array|string {
         $state = (new ExecutionStateStore($this->rootPath))->find($taskId);
-        $latest = null;
+        $sources = $verifyPass === null ? [] : [$verifyPass];
         foreach (array_reverse($state === null ? [] : $state->history) as $accepted) {
             if (ExecutionProfile::isCandidateValidationStage($accepted->result->stageId)) {
-                $latest = $accepted->result;
+                $sources[] = $accepted->result;
                 break;
             }
         }
-        if ($latest === null
-            || $latest->outcome !== StageOutcome::PASS
-            || $latest->runId !== $runId
-            || $latest->contractRevision !== $contractRevision
-            || !hash_equals($latest->executionPlanDigest, $executionPlanDigest)
-            || $latest->candidateRevision !== $candidateRevision) {
+        $sources = array_values(array_filter($sources, static fn (StageResult $pass): bool => $pass->outcome === StageOutcome::PASS
+            && $pass->runId === $runId
+            && $pass->contractRevision === $contractRevision
+            && hash_equals($pass->executionPlanDigest, $executionPlanDigest)
+            && $pass->candidateRevision === $candidateRevision));
+        if ($sources === []) {
             return 'no passing candidate validation of this candidate in this Run';
         }
         $identity = $digest();
@@ -1150,26 +1161,30 @@ final readonly class ExecutionGateway
             return 'the environment identity cannot be observed';
         }
         $store = new ExecutionEvidenceStore($this->rootPath);
-        $reference = $store->referenceFor(new ExecutionEvidenceClaim(
-            $taskId,
-            $runId,
-            $contractRevision,
-            $executionPlanDigest,
-            $latest->stageId,
-            $latest->attempt,
-            $candidateRevision,
-            ExecutionEvidenceKind::VALIDATION_IDENTITY,
-            $sourceReference,
-            $identity,
-        ));
         [, , $plan] = $this->current($taskId);
-        try {
-            $store->assertCurrent($reference, ExecutionEvidenceKind::VALIDATION_IDENTITY, $plan, $latest->stageId, $latest->attempt, $candidateRevision);
-            $outcome = ['reference' => $reference, 'stage_id' => $latest->stageId, 'attempt' => $latest->attempt];
-        } catch (RuntimeException $receipt) {
-            // MISSING_EVIDENCE: the tree or environment differs from the pass, or it recorded no receipt;
-            // STALE_EVIDENCE: the receipt is unreadable or does not match. Either way the command executes.
-            $outcome = 'no matching identity receipt (' . strtok($receipt->getMessage(), ':') . ')';
+        $outcome = 'no matching identity receipt';
+        foreach ($sources as $pass) {
+            $reference = $store->referenceFor(new ExecutionEvidenceClaim(
+                $taskId,
+                $runId,
+                $contractRevision,
+                $executionPlanDigest,
+                $pass->stageId,
+                $pass->attempt,
+                $candidateRevision,
+                ExecutionEvidenceKind::VALIDATION_IDENTITY,
+                $sourceReference,
+                $identity,
+            ));
+            try {
+                $store->assertCurrent($reference, ExecutionEvidenceKind::VALIDATION_IDENTITY, $plan, $pass->stageId, $pass->attempt, $candidateRevision);
+
+                return ['reference' => $reference, 'stage_id' => $pass->stageId, 'attempt' => $pass->attempt];
+            } catch (RuntimeException $receipt) {
+                // MISSING_EVIDENCE: the tree or environment differs from the pass, or it recorded no receipt;
+                // STALE_EVIDENCE: the receipt is unreadable or does not match. Either way the command executes.
+                $outcome = 'no matching identity receipt (' . strtok($receipt->getMessage(), ':') . ')';
+            }
         }
 
         return $outcome;

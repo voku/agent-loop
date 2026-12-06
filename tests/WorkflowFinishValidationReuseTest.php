@@ -363,6 +363,85 @@ final class WorkflowFinishValidationReuseTest extends TestCase
         }
     }
 
+    public function testFinishReusesTheFullVerifyPassOfAPlanWithAValidationPolicy(): void
+    {
+        $fixture = new VerifyStageRunFixture(inPlace: true);
+        try {
+            [$fast, $full] = [$this->counter(), $this->counter()];
+            [$fastCommand, $fullCommand] = [$this->countingCommand($fast), $this->countingCommand($full)];
+            $this->completePolicyPipeline($fixture, [$fastCommand], [$fastCommand, $fullCommand]);
+            self::assertSame([1, 1], [$this->executions($fast), $this->executions($full)], 'verify reused the fast command and executed the full one');
+            self::assertContains($fullCommand, $this->identitySources($fixture, 'verify'), 'verify recorded a receipt for the command it executed');
+
+            $this->runFinishValidation($fixture);
+
+            self::assertSame([1, 1], [$this->executions($fast), $this->executions($full)], 'finish executed nothing');
+            foreach ([$fastCommand => 'pre-review-validation', $fullCommand => 'verify'] as $command => $stage) {
+                $evidence = $this->selection($fixture)->currentFor($command);
+                self::assertNotNull($evidence);
+                self::assertSame(ValidationStatus::PASSED, $evidence->status);
+                self::assertSame(WorkflowValidationRunner::RECORDED_BY_REUSED, $evidence->recordedBy);
+                self::assertStringStartsWith('reused, not executed: ' . $stage . ' attempt 1 passed it on the accepted candidate and the identity is unchanged (', (string) $evidence->note);
+            }
+        } finally {
+            $fixture->remove();
+        }
+    }
+
+    public function testAfterACommitOnlyADeclaredCommandIsReusedFromAPolicyVerifyPass(): void
+    {
+        $fixture = new VerifyStageRunFixture(inPlace: true);
+        try {
+            [$fast, $full] = [$this->counter(), $this->counter()];
+            [$fastCommand, $fullCommand] = [$this->countingCommand($fast), $this->countingCommand($full)];
+            $this->declareGitIndependent($fixture, $this->declaration([$fullCommand]), committed: true);
+            // The full command comes first, so the undeclared fast command executing in finish cannot stop its reuse.
+            $this->completePolicyPipeline($fixture, [$fastCommand], [$fullCommand, $fastCommand]);
+            self::assertContains('git-independent:' . $fullCommand, $this->identitySources($fixture, 'verify'));
+            self::assertNotContains('git-independent:' . $fastCommand, $this->identitySources($fixture, 'verify'), 'an undeclared command gets no Git-independent receipt');
+            $this->commitCandidate($fixture);
+
+            $this->runFinishValidation($fixture);
+
+            self::assertSame(1, $this->executions($full), 'the declared command was reused from verify after the commit');
+            $evidence = $this->selection($fixture)->currentFor($fullCommand);
+            self::assertNotNull($evidence);
+            self::assertSame(WorkflowValidationRunner::RECORDED_BY_REUSED, $evidence->recordedBy);
+            self::assertStringStartsWith('reused, not executed: verify attempt 1 passed it on the accepted candidate and the identity is unchanged apart from HEAD, the index and the refs, because ', (string) $evidence->note);
+            self::assertSame(3, $this->executions($fast), 'the undeclared command executed in pre-review, verify and finish');
+            self::assertNotSame(WorkflowValidationRunner::RECORDED_BY_REUSED, $this->selection($fixture)->currentFor($fastCommand)?->recordedBy);
+        } finally {
+            $fixture->remove();
+        }
+    }
+
+    public function testVerifyOfAPlanWithoutValidationPolicyRecordsNoReceiptAndFinishStillExecutes(): void
+    {
+        $fixture = new VerifyStageRunFixture(inPlace: true);
+        try {
+            $counter = $this->counter();
+            $command = $this->countingCommand($counter);
+            $fixture->reachPreReviewWith(self::VALID, [$command]);
+            $gateway = new ExecutionGateway($fixture->root);
+            self::assertSame('review', $gateway->runDeterministicStage('VER-1', 'pre-review-validation', $fixture->root)->currentStageId);
+            // Without the pre-review receipt verify executes the command, which is what a policy plan's verify records.
+            foreach (glob($fixture->root . '/.agent-loop/runs/VER-1/execution-evidence/*.json') ?: [] as $path) {
+                $data = json_decode((string) file_get_contents($path), true, 64, JSON_THROW_ON_ERROR);
+                if (is_array($data) && ($data['evidence_kind'] ?? null) === ExecutionEvidenceKind::VALIDATION_IDENTITY->value) {
+                    unlink($path);
+                }
+            }
+            $fixture->submit($gateway, $gateway->prepareStage('VER-1', 'review'), StageOutcome::PASS, $gateway->projection('VER-1')->candidateRevision, 'ctx:review');
+            self::assertTrue($gateway->runDeterministicStage('VER-1', 'verify', $fixture->root)->complete());
+            self::assertSame(2, $this->executions($counter), 'verify executed the command');
+            self::assertSame([], $this->identitySources($fixture), 'verify of a plan without a validation policy records no receipt');
+
+            $this->assertFinishExecutes($fixture, $counter, $command, 'no matching identity receipt (MISSING_EVIDENCE)', 3);
+        } finally {
+            $fixture->remove();
+        }
+    }
+
     public function testAManualProfileRunWithoutVerifyIsNeverReused(): void
     {
         $fixture = new VerifyStageRunFixture(inPlace: true);
@@ -736,12 +815,13 @@ final class WorkflowFinishValidationReuseTest extends TestCase
     }
 
     /** @return list<mixed> */
-    private function identitySources(VerifyStageRunFixture $fixture): array
+    private function identitySources(VerifyStageRunFixture $fixture, ?string $stageId = null): array
     {
         $sources = [];
         foreach (glob($fixture->root . '/.agent-loop/runs/VER-1/execution-evidence/*.json') ?: [] as $path) {
             $data = json_decode((string) file_get_contents($path), true, 64, JSON_THROW_ON_ERROR);
-            if (is_array($data) && ($data['evidence_kind'] ?? null) === ExecutionEvidenceKind::VALIDATION_IDENTITY->value) {
+            if (is_array($data) && ($data['evidence_kind'] ?? null) === ExecutionEvidenceKind::VALIDATION_IDENTITY->value
+                && ($stageId === null || ($data['stage_id'] ?? null) === $stageId)) {
                 $sources[] = $data['source_reference'] ?? null;
             }
         }
@@ -758,6 +838,19 @@ final class WorkflowFinishValidationReuseTest extends TestCase
         $candidate = $gateway->projection('VER-1')->candidateRevision;
         $fixture->submit($gateway, $gateway->prepareStage('VER-1', 'review'), StageOutcome::PASS, $candidate, 'ctx:review');
         self::assertTrue($gateway->runDeterministicStage('VER-1', 'verify', $fixture->root)->complete());
+    }
+
+    /**
+     * Completes a surgical pipeline of a plan that froze a validation policy (#1518) on the in-place candidate.
+     *
+     * @param non-empty-list<string> $preReview
+     * @param non-empty-list<string> $acceptance
+     */
+    private function completePolicyPipeline(VerifyStageRunFixture $fixture, array $preReview, array $acceptance): void
+    {
+        $base = ExecutionVerifyCandidateValidationTest::enterPolicyRun($fixture, $preReview, $acceptance);
+        ExecutionVerifyCandidateValidationTest::reachPolicyVerify($fixture, $base, ExecutionVerifyCandidateValidationTest::VALID_SOURCE);
+        self::assertTrue(ExecutionVerifyCandidateValidationTest::validate($fixture, 'verify')->complete());
     }
 
     private function receiptState(VerifyStageRunFixture $fixture): string
