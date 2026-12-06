@@ -669,7 +669,15 @@ final readonly class HostFrontDoorCommand
                             ));
                         }
 
-                        if ($this->validationComplete($boundary) && $reviewSha256 !== null && !$review['invalid'] && in_array($review['report_status'], ['ok', 'warn'], true)) {
+                        // A pending human decision (an execution Attention, #1482) is not the host's to
+                        // settle: the micro-task closes on its own only once nothing awaits a human.
+                        if (
+                            $policy->nextActionKind !== RunPolicyEvaluation::KIND_DECISION_REQUIRED
+                            && $this->validationComplete($boundary)
+                            && $reviewSha256 !== null
+                            && !$review['invalid']
+                            && in_array($review['report_status'], ['ok', 'warn'], true)
+                        ) {
                             $ackStore = new ReviewAcknowledgementStore($this->rootPath);
                             $explicitSha256 = $options['reviewedReportSha256'];
                             if ($ackStore->find($run->taskId) === null) {
