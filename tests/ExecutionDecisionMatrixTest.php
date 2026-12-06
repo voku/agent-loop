@@ -12,6 +12,7 @@ use voku\AgentLoop\Execution\ExecutionGateway;
 use voku\AgentLoop\Execution\ExecutionProfileName;
 use voku\AgentLoop\Execution\StageOutcome;
 use voku\AgentLoop\Run\GovernedRunStore;
+use voku\AgentLoop\Run\RunManifestProjector;
 use voku\AgentLoop\Run\RunPolicyEvaluation;
 use voku\AgentLoop\Run\RunPolicyEvaluator;
 use voku\AgentLoop\Tests\Support\LifecycleCellFixture;
@@ -20,6 +21,7 @@ use voku\AgentLoop\Workflow\HostFrontDoorApplication;
 use voku\AgentLoop\Workflow\TaskValidity;
 use voku\AgentLoop\Workflow\WorkflowHumanDecisionService;
 use voku\AgentLoop\Workflow\WorkflowPipelineCommand;
+use voku\AgentLearning\RunLearningDecisionStore;
 
 /**
  * #1482, execution and recovery dimension, kept apart from the Run x revision matrix (LifecycleDecisionMatrixTest).
@@ -169,14 +171,7 @@ final class ExecutionDecisionMatrixTest extends TestCase
      */
     public function testAFastPathFinishDoesNotAcknowledgeOrCloseWhileAnAttentionIsPending(): void
     {
-        $attentionId = $this->reviewQuestion(inPlace: true, tags: ['fast_path'], afterBuild: function (): void {
-            file_put_contents($this->root() . '/stray.txt', "x\n");
-            try {
-                $this->frontDoorExit('finish');
-            } finally {
-                unlink($this->root() . '/stray.txt');
-            }
-        });
+        $attentionId = $this->fastPathAttention();
         $acknowledgement = $this->root() . '/.agent-loop/runs/VER-1/review-acknowledgement.json';
         self::assertFileExists($this->root() . '/.agent-loop/recall/VER-1/reviews/VER-1.blindspots.json', 'the earlier finish drafted the review report');
         self::assertFileDoesNotExist($acknowledgement);
@@ -193,6 +188,63 @@ final class ExecutionDecisionMatrixTest extends TestCase
         (new WorkflowHumanDecisionService($this->root()))->resolveAttention('VER-1', $attentionId, 'lars', 'Keep the approved scope.');
         $this->frontDoor('finish');
         self::assertFileExists($acknowledgement, 'finish acknowledges the review once the Attention is resolved');
+    }
+
+    /**
+     * A blocker that outranks the Attention changes the next action, not the human's authority: while the Attention
+     * is pending, a fast_path finish neither acknowledges the review nor closes Learning, whichever action leads.
+     *
+     * @return iterable<string, array{0: callable(string): void, 1: string}>
+     */
+    public static function blockersOutrankingTheAttention(): iterable
+    {
+        yield 'unreadable board configuration (host work)' => [
+            static function (string $root): void {
+                mkdir($root . '/.agent-loop/todo', 0o775, true);
+                file_put_contents($root . '/.agent-loop/todo/kanban.config.json', "{not json\n");
+            },
+            RunPolicyEvaluation::KIND_HOST_WORK,
+        ];
+        yield 'unreadable Learning decision record (host work)' => [
+            static function (string $root): void {
+                $runId = (new GovernedRunStore($root))->find('VER-1')?->runId;
+                self::assertIsString($runId);
+                $path = (new RunLearningDecisionStore($root . '/.agent-loop/learning'))->path($runId);
+                mkdir(dirname($path), 0o775, true);
+                file_put_contents($path, "{not json\n");
+            },
+            RunPolicyEvaluation::KIND_HOST_WORK,
+        ];
+    }
+
+    /** @param callable(string): void $block */
+    #[DataProvider('blockersOutrankingTheAttention')]
+    public function testAFastPathFinishDoesNotAcknowledgeWhileAnOutrankedAttentionIsPending(callable $block, string $leadingKind): void
+    {
+        $attentionId = $this->fastPathAttention();
+        $block($this->root());
+        $acknowledgement = $this->root() . '/.agent-loop/runs/VER-1/review-acknowledgement.json';
+        $before = LifecycleCellFixture::snapshotOf($this->root());
+
+        $finish = $this->frontDoor('finish');
+
+        self::assertSame($leadingKind, $finish['next_action_kind'], 'the blocker leads');
+        self::assertSame($attentionId, (new RunPolicyEvaluator())->pendingAttention((new RunManifestProjector($this->root()))->project('VER-1')), 'the Attention is still pending');
+        self::assertFileDoesNotExist($acknowledgement, 'no automatic review acknowledgement while the Attention is pending');
+        self::assertSame([], $this->changedPaths($before, '#^\.agent-loop/recall/VER-1/reviews/VER-1\.human\.html$#'), 'and no Learning decision or other write');
+    }
+
+    /** Without an Attention the fast path still acknowledges the review and closes Learning on its own. */
+    public function testAFastPathFinishWithoutAnAttentionStillAcknowledgesAndCloses(): void
+    {
+        $this->run = new VerifyStageRunFixture(true);
+        $this->run->reachPreReviewWith("<?php\nfinal class Foo { public const int VALUE = 1; }\n", profile: ExecutionProfileName::STANDARD, tags: ['fast_path']);
+        self::assertNull((new RunPolicyEvaluator())->pendingAttention((new RunManifestProjector($this->root()))->project('VER-1')));
+
+        $this->frontDoor('finish');
+
+        self::assertFileExists($this->root() . '/.agent-loop/runs/VER-1/review-acknowledgement.json', 'the fast path acknowledges the review');
+        self::assertSame('decided', $this->manifestReference('learning'), 'and records the automatic Learning decision');
     }
 
     /**
@@ -328,6 +380,29 @@ final class ExecutionDecisionMatrixTest extends TestCase
         self::assertNotNull($attention);
 
         return $attention->id;
+    }
+
+    /**
+     * A fast_path Run whose earlier finish validated and drafted a passing review, then stopped at the fast-path scope
+     * check on a stray file, and whose correctness review then asked a question; returns the Attention id.
+     */
+    private function fastPathAttention(): string
+    {
+        return $this->reviewQuestion(inPlace: true, tags: ['fast_path'], afterBuild: function (): void {
+            file_put_contents($this->root() . '/stray.txt', "x\n");
+            try {
+                $this->frontDoorExit('finish');
+            } finally {
+                unlink($this->root() . '/stray.txt');
+            }
+        });
+    }
+
+    private function manifestReference(string $name): ?string
+    {
+        $state = (new RunManifestProjector($this->root()))->project('VER-1')->references[$name]['state'] ?? null;
+
+        return is_string($state) ? $state : null;
     }
 
     private function root(): string

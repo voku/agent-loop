@@ -26,6 +26,15 @@ final readonly class RunPolicyEvaluator
     }
 
     /**
+     * The id of the execution Attention the Run's pipeline waits for, or null. It is pending whatever action the policy
+     * ranks first: a blocker that outranks it changes the next action, not the human's authority over the Run (#1482).
+     */
+    public function pendingAttention(RunManifest $manifest): ?string
+    {
+        return $this->pendingAttentionId($manifest->references);
+    }
+
+    /**
      * @param array<string, array<string, mixed>> $references
      * @param list<array{code: string, owner: string, message: string, repair_action?: string, repair_invocation?: array{executable: non-empty-string, arguments: list<string>, template: bool}}> $disagreements
      */
