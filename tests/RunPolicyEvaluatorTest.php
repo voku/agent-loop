@@ -5,7 +5,9 @@ declare(strict_types=1);
 namespace voku\AgentLoop\Tests;
 
 use PHPUnit\Framework\TestCase;
+use voku\AgentLoop\Run\RunPolicyEvaluation;
 use voku\AgentLoop\Run\RunPolicyEvaluator;
+use voku\AgentLoop\Workflow\TaskValidity;
 
 final class RunPolicyEvaluatorTest extends TestCase
 {
@@ -523,6 +525,55 @@ final class RunPolicyEvaluatorTest extends TestCase
         self::assertSame('host_work', $policy->nextActionKind);
         self::assertStringNotContainsString('workflow manifest', $policy->nextAction);
         self::assertStringContainsString('run.contract_digest_mismatch', $policy->nextAction);
+    }
+
+    /**
+     * #1480: a pending Attention is presented as its resolve gate, also for a recovered pipeline, while failing
+     * validation and a task-validity decision still come first and nothing changes without an Attention.
+     */
+    public function testAPendingAttentionIsTheResolveGateAlsoForARecoveredPipeline(): void
+    {
+        $resolve = 'agent-loop workflow attention ABC-123 --resolve attention:abc --by <actor>';
+        foreach ([
+            'independent review pipeline is waiting for Attention',
+            'recovered execution pipeline: independent review pipeline is waiting for Attention',
+        ] as $reason) {
+            $policy = (new RunPolicyEvaluator())->evaluate('ABC-123', 'governed', $this->attentionReferences($reason, 'attention:abc'), []);
+            self::assertSame(RunPolicyEvaluation::KIND_DECISION_REQUIRED, $policy->nextActionKind, $reason);
+            self::assertSame($resolve, $policy->nextAction, $reason);
+        }
+
+        $recovered = (new RunPolicyEvaluator())->evaluate('ABC-123', 'governed', $this->attentionReferences('recovered execution pipeline: independent review pipeline is incomplete at stage correctness-review', null), []);
+        self::assertSame('agent-loop pipeline status ABC-123 --format=json', $recovered->nextAction, 'without an Attention the recovered route is unchanged');
+
+        $failing = $this->attentionReferences('independent review pipeline is waiting for Attention', 'attention:abc');
+        $failing['verification'] = ['owner' => 'agent-loop', 'state' => 'blocked', 'gate' => 'validation', 'validation_failed' => true, 'reason' => 'phpunit failed'];
+        $policy = (new RunPolicyEvaluator())->evaluate('ABC-123', 'governed', $failing, []);
+        self::assertSame(RunPolicyEvaluation::KIND_HOST_WORK, $policy->nextActionKind, 'failing validation stays first');
+
+        $policy = (new RunPolicyEvaluator())->evaluate('ABC-123', 'governed', $this->attentionReferences('independent review pipeline is waiting for Attention', 'attention:abc'), [
+            ['code' => TaskValidity::CARD_DROPPED, 'owner' => 'agent-kanban', 'message' => 'Board card ABC-123 is archived as dropped.'],
+        ]);
+        self::assertSame(RunPolicyEvaluation::KIND_DECISION_REQUIRED, $policy->nextActionKind);
+        self::assertStringStartsWith('Board card ABC-123 is archived as dropped.', $policy->nextAction, 'the task-validity decision outranks the Attention');
+    }
+
+    /** @return array<string, array<string, mixed>> */
+    private function attentionReferences(string $reason, ?string $attentionId): array
+    {
+        return [
+            'session' => ['owner' => 'agent-session', 'state' => 'active'],
+            'contract' => ['owner' => 'agent-loop', 'state' => 'approved', 'revision' => 1],
+            'approval' => ['owner' => 'agent-loop', 'state' => 'current'],
+            'recall' => ['owner' => 'agent-recall-compiler', 'state' => 'compiled'],
+            'execution_contract' => ['owner' => 'agent-loop', 'state' => 'not_required'],
+            'verification' => ['owner' => 'agent-loop', 'state' => 'blocked', 'gate' => 'execution_review', 'reason' => $reason],
+            'review' => ['owner' => 'agent-recall-compiler', 'state' => 'unacknowledged', 'source' => ['sha256' => 'sha256:' . str_repeat('a', 64)]],
+            'learning' => ['owner' => 'agent-learning', 'state' => 'missing'],
+            'execution_plan' => ['owner' => 'agent-loop', 'state' => 'prepared', 'pipeline' => $attentionId === null
+                ? ['state' => 'in_progress', 'current_stage' => 'correctness-review']
+                : ['state' => 'waiting_for_attention', 'attention_id' => $attentionId, 'current_stage' => 'correctness-review']],
+        ];
     }
 
     /**

@@ -34,7 +34,7 @@ final readonly class WorkflowDecisionCardFactory
         'contract_approval' => ['approve', 'request_changes', 'reject'],
         'review_acknowledgement' => ['acknowledge', 'inspect', 'gate_action'],
         'learning_disposition' => ['no_durable_learning', 'findings_recorded', 'follow_up_required', 'gate_action'],
-        'execution_attention' => ['answer_then_resolve', 'resolve_to_rework', 'fix_then_resolve', 'resolve', 'inspect'],
+        'execution_attention' => ['answer_then_resolve', 'resolve_to_rework', 'fix_then_resolve', 'resolve', 'retire_run', 'inspect'],
         'risk_acceptance' => ['accept_risk', 'fix_blocker'],
         'contract_rejection' => ['replan', 'keep_blocked', 'retire'],
         'contract_supersession' => ['supersede', 'stop'],
@@ -393,12 +393,22 @@ final readonly class WorkflowDecisionCardFactory
                     $this->t('A pending review acknowledgement or Learning disposition; each follows as its own decision.', 'Eine ausstehende Review-Bestätigung oder Learning-Entscheidung; jede folgt als eigene Entscheidung.'),
                     $this->t('Widening the approved Contract scope.', 'Den genehmigten Contract-Umfang erweitern.'),
                 ];
+                $runId = is_string($subject['run_id'] ?? null) && preg_match('/^\S+$/', $subject['run_id']) === 1 ? $subject['run_id'] : null;
                 $authorizes = $this->t(
-                    'Resolving records that you handled this exact Attention. It does not fix a cause, approve the implementation or record Learning.',
-                    'Das Auflösen hält fest, dass du genau diese Attention bearbeitet hast. Es behebt keine Ursache, genehmigt nicht die Implementierung und hält kein Learning fest.',
+                    sprintf('Resolving records that you handled this exact Attention and lets the pipeline continue at the %s stage, which may change code again within the approved Contract scope. It does not fix a cause, approve the implementation or record Learning.', $next)
+                        . ($runId === null ? '' : ' Retiring the Run ends it instead; no stage runs again.'),
+                    sprintf('Das Auflösen hält fest, dass du genau diese Attention bearbeitet hast, und lässt die Pipeline bei der Stage %s weiterlaufen, die im genehmigten Contract-Umfang erneut Code ändern kann. Es behebt keine Ursache, genehmigt nicht die Implementierung und hält kein Learning fest.', $next)
+                        . ($runId === null ? '' : ' Den Run zu beenden beendet ihn stattdessen; keine Stage läuft erneut.'),
                 );
+                if ($runId === null) {
+                    $unknown[] = $this->t('Which Run the Attention belongs to, so ending the Run is not offered.', 'Zu welchem Run die Attention gehört; das Beenden des Runs wird daher nicht angeboten.');
+                }
                 $choices = [
                     $choice,
+                    ...($runId === null ? [] : [$this->choice('execution_attention', 'retire_run', $this->t('End the Run', 'Den Run beenden'), $this->t(
+                        'Retire this exact Run as abandoned instead of continuing; the code and the board stay as they are, and a later Run needs its own decision.',
+                        'Genau diesen Run als aufgegeben beenden, statt weiterzumachen; Code und Board bleiben, wie sie sind, und ein späterer Run braucht eine eigene Entscheidung.',
+                    ), TaskValidity::retireRunCommand($taskId, $runId))]),
                     $this->choice('execution_attention', 'inspect', $this->t('Inspect first', 'Erst ansehen'), $this->t('Show the pipeline state and the full Attention message; no decision is recorded.', 'Den Pipeline-Zustand und die vollständige Attention-Meldung zeigen; keine Entscheidung wird festgehalten.'), 'agent-loop pipeline status ' . $taskId . ' --format=json'),
                 ];
                 break;
