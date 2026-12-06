@@ -339,6 +339,10 @@ final class GovernedRunStore
         if ($contract->goal !== $runRevision->goal
             || $contract->nonGoals !== $runRevision->nonGoals
             || $contract->validation !== $runRevision->validation
+            // The ordered pre-review list and the surfaces are approved intent too (#1492): a carried
+            // approval continues only an unchanged one, and a historical Contract without them compares [] to [].
+            || $contract->preReviewValidation !== $runRevision->preReviewValidation
+            || $contract->surfaces !== $runRevision->surfaces
             || $contract->acceptanceCriteria !== $runRevision->acceptanceCriteria
             || $contract->acceptanceObservations !== $runRevision->acceptanceObservations
             || $contract->tags !== $runRevision->tags
