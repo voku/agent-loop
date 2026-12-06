@@ -201,9 +201,13 @@ final readonly class WorkflowLearningRecorder
     }
 
     /**
+     * Every Finding id a Learning decision records must name a validated Finding of this Run's task and Session.
+     * `finish` and `workflow learn` both call this, so neither entry point can attach a Finding from another
+     * lineage (#1483).
+     *
      * @param list<string> $findingIds
      */
-    private function assertFindingLineage(
+    public function assertFindingLineage(
         string $learningRoot,
         array $findingIds,
         GovernedRun $run,
