@@ -103,7 +103,8 @@ jobs:
             and (.quality.composer_scripts == ["test"])
             and (.quality.requires_confirmation == true)
             and (.prompting.language == "de-de")
-            and (.review.configurable_by_setup == false)
+            and (.review.configurable_by_setup == true)
+            and (.review.human_attention_every_changes_required == 3)
           ' "$proof/recommend.json" >/dev/null
           (
             cd "$consumer"
