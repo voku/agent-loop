@@ -5,7 +5,9 @@ declare(strict_types=1);
 namespace voku\AgentLoop\Workflow;
 
 use LogicException;
+use RuntimeException;
 use Throwable;
+use voku\AgentLoop\Init\InitContractSettings;
 use voku\AgentLoop\Init\InitReviewPolicySettings;
 use voku\AgentLoop\PathResolver;
 use voku\AgentLoop\Run\GovernedRunStore;
@@ -139,13 +141,7 @@ final readonly class WorkflowDecisionCardFactory
                 'focused_test_paths' => $this->focusedTestPaths($presentation),
                 'validation_guidance' => (new ContractValidationGuidance($this->rootPath))->evaluate($contract->validation, $contract->baseCommit),
                 'review_budget' => $reviewPolicy,
-            ] + ($contract->preReviewValidation === [] ? [] : [
-                // Only a Contract that declares a pre-review list (#1518) carries both lists, so every other card keeps its bytes.
-                'validation_policy' => [
-                    'pre_review' => $contract->preReviewValidation,
-                    'acceptance' => $contract->validation,
-                ],
-            ]) + ($contract->surfaces === [] ? [] : ['surfaces' => $contract->surfaces]),
+            ] + $this->validationPolicy($contract) + ($contract->surfaces === [] ? [] : ['surfaces' => $contract->surfaces]),
             $whyNow,
             $contract->scope,
             $contract->nonGoals,
@@ -802,5 +798,45 @@ final readonly class WorkflowDecisionCardFactory
     private function t(string $english, string $german): string
     {
         return $this->language->isGerman() ? $german : $english;
+    }
+
+    /**
+     * The two command lists of a Contract with a pre-review list (#1518), which the execution plan freezes, and how the
+     * list compares with `contract.validation.pre_review` in `.agent-loop/init.json` at the Contract base. The Contract
+     * does not record where its list came from, so the label states only that comparison, never provenance. A Contract
+     * without a list shows the policy only when the project declares one, so every other card keeps its bytes.
+     *
+     * @return array{}|array{validation_policy_source: string}|array{validation_policy: array{pre_review: list<string>, acceptance: list<string>}, validation_policy_source: string}
+     */
+    private function validationPolicy(TaskContract $contract): array
+    {
+        try {
+            $default = (new InitContractSettings($this->rootPath))->committedPreReviewValidation($contract->baseCommit);
+            $usable = true;
+        } catch (RuntimeException) {
+            $default = [];
+            $usable = false;
+        }
+        if ($contract->preReviewValidation === [] && $default === [] && $usable) {
+            return [];
+        }
+        $source = match (true) {
+            $contract->preReviewValidation === [] => 'Full pre-review validation (no focused policy)',
+            !$usable => 'No usable project default at Contract base',
+            $default === [] => 'No project default configured',
+            $default === $contract->preReviewValidation => 'Matches project default at Contract base',
+            default => 'Differs from project default at Contract base',
+        };
+
+        // The label is a separate key, so a policy card's `validation_policy` keeps the shape slice 1 introduced.
+        return $contract->preReviewValidation === []
+            ? ['validation_policy_source' => $source]
+            : [
+                'validation_policy' => [
+                    'pre_review' => $contract->preReviewValidation,
+                    'acceptance' => $contract->validation,
+                ],
+                'validation_policy_source' => $source,
+            ];
     }
 }

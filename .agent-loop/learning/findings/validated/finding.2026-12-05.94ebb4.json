@@ -13,9 +13,14 @@
         }
     ],
     "hypothesis": "Loop validates and reviews the approved scope laid over the governed base, and shipping evidence checks ancestry only, so nothing compares the head that is integrated with the target outside the Contract scope. A candidate's own tests are not independent evidence because they can disappear with the behaviour. Same failure class as learning-note.2026-11-29.5f2f59 (a clean merge is not evidence the changelog is right), generalised beyond CHANGELOG.md. A deterministic integration-time check that the integrated head's diff against the target touches only Contract-scope paths would catch it; that needs its own decision.",
-    "validated_conclusion": null,
+    "validated_conclusion": "Candidate-scoped validation and Git ancestry evidence do not establish integration integrity; merge-induced changes outside the approved scope can remove implementation and regression tests together without invalidating the candidate's existing checks.",
     "confidence": "low",
-    "validation_status": "unverified",
-    "status": "candidate",
-    "sensitivity": "internal"
+    "validation_status": "validated",
+    "status": "validated",
+    "sensitivity": "internal",
+    "validated_by": "voku",
+    "validated_at": "2026-12-06T16:57:28+00:00",
+    "status_reason": "Recorded by claude-code (session 01Jpe7RAsPkP5Pf2YhNSGv8r) from voku's decision typed in that session on 2026-12-06.",
+    "status_changed_by": "voku",
+    "status_changed_at": "2026-12-06T16:57:28+00:00"
 }

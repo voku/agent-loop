@@ -13,9 +13,14 @@
         }
     ],
     "hypothesis": "Merge-dropped changes are invisible to Git's default history views (history simplification, no merge diffs, remerge-diff only measuring deviation from the automatic merge), and plausible explanations of Git behaviour are often wrong until executed. Investigation guidance should use git log -m filtered by literal presence, --full-history or merge-base --is-ancestor, and both parent diffs, and every history claim should be checked by running it.",
-    "validated_conclusion": null,
+    "validated_conclusion": "Default and path-simplified Git history queries can omit merge-induced regressions; investigate suspected merge losses using explicit parent comparisons, merge-aware history searches and executable verification of history claims.",
     "confidence": "low",
-    "validation_status": "unverified",
-    "status": "candidate",
-    "sensitivity": "internal"
+    "validation_status": "validated",
+    "status": "validated",
+    "sensitivity": "internal",
+    "validated_by": "voku",
+    "validated_at": "2026-12-06T16:57:28+00:00",
+    "status_reason": "Recorded by claude-code (session 01Jpe7RAsPkP5Pf2YhNSGv8r) from voku's decision typed in that session on 2026-12-06.",
+    "status_changed_by": "voku",
+    "status_changed_at": "2026-12-06T16:57:28+00:00"
 }
