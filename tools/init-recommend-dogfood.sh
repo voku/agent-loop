@@ -55,7 +55,8 @@ jq -e '
   and .prompting.language == "de-de"
   and .sources.php_cs_fixer == ".php-cs-fixer.dist.php"
   and .review.human_attention_every_changes_required == 3
-  and .review.configurable_by_setup == false
+  and .review.configurable_by_setup == true
+  and .review.source == "default"
 ' "$evidence/phpstan.json" >/dev/null
 test ! -e "$work/phpstan/EXECUTED_UNEXPECTEDLY"
 
@@ -124,7 +125,8 @@ jq -e '
   and .map.command == "vendor/bin/agent-loop map build --paths=spec"
   and .exclusions.slop == []
   and .quality.composer_scripts == ["test"]
-  and .review.configurable_by_setup == false
+  and .review.configurable_by_setup == true
+  and .review.source == "default"
 ' "$evidence/dev-only-recommend.json" > /dev/null
 jq -e '
   .mode == "read_only"
@@ -158,7 +160,8 @@ jq -e '
   and .map.paths == []
   and .map.command == null
   and .quality.composer_scripts == []
-  and .review.configurable_by_setup == false
+  and .review.configurable_by_setup == true
+  and .review.source == "default"
 ' "$evidence/fixer-only-recommend.json" > /dev/null
 jq -e '
   .mode == "read_only"

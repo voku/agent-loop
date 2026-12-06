@@ -18,8 +18,10 @@ use voku\AgentLoop\Workflow\TaskContractStore;
 final readonly class ExecutionStateStore
 {
     /**
-     * Every this-many-th `changes_required` of a Run (counted across its review stages) needs a human decision before the Run
-     * continues; the count is not reset by Attention resolution or recovery, so the next prompt comes after another full set.
+     * The default review budget: every this-many-th `changes_required` of a Run (counted across its review stages) needs a
+     * human decision before the Run continues; the count is not reset by Attention resolution or recovery, so the next
+     * prompt comes after another full set. A project may configure another finite budget, which the execution plan
+     * freezes (`ExecutionPlan::reviewAttentionEvery()`).
      */
     public const int MAX_REVIEW_ROUNDS = 3;
 
@@ -111,7 +113,7 @@ final readonly class ExecutionStateStore
             $history = $state->history;
 
             $reviewRoundsExhausted = $result->outcome === StageOutcome::CHANGES_REQUIRED
-                && ($this->changesRequiredCount($history) + 1) % self::MAX_REVIEW_ROUNDS === 0;
+                && ($this->changesRequiredCount($history) + 1) % $plan->reviewAttentionEvery() === 0;
             $repairStageId = $stage->transitions[StageOutcome::FAILED->value] ?? null;
             $validationRepair = $stage->kind === ExecutionStageKind::DETERMINISTIC
                 && $result->outcome === StageOutcome::FAILED

@@ -4,7 +4,9 @@ declare(strict_types=1);
 
 namespace voku\AgentLoop\Tests;
 
+use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
+use RuntimeException;
 use stdClass;
 use voku\AgentLoop\Execution\AttentionKind;
 use voku\AgentLoop\Execution\AttentionResolution;
@@ -12,6 +14,7 @@ use voku\AgentLoop\Execution\AttentionResolutionStore;
 use voku\AgentLoop\Execution\ExecutionGateway;
 use voku\AgentLoop\Execution\ExecutionPlanStore;
 use voku\AgentLoop\Execution\ExecutionStateStore;
+use voku\AgentLoop\Run\CanonicalJson;
 use voku\AgentLoop\Workflow\HostFrontDoorCommand;
 use voku\AgentLoop\Workflow\WorkflowApproveCommand;
 use voku\AgentLoop\Workflow\WorkflowExecutionProfileCommand;
@@ -27,8 +30,18 @@ final class ExecutionReviewRoundCapTest extends TestCase
     private string $root;
     private string $workspace;
     private string $base;
+    private string $enterOutput = '';
+    /** @var list<int> */
+    private array $enterExits = [];
 
     protected function setUp(): void
+    {
+        $this->bootstrap(null);
+        self::assertSame([0, 0, 0, 0], $this->enterExits, $this->enterOutput);
+    }
+
+    /** @param string|null $initJson `.agent-loop/init.json` committed in the Contract base commit, or none */
+    private function bootstrap(?string $initJson): void
     {
         $suffix = bin2hex(random_bytes(5));
         $this->root = sys_get_temp_dir() . '/agent-loop-review-cap-' . $suffix;
@@ -36,7 +49,10 @@ final class ExecutionReviewRoundCapTest extends TestCase
         mkdir($this->root . '/.agent-loop/learning', 0o775, true);
         mkdir($this->root . '/src', 0o775, true);
         file_put_contents($this->root . '/src/Foo.php', "<?php\nfinal class Foo {}\n");
-        file_put_contents($this->root . '/.gitignore', "/.agent-loop/\n/vendor/\n");
+        file_put_contents($this->root . '/.gitignore', $initJson === null ? "/.agent-loop/\n/vendor/\n" : "/.agent-loop/*\n!/.agent-loop/init.json\n/vendor/\n");
+        if ($initJson !== null) {
+            file_put_contents($this->root . '/.agent-loop/init.json', $initJson);
+        }
         $this->git($this->root, 'init', '-q');
         $this->git($this->root, 'config', 'user.email', 'x@y.test');
         $this->git($this->root, 'config', 'user.name', 'X');
@@ -59,11 +75,21 @@ final class ExecutionReviewRoundCapTest extends TestCase
         } finally {
             $output = (string) ob_get_clean();
         }
-        self::assertSame([0, 0, 0, 0], $exits, $output);
+        $this->enterOutput = $output;
+        $this->enterExits = $exits;
+        if ($exits !== [0, 0, 0, 0]) {
+            return;
+        }
 
         [$exit] = $this->submit(['--outcome', 'completed']);
         self::assertSame(0, $exit);
         self::assertSame('build', $this->projection()->currentStageId);
+    }
+
+    private function restartWith(?string $initJson): void
+    {
+        $this->tearDown();
+        $this->bootstrap($initJson);
     }
 
     protected function tearDown(): void
@@ -310,6 +336,139 @@ final class ExecutionReviewRoundCapTest extends TestCase
         self::assertNull($gateway->prepareStage('SUB-1', 'build')->attentionResolution, 'The response is consumed by the next review even when validation failed once.');
     }
 
+    public function testAnUnconfiguredPlanKeepsThePayloadItHadBeforeTheBudgetBecameConfigurable(): void
+    {
+        $plan = (new ExecutionPlanStore($this->root))->load('SUB-1');
+        $persisted = json_decode((string) file_get_contents((new ExecutionPlanStore($this->root))->path('SUB-1')), true, 512, JSON_THROW_ON_ERROR);
+        self::assertIsArray($persisted);
+
+        self::assertNull($plan->reviewAttentionInterval);
+        self::assertSame(ExecutionStateStore::MAX_REVIEW_ROUNDS, $plan->reviewAttentionEvery());
+        $keys = array_keys($persisted);
+        sort($keys);
+        self::assertSame(
+            ['base_commit', 'contract_revision', 'contract_source', 'digest', 'kind', 'prepared_at', 'profile', 'roles', 'run_id', 'schema_version', 'stages', 'task_id'],
+            $keys,
+            'A plan without a configured budget must not gain a field: its bytes and digest stay as before.',
+        );
+        $payload = $persisted;
+        unset($payload['digest']);
+        self::assertSame('sha256:' . hash('sha256', CanonicalJson::pretty($payload)), $persisted['digest']);
+    }
+
+    #[DataProvider('budgets')]
+    public function testAConfiguredBudgetOpensAttentionAtEveryConfiguredCount(int $every): void
+    {
+        $this->restartWith(self::budgetConfig($every));
+        $plan = (new ExecutionPlanStore($this->root))->load('SUB-1');
+        self::assertSame($every, $plan->reviewAttentionEvery());
+        $persisted = json_decode((string) file_get_contents((new ExecutionPlanStore($this->root))->path('SUB-1')), true, 512, JSON_THROW_ON_ERROR);
+        self::assertIsArray($persisted);
+        self::assertSame(['attention_every_changes_required' => $every], $persisted['review_policy']);
+
+        $this->changeWorkspace();
+        for ($set = 1; $set <= 2; ++$set) {
+            for ($inSet = 1; $inSet <= $every; ++$inSet) {
+                $round = ($set - 1) * $every + $inSet;
+                $this->buildAndRequestChanges($round);
+                if ($inSet < $every) {
+                    self::assertNull($this->projection()->attention, 'round ' . $round);
+                    self::assertSame('build', $this->projection()->currentStageId, 'round ' . $round);
+                }
+            }
+
+            $attention = $this->projection()->attention;
+            self::assertNotNull($attention, 'The budget is exhausted at round ' . ($set * $every) . '; the Run must stop for a human.');
+            self::assertSame(AttentionKind::REVIEW_CHANGES_REQUIRED, $attention->kind);
+            self::assertSame('review', $this->projection()->currentStageId, 'An exhausted budget never passes review.');
+
+            (new AttentionResolutionStore($this->root))->record($plan, $attention, $this->projection()->currentAttempt, 'lars');
+            (new ExecutionGateway($this->root))->resolveAttention('SUB-1', $attention->id);
+            self::assertNull($this->projection()->attention);
+            self::assertSame('build', $this->projection()->currentStageId, 'Resolution follows the review\'s changes-required route.');
+        }
+    }
+
+    /** @return iterable<string, array{int}> */
+    public static function budgets(): iterable
+    {
+        foreach ([1, 2, 5, 10] as $every) {
+            yield 'every ' . $every => [$every];
+        }
+    }
+
+    public function testChangingTheConfigAfterThePlanExistsLeavesTheRunsBudgetUnchanged(): void
+    {
+        $this->restartWith(self::budgetConfig(2));
+        $store = new ExecutionPlanStore($this->root);
+        $digest = $store->load('SUB-1')->digest();
+
+        // A later commit (and the working tree) now ask for a different budget.
+        file_put_contents($this->root . '/.agent-loop/init.json', self::budgetConfig(1));
+        $this->git($this->root, 'add', '.agent-loop/init.json');
+        $this->git($this->root, 'commit', '-qm', 'tighten review budget');
+        ob_start();
+        try {
+            $exit = (new HostFrontDoorCommand($this->root))->run('enter', ['SUB-1', '--format=json']);
+        } finally {
+            $output = (string) ob_get_clean();
+        }
+        self::assertSame(0, $exit, $output);
+
+        $plan = $store->load('SUB-1');
+        self::assertSame($digest, $plan->digest(), 'Re-entering the Run must not re-plan it.');
+        self::assertSame(2, $plan->reviewAttentionEvery());
+
+        $this->changeWorkspace();
+        $this->buildAndRequestChanges(1);
+        self::assertNull($this->projection()->attention, 'The frozen budget of 2 still applies after the config changed to 1.');
+        $this->buildAndRequestChanges(2);
+        self::assertNotNull($this->projection()->attention);
+    }
+
+    #[DataProvider('invalidConfigs')]
+    public function testAnInvalidCommittedBudgetRefusesPlanPreparation(string $initJson): void
+    {
+        $this->restartWith($initJson);
+
+        self::assertNotSame(0, $this->enterExits[3], $this->enterOutput);
+        self::assertStringContainsString('REVIEW_POLICY_INVALID', $this->enterOutput);
+        self::assertFileDoesNotExist((new ExecutionPlanStore($this->root))->path('SUB-1'), 'No plan may be written from an invalid budget.');
+    }
+
+    /** @return iterable<string, array{string}> */
+    public static function invalidConfigs(): iterable
+    {
+        yield 'zero' => ['{"review":{"attention_every_changes_required":0}}'];
+        yield 'above the maximum' => ['{"review":{"attention_every_changes_required":11}}'];
+        yield 'string' => ['{"review":{"attention_every_changes_required":"3"}}'];
+        yield 'float' => ['{"review":{"attention_every_changes_required":2.5}}'];
+        yield 'unknown key' => ['{"review":{"attention_every_changes_required":3,"unlimited":true}}'];
+        yield 'empty section' => ['{"review":{}}'];
+        yield 'not an object' => ['{"review":3}'];
+        yield 'empty file' => [''];
+        yield 'whitespace-only file' => ["  \n\n"];
+    }
+
+    public function testAPersistedPlanWithAnOutOfRangeBudgetIsRefused(): void
+    {
+        $this->restartWith(self::budgetConfig(2));
+        $path = (new ExecutionPlanStore($this->root))->path('SUB-1');
+        $persisted = json_decode((string) file_get_contents($path), true, 512, JSON_THROW_ON_ERROR);
+        self::assertIsArray($persisted);
+        $persisted['review_policy'] = ['attention_every_changes_required' => 1000];
+        file_put_contents($path, json_encode($persisted, JSON_THROW_ON_ERROR));
+
+        $this->expectException(RuntimeException::class);
+        $this->expectExceptionMessage('review_policy');
+        (new ExecutionPlanStore($this->root))->load('SUB-1');
+    }
+
+    private static function budgetConfig(int $every): string
+    {
+        return '{"version":1,"review":{"attention_every_changes_required":' . $every . '}}' . "\n";
+    }
+
     private function reviewHandoffCount(): int
     {
         $count = 0;
@@ -380,7 +539,8 @@ final class ExecutionReviewRoundCapTest extends TestCase
         self::assertSame(0, $exit, (string) json_encode($payload));
         [$exit, $payload] = $this->submit(['--outcome', 'changes_required', '--artifact', 'src/Foo.php', '--context-id', 'ctx:review-' . $round]);
         // A round that opens human Attention is a pending decision, not a plain success.
-        self::assertSame($round % ExecutionStateStore::MAX_REVIEW_ROUNDS === 0 ? 1 : 0, $exit, (string) json_encode($payload));
+        $every = (new ExecutionPlanStore($this->root))->load('SUB-1')->reviewAttentionEvery();
+        self::assertSame($round % $every === 0 ? 1 : 0, $exit, (string) json_encode($payload));
     }
 
     /**

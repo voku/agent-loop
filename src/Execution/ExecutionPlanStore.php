@@ -7,6 +7,7 @@ namespace voku\AgentLoop\Execution;
 use JsonException;
 use RuntimeException;
 use voku\AgentLoop\GitWorkTree;
+use voku\AgentLoop\Init\InitReviewPolicySettings;
 use voku\AgentLoop\ProjectLayout;
 use voku\AgentLoop\Run\CanonicalJson;
 use voku\AgentLoop\Run\GovernedRun;
@@ -71,6 +72,11 @@ final readonly class ExecutionPlanStore
         }
 
         $profileName = (new ExecutionProfileSelectionStore($this->rootPath))->resolve($contract);
+        // The budget the approval card showed: read from the config committed at the Contract base commit, frozen here.
+        // An invalid committed section refuses preparation before any plan is written.
+        $reviewAttentionInterval = $profileName === ExecutionProfileName::MANUAL
+            ? null
+            : (new InitReviewPolicySettings($this->rootPath))->committedAttentionInterval($contract->baseCommit);
         $plan = ExecutionPlan::resolve(
             ExecutionProfile::firstParty($profileName),
             $run->taskId,
@@ -79,6 +85,7 @@ final readonly class ExecutionPlanStore
             $this->contractSource($run),
             $this->effectiveBaseCommit($contract, $profileName),
             $run->preparedAt,
+            $reviewAttentionInterval,
         );
         $this->write($plan);
 
@@ -183,6 +190,7 @@ final readonly class ExecutionPlanStore
             $roles,
             $stages,
             $this->requiredString($data, 'prepared_at', $path),
+            $this->decodeReviewAttentionInterval($data, $path),
         );
         $digest = $this->requiredString($data, 'digest', $path);
         if (!hash_equals($plan->digest(), $digest)) {
@@ -190,6 +198,32 @@ final readonly class ExecutionPlanStore
         }
 
         return $plan;
+    }
+
+    /**
+     * A plan without `review_policy` was prepared without a configured budget (or before #1511) and keeps the default.
+     *
+     * @param array<mixed> $data
+     */
+    private function decodeReviewAttentionInterval(array $data, string $path): ?int
+    {
+        if (!array_key_exists('review_policy', $data)) {
+            return null;
+        }
+        $policy = $data['review_policy'];
+        $interval = is_array($policy) && array_keys($policy) === ['attention_every_changes_required']
+            ? $policy['attention_every_changes_required']
+            : null;
+        if (!is_int($interval) || $interval < InitReviewPolicySettings::MIN || $interval > InitReviewPolicySettings::MAX) {
+            throw new RuntimeException(sprintf(
+                'Execution plan review_policy must be {"attention_every_changes_required": <integer %d..%d>} in %s.',
+                InitReviewPolicySettings::MIN,
+                InitReviewPolicySettings::MAX,
+                $path,
+            ));
+        }
+
+        return $interval;
     }
 
     /** @return list<ExecutionRole> */

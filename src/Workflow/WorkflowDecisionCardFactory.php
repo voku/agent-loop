@@ -6,6 +6,7 @@ namespace voku\AgentLoop\Workflow;
 
 use LogicException;
 use Throwable;
+use voku\AgentLoop\Init\InitReviewPolicySettings;
 use voku\AgentLoop\PathResolver;
 use voku\AgentLoop\Run\GovernedRunStore;
 use voku\AgentLoop\Run\RunManifestProjector;
@@ -135,6 +136,8 @@ final readonly class WorkflowDecisionCardFactory
                 'owner_attributions' => $this->ownerAttributions($presentation),
                 'focused_test_paths' => $this->focusedTestPaths($presentation),
                 'validation_guidance' => (new ContractValidationGuidance($this->rootPath))->evaluate($contract->validation, $contract->baseCommit),
+                // The review budget the execution plan will freeze for this revision, so approving it is a visible choice.
+                'review_budget' => (new InitReviewPolicySettings($this->rootPath))->effective($contract->baseCommit),
             ],
             $whyNow,
             $contract->scope,
