@@ -70,7 +70,7 @@ final class ContractSurfacesTest extends TestCase
         self::assertSame(['ui', 'cli', 'refactor'], $contract->surfaces);
         self::assertSame(['ui', 'cli', 'refactor'], $this->storedContract()['surfaces']);
 
-        [$exit] = $this->plan('--supersede');
+        [$exit] = $this->plan('--supersede', '--clear-surfaces');
         self::assertSame(0, $exit);
         self::assertSame([], (new TaskContractStore($this->root))->load(self::TASK)->surfaces);
         self::assertArrayNotHasKey('surfaces', $this->storedContract(), 'a Contract without surfaces keeps its earlier bytes');
@@ -94,14 +94,98 @@ final class ContractSurfacesTest extends TestCase
         $first = $this->planJson('--surface', 'cli', '--surface', 'ui');
         self::assertSame(['ui', 'cli'], $first['human_decision']['card']['subject']['surfaces']);
 
-        // A full revision restates its surfaces, even with --supersede: the earlier ones are not inherited.
+        // --surface on a supersession replaces the earlier surfaces; the card lists what changed.
         $second = $this->planJson('--supersede', '--surface', 'ui', '--surface', 'docs');
         self::assertSame(['ui', 'docs'], $second['human_decision']['card']['subject']['surfaces']);
         self::assertSame(['Surfaces: + docs', 'Surfaces: - cli'], $second['human_decision']['card']['why_now']['changes']);
 
-        $third = $this->planJson('--supersede');
+        $third = $this->planJson('--supersede', '--clear-surfaces');
         self::assertArrayNotHasKey('surfaces', $third['human_decision']['card']['subject']);
         self::assertSame(['Surfaces: - ui', 'Surfaces: - docs'], $third['human_decision']['card']['why_now']['changes']);
+    }
+
+    /**
+     * A revision keeps surfaces unless they are explicitly replaced or cleared, with or without --supersede, as
+     * a revision keeps its pre-review list (#1492, #1518). Every outcome is an unapproved candidate; only an
+     * explicit change shows up as a Surfaces change on the card.
+     *
+     * @return iterable<string, array{0: list<string>, 1: list<string>, 2: list<string>, 3: list<string>}>
+     */
+    public static function supersessions(): iterable
+    {
+        $cases = [
+            'unchanged' => [['cli'], [], ['cli'], []],
+            'added' => [[], ['--surface', 'auth'], ['auth'], ['Surfaces: + auth']],
+            'added to existing' => [['cli'], ['--surface', 'cli', '--surface', 'auth'], ['cli', 'auth'], ['Surfaces: + auth']],
+            'replaced' => [['cli'], ['--surface', 'ui'], ['ui'], ['Surfaces: + ui', 'Surfaces: - cli']],
+            'removed' => [['cli', 'docs'], ['--clear-surfaces'], [], ['Surfaces: - cli', 'Surfaces: - docs']],
+            'historical without surfaces' => [[], [], [], []],
+        ];
+        foreach ($cases as $name => [$before, $arguments, $after, $changes]) {
+            yield 'supersede, ' . $name => [$before, ['--supersede', ...$arguments], $after, $changes];
+            yield 'plain revision, ' . $name => [$before, $arguments, $after, $changes];
+        }
+    }
+
+    /**
+     * @param list<string> $before
+     * @param list<string> $arguments
+     * @param list<string> $after
+     * @param list<string> $changes
+     */
+    #[DataProvider('supersessions')]
+    public function testSupersessionKeepsSurfacesUnlessExplicitlyReplacedOrCleared(array $before, array $arguments, array $after, array $changes): void
+    {
+        $this->plan(...$this->surfaceArguments($before));
+        $contracts = new TaskContractStore($this->root);
+        $contracts->approve(self::TASK, 'lars', 1);
+
+        $result = $this->planJson(...$arguments);
+
+        self::assertSame('decision_required', $result['next_action_kind']);
+        $contract = $contracts->load(self::TASK);
+        self::assertSame(2, $contract->revision);
+        self::assertSame(TaskContract::CANDIDATE, $contract->status);
+        self::assertFalse($contract->hasCarriedApproval());
+        self::assertNull($contract->approvedBy);
+        self::assertSame($after, $contract->surfaces);
+        self::assertSame($after, $result['human_decision']['card']['subject']['surfaces'] ?? []);
+        self::assertSame($changes, array_values(array_filter(
+            $result['human_decision']['card']['why_now']['changes'],
+            static fn (string $change): bool => str_starts_with($change, 'Surfaces:'),
+        )));
+        if ($after === []) {
+            self::assertArrayNotHasKey('surfaces', $this->storedContract(), 'no surfaces, no key');
+        }
+    }
+
+    public function testClearSurfacesIsRefusedOnANewContractAndNothingIsWritten(): void
+    {
+        self::assertStringContainsString('a new Contract has no surfaces to clear', $this->planError('--clear-surfaces'));
+
+        self::assertNull((new TaskContractStore($this->root))->find(self::TASK));
+    }
+
+    /** @return iterable<string, array{0: list<string>, 1: string}> */
+    public static function refusedClearSurfaces(): iterable
+    {
+        yield 'with --surface' => [['--supersede', '--clear-surfaces', '--surface', 'ui'], 'do not combine it with --surface'];
+        yield 'repeated' => [['--supersede', '--clear-surfaces', '--clear-surfaces'], '--clear-surfaces may be provided only once.'];
+        yield 'with --add-scope' => [['--supersede', '--add-scope', 'tests/GreeterTest.php', '--clear-surfaces'], 'scope-only amendment'];
+    }
+
+    /** @param list<string> $arguments */
+    #[DataProvider('refusedClearSurfaces')]
+    public function testClearSurfacesIsRefusedWithConflictingOptionsAndNothingIsWritten(array $arguments, string $message): void
+    {
+        $this->plan('--surface', 'cli');
+        $contracts = new TaskContractStore($this->root);
+        $contracts->approve(self::TASK, 'lars', 1);
+        $before = (string) file_get_contents($this->contractPath());
+
+        self::assertStringContainsString($message, $this->planError(...$arguments));
+
+        self::assertSame($before, file_get_contents($this->contractPath()), 'nothing was written');
     }
 
     public function testTheTextCardPrintsASurfacesLine(): void
@@ -277,6 +361,34 @@ final class ContractSurfacesTest extends TestCase
     private function manifest(string $state): RunManifest
     {
         return new RunManifest(self::TASK, 'run:' . self::TASK . ':test', 'governed', $state, [], [], 'none');
+    }
+
+    /**
+     * The guard in HostFrontDoorCommand::developerHints() offers hints only for an approved, unretired Contract.
+     * No public path reaches it with another Contract: a complete finish needs an approved Contract, and only
+     * a rejected revision can be retired. It is checked directly, with the approved Contract as control.
+     */
+    public function testTheHintGuardOffersHintsOnlyForAnApprovedUnretiredContract(): void
+    {
+        $hints = new \ReflectionMethod(HostFrontDoorCommand::class, 'developerHints');
+        $command = new HostFrontDoorCommand($this->root);
+        $contracts = new TaskContractStore($this->root);
+
+        $this->plan('--surface', 'cli');
+        self::assertSame([], $hints->invoke($command, self::TASK), 'candidate');
+
+        $contracts->approve(self::TASK, 'lars', 1);
+        self::assertSame(['cli'], array_column($hints->invoke($command, self::TASK), 'surface'), 'approved control');
+
+        $this->planJson('--supersede');
+        self::assertSame(['cli'], $contracts->load(self::TASK)->surfaces);
+        self::assertSame([], $hints->invoke($command, self::TASK), 'superseded candidate');
+        self::assertSame(0, $this->dispatch(['agent-loop', 'workflow', 'reject', self::TASK, '--revision', '2', '--by', 'lars', '--reason', 'Not this work.']), 'reject');
+        self::assertSame([], $hints->invoke($command, self::TASK), 'rejected');
+        self::assertSame(0, $this->dispatch(['agent-loop', 'workflow', 'retire', self::TASK, '--revision', '2', '--status', 'abandoned', '--by', 'lars', '--reason', 'Dropped.']), 'retire');
+        self::assertTrue($contracts->load(self::TASK)->isRetired());
+        self::assertSame([], $hints->invoke($command, self::TASK), 'retired');
+        self::assertSame([], $hints->invoke($command, 'MISSING-1'), 'an unreadable Contract offers none');
     }
 
     /** @return array<string, mixed> */

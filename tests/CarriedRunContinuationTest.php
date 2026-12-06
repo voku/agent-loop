@@ -269,6 +269,63 @@ final class CarriedRunContinuationTest extends TestCase
         self::assertNull($service->resolveAttention(self::TASK, $current->attention->id, 'lars', 'Proceed.', $current)->attention);
     }
 
+    /**
+     * The carry copies the approved surfaces and ordered pre-review list unchanged, so an unchanged intent
+     * continues the Run (#1492).
+     */
+    public function testACarryKeepsSurfacesAndThePreReviewListAndContinuesTheRun(): void
+    {
+        $before = $this->enteredAtBuildWithIntent();
+
+        $this->planJson('--add-scope', 'tests/FooTest.php');
+        $carried = (new TaskContractStore($this->root))->load(self::TASK);
+        self::assertSame(1, $carried->approvalCarriedFromRevision);
+        self::assertSame(['cli', 'docs'], $carried->surfaces);
+        self::assertSame(['php -l src/Foo.php', 'php -r "exit(0);"'], $carried->preReviewValidation);
+
+        self::assertSame('continued', $this->enterJson()['run_transition']);
+        self::assertSame($before->runId, $this->governedRun()->runId);
+    }
+
+    /** @return iterable<string, array{0: string, 1: list<string>|null}> */
+    public static function changedIntent(): iterable
+    {
+        yield 'surface added' => ['surfaces', ['ui', 'cli', 'docs']];
+        yield 'surface removed' => ['surfaces', ['cli']];
+        yield 'surfaces replaced' => ['surfaces', ['ui', 'auth']];
+        yield 'all surfaces removed' => ['surfaces', null];
+        yield 'pre-review command added' => ['pre_review_validation', ['php -l src/Foo.php', 'php -r "exit(0);"', 'php -v']];
+        yield 'pre-review command replaced' => ['pre_review_validation', ['php -l src/Foo.php', 'php -v']];
+        yield 'pre-review command removed' => ['pre_review_validation', ['php -l src/Foo.php']];
+        yield 'pre-review commands reordered' => ['pre_review_validation', ['php -r "exit(0);"', 'php -l src/Foo.php']];
+        yield 'pre-review policy removed' => ['pre_review_validation', null];
+    }
+
+    /**
+     * A carried revision whose surfaces or ordered pre-review list differ from the Run's revision is changed
+     * intent: the earlier approval never continues the Run under it (#1492).
+     *
+     * @param list<string>|null $value
+     */
+    #[DataProvider('changedIntent')]
+    public function testACarriedRevisionWithChangedIntentRefusesTheContinuation(string $field, ?array $value): void
+    {
+        $this->enteredAtBuildWithIntent();
+        $this->planJson('--add-scope', 'tests/FooTest.php');
+        $this->rewriteJson((new TaskContractStore($this->root))->path(self::TASK), static function (array $contract) use ($field, $value): array {
+            self::assertArrayHasKey($field, $contract);
+            if ($value === null) {
+                unset($contract[$field]);
+            } else {
+                $contract[$field] = $value;
+            }
+
+            return $contract;
+        });
+
+        $this->assertRefusedWithoutChangingTheRun('its intent differs from revision 1');
+    }
+
     /** A human's execution-profile selection for the carried revision is never silently replaced by the kept plan. */
     public function testAProfileSelectedForTheCarriedRevisionRefusesTheContinuation(): void
     {
@@ -1291,6 +1348,21 @@ final class CarriedRunContinuationTest extends TestCase
         } catch (RuntimeException $exception) {
             self::assertStringContainsString($reason, $exception->getMessage());
         }
+    }
+
+    /** A Run entered at build whose approved revision declares surfaces and an ordered pre-review list. */
+    private function enteredAtBuildWithIntent(): GovernedRun
+    {
+        $this->fixture([
+            '--surface', 'docs', '--surface', 'cli',
+            '--pre-review-validation', 'php -l src/Foo.php', '--pre-review-validation', 'php -r "exit(0);"',
+        ]);
+        $gateway = new ExecutionGateway($this->root);
+        $investigate = $gateway->prepareStage(self::TASK, 'investigate');
+        $this->submit($gateway, $investigate, StageOutcome::COMPLETED, $investigate->candidateRevision);
+        self::assertSame('build', $gateway->projection(self::TASK)->currentStageId);
+
+        return $this->governedRun();
     }
 
     private function enteredAtBuild(): GovernedRun

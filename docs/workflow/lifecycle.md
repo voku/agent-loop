@@ -166,12 +166,21 @@ touches: `ui`, `public_api`, `cli`, `auth`, `data_query`, `config`, `library`,
 Contract is written. The Contract stores them in that canonical order and has no
 `surfaces` key when none are declared, so existing Contracts are unchanged.
 
-A full revision restates its surfaces: whatever `--surface` options it passes
-replace the previous ones, even with `--supersede`. Added and removed surfaces
-appear in the approval card's `why_now`, and the card shows the declared surfaces
-(`subject.surfaces`, and a `Surfaces:` text line). A scope-only `--add-scope`
-amendment refuses `--surface` and keeps the existing surfaces, so a carried
-focused-test approval always covers unchanged surfaces.
+A revision that passes no `--surface` keeps the existing surfaces, with or
+without `--supersede`, the same way it keeps the pre-review list. Passing
+`--surface` replaces them, and `--clear-surfaces` removes them; `--clear-surfaces`
+is refused on a new Contract and with `--surface` or `--add-scope`. Either change makes an unapproved candidate revision: added and
+removed surfaces appear in the approval card's `why_now`, and the card shows the
+declared surfaces (`subject.surfaces`, and a `Surfaces:` text line). A scope-only
+`--add-scope` amendment refuses `--surface` and keeps the existing surfaces.
+
+A carried focused-test approval continues a Run only while the approved intent
+is unchanged. Next to the goal, validation, acceptance criteria and the other
+intent fields, the Run's revision and the carried revision must have the same
+surfaces and the same ordered `pre_review_validation` list. Any added, removed,
+replaced or reordered entry refuses the continuation (`its intent differs`).
+Contracts that have neither field compare as empty lists, so they continue as
+before.
 
 When `finish` completes an approved, unretired Contract that declares surfaces,
 its payload adds `developer_hints`: one entry per surface, in canonical order,
@@ -550,7 +559,7 @@ because the next useful action is to repair implementation rather than re-run
 instead expose an executable deterministic action. The host should not infer
 that distinction by parsing error text.
 
-### Separate pre-review and acceptance validation (opt-in)
+### Separate pre-review and acceptance validation
 
 A Contract may declare an explicit pre-review list next to its `validation`
 (#1518, slice 1):
@@ -565,6 +574,13 @@ The flag is repeatable; an empty entry is refused. The Contract stores it as
 `pre_review_validation` only when declared, so a Contract without it keeps its
 exact bytes and behaviour. The approval card shows the pre-review commands
 separately from the acceptance commands (`subject.validation_policy`).
+
+A project may declare a default list as `contract.validation.pre_review` in
+`.agent-loop/init.json`; `workflow plan` copies it, as committed at the base,
+into a new Contract that passes neither `--pre-review-validation` nor
+`--no-pre-review-validation`. A later revision keeps the previous revision's
+list or opt-out unless one of the flags is passed. See
+[Declaring a project pre-review validation default](../reference/project-aware-init.md#declaring-a-project-pre-review-validation-default).
 
 When such a Contract is approved, the execution plan freezes both lists as
 `validation_policy: {pre_review, acceptance}`. Pre-review validation (and
@@ -586,9 +602,11 @@ the existing validation repair cap per stage, so a passing pre-review validation
 in between does not reset it, and the third raises `validation_conflict`
 Attention. A failed `verify` never completes the pipeline.
 
-The policy is opt-in per Contract and not enabled by default, in `quick`, or in
-this repository's own Contracts. Plans without it keep their payload, digest,
-PASS-only `verify` and recovery behaviour.
+A Contract gets the policy only from an explicit list or from the project
+default described above; there is no product default, and `quick` never sets
+it. This repository declares a default, so its new Contracts carry it unless
+planned with `--no-pre-review-validation`. Plans without it keep their
+payload, digest, PASS-only `verify` and recovery behaviour.
 
 `finish` reuses the full `verify` pass (#1518, slice 2). For a plan with a
 frozen policy, an in-place `verify` (not an exported copy) records, for each
