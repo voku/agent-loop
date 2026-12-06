@@ -676,6 +676,7 @@ final class WorkflowPipelineCommandTest extends TestCase
         ob_end_clean();
         // ALL-D: unreadable execution state next to valid ones.
         $this->prepareSurgicalRun("ALL-D");
+        $runIdOfAllD = (new ExecutionPlanStore($this->root))->load("ALL-D")->runId;
         $this->captureRun($command, ["status", "ALL-D", "--format=json"]);
         file_put_contents($this->root . "/.agent-loop/runs/ALL-D/execution-state.json", "{not json");
         self::assertFileExists($this->root . "/.agent-loop/runs/ALL-D/execution-state.json");
@@ -701,6 +702,7 @@ final class WorkflowPipelineCommandTest extends TestCase
         self::assertNull($byTask["ALL-C"]["run_id"]);
         self::assertSame(["selected", CommitAuthority::UNKNOWN, CommitAuthority::REASON_NO_ACTIVE_PIPELINE], $this->entry($byTask["ALL-C"]));
         self::assertSame(["unreadable", CommitAuthority::UNKNOWN, CommitAuthority::REASON_PIPELINE_STATE_UNREADABLE], $this->entry($byTask["ALL-D"]));
+        self::assertSame($runIdOfAllD, $byTask["ALL-D"]["run_id"], "an unreadable pipeline still names its Run");
 
         foreach (["ALL-A", "ALL-B"] as $taskId) {
             $taskView = json_decode($this->captureRun($command, ["status", $taskId, "--format=json"])["stdout"], true, 512, JSON_THROW_ON_ERROR);

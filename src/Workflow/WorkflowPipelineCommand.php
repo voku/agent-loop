@@ -255,16 +255,19 @@ final readonly class WorkflowPipelineCommand
      */
     private function observedPipeline(string $taskId): array
     {
+        $runId = null;
         try {
-            $manifest = (new RunManifestProjector($this->rootPath))->project($taskId);
+            // Read the Run first, so an unreadable pipeline still names the Run it belongs to.
             $run = (new GovernedRunStore($this->rootPath))->find($taskId);
+            $runId = $run?->runId;
+            $manifest = (new RunManifestProjector($this->rootPath))->project($taskId);
             $runEnded = $run !== null && TaskValidity::runEnded($this->rootPath, $run);
             $plan = $manifest->references["execution_plan"] ?? null;
-            $planState = is_array($plan) ? ($plan["state"] ?? null) : null;
-            $pipelineState = match ($planState) {
-                "prepared" => is_array($plan["pipeline"] ?? null) && is_string($plan["pipeline"]["state"] ?? null)
-                    ? ($plan["pipeline"]["state"] === "stale" ? "stale_state" : $plan["pipeline"]["state"])
-                    : "unreadable",
+            $plan = is_array($plan) ? $plan : [];
+            $pipeline = is_array($plan["pipeline"] ?? null) ? $plan["pipeline"] : [];
+            $progress = is_string($pipeline["state"] ?? null) ? $pipeline["state"] : null;
+            $pipelineState = match ($plan["state"] ?? null) {
+                "prepared" => $progress === null ? "unreadable" : ($progress === "stale" ? "stale_state" : $progress),
                 "stale" => "stale_plan",
                 "none" => "none",
                 "selected" => "selected",
@@ -277,9 +280,9 @@ final readonly class WorkflowPipelineCommand
                 $pipelineState = "candidate_changed";
             }
 
-            return [$run?->runId, $pipelineState, $runEnded];
+            return [$runId, $pipelineState, $runEnded];
         } catch (Throwable) {
-            return [null, "unreadable", false];
+            return [$runId, "unreadable", false];
         }
     }
 
