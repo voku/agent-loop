@@ -157,7 +157,9 @@ final class DecisionExplanationTest extends TestCase
         self::assertStringContainsString($token, str_replace(' ', '', implode('', $sourceLines)));
         self::assertStringContainsString($label, str_replace(' ', '', implode('', $sourceLines)));
         self::assertStringContainsString('b["onetwothreefourfivesixseven"]-->c', str_replace(' ', '', implode('', $sourceLines)), 'a deeply indented line stays within the width');
-        self::assertStringStartsWith('      a["', $sourceLines[array_key_last(array_filter($sourceLines, static fn (string $line): bool => str_contains($line, 'a["')))]);
+        $labelLines = array_values(array_filter($sourceLines, static fn (string $line): bool => str_contains($line, 'a["')));
+        self::assertCount(1, $labelLines);
+        self::assertStringStartsWith('      a["', $labelLines[0], 'a wrapped line keeps its indent');
     }
 
     public function testSectionLabelWiderThanTheWidthWrapsByWordsUnderOneRule(): void
