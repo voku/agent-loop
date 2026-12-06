@@ -25,6 +25,7 @@ use voku\AgentLoop\Workflow\ReviewAcknowledgementStore;
 use voku\AgentLoop\Workflow\TaskContract;
 use voku\AgentLoop\Workflow\TaskContractStore;
 use voku\AgentLoop\Workflow\TaskValidity;
+use voku\AgentLoop\Workflow\WorkflowDecisionCardFactory;
 use voku\AgentLoop\Workflow\WorkflowHumanDecisionProjection;
 use voku\AgentLoop\Workflow\WorkflowHumanDecisionProjector;
 use voku\AgentLoop\Workflow\WorkflowHumanDecisionService;
@@ -112,11 +113,12 @@ final class TaskValidityTest extends TestCase
             'archive_disposition' => 'dropped',
             'board_selector' => '',
             'governed_run' => false,
+            'governed_run_id' => null,
             'contract_revision' => 1,
             'contract_status' => 'approved',
         ], $decision['subject']['task_validity']);
         self::assertSame(['restore_card', 'supersede', 'stop'], array_column($decision['card']['choices'], 'id'));
-        $giveUp = TaskValidity::giveUpCommands(self::TASK, false, 1, 'approved');
+        $giveUp = TaskValidity::giveUpCommands(self::TASK, null, 1, 'approved');
         self::assertCount(3, $giveUp);
         self::assertSame(['agent-loop board card restore ' . self::TASK, $giveUp[0], null], array_column($decision['card']['choices'], 'command'));
         foreach ($giveUp as $command) {
@@ -144,7 +146,7 @@ final class TaskValidityTest extends TestCase
             self::assertSame($status, $decision['subject']['task_validity']['contract_status']);
             self::assertSame($revision, $decision['subject']['task_validity']['contract_revision']);
             self::assertFalse($decision['subject']['task_validity']['governed_run']);
-            $remaining = TaskValidity::giveUpCommands(self::TASK, false, $revision, $status);
+            $remaining = TaskValidity::giveUpCommands(self::TASK, null, $revision, $status);
             self::assertCount($steps, $remaining, $status);
             self::assertSame(['restore_card', $choice, 'stop'], array_column($decision['card']['choices'], 'id'), $status);
             self::assertSame($remaining[0], $decision['card']['choices'][1]['command'], $status);
@@ -164,7 +166,7 @@ final class TaskValidityTest extends TestCase
     public function testTextAndHtmlEnterShowTheTaskValidityCardInsteadOfTheApprovalCardForAThrowawayRevision(): void
     {
         $this->board(['archive', self::TASK, '--disposition=dropped']);
-        $supersede = TaskValidity::giveUpCommands(self::TASK, false, 1, 'approved')[0];
+        $supersede = TaskValidity::giveUpCommands(self::TASK, null, 1, 'approved')[0];
         self::assertSame(0, $this->dispatch($this->filled($supersede)), $supersede);
 
         [, $payload] = $this->frontDoor('enter');
@@ -202,7 +204,7 @@ final class TaskValidityTest extends TestCase
             self::assertSame('card_dropped', $validity['reason'], $status);
             self::assertFalse($validity['governed_run'], $status . ': the retired Run is not offered for retirement again');
             self::assertSame([$status, $revision], [$validity['contract_status'], $validity['contract_revision']]);
-            $remaining = TaskValidity::giveUpCommands(self::TASK, false, $revision, $status);
+            $remaining = TaskValidity::giveUpCommands(self::TASK, null, $revision, $status);
             $choices = array_column($payload['human_decision']['card']['choices'], 'command', 'id');
             self::assertSame($remaining[0], $choices[$choice] ?? null, $status);
 
@@ -261,7 +263,8 @@ final class TaskValidityTest extends TestCase
         self::assertContains(TaskValidity::CARD_DROPPED, array_column($payload['blockers'], 'code'));
         self::assertTrue($payload['human_decision']['subject']['task_validity']['governed_run']);
         $retire = array_column($payload['human_decision']['card']['choices'], 'command', 'id')['retire_run'] ?? null;
-        self::assertSame(TaskValidity::giveUpCommands(self::TASK, true, 2, 'approved')[0], $retire);
+        self::assertSame(TaskValidity::giveUpCommands(self::TASK, $runId, 2, 'approved')[0], $retire);
+        self::assertStringContainsString('--run ' . $runId, $retire);
         self::assertSame(0, $this->dispatch($this->filled($retire)), $retire);
 
         $this->assertGiveUpSequence(TaskValidity::CARD_DROPPED, 'card_dropped', null, 2, $runId);
@@ -293,7 +296,7 @@ final class TaskValidityTest extends TestCase
         [$exit, $payload] = $this->frontDoor('enter', [], null, $taskId);
         self::assertSame(2, $exit);
         $restore = TaskValidity::restoreCommand('KAN-77', '');
-        $retire = TaskValidity::giveUpCommands($taskId, true, 1, 'approved')[0];
+        $retire = TaskValidity::giveUpCommands($taskId, (new GovernedRunStore($this->root))->find($taskId)?->runId, 1, 'approved')[0];
         self::assertStringContainsString($restore, $payload['next_action']);
         self::assertStringContainsString($retire, $payload['next_action']);
         self::assertStringNotContainsString('workflow retire KAN-77', $payload['next_action']);
@@ -306,6 +309,18 @@ final class TaskValidityTest extends TestCase
         self::assertSame(2, $this->frontDoor('enter', [], null, $taskId)[0]);
         self::assertSame(0, $this->dispatch($this->filled($retire)), $retire);
         self::assertSame('retired', (new RunManifestProjector($this->root))->project($taskId)->state);
+    }
+
+    public function testAnOpenRunWithoutItsIdOffersNoRetirementCommand(): void
+    {
+        $card = WorkflowDecisionCardFactory::forRoot($this->root)->forDecision('human_authority', self::TASK, 'Board card dropped.', ['task_validity' => [
+            'code' => TaskValidity::CARD_DROPPED, 'card_id' => self::TASK, 'reason' => 'card_dropped', 'archive_disposition' => 'dropped',
+            'board_selector' => '', 'governed_run' => true, 'governed_run_id' => null, 'contract_revision' => 1, 'contract_status' => 'approved',
+        ]])->toArray();
+
+        self::assertSame(['restore_card', 'stop'], array_column($card['choices'], 'id'), 'no placeholder or unbound retire command (#1483)');
+        self::assertStringNotContainsString('workflow retire', (string) json_encode($card['choices'], JSON_THROW_ON_ERROR));
+        self::assertStringContainsString('Which governed Run is open', implode("\n", $card['unknown']));
     }
 
     public function testRestoringTheDroppedCardAsPrintedLetsEnterContinue(): void
@@ -348,7 +363,7 @@ final class TaskValidityTest extends TestCase
         // With a Run, giving up is the complete Run retirement, executable as printed.
         $choices = $finish['human_decision']['card']['choices'];
         self::assertSame(['restore_card', 'retire_run', 'stop'], array_column($choices, 'id'));
-        self::assertSame(TaskValidity::giveUpCommands(self::TASK, true, 1, 'approved')[0], $choices[1]['command']);
+        self::assertSame(TaskValidity::giveUpCommands(self::TASK, (new GovernedRunStore($this->root))->find(self::TASK)?->runId, 1, 'approved')[0], $choices[1]['command']);
         self::assertStringContainsString($choices[1]['command'], $finish['next_action']);
         self::assertSame(0, $this->dispatch($this->filled($choices[1]['command'])), $choices[1]['command']);
         self::assertSame('retired', (new RunManifestProjector($this->root))->project(self::TASK)->state);
@@ -833,7 +848,7 @@ final class TaskValidityTest extends TestCase
         self::assertSame(2, $exit);
         self::assertSame([$code], array_column($payload['blockers'], 'code'));
         self::assertSame('human_authority', $payload['human_decision']['type']);
-        $remaining = TaskValidity::giveUpCommands(self::TASK, false, 2, TaskContract::CANDIDATE);
+        $remaining = TaskValidity::giveUpCommands(self::TASK, null, 2, TaskContract::CANDIDATE);
         $choices = array_column($payload['human_decision']['card']['choices'], 'command', 'id');
         self::assertSame(['restore_card', 'reject', 'stop'], array_keys($choices));
         self::assertSame($remaining[0], $choices['reject']);
@@ -894,8 +909,8 @@ final class TaskValidityTest extends TestCase
     public function testPlanningTheThrowawayCandidatePresentsTheTaskValidityDecisionNotAnApproval(bool $json): void
     {
         $this->board(['archive', self::TASK, '--disposition=dropped']);
-        $argv = $this->filled(TaskValidity::giveUpCommands(self::TASK, false, 1, TaskContract::APPROVED)[0]);
-        $remaining = TaskValidity::giveUpCommands(self::TASK, false, 2, TaskContract::CANDIDATE);
+        $argv = $this->filled(TaskValidity::giveUpCommands(self::TASK, null, 1, TaskContract::APPROVED)[0]);
+        $remaining = TaskValidity::giveUpCommands(self::TASK, null, 2, TaskContract::CANDIDATE);
         $cwd = getcwd();
         chdir($this->root);
         ob_start();
@@ -1095,7 +1110,7 @@ final class TaskValidityTest extends TestCase
             self::assertSame($status, $decision['subject']['task_validity']['contract_status'], $label);
             self::assertSame($revision, $decision['subject']['task_validity']['contract_revision'], $label);
             self::assertFalse($decision['subject']['task_validity']['governed_run'], $label);
-            $remaining = TaskValidity::giveUpCommands(self::TASK, false, $revision, $status);
+            $remaining = TaskValidity::giveUpCommands(self::TASK, null, $revision, $status);
             self::assertCount($steps, $remaining, $label);
             $choices = array_column($decision['card']['choices'], 'command', 'id');
             self::assertSame($remaining[0], $choices[$choice] ?? null, $label);

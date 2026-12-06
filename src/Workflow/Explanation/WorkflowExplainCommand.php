@@ -92,7 +92,7 @@ final readonly class WorkflowExplainCommand
             'schema' => DecisionExplanation::SCHEMA,
             'language' => $card?->optional('language') ?? 'en',
             'title' => '',
-            'summary' => '',
+            'summary' => null,
             'decision' => $pending === null ? null : [
                 'task_id' => $taskId,
                 'type' => $view->pendingView()?->text('type') ?? '',

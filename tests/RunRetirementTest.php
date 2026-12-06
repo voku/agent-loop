@@ -18,6 +18,7 @@ use voku\AgentLoop\Workflow\TaskContractStore;
 use voku\AgentLoop\Workflow\TaskValidity;
 use voku\AgentLoop\Workflow\WorkflowCloseCommand;
 use voku\AgentLoop\Workflow\WorkflowHumanDecisionProjector;
+use voku\AgentLoop\Workflow\WorkflowHumanDecisionService;
 use voku\AgentLoop\Workflow\WorkflowRetireCommand;
 use voku\AgentLoop\Workflow\WorkflowStatusCommand;
 use voku\AgentSession\SessionStatus;
@@ -270,6 +271,83 @@ final class RunRetirementTest extends TestCase
 
         self::assertSame(0, $first);
         self::assertSame(1, $second);
+    }
+
+    public function testACommandRenderedForOneRunIsRefusedOnceASuccessorRunExists(): void
+    {
+        $run = $this->preparedRun();
+        $rendered = TaskValidity::giveUpCommands('ABC-123', $run->runId, 1, 'approved')[0];
+        self::assertStringContainsString(' --run ' . $run->runId . ' ', $rendered);
+        $args = array_slice(explode(' ', str_replace(['<reason>', '<named-human>'], ['Stale.', 'lars'], $rendered)), 3);
+
+        (new RunRetirementStore($this->root))->record($run, 'abandoned', 'Never finished.', 'lars');
+        $sessions = new SessionStore();
+        $sessions->setStatus($sessions->load($this->root . '/.agent-loop/sessions', $run->sessionId), SessionStatus::DONE);
+        $contracts = new TaskContractStore($this->root);
+        $revised = $contracts->approve('ABC-123', 'lars', $contracts->revise('ABC-123', 'Second attempt.', ['src/Foo.php'], [], ['vendor/bin/phpunit'], 'lars')->revision);
+        $successor = (new GovernedRunStore($this->root))->prepare(
+            $revised,
+            $sessions->create($this->root . '/.agent-loop/sessions', 'ABC-123', by: 'lars'),
+            $this->root . '/.agent-loop/learning',
+        );
+        $before = (new RunManifestProjector($this->root))->project('ABC-123')->state;
+
+        try {
+            (new WorkflowHumanDecisionService($this->root))->retireRun('ABC-123', 'abandoned', 'Stale.', 'lars', $run->runId);
+            self::fail('A retirement bound to the earlier Run must not retire its successor.');
+        } catch (RuntimeException $exception) {
+            self::assertStringStartsWith('RUN_RETIREMENT_STALE:', $exception->getMessage());
+            self::assertStringContainsString($run->runId, $exception->getMessage());
+            self::assertStringContainsString($successor->runId, $exception->getMessage());
+        }
+        self::assertSame(1, @(new WorkflowRetireCommand($this->root))->run($args), implode(' ', $args));
+
+        self::assertNotSame($successor->runId, (new RunRetirementStore($this->root))->find('ABC-123')?->runId, 'the successor Run stays unretired');
+        self::assertSame($before, (new RunManifestProjector($this->root))->project('ABC-123')->state);
+
+        ob_start();
+        try {
+            $exit = (new WorkflowRetireCommand($this->root))->run(['ABC-123', '--run', $successor->runId, '--status', 'abandoned', '--reason', 'Shown and decided.', '--by', 'lars']);
+        } finally {
+            ob_end_clean();
+        }
+        self::assertSame(0, $exit, 'the Run the human was shown is retired');
+        self::assertSame($successor->runId, (new RunRetirementStore($this->root))->find('ABC-123')?->runId);
+    }
+
+    public function testTheStoreRefusesARunObjectThatASuccessorReplaced(): void
+    {
+        $run = $this->preparedRun();
+        $sessions = new SessionStore();
+        $sessions->setStatus($sessions->load($this->root . '/.agent-loop/sessions', $run->sessionId), SessionStatus::DONE);
+        $contracts = new TaskContractStore($this->root);
+        $revised = $contracts->approve('ABC-123', 'lars', $contracts->revise('ABC-123', 'Second attempt.', ['src/Foo.php'], [], ['vendor/bin/phpunit'], 'lars')->revision);
+        $successor = (new GovernedRunStore($this->root))->prepare(
+            $revised,
+            $sessions->create($this->root . '/.agent-loop/sessions', 'ABC-123', by: 'lars'),
+            $this->root . '/.agent-loop/learning',
+        );
+        self::assertNotSame($run->runId, $successor->runId);
+
+        try {
+            (new RunRetirementStore($this->root))->record($run, 'abandoned', 'Read before the successor existed.', 'lars');
+            self::fail('A Run object a successor replaced must not be recorded as retired.');
+        } catch (RuntimeException $exception) {
+            self::assertStringStartsWith('RUN_RETIREMENT_STALE:', $exception->getMessage());
+            self::assertStringContainsString($successor->runId, $exception->getMessage());
+        }
+        self::assertNull((new RunRetirementStore($this->root))->find('ABC-123'), 'nothing is written into the successor Run directory');
+        self::assertNotSame('retired', (new RunManifestProjector($this->root))->project('ABC-123')->state);
+    }
+
+    public function testRunBindingDoesNotApplyToAContractRetirement(): void
+    {
+        $run = $this->preparedRun();
+
+        self::assertSame(1, @(new WorkflowRetireCommand($this->root))->run([
+            'ABC-123', '--revision', '1', '--run', $run->runId, '--status', 'abandoned', '--reason', 'x', '--by', 'lars',
+        ]));
+        self::assertNull((new RunRetirementStore($this->root))->find('ABC-123'));
     }
 
     public function testCommandRefreshesExistingManifestAndTextStatusExplainsRetirement(): void

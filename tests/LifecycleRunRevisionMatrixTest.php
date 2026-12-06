@@ -201,7 +201,7 @@ final class LifecycleRunRevisionMatrixTest extends TestCase
         self::assertIsArray($decision);
         self::assertSame('human_authority', $decision['type'], $cell);
         $validity = $decision['subject']['task_validity'];
-        $commands = TaskValidity::giveUpCommands(self::TASK, $validity['governed_run'], $validity['contract_revision'], $validity['contract_status']);
+        $commands = TaskValidity::giveUpCommands(self::TASK, $validity['governed_run'] ? $validity['governed_run_id'] : null, $validity['contract_revision'], $validity['contract_status']);
         $printed = array_values(array_filter(
             array_column($decision['card']['choices'], 'command', 'id'),
             static fn (?string $command, string $id): bool => in_array($id, ['retire_run', 'supersede', 'reject', 'retire'], true),
