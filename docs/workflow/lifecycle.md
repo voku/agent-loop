@@ -593,9 +593,11 @@ the existing validation repair cap per stage, so a passing pre-review validation
 in between does not reset it, and the third raises `validation_conflict`
 Attention. A failed `verify` never completes the pipeline.
 
-The policy is opt-in per Contract and not enabled by default, in `quick`, or in
-this repository's own Contracts. Plans without it keep their payload, digest,
-PASS-only `verify` and recovery behaviour.
+A Contract gets the policy only from an explicit list or from the project
+default described above; there is no product default, and `quick` never sets
+it. This repository declares a default, so its new Contracts carry it unless
+planned with `--no-pre-review-validation`. Plans without it keep their
+payload, digest, PASS-only `verify` and recovery behaviour.
 
 `finish` reuses the full `verify` pass (#1518, slice 2). For a plan with a
 frozen policy, an in-place `verify` (not an exported copy) records, for each

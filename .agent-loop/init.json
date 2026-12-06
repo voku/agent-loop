@@ -31,6 +31,7 @@
         "composer ci"
       ],
       "pre_review": [
+        "composer install --no-interaction --no-progress",
         "composer ci:pre-review-static",
         "vendor/bin/paratest --functional --exclude-group slow --fail-on-warning"
       ]

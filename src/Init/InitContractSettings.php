@@ -160,6 +160,8 @@ final readonly class InitContractSettings
      */
     public function committedPreReviewValidation(?string $commit): array
     {
+        // `--base-commit` may name a ref such as HEAD; read the commit it resolves to, as the Contract will store it.
+        $commit = $commit === null ? null : (GitWorkTree::resolveCommit($this->rootPath, $commit) ?? $commit);
         if ($commit === null) {
             return [];
         }

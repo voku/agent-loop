@@ -157,12 +157,13 @@ This is a separate top-level `validation` section. `contract.validation.prepare`
   "contract": {
     "validation": {
       "checks": ["composer ci"],
-      "pre_review": ["composer ci:pre-review-static", "vendor/bin/paratest --functional --exclude-group slow --fail-on-warning"]
+      "pre_review": ["composer install --no-interaction --no-progress", "composer ci:pre-review-static", "vendor/bin/paratest --functional --exclude-group slow --fail-on-warning"]
     }
   }
 }
 ```
 
+- **Prepare dependencies in the list.** When the shared checkout holds files outside the approved scope, pre-review runs in an export of the tracked files without `vendor/`, so a list that needs installed dependencies starts with their preparation, as the acceptance list does.
 - **Copied when a Contract is created.** `workflow plan` for a new task copies the list, as committed at the Contract base, into the candidate's `pre_review_validation` and prints a `[NOTE]` (JSON: `notes`). Nothing runs before a human approves that revision, and the approved execution plan freezes it like an explicit list. The acceptance list (`validation`) is unchanged: `verify` and `finish` still run it in full.
 - **Explicit choices win.** `--pre-review-validation <command>` replaces the default (it is never merged with it). `--no-pre-review-validation` plans no list, so every pre-review stage runs the full validation list.
 - **Revisions keep their list.** A revision or `--supersede` without either flag keeps the previous revision's list or opt-out, even when the project default changed or was added later. Approved Contracts and existing Runs never change.

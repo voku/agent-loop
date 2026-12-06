@@ -241,6 +241,15 @@ final class WorkflowPlanPreReviewDefaultTest extends TestCase
         self::assertSame('Full pre-review validation (no focused policy)', $this->card()->subject['validation_policy_source'] ?? null);
     }
 
+    public function testABaseCommitRefIsResolvedBeforeTheDefaultIsRead(): void
+    {
+        $this->commitDefault(self::DEFAULT);
+
+        self::assertSame(0, $this->plan(['--base-commit', 'HEAD'])[0]);
+        self::assertSame(self::DEFAULT, $this->contract()->preReviewValidation);
+        self::assertSame('Matches project default at Contract base', $this->card()->subject['validation_policy_source'] ?? null);
+    }
+
     public function testTheCardSaysWhenTheProjectDefaultIsUnusable(): void
     {
         $this->commitConfig(['contract' => ['validation' => ['pre_review' => 'composer test:fast']]]);
