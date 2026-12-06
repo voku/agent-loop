@@ -184,6 +184,27 @@ state (#1481):
   `unknown`, never as permission. A pending task-validity decision does not
   hide it.
 
+Without a task id, `pipeline status --all [--format text|json]` lists every
+task that has a Contract, sorted by task id, with the Run that the manifest
+selects (the current Run; historical Runs are never listed), its
+`pipeline_state` and its `commit_authority`. It only reads: it never prepares a
+plan. agent-loop does not record which checkout a pipeline uses, so the payload
+says `"workspace_attribution": "unknown"`, and it never combines the entries
+into one project verdict. Both views use one policy, in this order:
+
+| `pipeline_state` | `commit_authority` |
+| --- | --- |
+| `complete` | `unknown` / `no_pipeline_restriction` |
+| any state of a Run that ended (retired, or verified) | `unknown` / `no_active_pipeline` |
+| `not_started`, `in_progress`, `waiting_for_attention`, `candidate_changed` | `denied` / `pipeline_owns_candidate` |
+| `none`, `selected` (approved, no Run yet), `stale_plan`, `legacy_run` | `unknown` / `no_active_pipeline` |
+| `unreadable`, `stale_state`, anything else | `unknown` / `pipeline_state_unreadable` |
+
+`no_active_pipeline` means agent-loop confirmed that there is no active
+pipeline; `pipeline_state_unreadable` means it could not tell, so an active
+pipeline is not ruled out. One unreadable task does not hide the others. Every
+`unknown` is still not permission.
+
 `reason_code` is stable for machines; `reason` is explanatory text and may
 change. The text output shows one `Commits:` line. The fact is a projection,
 not enforcement: it changes no hook and grants nothing. It is scoped to the

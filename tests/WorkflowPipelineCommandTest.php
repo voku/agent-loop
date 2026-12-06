@@ -657,6 +657,112 @@ final class WorkflowPipelineCommandTest extends TestCase
         self::assertSame($before, $this->agentLoopFiles());
     }
 
+    public function testStatusAllListsEveryTaskReadOnlyAndAgreesWithTheTaskView(): void
+    {
+        $command = new WorkflowPipelineCommand($this->root);
+        // ALL-A: active pipeline, with a historical Run directory that must not be listed.
+        $this->prepareSurgicalRun("ALL-A");
+        $current = (new ExecutionPlanStore($this->root))->load("ALL-A")->runId;
+        $history = $this->root . "/.agent-loop/runs/.history/ALL-A/run-old";
+        mkdir($history, 0777, true);
+        file_put_contents($history . "/run.json", "{}");
+        // ALL-B: waiting for an Attention.
+        $this->prepareSurgicalRun("ALL-B");
+        $this->captureRun($command, ["submit", "ALL-B", "--outcome=needs_clarification", "--summary=Which behaviour?"]);
+        // ALL-C: approved, never entered, so no Run and no plan.
+        ob_start();
+        (new WorkflowPlanCommand($this->root))->run(["ALL-C", "--by", "lars", "--file", "src/Foo.php", "--goal", "No plan yet.", "--validation", "true", "--base-commit", $this->baseCommit]);
+        (new WorkflowApproveCommand($this->root))->run(["ALL-C", "--revision", "1", "--by", "lars"]);
+        ob_end_clean();
+        // ALL-D: unreadable execution state next to valid ones.
+        $this->prepareSurgicalRun("ALL-D");
+        $this->captureRun($command, ["status", "ALL-D", "--format=json"]);
+        file_put_contents($this->root . "/.agent-loop/runs/ALL-D/execution-state.json", "{not json");
+        self::assertFileExists($this->root . "/.agent-loop/runs/ALL-D/execution-state.json");
+
+        $before = $this->agentLoopFiles();
+        $json = $this->captureRun($command, ["status", "--all", "--format=json"]);
+        $text = $this->captureRun($command, ["status", "--all"]);
+        self::assertSame($before, $this->agentLoopFiles(), "pipeline status --all must not write anything");
+        self::assertFileDoesNotExist($this->root . "/.agent-loop/runs/ALL-C/execution-plan.json");
+
+        self::assertSame(0, $json["exit"], $json["stdout"]);
+        $payload = json_decode($json["stdout"], true, 512, JSON_THROW_ON_ERROR);
+        self::assertSame("project", $payload["scope"]);
+        self::assertSame("unknown", $payload["workspace_attribution"]);
+        self::assertArrayNotHasKey("commit_authority", $payload, "no project-wide verdict");
+        $byTask = array_column($payload["pipelines"], null, "task_id");
+        self::assertSame(["ALL-A", "ALL-B", "ALL-C", "ALL-D"], array_keys($byTask));
+        self::assertSame(array_keys($byTask), array_column($payload["pipelines"], "task_id"), "sorted by task id");
+
+        self::assertSame($current, $byTask["ALL-A"]["run_id"], "only the current Run is listed");
+        self::assertSame(["in_progress", CommitAuthority::DENIED, CommitAuthority::REASON_PIPELINE_OWNS_CANDIDATE], $this->entry($byTask["ALL-A"]));
+        self::assertSame(["waiting_for_attention", CommitAuthority::DENIED, CommitAuthority::REASON_PIPELINE_OWNS_CANDIDATE], $this->entry($byTask["ALL-B"]));
+        self::assertNull($byTask["ALL-C"]["run_id"]);
+        self::assertSame(["selected", CommitAuthority::UNKNOWN, CommitAuthority::REASON_NO_ACTIVE_PIPELINE], $this->entry($byTask["ALL-C"]));
+        self::assertSame(["unreadable", CommitAuthority::UNKNOWN, CommitAuthority::REASON_PIPELINE_STATE_UNREADABLE], $this->entry($byTask["ALL-D"]));
+
+        foreach (["ALL-A", "ALL-B"] as $taskId) {
+            $taskView = json_decode($this->captureRun($command, ["status", $taskId, "--format=json"])["stdout"], true, 512, JSON_THROW_ON_ERROR);
+            self::assertSame($taskView["commit_authority"], $byTask[$taskId]["commit_authority"], $taskId . ": task and project views agree");
+        }
+
+        self::assertSame(0, $text["exit"]);
+        $lines = array_values(array_filter(explode("\n", $text["stdout"]), static fn (string $line): bool => str_starts_with($line, "ALL-")));
+        self::assertSame([
+            "ALL-A: in_progress, commits denied (pipeline_owns_candidate)",
+            "ALL-B: waiting_for_attention, commits denied (pipeline_owns_candidate)",
+            "ALL-C: selected, commits unknown (no_active_pipeline)",
+            "ALL-D: unreadable, commits unknown (pipeline_state_unreadable)",
+        ], $lines);
+    }
+
+    public function testStatusAllReportsACompletedPipelineLikeTheTaskView(): void
+    {
+        $this->prepareSurgicalRun("ALL-DONE");
+        $command = new WorkflowPipelineCommand($this->root);
+        $this->captureRun($command, ["submit", "ALL-DONE", "--outcome=completed", "--summary=Done"]);
+        $this->captureRun($command, ["submit", "ALL-DONE", "--outcome=completed", "--summary=Done", "--context-id=ctx:build", "--auto-verify"]);
+        $this->captureRun($command, ["submit", "ALL-DONE", "--outcome=pass", "--summary=Passed", "--context-id=ctx:review"]);
+        $this->captureRun($command, ["run", "ALL-DONE"]);
+
+        $payload = json_decode($this->captureRun($command, ["status", "--all", "--format=json"])["stdout"], true, 512, JSON_THROW_ON_ERROR);
+        $entry = array_column($payload["pipelines"], null, "task_id")["ALL-DONE"];
+        self::assertSame(["complete", CommitAuthority::UNKNOWN, CommitAuthority::REASON_NO_PIPELINE_RESTRICTION], $this->entry($entry));
+        $taskView = json_decode($this->captureRun($command, ["status", "ALL-DONE", "--format=json"])["stdout"], true, 512, JSON_THROW_ON_ERROR);
+        self::assertSame($taskView["commit_authority"], $entry["commit_authority"]);
+    }
+
+    public function testCommitAuthorityPolicyPrecedenceIsDeterministic(): void
+    {
+        // A complete pipeline reads the same whether or not its Run ended, so a closed Run agrees in both views.
+        self::assertSame(CommitAuthority::REASON_NO_PIPELINE_RESTRICTION, CommitAuthority::forPipelineState("complete", true)->reasonCode);
+        self::assertSame(CommitAuthority::REASON_NO_PIPELINE_RESTRICTION, CommitAuthority::forPipelineState("complete", false)->reasonCode);
+        // An ended Run whose pipeline stopped midway has no active pipeline.
+        self::assertSame(CommitAuthority::REASON_NO_ACTIVE_PIPELINE, CommitAuthority::forPipelineState("in_progress", true)->reasonCode);
+        foreach (["not_started", "in_progress", "waiting_for_attention", "candidate_changed"] as $state) {
+            self::assertSame(CommitAuthority::DENIED, CommitAuthority::forPipelineState($state, false)->status, $state);
+        }
+        foreach (["none", "selected", "stale_plan", "legacy_run"] as $state) {
+            self::assertSame(CommitAuthority::REASON_NO_ACTIVE_PIPELINE, CommitAuthority::forPipelineState($state, false)->reasonCode, $state);
+        }
+        // Anything not recognised, including a state that could not be read, is never reported as absence.
+        foreach (["unreadable", "stale_state", "some_future_state"] as $state) {
+            self::assertSame(CommitAuthority::REASON_PIPELINE_STATE_UNREADABLE, CommitAuthority::forPipelineState($state, false)->reasonCode, $state);
+        }
+    }
+
+    /**
+     * @param array<string, mixed> $entry
+     * @return list<mixed>
+     */
+    private function entry(array $entry): array
+    {
+        self::assertIsArray($entry["commit_authority"]);
+
+        return [$entry["pipeline_state"], $entry["commit_authority"]["status"], $entry["commit_authority"]["reason_code"]];
+    }
+
     /**
      * @param list<string> $extra
      * @return array<string, mixed>
