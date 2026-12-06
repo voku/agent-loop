@@ -84,6 +84,57 @@ final class MergeScopeTest extends TestCase
         self::assertStringContainsString("review them:\n  feature.php", $output);
     }
 
+    public function testABranchCommitThatRestoresATargetFileIsTheBranchsOwnScope(): void
+    {
+        $this->git('merge', '-q', '--no-edit', 'main');
+        $this->commit(['feature.php' => "<?php // v1\n"], 'branch restores v1 on purpose');
+
+        [$exit, $output] = $this->runGuard();
+
+        self::assertSame(0, $exit, $output);
+        self::assertStringContainsString('drops no target work', $output);
+    }
+
+    public function testTargetWorkAfterTheBranchsLastMergeIsNotFlagged(): void
+    {
+        $this->git('merge', '-q', '--no-edit', 'main');
+        $this->git('checkout', '-q', 'main');
+        $this->commit(['other.php' => "<?php // other v2\n", 'later.php' => "<?php // later\n"], 'later target work');
+        $this->git('checkout', '-q', 'branch');
+
+        [$exit, $output] = $this->runGuard();
+
+        self::assertSame(0, $exit, $output);
+        self::assertStringNotContainsString('review them', $output);
+    }
+
+    public function testANonAsciiPathIsReportedAsItself(): void
+    {
+        $this->git('checkout', '-q', 'main');
+        $this->commit(['ä[1].php' => "<?php // target\n"], 'target adds a non-ASCII path');
+        $this->git('checkout', '-q', 'branch');
+        $this->git('merge', '-q', '--no-commit', 'main');
+        file_put_contents($this->root . '/ä[1].php', "<?php // adapted\n");
+        $this->git('add', 'ä[1].php');
+        $this->git('commit', '-q', '--no-edit');
+
+        [$exit, $output] = $this->runGuard();
+
+        self::assertSame(0, $exit, $output);
+        self::assertStringContainsString("review them:\n  ä[1].php", $output);
+    }
+
+    public function testABranchThatConflictsWithTheTargetSaysSo(): void
+    {
+        $this->commit(['feature.php' => "<?php // branch's own v2\n"], 'branch edits feature.php');
+
+        [$exit, $output] = $this->runGuard();
+
+        self::assertSame(2, $exit, $output);
+        self::assertStringContainsString("conflicts with", $output);
+        self::assertStringContainsString("\n  feature.php", $output);
+    }
+
     public function testAMissingTargetIsAUsageError(): void
     {
         $exitCode = 0;
@@ -126,7 +177,7 @@ final class MergeScopeTest extends TestCase
     {
         $exitCode = 0;
         $output = [];
-        exec('git -C ' . escapeshellarg($this->root) . ' ' . implode(' ', array_map('escapeshellarg', $args)) . ' 2>&1', $output, $exitCode);
+        exec('GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1 git -C ' . escapeshellarg($this->root) . ' ' . implode(' ', array_map('escapeshellarg', $args)) . ' 2>&1', $output, $exitCode);
         self::assertSame(0, $exitCode, implode("\n", $output));
     }
 }

@@ -21,7 +21,8 @@ declare(strict_types=1);
  *
  * Usage: php tools/verify-merge-scope.php <target-ref> [head-ref] [repository-root]
  * Exit codes: 0 no dropped target work (paths a merge changed with new content are listed for review),
- * 1 a merge put a path back to an earlier target version or deleted it, 2 usage or Git error.
+ * 1 a merge put a path back to an earlier target version or deleted it, 2 usage or Git error, or the
+ * branch conflicts with the target (nothing to check until the branch resolves it).
  */
 
 $target = $argv[1] ?? null;
@@ -32,8 +33,9 @@ if ($target === null || $target === '' || str_starts_with($target, '-') || str_s
     exit(2);
 }
 
-$git = static function (string ...$args) use ($root): string {
-    $process = proc_open(['git', '-C', $root, ...array_values($args)], [1 => ['pipe', 'w'], 2 => ['pipe', 'w']], $pipes);
+// Unquoted path output and literal pathspecs, so a path with non-ASCII or glob characters is looked up as itself.
+$run = static function (string ...$args) use ($root): array {
+    $process = proc_open(['git', '--literal-pathspecs', '-c', 'core.quotePath=false', '-C', $root, ...array_values($args)], [1 => ['pipe', 'w'], 2 => ['pipe', 'w']], $pipes);
     if (!is_resource($process)) {
         fwrite(STDERR, "merge-scope: cannot run git\n");
         exit(2);
@@ -42,7 +44,12 @@ $git = static function (string ...$args) use ($root): string {
     $err = (string) stream_get_contents($pipes[2]);
     fclose($pipes[1]);
     fclose($pipes[2]);
-    if (proc_close($process) !== 0) {
+
+    return [proc_close($process), $out, $err];
+};
+$git = static function (string ...$args) use ($run): string {
+    [$exitCode, $out, $err] = $run(...$args);
+    if ($exitCode !== 0) {
         fwrite(STDERR, 'merge-scope: git ' . implode(' ', $args) . ' failed: ' . trim($err) . "\n");
         exit(2);
     }
@@ -55,8 +62,18 @@ $targetSha = trim($git('rev-parse', '--verify', '--end-of-options', $target . '^
 $headSha = trim($git('rev-parse', '--verify', '--end-of-options', $head . '^{commit}'));
 
 // The tree the target would have after the merge, without touching the work tree or the index.
-// A conflicted merge exits non-zero: that is for the merge itself to report, not this check.
-$integrated = strtok($git('merge-tree', '--write-tree', '--no-messages', $targetSha, $headSha), "\n");
+// merge-tree exits 1 on a conflict: there is no integrated tree to check until the branch resolves it.
+[$mergeExit, $mergeOut, $mergeErr] = $run('merge-tree', '--write-tree', '--name-only', '--no-messages', $targetSha, $headSha);
+if ($mergeExit === 1) {
+    $conflicted = array_slice(array_values(array_unique(array_filter(explode("\n", $mergeOut), static fn (string $line): bool => $line !== ''))), 1);
+    fwrite(STDERR, sprintf("merge-scope: %s conflicts with %s in %d path(s); merge the target into the branch, resolve them and rerun:\n  %s\n", substr($headSha, 0, 12), substr($targetSha, 0, 12), count($conflicted), implode("\n  ", $conflicted)));
+    exit(2);
+}
+if ($mergeExit !== 0) {
+    fwrite(STDERR, 'merge-scope: git merge-tree failed: ' . trim($mergeErr) . "\n");
+    exit(2);
+}
+$integrated = strtok($mergeOut, "\n");
 $integrationPaths = $paths($git('diff', '--no-renames', '--name-only', $targetSha, (string) $integrated));
 $branchPaths = $paths($git('log', '--no-merges', '--no-renames', '--format=', '--name-only', $targetSha . '..' . $headSha));
 
