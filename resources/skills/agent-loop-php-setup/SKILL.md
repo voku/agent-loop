@@ -65,6 +65,7 @@ Make the proposed per-file diff explicit, including managed assets, new `tools/`
 - PHPStan `excludePaths`, PHP-CS-Fixer Finder filters, Slop glob ignores and Agent Map `--exclude` PHP regex are **not semantically equivalent**. Never copy them automatically.
 - Avoid globally hiding generated/test/vendor code from security or slop review just because it is excluded from formatting.
 - The review budget (every Nth `changes_required` opens human Attention) **is not the independent-reviewer count**. Propose a different value only when the developer asks for one, as a reviewable `.agent-loop/init.json` diff; it applies to Runs whose Contract base commit contains it, and exhausting it always stops for a human.
+- `review.required_reviewers` makes a reviewer mandatory for every surgical, standard and hardened Run and forbids the manual profile. Propose it only on an explicit developer decision, as a reviewable diff; listing a reviewer there that `review.reviewers` omits is refused.
 - A proposed configuration change must preserve unknown keys and manually owned content, and fail on conflicts; no wholesale replacement of user JSON or generated policy files.
 - Inspect unknown dynamic configs safely; do not run installer scripts, Composer plugins, hooks, remote code, or new executables as a discovery side effect.
 

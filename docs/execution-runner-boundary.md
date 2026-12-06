@@ -461,6 +461,27 @@ an empty list, unknown, duplicate or not yet executable reviewers
 Hardened keeps its fixed chain and manual reads neither key. A selected
 reviewer's stage prompt names its lens and the skill that carries it.
 
+`review.required_reviewers` names reviewers that every surgical, standard or
+hardened plan must run on its final candidate. One resolver,
+`EffectiveReviewPolicy`, applies the precedence preset, then the committed
+policy, then the authorized task override recorded with the profile selection
+(`workflow execution-profile <task> --profile surgical|standard --reviewers
+a,b --by <actor>`), and the plan freezes the result as
+`review_policy.required_reviewers`. A required reviewer missing from the
+compiled chain after its last mutating stage is appended before verify, as a
+read-only `fresh_required` stage (hardened's pre-hardening `correctness-review`
+does not count; a required correctness review runs again as
+`correctness-review-final`). The close gate already binds every review stage
+after the last mutation to the final candidate, so these stages reuse that
+binding. While any required reviewer is set, manual is refused, a reviewer
+list or task override that omits one is refused with `REVIEW_POLICY_REQUIRED`
+naming it, and an unreadable section or an unknown or unavailable required
+reviewer refuses every profile, manual included, with `REVIEW_POLICY_INVALID`.
+A plan whose required reviewers do not all review its final candidate is
+refused on load. `workflow execution-profile` prints the review stages,
+required reviewers and budget after a selection, and the pre-Run manifest's
+`execution_plan` reports the same stages.
+
 A candidate workspace may hold commits on top of the governed base: the
 candidate is the workspace's files laid over the base, so committed and
 uncommitted work are the same candidate. A HEAD that does not descend from the

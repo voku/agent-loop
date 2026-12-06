@@ -50,7 +50,7 @@ final readonly class InitRecommendCommand
     /**
      * The review budget and reviewer selection a plan prepared from the current HEAD would freeze, read like the plan reads it.
      *
-     * @return array{human_attention_every_changes_required: int|null, configurable_by_setup: true, key: string, source: string, allowed: array{min: int, max: int}, default: int, applies_to_profiles: list<string>, reviewers: list<string>|null, reviewers_key: string, reviewers_source: string, reviewers_apply_to_profiles: list<string>, available_reviewers: list<string>, commit: string|null, error: string|null, note: string}
+     * @return array{human_attention_every_changes_required: int|null, configurable_by_setup: true, key: string, source: string, allowed: array{min: int, max: int}, default: int, applies_to_profiles: list<string>, reviewers: list<string>|null, reviewers_key: string, reviewers_source: string, reviewers_apply_to_profiles: list<string>, required_reviewers: list<string>|null, required_reviewers_key: string, required_reviewers_source: string, required_reviewers_apply_to_profiles: list<string>, available_reviewers: list<string>, commit: string|null, error: string|null, note: string}
      */
     private function review(): array
     {
@@ -69,10 +69,14 @@ final readonly class InitRecommendCommand
             'reviewers_key' => InitReviewPolicySettings::REVIEWERS_KEY,
             'reviewers_source' => $effective['reviewers_source'],
             'reviewers_apply_to_profiles' => $effective['reviewers_apply_to_profiles'],
+            'required_reviewers' => $effective['required_reviewers'],
+            'required_reviewers_key' => InitReviewPolicySettings::REQUIRED_REVIEWERS_KEY,
+            'required_reviewers_source' => $effective['required_reviewers_source'],
+            'required_reviewers_apply_to_profiles' => $effective['required_reviewers_apply_to_profiles'],
             'available_reviewers' => $effective['available_reviewers'],
             'commit' => $commit,
             'error' => $effective['error'],
-            'note' => 'Read from .agent-loop/init.json as committed (HEAD here; the Contract base commit for a Run). Uncommitted edits do not apply. Each surgical, standard or hardened execution plan freezes its budget; exhausting it opens human Attention, never an automatic pass. review.reviewers, an ordered non-empty list, replaces the review stages of surgical and standard plans; absent keeps each profile\'s reviewers, and hardened keeps its fixed chain. Manual plans have no review stages and read neither.',
+            'note' => 'Read from .agent-loop/init.json as committed (HEAD here; the Contract base commit for a Run). Uncommitted edits do not apply. Each surgical, standard or hardened execution plan freezes its budget; exhausting it opens human Attention, never an automatic pass. review.reviewers, an ordered non-empty list, replaces the review stages of surgical and standard plans; absent keeps each profile\'s reviewers, and hardened keeps its fixed chain. review.required_reviewers names reviewers every surgical, standard or hardened plan must run on its final candidate (appended before verify where missing); while it is set, manual is refused and a reviewer selection that omits one is refused. Manual plans read only that key.',
         ];
     }
 
@@ -85,7 +89,7 @@ final readonly class InitRecommendCommand
      *   exclusions: array{phpstan: list<string>, slop: list<string>, note: string},
      *   slop_policy: array{source: string|null, path_filters: list<string>, rule_ids: list<string>, override_count: int|null, ignore_error_count: int|null, requires_confirmation: true, note: string},
      *   prompting: array{language: string, source: string},
-     *   review: array{human_attention_every_changes_required: int|null, configurable_by_setup: true, key: string, source: string, allowed: array{min: int, max: int}, default: int, applies_to_profiles: list<string>, reviewers: list<string>|null, reviewers_key: string, reviewers_source: string, reviewers_apply_to_profiles: list<string>, available_reviewers: list<string>, commit: string|null, error: string|null, note: string},
+     *   review: array{human_attention_every_changes_required: int|null, configurable_by_setup: true, key: string, source: string, allowed: array{min: int, max: int}, default: int, applies_to_profiles: list<string>, reviewers: list<string>|null, reviewers_key: string, reviewers_source: string, reviewers_apply_to_profiles: list<string>, required_reviewers: list<string>|null, required_reviewers_key: string, required_reviewers_source: string, required_reviewers_apply_to_profiles: list<string>, available_reviewers: list<string>, commit: string|null, error: string|null, note: string},
      *   next_actions: list<string>,
      *   questions: list<string>,
      *   warnings: list<string>
@@ -182,7 +186,7 @@ final readonly class InitRecommendCommand
                 'Confirm the agent-map indexed paths and any additional scan-only dependency paths.',
                 'Review PHPStan / PHP-CS-Fixer exclusions before proposing slop-scan ignores; keep security findings visible.',
                 'Confirm the preferred prompt language; a default is not a detected human preference.',
-                'Confirm the review budget (review.attention_every_changes_required, 1-10, default 3); it is separate from the number of reviewers, and exhausting it always stops for a human. Optionally select and order the reviewers of surgical and standard plans in review.reviewers (' . implode(', ', ReviewerCatalog::availableIds()) . '); omit it to keep each profile\'s reviewers.',
+                'Confirm the review budget (review.attention_every_changes_required, 1-10, default 3); it is separate from the number of reviewers, and exhausting it always stops for a human. Optionally select and order the reviewers of surgical and standard plans in review.reviewers (' . implode(', ', ReviewerCatalog::availableIds()) . '); omit it to keep each profile\'s reviewers. List any reviewer that must never be skipped in review.required_reviewers; that also forbids manual.',
             ],
             'warnings' => $warnings,
         ];
