@@ -442,8 +442,9 @@ final class ExecutionVerifyCandidateValidationTest extends TestCase
     public static function buildPolicyCandidate(VerifyStageRunFixture $fixture, string $base, string $stageId, string $source, string $context): string
     {
         $gateway = new ExecutionGateway($fixture->root);
-        file_put_contents($fixture->root . '/src/Foo.php', $source);
+        // A host receives its stage before it changes source, as the repair-start check of #1528 requires.
         $stage = $gateway->prepareStage('VER-1', $stageId);
+        file_put_contents($fixture->root . '/src/Foo.php', $source);
         $index = sys_get_temp_dir() . '/agent-loop-1518-index-' . bin2hex(random_bytes(4));
         $env = 'GIT_INDEX_FILE=' . escapeshellarg($index) . ' ';
         exec('cd ' . escapeshellarg($fixture->root) . ' && ' . $env . 'git read-tree ' . escapeshellarg($base) . ' && ' . $env . 'git add -A -- . && ' . $env . 'git write-tree', $output, $exit);

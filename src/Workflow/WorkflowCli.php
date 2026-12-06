@@ -61,7 +61,7 @@ Usage:
   agent-loop workflow reject <task-id> --revision <current-revision> --by <actor> --reason <text> [--head <reviewed-commit>] [--recorded-by <actor>]
   agent-loop workflow request-changes <task-id> --revision <current-revision> --by <actor> --reason <text> [--head <reviewed-commit>] [--recorded-by <actor>]
   agent-loop workflow execution-profile <task-id> [--profile manual|surgical|standard|hardened [--reviewers <id,...>] --by <actor>]
-  agent-loop workflow attention <task-id> --resolve <attention-id> --by <actor> [--response <text>] [--repair] [--format text|json]
+  agent-loop workflow attention <task-id> --resolve <attention-id> --by <actor> [--response <text>] [--repair [--workspace <path>]] [--format text|json]
   agent-loop workflow contract <task-id> --status ready --from <l1.md> --by <actor>
   agent-loop workflow contract <task-id> --status blocked|rejected --reason <text> --evidence <text> [--evidence <text> ...] --minimum-change <text> [--affected-constraint <text>] --by <actor>
   agent-loop workflow status <task-id> [--format text|json|toon] [--expect blocked|experiment|incomplete|ready_to_close|complete|retired]

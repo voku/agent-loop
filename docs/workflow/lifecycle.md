@@ -615,6 +615,16 @@ current candidate and the plan declares the route. An interrupted resolution is
 completed with the route it recorded; a later call with another route is refused
 as stale, and a missing or invalid recorded route never grants a repair. Each
 repair needs its own Attention, so one authorization covers one transition.
+
+A repair starts only from the exact candidate whose `verify` stopped. The owner
+compares the workspace (the owner checkout, or the Run's worktree named with
+`--workspace`) with that candidate twice: when `--repair` is recorded, and again
+when the repair's first `build` stage is handed out (`pipeline stage`,
+`ExecutionGateway::prepareStage()` or `prepareStageForEnvironment()`). Edits
+made while the Attention was pending refuse both with `CANDIDATE_MISMATCH`
+instead of becoming part of the repair. Submitting a stage result uses
+`prepareStageForSubmission()`, which never hands out work and so does not
+compare.
 Successful `verify` is unchanged, and a failed `verify` never completes the
 pipeline. Plans without a policy keep their PASS-only `verify`, whose failure
 raises Attention as before.

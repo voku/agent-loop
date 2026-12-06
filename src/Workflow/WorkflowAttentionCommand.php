@@ -25,6 +25,7 @@ final readonly class WorkflowAttentionCommand
             $actor = null;
             $response = null;
             $route = null;
+            $workspace = null;
             for ($i = 0, $count = count($tokens); $i < $count; ++$i) {
                 $token = $tokens[$i];
                 if (str_starts_with($token, '--format=')) {
@@ -42,7 +43,7 @@ final readonly class WorkflowAttentionCommand
 
                     continue;
                 }
-                if (!in_array($token, ['--resolve', '--by', '--response'], true)) {
+                if (!in_array($token, ['--resolve', '--by', '--response', '--workspace'], true)) {
                     throw new InvalidArgumentException('Unknown option: ' . $token);
                 }
                 if (!isset($tokens[$i + 1]) || str_starts_with($tokens[$i + 1], '--')) {
@@ -56,15 +57,20 @@ final readonly class WorkflowAttentionCommand
                     $attentionId = $value;
                 } elseif ($token === '--by') {
                     $actor = $value;
+                } elseif ($token === '--workspace') {
+                    $workspace = $value;
                 } else {
                     $response = $value;
                 }
             }
+            if ($workspace !== null && $route === null) {
+                throw new InvalidArgumentException('--workspace applies only with --repair.');
+            }
             if ($attentionId === null || $actor === null) {
-                throw new InvalidArgumentException('Usage: workflow attention <task-id> --resolve <attention-id> --by <actor> [--response <text>] [--repair] [--format text|json].');
+                throw new InvalidArgumentException('Usage: workflow attention <task-id> --resolve <attention-id> --by <actor> [--response <text>] [--repair [--workspace <path>]] [--format text|json].');
             }
 
-            $resumed = (new WorkflowHumanDecisionService($this->rootPath))->resolveAttention($taskId, $attentionId, $actor, $response, null, $route);
+            $resumed = (new WorkflowHumanDecisionService($this->rootPath))->resolveAttention($taskId, $attentionId, $actor, $response, null, $route, $workspace);
             if ($json) {
                 $nextAction = $resumed->currentStageId === null
                     ? 'agent-loop finish ' . $taskId

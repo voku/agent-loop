@@ -147,8 +147,11 @@ you authorize exactly one source-repair transition: the pipeline continues once
 at `build` with the failing command output, and the repaired candidate passes
 review again. `retire_run` ends the Run. Agent-loop refuses `--repair` before
 recording anything unless this exact attempt's failed `verify` on the current
-candidate is pending. The recorded resolution decides the route when an
-interrupted resolution is completed; a later call cannot change it.
+candidate is pending, and refuses a repair when the workspace no longer holds
+that candidate (name the Run's worktree with `--workspace`); the repair's first
+`build` stage is handed out only while it still does. The recorded resolution
+decides the route when an interrupted resolution is completed; a later call
+cannot change it.
 
 An embedding host such as agent-ui records the same decision through
 `WorkflowHumanDecisionService::retireRejectedContract()`, which the CLI also

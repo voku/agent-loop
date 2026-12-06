@@ -116,6 +116,58 @@ final class ExecutionVerifyAttributionTest extends TestCase
         self::assertStringContainsString('(exit 4)', $prompt);
     }
 
+    public function testRepairIsRefusedBeforeRecordingWhenTheWorkspaceNoLongerHoldsTheCandidate(): void
+    {
+        $attention = $this->failPolicyVerify(['php -r "exit(1);"']);
+        file_put_contents($this->fixture->root . '/src/Foo.php', "<?php\nfinal class Foo { public const int X = 99; }\n");
+
+        try {
+            (new WorkflowHumanDecisionService($this->fixture->root))->resolveAttention('VER-1', $attention->id, 'lars', route: AttentionResolution::ROUTE_REPAIR);
+            self::fail('A repair of edits made while the Attention was pending is refused.');
+        } catch (RuntimeException $exception) {
+            self::assertStringContainsString('CANDIDATE_MISMATCH', $exception->getMessage());
+        }
+
+        self::assertSame([], $this->resolutions(), 'nothing is recorded');
+        self::assertSame($attention->id, $this->state()->attention?->id);
+    }
+
+    public function testRepairStageIsHandedOutOnlyWhileTheWorkspaceHoldsTheStoppedCandidate(): void
+    {
+        $attention = $this->failPolicyVerify(['php -r "exit(1);"']);
+        (new WorkflowHumanDecisionService($this->fixture->root))->resolveAttention('VER-1', $attention->id, 'lars', route: AttentionResolution::ROUTE_REPAIR);
+        $source = $this->fixture->root . '/src/Foo.php';
+        $stopped = (string) file_get_contents($source);
+        // Changed after the decision was recorded, before the repair was handed out.
+        file_put_contents($source, "<?php\nfinal class Foo { public const int X = 99; }\n");
+        $gateway = new ExecutionGateway($this->fixture->root);
+
+        try {
+            $gateway->prepareStage('VER-1', 'build');
+            self::fail('The repair stage is not handed out on content the human never saw.');
+        } catch (RuntimeException $exception) {
+            self::assertStringContainsString('CANDIDATE_MISMATCH', $exception->getMessage());
+        }
+        self::assertSame('build', $gateway->prepareStageForSubmission('VER-1', 'build')->stageId, 'submission is never a hand-out');
+
+        file_put_contents($source, $stopped);
+        self::assertSame('build', $gateway->prepareStage('VER-1', 'build')->stageId);
+    }
+
+    public function testCliWorkspaceOptionNeedsTheRepairRoute(): void
+    {
+        $attention = $this->failPolicyVerify(['php -r "exit(1);"']);
+
+        ob_start();
+        $exit = (new WorkflowAttentionCommand($this->fixture->root))->run(['VER-1', '--resolve', $attention->id, '--by', 'lars', '--workspace', $this->fixture->root, '--format=json']);
+        $payload = json_decode((string) ob_get_clean(), true, 64, JSON_THROW_ON_ERROR);
+
+        self::assertSame(1, $exit);
+        self::assertIsArray($payload);
+        self::assertStringContainsString('--workspace applies only with --repair', (string) $payload['message']);
+        self::assertSame([], $this->resolutions());
+    }
+
     public function testRepairIsRefusedBeforeRecordingWithoutAValidationPolicy(): void
     {
         $this->fixture->reachVerifyWith("<?php\nfinal class Foo { this is not php }\n");

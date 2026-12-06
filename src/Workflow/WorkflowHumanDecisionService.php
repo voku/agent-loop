@@ -272,9 +272,10 @@ final readonly class WorkflowHumanDecisionService
 
     /**
      * `$route` is null to resume the stopped stage, or `repair` to authorize exactly one source-repair transition from
-     * a stopped verify (#1528); the owner refuses a route the pending Attention does not allow before recording it.
+     * a stopped verify (#1528); the owner refuses a route the pending Attention does not allow before recording it, and
+     * a repair whose workspace (`$candidateWorkspace`, default the owner checkout) no longer holds that candidate.
      */
-    public function resolveAttention(string $taskId, string $attentionId, string $actor, ?string $response = null, ?WorkflowAttentionProjection $reviewed = null, ?string $route = null): ExecutionProjection
+    public function resolveAttention(string $taskId, string $attentionId, string $actor, ?string $response = null, ?WorkflowAttentionProjection $reviewed = null, ?string $route = null, ?string $candidateWorkspace = null): ExecutionProjection
     {
         $task = new WorkflowTaskId($taskId);
         if (trim($actor) === '' || trim($attentionId) === '') {
@@ -292,7 +293,7 @@ final readonly class WorkflowHumanDecisionService
         return (new TaskContractStore($this->rootPath))->withApprovedRevision(
             $task->value,
             $revision,
-            function () use ($task, $attentionId, $actor, $response, $reviewed, $route): ExecutionProjection {
+            function () use ($task, $attentionId, $actor, $response, $reviewed, $route, $candidateWorkspace): ExecutionProjection {
                 (new ExecutionGateway($this->rootPath))->projection($task->value);
                 // A continued Run keeps its execution (anchor) revision while the carried Contract revision adds
                 // scope, so the revision alone no longer pins what the human reviewed: compare the scope too.
@@ -300,6 +301,12 @@ final readonly class WorkflowHumanDecisionService
                     throw new RuntimeException('ATTENTION_RESOLUTION_STALE: the reviewed Attention scope is no longer the current Contract scope.');
                 }
                 $plan = (new ExecutionPlanStore($this->rootPath))->load($task->value);
+                $pending = (new ExecutionStateStore($this->rootPath))->find($task->value)?->attention;
+                if ($route !== null && $pending !== null && ExecutionStateStore::verifyRepairStage($plan, $pending) !== null) {
+                    // The owner store refuses every other route before recording; a legal one also needs the workspace
+                    // to hold the exact candidate whose verify stopped.
+                    (new ExecutionGateway($this->rootPath))->assertRepairCandidateHolds($task->value, $candidateWorkspace);
+                }
 
                 return (new ExecutionStateStore($this->rootPath))->resolveAttention($plan, $attentionId, $actor, $response, $reviewed, $route);
             },

@@ -396,17 +396,75 @@ final readonly class ExecutionGateway
         return false;
     }
 
-    public function prepareStage(string $taskId, string $stageId): StageExecutionBundle
+    /**
+     * Hands out the current stage. The first stage of a human-authorized verify repair (#1528) is handed out only while
+     * `$candidateWorkspace` (default: the owner checkout) still holds the exact candidate whose verify stopped, so the
+     * repair cannot start on content the human never saw; use prepareStageForSubmission() once the stage has run.
+     */
+    public function prepareStage(string $taskId, string $stageId, ?string $candidateWorkspace = null): StageExecutionBundle
     {
+        $this->assertRepairStartHoldsCandidate($taskId, $stageId, $candidateWorkspace);
+
         return $this->prepareStageBundle($taskId, $stageId, null);
     }
 
+    /** Hands out the current agent stage for an observed environment, with the same repair-start check as prepareStage(). */
     public function prepareStageForEnvironment(
         string $taskId,
         string $stageId,
         ExecutionEnvironmentObservation $observation,
+        ?string $candidateWorkspace = null,
     ): StageExecutionBundle {
+        $this->assertRepairStartHoldsCandidate($taskId, $stageId, $candidateWorkspace);
+
         return $this->prepareStageBundle($taskId, $stageId, $observation);
+    }
+
+    /**
+     * The current stage's bundle for checking and submitting a result after the stage ran. It never hands out work:
+     * a mutating stage's workspace may already hold its new candidate, so the repair-start check does not apply.
+     */
+    public function prepareStageForSubmission(string $taskId, string $stageId): StageExecutionBundle
+    {
+        return $this->prepareStageBundle($taskId, $stageId, null);
+    }
+
+    /**
+     * Refuses, before anything is recorded, a source repair whose workspace no longer holds the candidate whose verify
+     * stopped (#1528): `--repair` authorizes one repair of that exact candidate, not of edits made while the Attention
+     * was pending. `$candidateWorkspace` defaults to the owner checkout; a Run whose candidate lives in a separate
+     * worktree names it.
+     */
+    public function assertRepairCandidateHolds(string $taskId, ?string $candidateWorkspace = null): void
+    {
+        [$kind, $observed] = $this->observeCandidateDrift($taskId, $candidateWorkspace);
+        if ($kind !== 'unchanged') {
+            throw new RuntimeException(sprintf(
+                'CANDIDATE_MISMATCH: the workspace %s does not hold the governed candidate whose verify stopped (%s%s); a source repair starts only from that exact candidate. Restore it or name the Run\'s workspace.',
+                $candidateWorkspace ?? $this->rootPath,
+                $kind,
+                $observed === null ? '' : ': ' . $observed,
+            ));
+        }
+    }
+
+    private function assertRepairStartHoldsCandidate(string $taskId, string $stageId, ?string $candidateWorkspace): void
+    {
+        [, , $plan] = $this->current($taskId);
+        $state = (new ExecutionStateStore($this->rootPath))->find($taskId);
+        if ($state === null || $state->history === [] || $state->attention !== null || $state->currentStageId !== $stageId) {
+            return;
+        }
+        $last = $state->history[array_key_last($state->history)]->result;
+        // Only the first attempt of the repair stage that a stopped verify's authorized repair resumed: a retry resumes
+        // verify, and a later attempt starts from what the repair itself already submitted.
+        if ($last->stageId !== 'verify'
+            || $last->outcome !== StageOutcome::BLOCKED
+            || !hash_equals($last->candidateRevision, $state->candidateRevision)
+            || ($plan->stage('verify')->transitions[StageOutcome::FAILED->value] ?? null) !== $stageId) {
+            return;
+        }
+        $this->assertRepairCandidateHolds($taskId, $candidateWorkspace);
     }
 
     /** @return non-empty-string */
@@ -638,7 +696,7 @@ final readonly class ExecutionGateway
      */
     public function runDeterministicStage(string $taskId, string $stageId, ?string $candidateWorkspace = null): ExecutionProjection
     {
-        $bundle = $this->prepareStage($taskId, $stageId);
+        $bundle = $this->prepareStageForSubmission($taskId, $stageId);
         if ($bundle->kind !== ExecutionStageKind::DETERMINISTIC || ($stageId !== 'verify' && !ExecutionProfile::isCandidateValidationStage($stageId))) {
             throw new RuntimeException('Unknown governed deterministic stage.');
         }
