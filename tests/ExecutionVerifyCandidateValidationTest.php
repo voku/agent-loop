@@ -7,6 +7,7 @@ namespace voku\AgentLoop\Tests;
 use PHPUnit\Framework\TestCase;
 use RuntimeException;
 use voku\AgentLoop\Execution\AttentionKind;
+use voku\AgentLoop\Execution\AttentionResolution;
 use voku\AgentLoop\Execution\ExecutionGateway;
 use voku\AgentLoop\Execution\ExecutionPlanStore;
 use voku\AgentLoop\Execution\ExecutionProfileName;
@@ -210,7 +211,7 @@ final class ExecutionVerifyCandidateValidationTest extends TestCase
         (new ExecutionGateway($this->run->root))->runDeterministicStage('VER-1', 'verify', $this->run->workspace);
     }
 
-    public function testConfirmedAcceptanceFailureInVerifyReturnsToBuildWithoutCompleting(): void
+    public function testOrdinaryAcceptanceFailureInPolicyVerifyRaisesAttentionInsteadOfRepair(): void
     {
         $fixture = new VerifyStageRunFixture(inPlace: true);
         try {
@@ -220,11 +221,13 @@ final class ExecutionVerifyCandidateValidationTest extends TestCase
 
             $failed = (new ExecutionGateway($fixture->root))->runDeterministicStage('VER-1', 'verify', $fixture->root);
 
+            // #1528: an ordinary exit 1 establishes failure, not its cause; only a human may authorize source repair.
             self::assertFalse($failed->complete(), 'a failed verify never completes the pipeline');
-            self::assertNull($failed->attention);
-            self::assertSame('build', $failed->currentStageId);
+            self::assertNotNull($failed->attention);
+            self::assertSame(AttentionKind::RUNNER_FAILED, $failed->attention->kind);
+            self::assertSame('verify', $failed->currentStageId);
             $verify = self::lastResult($fixture, 'verify');
-            self::assertSame(StageOutcome::FAILED, $verify->outcome);
+            self::assertSame(StageOutcome::BLOCKED, $verify->outcome);
             self::assertCount(1, $verify->consistencyReferences);
             self::assertStringContainsString('(exit 1)', $verify->summary);
         } finally {
@@ -233,14 +236,16 @@ final class ExecutionVerifyCandidateValidationTest extends TestCase
         }
     }
 
-    public function testBuildRepairAfterAFailedVerifyCarriesTheFailingCommandOutput(): void
+    public function testBuildRepairAfterAnAuthorizedVerifyRepairCarriesTheFailingCommandOutput(): void
     {
         $fixture = new VerifyStageRunFixture(inPlace: true);
         try {
             $base = self::enterPolicyRun($fixture, ['php -l src/Foo.php'], ['php -l src/Foo.php', 'printf %s%s VERIFY- MARKER; exit 3']);
             self::reachPolicyVerify($fixture, $base, self::VALID_SOURCE);
             $gateway = new ExecutionGateway($fixture->root);
-            self::assertSame('build', $gateway->runDeterministicStage('VER-1', 'verify', $fixture->root)->currentStageId);
+            $attention = $gateway->runDeterministicStage('VER-1', 'verify', $fixture->root)->attention;
+            self::assertNotNull($attention);
+            self::assertSame('build', (new WorkflowHumanDecisionService($fixture->root))->resolveAttention('VER-1', $attention->id, 'reviewer', route: AttentionResolution::ROUTE_REPAIR)->currentStageId);
 
             $feedback = ValidationRepairFeedback::forRepairStage(
                 (new ExecutionPlanStore($fixture->root))->load('VER-1'),
@@ -271,7 +276,7 @@ final class ExecutionVerifyCandidateValidationTest extends TestCase
             self::assertNotNull($projection->attention);
             self::assertSame(AttentionKind::RUNNER_FAILED, $projection->attention->kind);
             self::assertStringContainsString('(exit 127)', $projection->attention->message);
-            self::assertStringContainsString('no automatic repair', $projection->attention->message);
+            self::assertStringContainsString('No automatic repair', $projection->attention->message);
             self::assertSame(StageOutcome::BLOCKED, self::lastResult($fixture, 'verify')->outcome);
         } finally {
             $fixture->remove();
@@ -334,7 +339,7 @@ final class ExecutionVerifyCandidateValidationTest extends TestCase
             self::assertNotNull($projection->attention);
             self::assertSame(AttentionKind::RUNNER_FAILED, $projection->attention->kind);
             self::assertSame('verify', $projection->currentStageId);
-            self::assertStringContainsString('The consistency check did not pass', $projection->attention->message);
+            self::assertStringContainsString('[FAIL] Consistency check', $projection->attention->message);
             self::assertSame(StageOutcome::BLOCKED, self::lastResult($fixture, 'verify')->outcome);
         } finally {
             $fixture->remove();

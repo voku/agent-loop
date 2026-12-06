@@ -270,7 +270,11 @@ final readonly class WorkflowHumanDecisionService
         return (new AttentionResolutionStore($this->rootPath))->listForTask($task->value);
     }
 
-    public function resolveAttention(string $taskId, string $attentionId, string $actor, ?string $response = null, ?WorkflowAttentionProjection $reviewed = null): ExecutionProjection
+    /**
+     * `$route` is null to resume the stopped stage, or `repair` to authorize exactly one source-repair transition from
+     * a stopped verify (#1528); the owner refuses a route the pending Attention does not allow before recording it.
+     */
+    public function resolveAttention(string $taskId, string $attentionId, string $actor, ?string $response = null, ?WorkflowAttentionProjection $reviewed = null, ?string $route = null): ExecutionProjection
     {
         $task = new WorkflowTaskId($taskId);
         if (trim($actor) === '' || trim($attentionId) === '') {
@@ -288,7 +292,7 @@ final readonly class WorkflowHumanDecisionService
         return (new TaskContractStore($this->rootPath))->withApprovedRevision(
             $task->value,
             $revision,
-            function () use ($task, $attentionId, $actor, $response, $reviewed): ExecutionProjection {
+            function () use ($task, $attentionId, $actor, $response, $reviewed, $route): ExecutionProjection {
                 (new ExecutionGateway($this->rootPath))->projection($task->value);
                 // A continued Run keeps its execution (anchor) revision while the carried Contract revision adds
                 // scope, so the revision alone no longer pins what the human reviewed: compare the scope too.
@@ -297,7 +301,7 @@ final readonly class WorkflowHumanDecisionService
                 }
                 $plan = (new ExecutionPlanStore($this->rootPath))->load($task->value);
 
-                return (new ExecutionStateStore($this->rootPath))->resolveAttention($plan, $attentionId, $actor, $response, $reviewed);
+                return (new ExecutionStateStore($this->rootPath))->resolveAttention($plan, $attentionId, $actor, $response, $reviewed, $route);
             },
         );
     }

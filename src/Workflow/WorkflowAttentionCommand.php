@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace voku\AgentLoop\Workflow;
 
 use InvalidArgumentException;
+use voku\AgentLoop\Execution\AttentionResolution;
 use Throwable;
 
 final readonly class WorkflowAttentionCommand
@@ -23,6 +24,7 @@ final readonly class WorkflowAttentionCommand
             $attentionId = null;
             $actor = null;
             $response = null;
+            $route = null;
             for ($i = 0, $count = count($tokens); $i < $count; ++$i) {
                 $token = $tokens[$i];
                 if (str_starts_with($token, '--format=')) {
@@ -32,6 +34,11 @@ final readonly class WorkflowAttentionCommand
                 }
                 if ($token === '--format') {
                     $json = self::isJsonFormat($tokens[++$i] ?? '');
+
+                    continue;
+                }
+                if ($token === '--repair') {
+                    $route = AttentionResolution::ROUTE_REPAIR;
 
                     continue;
                 }
@@ -54,10 +61,10 @@ final readonly class WorkflowAttentionCommand
                 }
             }
             if ($attentionId === null || $actor === null) {
-                throw new InvalidArgumentException('Usage: workflow attention <task-id> --resolve <attention-id> --by <actor> [--response <text>] [--format text|json].');
+                throw new InvalidArgumentException('Usage: workflow attention <task-id> --resolve <attention-id> --by <actor> [--response <text>] [--repair] [--format text|json].');
             }
 
-            $resumed = (new WorkflowHumanDecisionService($this->rootPath))->resolveAttention($taskId, $attentionId, $actor, $response);
+            $resumed = (new WorkflowHumanDecisionService($this->rootPath))->resolveAttention($taskId, $attentionId, $actor, $response, null, $route);
             if ($json) {
                 $nextAction = $resumed->currentStageId === null
                     ? 'agent-loop finish ' . $taskId
@@ -69,6 +76,7 @@ final readonly class WorkflowAttentionCommand
                     'task_id' => $taskId,
                     'attention_id' => $attentionId,
                     'resolved_by' => $actor,
+                    'route' => $route,
                     'current_stage' => $resumed->currentStageId,
                     'attempt' => $resumed->currentAttempt,
                     'next_action' => $nextAction,

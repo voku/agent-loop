@@ -113,9 +113,9 @@ final readonly class ExecutionStageResultAuthority
 
     /**
      * Verify of a plan with a frozen validation policy (#1518): a PASS needs current evidence, executed in verify or
-     * validly reused per exact command, for every frozen acceptance command in the approved order. A FAILED result routes
-     * back to build, so it must be one verify confirmed: the consistency check passed (its receipt exists only then) and
-     * the commands ran in the approved order up to the failing one.
+     * validly reused per exact command, for every frozen acceptance command in the approved order. A FAILED result never
+     * repairs on its own (#1528), but it must still be one verify confirmed: the consistency check passed (its receipt
+     * exists only then) and the commands ran in the approved order up to the failing one.
      *
      * @param non-empty-list<string> $acceptance
      * @param list<string> $validationCommands
@@ -129,7 +129,7 @@ final readonly class ExecutionStageResultAuthority
             && (count($result->consistencyReferences) !== 1
                 || $validationCommands === []
                 || $validationCommands !== array_slice($acceptance, 0, count($validationCommands)))) {
-            throw new StageResultRejected('MISSING_EVIDENCE: a failed verification routes to repair only with a passing consistency receipt and the frozen acceptance commands it ran in order.');
+            throw new StageResultRejected('MISSING_EVIDENCE: a failed verification needs a passing consistency receipt and the frozen acceptance commands it ran in order.');
         }
     }
 

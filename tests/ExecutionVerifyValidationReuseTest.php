@@ -658,14 +658,14 @@ final class ExecutionVerifyValidationReuseTest extends TestCase
                     self::assertStringContainsString('MISSING_EVIDENCE: verification requires current evidence for each frozen acceptance command in order', $refused->getMessage());
                 }
             }
-            // A failed verify routes to repair only with the passing consistency receipt and the commands it ran in order.
+            // A failed verify is accepted only with the passing consistency receipt and the commands it ran in order.
             $authority->assertAcceptable($plan, $state, $plan->stage('verify'), $this->policyVerifyResult($plan, $state, StageOutcome::FAILED, [$first], [$consistency]));
             foreach ([[[$first], []], [[], [$consistency]], [[$second], [$consistency]]] as $index => [$references, $receipts]) {
                 try {
                     $authority->assertAcceptable($plan, $state, $plan->stage('verify'), $this->policyVerifyResult($plan, $state, StageOutcome::FAILED, $references, $receipts));
                     self::fail('failed case ' . $index . ' must be refused');
                 } catch (RuntimeException $refused) {
-                    self::assertStringContainsString('MISSING_EVIDENCE: a failed verification routes to repair only', $refused->getMessage());
+                    self::assertStringContainsString('MISSING_EVIDENCE: a failed verification needs a passing consistency receipt', $refused->getMessage());
                 }
             }
         } finally {
