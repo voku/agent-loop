@@ -8,6 +8,7 @@ use PHPUnit\Framework\TestCase;
 use RecursiveDirectoryIterator;
 use RecursiveIteratorIterator;
 use RuntimeException;
+use voku\AgentLoop\Execution\CommitAuthority;
 use voku\AgentLoop\Execution\ExecutionGateway;
 use voku\AgentLoop\Execution\ExecutionPlan;
 use voku\AgentLoop\Execution\ExecutionPlanStore;
@@ -585,6 +586,102 @@ final class WorkflowPipelineCommandTest extends TestCase
         self::assertTrue($status["complete"]);
         self::assertSame("complete", $status["status"]);
         self::assertSame("agent-loop finish PIPE-4", $status["next_action"]);
+    }
+
+    public function testCommitAuthorityIsDeniedWhileThePipelineIsActiveAndUnknownOnceComplete(): void
+    {
+        $this->prepareSurgicalRun("PIPE-COMMIT");
+        $command = new WorkflowPipelineCommand($this->root);
+        $runId = (new ExecutionPlanStore($this->root))->load("PIPE-COMMIT")->runId;
+
+        $active = $this->commitAuthority($command, "PIPE-COMMIT", "in_progress");
+        self::assertSame([
+            "status" => CommitAuthority::DENIED,
+            "reason_code" => CommitAuthority::REASON_PIPELINE_OWNS_CANDIDATE,
+            "reason" => CommitAuthority::activePipeline()->reason,
+            "task_id" => "PIPE-COMMIT",
+            "run_id" => $runId,
+        ], $active);
+        $text = $this->captureRun($command, ["status", "PIPE-COMMIT"]);
+        self::assertSame(1, substr_count($text["stdout"], "Commits: "));
+        self::assertStringContainsString("Commits: denied (pipeline_owns_candidate)", $text["stdout"]);
+
+        // The stage prompt's commit rule comes from the same owner value.
+        $stage = json_decode($this->captureRun($command, ["stage", "PIPE-COMMIT", "--format=json"])["stdout"], true, 512, JSON_THROW_ON_ERROR);
+        self::assertStringContainsString(CommitAuthority::stageInstruction(false), $stage["prompt"]);
+
+        $this->captureRun($command, ["submit", "PIPE-COMMIT", "--outcome=completed", "--summary=Done"]);
+        $build = json_decode($this->captureRun($command, ["stage", "PIPE-COMMIT", "--format=json"])["stdout"], true, 512, JSON_THROW_ON_ERROR);
+        self::assertStringContainsString(CommitAuthority::stageInstruction(true), $build["prompt"]);
+        $this->captureRun($command, ["submit", "PIPE-COMMIT", "--outcome=completed", "--summary=Done", "--context-id=ctx:build", "--auto-verify"]);
+        $this->captureRun($command, ["submit", "PIPE-COMMIT", "--outcome=pass", "--summary=Passed", "--context-id=ctx:review"]);
+        $this->captureRun($command, ["run", "PIPE-COMMIT"]);
+
+        $complete = $this->commitAuthority($command, "PIPE-COMMIT", "complete");
+        self::assertSame(CommitAuthority::UNKNOWN, $complete["status"]);
+        self::assertSame(CommitAuthority::REASON_NO_PIPELINE_RESTRICTION, $complete["reason_code"]);
+        self::assertStringContainsString("not permission", $complete["reason"]);
+        self::assertStringContainsString("Commits: unknown (no_pipeline_restriction)", $this->captureRun($command, ["status", "PIPE-COMMIT"])["stdout"]);
+
+        // A completed pipeline whose candidate changes again reports candidate_changed, which stays denied.
+        file_put_contents($this->root . "/src/Foo.php", "<?php\nfinal class Foo { public const int CHANGED_AFTER_COMPLETION = 1; }\n");
+        self::assertSame(CommitAuthority::DENIED, $this->commitAuthority($command, "PIPE-COMMIT", "candidate_changed", ["--workspace", $this->root])["status"]);
+    }
+
+    public function testCommitAuthorityIsDeniedWhileThePipelineWaitsForAttention(): void
+    {
+        $this->prepareSurgicalRun("PIPE-COMMIT-ATT");
+        $command = new WorkflowPipelineCommand($this->root);
+        $this->captureRun($command, ["submit", "PIPE-COMMIT-ATT", "--outcome=needs_clarification", "--summary=Which behaviour is intended?"]);
+
+        self::assertSame(CommitAuthority::DENIED, $this->commitAuthority($command, "PIPE-COMMIT-ATT", "waiting_for_attention")["status"]);
+    }
+
+    public function testCommitAuthorityIsDeniedForAChangedCandidate(): void
+    {
+        $this->reviewStageAfterDeletingFooAndAddingNew("PIPE-COMMIT-DRIFT");
+        file_put_contents($this->root . "/src/New.php", "<?php\nfinal class NewClass { public const int CHANGED = 1; }\n");
+        $command = new WorkflowPipelineCommand($this->root);
+
+        self::assertSame(CommitAuthority::DENIED, $this->commitAuthority($command, "PIPE-COMMIT-DRIFT", "candidate_changed", ["--workspace", $this->root])["status"]);
+    }
+
+    public function testPipelineStatusWithCommitAuthorityStaysReadOnly(): void
+    {
+        $this->prepareSurgicalRun("PIPE-COMMIT-RO");
+        $command = new WorkflowPipelineCommand($this->root);
+        $before = $this->agentLoopFiles();
+        $this->captureRun($command, ["status", "PIPE-COMMIT-RO", "--format=json"]);
+        $this->captureRun($command, ["status", "PIPE-COMMIT-RO"]);
+
+        self::assertSame($before, $this->agentLoopFiles());
+    }
+
+    /**
+     * @param list<string> $extra
+     * @return array<string, mixed>
+     */
+    private function commitAuthority(WorkflowPipelineCommand $command, string $taskId, string $expectedStatus, array $extra = []): array
+    {
+        $res = $this->captureRun($command, ["status", $taskId, ...$extra, "--format=json"]);
+        self::assertSame(0, $res["exit"], $res["stdout"]);
+        $status = json_decode($res["stdout"], true, 512, JSON_THROW_ON_ERROR);
+        self::assertSame($expectedStatus, $status["status"]);
+        self::assertIsArray($status["commit_authority"]);
+
+        return $status["commit_authority"];
+    }
+
+    /** @return array<string, string> relative path => content hash below .agent-loop */
+    private function agentLoopFiles(): array
+    {
+        $files = [];
+        foreach (new RecursiveIteratorIterator(new RecursiveDirectoryIterator($this->root . "/.agent-loop", RecursiveDirectoryIterator::SKIP_DOTS)) as $file) {
+            $files[substr((string) $file, strlen($this->root))] = (string) hash_file("sha256", (string) $file);
+        }
+        ksort($files);
+
+        return $files;
     }
 
     public function testPipelineSubmitRejectsInvalidOutcome(): void
