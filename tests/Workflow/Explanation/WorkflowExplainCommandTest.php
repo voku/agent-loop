@@ -1,0 +1,304 @@
+<?php
+
+declare(strict_types=1);
+
+namespace voku\AgentLoop\Tests\Workflow\Explanation;
+
+use PHPUnit\Framework\TestCase;
+use RecursiveDirectoryIterator;
+use RecursiveIteratorIterator;
+use voku\AgentLoop\Presentation\Mermaid\NodeMermaidAsciiRenderer;
+use voku\AgentLoop\Workflow\Explanation\DecisionExplanation;
+use voku\AgentLoop\Workflow\Explanation\DecisionExplanationInvalid;
+use voku\AgentLoop\Workflow\Explanation\WorkflowExplainCommand;
+use voku\AgentLoop\Workflow\TaskContractStore;
+
+final class WorkflowExplainCommandTest extends TestCase
+{
+    private string $root;
+
+    protected function setUp(): void
+    {
+        $this->root = sys_get_temp_dir() . '/agent-loop-explain-' . bin2hex(random_bytes(4));
+        mkdir($this->root, 0o775, true);
+        (new TaskContractStore($this->root))->create(
+            taskId: 'EXPLAIN-1',
+            goal: 'Pick the ownership model for shared asset roots.',
+            scope: ['src/Init'],
+            nonGoals: [],
+            validation: ['composer ci'],
+            plannedBy: 'codex',
+        );
+    }
+
+    protected function tearDown(): void
+    {
+        $items = new RecursiveIteratorIterator(new RecursiveDirectoryIterator($this->root, RecursiveDirectoryIterator::SKIP_DOTS), RecursiveIteratorIterator::CHILD_FIRST);
+        foreach ($items as $item) {
+            $item->isDir() ? rmdir($item->getPathname()) : unlink($item->getPathname());
+        }
+        rmdir($this->root);
+    }
+
+    public function testTemplateIsBoundToTheDecisionPendingNow(): void
+    {
+        [$exit, $out] = $this->explain(['EXPLAIN-1', '--template']);
+        $template = json_decode($out, true);
+
+        self::assertSame(0, $exit);
+        self::assertIsArray($template);
+        self::assertSame('contract_approval', $template['decision']['type']);
+        self::assertMatchesRegularExpression('/\Asha256:[0-9a-f]{64}\z/', $template['decision']['subject_digest']);
+        self::assertSame('ask', $template['_policy']['human_explanations']);
+    }
+
+    public function testTheTemplateSummaryPassesTheReaderAsGenerated(): void
+    {
+        [, $out] = $this->explain(['EXPLAIN-1', '--template']);
+
+        try {
+            DecisionExplanation::fromJson($out);
+            $errors = [];
+        } catch (DecisionExplanationInvalid $invalid) {
+            $errors = $invalid->errors;
+        }
+
+        // The template is a skeleton: the fields its guide asks to fill stay blank and are refused until filled.
+        self::assertContains('title: must be a non-empty string', $errors);
+        self::assertSame([], array_values(array_filter($errors, static fn (string $error): bool => str_starts_with($error, 'summary'))));
+    }
+
+    public function testCurrentExplanationShowsTheAuthoritativeChoicesAndTheAdvisoryPreference(): void
+    {
+        $file = $this->explanation($this->boundDecision());
+
+        [$exit, $out] = $this->explain(['EXPLAIN-1', '--from', $file]);
+        self::assertSame(0, $exit);
+        $html = $this->writtenHtml($out);
+
+        self::assertStringContainsString('banner--current', $html);
+        self::assertStringContainsString('agent-loop workflow approve EXPLAIN-1 --revision 1', $html, 'choices come from the projector, verbatim');
+        self::assertStringContainsString('advisory · not independently verified', $html);
+        self::assertStringContainsString('Keep it (keep)', $html);
+        self::assertStringContainsString('&lt;img src=x&gt;', $html);
+        self::assertStringNotContainsString('<img src=x>', $html);
+    }
+
+    public function testStaleExplanationIsMarkedInEveryFormatAndItsPreferenceWithheld(): void
+    {
+        $decision = ['subject_digest' => 'sha256:' . str_repeat('0', 64)] + $this->boundDecision();
+        $file = $this->explanation($decision);
+
+        [, $json] = $this->explain(['EXPLAIN-1', '--from', $file, '--format', 'json']);
+        $payload = json_decode($json, true);
+        self::assertIsArray($payload);
+        self::assertSame('stale', $payload['binding']['status']);
+        self::assertFalse($payload['binding']['usable_for_decision']);
+        self::assertSame('none', $payload['authority']);
+        self::assertTrue($payload['preference_withheld']);
+        self::assertStringStartsWith('STALE: do not decide', $payload['warning']);
+        self::assertNotContains('preference', array_column($payload['explanation']['blocks'], 'kind'));
+
+        [, $text] = $this->explain(['EXPLAIN-1', '--from', $file, '--format', 'text', '--diagrams', 'text']);
+        self::assertSame(2, substr_count($text, '[!!] STALE: do not decide based on this explanation'));
+        self::assertStringNotContainsString('Because it is cheap', $text);
+
+        [, $out] = $this->explain(['EXPLAIN-1', '--from', $file]);
+        self::assertStringStartsWith('[WARN] workflow explain: stale', $out);
+        $html = $this->writtenHtml($out);
+        self::assertStringContainsString('<details class="stale-explanation">', $html);
+        self::assertStringNotContainsString('Because it is cheap', $html);
+    }
+
+    public function testAgentTextNeverPrecedesTheStatusAndTheAuthoritativeDecision(): void
+    {
+        $file = $this->explanation(null);
+
+        [, $out] = $this->explain(['EXPLAIN-1', '--from', $file]);
+        $html = $this->writtenHtml($out);
+        $title = 'Copy or share? &lt;img src=x&gt;';
+        self::assertStringContainsString('<title>NOT LINKED · Decision explanation · EXPLAIN-1</title>', $html);
+        self::assertStringNotContainsString('<title>' . $title, $html);
+        $html = substr($html, (int) strpos($html, '<body>'));
+        $label = strpos($html, 'Agent explanation · not authoritative');
+        self::assertNotFalse($label);
+        self::assertLessThan(strpos($html, 'banner--unbound'), strpos($html, '</h1>'));
+        self::assertLessThan(strpos($html, $title), (int) strpos($html, 'section--authority'));
+        self::assertLessThan(strpos($html, $title), $label, 'the agent title sits inside the labelled explanation');
+
+        [, $text] = $this->explain(['EXPLAIN-1', '--from', $file, '--format', 'text', '--diagrams', 'text']);
+        self::assertLessThan(strpos($text, 'Copy or share?'), (int) strpos($text, 'Agent explanation · not authoritative'));
+        self::assertLessThan(strpos($text, 'Copy or share?'), (int) strpos($text, '[??] NOT LINKED'));
+    }
+
+    public function testJsonDiagramIndexPointsAtTheEmittedBlockWhenThePreferenceIsWithheld(): void
+    {
+        $file = $this->root . '/ordered.json';
+        file_put_contents($file, json_encode([
+            'schema' => 'agent-loop.decision-explanation/1',
+            'title' => 'Ordered',
+            'decision' => null,
+            'blocks' => [
+                ['kind' => 'alternatives', 'items' => [['id' => 'a', 'label' => 'A', 'summary' => 'x'], ['id' => 'b', 'label' => 'B', 'summary' => 'y']]],
+                ['kind' => 'preference', 'alternative' => 'a', 'reason' => 'r', 'evidence' => ['#1']],
+                ['kind' => 'diagram', 'title' => 'D', 'mermaid' => "flowchart LR\n  a --> b"],
+            ],
+        ]));
+
+        [, $json] = $this->explain(['EXPLAIN-1', '--from', $file, '--format', 'json']);
+        $payload = json_decode($json, true);
+
+        self::assertIsArray($payload);
+        $index = $payload['diagrams'][0]['block'];
+        self::assertSame('diagram', $payload['explanation']['blocks'][$index]['kind']);
+    }
+
+    public function testUnboundExplanationIsMarkedAndWithholdsItsPreference(): void
+    {
+        [, $text] = $this->explain(['EXPLAIN-1', '--from', $this->explanation(null), '--format', 'text', '--diagrams', 'text']);
+
+        self::assertStringContainsString('[??] NOT LINKED to a pending decision', $text);
+        self::assertStringContainsString('agent-loop workflow approve EXPLAIN-1 --revision 1', $text);
+        self::assertStringNotContainsString('Because it is cheap', $text);
+    }
+
+    public function testTerminalOutputNeedsNoNodeAndKeepsTheTextVersion(): void
+    {
+        $command = new WorkflowExplainCommand($this->root, new NodeMermaidAsciiRenderer('/nonexistent/node'));
+        ob_start();
+        $exit = $command->run(['EXPLAIN-1', '--from', $this->explanation($this->boundDecision()), '--format', 'text', '--width', '40']);
+        $text = (string) ob_get_clean();
+
+        self::assertSame(0, $exit);
+        self::assertStringContainsString('Node.js was not found', $text);
+        self::assertStringContainsString('Old -- copy --> New', $text);
+        foreach (explode("\n", $text) as $line) {
+            // Commands and the digest stay on one line so they can be copied.
+            if (!str_contains($line, '$ agent-loop') && !str_starts_with($line, 'Explanation: sha256:')) {
+                self::assertLessThanOrEqual(40, mb_strwidth($line, 'UTF-8'), $line);
+            }
+        }
+    }
+
+    public function testInvalidDocumentListsEveryReasonAndExitsTwo(): void
+    {
+        $file = $this->root . '/bad.json';
+        file_put_contents($file, json_encode(['schema' => 'nope', 'blocks' => [['kind' => 'magic']]]));
+
+        [$exit, $json] = $this->explain(['EXPLAIN-1', '--from', $file, '--format', 'json']);
+        $payload = json_decode($json, true);
+
+        self::assertSame(2, $exit);
+        self::assertIsArray($payload);
+        self::assertFalse($payload['valid']);
+        self::assertGreaterThanOrEqual(3, count($payload['errors']));
+    }
+
+    public function testErrorsQuoteHostileInputWithoutTerminalControlCharacters(): void
+    {
+        $hostileKey = "x\u{9B}2J\u{7}\u{202E}";
+        $file = $this->root . '/hostile.json';
+        file_put_contents($file, json_encode([
+            'schema' => 'agent-loop.decision-explanation/1',
+            'title' => 'T',
+            $hostileKey => 1,
+            'decision' => ['task_id' => "X\e]0;pwned\u{7}\e[31mRED"] + $this->boundDecision(),
+            'blocks' => [['kind' => 'text', 'body' => 'b']],
+        ], JSON_UNESCAPED_UNICODE));
+
+        [$exit, $json] = $this->explain(['EXPLAIN-1', '--from', $file, '--format', 'json']);
+        $payload = json_decode($json, true);
+        self::assertSame(2, $exit);
+        self::assertIsArray($payload);
+        $errors = implode("\n", $payload['errors']);
+        self::assertStringContainsString('decision: must be null or', $errors, 'a task id that is not a workflow task id is refused');
+        self::assertStringContainsString('"x\\u009b2J\\u0007\\u202e": unknown field', $errors, 'the field name is quoted with its hidden characters escaped');
+        self::assertDoesNotMatchRegularExpression('/[\x{00}-\x{09}\x{0B}-\x{1F}\x{7F}-\x{9F}\x{202A}-\x{202E}\x{2066}-\x{2069}]/u', $errors);
+
+        // The terminal (stderr) path, through the real CLI.
+        $process = proc_open([PHP_BINARY, dirname(__DIR__, 3) . '/bin/agent-loop', 'workflow', 'explain', 'EXPLAIN-1', '--from', $file, '--format', 'text'], [1 => ['pipe', 'w'], 2 => ['pipe', 'w']], $pipes, $this->root);
+        self::assertIsResource($process);
+        $stdout = (string) stream_get_contents($pipes[1]);
+        $stderr = (string) stream_get_contents($pipes[2]);
+        fclose($pipes[1]);
+        fclose($pipes[2]);
+        self::assertSame(2, proc_close($process), $stdout . $stderr);
+        self::assertStringContainsString('unknown field', $stderr);
+        self::assertDoesNotMatchRegularExpression('/[\x{00}-\x{09}\x{0B}-\x{1F}\x{7F}-\x{9F}\x{202A}-\x{202E}\x{2066}-\x{2069}]/u', $stderr);
+    }
+
+    public function testNumericFieldNamesAreReportedAsUnknownFields(): void
+    {
+        $file = $this->root . '/numeric.json';
+        file_put_contents($file, '{"schema":"agent-loop.decision-explanation/1","title":"t","7":1,'
+            . '"blocks":[{"kind":"facts","items":[{"statement":"s","basis":"code","evidence":["e"],"3":1}]}]}');
+
+        [$exit, $json] = $this->explain(['EXPLAIN-1', '--from', $file, '--format', 'json']);
+        $payload = json_decode($json, true);
+
+        self::assertSame(2, $exit, $json);
+        self::assertIsArray($payload);
+        self::assertContains('"7": unknown field', $payload['errors']);
+        self::assertContains('blocks[0].items[0]."3": unknown field', $payload['errors']);
+    }
+
+    public function testExplanationForAnotherTaskIsRefused(): void
+    {
+        [$exit] = $this->explain(['EXPLAIN-1', '--from', $this->explanation(['task_id' => 'OTHER-2'] + $this->boundDecision())]);
+
+        self::assertSame(1, $exit);
+    }
+
+    private function writtenHtml(string $out): string
+    {
+        if (preg_match('#wrote (\S+\.html)#', $out, $match) !== 1) {
+            self::fail('No HTML path in: ' . $out);
+        }
+
+        return (string) file_get_contents($this->root . '/' . $match[1]);
+    }
+
+    /** @return array{task_id: string, type: string, subject_digest: string} */
+    private function boundDecision(): array
+    {
+        [, $out] = $this->explain(['EXPLAIN-1', '--template']);
+        $template = json_decode($out, true);
+        self::assertIsArray($template);
+
+        return $template['decision'];
+    }
+
+    /** @param array<string, mixed>|null $decision */
+    private function explanation(?array $decision): string
+    {
+        $file = $this->root . '/explanation-' . bin2hex(random_bytes(3)) . '.json';
+        file_put_contents($file, json_encode([
+            'schema' => 'agent-loop.decision-explanation/1',
+            'title' => 'Copy or share? <img src=x>',
+            'decision' => $decision,
+            'blocks' => [
+                ['kind' => 'facts', 'items' => [['statement' => 'Two projects remove each other\'s files.', 'basis' => 'reproduced', 'evidence' => ['#1440']]]],
+                ['kind' => 'diagram', 'title' => 'Flow', 'mermaid' => "flowchart LR\n  a[Old] -->|copy| b[New]"],
+                ['kind' => 'alternatives', 'items' => [
+                    ['id' => 'keep', 'label' => 'Keep it', 'summary' => 'No change.'],
+                    ['id' => 'share', 'label' => 'Share it', 'summary' => 'One manifest.'],
+                ]],
+                ['kind' => 'preference', 'alternative' => 'keep', 'reason' => 'Because it is cheap.', 'evidence' => ['#1440']],
+            ],
+        ]));
+
+        return $file;
+    }
+
+    /**
+     * @param list<string> $args
+     * @return array{int, string}
+     */
+    private function explain(array $args): array
+    {
+        ob_start();
+        $exit = (new WorkflowExplainCommand($this->root, null))->run($args);
+
+        return [$exit, (string) ob_get_clean()];
+    }
+}

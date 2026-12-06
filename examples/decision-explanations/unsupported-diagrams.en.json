@@ -1,0 +1,44 @@
+{
+    "schema": "agent-loop.decision-explanation/1",
+    "language": "en",
+    "title": "Diagrams the renderer refuses <script>alert(1)</script>",
+    "decision": null,
+    "summary": "Each diagram below is valid Mermaid or tries something unsafe. Rejected ones are shown as source with the reason, never drawn.",
+    "blocks": [
+        {
+            "kind": "diagram",
+            "title": "Click handler and styling",
+            "mermaid": "flowchart LR\n  a[Start] --> b[End]\n  click a \"javascript:alert(1)\"\n  style b fill:#f00"
+        },
+        {
+            "kind": "diagram",
+            "title": "HTML inside a label",
+            "mermaid": "flowchart LR\n  a[\"<img src=x onerror=alert(1)>\"] --> b[ok]"
+        },
+        {
+            "kind": "diagram",
+            "title": "Init directive",
+            "mermaid": "%%{init: {'securityLevel': 'loose'}}%%\nflowchart LR\n  a --> b"
+        },
+        {
+            "kind": "diagram",
+            "title": "Sequence features drawn wrongly",
+            "mermaid": "sequenceDiagram\n  autonumber\n  A->>B: hello\n  A-xB: lost"
+        },
+        {
+            "kind": "diagram",
+            "title": "Unsupported type",
+            "mermaid": "gantt\n  title Plan\n  section A\n  Task :a1, 2026-01-01, 3d"
+        },
+        {
+            "kind": "diagram",
+            "title": "Supported chart",
+            "mermaid": "xychart-beta\n  title \"Review findings per slice\"\n  x-axis [s1, s2, s3, s4]\n  y-axis \"findings\" 0 --> 10\n  bar [2, 5, 3, 1]"
+        },
+        {
+            "kind": "text",
+            "title": "Terminal escapes in text",
+            "body": "This line is plain. The validator refuses control characters in strings, so an ESC sequence cannot reach a terminal."
+        }
+    ]
+}

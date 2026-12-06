@@ -155,8 +155,8 @@ final readonly class WorkflowPipelineCommand
             }
             echo json_encode($payload, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES | JSON_THROW_ON_ERROR) . "\n";
         } else {
-            echo "[FAIL] pipeline " . $subcommand . ": " . $message . "\n";
-            echo "Decision required: " . $policy->nextAction . "\n";
+            fwrite(STDERR, "[FAIL] pipeline " . $subcommand . ": " . $message . "\n");
+            fwrite(STDERR, "Decision required: " . $policy->nextAction . "\n");
         }
 
         return 2;

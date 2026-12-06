@@ -12,7 +12,9 @@ use voku\AgentLoop\GitWorkTree;
 use voku\AgentLoop\PathResolver;
 use voku\AgentLoop\ProjectLayout;
 use voku\AgentLoop\Run\GovernedRunStore;
+use voku\AgentLoop\Run\RunManifestProjector;
 use voku\AgentLoop\Run\RunPolicyEvaluation;
+use voku\AgentLoop\Run\RunPolicyEvaluator;
 use voku\AgentLoop\Workflow\Transparency\ApprovedScope;
 use voku\AgentRecallCompiler\OperatingPromptCatalog;
 use voku\AgentRecallCompiler\OperatingPromptRequest;
@@ -218,6 +220,26 @@ final readonly class WorkflowPlanCommand
                 ($decision['type'] ?? null) !== 'contract_approval'
                 || ($decision['subject']['contract_revision'] ?? null) !== $contract->revision
             ) {
+                $validity = $this->taskValidityDecision($taskId->value, $contract);
+                if ($validity !== null) {
+                    echo json_encode([
+                        'schema_version' => '1.0',
+                        'command' => 'workflow plan',
+                        'task_id' => $taskId->value,
+                        'action' => $action,
+                        'revision' => $contract->revision,
+                        'path' => PathResolver::relativeTo($this->rootPath, $contract->path),
+                        'goal' => $contract->goal,
+                        'scope' => $contract->scope,
+                        'validation' => $contract->validation,
+                        'warnings' => $warnings,
+                        'next_action' => $validity['next_action'],
+                        'next_action_kind' => $decisionKind,
+                        'human_decision' => $validity['human_decision'],
+                    ], JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE | JSON_THROW_ON_ERROR) . "\n";
+
+                    return 0;
+                }
                 echo json_encode([
                     'schema_version' => '1.0',
                     'command' => 'workflow plan',
@@ -257,6 +279,19 @@ final readonly class WorkflowPlanCommand
             echo '[WARN] workflow plan: ' . $warning . "\n";
         }
         $presentation = $projector->projectContractApprovalPresentation($taskId->value, $nextAction, $decisionKind);
+        $validity = $presentation === null ? $this->taskValidityDecision($taskId->value, $contract) : null;
+        if ($validity !== null) {
+            $subject = $validity['human_decision']['subject'] ?? null;
+            echo "\n" . (new WorkflowHumanDecisionTextRenderer($this->rootPath))->renderCard(WorkflowDecisionCardFactory::forRoot($this->rootPath)->forDecision(
+                'human_authority',
+                $taskId->value,
+                $validity['next_action'],
+                is_array($subject) ? $subject : [],
+            ));
+            echo "Next:\n  " . $validity['next_action'] . "\n";
+
+            return 0;
+        }
         if (
             $presentation === null
             || $presentation->contract->revision !== $contract->revision
@@ -273,6 +308,32 @@ final readonly class WorkflowPlanCommand
         echo "Next:\n  " . $nextAction . "\n";
 
         return 0;
+    }
+
+    /**
+     * The task-validity decision (#1478) when the board no longer wants the task and the candidate just planned
+     * is a throwaway step of giving it up: WorkflowHumanDecisionService offers it no approval (#1482), so plan
+     * presents that decision with the remaining give-up steps instead of an approval card. Null for every other
+     * candidate, whose approval presentation stays as it is.
+     *
+     * @return array{next_action: string, human_decision: array<string, mixed>}|null
+     */
+    private function taskValidityDecision(string $taskId, TaskContract $contract): ?array
+    {
+        if ($contract->status !== TaskContract::CANDIDATE) {
+            return null;
+        }
+        $manifest = (new RunManifestProjector($this->rootPath))->project($taskId);
+        if (!TaskValidity::blocks($manifest->disagreements)) {
+            return null;
+        }
+        $policy = (new RunPolicyEvaluator())->evaluateManifest($manifest);
+        $decision = (new WorkflowHumanDecisionProjector($this->rootPath))->project($taskId, $policy->nextAction, $policy->nextActionKind, $policy->blockers);
+        if ($decision === null || ($decision['subject']['task_validity'] ?? null) === null) {
+            return null;
+        }
+
+        return ['next_action' => $policy->nextAction, 'human_decision' => $decision];
     }
 
     /**
