@@ -277,7 +277,7 @@ final class WorkflowCloseReadinessStatusTest extends TestCase
             $this->inspectReadiness()->firstFailure(),
         );
 
-        $this->assertStatusRoutesToPipelineStatus('independent review pipeline is waiting for Attention');
+        $this->assertStatusRoutesToTheAttention('attention:fixture');
     }
 
     public function testAnInProgressStageIsReportedWhenTheImplementationSnapshotIsUnavailable(): void
@@ -1095,7 +1095,7 @@ final class WorkflowCloseReadinessStatusTest extends TestCase
         );
         self::assertSame('integrity', $readiness->nonWaivableFailures[1]['gate'] ?? null);
 
-        $this->assertStatusRoutesToPipelineStatus('independent review pipeline is waiting for Attention');
+        $this->assertStatusRoutesToTheAttention('attention:validation-conflict');
     }
 
     public function testFailedSessionValidationOutranksValidationConflictAttention(): void
@@ -1701,6 +1701,23 @@ final class WorkflowCloseReadinessStatusTest extends TestCase
         $session = (new SessionStore())->load($this->root . '/.agent-loop/sessions', $run->sessionId);
 
         return (new WorkflowCloseReadinessInspector($this->root))->inspect($contract, $run, $session);
+    }
+
+    /**
+     * #1480: the verification reference still names pipeline status, but the policy presents the pending
+     * Attention itself, the resolve gate pipeline status names, so enter and finish attach its card.
+     */
+    private function assertStatusRoutesToTheAttention(string $attentionId): void
+    {
+        [, $statusOutput] = $this->runStatus(['--format=json']);
+        $status = json_decode($statusOutput, true, 512, JSON_THROW_ON_ERROR);
+        $verification = $status['manifest']['references']['verification'] ?? [];
+        self::assertSame('execution_review', $verification['gate'] ?? null);
+        self::assertSame('independent review pipeline is waiting for Attention', $verification['reason'] ?? null);
+        self::assertSame('agent-loop pipeline status ABC-123 --format=json', $verification['action'] ?? null);
+        self::assertSame($attentionId, $status['manifest']['references']['execution_plan']['pipeline']['attention_id'] ?? null);
+        self::assertSame('agent-loop workflow attention ABC-123 --resolve ' . $attentionId . ' --by <actor>', $status['manifest']['next_action'] ?? null);
+        self::assertSame('decision_required', $status['policy']['next_action_kind'] ?? null);
     }
 
     private function assertStatusRoutesToPipelineStatus(string $expectedReason): void

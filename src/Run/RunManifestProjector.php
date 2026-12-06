@@ -1011,10 +1011,11 @@ final class RunManifestProjector
 
     /**
      * Progress of the execution state bound to this plan: not_started,
-     * in_progress or waiting_for_attention (with current_stage), complete, or
-     * stale when the state belongs to another Run, revision or plan digest.
+     * in_progress or waiting_for_attention (with current_stage; waiting also
+     * names the pending attention_id), complete, or stale when the state
+     * belongs to another Run, revision or plan digest.
      *
-     * @return array{state: string, current_stage?: string}
+     * @return array{state: string, current_stage?: string, attention_id?: string}
      */
     private function pipelineProgress(string $taskId, ExecutionPlan $plan): array
     {
@@ -1029,7 +1030,8 @@ final class RunManifestProjector
             return ['state' => 'stale'];
         }
         if ($state->attention !== null) {
-            return ['state' => 'waiting_for_attention'] + ($state->currentStageId !== null ? ['current_stage' => $state->currentStageId] : []);
+            return ['state' => 'waiting_for_attention', 'attention_id' => $state->attention->id]
+                + ($state->currentStageId !== null ? ['current_stage' => $state->currentStageId] : []);
         }
         if ($state->currentStageId !== null) {
             return ['state' => 'in_progress', 'current_stage' => $state->currentStageId];

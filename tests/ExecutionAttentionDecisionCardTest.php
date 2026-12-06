@@ -9,12 +9,15 @@ use voku\AgentLoop\Execution\ExecutionGateway;
 use voku\AgentLoop\Execution\ExecutionProfileName;
 use voku\AgentLoop\Execution\StageOutcome;
 use voku\AgentLoop\Execution\StageResult;
+use voku\AgentLoop\Run\RunManifestProjector;
 use voku\AgentLoop\Run\RunPolicyEvaluation;
 use voku\AgentLoop\Tests\Support\VerifyStageRunFixture;
 use voku\AgentLoop\Workflow\HostFrontDoorApplication;
+use voku\AgentLoop\Workflow\TaskValidity;
 use voku\AgentLoop\Workflow\WorkflowDecisionCardFactory;
 use voku\AgentLoop\Workflow\WorkflowHumanDecisionProjector;
 use voku\AgentLoop\Workflow\WorkflowPipelineCommand;
+use voku\AgentLoop\Workflow\WorkflowRetireCommand;
 use voku\AgentLoop\Workflow\WorkflowReviewReportReader;
 
 /**
@@ -65,7 +68,7 @@ final class ExecutionAttentionDecisionCardTest extends TestCase
         self::assertSame('deterministic_stage_output', $decision['subject']['message_source']);
         self::assertSame('verify', $decision['subject']['resumes_stage_id']);
         $choices = array_column($card['choices'], 'command', 'id');
-        self::assertSame(['fix_then_resolve', 'inspect'], array_keys($choices));
+        self::assertSame(['fix_then_resolve', 'retire_run', 'inspect'], array_keys($choices));
         self::assertSame($status['next_action'], $choices['fix_then_resolve']);
         self::assertStringNotContainsString('--learning', implode(' ', array_filter($choices)), 'Learning is not offered while the pipeline is stopped');
     }
@@ -83,6 +86,60 @@ final class ExecutionAttentionDecisionCardTest extends TestCase
 
         self::assertNotNull($decision);
         self::assertSame('execution_attention', $decision['type'], 'before GH-1234 this was learning_disposition');
+    }
+
+    public function testEnterAndFinishReturnTheSameDecisionAsPipelineStatus(): void
+    {
+        $status = $this->pipelineStatus();
+        $manifest = (new RunManifestProjector($this->fixture->root))->project('VER-1');
+        self::assertSame($status['attention']['id'], $manifest->references['execution_plan']['pipeline']['attention_id'] ?? null);
+
+        foreach (['enter', 'finish'] as $command) {
+            $payload = $this->frontDoor($command);
+            self::assertSame(RunPolicyEvaluation::KIND_DECISION_REQUIRED, $payload['next_action_kind'], $command);
+            self::assertSame($status['next_action'], $payload['next_action'], $command . ' names the same resolve gate (#1480)');
+            self::assertSame($status['human_decision'], $payload['human_decision'] ?? null, $command . ' attaches the same card');
+        }
+    }
+
+    public function testTheCardEndsTheExactRunAndSaysResolvingContinues(): void
+    {
+        $status = $this->pipelineStatus();
+        $runId = $status['human_decision']['subject']['run_id'];
+        self::assertIsString($runId);
+        $card = $status['human_decision']['card'];
+        self::assertStringContainsString('lets the pipeline continue at the verify stage', $card['authorizes']);
+        self::assertStringContainsString('may change code again', $card['authorizes']);
+        $retire = array_column($card['choices'], 'command', 'id')['retire_run'];
+        self::assertSame(TaskValidity::retireRunCommand('VER-1', $runId), $retire);
+        self::assertStringContainsString(' --run ' . $runId . ' ', $retire);
+
+        $args = array_slice(explode(' ', str_replace(['<reason>', '<named-human>'], ['Abandoned.', 'lars'], $retire)), 3);
+        ob_start();
+        try {
+            $exit = (new WorkflowRetireCommand($this->fixture->root))->run($args);
+        } finally {
+            ob_end_clean();
+        }
+        self::assertSame(0, $exit, $retire);
+
+        $enter = $this->frontDoor('enter');
+        self::assertSame('retired', $enter['manifest']['state']);
+        self::assertSame(RunPolicyEvaluation::KIND_NONE, $enter['next_action_kind']);
+    }
+
+    public function testACardWithoutARunIdOffersNoRetirement(): void
+    {
+        $card = WorkflowDecisionCardFactory::forRoot($this->fixture->root)->forDecision(
+            'execution_attention',
+            'VER-1',
+            'agent-loop workflow attention VER-1 --resolve attention:0000000000000000 --by <actor>',
+            ['attention_kind' => 'runner_failed', 'stage_id' => 'verify', 'resumes_stage_id' => 'verify', 'message' => '', 'message_source' => 'untrusted_stage_output'],
+        )->toArray();
+
+        self::assertSame(['fix_then_resolve', 'inspect'], array_column($card['choices'], 'id'));
+        self::assertStringContainsString('Which Run the Attention belongs to', implode("\n", $card['unknown']));
+        self::assertStringNotContainsString('Retiring the Run', $card['authorizes'], 'no retirement is described when none is offered');
     }
 
     public function testAClarificationFromAnAgentStageAsksForAnAnswerAndQuotesNoStageText(): void
@@ -205,6 +262,18 @@ final class ExecutionAttentionDecisionCardTest extends TestCase
         $exit = (new WorkflowPipelineCommand($this->fixture->root))->run(['status', 'VER-1', '--format=json']);
         $payload = json_decode((string) ob_get_clean(), true, 512, JSON_THROW_ON_ERROR);
         self::assertSame(0, $exit);
+        self::assertIsArray($payload);
+
+        /** @var array<string, mixed> $payload */
+        return $payload;
+    }
+
+    /** @return array<string, mixed> */
+    private function frontDoor(string $command): array
+    {
+        ob_start();
+        (new HostFrontDoorApplication($this->fixture->root))->run($command, ['VER-1', '--format=json']);
+        $payload = json_decode((string) ob_get_clean(), true, 512, JSON_THROW_ON_ERROR);
         self::assertIsArray($payload);
 
         /** @var array<string, mixed> $payload */

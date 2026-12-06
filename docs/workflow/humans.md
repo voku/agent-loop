@@ -127,6 +127,15 @@ replaced in the meantime. The re-read and the write are not atomic and take no
 lock, so a successor prepared concurrently in that short window is not
 excluded.
 
+When a governed pipeline stops for Attention (for example after its review
+rounds), `enter`, `finish` and `pipeline status --format=json` all return
+`decision_required` with the same `execution_attention` card. Resolving the
+Attention records that you handled it and lets the pipeline continue at the
+stage the card names, which may change code again within the approved scope.
+The card also offers `retire_run`: the Run-bound
+`workflow retire <task-id> --run <run-id> --status abandoned …` for the
+Attention's Run, to end the Run instead of continuing it.
+
 An embedding host such as agent-ui records the same decision through
 `WorkflowHumanDecisionService::retireRejectedContract()`, which the CLI also
 uses. While the current revision can be retired,
