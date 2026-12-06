@@ -57,7 +57,7 @@ final class ReviewerCatalog
             'focus' => 'Review work, query and resource growth with input size; prefer measured operation counts over guesses.',
         ],
         'independent-verification' => [
-            'role' => 'independent-verification',
+            'role' => 'independent-verification-review',
             'capabilities' => ['inspect', 'review', 'verify'],
             'skill' => null,
             'available' => true,

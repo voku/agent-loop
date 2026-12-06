@@ -43,6 +43,10 @@ final readonly class ExecutionPlan
                 InitReviewPolicySettings::MAX,
             ));
         }
+        if ($this->reviewers !== null
+            && !in_array($this->profile->value, InitReviewPolicySettings::REVIEWERS_APPLY_TO_PROFILES, true)) {
+            throw new InvalidArgumentException('Only surgical and standard execution plans take a reviewer selection.');
+        }
         if ($this->reviewers !== null && $this->reviewers !== $this->reviewerStageOrder()) {
             // The frozen selection is provenance for the stages; it must name exactly the catalog review stages, in order.
             throw new InvalidArgumentException('Execution plan reviewers must match its review stages in order.');

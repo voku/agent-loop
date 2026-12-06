@@ -226,6 +226,44 @@ final class ExecutionReviewerSelectionTest extends TestCase
         (new ExecutionPlanStore($this->root))->load('SUB-1');
     }
 
+    public function testTheSelectableIndependentVerificationIsAReviewStageDistinctFromHardeneds(): void
+    {
+        $profile = ExecutionProfile::firstParty(ExecutionProfileName::STANDARD)->withReviewers(['independent-verification']);
+        $hardened = ExecutionProfile::firstParty(ExecutionProfileName::HARDENED);
+
+        self::assertSame('independent-verification-review', $profile->stages[3]->id);
+        self::assertContains('review', ReviewerCatalog::role('independent-verification')->requiredCapabilities);
+        self::assertNotContains('independent-verification-review', array_map(static fn ($role): string => $role->id, $hardened->roles));
+    }
+
+    public function testAPersistedPlanNamingAReviewerThatCannotRunIsRefused(): void
+    {
+        $this->bootstrap('{"review":{"reviewers":["security"]}}', 'standard');
+        self::assertSame([0, 0, 0, 0], $this->enterExits, $this->enterOutput);
+        $persisted = $this->persistedPlan();
+        $persisted['review_policy'] = ['reviewers' => ['simulated-user']];
+        file_put_contents((new ExecutionPlanStore($this->root))->path('SUB-1'), json_encode($persisted, JSON_THROW_ON_ERROR));
+
+        $this->expectException(RuntimeException::class);
+        $this->expectExceptionMessage('review_policy');
+        (new ExecutionPlanStore($this->root))->load('SUB-1');
+    }
+
+    public function testAHardenedPlanCannotCarryAReviewerSelection(): void
+    {
+        $this->bootstrap('{"review":{"attention_every_changes_required":4}}', 'hardened');
+        self::assertSame([0, 0, 0, 0], $this->enterExits, $this->enterOutput);
+        $persisted = $this->persistedPlan();
+        $persisted['review_policy'] = ['attention_every_changes_required' => 4, 'reviewers' => ['correctness', 'blindspot']];
+        unset($persisted['digest']);
+        $persisted['digest'] = 'sha256:' . hash('sha256', CanonicalJson::pretty($persisted));
+        file_put_contents((new ExecutionPlanStore($this->root))->path('SUB-1'), json_encode($persisted, JSON_THROW_ON_ERROR));
+
+        $this->expectException(InvalidArgumentException::class);
+        $this->expectExceptionMessage('Only surgical and standard');
+        (new ExecutionPlanStore($this->root))->load('SUB-1');
+    }
+
     public function testTheCatalogOnlyOffersReviewersWhoseGuidanceShips(): void
     {
         self::assertNotContains('simulated-user', ReviewerCatalog::availableIds());

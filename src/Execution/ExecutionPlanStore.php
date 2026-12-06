@@ -243,7 +243,7 @@ final readonly class ExecutionPlanStore
         if (array_key_exists('reviewers', $policy)) {
             $reviewers = [];
             foreach (is_array($policy['reviewers']) && array_is_list($policy['reviewers']) ? $policy['reviewers'] : [] as $reviewer) {
-                if (!is_string($reviewer) || !ReviewerCatalog::isKnown($reviewer)) {
+                if (!is_string($reviewer) || !ReviewerCatalog::isAvailable($reviewer)) {
                     throw $invalid;
                 }
                 $reviewers[] = $reviewer;

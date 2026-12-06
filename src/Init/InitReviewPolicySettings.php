@@ -121,26 +121,38 @@ final readonly class InitReviewPolicySettings
      */
     public function effective(?string $commit): array
     {
-        $error = null;
         try {
             $policy = $this->committedPolicy($commit);
         } catch (RuntimeException $exception) {
-            $policy = ['attention_every_changes_required' => null, 'reviewers' => null];
-            $error = $exception->getMessage();
+            // An invalid section is committed config whose values are unknown: no value is shown for either key.
+            return self::view(null, self::SOURCE_COMMITTED, null, self::SOURCE_COMMITTED, $exception->getMessage());
         }
         $configured = $policy['attention_every_changes_required'];
-        // An invalid section is committed config whose values are unknown: no value is shown for either key.
-        $budgetSource = $error !== null || $configured !== null ? self::SOURCE_COMMITTED : self::SOURCE_DEFAULT;
-        $reviewersSource = $error !== null || $policy['reviewers'] !== null ? self::SOURCE_COMMITTED : self::SOURCE_DEFAULT;
+        $reviewers = $policy['reviewers'];
 
+        return self::view(
+            $configured ?? ExecutionStateStore::MAX_REVIEW_ROUNDS,
+            $configured === null ? self::SOURCE_DEFAULT : self::SOURCE_COMMITTED,
+            $reviewers,
+            $reviewers === null ? self::SOURCE_DEFAULT : self::SOURCE_COMMITTED,
+            null,
+        );
+    }
+
+    /**
+     * @param non-empty-list<string>|null $reviewers null: each profile keeps its own reviewers
+     *
+     * @return array{attention_every_changes_required: int|null, source: string, allowed: array{min: int, max: int}, default: int, applies_to_profiles: list<string>, reviewers: non-empty-list<string>|null, reviewers_source: string, reviewers_apply_to_profiles: list<string>, available_reviewers: list<string>, error: string|null}
+     */
+    private static function view(?int $every, string $source, ?array $reviewers, string $reviewersSource, ?string $error): array
+    {
         return [
-            'attention_every_changes_required' => $error !== null ? null : ($configured ?? ExecutionStateStore::MAX_REVIEW_ROUNDS),
-            'source' => $budgetSource,
+            'attention_every_changes_required' => $every,
+            'source' => $source,
             'allowed' => ['min' => self::MIN, 'max' => self::MAX],
             'default' => ExecutionStateStore::MAX_REVIEW_ROUNDS,
             'applies_to_profiles' => self::APPLIES_TO_PROFILES,
-            // null: each profile keeps its own reviewers.
-            'reviewers' => $policy['reviewers'],
+            'reviewers' => $reviewers,
             'reviewers_source' => $reviewersSource,
             'reviewers_apply_to_profiles' => self::REVIEWERS_APPLY_TO_PROFILES,
             'available_reviewers' => ReviewerCatalog::availableIds(),
@@ -166,14 +178,15 @@ final readonly class InitReviewPolicySettings
 
         return [
             'attention_every_changes_required' => property_exists($review, 'attention_every_changes_required')
-                ? self::interval($review->attention_every_changes_required)
+                ? self::interval($review)
                 : null,
-            'reviewers' => property_exists($review, 'reviewers') ? self::reviewers($review->reviewers) : null,
+            'reviewers' => property_exists($review, 'reviewers') ? self::reviewers($review) : null,
         ];
     }
 
-    private static function interval(mixed $value): int
+    private static function interval(stdClass $review): int
     {
+        $value = $review->attention_every_changes_required;
         if (!is_int($value) || $value < self::MIN || $value > self::MAX) {
             throw self::invalid(sprintf('%s must be an integer from %d to %d', self::KEY, self::MIN, self::MAX));
         }
@@ -182,8 +195,9 @@ final readonly class InitReviewPolicySettings
     }
 
     /** @return non-empty-list<string> */
-    private static function reviewers(mixed $value): array
+    private static function reviewers(stdClass $review): array
     {
+        $value = $review->reviewers;
         $available = implode(', ', ReviewerCatalog::availableIds());
         if (!is_array($value) || !array_is_list($value)) {
             throw self::invalid(self::REVIEWERS_KEY . ' must be a list of reviewer ids (' . $available . ')');
