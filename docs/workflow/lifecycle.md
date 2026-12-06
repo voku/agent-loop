@@ -82,12 +82,14 @@ The structured lifecycle result exposes the facts needed for routing:
 
 - `mutation_ready` — whether implementation work is currently authorized. It is
   never true while the next action is a human decision (`decision_required`, for
-  example a pending execution Attention): while that decision is pending, a plain
-  `finish` runs no validation and drafts no review report (#1482). A validation
+  example a pending execution Attention). While an execution Attention is
+  pending, a plain `finish` runs no validation and drafts no review report
+  (#1482). A validation
   failure that would first appear then is found only after the decision; a
-  failure recorded before the Attention still outranks it. Explicit `finish`
-  options such as `--recall-outcome-draft` are not gated yet (#1482). `enter`
-  exits 1 in that case, as it does for an unapproved revision; route on
+  failure recorded before the Attention, and still current, outranks it.
+  Explicit `finish` options such as `--recall-outcome-draft` are not gated yet
+  (#1482). While an Attention is pending, `enter` exits 1, as it does for an
+  unapproved first revision; a blocked decision exits 2. Route on
   `next_action_kind`, not on the exit code;
 - `next_action_kind` — how the host must treat the next step;
 - `next_action` — the canonical next step;
