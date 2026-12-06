@@ -52,6 +52,7 @@ final readonly class FirstPartyPackageCatalog
         'developer-communication',
         'engineering-codelight',
         'requirements-interview',
+        'simulated-user-testing',
     ];
 
     /** @var list<string> */
@@ -216,7 +217,7 @@ final readonly class FirstPartyPackageCatalog
 
     /**
      * The default exports ({@see self::AGENT_SKILLS_EXPORTS}) that the installed voku/agent-skills
-     * package does not ship. They are not projected; a later ^0.2 release may drop one (#1429).
+     * package does not ship. They are not projected; a later release may drop one (#1429).
      *
      * @return list<string> in AGENT_SKILLS_EXPORTS order; every export when the package is not installed
      */

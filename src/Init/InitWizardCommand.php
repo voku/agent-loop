@@ -475,7 +475,7 @@ final readonly class InitWizardCommand
             ]),
             // A skipped answer would drop an unreadable requirement from the replacement, so it is required then.
             $this->question('review.required_reviewers', 'project', 'reviewer_set', $invalid, 'Which reviewers must review the final candidate of every surgical, standard and hardened Run? (manual is then refused)', [
-                'options' => ReviewerCatalog::availableIds(),
+                'options' => ReviewerCatalog::requirableIds(),
                 'default' => [],
                 'default_source' => 'opt_in',
                 'current' => $workingTree['required_reviewers'],

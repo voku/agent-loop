@@ -6,7 +6,8 @@ namespace voku\AgentLoop\Execution;
 
 /**
  * Selects the most recent failed validation for the unchanged candidate's ordinary repair stage: a failed candidate
- * validation stage, or a failed verify that a frozen validation policy routes back to build.
+ * validation stage, or a failed verify whose Attention a human resolved with a source repair (#1528). A FAILED verify
+ * that an earlier release routed to build automatically still delivers its evidence.
  */
 final class ValidationRepairFeedback
 {
@@ -22,8 +23,12 @@ final class ValidationRepairFeedback
                 continue;
             }
             if (ExecutionProfile::isCandidateValidationStage($result->stageId) || $result->stageId === 'verify') {
-                if ($result->outcome === StageOutcome::FAILED
-                    // A verify without a frozen validation policy has no failed route; its failure raised Attention.
+                // A failed candidate validation stage routes to repair itself. A stopped verify (#1528) reaches repair
+                // only through a human-authorized Attention, so its BLOCKED result is the failure the repair receives;
+                // a verify without a frozen validation policy has no failed route at all.
+                $failed = $result->outcome === StageOutcome::FAILED
+                    || ($result->stageId === 'verify' && $result->outcome === StageOutcome::BLOCKED);
+                if ($failed
                     && ($plan->stage($result->stageId)->transitions[StageOutcome::FAILED->value] ?? null) === $currentStage) {
                     return $result->summary;
                 }

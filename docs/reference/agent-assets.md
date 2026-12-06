@@ -39,7 +39,7 @@ vendor/bin/agent-loop init install-assets --agent=all
 vendor/bin/agent-loop init host-status --format=json
 ```
 
-`voku/agent-loop` requires `voku/agent-skills` (`^0.2.0`), so Composer installs it with Loop; a consumer root does not require it separately. If an older root still pins `voku/agent-skills:^0.1`, remove that constraint or raise it to `^0.2`, otherwise Composer holds `voku/agent-loop` at an older release.
+`voku/agent-loop` requires `voku/agent-skills` (`^0.3.0`), so Composer installs it with Loop; a consumer root does not require it separately. If an older root still pins `voku/agent-skills:^0.1` or `^0.2`, remove that constraint or raise it to `^0.3`, otherwise Composer holds `voku/agent-loop` at an older release.
 
 `install-assets` projects only the skills Loop guidance references (`FirstPartyPackageCatalog::AGENT_SKILLS_EXPORTS`) with owner `voku/agent-skills`. The rest of the catalog is opt-in: select it in `.agent-loop/init.json`, or let `setup wizard` offer it as `agent_skills.optional`:
 
@@ -257,7 +257,7 @@ If Map is unavailable or stale and repairing it would cost more than the questio
 
 `composer dogfood:discipline` verifies the minimal bootstrap boundary, hook behavior, safe resume projection, unchanged raw commands, bounded map denial, and absence of conditional specialist guidance from SessionStart/SubagentStart context.
 
-PR CI additionally runs `tools/self-shape-dogfood.php` against the real PR diff. The installed release-set job installs the candidate into a clean Composer consumer and projects the published `voku/agent-skills` release it requires (`v0.2.0`), including `engineering-codelight`; that path proves specialist projection independently from the always-on discipline. Together these paths prove that workflow bootstrap and loadable engineering skills remain separate without requiring the bootstrap to route every specialist.
+PR CI additionally runs `tools/self-shape-dogfood.php` against the real PR diff. The installed release-set job installs the candidate into a clean Composer consumer and projects the published `voku/agent-skills` release it requires (`v0.3.0`), including `engineering-codelight` and `simulated-user-testing`; that path proves specialist projection independently from the always-on discipline. Together these paths prove that workflow bootstrap and loadable engineering skills remain separate without requiring the bootstrap to route every specialist.
 
 A green installer proves projection mechanics only. Runtime/delegation claims require their own evidence.
 

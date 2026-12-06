@@ -131,7 +131,7 @@ final class InitReviewPolicySettingsTest extends TestCase
         self::assertSame(InitReviewPolicySettings::SOURCE_COMMITTED, $effective['reviewers_source']);
         self::assertSame(InitReviewPolicySettings::SOURCE_DEFAULT, $effective['source']);
         self::assertSame(['surgical', 'standard'], $effective['reviewers_apply_to_profiles']);
-        self::assertNotContains('simulated-user', $effective['available_reviewers']);
+        self::assertContains('simulated-user', $effective['available_reviewers'], 'Offered, never selected by default.');
     }
 
     public function testAnExplicitlyEmptyReviewerListIsRefusedNotTreatedAsAbsent(): void

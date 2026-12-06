@@ -8,6 +8,7 @@ use InvalidArgumentException;
 use PHPUnit\Framework\TestCase;
 use RecursiveDirectoryIterator;
 use RecursiveIteratorIterator;
+use voku\AgentLoop\Execution\ReviewerCatalog;
 use voku\AgentLoop\Init\AgentAssetSourcePaths;
 use voku\AgentLoop\Init\FirstPartyPackageCatalog;
 use voku\AgentLoop\Init\InitConfigLoader;
@@ -44,6 +45,23 @@ final class AgentSkillsFirstPartyExportTest extends TestCase
         foreach (FirstPartyPackageCatalog::AGENT_SKILLS_EXPORTS as $id) {
             self::assertFileExists($packageRoot . '/skills/' . $id . '/SKILL.md', $id);
         }
+    }
+
+    public function testEverySelectableReviewerSkillShipsWithLoopOrAsADefaultAgentSkillsExport(): void
+    {
+        $packageRoot = $this->agentSkillsRoot();
+        foreach (ReviewerCatalog::availableIds() as $id) {
+            $skill = ReviewerCatalog::skill($id);
+            if ($skill === null) {
+                continue;
+            }
+            if (is_file(dirname(__DIR__) . '/resources/skills/' . $skill . '/SKILL.md')) {
+                continue;
+            }
+            self::assertContains($skill, FirstPartyPackageCatalog::AGENT_SKILLS_EXPORTS, $id);
+            self::assertFileExists($packageRoot . '/skills/' . $skill . '/SKILL.md', $id);
+        }
+        self::assertSame('simulated-user-testing', ReviewerCatalog::skill('simulated-user'));
     }
 
     public function testConsumerExportsExactlyTheAllowlistWithAgentSkillsOwner(): void

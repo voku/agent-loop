@@ -138,6 +138,21 @@ The card also offers `retire_run`: the Run-bound
 `workflow retire <task-id> --run <run-id> --status abandoned …` for the
 Attention's Run, to end the Run instead of continuing it.
 
+A failed final `verify` of a plan with a frozen validation policy always stops
+for you (#1528): a failed validation establishes failure, not its cause. Its
+card offers three ways on. `fix_then_resolve` retries validation: after you fix
+the environment, `verify` runs again on the unchanged candidate, which keeps its
+reviews. `authorize_repair` adds `--repair` to the same command and records that
+you authorize exactly one source-repair transition: the pipeline continues once
+at `build` with the failing command output, and the repaired candidate passes
+review again. `retire_run` ends the Run. Agent-loop refuses `--repair` before
+recording anything unless this exact attempt's failed `verify` on the current
+candidate is pending, and refuses a repair when the workspace no longer holds
+that candidate (name the Run's worktree with `--workspace`); the repair's first
+`build` stage is handed out only while it still does. The recorded resolution
+decides the route when an interrupted resolution is completed; a later call
+cannot change it.
+
 An embedding host such as agent-ui records the same decision through
 `WorkflowHumanDecisionService::retireRejectedContract()`, which the CLI also
 uses. While the current revision can be retired,

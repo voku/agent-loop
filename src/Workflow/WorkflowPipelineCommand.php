@@ -493,7 +493,7 @@ final readonly class WorkflowPipelineCommand
         }
         $workspaceHint = $this->workspaceHint($gateway, $taskId, $projection, $candidateWorkspace);
 
-        $bundle = $gateway->prepareStage($taskId, $currentStageId);
+        $bundle = $gateway->prepareStage($taskId, $currentStageId, $candidateWorkspace);
         $acceptedOutcomes = array_map(static fn (StageOutcome $o): string => $o->value, $bundle->acceptedOutcomes);
 
         $outcomeArgument = $acceptedOutcomes[0] ?? "completed";
@@ -671,7 +671,7 @@ final readonly class WorkflowPipelineCommand
             throw new RuntimeException("No current stage to submit.");
         }
 
-        $bundle = $gateway->prepareStage($taskId, $currentStageId);
+        $bundle = $gateway->prepareStageForSubmission($taskId, $currentStageId);
         if ($observations !== []) {
             $this->assertObservationsAllowed($taskId, $bundle, $outcome);
         }
