@@ -6,6 +6,7 @@
 
 ### Added
 
+- `pipeline status --all [--format text|json]` lists every task with a Contract, sorted by task id, with its current Run, `pipeline_state` and `commit_authority`, without a task id (#1481, slice 2). It is read-only and never prepares a plan. Which checkout a pipeline uses is not recorded, so the payload says `workspace_attribution: unknown` and gives no project-wide verdict. One `CommitAuthority` policy serves both this listing and `pipeline status <task-id>`, whose output is unchanged; it adds the reason codes `no_active_pipeline` (confirmed absence) and `pipeline_state_unreadable` (could not tell, so not absence). See `docs/workflow/lifecycle.md`.
 - Configurable, plan-bound review budget (#1511, slice 1). A project may set `review.attention_every_changes_required` in `.agent-loop/init.json` to an integer from 1 to 10. The default stays 3. Every Nth `changes_required` of a Run opens `review_changes_required` Attention. Exhausting the budget always stops for a human and never passes automatically.
   - The value is read only from the config as committed at the Contract base commit, like `validation.reuse`; uncommitted edits do not apply. The execution plan freezes it as `review_policy.attention_every_changes_required` when it is prepared. Later config changes do not affect an existing or recovered Run.
   - A plan without a configured budget has no `review_policy` field, so its bytes, digest and every-3rd behaviour are unchanged. Manual plans never read the setting.

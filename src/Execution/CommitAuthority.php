@@ -19,6 +19,14 @@ final readonly class CommitAuthority
 
     public const string REASON_PIPELINE_OWNS_CANDIDATE = 'pipeline_owns_candidate';
     public const string REASON_NO_PIPELINE_RESTRICTION = 'no_pipeline_restriction';
+    public const string REASON_NO_ACTIVE_PIPELINE = 'no_active_pipeline';
+    public const string REASON_PIPELINE_STATE_UNREADABLE = 'pipeline_state_unreadable';
+
+    /** Pipeline states in which the pipeline owns the uncommitted candidate. */
+    private const array ACTIVE_STATES = ['not_started', 'in_progress', 'waiting_for_attention', 'candidate_changed'];
+
+    /** States that confirm there is no pipeline to own a candidate: no Run or plan, a stale plan, a legacy Run. */
+    private const array ABSENT_STATES = ['none', 'selected', 'stale_plan', 'legacy_run'];
 
     private function __construct(
         public string $status,
@@ -47,6 +55,46 @@ final readonly class CommitAuthority
         );
     }
 
+    /**
+     * The one policy for `pipeline status <task-id>` and `pipeline status --all` (#1481). A complete pipeline is
+     * checked first, so a closed Run reads the same in both views; an ended (retired or verified) Run then has no
+     * active pipeline; only a recognised active state is denied. Anything unrecognised cannot be determined.
+     */
+    public static function forPipelineState(string $pipelineState, bool $runEnded): self
+    {
+        if ($pipelineState === 'complete') {
+            return self::completedPipeline();
+        }
+        if ($runEnded || in_array($pipelineState, self::ABSENT_STATES, true)) {
+            return self::noActivePipeline();
+        }
+        if (in_array($pipelineState, self::ACTIVE_STATES, true)) {
+            return self::activePipeline();
+        }
+
+        return self::unreadable();
+    }
+
+    /** Confirmed absence: no Run, no plan, a stale plan, a legacy Run, or a Run that ended. Not permission. */
+    public static function noActivePipeline(): self
+    {
+        return new self(
+            self::UNKNOWN,
+            self::REASON_NO_ACTIVE_PIPELINE,
+            'No governed pipeline is active for this task. That is not permission: host, sandbox and repository rules still apply.',
+        );
+    }
+
+    /** The pipeline state could not be determined; this never means that no pipeline is active. */
+    public static function unreadable(): self
+    {
+        return new self(
+            self::UNKNOWN,
+            self::REASON_PIPELINE_STATE_UNREADABLE,
+            'The governed pipeline state could not be read, so an active pipeline cannot be ruled out. Treat it as unknown, never as permission.',
+        );
+    }
+
     /** The commit rule every stage prompt carries: stage prompts exist only while the pipeline is active. */
     public static function stageInstruction(bool $mutatingAgentStage): string
     {
@@ -56,9 +104,9 @@ final readonly class CommitAuthority
     }
 
     /**
-     * @return array{status: string, reason_code: string, reason: string, task_id: string, run_id: string}
+     * @return array{status: string, reason_code: string, reason: string, task_id: string, run_id: string|null}
      */
-    public function toArray(string $taskId, string $runId): array
+    public function toArray(string $taskId, ?string $runId): array
     {
         return [
             'status' => $this->status,

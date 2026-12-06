@@ -20,6 +20,7 @@ use voku\AgentLoop\Execution\StageExecutionBundle;
 use voku\AgentLoop\Execution\StageOutcome;
 use voku\AgentLoop\Execution\StageResult;
 use voku\AgentLoop\Execution\ValidationRepairFeedback;
+use voku\AgentLoop\ProjectLayout;
 use voku\AgentLoop\Run\ClosedRunRecord;
 use voku\AgentLoop\Run\GovernedRun;
 use voku\AgentLoop\Run\GovernedRunStore;
@@ -69,6 +70,20 @@ final readonly class WorkflowPipelineCommand
                 $this->printHelp();
 
                 return 0;
+            }
+
+            if ($subcommand === "status" && $rest[0] === "--all") {
+                $format = OptionTokens::value($rest, "format") ?? "text";
+                foreach (array_slice($rest, 1) as $token) {
+                    if (!in_array($token, ["--format=text", "--format=json", "--format", "text", "json"], true)) {
+                        throw new InvalidArgumentException("pipeline status --all accepts only --format text|json; it is not scoped to a workspace or task.");
+                    }
+                }
+                if (!in_array($format, ["text", "json"], true)) {
+                    throw new InvalidArgumentException("--format must be text or json.");
+                }
+
+                return $this->statusAll($format);
             }
 
             $taskId = $rest[0];
@@ -164,6 +179,126 @@ final readonly class WorkflowPipelineCommand
     }
 
     /**
+     * #1481: every task's pipeline state and commit authority without a task id, for hosts and hooks. Read-only:
+     * it reads through RunManifestProjector and never prepares a plan. Which checkout each pipeline uses is not
+     * recorded, so it is reported as unknown, and the per-task facts are never combined into one verdict.
+     */
+    private function statusAll(string $format): int
+    {
+        $pipelines = [];
+        foreach ($this->contractTaskIds() as $taskId) {
+            [$runId, $pipelineState, $runEnded] = $this->observedPipeline($taskId);
+            $pipelines[] = [
+                "task_id" => $taskId,
+                "run_id" => $runId,
+                "pipeline_state" => $pipelineState,
+                "commit_authority" => CommitAuthority::forPipelineState($pipelineState, $runEnded)->toArray($taskId, $runId),
+            ];
+        }
+        $note = "agent-loop does not record which checkout a pipeline uses; each entry applies to its task and Run, not to a checkout. unknown is never permission.";
+
+        if ($format === "json") {
+            echo json_encode([
+                "schema_version" => "1.0",
+                "command" => "pipeline status",
+                "scope" => "project",
+                "workspace_attribution" => "unknown",
+                "workspace_note" => $note,
+                "pipelines" => $pipelines,
+            ], JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES | JSON_THROW_ON_ERROR) . "\n";
+
+            return 0;
+        }
+        echo "agent-loop pipeline status --all\n";
+        echo "Checkout: unknown (" . $note . ")\n";
+        foreach ($pipelines as $pipeline) {
+            echo $pipeline["task_id"] . ": " . $pipeline["pipeline_state"] . ", commits " . $pipeline["commit_authority"]["status"]
+                . " (" . $pipeline["commit_authority"]["reason_code"] . ")\n";
+        }
+
+        return 0;
+    }
+
+    /** @return list<string> task ids with a Contract directory, sorted */
+    private function contractTaskIds(): array
+    {
+        $root = (new ProjectLayout($this->rootPath))->contractsRoot();
+        if (!file_exists($root) && !is_link($root)) {
+            return [];
+        }
+        // An unreadable task list must fail, not read as "no pipelines".
+        $entries = is_dir($root) && !is_link($root) ? scandir($root) : false;
+        if ($entries === false) {
+            throw new RuntimeException("pipeline status --all cannot read the Contract directory " . $root . "; no task list is reported.");
+        }
+        $taskIds = [];
+        foreach ($entries as $entry) {
+            if ($entry === "." || $entry === ".." || str_starts_with($entry, ".") || !is_dir($root . "/" . $entry)) {
+                continue;
+            }
+            try {
+                $taskIds[] = (new WorkflowTaskId($entry))->value;
+            } catch (Throwable) {
+                // Not a task directory agent-loop wrote.
+            }
+        }
+        sort($taskIds, SORT_STRING);
+
+        return $taskIds;
+    }
+
+    /**
+     * The task's current Run (the one RunManifestProjector selects) and its pipeline state. A failure to read it is
+     * "unreadable", never absence.
+     *
+     * @return array{string|null, string, bool}
+     */
+    private function observedPipeline(string $taskId): array
+    {
+        $runId = null;
+        try {
+            // Read the Run first, so an unreadable pipeline still names the Run it belongs to.
+            $run = (new GovernedRunStore($this->rootPath))->find($taskId);
+            $runId = $run?->runId;
+            $manifest = (new RunManifestProjector($this->rootPath))->project($taskId);
+            $runEnded = $run !== null && TaskValidity::runEnded($this->rootPath, $run);
+            $plan = $manifest->references["execution_plan"] ?? null;
+            $plan = is_array($plan) ? $plan : [];
+            $pipeline = is_array($plan["pipeline"] ?? null) ? $plan["pipeline"] : [];
+            $progress = is_string($pipeline["state"] ?? null) ? $pipeline["state"] : null;
+            $pipelineState = match ($plan["state"] ?? null) {
+                "prepared" => $progress === null ? "unreadable" : ($progress === "stale" ? "stale_state" : $progress),
+                "stale" => "stale_plan",
+                "none" => "none",
+                "selected" => "selected",
+                "legacy_run" => "legacy_run",
+                default => "unreadable",
+            };
+
+            if ($pipelineState === "complete" && !$runEnded && $this->completedCandidateChanged($taskId)) {
+                // The task view reports candidate_changed ahead of complete; so does this listing.
+                $pipelineState = "candidate_changed";
+            }
+
+            return [$runId, $pipelineState, $runEnded];
+        } catch (Throwable) {
+            return [$runId, "unreadable", false];
+        }
+    }
+
+    /**
+     * The same owner-checkout comparison `pipeline status <task-id>` makes for a completed pipeline without
+     * --workspace (driftRoute()). A failed comparison throws, so the entry becomes unreadable, not complete.
+     */
+    private function completedCandidateChanged(string $taskId): bool
+    {
+        $gateway = new ExecutionGateway($this->rootPath);
+        [$recoveryCandidate, $driftHostWork] = $this->driftRoute($gateway, $taskId, $gateway->projection($taskId), null);
+
+        return $recoveryCandidate !== null || $driftHostWork !== null;
+    }
+
+    /**
      * @param list<string> $tokens
      */
     private function status(string $taskIdString, array $tokens, string $format): int
@@ -239,7 +374,9 @@ final readonly class WorkflowPipelineCommand
 
         // #1481: only a completed pipeline lifts its own commit restriction, and even then agent-loop does not
         // grant permission; candidate_changed is reported before complete, so a drifted candidate stays denied.
-        $commitAuthority = $statusStr === "complete" ? CommitAuthority::completedPipeline() : CommitAuthority::activePipeline();
+        // A retired Run never reaches here (ExecutionGateway::current() refuses it); the policy checks complete
+        // before an ended Run, so a closed Run reads no_pipeline_restriction as before.
+        $commitAuthority = CommitAuthority::forPipelineState($statusStr, false);
 
         $payload = [
             "schema_version" => "1.0",
@@ -1202,6 +1339,7 @@ final readonly class WorkflowPipelineCommand
         echo <<<TXT
 Usage:
   agent-loop pipeline status <task-id> [--workspace <path>] [--format text|json]
+  agent-loop pipeline status --all [--format text|json]
   agent-loop pipeline stage <task-id> [--workspace <path>] [--format text|json]
   agent-loop pipeline run <task-id> [--profile surgical|standard|hardened] [--by <actor>] [--workspace <path>] [--auto-verify] [--format text|json]
   agent-loop pipeline submit <task-id> --outcome <completed|pass|changes_required|blocked|needs_clarification|failed> [--summary "<text>"] [--candidate <rev>] [--context-id <opaque-id>] [--artifact <path|deleted-file:path>] [--artifacts-file <path>] [--exclude-artifact <path>=<reason>] [--observation "<non-blocking review finding>" ...] [--auto-verify] [--workspace <path>] [--format text|json]
