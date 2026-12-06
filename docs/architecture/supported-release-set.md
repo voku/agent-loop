@@ -18,8 +18,9 @@ run; this page is its human projection.
 `voku/agent-loop` now requires `voku/agent-skills` and projects the skills its
 guidance references by default (`FirstPartyPackageCatalog::AGENT_SKILLS_EXPORTS`,
 #1423). The rest of the catalog is opt-in through the setup wizard (`init.json`
-`agent_skills`). The release-set dogfood now requires and expects `v0.2.0`
-(`2bdc9f039b88147ea439e2207f136df6df10a766`); the paragraph below is the earlier
+`agent_skills`). The release-set dogfood now requires and expects `v0.3.0`
+(`ce6e991d01ca74f21aeffbb16748a10a4018da93`), which adds `simulated-user-testing`
+(#1511); the paragraph below is the earlier
 `v0.1.0` evidence for the optional setup.
 
 The installed release-set dogfood now resolves optional `voku/agent-skills`
@@ -44,7 +45,7 @@ consumption, behavioral compliance, or engineering benefit.
   "voku/agent-map": "^0.26.3",
   "voku/agent-recall-compiler": "^0.29.23",
   "voku/agent-session": "^0.7.4",
-  "voku/agent-skills": "^0.2.0"
+  "voku/agent-skills": "^0.3.0"
 }
 ```
 

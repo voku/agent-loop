@@ -84,10 +84,10 @@ final class ExecutionReviewerSelectionTest extends TestCase
         yield 'manual' => [ExecutionProfileName::MANUAL];
     }
 
-    public function testTheProfileRefusesDuplicateAndUnexecutableReviewers(): void
+    public function testTheProfileRefusesDuplicateAndUnknownReviewers(): void
     {
         $standard = ExecutionProfile::firstParty(ExecutionProfileName::STANDARD);
-        foreach ([['correctness', 'correctness'], ['simulated-user'], ['nobody']] as $reviewers) {
+        foreach ([['correctness', 'correctness'], ['nobody']] as $reviewers) {
             try {
                 $standard->withReviewers($reviewers);
                 self::fail('Accepted ' . implode(', ', $reviewers));
@@ -147,6 +147,7 @@ final class ExecutionReviewerSelectionTest extends TestCase
         $plan = (new ExecutionPlanStore($this->root))->load('SUB-1');
         self::assertNull($plan->reviewers);
         self::assertEquals(ExecutionProfile::firstParty(ExecutionProfileName::STANDARD)->stages, $plan->stages);
+        self::assertNotContains('simulated-user-review', array_map(static fn (ExecutionStage $stage): string => $stage->id, $plan->stages), 'simulated-user runs only when selected.');
         self::assertArrayNotHasKey('review_policy', $this->persistedPlan());
 
         $this->submit(['--outcome', 'completed']);
@@ -192,7 +193,6 @@ final class ExecutionReviewerSelectionTest extends TestCase
         yield 'explicitly empty' => ['[]', 'select the manual profile'];
         yield 'unknown' => ['["correctness","nobody"]', 'unknown reviewer nobody'];
         yield 'duplicate' => ['["security","security"]', 'reviewer security more than once'];
-        yield 'not executable yet' => ['["simulated-user"]', 'cannot execute yet'];
         yield 'not a string' => ['["correctness",3]', 'review.reviewers[1] must be a reviewer id string'];
         yield 'object' => ['{"first":"correctness"}', 'must be a list of reviewer ids'];
         yield 'string' => ['"correctness"', 'must be a list of reviewer ids'];
@@ -236,17 +236,33 @@ final class ExecutionReviewerSelectionTest extends TestCase
         self::assertNotContains('independent-verification-review', array_map(static fn ($role): string => $role->id, $hardened->roles));
     }
 
-    public function testAPersistedPlanNamingAReviewerThatCannotRunIsRefused(): void
+    public function testASelectedSimulatedUserCompilesOneReadOnlyStageWhosePromptNamesItsSkillAndLimits(): void
     {
-        $this->bootstrap('{"review":{"reviewers":["security"]}}', 'standard');
+        $this->bootstrap('{"review":{"reviewers":["correctness","simulated-user"]}}', 'standard');
         self::assertSame([0, 0, 0, 0], $this->enterExits, $this->enterOutput);
-        $persisted = $this->persistedPlan();
-        $persisted['review_policy'] = ['reviewers' => ['simulated-user']];
-        file_put_contents((new ExecutionPlanStore($this->root))->path('SUB-1'), json_encode($persisted, JSON_THROW_ON_ERROR));
 
-        $this->expectException(RuntimeException::class);
-        $this->expectExceptionMessage('review_policy');
-        (new ExecutionPlanStore($this->root))->load('SUB-1');
+        $plan = (new ExecutionPlanStore($this->root))->load('SUB-1');
+        self::assertSame(['correctness', 'simulated-user'], $plan->reviewers);
+        $stages = array_values(array_filter($plan->stages, static fn (ExecutionStage $stage): bool => $stage->id === 'simulated-user-review'));
+        self::assertCount(1, $stages);
+        self::assertFalse($stages[0]->mayMutate);
+        self::assertSame(ExecutionContextPolicy::FRESH_REQUIRED, $stages[0]->contextPolicy);
+        self::assertEquals(['pass' => 'verify', 'changes_required' => 'build'], $stages[0]->transitions);
+
+        $this->submit(['--outcome', 'completed']);
+        file_put_contents($this->workspace . '/src/Foo.php', "<?php\nfinal class Foo { public int \$x = 1; }\n");
+        $this->submit(['--outcome', 'completed', '--context-id', 'ctx:build', '--auto-verify']);
+        $this->submit(['--outcome', 'pass', '--artifact', 'src/Foo.php', '--context-id', 'ctx:correctness']);
+        self::assertSame('simulated-user-review', $this->projection()->currentStageId);
+
+        $prompt = (new ExecutionGateway($this->root))->prepareStage('SUB-1', 'simulated-user-review')->prompt;
+        // The generic read-only line is still there; the lens must override it explicitly, not silently contradict it.
+        self::assertStringContainsString('Do not return blocked or fail only because you could not run it here.', $prompt);
+        self::assertStringContainsString('Reviewer: simulated-user. ', $prompt);
+        self::assertStringContainsString('Use the `simulated-user-testing` skill for this lens', $prompt);
+        foreach (['goal-only brief', 'isolated environment with synthetic data', 'changing nothing in the candidate', 'Submit `blocked` when this host cannot run or reach the software or the simulation is inconclusive, never `pass`', '`changes_required` only for a Contract defect', 'advisory usability notes as observations of a `pass`', 'does not apply to this lens: a simulation that exercised nothing is `blocked`', 'LLM-simulated', 'does not replace acceptance validation'] as $limit) {
+            self::assertStringContainsString($limit, $prompt);
+        }
     }
 
     public function testAHardenedPlanCannotCarryAReviewerSelection(): void
@@ -264,10 +280,16 @@ final class ExecutionReviewerSelectionTest extends TestCase
         (new ExecutionPlanStore($this->root))->load('SUB-1');
     }
 
-    public function testTheCatalogOnlyOffersReviewersWhoseGuidanceShips(): void
+    public function testSimulatedUserIsASelectableReadOnlyReviewerWithItsShippedSkill(): void
     {
-        self::assertNotContains('simulated-user', ReviewerCatalog::availableIds());
-        self::assertContains('simulated-user', ReviewerCatalog::ids());
+        self::assertContains('simulated-user', ReviewerCatalog::availableIds());
+        self::assertSame('simulated-user-testing', ReviewerCatalog::skill('simulated-user'));
+        $role = ReviewerCatalog::role('simulated-user');
+        self::assertSame('simulated-user-review', $role->id);
+        self::assertFalse($role->mayMutate, 'verify is a declared capability, not mutation authority.');
+        self::assertSame(['inspect', 'review', 'verify'], $role->requiredCapabilities);
+        self::assertFalse(ReviewerCatalog::isRequirable('simulated-user'), 'Advisory: selectable, never required.');
+        self::assertSame(array_values(array_diff(ReviewerCatalog::availableIds(), ['simulated-user'])), ReviewerCatalog::requirableIds());
         self::assertSame([], ReviewerCatalog::promptLines('builder'));
     }
 

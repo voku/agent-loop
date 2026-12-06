@@ -4,7 +4,7 @@
         "Read more about it at https://getcomposer.org/doc/01-basic-usage.md#installing-dependencies",
         "This file is @generated automatically"
     ],
-    "content-hash": "6620e3dce84a168d0edfa963c2ba36a5",
+    "content-hash": "ac9f7cd7568ba24b855f830e9ecd720c",
     "packages": [
         {
             "name": "doctrine/deprecations",
@@ -1397,16 +1397,16 @@
         },
         {
             "name": "voku/agent-skills",
-            "version": "v0.2.0",
+            "version": "v0.3.0",
             "source": {
                 "type": "git",
                 "url": "https://github.com/voku/agent-skills.git",
-                "reference": "2bdc9f039b88147ea439e2207f136df6df10a766"
+                "reference": "ce6e991d01ca74f21aeffbb16748a10a4018da93"
             },
             "dist": {
                 "type": "zip",
-                "url": "https://api.github.com/repos/voku/agent-skills/zipball/2bdc9f039b88147ea439e2207f136df6df10a766",
-                "reference": "2bdc9f039b88147ea439e2207f136df6df10a766",
+                "url": "https://api.github.com/repos/voku/agent-skills/zipball/ce6e991d01ca74f21aeffbb16748a10a4018da93",
+                "reference": "ce6e991d01ca74f21aeffbb16748a10a4018da93",
                 "shasum": ""
             },
             "type": "library",
@@ -1434,7 +1434,7 @@
                     "type": "github"
                 }
             ],
-            "time": "2026-12-02T12:14:06+00:00"
+            "time": "2026-12-06T16:41:16+00:00"
         },
         {
             "name": "voku/portable-ascii",

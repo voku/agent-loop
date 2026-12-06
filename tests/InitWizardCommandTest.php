@@ -556,9 +556,10 @@ final class InitWizardCommandTest extends TestCase
         $reviewers = $questions['review.reviewers'];
         self::assertSame(['preset', 'standard', 'not_configured'], [$reviewers['default'], $reviewers['recommended_profile'], $reviewers['current_source']]);
         self::assertSame(['surgical' => ['review'], 'standard' => ['correctness-review', 'blindspot-review']], $reviewers['preset_review_stages']);
-        self::assertNotContains('simulated-user', $reviewers['options'], 'Only executable reviewers are offered.');
+        self::assertContains('simulated-user', $reviewers['options'], 'An executable reviewer is offered; the recommended preset does not select it.');
         $required = $questions['review.required_reviewers'];
         self::assertSame([[], false], [$required['default'], $required['required']]);
+        self::assertNotContains('simulated-user', $required['options'], 'An advisory reviewer is never offered as required.');
 
         $recommended = $wizard->inspect(array_fill_keys(self::REVIEW_IDS, ['action' => 'recommended']));
         self::assertSame([], $recommended['changes'], 'The default budget and the presets are what an unconfigured project already runs.');
@@ -665,8 +666,8 @@ final class InitWizardCommandTest extends TestCase
         yield 'change without value' => [[], ['review.attention_every_changes_required' => ['action' => 'change']], 'review.attention_every_changes_required needs a value.'];
         yield 'empty reviewers' => [[], ['review.reviewers' => []], 'review.reviewers is empty'];
         yield 'unknown reviewer' => [[], ['review.reviewers' => ['correctness', 'typo']], 'review.reviewers names unknown reviewer typo'];
-        yield 'unavailable reviewer' => [[], ['review.reviewers' => ['simulated-user']], 'review.reviewers names reviewer simulated-user, which agent-loop cannot execute yet'];
         yield 'duplicate reviewer' => [[], ['review.reviewers' => ['correctness', 'correctness']], 'review.reviewers names reviewer correctness more than once'];
+        yield 'advisory required reviewer' => [[], ['review.required_reviewers' => ['simulated-user']], 'review.required_reviewers names reviewer simulated-user, which is advisory and cannot be required'];
         yield 'duplicate required reviewer' => [[], ['review.required_reviewers' => ['security', 'security']], 'review.required_reviewers names reviewer security more than once'];
         yield 'answered required reviewer omitted' => [[], ['review.reviewers' => ['correctness'], 'review.required_reviewers' => ['security']], 'review.reviewers omits required reviewer security'];
         yield 'configured required reviewer omitted' => [['review' => ['required_reviewers' => ['security']]], ['review.reviewers' => ['correctness', 'blindspot']], 'review.reviewers omits required reviewer security'];
