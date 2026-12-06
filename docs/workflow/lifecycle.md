@@ -83,7 +83,9 @@ The structured lifecycle result exposes the facts needed for routing:
 - `mutation_ready` — whether implementation work is currently authorized. It is
   never true while the next action is a human decision (`decision_required`, for
   example a pending execution Attention). While an execution Attention is
-  pending, a plain `finish` runs no validation and drafts no review report
+  pending, a plain `finish` runs no validation and drafts no review report; it
+  only re-renders `reviews/<task>.human.html` from reports an earlier `finish`
+  drafted, and a `fast_path` Run is not acknowledged or closed automatically
   (#1482). A validation
   failure that would first appear then is found only after the decision; a
   failure recorded before the Attention, and still current, outranks it.

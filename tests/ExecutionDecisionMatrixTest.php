@@ -144,6 +144,58 @@ final class ExecutionDecisionMatrixTest extends TestCase
     }
 
     /**
+     * A finish the host ran before the review asked its question already drafted the review reports. While the
+     * Attention is pending, a later finish only re-renders the disposable reviews/<task>.human.html from them; it
+     * writes nothing else.
+     */
+    public function testAFinishAfterAnEarlierReviewDraftOnlyReRendersTheHumanReview(): void
+    {
+        $attentionId = $this->reviewQuestion(inPlace: true, afterBuild: fn () => $this->frontDoor('finish'));
+        self::assertFileExists($this->root() . '/.agent-loop/recall/VER-1/reviews/VER-1.blindspots.json', 'the earlier finish drafted the review report');
+        $before = LifecycleCellFixture::snapshotOf($this->root());
+
+        $finish = $this->frontDoor('finish');
+
+        self::assertSame('decision_required', $finish['next_action_kind']);
+        self::assertSame($attentionId, $finish['human_decision']['subject']['attention_id'] ?? null);
+        self::assertSame([], $this->changedPaths($before, '#^\.agent-loop/recall/VER-1/reviews/VER-1\.human\.html$#'), 'finish writes nothing beyond the review presentation');
+    }
+
+    /**
+     * A fast_path finish acknowledges the review and closes Learning on its own once validation and the review pass.
+     * While an execution Attention is pending it must not: the human decides first (#1482). The earlier finish
+     * validated and drafted the review, then stopped at the fast-path scope check on a stray file, so only the
+     * pending Attention stands between the later finish and the automatic acknowledgement.
+     */
+    public function testAFastPathFinishDoesNotAcknowledgeOrCloseWhileAnAttentionIsPending(): void
+    {
+        $attentionId = $this->reviewQuestion(inPlace: true, tags: ['fast_path'], afterBuild: function (): void {
+            file_put_contents($this->root() . '/stray.txt', "x\n");
+            try {
+                $this->frontDoorExit('finish');
+            } finally {
+                unlink($this->root() . '/stray.txt');
+            }
+        });
+        $acknowledgement = $this->root() . '/.agent-loop/runs/VER-1/review-acknowledgement.json';
+        self::assertFileExists($this->root() . '/.agent-loop/recall/VER-1/reviews/VER-1.blindspots.json', 'the earlier finish drafted the review report');
+        self::assertFileDoesNotExist($acknowledgement);
+        $before = LifecycleCellFixture::snapshotOf($this->root());
+
+        $finish = $this->frontDoor('finish');
+
+        self::assertSame('decision_required', $finish['next_action_kind']);
+        self::assertSame($attentionId, $finish['human_decision']['subject']['attention_id'] ?? null);
+        self::assertFileDoesNotExist($acknowledgement, 'no automatic review acknowledgement while the Attention is pending');
+        self::assertSame([], $this->changedPaths($before, '#^\.agent-loop/recall/VER-1/reviews/VER-1\.human\.html$#'), 'and no Learning decision or other write');
+
+        // Once the human answers, the automatic acknowledgement works as before.
+        (new WorkflowHumanDecisionService($this->root()))->resolveAttention('VER-1', $attentionId, 'lars', 'Keep the approved scope.');
+        $this->frontDoor('finish');
+        self::assertFileExists($acknowledgement, 'finish acknowledges the review once the Attention is resolved');
+    }
+
+    /**
      * The human answers the review question with a response that needs a wider scope. The answer resumes the review
      * (the decision moves on), and the wider scope is a new Contract revision that again needs a human approval:
      * `enter` stops there without preparing a Run or touching the Run that exists.
@@ -255,11 +307,19 @@ final class ExecutionDecisionMatrixTest extends TestCase
         self::assertSame($before, LifecycleCellFixture::snapshotOf($this->root()));
     }
 
-    /** Reaches correctness-review with the standard profile and lets the review ask a question; returns the Attention id. */
-    private function reviewQuestion(): string
+    /**
+     * Reaches correctness-review with the standard profile and lets the review ask a question; returns the Attention id.
+     *
+     * @param list<string>  $tags        Contract tags, such as fast_path
+     * @param null|callable $afterBuild  host work between the build and pre-review validation, such as an early finish
+     */
+    private function reviewQuestion(bool $inPlace = false, array $tags = [], ?callable $afterBuild = null): string
     {
-        $this->run = new VerifyStageRunFixture();
-        $this->run->reachPreReviewWith("<?php\nfinal class Foo { public const int VALUE = 1; }\n", profile: ExecutionProfileName::STANDARD);
+        $this->run = new VerifyStageRunFixture($inPlace);
+        $this->run->reachPreReviewWith("<?php\nfinal class Foo { public const int VALUE = 1; }\n", profile: ExecutionProfileName::STANDARD, tags: $tags);
+        if ($afterBuild !== null) {
+            $afterBuild();
+        }
         $gateway = new ExecutionGateway($this->run->root);
         self::assertSame('correctness-review', $gateway->runDeterministicStage('VER-1', 'pre-review-validation', $this->run->workspace)->currentStageId);
         $candidate = $gateway->projection('VER-1')->candidateRevision;
@@ -316,6 +376,39 @@ final class ExecutionDecisionMatrixTest extends TestCase
     private function frontDoor(string $command): array
     {
         return $this->json(fn (): int => (new HostFrontDoorApplication($this->root()))->run($command, ['VER-1', '--format=json']));
+    }
+
+    /**
+     * The .agent-loop paths written, changed or removed since `$before`, except those matching `$allowed`.
+     *
+     * @param array<string, string> $before
+     * @return list<string>
+     */
+    private function changedPaths(array $before, string $allowed): array
+    {
+        $after = LifecycleCellFixture::snapshotOf($this->root());
+        $changed = array_keys(array_diff_assoc($after, $before) + array_diff_key($before, $after));
+
+        return array_values(array_filter($changed, static fn (string $path): bool => preg_match($allowed, $path) !== 1));
+    }
+
+    /** Runs a front door whose output may not be JSON (a refused fast-path finish) and returns its exit code. */
+    private function frontDoorExit(string $command): int
+    {
+        $level = ob_get_level();
+        $cwd = getcwd();
+        chdir($this->root());
+        ob_start();
+        try {
+            return (new HostFrontDoorApplication($this->root()))->run($command, ['VER-1', '--format=json']);
+        } finally {
+            while (ob_get_level() > $level) {
+                ob_end_clean();
+            }
+            if (is_string($cwd)) {
+                chdir($cwd);
+            }
+        }
     }
 
     /** @param list<string> $argv without the leading `agent-loop` */
