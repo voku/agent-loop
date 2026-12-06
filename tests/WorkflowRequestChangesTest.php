@@ -272,7 +272,7 @@ final class WorkflowRequestChangesTest extends TestCase
         [$exit] = $this->cli(['status', 'T-1', '--expect', 'retired']);
         self::assertSame(0, $exit);
 
-        foreach (['enter' => 0, 'finish' => 1] as $command => $expectedExit) {
+        foreach (['enter' => 0, 'finish' => 0] as $command => $expectedExit) {
             ob_start();
             try {
                 $exit = (new \voku\AgentLoop\Workflow\HostFrontDoorCommand($this->root))->run($command, ['T-1', '--format=json']);
@@ -282,7 +282,7 @@ final class WorkflowRequestChangesTest extends TestCase
             } finally {
                 ob_end_clean();
             }
-            // finish exits 0 only for a complete close; a retired task is terminal, not complete.
+            // A retired task is terminal: both exit 0 (#1482), and it is reported retired, never complete.
             self::assertSame($expectedExit, $exit, $command);
             self::assertSame('retired', $payload['manifest']['state'], $command);
             self::assertSame('none', $payload['next_action_kind'], $command);

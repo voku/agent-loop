@@ -205,6 +205,34 @@ final class CarriedRunContinuationTest extends TestCase
     }
 
     /**
+     * #1482: a pending execution Attention leaves an open Run in policy state incomplete, yet it is a human decision,
+     * so enter and finish exit 2 in JSON and text alike. A finish whose explicit option is refused while the decision
+     * is pending fails in both formats with that same exit 2. On 51872dd every one of these exited 1.
+     */
+    public function testAPendingAttentionOnAnOpenRunExitsTwoFromEnterAndFinishInJsonAndText(): void
+    {
+        $this->enteredAtBuild();
+        $this->pendingBuildAttention();
+
+        foreach (['enter', 'finish'] as $command) {
+            [$exit, $output] = $this->frontDoor($command, [self::TASK, '--format=json']);
+            $payload = $this->decode($output);
+            self::assertSame([2, 'decision_required', 'incomplete'], [$exit, $payload['next_action_kind'], $payload['manifest']['state']], $command . ' JSON');
+            [$exit, $output] = $this->frontDoor($command, [self::TASK]);
+            self::assertSame(2, $exit, $command . ' text: ' . $output);
+            self::assertStringContainsString('State: incomplete', $output, $command . ' text');
+        }
+
+        $refused = [self::TASK, '--learning', 'no_durable_learning', '--by', 'lars'];
+        [$exit, $output] = $this->frontDoor('finish', [...$refused, '--format=json']);
+        $payload = $this->decode($output);
+        self::assertSame(['finish.closeout_failed', 'decision_required'], [$payload['blockers'][0]['code'] ?? null, $payload['next_action_kind']], $output);
+        self::assertSame(2, $exit, 'a refused finish while the decision is pending exits 2 in JSON');
+        [$exit] = $this->frontDoor('finish', $refused);
+        self::assertSame(2, $exit, 'and in text, where the refusal is re-thrown');
+    }
+
+    /**
      * The anchor revision no longer pins the Contract scope once a carried revision continues the Run, so an
      * Attention card a human reviewed before the carry is stale; the refreshed card resolves.
      */
@@ -221,8 +249,8 @@ final class CarriedRunContinuationTest extends TestCase
 
         $this->planJson('--add-scope', 'tests/FooTest.php');
         // The continued Run still waits on the human (#1482): enter reports the decision, is not mutation-ready
-        // and exits 1, the same exit an unapproved revision gives; hosts route on next_action_kind.
-        $entered = $this->enterJson(1);
+        // and exits 2, the exit of every pending human decision; hosts route on next_action_kind.
+        $entered = $this->enterJson(2);
         self::assertSame('continued', $entered['run_transition']);
         self::assertSame('decision_required', $entered['next_action_kind']);
         self::assertFalse($entered['mutation_ready']);
@@ -1372,6 +1400,25 @@ final class CarriedRunContinuationTest extends TestCase
         self::assertSame(0, $exit, $output);
 
         return $this->decode($output);
+    }
+
+    /**
+     * Runs a front-door command in-process; returns its exit code and standard output.
+     *
+     * @param list<string> $arguments
+     * @return array{0: int, 1: string}
+     */
+    private function frontDoor(string $command, array $arguments): array
+    {
+        ob_start();
+        try {
+            $exit = (new HostFrontDoorCommand($this->root))->run($command, $arguments);
+            $output = (string) ob_get_contents();
+        } finally {
+            ob_end_clean();
+        }
+
+        return [$exit, $output];
     }
 
     /** @return array<string, mixed> */

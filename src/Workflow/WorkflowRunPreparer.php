@@ -6,6 +6,7 @@ namespace voku\AgentLoop\Workflow;
 
 use Closure;
 use RuntimeException;
+use voku\AgentLoop\Execution\ExecutionPlanStore;
 use voku\AgentLoop\Map\ProjectMapBuilder;
 use voku\AgentLoop\PathResolver;
 use voku\AgentLoop\ProjectLayout;
@@ -184,6 +185,9 @@ final readonly class WorkflowRunPreparer
         // not carry the Run's approval unchanged) before a Session exists for it, so a retried enter repeats
         // the same refusal instead of finding a Session the refusal left behind.
         $runs->assertMayPrepare($contract);
+        // Likewise refuse an execution plan that cannot be resolved (no Git base commit, an invalid review policy)
+        // before the Session and Run exist, instead of after they were written (#1482).
+        (new ExecutionPlanStore($this->rootPath))->assertPreparable($contract);
         $previous = $runs->find($contract->taskId);
         $session = $this->prepareSession($contract);
         $run = $runs->prepare($contract, $session, $learningRoot);

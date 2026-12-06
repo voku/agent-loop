@@ -58,7 +58,7 @@ final class HostHumanDecisionProjectionTest extends TestCase
         $result = $this->runBinary(['enter', 'DECISION-1', '--format=json']);
         $payload = $this->json($result['stdout']);
 
-        self::assertSame(1, $result['exit'], $result['stderr']);
+        self::assertSame(2, $result['exit'], $result['stderr']);
         self::assertSame('decision_required', $payload['next_action_kind'] ?? null);
         self::assertSame('contract_approval', $payload['human_decision']['type'] ?? null);
         self::assertSame('human_required', $payload['human_decision']['authority'] ?? null);
@@ -96,7 +96,7 @@ final class HostHumanDecisionProjectionTest extends TestCase
             $payload['human_decision']['subject']['operating_prompt_manifest'] ?? null,
         );
         $text = $this->runBinary(['enter', 'DECISION-1']);
-        self::assertSame(1, $text['exit'], $text['stderr']);
+        self::assertSame(2, $text['exit'], $text['stderr']);
         self::assertStringContainsString('Operating prompt manifest:', $text['stdout']);
         self::assertStringContainsString('skills/operational-prompting/operating-prompts.json', $text['stdout']);
         self::assertStringContainsString('blind-spot-analysis {"mode":"before-implementation"}', $text['stdout']);
@@ -123,7 +123,7 @@ final class HostHumanDecisionProjectionTest extends TestCase
 
         $result = $this->runBinary(['enter', 'DECISION-DE']);
 
-        self::assertSame(1, $result['exit'], $result['stderr']);
+        self::assertSame(2, $result['exit'], $result['stderr']);
         self::assertStringContainsString('Entscheidung erforderlich: Contract-Freigabe', $result['stdout']);
         self::assertStringContainsString('Ziel:', $result['stdout']);
         self::assertStringContainsString('Ausgeschlossen:', $result['stdout']);
@@ -160,7 +160,7 @@ final class HostHumanDecisionProjectionTest extends TestCase
         $json = $this->runBinary(['enter', 'DECISION-REVISION', '--format=json']);
         $payload = $this->json($json['stdout']);
         $delta = $payload['human_decision']['subject']['revision_delta'] ?? null;
-        self::assertSame(1, $json['exit'], $json['stderr']);
+        self::assertSame(2, $json['exit'], $json['stderr']);
         self::assertSame(1, $delta['from_revision'] ?? null);
         self::assertSame(2, $delta['to_revision'] ?? null);
         self::assertSame('project-owner', $delta['previous_approved_by'] ?? null);
@@ -171,7 +171,7 @@ final class HostHumanDecisionProjectionTest extends TestCase
 
         $text = $this->runBinary(['enter', 'DECISION-REVISION']);
 
-        self::assertSame(1, $text['exit'], $text['stderr']);
+        self::assertSame(2, $text['exit'], $text['stderr']);
         self::assertStringContainsString('Changes since revision 1 (new revision 2):', $text['stdout']);
         self::assertStringContainsString('Previous revision approved by: project-owner', $text['stdout']);
         self::assertStringContainsString('Previous goal: Keep the original goal.', $text['stdout']);
@@ -213,7 +213,7 @@ final class HostHumanDecisionProjectionTest extends TestCase
         $payload = $this->json($result['stdout']);
         $delta = $payload['human_decision']['subject']['revision_delta'] ?? null;
 
-        self::assertSame(1, $result['exit'], $result['stderr']);
+        self::assertSame(2, $result['exit'], $result['stderr']);
         self::assertSame(1, $delta['from_revision'] ?? null);
         self::assertSame(3, $delta['to_revision'] ?? null);
         self::assertSame('project-owner', $delta['previous_approved_by'] ?? null);
@@ -221,7 +221,7 @@ final class HostHumanDecisionProjectionTest extends TestCase
         self::assertSame(['src/B.php', 'tests/CTest.php'], $delta['lists']['Scope']['added'] ?? null);
 
         $text = $this->runBinary(['enter', 'DECISION-MULTI']);
-        self::assertSame(1, $text['exit'], $text['stderr']);
+        self::assertSame(2, $text['exit'], $text['stderr']);
         self::assertStringContainsString('Changes since revision 1 (new revision 3):', $text['stdout']);
     }
 
@@ -255,7 +255,7 @@ final class HostHumanDecisionProjectionTest extends TestCase
 
         $json = $this->runBinary(['enter', $taskId, '--format=json']);
         $delta = $this->json($json['stdout'])['human_decision']['subject']['revision_delta'] ?? null;
-        self::assertSame(1, $json['exit'], $json['stderr']);
+        self::assertSame(2, $json['exit'], $json['stderr']);
         self::assertSame(['new-anchor'], $delta['lists']['Behavior anchors']['added'] ?? null);
         self::assertSame(['old-anchor'], $delta['lists']['Behavior anchors']['removed'] ?? null);
         self::assertSame(['prompts/new.json'], $delta['lists']['Operating prompt manifest']['added'] ?? null);
@@ -265,7 +265,7 @@ final class HostHumanDecisionProjectionTest extends TestCase
         self::assertFalse($delta['empty'] ?? true);
 
         $text = $this->runBinary(['enter', $taskId]);
-        self::assertSame(1, $text['exit'], $text['stderr']);
+        self::assertSame(2, $text['exit'], $text['stderr']);
         self::assertStringContainsString('Operating prompts:', $text['stdout']);
         self::assertStringContainsString('+ safety-check {"mode":"after"}', $text['stdout']);
         self::assertStringContainsString('- safety-check {"mode":"before"}', $text['stdout']);
@@ -305,13 +305,13 @@ final class HostHumanDecisionProjectionTest extends TestCase
 
         $json = $this->runBinary(['enter', $taskId, '--format=json']);
         $delta = $this->json($json['stdout'])['human_decision']['subject']['revision_delta'] ?? null;
-        self::assertSame(1, $json['exit'], $json['stderr']);
+        self::assertSame(2, $json['exit'], $json['stderr']);
         self::assertSame(['audit -> lint'], $delta['lists']['Operating prompt order']['added'] ?? null);
         self::assertSame(['lint -> audit'], $delta['lists']['Operating prompt order']['removed'] ?? null);
         self::assertFalse($delta['empty'] ?? true);
 
         $text = $this->runBinary(['enter', $taskId]);
-        self::assertSame(1, $text['exit'], $text['stderr']);
+        self::assertSame(2, $text['exit'], $text['stderr']);
         self::assertStringContainsString('Operating prompt order:', $text['stdout']);
         self::assertStringContainsString('+ audit -> lint', $text['stdout']);
         self::assertStringContainsString('- lint -> audit', $text['stdout']);
@@ -353,13 +353,13 @@ final class HostHumanDecisionProjectionTest extends TestCase
 
         $json = $this->runBinary(['enter', $taskId, '--format=json']);
         $delta = $this->json($json['stdout'])['human_decision']['subject']['revision_delta'] ?? null;
-        self::assertSame(1, $json['exit'], $json['stderr']);
+        self::assertSame(2, $json['exit'], $json['stderr']);
         self::assertSame(['scan'], $delta['lists']['Operating prompts']['added'] ?? null);
         self::assertSame(['audit -> lint -> scan'], $delta['lists']['Operating prompt order']['added'] ?? null);
         self::assertSame(['lint -> audit'], $delta['lists']['Operating prompt order']['removed'] ?? null);
 
         $text = $this->runBinary(['enter', $taskId]);
-        self::assertSame(1, $text['exit'], $text['stderr']);
+        self::assertSame(2, $text['exit'], $text['stderr']);
         self::assertStringContainsString('Operating prompt order:', $text['stdout']);
         self::assertStringContainsString('+ audit -> lint -> scan', $text['stdout']);
     }
@@ -392,7 +392,7 @@ final class HostHumanDecisionProjectionTest extends TestCase
         $payload = $this->json($result['stdout']);
         $delta = $payload['human_decision']['subject']['revision_delta'] ?? null;
 
-        self::assertSame(1, $result['exit'], $result['stderr']);
+        self::assertSame(2, $result['exit'], $result['stderr']);
         self::assertSame(2, $delta['from_revision'] ?? null);
         self::assertSame(3, $delta['to_revision'] ?? null);
         self::assertSame('second-owner', $delta['previous_approved_by'] ?? null);
@@ -440,7 +440,7 @@ final class HostHumanDecisionProjectionTest extends TestCase
         $payload = $this->json($result['stdout']);
         $delta = $payload['human_decision']['subject']['revision_delta'] ?? null;
 
-        self::assertSame(1, $result['exit'], $result['stderr']);
+        self::assertSame(2, $result['exit'], $result['stderr']);
         self::assertSame(1, $delta['from_revision'] ?? null);
         self::assertSame(3, $delta['to_revision'] ?? null);
         self::assertTrue($delta['previous_was_approved'] ?? false);
@@ -474,7 +474,7 @@ final class HostHumanDecisionProjectionTest extends TestCase
         $result = $this->runBinary(['enter', $taskId, '--format=json']);
         $delta = $this->json($result['stdout'])['human_decision']['subject']['revision_delta'] ?? null;
 
-        self::assertSame(1, $result['exit'], $result['stderr']);
+        self::assertSame(2, $result['exit'], $result['stderr']);
         self::assertSame(1, $delta['from_revision'] ?? null);
         self::assertFalse($delta['previous_was_approved'] ?? true);
         self::assertNull($delta['previous_approved_by'] ?? null);
@@ -483,7 +483,7 @@ final class HostHumanDecisionProjectionTest extends TestCase
         self::assertSame(['src/B.php'], $delta['lists']['Scope']['added'] ?? null);
 
         $text = $this->runBinary(['enter', $taskId]);
-        self::assertSame(1, $text['exit'], $text['stderr']);
+        self::assertSame(2, $text['exit'], $text['stderr']);
         self::assertStringNotContainsString('Previous revision approved by:', $text['stdout']);
     }
 
@@ -498,7 +498,7 @@ final class HostHumanDecisionProjectionTest extends TestCase
         $payload = $this->json($result['stdout']);
         $delta = $payload['human_decision']['subject']['revision_delta'] ?? null;
 
-        self::assertSame(1, $result['exit'], $result['stderr']);
+        self::assertSame(2, $result['exit'], $result['stderr']);
         self::assertSame(2, $delta['from_revision'] ?? null);
         self::assertSame(3, $delta['to_revision'] ?? null);
         self::assertFalse($delta['previous_was_approved'] ?? true);
@@ -532,7 +532,7 @@ final class HostHumanDecisionProjectionTest extends TestCase
 
         $result = $this->runBinary(['enter', 'DECISION-HTML']);
 
-        self::assertSame(1, $result['exit'], $result['stderr']);
+        self::assertSame(2, $result['exit'], $result['stderr']);
         self::assertStringContainsString(
             'Decision overview in agent-ui: http://localhost:8123/task/DECISION-HTML',
             $result['stdout'],
@@ -568,7 +568,7 @@ final class HostHumanDecisionProjectionTest extends TestCase
 
         $result = $this->runBinary(['enter', 'DECISION-DE-HTML']);
 
-        self::assertSame(1, $result['exit'], $result['stderr']);
+        self::assertSame(2, $result['exit'], $result['stderr']);
         self::assertStringContainsString('Entscheidung erforderlich: Contract-Freigabe', $result['stdout']);
         self::assertStringContainsString('die CLI zeigt die Übersicht auf Deutsch', $result['stdout']);
         self::assertStringContainsString('Optionale englische agent-ui-Ansicht: http://localhost:8123/task/DECISION-DE-HTML', $result['stdout']);
@@ -588,7 +588,7 @@ final class HostHumanDecisionProjectionTest extends TestCase
 
         $result = $this->runBinary(['enter', 'DECISION-FALLBACK']);
 
-        self::assertSame(1, $result['exit'], $result['stderr']);
+        self::assertSame(2, $result['exit'], $result['stderr']);
         self::assertStringContainsString('Decision required: Contract approval', $result['stdout']);
         self::assertStringContainsString('agent-ui is unavailable; the full decision overview is shown in the CLI.', $result['stdout']);
         self::assertStringContainsString('Request changes:', $result['stdout']);
@@ -619,7 +619,7 @@ final class HostHumanDecisionProjectionTest extends TestCase
         );
 
         $result = $this->runBinary(['enter', 'DECISION-START']);
-        self::assertSame(1, $result['exit'], $result['stderr']);
+        self::assertSame(2, $result['exit'], $result['stderr']);
         self::assertStringContainsString('Decision required: Contract approval', $result['stdout']);
         self::assertStringContainsString('agent-ui is unavailable; the full decision overview is shown in the CLI.', $result['stdout']);
         self::assertStringContainsString('Start agent-ui manually: ', $result['stdout']);

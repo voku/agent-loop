@@ -62,10 +62,10 @@ final class LifecycleDecisionMatrixTest extends TestCase
         $blockedChanges = [['state' => 'blocked', 'exit' => 2, 'kind' => 'command_template', 'action' => $replan], ['exit' => 2, 'ready' => false, 'prepares' => false, 'decision' => null]];
         $successor = [['state' => 'incomplete', 'exit' => 0, 'kind' => 'command', 'action' => $enter], $prepares];
 
-        yield 'no Run x candidate' => ['none/first candidate', false, ['state' => 'incomplete', 'exit' => 0, 'kind' => 'decision_required', 'action' => $approve(1)], ['exit' => 1, 'ready' => false, 'prepares' => false, 'decision' => 'contract_approval']];
+        yield 'no Run x candidate' => ['none/first candidate', false, ['state' => 'incomplete', 'exit' => 0, 'kind' => 'decision_required', 'action' => $approve(1)], ['exit' => 2, 'ready' => false, 'prepares' => false, 'decision' => 'contract_approval']];
         yield 'no Run x approved' => ['none/approved', false, ['state' => 'incomplete', 'exit' => 0, 'kind' => 'command', 'action' => $enter], $prepares];
         yield 'no Run x changes requested' => ['none/first change request', false, ['state' => 'incomplete', 'exit' => 0, 'kind' => 'command_template', 'action' => $replan], ['exit' => 1, 'ready' => false, 'prepares' => false, 'decision' => null]];
-        yield 'no Run x rejected' => ['none/first rejected', false, ['state' => 'incomplete', 'exit' => 0, 'kind' => 'decision_required', 'action' => $replanRejected(1)], ['exit' => 1, 'ready' => false, 'prepares' => false, 'decision' => 'contract_rejection']];
+        yield 'no Run x rejected' => ['none/first rejected', false, ['state' => 'incomplete', 'exit' => 0, 'kind' => 'decision_required', 'action' => $replanRejected(1)], ['exit' => 2, 'ready' => false, 'prepares' => false, 'decision' => 'contract_rejection']];
         yield 'no Run x retired revision' => ['none/first retired', false, $none, $nothing];
         yield 'open Run x approved' => ['none/approved', true, ['state' => 'incomplete', 'exit' => 0, 'kind' => 'host_work', 'action' => self::HOST_WORK], ['exit' => 0, 'ready' => true, 'prepares' => false, 'decision' => null]];
         yield 'open Run x candidate after approved' => ['open older/candidate', false, ...$blockedApproval];
