@@ -156,8 +156,8 @@ final class ExecutionPlanCompatibilityTest extends TestCase
         yield 'map instead of list' => [['pre_review' => ['a' => 'composer ci:fast'], 'acceptance' => ['composer ci']]];
     }
 
-    #[DataProvider('malformedPolicies')]
     /** @param array<mixed>|string $policy */
+    #[DataProvider('malformedPolicies')]
     public function testMalformedValidationPolicyIsRefused(array|string $policy): void
     {
         $payload = $this->resolve(ExecutionProfile::firstParty(ExecutionProfileName::STANDARD), self::POLICY)->toArray();
