@@ -66,12 +66,12 @@ final class LifecycleDecisionMatrixTest extends TestCase
         yield 'no Run x approved' => ['none/approved', false, ['state' => 'incomplete', 'exit' => 0, 'kind' => 'command', 'action' => $enter], $prepares];
         yield 'no Run x changes requested' => ['none/first change request', false, ['state' => 'incomplete', 'exit' => 0, 'kind' => 'command_template', 'action' => $replan], ['exit' => 1, 'ready' => false, 'prepares' => false, 'decision' => null]];
         yield 'no Run x rejected' => ['none/first rejected', false, ['state' => 'incomplete', 'exit' => 0, 'kind' => 'decision_required', 'action' => $replanRejected(1)], ['exit' => 1, 'ready' => false, 'prepares' => false, 'decision' => 'contract_rejection']];
-        yield 'no Run x retired revision' => ['none/retired', false, $none, $nothing];
+        yield 'no Run x retired revision' => ['none/first retired', false, $none, $nothing];
         yield 'open Run x approved' => ['none/approved', true, ['state' => 'incomplete', 'exit' => 0, 'kind' => 'host_work', 'action' => self::HOST_WORK], ['exit' => 0, 'ready' => true, 'prepares' => false, 'decision' => null]];
         yield 'open Run x candidate after approved' => ['open older/candidate', false, ...$blockedApproval];
         yield 'open Run x rejected follow-up revision' => ['open older/rejected', false, ...$blockedRejection];
         yield 'ready-to-close Run x approved' => ['ready_to_close/approved', false, ['state' => 'ready_to_close', 'exit' => 0, 'kind' => 'command', 'action' => 'agent-loop finish KAN-1482'], $nothing];
-        yield 'closed Run x approved' => ['closed/approved', false, ['state' => 'complete', 'exit' => 0, 'kind' => 'none', 'action' => 'none'], $nothing];
+        yield 'closed Run x approved' => ['closed (card archived)/approved', false, ['state' => 'complete', 'exit' => 0, 'kind' => 'none', 'action' => 'none'], $nothing];
         yield 'open Run x changes requested on the follow-up revision' => ['open older/change request', false, ...$blockedChanges];
         yield 'open Run x approved follow-up revision (the successor replaces the superseded Run)' => ['open older/approved', false, ...$successor];
         yield 'open Run x retired follow-up revision' => ['open older/retired', false, $none, $nothing];

@@ -79,6 +79,10 @@ final class LifecycleCellFixture
                 'first candidate' => null,
                 'first change request' => $service->requestContractChanges(self::TASK, self::ACTOR, 1, 'Narrow it.'),
                 'first rejected' => $service->rejectContract(self::TASK, self::ACTOR, 1, 'Not this.'),
+                'first retired' => [
+                    $service->rejectContract(self::TASK, self::ACTOR, 1, 'Not this.'),
+                    $service->retireRejectedContract(self::TASK, 1, 'abandoned', 'Ends here.', self::ACTOR),
+                ],
                 default => throw new RuntimeException('Unknown Contract state ' . $revision),
             };
 
@@ -91,6 +95,8 @@ final class LifecycleCellFixture
             'open (Session done)' => $fixture->sessionDoneWithoutReceipt(),
             'ready_to_close', 'ready_to_close older' => $fixture->readyToClose(),
             'closed', 'closed older' => $fixture->closed(),
+            // The card stays archived as completed, as finish leaves it when it closes the Run.
+            'closed (card archived)' => $fixture->closed(restoreCard: false),
             'retired', 'retired older' => $fixture->retiredRun(),
             default => throw new RuntimeException('Unknown Run state ' . $run),
         };
@@ -326,15 +332,20 @@ final class LifecycleCellFixture
         $service->recordLearning(self::TASK, 'no_durable_learning', self::ACTOR, 'Nothing reusable from this fixture.');
     }
 
-    /** A Run closed by `workflow close`, which archives its card as completed; the card is restored for later revisions. */
-    public function closed(): void
+    /**
+     * A Run closed by `workflow close`, which archives its card as completed; unless $restoreCard is false, the card is
+     * restored for later revisions.
+     */
+    public function closed(bool $restoreCard = true): void
     {
         $this->readyToClose();
         $outcome = (new WorkflowCloseCommand($this->root))->close(self::TASK, null, null)['outcome'];
         if ($outcome !== 'closed') {
             throw new RuntimeException('The fixture Run did not close: ' . $outcome);
         }
-        $this->board(['restore', self::TASK]);
+        if ($restoreCard) {
+            $this->board(['restore', self::TASK]);
+        }
     }
 
     /** An open Run that a human retired as abandoned through the owner service. */
