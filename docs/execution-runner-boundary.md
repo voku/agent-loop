@@ -446,6 +446,21 @@ such a Run's repair build opens another Attention, the owner restores the prior
 review response only when the persisted review result, attempt, plan binding,
 and changes-required route all match.
 
+A project may also select and order the reviewers of surgical and standard
+plans with `review.reviewers` in `.agent-loop/init.json`: an ordered,
+non-empty list of `ReviewerCatalog` ids (`correctness`, `blindspot`,
+`architecture`, `security`, `performance`, `independent-verification`). It is
+read from the config committed at the Contract base commit and compiled into
+the plan's stages: after pre-review validation, one read-only,
+`fresh_required` review stage per reviewer in the listed order, each returning
+to build on `CHANGES_REQUIRED`, the last passing to verify. The plan freezes
+the selection as `review_policy.reviewers` and is refused on load if it does not
+name exactly its review stages in order. Absent keeps the profile's reviewers;
+an empty list, unknown, duplicate or not yet executable reviewers
+(`simulated-user`) refuse plan preparation with `REVIEW_POLICY_INVALID`.
+Hardened keeps its fixed chain and manual reads neither key. A selected
+reviewer's stage prompt names its lens and the skill that carries it.
+
 A candidate workspace may hold commits on top of the governed base: the
 candidate is the workspace's files laid over the base, so committed and
 uncommitted work are the same candidate. A HEAD that does not descend from the

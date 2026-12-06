@@ -116,6 +116,44 @@ final class InitReviewPolicySettingsTest extends TestCase
         yield 'json list' => ['[]', 'not a JSON object'];
     }
 
+    public function testAbsentReviewersKeepTheProfilesAndASelectionIsReturnedInOrder(): void
+    {
+        $settings = new InitReviewPolicySettings($this->root);
+        $budgetOnly = $this->commitConfig('{"review":{"attention_every_changes_required":2}}');
+        self::assertNull($settings->committedReviewers($budgetOnly));
+        self::assertSame(InitReviewPolicySettings::SOURCE_DEFAULT, $settings->effective($budgetOnly)['reviewers_source']);
+
+        $selected = $this->commitConfig('{"review":{"reviewers":["performance","security","correctness"]}}');
+        self::assertSame(['performance', 'security', 'correctness'], $settings->committedReviewers($selected));
+        self::assertNull($settings->committedAttentionInterval($selected), 'Selecting reviewers configures no budget.');
+        $effective = $settings->effective($selected);
+        self::assertSame(['performance', 'security', 'correctness'], $effective['reviewers']);
+        self::assertSame(InitReviewPolicySettings::SOURCE_COMMITTED, $effective['reviewers_source']);
+        self::assertSame(InitReviewPolicySettings::SOURCE_DEFAULT, $effective['source']);
+        self::assertSame(['surgical', 'standard'], $effective['reviewers_apply_to_profiles']);
+        self::assertNotContains('simulated-user', $effective['available_reviewers']);
+    }
+
+    public function testAnExplicitlyEmptyReviewerListIsRefusedNotTreatedAsAbsent(): void
+    {
+        $commit = $this->commitConfig('{"review":{"reviewers":[]}}');
+        $effective = (new InitReviewPolicySettings($this->root))->effective($commit);
+
+        self::assertNull($effective['reviewers']);
+        self::assertSame(InitReviewPolicySettings::SOURCE_COMMITTED, $effective['reviewers_source']);
+        self::assertStringContainsString('review.reviewers is empty', (string) $effective['error']);
+        self::assertStringContainsString('select the manual profile', (string) $effective['error']);
+    }
+
+    public function testAnUntrustedReviewerIdIsNotEchoedRaw(): void
+    {
+        $commit = $this->commitConfig('{"review":{"reviewers":["\u001b[31mevil"]}}');
+
+        $this->expectException(RuntimeException::class);
+        $this->expectExceptionMessageMatches('/unknown reviewer (?!\x1b)/');
+        (new InitReviewPolicySettings($this->root))->committedReviewers($commit);
+    }
+
     public function testAMissingConfigIsNotConfusedWithAnEmptyOne(): void
     {
         file_put_contents($this->root . '/README.md', "x\n");

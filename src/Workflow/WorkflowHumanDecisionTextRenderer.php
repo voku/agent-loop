@@ -194,8 +194,9 @@ final readonly class WorkflowHumanDecisionTextRenderer
     }
 
     /**
-     * The review budget a plan prepared for this revision freezes. Printed only when the project configured one or its
-     * committed value is invalid, so a project on the default sees no change; the JSON card always carries it.
+     * The review policy a plan prepared for this revision freezes: budget and reviewer selection. Printed only when the
+     * project configured one or its committed section is invalid, so a project on the defaults sees no change; the JSON
+     * card always carries it.
      *
      * @param list<string> $lines
      * @param array<mixed> $budget
@@ -203,38 +204,43 @@ final readonly class WorkflowHumanDecisionTextRenderer
     private function appendReviewBudget(array &$lines, array $budget, bool $german): void
     {
         $error = $budget['error'] ?? null;
-        $every = $budget['attention_every_changes_required'] ?? null;
-        if (!is_string($error) && ($budget['source'] ?? null) !== InitReviewPolicySettings::SOURCE_COMMITTED) {
-            return;
-        }
-        // The profile is chosen after approval, so the card states where the budget applies instead of guessing it.
+        // The profile is chosen after approval, so the card states where the policy applies instead of guessing it.
         $scope = $german
             ? 'gilt für surgical, standard und hardened; manual hat keine Review-Stages und liest es nicht'
             : 'applies to surgical, standard and hardened; manual has no review stages and does not read it';
         if (is_string($error)) {
             $lines[] = sprintf(
                 $german
-                    ? 'Review-Budget: ungültig (%s); enter bereitet für diese Profile keinen Ausführungsplan vor: %s'
-                    : 'Review budget: invalid (%s); enter prepares no execution plan for those profiles: %s',
+                    ? 'Review-Policy: ungültig (%s); enter bereitet für diese Profile keinen Ausführungsplan vor: %s'
+                    : 'Review policy: invalid (%s); enter prepares no execution plan for those profiles: %s',
                 $scope,
                 $error,
             );
 
             return;
         }
-        if (!is_int($every)) {
-            return;
+        $every = $budget['attention_every_changes_required'] ?? null;
+        if (($budget['source'] ?? null) === InitReviewPolicySettings::SOURCE_COMMITTED && is_int($every)) {
+            $allowed = is_array($budget['allowed'] ?? null) ? $budget['allowed'] : [];
+            $lines[] = sprintf(
+                $german
+                    ? 'Review-Budget: menschliche Attention nach je %d changes_required-Ergebnissen (review.attention_every_changes_required im Basis-Commit des Contracts; erlaubt %d-%d; nie automatisch bestanden; %s)'
+                    : 'Review budget: human Attention after every %d changes_required results (review.attention_every_changes_required committed at the Contract base commit; allowed %d-%d; never an automatic pass; %s)',
+                $every,
+                is_int($allowed['min'] ?? null) ? $allowed['min'] : InitReviewPolicySettings::MIN,
+                is_int($allowed['max'] ?? null) ? $allowed['max'] : InitReviewPolicySettings::MAX,
+                $scope,
+            );
         }
-        $allowed = is_array($budget['allowed'] ?? null) ? $budget['allowed'] : [];
-        $lines[] = sprintf(
-            $german
-                ? 'Review-Budget: menschliche Attention nach je %d changes_required-Ergebnissen (review.attention_every_changes_required im Basis-Commit des Contracts; erlaubt %d-%d; nie automatisch bestanden; %s)'
-                : 'Review budget: human Attention after every %d changes_required results (review.attention_every_changes_required committed at the Contract base commit; allowed %d-%d; never an automatic pass; %s)',
-            $every,
-            is_int($allowed['min'] ?? null) ? $allowed['min'] : InitReviewPolicySettings::MIN,
-            is_int($allowed['max'] ?? null) ? $allowed['max'] : InitReviewPolicySettings::MAX,
-            $scope,
-        );
+        $reviewers = $budget['reviewers'] ?? null;
+        if (($budget['reviewers_source'] ?? null) === InitReviewPolicySettings::SOURCE_COMMITTED && is_array($reviewers) && $reviewers !== []) {
+            $lines[] = sprintf(
+                $german
+                    ? 'Reviewer: %s, in dieser Reihenfolge (review.reviewers im Basis-Commit des Contracts; ersetzt die Review-Stages von surgical und standard; hardened behält seine feste Kette; manual hat keine Review-Stages)'
+                    : 'Reviewers: %s, in this order (review.reviewers committed at the Contract base commit; replaces the review stages of surgical and standard; hardened keeps its fixed chain; manual has no review stages)',
+                implode(', ', array_map(static fn (mixed $id): string => is_string($id) ? $id : '?', $reviewers)),
+            );
+        }
     }
 
     /**

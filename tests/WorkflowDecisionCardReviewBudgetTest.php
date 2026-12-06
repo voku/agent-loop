@@ -58,8 +58,13 @@ final class WorkflowDecisionCardReviewBudgetTest extends TestCase
             'allowed' => ['min' => 1, 'max' => 10],
             'default' => 3,
             'applies_to_profiles' => ['surgical', 'standard', 'hardened'],
+            'reviewers' => null,
+            'reviewers_source' => 'default',
+            'reviewers_apply_to_profiles' => ['surgical', 'standard'],
+            'available_reviewers' => ['correctness', 'blindspot', 'architecture', 'security', 'performance', 'independent-verification'],
             'error' => null,
         ], $card['subject']['review_budget']);
+        self::assertStringNotContainsString('Reviewers:', $this->text());
         // The text view stays as it was for a project on the default budget.
         self::assertStringNotContainsString('Review budget', $this->text());
     }
@@ -84,7 +89,7 @@ final class WorkflowDecisionCardReviewBudgetTest extends TestCase
 
         self::assertNull($card['subject']['review_budget']['attention_every_changes_required']);
         self::assertStringContainsString('REVIEW_POLICY_INVALID', (string) $card['subject']['review_budget']['error']);
-        self::assertStringContainsString('Review budget: invalid (applies to surgical, standard and hardened; manual has no review stages and does not read it); enter prepares no execution plan for those profiles: REVIEW_POLICY_INVALID', $this->text());
+        self::assertStringContainsString('Review policy: invalid (applies to surgical, standard and hardened; manual has no review stages and does not read it); enter prepares no execution plan for those profiles: REVIEW_POLICY_INVALID', $this->text());
     }
 
     public function testAManualRunNeitherReadsNorFreezesTheConfiguredBudget(): void

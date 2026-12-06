@@ -2159,6 +2159,8 @@ final readonly class ExecutionGateway
             'Mutation allowed: ' . ($stage->mayMutate ? 'yes' : 'no'),
             'Context policy: ' . $stage->contextPolicy->value,
             'Context identity required: ' . ($plan->requiresContextId($stage->id) ? 'yes' : 'no'),
+            // Only a plan compiled from the project's reviewer selection names the lens, so other prompts keep their bytes.
+            ...($plan->reviewers !== null && $stage->roleId !== null ? ReviewerCatalog::promptLines($stage->roleId) : []),
             '',
             'Goal: ' . $contract->goal,
             'Allowed scope: ' . implode(', ', $contract->scope),

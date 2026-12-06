@@ -19,6 +19,8 @@ final readonly class ExecutionPlan
      * @param int|null $reviewAttentionInterval the project's review budget frozen when the plan was prepared; null when the
      *                                          project configured none (and for every plan written before #1511), which
      *                                          means ExecutionStateStore::MAX_REVIEW_ROUNDS and keeps the payload unchanged
+     * @param non-empty-list<string>|null $reviewers the project's reviewer selection the review stages were compiled from;
+     *                                               null when the profile's own reviewers apply (payload unchanged)
      */
     public function __construct(
         public string $taskId,
@@ -31,6 +33,7 @@ final readonly class ExecutionPlan
         public array $stages,
         public string $preparedAt,
         public ?int $reviewAttentionInterval = null,
+        public ?array $reviewers = null,
     ) {
         if ($this->reviewAttentionInterval !== null
             && ($this->reviewAttentionInterval < InitReviewPolicySettings::MIN || $this->reviewAttentionInterval > InitReviewPolicySettings::MAX)) {
@@ -39,6 +42,10 @@ final readonly class ExecutionPlan
                 InitReviewPolicySettings::MIN,
                 InitReviewPolicySettings::MAX,
             ));
+        }
+        if ($this->reviewers !== null && $this->reviewers !== $this->reviewerStageOrder()) {
+            // The frozen selection is provenance for the stages; it must name exactly the catalog review stages, in order.
+            throw new InvalidArgumentException('Execution plan reviewers must match its review stages in order.');
         }
         if ($this->taskId === '' || $this->runId === '' || $this->contractRevision < 1) {
             throw new InvalidArgumentException('Execution plan requires task, Run, and positive Contract revision.');
@@ -79,7 +86,10 @@ final readonly class ExecutionPlan
         }
     }
 
-    /** @param array{path: non-empty-string, sha256: non-empty-string} $contractSource */
+    /**
+     * @param array{path: non-empty-string, sha256: non-empty-string} $contractSource
+     * @param non-empty-list<string>|null $reviewers the selection $profile was compiled with, if any
+     */
     public static function resolve(
         ExecutionProfile $profile,
         string $taskId,
@@ -89,6 +99,7 @@ final readonly class ExecutionPlan
         ?string $baseCommit,
         string $preparedAt,
         ?int $reviewAttentionInterval = null,
+        ?array $reviewers = null,
     ): self {
         return new self(
             $taskId,
@@ -101,6 +112,7 @@ final readonly class ExecutionPlan
             $profile->stages,
             $preparedAt,
             $reviewAttentionInterval,
+            $reviewers,
         );
     }
 
@@ -219,9 +231,30 @@ final readonly class ExecutionPlan
             'roles' => array_map(static fn (ExecutionRole $role): array => $role->toArray(), $this->roles),
             'stages' => array_map(static fn (ExecutionStage $stage): array => $stage->toArray(), $this->stages),
             'prepared_at' => $this->preparedAt,
-        ] + ($this->reviewAttentionInterval === null ? [] : [
-            // Written only when the project configured a budget, so a plan without one keeps its pre-#1511 bytes and digest.
-            'review_policy' => ['attention_every_changes_required' => $this->reviewAttentionInterval],
+        ] + ($this->reviewPolicy() === [] ? [] : [
+            // Written only when the project configured a policy, so a plan without one keeps its pre-#1511 bytes and digest.
+            'review_policy' => $this->reviewPolicy(),
         ]);
+    }
+
+    /** @return array{attention_every_changes_required?: int, reviewers?: non-empty-list<string>} */
+    private function reviewPolicy(): array
+    {
+        return ($this->reviewAttentionInterval === null ? [] : ['attention_every_changes_required' => $this->reviewAttentionInterval])
+            + ($this->reviewers === null ? [] : ['reviewers' => $this->reviewers]);
+    }
+
+    /** @return list<string> the catalog reviewers of this plan's agent stages, in stage order */
+    private function reviewerStageOrder(): array
+    {
+        $reviewers = [];
+        foreach ($this->stages as $stage) {
+            $reviewer = $stage->roleId === null ? null : ReviewerCatalog::idForRole($stage->roleId);
+            if ($reviewer !== null) {
+                $reviewers[] = $reviewer;
+            }
+        }
+
+        return $reviewers;
     }
 }
