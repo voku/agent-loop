@@ -17,6 +17,7 @@ use voku\AgentLoop\Run\RunVerificationReceiptStore;
 use voku\AgentLoop\Workflow\TaskContractStore;
 use voku\AgentLoop\Workflow\TaskValidity;
 use voku\AgentLoop\Workflow\WorkflowCloseCommand;
+use voku\AgentLoop\Workflow\WorkflowHumanDecisionProjector;
 use voku\AgentLoop\Workflow\WorkflowHumanDecisionService;
 use voku\AgentLoop\Workflow\WorkflowRetireCommand;
 use voku\AgentLoop\Workflow\WorkflowStatusCommand;
@@ -472,6 +473,34 @@ final class RunRetirementTest extends TestCase
         self::assertFalse(TaskValidity::hasOpenRun($this->root, 'ABC-123'));
         self::assertFalse($contracts->runStillOpenFor($contracts->load('ABC-123')));
         self::assertSame('retired', (new RunManifestProjector($this->root))->project('ABC-123')->state);
+    }
+
+    /**
+     * #1482: the rejection decision projects the open Run as retirable with the rejected revision while its Session is
+     * only marked done without a receipt; once the Run is retired on the record, it is not.
+     */
+    public function testTheRejectionDecisionProjectsARunWhoseSessionIsDoneWithoutAReceiptAsRetirable(): void
+    {
+        $run = $this->preparedRun();
+        $sessions = new SessionStore();
+        $sessions->close($sessions->load($this->root . '/.agent-loop/sessions', $run->sessionId), SessionStatus::DONE, 'Marked done without close.');
+        $contracts = new TaskContractStore($this->root);
+        $contracts->revise('ABC-123', 'Prove retirement, v2.', ['src/Foo.php'], [], ['vendor/bin/phpunit'], 'lars');
+        $contracts->reject('ABC-123', 'Lars', 2, 'Not v2.');
+        $projector = new WorkflowHumanDecisionProjector($this->root);
+
+        $decision = $projector->projectManifest((new RunManifestProjector($this->root))->project('ABC-123'));
+        self::assertIsArray($decision);
+        self::assertSame('contract_rejection', $decision['type']);
+        self::assertSame(2, $decision['subject']['rejected_revision']);
+        self::assertTrue($decision['subject']['governed_run_retirable'], 'a Session marked done ends no governed Run');
+        self::assertTrue($decision['subject']['contract_retirable']);
+
+        (new RunRetirementStore($this->root))->record($run, 'abandoned', 'Given up.', 'lars');
+        $decision = $projector->projectManifest((new RunManifestProjector($this->root))->project('ABC-123'));
+        self::assertIsArray($decision);
+        self::assertSame('contract_rejection', $decision['type']);
+        self::assertFalse($decision['subject']['governed_run_retirable'], 'a retired Run is not retired again');
     }
 
     private function preparedRun(): GovernedRun
