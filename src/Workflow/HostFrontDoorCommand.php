@@ -59,7 +59,6 @@ final readonly class HostFrontDoorCommand
 
     /** Set only when an embedding host injects an external issue provider (#1478); Loop never configures one. */
     private ?TaskValidity $remoteTaskValidity;
-
     /**
      * @param null|callable(CompileRequest): CompileResult $recallCompiler
      * @param null|callable(OutcomeLoggingConfig): string $recallOutcomeCloser
@@ -161,7 +160,7 @@ final readonly class HostFrontDoorCommand
                 }
                 echo json_encode($payload, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE | JSON_THROW_ON_ERROR) . "\n";
 
-                return 1;
+                return $this->failureExitCode($command, $args, $exception);
             }
 
             if ($unreadableSessionFailureHandler !== null && UnreadableSessionRecovery::fromThrowable($exception, []) !== null) {
@@ -177,7 +176,7 @@ final readonly class HostFrontDoorCommand
                 fwrite(STDERR, implode("\n", $recovery->textLines()) . "\n");
             }
 
-            return 1;
+            return $this->failureExitCode($command, $args, $exception);
         }
     }
 
@@ -213,6 +212,27 @@ final readonly class HostFrontDoorCommand
     }
 
     /** Whether `$exception` is agent-session's unreadable-metadata refusal, which run() turns into its repair. */
+    /**
+     * The advisory hints for a complete finish of an approved, unretired Contract with declared surfaces.
+     * They name no reviewer, stage, blocker or Learning input, and nothing runs their entry points.
+     *
+     * @return list<array{surface: string, activity: string, entry_points: list<string>, authority: 'advisory'}>
+     */
+    private function developerHints(string $taskId): array
+    {
+        try {
+            $contract = (new TaskContractStore($this->rootPath))->load($taskId);
+        } catch (Throwable) {
+            // Hints are advisory; an unreadable Contract only means none are offered.
+            return [];
+        }
+        if ($contract->status !== TaskContract::APPROVED || $contract->isRetired()) {
+            return [];
+        }
+
+        return ContractSurface::developerHints($contract);
+    }
+
     private static function isUnreadableSession(Throwable $exception): bool
     {
         return UnreadableSessionRecovery::fromThrowable($exception, []) !== null;
@@ -263,15 +283,7 @@ final readonly class HostFrontDoorCommand
             return 0;
         }
 
-        $taskId = new WorkflowTaskId($args[0] ?? '');
-        $tokens = array_slice($args, 1);
-        $this->validateEnterTokens($tokens);
-        $format = $this->format($tokens);
-        $maxLines = $this->positiveOption($tokens, 'max-lines', 120);
-        $maxBytes = $this->positiveOption($tokens, 'max-bytes', 12000);
-        if ($maxLines < 12 || $maxBytes < 512) {
-            throw new InvalidArgumentException('Context budgets require at least --max-lines=12 and --max-bytes=512.');
-        }
+        [$taskId, $tokens, $format, $maxLines, $maxBytes] = $this->enterArguments($args);
 
         $manifest = $this->withRemoteTaskValidity((new RunManifestProjector($this->rootPath))->project($taskId->value));
         $preparationFailure = null;
@@ -454,17 +466,100 @@ final readonly class HostFrontDoorCommand
             echo implode("\n", $context['lines']) . "\n";
         }
 
-        if ($preparationFailure !== null) {
-            return 1;
-        }
-        if ($policy->state === 'blocked') {
+        return self::exitCode(
+            $policy,
+            $preparationFailure !== null,
+            $policy->mutationAllowed || in_array($policy->state, ['ready_to_close', 'complete'], true),
+        );
+    }
+
+    /**
+     * The one exit code of `enter` and `finish` (#1482), derived from the authoritative policy: a pending human
+     * decision exits 2 whether or not a Run exists, a failure 1, success or a retired task 0, any other blocked
+     * state 2, and remaining agent work 1. `$succeeded` is the command's own success: mutation-ready (or nothing
+     * left to prepare) for enter, a complete close for finish.
+     */
+    private static function exitCode(RunPolicyEvaluation $policy, bool $failed, bool $succeeded): int
+    {
+        if ($policy->nextActionKind === RunPolicyEvaluation::KIND_DECISION_REQUIRED) {
             return 2;
         }
-        if (in_array($policy->state, ['ready_to_close', 'complete', 'retired'], true)) {
+        if ($failed) {
+            return 1;
+        }
+        if ($succeeded || $policy->state === 'retired') {
             return 0;
         }
 
-        return $policy->mutationAllowed ? 0 : 1;
+        return $policy->state === 'blocked' ? 2 : 1;
+    }
+
+    /**
+     * The parsed arguments of `enter`; throws for a usage or argument error, before anything is read or written.
+     *
+     * @param list<string> $args
+     * @return array{0: WorkflowTaskId, 1: list<string>, 2: string, 3: int, 4: int}
+     */
+    private function enterArguments(array $args): array
+    {
+        $taskId = new WorkflowTaskId($args[0] ?? '');
+        $tokens = array_slice($args, 1);
+        $this->validateEnterTokens($tokens);
+        $format = $this->format($tokens);
+        $maxLines = $this->positiveOption($tokens, 'max-lines', 120);
+        $maxBytes = $this->positiveOption($tokens, 'max-bytes', 12000);
+        if ($maxLines < 12 || $maxBytes < 512) {
+            throw new InvalidArgumentException('Context budgets require at least --max-lines=12 and --max-bytes=512.');
+        }
+
+        return [$taskId, $tokens, $format, $maxLines, $maxBytes];
+    }
+
+    /**
+     * The parsed arguments of `finish`; throws for a usage or argument error, before anything is read or written.
+     *
+     * @param list<string> $args
+     * @return array{0: WorkflowTaskId, 1: list<string>, 2: string, 3: array{reviewedReportSha256: string|null, by: string|null, recordedBy: string|null, learning: string|null, learningReason: string|null, findingInputs: list<FinishFindingInput>, followUpRef: string|null, recallOutcomeDraft: string|null, commit: string|null}}
+     */
+    private function finishArguments(array $args): array
+    {
+        $taskId = new WorkflowTaskId($args[0] ?? '');
+        $tokens = array_slice($args, 1);
+        $this->validateFinishTokens($tokens);
+
+        return [$taskId, $tokens, $this->format($tokens), $this->finishOptions($tokens)];
+    }
+
+    /**
+     * The exit code of an `enter` or `finish` that failed with `$exception`, in either format: the shared exit code
+     * of the task's projected policy, so a failure while a human decision is pending exits 2 in JSON and text alike.
+     * 1 for a usage or argument error (rejected before any policy is projected), when no policy can be projected,
+     * for an unreadable Session (its repair is the next step) and for every other command.
+     *
+     * @param list<string> $args
+     */
+    private function failureExitCode(string $command, array $args, Throwable $exception): int
+    {
+        if (!in_array($command, ['enter', 'finish'], true) || self::isUnreadableSession($exception)) {
+            return 1;
+        }
+        try {
+            // Parsing is pure, so parsing again tells a usage or argument error apart from a later failure.
+            $command === 'enter' ? $this->enterArguments($args) : $this->finishArguments($args);
+        } catch (Throwable) {
+            return 1;
+        }
+        $taskId = $this->extractTaskIdQuietly($args);
+        if ($taskId === null) {
+            return 1;
+        }
+        try {
+            $policy = (new RunPolicyEvaluator())->evaluateManifest((new RunManifestProjector($this->rootPath))->project($taskId));
+        } catch (Throwable) {
+            return 1;
+        }
+
+        return self::exitCode($policy, true, false);
     }
 
     /**
@@ -601,11 +696,7 @@ final readonly class HostFrontDoorCommand
             return 0;
         }
 
-        $taskId = new WorkflowTaskId($args[0] ?? '');
-        $tokens = array_slice($args, 1);
-        $this->validateFinishTokens($tokens);
-        $format = $this->format($tokens);
-        $options = $this->finishOptions($tokens);
+        [$taskId, $tokens, $format, $options] = $this->finishArguments($args);
         $closeoutFailure = null;
         $board = null;
 
@@ -614,7 +705,8 @@ final readonly class HostFrontDoorCommand
 
         // #1478: while the board no longer wants the task, finish validates, prepares no review, records no
         // judgment and closes nothing; the human decision comes first.
-        if ($policy->state !== 'complete' && !TaskValidity::blocks($manifest->disagreements)) {
+        // A retired task is terminal like a closed one (#1482): finish validates, drafts, records and closes nothing.
+        if (!in_array($policy->state, ['complete', 'retired'], true) && !TaskValidity::blocks($manifest->disagreements)) {
             try {
                 // A failed result for the current snapshot is not re-run on every finish, so
                 // finish stays idempotent. --revalidate is the explicit re-run after a failure
@@ -855,6 +947,11 @@ final readonly class HostFrontDoorCommand
         if ($hookResults !== []) {
             $payload['hooks'] = $hookResults;
         }
+        // Advisory only (#1492): read after every routing field above is final and never fed back into them.
+        $developerHints = $complete ? $this->developerHints($taskId->value) : [];
+        if ($developerHints !== []) {
+            $payload['developer_hints'] = $developerHints;
+        }
         $learningMaintenance = $this->learningMaintenance($taskId->value);
         if ($learningMaintenance !== []) {
             $payload['learning_maintenance'] = $learningMaintenance;
@@ -892,6 +989,12 @@ final readonly class HostFrontDoorCommand
             foreach (WorkflowCloseCommand::boardLines($taskId->value, $board) as $line) {
                 echo $line . "\n";
             }
+            if ($developerHints !== []) {
+                echo "Developer hints (advisory; not run, not required, not evidence):\n";
+                foreach ($developerHints as $hint) {
+                    echo '  - ' . $hint['surface'] . ': ' . $hint['activity'] . ' (entry points: ' . implode(', ', $hint['entry_points']) . ")\n";
+                }
+            }
             if ($verifyRecovery !== null) {
                 echo implode("\n", $verifyRecovery->textLines()) . "\n";
             } elseif ($boardRepair !== null) {
@@ -915,14 +1018,7 @@ final readonly class HostFrontDoorCommand
             }
         }
 
-        if ($closeoutFailure !== null) {
-            return 1;
-        }
-        if ($complete) {
-            return 0;
-        }
-
-        return $policy->state === 'blocked' ? 2 : 1;
+        return self::exitCode($policy, $closeoutFailure !== null, $complete);
     }
 
     /**

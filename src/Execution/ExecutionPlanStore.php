@@ -45,6 +45,26 @@ final readonly class ExecutionPlanStore
     }
 
     /**
+     * Refuse, writing nothing, a Contract whose execution plan prepare() could not resolve: an invalid or unsatisfiable
+     * review policy, or an external profile without an exact Git base commit (#1482). WorkflowRunPreparer asks before it
+     * creates a Session or Run, so a refused `enter` leaves no partial durable state. A plan the Run keeps (one bound
+     * to the Run of this revision, or the plan a carried continuation keeps) is not resolved again.
+     *
+     * @throws RuntimeException the refusal prepare() would raise after the Run was written
+     */
+    public function assertPreparable(TaskContract $contract): void
+    {
+        $runs = new GovernedRunStore($this->rootPath);
+        $run = $runs->findForContract($contract);
+        $existing = $this->find($contract->taskId);
+        if (($run !== null && $existing !== null && $existing->isBoundToRun($run)) || $runs->continuesCarriedRun($contract)) {
+            return;
+        }
+
+        $this->effectiveBaseCommit($contract, EffectiveReviewPolicy::resolve($this->rootPath, $contract)->profile->name);
+    }
+
+    /**
      * Re-read the Contract, the Run and the plan under the Contract mutation lock, so a continuation committed
      * after the caller read `$run` cannot leave a plan bound to the revision the Run has left.
      */

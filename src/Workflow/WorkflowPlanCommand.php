@@ -92,6 +92,7 @@ final readonly class WorkflowPlanCommand
                     $options['acceptanceCriteria'],
                     $options['acceptanceObservations'],
                     $preReviewValidation,
+                    $options['surfaces'],
                 );
                 $action = 'created';
             } else {
@@ -161,6 +162,8 @@ final readonly class WorkflowPlanCommand
                     $preserveAcceptance && $options['acceptanceObservations'] === [] ? $existing->acceptanceObservations : $options['acceptanceObservations'],
                     $options['replanRejected'],
                     $preReviewValidation,
+                    // A full revision restates its surfaces; only a scope-only amendment keeps them (#1492).
+                    $options['scopeOnly'] ? $existing->surfaces : $options['surfaces'],
                 );
                 if ($activeSession !== null && !$this->continuesInSession($carried, $activeSession)) {
                     // Persist the replacement intent first. If retiring working
@@ -601,7 +604,7 @@ final readonly class WorkflowPlanCommand
 
     /**
      * @param list<string> $tokens
-     * @return array{by: string, files: list<string>, goal: string, scope: list<string>, scopeOnly: bool, coverageClaims: list<string>, nonGoals: list<string>, validation: list<string>, preReviewValidation: list<string>, noPreReviewValidation: bool, acceptanceCriteria: list<string>, acceptanceObservations: list<array{acceptance: string, validations: list<string>}>, tags: list<string>, behaviorAnchors: list<string>, operatingPromptManifest: string|null, operatingPrompts: list<array{id: string, arguments: array<string, bool|int|string>}>, baseCommit: string|null, supersede: bool, replanRejected: int|null, format: string}
+     * @return array{by: string, files: list<string>, goal: string, scope: list<string>, scopeOnly: bool, coverageClaims: list<string>, nonGoals: list<string>, validation: list<string>, preReviewValidation: list<string>, noPreReviewValidation: bool, acceptanceCriteria: list<string>, acceptanceObservations: list<array{acceptance: string, validations: list<string>}>, tags: list<string>, surfaces: list<string>, behaviorAnchors: list<string>, operatingPromptManifest: string|null, operatingPrompts: list<array{id: string, arguments: array<string, bool|int|string>}>, baseCommit: string|null, supersede: bool, replanRejected: int|null, format: string}
      */
     private function parse(array $tokens): array
     {
@@ -618,6 +621,7 @@ final readonly class WorkflowPlanCommand
         $acceptanceCriteria = [];
         $acceptanceObservations = [];
         $tags = [];
+        $surfaces = [];
         $behaviorAnchors = [];
         $operatingPromptManifest = null;
         $operatingPrompts = [];
@@ -671,7 +675,7 @@ final readonly class WorkflowPlanCommand
                 $format = $formatVal;
                 continue;
             }
-            if (!in_array($token, ['--by', '--file', '--goal', '--scope', '--add-scope', '--add-scope-covers', '--non-goal', '--validation', '--pre-review-validation', '--acceptance', '--acceptance-observation', '--tag', '--behavior-anchor', '--operating-prompt-manifest', '--operating-prompt', '--base-commit'], true)) {
+            if (!in_array($token, ['--by', '--file', '--goal', '--scope', '--add-scope', '--add-scope-covers', '--non-goal', '--validation', '--pre-review-validation', '--acceptance', '--acceptance-observation', '--tag', '--surface', '--behavior-anchor', '--operating-prompt-manifest', '--operating-prompt', '--base-commit'], true)) {
                 throw new InvalidArgumentException('Unknown option: ' . $token);
             }
             if (!isset($tokens[$i + 1]) || str_starts_with($tokens[$i + 1], '--')) {
@@ -720,6 +724,9 @@ final readonly class WorkflowPlanCommand
                 case '--tag':
                     $tags[] = $value;
                     break;
+                case '--surface':
+                    $surfaces[] = $value;
+                    break;
                 case '--behavior-anchor':
                     $behaviorAnchors[] = $value;
                     break;
@@ -756,7 +763,7 @@ final readonly class WorkflowPlanCommand
             }
             if ($files !== [] || $goal !== null || $scope !== [] || $validation !== [] || $preReviewValidation !== [] || $noPreReviewValidation
                 || $nonGoals !== [] || $acceptanceCriteria !== [] || $acceptanceObservations !== []
-                || $tags !== [] || $behaviorAnchors !== [] || $operatingPromptManifest !== null
+                || $tags !== [] || $surfaces !== [] || $behaviorAnchors !== [] || $operatingPromptManifest !== null
                 || $operatingPrompts !== [] || $baseCommit !== null) {
                 throw new InvalidArgumentException('--add-scope is a scope-only amendment; do not mix it with other Contract fields.');
             }
@@ -807,6 +814,8 @@ final readonly class WorkflowPlanCommand
             'acceptanceCriteria' => $acceptanceCriteria,
             'acceptanceObservations' => $acceptanceObservations,
             'tags' => $tags,
+            // Refused before anything is written: an unknown or repeated surface (#1492).
+            'surfaces' => ContractSurface::canonical($surfaces),
             'behaviorAnchors' => $behaviorAnchors,
             'operatingPromptManifest' => $operatingPromptManifest,
             'operatingPrompts' => $operatingPrompts,

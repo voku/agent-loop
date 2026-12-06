@@ -63,10 +63,13 @@ returned steps are the observed ones:
 | `finish --learning findings_recorded …` (refused: no validated Finding) | 1 | `command_template` | the same Learning template |
 | `finish --learning follow_up_required …` | 0 | `none` | `none` |
 
-`enter` exited 1 until the task was ready for mutation, and `finish` exited 1
-until the Run was complete; every non-zero exit came with the step that moved the
-task forward. The full table and transcript are in
-[Your first governed task](docs/quick-start.md).
+In that run `enter` exited 1 until the task was ready for mutation, and `finish`
+exited 1 until the Run was complete; every non-zero exit came with the step that
+moved the task forward. Since #1482, `enter` and `finish` exit 2 whenever the next
+step is a human decision (`decision_required`), including the first Contract
+approval, which exited 1 in that run; a retired task exits 0 with next action
+`none`. Route on `next_action_kind`, not the exit code. The full table and
+transcript are in [Your first governed task](docs/quick-start.md).
 
 ## Start a repository
 

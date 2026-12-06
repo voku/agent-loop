@@ -10,7 +10,6 @@ use DateTimeInterface;
 use InvalidArgumentException;
 use JsonException;
 use RuntimeException;
-use Throwable;
 use voku\AgentLoop\Execution\ExecutionPlan;
 use voku\AgentLoop\Execution\ExecutionProfileName;
 use voku\AgentLoop\Execution\ExecutionProfileSelectionStore;
@@ -57,6 +56,7 @@ final class TaskContractStore
      * @param list<string> $acceptanceCriteria
      * @param list<array{acceptance: string, validations: list<string>}> $acceptanceObservations
      * @param list<string> $preReviewValidation optional commands candidate validation runs before review (#1518)
+     * @param list<string> $surfaces
      */
     public function create(
         string $taskId,
@@ -73,6 +73,7 @@ final class TaskContractStore
         array $acceptanceCriteria = [],
         array $acceptanceObservations = [],
         array $preReviewValidation = [],
+        array $surfaces = [],
     ): TaskContract {
         return $this->withMutationLock($taskId, function () use (
             $taskId,
@@ -89,6 +90,7 @@ final class TaskContractStore
             $acceptanceCriteria,
             $acceptanceObservations,
             $preReviewValidation,
+            $surfaces,
         ): TaskContract {
             $plannedBy = WorkflowActorAttribution::normalize($plannedBy, 'plan a Task Contract');
             $this->assertClosableScope($scope);
@@ -116,6 +118,7 @@ final class TaskContractStore
                 $acceptanceCriteria,
                 $acceptanceObservations,
                 $preReviewValidation,
+                $surfaces,
             );
             $this->write($contract);
 
@@ -136,6 +139,7 @@ final class TaskContractStore
      *        decision to re-plan after that rejection; required when the current revision was
      *        rejected (not a change request), refused otherwise (GH-1241)
      * @param list<string> $preReviewValidation optional commands candidate validation runs before review (#1518)
+     * @param list<string> $surfaces
      */
     public function revise(
         string $taskId,
@@ -153,6 +157,7 @@ final class TaskContractStore
         array $acceptanceObservations = [],
         ?int $replanRejectedRevision = null,
         array $preReviewValidation = [],
+        array $surfaces = [],
     ): TaskContract {
         return $this->withMutationLock($taskId, function () use (
             $taskId,
@@ -170,6 +175,7 @@ final class TaskContractStore
             $acceptanceObservations,
             $replanRejectedRevision,
             $preReviewValidation,
+            $surfaces,
         ): TaskContract {
             $plannedBy = WorkflowActorAttribution::normalize($plannedBy, 'revise a Task Contract');
             $this->assertClosableScope($scope);
@@ -195,6 +201,7 @@ final class TaskContractStore
                 $acceptanceCriteria,
                 $acceptanceObservations,
                 $preReviewValidation,
+                $surfaces,
             );
             $this->archive($previous);
             $this->write($contract);
@@ -365,6 +372,7 @@ final class TaskContractStore
                 $previous->acceptanceCriteria,
                 $previous->acceptanceObservations,
                 $previous->preReviewValidation,
+                $previous->surfaces,
             );
             $carried = new TaskContract(
                 $candidate->taskId,
@@ -397,6 +405,7 @@ final class TaskContractStore
                     ...($claims === [] ? [] : ['coverage_claims' => $claims]),
                 ],
                 preReviewValidation: $candidate->preReviewValidation,
+                surfaces: $candidate->surfaces,
             );
             if (!$this->runContinuationAllowsCarry($previous, $carried, $warnings)) {
                 return null;
@@ -553,6 +562,7 @@ final class TaskContractStore
                 $contract->acceptanceObservations,
                 recordedBy: $recordedBy,
                 preReviewValidation: $contract->preReviewValidation,
+                surfaces: $contract->surfaces,
             );
             $this->write($approved);
 
@@ -617,6 +627,7 @@ final class TaskContractStore
                 $kind,
                 $recordedBy,
                 preReviewValidation: $contract->preReviewValidation,
+                surfaces: $contract->surfaces,
             );
             $this->write($rejected);
 
@@ -724,6 +735,7 @@ final class TaskContractStore
                 retirementReason: $reason,
                 retirementRecordedBy: $recordedBy,
                 preReviewValidation: $contract->preReviewValidation,
+                surfaces: $contract->surfaces,
             );
             $this->write($retired);
 
@@ -871,6 +883,7 @@ final class TaskContractStore
             $contract->approvalCarriedFromRevision,
             $contract->scopeExtension,
             preReviewValidation: $contract->preReviewValidation,
+            surfaces: $contract->surfaces,
         );
         $this->atomicWrite($superseded->path, CanonicalJson::pretty($superseded->toArray()));
     }
@@ -885,6 +898,7 @@ final class TaskContractStore
      * @param list<string> $acceptanceCriteria
      * @param list<array{acceptance: string, validations: list<string>}> $acceptanceObservations
      * @param list<string> $preReviewValidation
+     * @param list<string> $surfaces
      */
     private function newContract(
         string $taskId,
@@ -905,6 +919,7 @@ final class TaskContractStore
         array $acceptanceCriteria,
         array $acceptanceObservations,
         array $preReviewValidation = [],
+        array $surfaces = [],
     ): TaskContract {
         $goal = trim($goal);
         if ($goal === '') {
@@ -964,6 +979,7 @@ final class TaskContractStore
             acceptanceCriteria: $acceptanceCriteria,
             acceptanceObservations: $acceptanceObservations,
             preReviewValidation: $preReviewValidation,
+            surfaces: ContractSurface::canonical($surfaces),
         );
     }
 
@@ -1125,20 +1141,23 @@ final class TaskContractStore
      * vanished) and that task validity asks about. Approving it, or asking for a revised candidate to approve, would
      * revive the work the board dropped.
      * The same rule as WorkflowHumanDecisionService::availableActions(), checked here under the mutation lock for
-     * every caller. A board whose card state cannot be read is left to the projection, as the service leaves it.
+     * every caller. A board whose card state cannot be read refuses too, naming the read error (fail closed).
      */
     private function assertCandidateDoesNotGiveTheTaskUp(TaskContract $contract, string $action): void
     {
-        try {
-            $code = TaskValidity::unlistedCardCode($this->rootPath, $contract->taskId);
-        } catch (Throwable) {
+        $code = TaskValidity::candidateGiveUpCode($this->rootPath, $contract);
+        if ($code === null) {
             return;
         }
-        if (
-            $code === null
-            || TaskValidity::askedWithOpenRun($this->rootPath, $contract, (new GovernedRunStore($this->rootPath))->find($contract->taskId)) === null
-        ) {
-            return;
+        if (str_starts_with($code, TaskValidity::BOARD_UNREADABLE)) {
+            // Fail closed (#1482): an unread card may be one the board dropped.
+            throw new RuntimeException(sprintf(
+                '%s refused (%s): the board card of %s could not be read, so whether candidate revision %d gives the task up is unknown; repair the board and decide again, or reject it.',
+                $action,
+                $code,
+                $contract->taskId,
+                $contract->revision,
+            ));
         }
 
         throw new RuntimeException(sprintf(
@@ -1269,6 +1288,7 @@ final class TaskContractStore
         $acceptanceCriteria = $this->listField($data, 'acceptance_criteria', $path);
         $acceptanceObservations = $this->acceptanceObservationsField($data, $path, $acceptanceCriteria, $validation);
         $tags = $this->listField($data, 'tags', $path);
+        $surfaces = $this->surfacesField($data, $path);
         $behaviorAnchors = $this->listField($data, 'behavior_anchors', $path);
         $operatingPrompts = $this->operatingPromptsField($data, $path);
         $manifest = $this->optionalStringField($data, 'operating_prompt_manifest', $path);
@@ -1352,6 +1372,7 @@ final class TaskContractStore
             $retirementReason,
             $retirementRecordedBy,
             $preReviewValidation,
+            $surfaces,
         );
     }
 
@@ -1511,6 +1532,41 @@ final class TaskContractStore
         }
 
         return $this->optionalString($data[$key]);
+    }
+
+    /**
+     * Fails closed on an unknown, repeated or reordered surface: a Contract records them canonical.
+     *
+     * @param array<string, mixed> $data
+     *
+     * @return list<string>
+     */
+    private function surfacesField(array $data, string $path): array
+    {
+        if (!array_key_exists('surfaces', $data)) {
+            return [];
+        }
+        $value = $data['surfaces'];
+        if (!is_array($value) || $value === [] || !array_is_list($value)) {
+            throw new RuntimeException('Contract ' . $path . ' field surfaces must be a non-empty list.');
+        }
+        $surfaces = [];
+        foreach ($value as $surface) {
+            if (!is_string($surface)) {
+                throw new RuntimeException('Contract ' . $path . ' field surfaces must contain only strings.');
+            }
+            $surfaces[] = $surface;
+        }
+        try {
+            $canonical = ContractSurface::canonical($surfaces);
+        } catch (InvalidArgumentException $exception) {
+            throw new RuntimeException('Contract ' . $path . ': ' . $exception->getMessage(), 0, $exception);
+        }
+        if ($canonical !== $surfaces) {
+            throw new RuntimeException('Contract ' . $path . ' field surfaces is not in canonical order.');
+        }
+
+        return $canonical;
     }
 
     /**

@@ -15,6 +15,34 @@ Do not hardcode `.agent-loop/` anywhere. It is the default, not the contract.
 
 ---
 
+## A pending human decision exits 2 from `enter` and `finish` (#1482)
+
+`enter` and `finish` now share one exit code, in JSON and text:
+
+| Situation | Exit |
+| --- | --- |
+| Run complete (`enter`: also mutation-ready or ready to close), or task retired | 0 |
+| Agent work remaining, or the command itself failed | 1 |
+| Next action `decision_required`, with or without a Run | 2 |
+| Any other blocked state | 2 |
+
+This is an intentional compatibility change. A human decision on a task whose
+policy state is still `incomplete` used to exit 1 and now exits 2. The most
+common case is the initial Contract approval: `enter` right after
+`workflow plan` exited 1 and now exits 2. The same holds for a rejected revision
+without a Run, an approval repair and a pending execution Attention on an open
+Run. A closeout or preparation failure while such a decision is pending also
+exits 2; a usage or argument error (an unknown option, a context budget below
+the minimum) still exits 1.
+`finish` on a retired task exits 0 instead of 1; the task stays `retired`, with
+`complete: false` and next action `none`.
+
+A script that treats exit 2 as a failure, or accepts only 0 and 1 from
+`enter`/`finish`, must accept 2. Better, route on `next_action_kind`, which did
+not change. `quick` keeps its exit codes.
+
+---
+
 ## Deterministic `verify` validates the candidate (#799)
 
 The `verify` stage of every execution profile now runs the approved Contract's

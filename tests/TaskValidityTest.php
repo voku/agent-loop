@@ -1021,6 +1021,64 @@ final class TaskValidityTest extends TestCase
     }
 
     /**
+     * #1482 item 9: the store and the service fail closed when the task's card cannot be read. A candidate that
+     * follows an approved revision while no Run is open takes no approval and no change request, the refusal names
+     * the read error, nothing is written, and plain rejection still records. On 51872dd both approvals were taken.
+     */
+    public function testAnUnreadableCardRefusesApprovalAndAChangeRequestOnACandidateAfterAnApprovedRevision(): void
+    {
+        $this->makeTheCardUnreadable(self::TASK);
+        (new TaskContractStore($this->root))->revise(self::TASK, 'Give the dropped work up.', ['src/Greeter.php'], [], ['php -l src/Greeter.php'], 'lars');
+        $before = $this->stateSnapshot();
+        $readError = 'Unsupported archive disposition "bogus"';
+
+        self::assertSame(
+            [WorkflowHumanDecisionProjection::REJECT_CONTRACT],
+            (new WorkflowHumanDecisionService($this->root))->availableActions(self::TASK)->actions,
+            'only plain rejection is offered while the card cannot be read',
+        );
+        foreach ([
+            'store approval' => fn (): TaskContract => (new TaskContractStore($this->root))->approve(self::TASK, 'lars', 2),
+            'store change request' => fn (): TaskContract => (new TaskContractStore($this->root))->reject(self::TASK, 'lars', 2, 'Narrow it.', kind: TaskContract::CHANGE_REQUEST),
+            'service approval' => fn (): TaskContract => (new WorkflowHumanDecisionService($this->root))->approveContract(self::TASK, 'lars', 2),
+            'service change request' => fn (): TaskContract => (new WorkflowHumanDecisionService($this->root))->requestContractChanges(self::TASK, 'lars', 2, 'Narrow it.'),
+        ] as $label => $call) {
+            $refused = false;
+            try {
+                $call();
+            } catch (RuntimeException $exception) {
+                $refused = true;
+                self::assertStringContainsString(TaskValidity::BOARD_UNREADABLE . ': ' . $readError, $exception->getMessage(), $label);
+                self::assertStringContainsString('could not be read', $exception->getMessage(), $label);
+            }
+            self::assertTrue($refused, $label . ': refused while the card cannot be read');
+            self::assertSame($before, $this->stateSnapshot(), $label . ' writes nothing');
+        }
+
+        $rejected = (new WorkflowHumanDecisionService($this->root))->rejectContract(self::TASK, 'lars', 2, 'The board cannot be read.');
+        self::assertSame([TaskContract::REJECTED, TaskContract::REJECTION], [$rejected->status, $rejected->rejectionKind]);
+    }
+
+    /**
+     * #1482 item 10: a revision-1 candidate follows no approved revision, so it is no step of giving the task up.
+     * The store approves it although its card is dropped, or cannot be read.
+     */
+    public function testTheContractStoreApprovesARevisionOneCandidateWhoseCardIsDroppedOrUnreadable(): void
+    {
+        foreach (['KAN-2001' => 'dropped', 'KAN-2002' => 'unreadable'] as $taskId => $state) {
+            file_put_contents($this->root . '/.agent-loop/todo/cards/' . $taskId . '.md', '# ' . $taskId . ": Check task validity\n\n- **Ticket:** " . $taskId
+                . "\n- **Lane:** READY\n- **Status:** Selected\n\n## Agent Task Brief\n\nStop on abandoned work.\n");
+            $contracts = new TaskContractStore($this->root);
+            $contracts->create($taskId, 'Greet anew.', ['src/Greeter.php'], [], ['php -l src/Greeter.php'], 'lars');
+            $state === 'dropped'
+                ? $this->board(['archive', $taskId, '--disposition=dropped'])
+                : $this->makeTheCardUnreadable($taskId);
+
+            self::assertSame(TaskContract::APPROVED, $contracts->approve($taskId, 'lars', 1)->status, $state);
+        }
+    }
+
+    /**
      * #1482: the change-request refusal prints the reject command for the candidate as it is now, not the revision
      * a stale caller passed. On ebf6429 it printed the caller's revision.
      */
@@ -1288,6 +1346,18 @@ final class TaskValidityTest extends TestCase
             self::assertStringContainsString($needle, $exception->getMessage(), $label);
         }
         self::assertTrue($refused, $label . ': the owner must refuse this human action while task validity blocks.');
+    }
+
+    /** Archives the card as dropped, then rewrites its disposition to one agent-kanban refuses to read. */
+    private function makeTheCardUnreadable(string $taskId): void
+    {
+        $this->board(['archive', $taskId, '--disposition=dropped']);
+        $archived = $this->root . '/.agent-loop/todo/archive/' . $taskId . '.md';
+        $content = (string) file_get_contents($archived);
+        $changed = preg_replace('/(\*\*' . preg_quote(ArchiveDisposition::FIELD_LABEL, '/') . ':\*\*\s*)dropped/', '${1}bogus', $content);
+        self::assertIsString($changed);
+        self::assertNotSame($content, $changed, 'the fixture rewrites the disposition');
+        file_put_contents($archived, $changed);
     }
 
     /** Makes the board stop wanting the task through agent-kanban: the card is archived as dropped, or vanishes. */

@@ -115,7 +115,7 @@ final class HostFrontDoorCommandTest extends TestCase
 
         $result = $this->runBinary(['enter', 'TEXT-1']);
 
-        self::assertSame(1, $result['exit'], $result['stderr']);
+        self::assertSame(2, $result['exit'], $result['stderr']);
         $goalOffset = strpos($result['stdout'], "Decision required: Contract approval\nTask: TEXT-1\nRevision: 1\nGoal:\n  " . $goal);
         $scopeOffset = strpos($result['stdout'], "May change:\n  - src/Foo.php");
         $authorityOffset = strpos($result['stdout'], 'What approval authorizes: work only within the Contract scope. It does not approve the implementation, validation results, or Learning.');
@@ -161,7 +161,7 @@ final class HostFrontDoorCommandTest extends TestCase
 
         $result = $this->runBinary(['enter', 'CARD-CONFLICT']);
 
-        self::assertSame(1, $result['exit'], $result['stderr']);
+        self::assertSame(2, $result['exit'], $result['stderr']);
         $previous = strpos($result['stdout'], 'Previous acceptance criteria:');
         $ownerNote = strpos($result['stdout'], 'Contract attribution text (self-asserted; identity and intent are not authenticated):');
         $clarification = strpos($result['stdout'], 'Clarification before approval:');
