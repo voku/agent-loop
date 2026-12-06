@@ -184,6 +184,71 @@ final class WorkflowPlanPreReviewDefaultTest extends TestCase
         self::assertSame([], $this->contract()->preReviewValidation);
     }
 
+    public function testTheOptOutCannotBeCombinedWithAScopeOnlyAmendment(): void
+    {
+        self::assertSame(0, $this->plan([])[0]);
+        ob_start();
+        try {
+            $exit = (new WorkflowPlanCommand($this->root))->run([
+                'VER-1', '--by', 'planner', '--supersede', '--add-scope', 'tests/FooTest.php', '--no-pre-review-validation', '--format', 'json',
+            ]);
+        } finally {
+            $output = (string) ob_get_clean();
+        }
+
+        self::assertSame(1, $exit, $output);
+        self::assertSame(1, $this->contract()->revision);
+    }
+
+    public function testTheBaseCommitDecidesWhichProjectDefaultIsCopied(): void
+    {
+        $this->commitDefault(['composer test']);
+        $base = $this->head();
+        $this->commitDefault(self::DEFAULT);
+
+        self::assertSame(0, $this->plan(['--base-commit', $base])[0]);
+        self::assertSame(['composer test'], $this->contract()->preReviewValidation);
+    }
+
+    /** @return iterable<string, array{string}> */
+    public static function unreadableProjectConfigs(): iterable
+    {
+        yield 'invalid JSON' => ["{\"contract\": {\"validation\": {\"pre_review\": [\"composer test\"]}\n"];
+        yield 'a JSON list' => ["[]\n"];
+        yield 'contract not an object' => ["{\"contract\": [1]}\n"];
+        yield 'validation not an object' => ["{\"contract\": {\"validation\": \"x\"}}\n"];
+    }
+
+    #[DataProvider('unreadableProjectConfigs')]
+    public function testAnUnreadableCommittedConfigRefusesPlanningInsteadOfMeaningNoDefault(string $content): void
+    {
+        mkdir($this->root . '/.agent-loop', 0o775, true);
+        file_put_contents($this->root . '/.agent-loop/init.json', $content);
+        $this->git('add', '-f', '.agent-loop/init.json');
+        $this->git('commit', '-qm', 'project config');
+        [$exit, $output] = $this->plan(['--format', 'json']);
+
+        self::assertSame(1, $exit, $output);
+        self::assertStringContainsString('its contract.validation.pre_review cannot be read', $output);
+        self::assertNull((new TaskContractStore($this->root))->find('VER-1'));
+    }
+
+    public function testTheCardOfAnOptOutStillSaysTheProjectDefaultIsUnusable(): void
+    {
+        $this->commitConfig(['contract' => ['validation' => ['pre_review' => 'composer test:fast']]]);
+        self::assertSame(0, $this->plan(['--no-pre-review-validation'])[0]);
+
+        self::assertSame('Full pre-review validation (no focused policy)', $this->card()->subject['validation_policy_source'] ?? null);
+    }
+
+    public function testTheCardSaysWhenTheProjectDefaultIsUnusable(): void
+    {
+        $this->commitConfig(['contract' => ['validation' => ['pre_review' => 'composer test:fast']]]);
+        self::assertSame(0, $this->plan(['--pre-review-validation', 'composer test:fast'])[0]);
+
+        self::assertSame('No usable project default at Contract base', $this->card()->subject['validation_policy_source'] ?? null);
+    }
+
     public function testTheCardShowsTheEffectivePolicyMatchingTheProjectDefault(): void
     {
         $this->commitDefault(self::DEFAULT);
@@ -294,6 +359,14 @@ final class WorkflowPlanPreReviewDefaultTest extends TestCase
         self::assertNotNull($presentation);
 
         return WorkflowDecisionCardFactory::forRoot($this->root)->contractApproval($presentation);
+    }
+
+    private function head(): string
+    {
+        exec('git -C ' . escapeshellarg($this->root) . ' rev-parse HEAD', $output, $exit);
+        self::assertSame(0, $exit);
+
+        return trim($output[0] ?? '');
     }
 
     private function git(string ...$arguments): void

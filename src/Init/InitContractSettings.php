@@ -151,8 +151,9 @@ final readonly class InitContractSettings
 
     /**
      * The `contract.validation.pre_review` commands declared in `.agent-loop/init.json` as committed at $commit, in
-     * order; empty when the commit is unknown, the file is not committed there, is not readable JSON, or declares none.
-     * A declared value that is not a list of non-empty one-line commands throws: an explicit project default that
+     * order; empty when the commit is unknown, the file is not committed there, or declares none. A file that is not a
+     * JSON object (or whose contract or contract.validation is not one), or a declared value that is not a list of
+     * non-empty one-line commands, throws: an explicit project default that
      * cannot be used is never silently dropped or replaced by the acceptance list.
      *
      * @return list<string>
@@ -163,10 +164,23 @@ final readonly class InitContractSettings
             return [];
         }
         $content = GitWorkTree::fileAt($this->rootPath, $commit, ProjectLayout::CONFIG_RELATIVE);
-        $shape = $content === null || $content === '' ? null : json_decode($content);
-        $validation = $shape instanceof stdClass && ($shape->contract ?? null) instanceof stdClass
-            ? ($shape->contract->validation ?? null)
-            : null;
+        if ($content === null || trim($content) === '') {
+            return [];
+        }
+        $shape = json_decode($content);
+        $contract = $shape instanceof stdClass ? ($shape->contract ?? null) : null;
+        $validation = $contract instanceof stdClass ? ($contract->validation ?? null) : null;
+        // An empty list (`[]`, as PHP encodes an empty array) declares nothing; any other non-object is unreadable.
+        if (!$shape instanceof stdClass
+            || (!in_array($contract, [null, []], true) && !$contract instanceof stdClass)
+            || (!in_array($validation, [null, []], true) && !$validation instanceof stdClass)) {
+            // A file that cannot be read cannot say whether it declares a default; never guess "none".
+            throw new \RuntimeException(sprintf(
+                '%s at %s is not a JSON object with object-valued contract and contract.validation, so its contract.validation.pre_review cannot be read; fix it, or pass --pre-review-validation or --no-pre-review-validation.',
+                ProjectLayout::CONFIG_RELATIVE,
+                $commit,
+            ));
+        }
         if (!$validation instanceof stdClass || !property_exists($validation, 'pre_review')) {
             return [];
         }

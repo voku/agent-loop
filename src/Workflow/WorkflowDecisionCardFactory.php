@@ -816,7 +816,7 @@ final readonly class WorkflowDecisionCardFactory
             $default = [];
             $usable = false;
         }
-        if ($contract->preReviewValidation === [] && $default === []) {
+        if ($contract->preReviewValidation === [] && $default === [] && $usable) {
             return [];
         }
         $source = match (true) {

@@ -32,7 +32,7 @@
       ],
       "pre_review": [
         "composer ci:pre-review-static",
-        "vendor/bin/paratest --functional --exclude-group slow"
+        "vendor/bin/paratest --functional --exclude-group slow --fail-on-warning"
       ]
     }
   },
