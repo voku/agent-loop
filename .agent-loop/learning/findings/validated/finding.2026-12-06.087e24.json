@@ -1,0 +1,53 @@
+{
+    "id": "finding.2026-12-06.087e24",
+    "task_id": "GH-1482-B",
+    "session": "2026-12-06-gh-1482-b-r3-4998f52f",
+    "created_at": "2026-12-06T07:25:54+00:00",
+    "created_by": "Claude Code session ccr-4a670cee (Learning decision by Lars Moelleken: findings_recorded)",
+    "scope": [
+        "src/Execution/ExecutionStateStore.php",
+        "src/Workflow/WorkflowValidationRunner.php",
+        "CHANGELOG.md",
+        "docs/workflow/lifecycle.md"
+    ],
+    "observation": "GH-1482-B revision 3 (run:GH-1482-B:0ce1e18c67ccb4f1): correctness review took 4 rounds; 3 returned changes_required and the third exhausted the review budget (MAX_REVIEW_ROUNDS = 3). Round 1: documentation (enter exit-code wording in lifecycle.md). Round 2: documentation (a CHANGELOG clause the host added in round 1's repair from an incorrect review observation). Round 3: behavioural (fast-path gate checked action kind, not the pending Attention). Blindspot review: 1 round, pass. Full local validation (composer ci) ran 5 times on this Run: pre-review 2 about 10m16s (behavioural build), pre-review 3 about 9m58s (documentation-only repair), pre-review 4 about 9m53s (documentation-only repair), pre-review 5 about 13m02s (behavioural repair), verify about 12m34s; about 55m43s in total, about 19m51s of it after documentation-only repairs. Pre-review attempt 1 failed in about 5s for an environment reason (composer refused to run as root). Durations are wall time between stage acceptances from execution-state.json, so they include a few seconds of host latency. Revision 2 of the same task also spent its 3 review rounds (two coverage defects, one documentation overclaim). Exact-head GitHub CI ran again on each push.",
+    "evidence": [
+        {
+            "type": "file_reference",
+            "path": "src/Execution/ExecutionStateStore.php",
+            "line": 24
+        },
+        {
+            "type": "file_reference",
+            "path": "src/Execution/ExecutionStateStore.php",
+            "line": 114
+        },
+        {
+            "type": "file_reference",
+            "path": "src/Execution/ExecutionStateStore.php",
+            "line": 801
+        },
+        {
+            "type": "runtime_observation",
+            "summary": "execution-state.json history for run:GH-1482-B:0ce1e18c67ccb4f1: pre-review-validation attempts 2-5 accepted 03:13:58, 03:27:34, 03:42:13, 06:51:15 after builds accepted 03:03:42, 03:17:36, 03:32:20, 06:38:13; verify accepted 07:11:34 after blindspot 06:59:00 (2026-12-06 UTC)."
+        },
+        {
+            "type": "review_comment",
+            "reference": "GH-1482-B correctness-review attempts 1-3 (changes_required) and attempt 4 (pass), run:GH-1482-B:0ce1e18c67ccb4f1"
+        },
+        {
+            "type": "issue_reference",
+            "issue": "voku/agent-loop#1518"
+        },
+        {
+            "type": "human_report",
+            "summary": "Lars Moelleken, 2026-12-06: distinguish behavioural defects from documentation corrections when evaluating review effectiveness and validation cost; full composer ci after every documentation correction is a workflow performance problem."
+        }
+    ],
+    "hypothesis": "(a) Review effectiveness and validation cost are measured per round without distinguishing a behavioural defect from a documentation correction. (b) Running the complete composer ci after every repair, including documentation-only ones, is a workflow performance problem because the pre-review validation and the final acceptance validation are the same command list. (c) A host repair that adds a claim from an unverified review observation can create the next round's finding.",
+    "validated_conclusion": "Verified for this Run: two of three changes_required rounds were documentation-only and each cost one review round plus one full composer ci (about 10 min each). The review budget counts both kinds alike (ExecutionStateStore changesRequiredCount). Not concluded: that documentation fixes should be exempt from the review budget; a wrong claim is a real defect. Needed (tracked in #1518): separately configurable, approved pre-review and final acceptance validation commands, preserving full final verification and exact-head CI, reusing the existing validation machinery (ValidationReuseIdentity, WorkflowValidationRunner reuse) rather than a new subsystem. The review policy was not changed in this Run.",
+    "confidence": "high",
+    "validation_status": "validated",
+    "status": "validated",
+    "sensitivity": "public"
+}
