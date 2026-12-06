@@ -6,6 +6,7 @@ namespace voku\AgentLoop\Execution;
 
 use InvalidArgumentException;
 use RuntimeException;
+use voku\AgentLoop\Init\InitReviewPolicySettings;
 use voku\AgentLoop\Run\CanonicalJson;
 use voku\AgentLoop\Run\GovernedRun;
 
@@ -15,6 +16,9 @@ final readonly class ExecutionPlan
      * @param array{path: non-empty-string, sha256: non-empty-string} $contractSource
      * @param list<ExecutionRole> $roles
      * @param list<ExecutionStage> $stages
+     * @param int|null $reviewAttentionInterval the project's review budget frozen when the plan was prepared; null when the
+     *                                          project configured none (and for every plan written before #1511), which
+     *                                          means ExecutionStateStore::MAX_REVIEW_ROUNDS and keeps the payload unchanged
      */
     public function __construct(
         public string $taskId,
@@ -26,7 +30,16 @@ final readonly class ExecutionPlan
         public array $roles,
         public array $stages,
         public string $preparedAt,
+        public ?int $reviewAttentionInterval = null,
     ) {
+        if ($this->reviewAttentionInterval !== null
+            && ($this->reviewAttentionInterval < InitReviewPolicySettings::MIN || $this->reviewAttentionInterval > InitReviewPolicySettings::MAX)) {
+            throw new InvalidArgumentException(sprintf(
+                'Execution plan review budget must be from %d to %d.',
+                InitReviewPolicySettings::MIN,
+                InitReviewPolicySettings::MAX,
+            ));
+        }
         if ($this->taskId === '' || $this->runId === '' || $this->contractRevision < 1) {
             throw new InvalidArgumentException('Execution plan requires task, Run, and positive Contract revision.');
         }
@@ -75,6 +88,7 @@ final readonly class ExecutionPlan
         array $contractSource,
         ?string $baseCommit,
         string $preparedAt,
+        ?int $reviewAttentionInterval = null,
     ): self {
         return new self(
             $taskId,
@@ -86,7 +100,14 @@ final readonly class ExecutionPlan
             $profile->roles,
             $profile->stages,
             $preparedAt,
+            $reviewAttentionInterval,
         );
+    }
+
+    /** Every this-many-th `changes_required` of the Run opens human Attention; never unbounded. */
+    public function reviewAttentionEvery(): int
+    {
+        return $this->reviewAttentionInterval ?? ExecutionStateStore::MAX_REVIEW_ROUNDS;
     }
 
     /** @return array<string, mixed> */
@@ -198,6 +219,9 @@ final readonly class ExecutionPlan
             'roles' => array_map(static fn (ExecutionRole $role): array => $role->toArray(), $this->roles),
             'stages' => array_map(static fn (ExecutionStage $stage): array => $stage->toArray(), $this->stages),
             'prepared_at' => $this->preparedAt,
-        ];
+        ] + ($this->reviewAttentionInterval === null ? [] : [
+            // Written only when the project configured a budget, so a plan without one keeps its pre-#1511 bytes and digest.
+            'review_policy' => ['attention_every_changes_required' => $this->reviewAttentionInterval],
+        ]);
     }
 }

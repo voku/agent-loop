@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace voku\AgentLoop\Workflow;
 
+use voku\AgentLoop\Init\InitReviewPolicySettings;
+
 /**
  * Human-readable CLI view of a typed Contract approval projection.
  *
@@ -127,6 +129,10 @@ final readonly class WorkflowHumanDecisionTextRenderer
             if (is_array($guidance)) {
                 $this->appendValidationGuidance($lines, $guidance, $german);
             }
+            $budget = $card->subject['review_budget'] ?? null;
+            if (is_array($budget)) {
+                $this->appendReviewBudget($lines, $budget, $german);
+            }
         }
         $lines[] = $german ? 'Nachweis:' : 'Proof:';
         $validation = $card->proof['validation'];
@@ -185,6 +191,40 @@ final readonly class WorkflowHumanDecisionTextRenderer
                 $lines[] = '  ' . $warning;
             }
         }
+    }
+
+    /**
+     * The review budget a plan prepared for this revision freezes. Printed only when the project configured one or its
+     * committed value is invalid, so a project on the default sees no change; the JSON card always carries it.
+     *
+     * @param list<string> $lines
+     * @param array<mixed> $budget
+     */
+    private function appendReviewBudget(array &$lines, array $budget, bool $german): void
+    {
+        $error = $budget['error'] ?? null;
+        if (is_string($error)) {
+            $lines[] = ($german ? 'Review-Budget: ungültig; enter bereitet keinen Ausführungsplan vor: ' : 'Review budget: invalid; enter prepares no execution plan: ') . $error;
+
+            return;
+        }
+        $every = $budget['attention_every_changes_required'] ?? null;
+        $allowed = is_array($budget['allowed'] ?? null) ? $budget['allowed'] : [];
+        if (!is_int($every)) {
+            return;
+        }
+        if (($budget['source'] ?? null) !== InitReviewPolicySettings::SOURCE_COMMITTED) {
+            return;
+        }
+        $lines[] = sprintf(
+            $german
+                ? 'Review-Budget: menschliche Attention nach je %d changes_required-Ergebnissen (%s; erlaubt %d-%d; nie automatisch bestanden)'
+                : 'Review budget: human Attention after every %d changes_required results (%s; allowed %d-%d; never an automatic pass)',
+            $every,
+            $german ? 'review.attention_every_changes_required im Basis-Commit des Contracts' : 'review.attention_every_changes_required committed at the Contract base commit',
+            is_int($allowed['min'] ?? null) ? $allowed['min'] : InitReviewPolicySettings::MIN,
+            is_int($allowed['max'] ?? null) ? $allowed['max'] : InitReviewPolicySettings::MAX,
+        );
     }
 
     /**
