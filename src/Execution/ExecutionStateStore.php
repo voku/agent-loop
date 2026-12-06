@@ -119,7 +119,10 @@ final readonly class ExecutionStateStore
             $reviewRoundsExhausted = $result->outcome === StageOutcome::CHANGES_REQUIRED
                 && ($this->changesRequiredCount($history) + 1) % $plan->reviewAttentionEvery() === 0;
             $repairStageId = $stage->transitions[StageOutcome::FAILED->value] ?? null;
+            // A failed verify establishes failure, not its cause (#1528): it never
+            // repairs source on its own; the human decides at its Attention.
             $validationRepair = $stage->kind === ExecutionStageKind::DETERMINISTIC
+                && $stage->id !== 'verify'
                 && $result->outcome === StageOutcome::FAILED
                 && $repairStageId !== null
                 && $plan->stage($repairStageId)->mayMutate;
@@ -399,7 +402,55 @@ final readonly class ExecutionStateStore
         return false;
     }
 
-    public function resolveAttention(ExecutionPlan $plan, string $attentionId, ?string $actor = null, ?string $response = null, ?\voku\AgentLoop\Workflow\WorkflowAttentionProjection $reviewed = null): ExecutionProjection
+    /**
+     * Null for a resolution without a route. For the repair route, the stage it resumes, or a refusal unless the
+     * pending Attention is this attempt's stopped verify of the current candidate and the plan declares the route.
+     */
+    private function verifyRepairTarget(ExecutionPlan $plan, ExecutionState $state, ?string $route): ?string
+    {
+        if ($route === null) {
+            return null;
+        }
+        if ($route !== AttentionResolution::ROUTE_REPAIR) {
+            throw new RuntimeException('ATTENTION_ROUTE_INVALID: unknown Attention resolution route ' . $route . '.');
+        }
+        $attention = $state->attention;
+        $repairStageId = $attention === null ? null : self::verifyRepairStage($plan, $attention);
+        $last = $state->history === [] ? null : $state->history[array_key_last($state->history)]->result;
+        if ($repairStageId === null
+            || $state->currentStageId !== 'verify'
+            || $last === null
+            || $last->stageId !== 'verify'
+            || $last->attempt !== $state->currentAttempt
+            || $last->outcome !== StageOutcome::BLOCKED
+            || !hash_equals($last->candidateRevision, $state->candidateRevision)) {
+            throw new RuntimeException('ATTENTION_ROUTE_INVALID: source repair can be authorized only for the current stopped verify of a plan with a frozen validation policy, on its unchanged candidate.');
+        }
+
+        return $repairStageId;
+    }
+
+    /**
+     * The mutation stage a human may authorize one source repair to from this Attention (#1528), or null: only a
+     * stopped verify of a plan that froze a validation policy, whose route back to build the plan itself declares.
+     * The Attention's own result is checked separately against the state.
+     */
+    public static function verifyRepairStage(ExecutionPlan $plan, AttentionRequest $attention): ?string
+    {
+        if ($plan->validationPolicy === null
+            || $attention->kind !== AttentionKind::RUNNER_FAILED
+            || $attention->stageId !== 'verify') {
+            return null;
+        }
+        $stage = $plan->stage('verify');
+        $repairStageId = $stage->kind === ExecutionStageKind::DETERMINISTIC
+            ? ($stage->transitions[StageOutcome::FAILED->value] ?? null)
+            : null;
+
+        return $repairStageId !== null && $plan->stage($repairStageId)->mayMutate ? $repairStageId : null;
+    }
+
+    public function resolveAttention(ExecutionPlan $plan, string $attentionId, ?string $actor = null, ?string $response = null, ?\voku\AgentLoop\Workflow\WorkflowAttentionProjection $reviewed = null, ?string $route = null): ExecutionProjection
     {
         $lock = $this->acquireLock($plan->taskId);
         try {
@@ -420,20 +471,33 @@ final readonly class ExecutionStateStore
                 || $reviewed->headCommit !== GitWorkTree::headCommit($this->rootPath))) {
                 throw new RuntimeException('ATTENTION_RESOLUTION_STALE: reviewed execution state has changed.');
             }
+            if ($route !== null) {
+                // Refused before anything is recorded: a repair needs its legal route on this exact attempt.
+                $this->verifyRepairTarget($plan, $state, $route);
+            }
+            $resolutions = new AttentionResolutionStore($this->rootPath);
             if ($actor !== null) {
-                (new AttentionResolutionStore($this->rootPath))->record(
+                $resolutions->record(
                     $plan,
                     $state->attention,
                     $state->currentAttempt,
                     $actor,
                     $response,
+                    $route,
                 );
             }
-            (new AttentionResolutionStore($this->rootPath))->assertCurrent(
+            $resolutions->assertCurrent(
                 $plan,
                 $state->attention,
                 $state->currentAttempt,
             );
+            // The persisted resolution, not the caller, decides the route: a recovery resumes what was recorded, and a
+            // caller that names another route is refused even without an actor, rather than silently overruled.
+            $recordedRoute = $resolutions->load($plan->taskId, $attentionId)->route;
+            if ($route !== null && $route !== $recordedRoute) {
+                throw new RuntimeException('ATTENTION_RESOLUTION_STALE: this Attention was already resolved with a different route.');
+            }
+            $repairStageId = $this->verifyRepairTarget($plan, $state, $recordedRoute);
 
             // A review that exhausted its rounds still requested changes. Once a
             // human resolves that, the Run follows the review's own changes route
@@ -443,7 +507,10 @@ final readonly class ExecutionStateStore
             // the same reason. Every other Attention resumes the stage that raised it.
             $resumeStageId = $state->currentStageId;
             $resumeAttempt = $state->currentAttempt + 1;
-            if (in_array($state->attention->kind, [AttentionKind::REVIEW_CHANGES_REQUIRED, AttentionKind::VALIDATION_CONFLICT], true)) {
+            if ($repairStageId !== null) {
+                $resumeStageId = $repairStageId;
+                $resumeAttempt = $this->attemptFor($repairStageId, $state->history);
+            } elseif (in_array($state->attention->kind, [AttentionKind::REVIEW_CHANGES_REQUIRED, AttentionKind::VALIDATION_CONFLICT], true)) {
                 $reworkStageId = $plan->stage($state->currentStageId)->repairRoute();
                 if ($reworkStageId === null) {
                     throw new RuntimeException('Stage ' . $state->currentStageId . ' has no repair route to resume.');
@@ -467,7 +534,9 @@ final readonly class ExecutionStateStore
                 $state->attention->kind === AttentionKind::REVIEW_CHANGES_REQUIRED
                     ? $this->appendRoutedReviewAttentionId($state->routedReviewAttentionIds, $attentionId)
                     : $this->restoreLegacyRoutedReviewAttentionId($plan, $state),
-                $state->attention->kind === AttentionKind::VALIDATION_CONFLICT
+                // An authorized verify repair, like a capped validation, keeps its response for every repair stage
+                // attempt (a build clarification included) until verify passes again.
+                $state->attention->kind === AttentionKind::VALIDATION_CONFLICT || $repairStageId !== null
                     ? $this->appendRoutedValidationAttentionId(
                         $this->restoreLegacyRoutedValidationAttentionIds($plan, $state),
                         $attentionId,

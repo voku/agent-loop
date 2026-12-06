@@ -37,7 +37,7 @@ final readonly class WorkflowDecisionCardFactory
         'contract_approval' => ['approve', 'request_changes', 'reject'],
         'review_acknowledgement' => ['acknowledge', 'inspect', 'gate_action'],
         'learning_disposition' => ['no_durable_learning', 'findings_recorded', 'follow_up_required', 'gate_action'],
-        'execution_attention' => ['answer_then_resolve', 'resolve_to_rework', 'fix_then_resolve', 'resolve', 'retire_run', 'inspect'],
+        'execution_attention' => ['answer_then_resolve', 'resolve_to_rework', 'fix_then_resolve', 'authorize_repair', 'resolve', 'retire_run', 'inspect'],
         'risk_acceptance' => ['accept_risk', 'fix_blocker'],
         'contract_rejection' => ['replan', 'keep_blocked', 'retire'],
         'contract_supersession' => ['supersede', 'stop'],
@@ -374,6 +374,10 @@ final readonly class WorkflowDecisionCardFactory
                     $unknown[] = $this->t('Which stage resolving resumes.', 'Welche Stage das Auflösen fortsetzt.');
                 }
                 $next = $resumes ?? self::UNKNOWN;
+                $repair = $kind === 'runner_failed' && is_string($subject['repair_stage_id'] ?? null) && preg_match('/^[a-z0-9-]+$/', $subject['repair_stage_id']) === 1
+                    ? $subject['repair_stage_id']
+                    : null;
+                $repairChoice = null;
                 // The wording follows ExecutionStateStore::resolveAttention(): rework kinds return to
                 // the repair route, every other kind runs the stopped stage again.
                 switch ($kind) {
@@ -393,6 +397,16 @@ final readonly class WorkflowDecisionCardFactory
                         $choice = $this->choice('execution_attention', 'resolve_to_rework', $this->t('Resolve and rework', 'Auflösen und überarbeiten'), $this->t(sprintf('Record the resolution; the pipeline continues at %s.', $next), sprintf('Die Auflösung festhalten; die Pipeline macht bei %s weiter.', $next)), $action);
                         break;
                     case 'runner_failed':
+                        if ($repair !== null) {
+                            // #1528: a failed verify establishes failure, not its cause; only a human authorizes source repair.
+                            $summary = $this->t(
+                                sprintf('The %s stage failed; the failure does not show whether the candidate or the environment caused it. Retry validation on the unchanged candidate after fixing the environment, authorize one source repair in the %s stage, or end the Run.', $stage, $repair),
+                                sprintf('Die Stage %s ist fehlgeschlagen; der Fehler zeigt nicht, ob der Kandidat oder die Umgebung ihn verursacht hat. Validierung nach einer Umgebungskorrektur am unveränderten Kandidaten wiederholen, eine Quellcode-Reparatur in der Stage %s autorisieren oder den Run beenden.', $stage, $repair),
+                            );
+                            $choice = $this->choice('execution_attention', 'fix_then_resolve', $this->t('Fix the environment, then retry validation', 'Umgebung beheben, dann Validierung wiederholen'), $this->t(sprintf('Record the resolution; the %s stage runs again on the unchanged candidate and changes no code.', $next), sprintf('Die Auflösung festhalten; die Stage %s läuft am unveränderten Kandidaten erneut und ändert keinen Code.', $next)), $action);
+                            $repairChoice = $this->choice('execution_attention', 'authorize_repair', $this->t('Authorize one source repair', 'Eine Quellcode-Reparatur autorisieren'), $this->t(sprintf('Record that the candidate caused the failure; the pipeline continues once at %s with the failure evidence and the candidate passes review again.', $repair), sprintf('Festhalten, dass der Kandidat den Fehler verursacht hat; die Pipeline macht einmal bei %s mit dem Fehlerbefund weiter und der Kandidat durchläuft das Review erneut.', $repair)), $action . ' --repair');
+                            break;
+                        }
                         $summary = $this->t(
                             sprintf('The %s stage failed. Fix the reported cause, then resolve; the %s stage runs again.', $stage, $next),
                             sprintf('Die Stage %s ist fehlgeschlagen. Behebe die gemeldete Ursache und löse dann auf; die Stage %s läuft erneut.', $stage, $next),
@@ -419,17 +433,25 @@ final readonly class WorkflowDecisionCardFactory
                     $this->t('Widening the approved Contract scope.', 'Den genehmigten Contract-Umfang erweitern.'),
                 ];
                 $runId = is_string($subject['run_id'] ?? null) && preg_match('/^\S+$/', $subject['run_id']) === 1 ? $subject['run_id'] : null;
-                $authorizes = $this->t(
-                    sprintf('Resolving records that you handled this exact Attention and lets the pipeline continue at the %s stage, which may change code again within the approved Contract scope. It does not fix a cause, approve the implementation or record Learning.', $next)
-                        . ($runId === null ? '' : ' Retiring the Run ends it instead; no stage runs again.'),
-                    sprintf('Das Auflösen hält fest, dass du genau diese Attention bearbeitet hast, und lässt die Pipeline bei der Stage %s weiterlaufen, die im genehmigten Contract-Umfang erneut Code ändern kann. Es behebt keine Ursache, genehmigt nicht die Implementierung und hält kein Learning fest.', $next)
-                        . ($runId === null ? '' : ' Den Run zu beenden beendet ihn stattdessen; keine Stage läuft erneut.'),
-                );
+                $authorizes = $repair !== null
+                    ? $this->t(
+                        sprintf('Retrying records that you handled this exact Attention and runs the %s stage again on the unchanged candidate; it changes no code. Authorizing repair permits exactly one source-repair transition to the %s stage for this failed attempt, within the approved Contract scope. Neither fixes a cause, approves the implementation or records Learning.', $next, $repair)
+                            . ($runId === null ? '' : ' Retiring the Run ends it instead; no stage runs again.'),
+                        sprintf('Das Wiederholen hält fest, dass du genau diese Attention bearbeitet hast, und lässt die Stage %s am unveränderten Kandidaten erneut laufen; es ändert keinen Code. Das Autorisieren der Reparatur erlaubt genau einen Übergang zur Quellcode-Reparatur in die Stage %s für diesen fehlgeschlagenen Versuch, im genehmigten Contract-Umfang. Keins von beiden behebt eine Ursache, genehmigt die Implementierung oder hält Learning fest.', $next, $repair)
+                            . ($runId === null ? '' : ' Den Run zu beenden beendet ihn stattdessen; keine Stage läuft erneut.'),
+                    )
+                    : $this->t(
+                        sprintf('Resolving records that you handled this exact Attention and lets the pipeline continue at the %s stage, which may change code again within the approved Contract scope. It does not fix a cause, approve the implementation or record Learning.', $next)
+                            . ($runId === null ? '' : ' Retiring the Run ends it instead; no stage runs again.'),
+                        sprintf('Das Auflösen hält fest, dass du genau diese Attention bearbeitet hast, und lässt die Pipeline bei der Stage %s weiterlaufen, die im genehmigten Contract-Umfang erneut Code ändern kann. Es behebt keine Ursache, genehmigt nicht die Implementierung und hält kein Learning fest.', $next)
+                            . ($runId === null ? '' : ' Den Run zu beenden beendet ihn stattdessen; keine Stage läuft erneut.'),
+                    );
                 if ($runId === null) {
                     $unknown[] = $this->t('Which Run the Attention belongs to, so ending the Run is not offered.', 'Zu welchem Run die Attention gehört; das Beenden des Runs wird daher nicht angeboten.');
                 }
                 $choices = [
                     $choice,
+                    ...($repairChoice === null ? [] : [$repairChoice]),
                     ...($runId === null ? [] : [$this->choice('execution_attention', 'retire_run', $this->t('End the Run', 'Den Run beenden'), $this->t(
                         'Retire this exact Run as abandoned instead of continuing; the code and the board stay as they are, and a later Run needs its own decision.',
                         'Genau diesen Run als aufgegeben beenden, statt weiterzumachen; Code und Board bleiben, wie sie sind, und ein späterer Run braucht eine eigene Entscheidung.',
