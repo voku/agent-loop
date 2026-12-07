@@ -1,5 +1,9 @@
 ## [Unreleased]
 
+### Fixed
+
+- A refused `finish --finding` now exits through the same failure policy as `enter` and `finish` (#1530): 2 when a human decision is the next action, such as an unapproved Contract revision, and 1 otherwise. Before, it always exited 1. Argument errors and an unreadable Session still exit 1. `HostFrontDoorCommand::failureExitCodeForTask()` holds that policy once, for both callers. Resolving an Attention that is not pending now names the requested Attention and the pending one (or `none`). `docs/workflow/lifecycle.md` documents the unreadable-Session exit code and points the ungated `finish` options at #1483 instead of #1482.
+
 ## [0.21.18] - 2026-12-07
 
 ### Changed

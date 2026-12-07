@@ -90,14 +90,16 @@ The structured lifecycle result exposes the facts needed for routing:
   failure that would first appear then is found only after the decision; a
   failure recorded before the Attention, and still current, outranks it.
   Explicit `finish` options such as `--recall-outcome-draft` are not gated yet
-  (#1482). `enter` and `finish` derive their exit code from the same policy,
+  (#1483). `enter` and `finish` derive their exit code from the same policy,
   in JSON and text: 2 whenever the next action is `decision_required` (a
   pending Attention, an unapproved or rejected Contract revision, a task-validity
   decision), with or without a Run, and for any other blocked state; 0 once the
   Run is complete (or, for `enter`, mutation-ready or ready to close) and for a
   retired task; 1 while agent work remains or when the command itself failed.
-  A closeout or preparation failure while a human decision is pending exits 2;
-  a usage or argument error still exits 1. A retired task
+  A closeout or preparation failure while a human decision is pending exits 2,
+  including a refused `finish --finding`; a usage or argument error and an
+  unreadable Session still exit 1, because no decision can be read before the
+  Session is repaired. A retired task
   stays `retired` with next action `none`, and `finish` on it validates,
   drafts, records and closes nothing. Route on `next_action_kind`, not on the
   exit code;

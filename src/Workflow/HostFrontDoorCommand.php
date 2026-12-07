@@ -570,7 +570,7 @@ final readonly class HostFrontDoorCommand
      */
     private function failureExitCode(string $command, array $args, Throwable $exception): int
     {
-        if (!in_array($command, ['enter', 'finish'], true) || self::isUnreadableSession($exception)) {
+        if (!in_array($command, ['enter', 'finish'], true)) {
             return 1;
         }
         try {
@@ -581,6 +581,21 @@ final readonly class HostFrontDoorCommand
         }
         $taskId = $this->extractTaskIdQuietly($args);
         if ($taskId === null) {
+            return 1;
+        }
+
+        return $this->failureExitCodeForTask($taskId, $exception);
+    }
+
+    /**
+     * The exit code of an `enter` or `finish` that failed after its arguments were accepted (#1526): 1 for an
+     * unreadable Session or a manifest that cannot be projected, otherwise the policy's code for a failed command, so
+     * a failure while a human decision is pending exits 2. Every finish entry point that refuses after parsing uses
+     * this one policy (#1530).
+     */
+    public function failureExitCodeForTask(string $taskId, Throwable $exception): int
+    {
+        if (self::isUnreadableSession($exception)) {
             return 1;
         }
         try {

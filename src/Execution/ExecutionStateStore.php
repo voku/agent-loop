@@ -467,7 +467,12 @@ final readonly class ExecutionStateStore
             $state = $this->find($plan->taskId) ?? $this->prepareUnlocked($plan);
             $this->assertBinding($state, $plan);
             if ($state->attention === null || $state->attention->id !== $attentionId) {
-                throw new RuntimeException('No matching pending Attention exists for this execution.');
+                // The first sentence stays stable for callers that match it; the ids say which Attention to resolve.
+                throw new RuntimeException(sprintf(
+                    'No matching pending Attention exists for this execution. Requested: %s; pending: %s.',
+                    $attentionId,
+                    $state->attention === null ? 'none' : $state->attention->id,
+                ));
             }
             if ($state->currentStageId === null) {
                 throw new RuntimeException('Completed execution cannot resolve stage Attention.');
