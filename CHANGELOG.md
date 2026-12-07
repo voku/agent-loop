@@ -1,5 +1,9 @@
 ## [Unreleased]
 
+### Changed
+
+- `workflow plan --supersede` that changes only `--base-commit` keeps the human approval when the new base descends from the approved one, holds a different tree, is contained in a remote-tracking branch (the published upstream moved; an empty or local-only commit is no reason), and no approved scope path or committed `.agent-loop/init.json` changed in between (#1518). The new revision records `scope_extension.kind: base_refresh` with the approved and the new base and who refreshed it, records no new human approval, and starts a new Run on the new base, which reuses no review or validation evidence of the old one. One human approval carries at most `TaskContractStore::MAX_BASE_REFRESH_CARRIES` (3) refreshes across its whole revision chain, and at most one of them after failed pre-review validation; that refresh is marked `after_validation_failures` on the revision, so a new Run does not reset the limit. Any other changed field, a scoped file changed upstream, a focused-test carry, a closed or retired Run, a non-standard profile, a pending Attention, a review that requested changes, a failed verify or other failed stage, a blocked or clarification result, or a recorded Learning decision still writes a candidate that needs `workflow approve`, with a warning naming why. Before, every base refresh after the target branch moved needed a second approval (UI-242, finding.2026-11-29.f8fae5).
+
 ## [0.21.17] - 2026-12-07
 
 ### Added
