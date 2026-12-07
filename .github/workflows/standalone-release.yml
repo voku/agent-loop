@@ -391,7 +391,7 @@ jobs:
           sha256sum agent-loop-*.tar.gz > SHA256SUMS
           cat SHA256SUMS | tee -a "$GITHUB_STEP_SUMMARY"
           [ "$(wc -l < SHA256SUMS)" -eq 3 ] || { echo "Expected three archives" >&2; exit 1; }
-      - uses: actions/attest-build-provenance@v3
+      - uses: actions/attest-build-provenance@v4
         with:
           subject-path: ${{ runner.temp }}/release/agent-loop-*.tar.gz
       - name: Upload to the GitHub release
