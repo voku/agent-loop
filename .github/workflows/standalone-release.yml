@@ -156,8 +156,20 @@ jobs:
         working-directory: ${{ runner.temp }}/spc
         run: |
           set -euo pipefail
-          ./spc dump-license --for-extensions="$SPC_EXTENSIONS" --dump-dir="$RUNNER_TEMP/out/licenses"
-          ls "$RUNNER_TEMP/out/licenses"
+          out="$RUNNER_TEMP/out/licenses"
+          ./spc dump-license --for-extensions="$SPC_EXTENSIONS" --for-libs=libiconv,icu,zlib,openssl,sqlite --dump-dir="$out"
+          # Linux builds link musl and zig's compiler-rt; spc does not dump the toolchain's licences.
+          if [ "$(uname -s)" = Linux ]; then
+            musl=$(find . -path '*/libc/musl/COPYRIGHT' -print -quit)
+            zig=$(find . -name LICENSE -path '*zig*' -maxdepth 4 -print -quit)
+            [ -n "$musl" ] && [ -n "$zig" ] || { echo "musl or zig licence not found" >&2; exit 1; }
+            cp "$musl" "$out/musl_COPYRIGHT.txt"
+            cp "$zig" "$out/zig_LICENSE.txt"
+          fi
+          ls "$out"
+          for component in php-src openssl libiconv icu zlib sqlite; do
+            ls "$out" | grep -q "^$component" || { echo "No licence for $component" >&2; exit 1; }
+          done
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: runtime-${{ matrix.platform }}

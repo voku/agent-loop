@@ -76,7 +76,8 @@ if ($runtimeFiles === []) {
     exit(1);
 }
 foreach ($runtimeFiles as $file) {
-    if (!is_file($file)) {
+    // spc writes a SUMMARY.json next to the licence files.
+    if (!is_file($file) || str_ends_with($file, '.json')) {
         continue;
     }
     $component = basename($file);
