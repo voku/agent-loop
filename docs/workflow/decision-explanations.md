@@ -2,7 +2,7 @@
 
 When a human decision is pending, an agent can explain it: what is known, what is assumed, what is still unknown, the options, a diagram, and optionally which option it would pick. `agent-loop workflow explain` checks that explanation against the decision that is pending now and presents it as an offline HTML page, terminal text, or JSON.
 
-It is presentation only. It records nothing, approves nothing, and adds no gate. The choices and their commands always come from agent-loop at the moment of rendering, never from the explanation.
+It is presentation only. It approves nothing, changes no workflow state, and adds no gate. The choices and their commands always come from agent-loop at the moment of rendering, never from the explanation.
 
 ## When to write one
 
@@ -28,11 +28,15 @@ agent-loop workflow explain <task-id> --template > explanation.json
 agent-loop workflow explain <task-id> --from explanation.json                     # HTML (default)
 agent-loop workflow explain <task-id> --from explanation.json --format text       # terminal
 agent-loop workflow explain <task-id> --from explanation.json --format json       # machines
+
+# 4. Optional: keep it for a host such as agent-ui (any format)
+agent-loop workflow explain <task-id> --from explanation.json --save
 ```
 
 HTML is written to `.agent-loop/explanations/<task-id>/<hash>.html`; the command prints the path and a `file://` URL. The page needs no network and no server. Options:
 
 - `--from -` reads the document from standard input.
+- `--save` keeps the document as the task's current explanation (see [Saved explanations](#saved-explanations-for-hosts)). It still presents the document in the chosen format; HTML and text print `[OK] workflow explain: saved <path> ...` first, JSON adds `"saved": "<path>"`.
 - `--width N` (40 to 200) sets the terminal width; the default is `$COLUMNS`, else 80.
 - `--diagrams text` skips terminal drawings and shows only the text version of each diagram.
 
@@ -51,6 +55,23 @@ An invalid document exits with code 2 and lists every reason at once (`--format 
 JSON carries `binding.status`, a stable `binding.cause`, `binding.usable_for_decision`, `preference_withheld`, `authority: "none"`, and a `warning` whenever the status is not `current`. A withheld preference is removed from the JSON `explanation` too.
 
 Changing the language of the card does not make an explanation stale. Any change to what is being decided does. Regenerate the template when that happens. The authoritative card follows the session or project language (`workflow interaction --language`), not the explanation's language.
+
+## Saved explanations for hosts
+
+`--save` validates the document exactly like a plain run, refuses one bound to another task, and then stores it byte for byte at `<state_root>/explanations/<task-id>/current.json` (`.agent-loop/` by default), next to the HTML pages, replacing the earlier one. An invalid document stores nothing and keeps the earlier one. Saving records nothing else: no approval, no gate, no lifecycle change.
+
+An embedding host reads it through `voku\AgentLoop\Workflow\Explanation\DecisionExplanationSurface`, not through the file:
+
+```php
+$surface = DecisionExplanationSurface::forTask($rootPath, $taskId); // null when nothing is saved
+if ($surface !== null) {
+    $surface->binding->status;       // current, stale or unbound against the decision pending now
+    $surface->explanation->title;    // the parsed DecisionExplanation
+    $html = $surface->html();        // the same self-contained page "workflow explain --format html" writes
+}
+```
+
+`forTask()` throws a `RuntimeException` when the saved document cannot be read, is invalid or names another task; the host decides how much that matters. The binding is resolved when `forTask()` is called, so a host that shows the page later calls it again. Serve `html()` as it is: it already marks a stale or unlinked explanation and withholds its preference. The decision itself still comes from `human_decision`, never from the explanation.
 
 ## Document
 

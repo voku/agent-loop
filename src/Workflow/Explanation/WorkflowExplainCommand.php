@@ -15,9 +15,10 @@ use voku\AgentLoop\Workflow\WorkflowTaskId;
 
 /**
  * "workflow explain": present an agent-written explanation of the pending
- * human decision as offline HTML, terminal text or JSON.
+ * human decision as offline HTML, terminal text or JSON; --save also keeps it
+ * as the task's current explanation for DecisionExplanationSurface.
  *
- * Presentation only. It records nothing, approves nothing and adds no gate:
+ * Presentation only. It approves nothing, changes no workflow state and adds no gate:
  * the pending decision and its commands come from the decision projector at
  * the moment of rendering, and the explanation is checked against it.
  */
@@ -45,19 +46,25 @@ final readonly class WorkflowExplainCommand
                 return 0;
             }
 
+            $source = $this->readSource($options['from'] ?? '');
             try {
-                $explanation = DecisionExplanation::fromJson($this->readSource($options['from'] ?? ''));
+                $explanation = DecisionExplanation::fromJson($source);
             } catch (DecisionExplanationInvalid $invalid) {
                 return $this->invalid($invalid, $options['format']);
             }
-            if ($explanation->decision !== null && $explanation->decision['task_id'] !== $taskId) {
-                throw new RuntimeException('The explanation is for task ' . $explanation->decision['task_id'] . ', not ' . $taskId . '.');
-            }
+            DecisionExplanationStore::assertForTask($explanation, $taskId);
             $binding = DecisionBinding::resolve($explanation->decision, DecisionBinding::pendingDecision($this->rootPath, $taskId));
+            $saved = null;
+            if ($options['save']) {
+                $saved = RecallOutputRoot::relativeTo($this->rootPath, (new DecisionExplanationStore($this->rootPath))->save($taskId, $source));
+                if ($options['format'] !== 'json') {
+                    echo '[OK] workflow explain: saved ' . $saved . ' as the current explanation of ' . $taskId . '; it records and approves nothing.' . "\n";
+                }
+            }
 
             return match ($options['format']) {
                 'text' => $this->text($taskId, $explanation, $binding, $options),
-                'json' => $this->json($taskId, $explanation, $binding),
+                'json' => $this->json($taskId, $explanation, $binding, $saved),
                 default => $this->html($taskId, $explanation, $binding),
             };
         } catch (Throwable $exception) {
@@ -77,7 +84,8 @@ final readonly class WorkflowExplainCommand
         $policy = (new InitConfigLoader($this->rootPath))->load((new ProjectLayout($this->rootPath))->configPath());
 
         return [
-            '_guide' => 'Fill in title, summary and blocks, delete what you do not need, then run: agent-loop workflow explain ' . $taskId . ' --from <file>. '
+            '_guide' => 'Fill in title, summary and blocks, delete what you do not need, then run: agent-loop workflow explain ' . $taskId . ' --from <file> '
+                . '(add --save so a host such as agent-ui can show it next to the decision). '
                 . 'Keep verified facts, assumptions and unknowns apart; every fact needs evidence a developer can check. '
                 . 'A preference is optional advisory text: add one only when the evidence supports it. See docs/workflow/decision-explanations.md.',
             '_policy' => [
@@ -145,7 +153,7 @@ final readonly class WorkflowExplainCommand
         return 0;
     }
 
-    private function json(string $taskId, DecisionExplanation $explanation, DecisionBinding $binding): int
+    private function json(string $taskId, DecisionExplanation $explanation, DecisionBinding $binding, ?string $saved): int
     {
         // "block" indexes explanation.blocks as emitted below, which leaves out a withheld preference.
         $diagrams = [];
@@ -173,7 +181,7 @@ final readonly class WorkflowExplainCommand
             'explanation' => $explanation->toArray($binding->isCurrent()),
             'preference_withheld' => !$binding->isCurrent() && $explanation->preference() !== null,
             'diagrams' => $diagrams,
-        ];
+        ] + ($saved === null ? [] : ['saved' => $saved]);
 
         echo json_encode($payload, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE | JSON_THROW_ON_ERROR) . "\n";
 
@@ -218,11 +226,11 @@ final readonly class WorkflowExplainCommand
 
     /**
      * @param list<string> $args
-     * @return array{task: string, template: bool, from: string|null, format: string, width: int|null, diagrams: string}
+     * @return array{task: string, template: bool, from: string|null, save: bool, format: string, width: int|null, diagrams: string}
      */
     private function parse(array $args): array
     {
-        $options = ['task' => '', 'template' => false, 'from' => null, 'format' => 'html', 'width' => null, 'diagrams' => 'auto'];
+        $options = ['task' => '', 'template' => false, 'from' => null, 'save' => false, 'format' => 'html', 'width' => null, 'diagrams' => 'auto'];
         $formatGiven = false;
         for ($i = 0; $i < count($args); $i++) {
             $arg = $args[$i];
@@ -248,6 +256,9 @@ final readonly class WorkflowExplainCommand
                 case '--from':
                     $options['from'] = $next();
                     break;
+                case '--save':
+                    $options['save'] = true;
+                    break;
                 case '--format':
                     $options['format'] = $next();
                     $formatGiven = true;
@@ -267,7 +278,7 @@ final readonly class WorkflowExplainCommand
                     break;
                 default:
                     if (str_starts_with($arg, '-') || $options['task'] !== '') {
-                        throw new RuntimeException('Unknown argument ' . $arg . '. Usage: agent-loop workflow explain <task-id> --template | --from <file|-> [--format html|text|json] [--width N] [--diagrams auto|text]');
+                        throw new RuntimeException('Unknown argument ' . $arg . '. Usage: agent-loop workflow explain <task-id> --template | --from <file|-> [--save] [--format html|text|json] [--width N] [--diagrams auto|text]');
                     }
                     $options['task'] = $arg;
             }
@@ -277,6 +288,9 @@ final readonly class WorkflowExplainCommand
         }
         if ($options['template'] === ($options['from'] !== null)) {
             throw new RuntimeException('Give either --template (print a document to fill in) or --from <file|-> (present a filled-in document).');
+        }
+        if ($options['save'] && $options['template']) {
+            throw new RuntimeException('--save stores a filled-in document; use it with --from, not --template.');
         }
         if ($options['template'] && $formatGiven && $options['format'] !== 'json') {
             throw new RuntimeException('--template prints JSON only.');

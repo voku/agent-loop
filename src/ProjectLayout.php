@@ -150,6 +150,14 @@ final readonly class ProjectLayout
         return $this->stateFile('diagnostics/' . $taskId . ($repairs ? '.repairs.json' : '.json'));
     }
 
+    /** The task's saved decision explanation: presentation only, never workflow authority. */
+    public function decisionExplanationPath(string $taskId): string
+    {
+        self::assertTaskId($taskId);
+
+        return $this->stateFile('explanations/' . $taskId . '/current.json');
+    }
+
     public function acceptedRiskPath(string $taskId, string $extension): string
     {
         self::assertTaskId($taskId);
