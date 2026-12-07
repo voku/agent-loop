@@ -2,8 +2,13 @@
 
 ### Changed
 
+- `TaskContract::isRejection()` says whether a human declined a revision: it was rejected, not returned with a change request, whether or not it was retired since. A legacy rejection without a `rejection_kind` counts. `isRetirableRejection()`, the re-planning authority check in `TaskContractStore` and the rejection decision card now all use it instead of three inline copies of that rule; their messages and cards are unchanged (#1362).
 - Pre-review validation asks a human only when the same declared command failed three times in a row, or after six consecutive failures of any cause (#1518). A failure sequence whose failing command changes, such as an environment fix exposing the next problem and then a candidate defect (UI-242), now keeps repairing without a `validation_conflict` Attention; the absolute bound keeps changing diagnostics from looping forever.
 - The test suite no longer starts PHPStan in ten lifecycle test files that build a map only as setup (#1588). Their fixtures run `map build --backend=structural`, and because agent-map keeps an existing map's backend on refresh, the later `enter`/`finish` refreshes stay structural too. Locally those files (140 tests, same assertions) took 11.7 s instead of 3:03 and started no PHPStan process instead of 151. Tests about the map and PHPStan themselves keep their backend. No production code changed.
+
+### Fixed
+
+- `--add-scope-covers` is now named in the `agent-loop workflow help` usage line for `workflow plan --supersede --add-scope` and in the carried-approval section of `docs/workflow/lifecycle.md`. Before, only `docs/workflow/humans.md` and the changelog documented it (#1383).
 
 ## [0.21.17] - 2026-12-07
 
