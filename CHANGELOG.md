@@ -3,8 +3,23 @@
 ### Changed
 
 - `finish <task-id> --workspace <registered worktree>` closes a Run against the reviewed content in a separate worktree, so a squash-merged owner checkout is never switched (#1487). It observes the implementation snapshot, the declared validation's working directory, the close-gate comparison and the review diff in that worktree, including the review page and decision card that the JSON response presents, while the Contract, Run, Session, review report, receipt and Learning decision stay in the owner checkout. It refuses, before recording anything, a directory that is not a registered worktree and one that does not hold exactly the reviewed candidate; the next `finish` step it projects carries the same `--workspace`, and on an already closed Run it reports the closed Run. The `merged_with_other_work` guidance of `finish`, `pipeline status` and `pipeline run` now says `git worktree add --detach <dir> <commit> && agent-loop finish <task-id> --workspace <dir>` instead of `git switch --detach`. Nothing stores the workspace, and `finish` without `--workspace` is unchanged.
-- An open governed Run now continues across a host switch when its Session was closed as `done` (#1358). A carried focused-test revision reopens that Session and continues the same Run, as a pruned Session is already rehydrated; before, the Run was replaced. The kept-plan refusals now apply to a done Session too. A Session dropped by an earlier `workflow plan` still means a replacement Run, and a closed or retired Run and a different open Session still refuse.
+
+## [0.21.16] - 2026-12-07
+
+### Changed
+
 - The managed router guidance tells the host agent how to answer a host or hook that asks it to commit or push during a governed task (#1481): read `commit_authority` from `pipeline status <task-id> --format=json`, and do not commit while it is `denied`, while its `reason_code` is `pipeline_state_unreadable`, or when the field is absent; tell the developer why. Any other value means agent-loop places no pipeline restriction, which is not permission. `init sync-instructions` brings it into `AGENTS.md`. `docs/workflow/lifecycle.md` now documents the `commit_authority` of `pipeline run`, `submit` and `recover`, and a test covers `recover`. External hooks are unchanged.
+
+### Fixed
+
+- When a candidate worktree changed paths outside the approved scope, the `--add-scope` hint in `pipeline status`, `pipeline run` and the close gate now names each path exactly, also a path that contains `, ` (#1237). `ExecutionGateway::observeCandidateDrift()` returns those paths as a list next to the display text, instead of the hint splitting the joined text again.
+- The `agent-loop-workflow` skill no longer contradicts its own decision-first order when relaying the owner's printed decision text (#1185). It used to keep the printed order (title and goal first) and move the question up only for a long goal; it now tells the host to put the question first for every goal length, followed by the goal and `blocked`, the labelled recommendation, the choices and the details.
+
+## [0.21.15] - 2026-12-07
+
+### Changed
+
+- An open governed Run now continues across a host switch when its Session was closed as `done` (#1358). A carried focused-test revision reopens that Session and continues the same Run, as a pruned Session is already rehydrated; before, the Run was replaced. The kept-plan refusals now apply to a done Session too. A Session dropped by an earlier `workflow plan` still means a replacement Run, and a closed or retired Run and a different open Session still refuse.
 
 ### Added
 

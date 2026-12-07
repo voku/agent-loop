@@ -71,8 +71,7 @@ final readonly class CommandProcessRunner
                 $terminationStartedAt = $now;
                 proc_terminate($process);
             } elseif (
-                $timedOut
-                && $running
+                $running
                 && $terminationStartedAt !== null
                 && $now >= $terminationStartedAt + 2.0
             ) {

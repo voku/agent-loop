@@ -272,13 +272,14 @@ final readonly class WorkflowCloseReadinessInspector
     {
         try {
             // finish --workspace compares the registered worktree it observes (#1487); otherwise the owner checkout.
-            [$kind, $observed] = (new ExecutionGateway($this->rootPath))->observeCandidateDrift($taskId, ObservedWorkspace::bound($this->rootPath));
+            $observation = (new ExecutionGateway($this->rootPath))->observeCandidateDrift($taskId, ObservedWorkspace::bound($this->rootPath));
+            [$kind, $observed] = $observation;
         } catch (RuntimeException $exception) {
             // Close stays blocked; only the reason names the missing base when that is why.
             return 'the current workspace candidate cannot be compared with the reviewed candidate ' . $reviewedCandidate . ': ' . $exception->getMessage()
                 . $this->missingBaseHint($taskId);
         }
-        return self::driftGuidance($kind, $observed, $taskId, $reviewedCandidate);
+        return self::driftGuidance($kind, $observed, $taskId, $reviewedCandidate, outsideScopePaths: $observation[2] ?? []);
     }
 
     /** How to restore the governed base commit when this repository no longer holds it; empty otherwise. */
@@ -298,8 +299,12 @@ final readonly class WorkflowCloseReadinessInspector
      * ExecutionGateway::observeCandidateDrift()); null when nothing drifted. Shared
      * with pipeline status/run so both name the same next step. $candidateWorkspace is
      * the explicitly compared worktree, named in a recovery command for an intended revert.
+     * $outsideScopePaths are the paths of a 'changed_outside_scope' drift one by one, each
+     * named in its own --add-scope; $observed only displays them (#1237).
+     *
+     * @param list<string> $outsideScopePaths
      */
-    public static function driftGuidance(string $kind, ?string $observed, string $taskId, string $reviewedCandidate, ?string $candidateWorkspace = null): ?string
+    public static function driftGuidance(string $kind, ?string $observed, string $taskId, string $reviewedCandidate, ?string $candidateWorkspace = null, array $outsideScopePaths = []): ?string
     {
         if ($kind === 'awaiting_adoption') {
             return 'the workspace still holds the base, not the reviewed candidate ' . $reviewedCandidate
@@ -318,7 +323,9 @@ final readonly class WorkflowCloseReadinessInspector
                 . ' to reopen build for fresh reviews of the reverted content';
         }
         if ($kind === 'changed_outside_scope' && $observed !== null) {
-            $addScope = implode(' ', array_map(static fn (string $path): string => '--add-scope ' . escapeshellarg($path), explode(', ', $observed)));
+            $addScope = $outsideScopePaths === []
+                ? '--add-scope <path>'
+                : implode(' ', array_map(static fn (string $path): string => '--add-scope ' . escapeshellarg($path), $outsideScopePaths));
 
             return 'the candidate worktree changed paths outside the approved scope after the reviewed candidate ' . $reviewedCandidate . ': ' . $observed
                 . '; recovery would refuse them, so revert those paths in that worktree, or supersede the Contract with agent-loop workflow plan ' . $taskId . ' --by <actor> --supersede ' . $addScope;
