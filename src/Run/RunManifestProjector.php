@@ -185,9 +185,15 @@ final class RunManifestProjector
         // A closed Run is frozen (#1237): its references come from the persisted
         // close records, never from the workspace. Only a Run whose Contract
         // binding and Session were read without disagreement can be closed.
-        $closedRun = $run !== null && $disagreements === []
-            ? ClosedRunRecord::forRun($this->rootPath, $run, $contract, $session, $learningDecisionReader)
-            : null;
+        $closedRun = null;
+        if ($run !== null && $disagreements === []) {
+            try {
+                $closedRun = ClosedRunRecord::forRun($this->rootPath, $run, $contract, $session, $learningDecisionReader);
+            } catch (Throwable) {
+                // An unreadable close record (for example a corrupt Learning decision) leaves the Run unfrozen;
+                // learningReference() re-reads the cached failure and reports learning.unreadable (#1237).
+            }
+        }
 
         $mapReadiness = $this->mapReadiness();
         // One read of the blind-spot report per projection: the review

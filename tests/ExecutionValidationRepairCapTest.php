@@ -9,13 +9,13 @@ use PHPUnit\Framework\TestCase;
 use RuntimeException;
 use voku\AgentLoop\Execution\AttentionKind;
 use voku\AgentLoop\Execution\AttentionResolution;
-use voku\AgentLoop\ProjectLayout;
 use voku\AgentLoop\Execution\ExecutionGateway;
 use voku\AgentLoop\Execution\ExecutionProfileName;
 use voku\AgentLoop\Execution\ExecutionProjection;
 use voku\AgentLoop\Execution\ExecutionStateStore;
 use voku\AgentLoop\Execution\StageCandidateObservation;
 use voku\AgentLoop\Execution\StageOutcome;
+use voku\AgentLoop\ProjectLayout;
 use voku\AgentLoop\Tests\Support\VerifyStageRunFixture;
 use voku\AgentLoop\Workflow\WorkflowHumanDecisionService;
 
@@ -60,7 +60,7 @@ final class ExecutionValidationRepairCapTest extends TestCase
         self::assertSame(AttentionKind::VALIDATION_CONFLICT, $attention->kind);
         self::assertSame('pre-review-validation', $attention->stageId);
         self::assertSame('pre-review-validation', $capped->currentStageId);
-        self::assertStringContainsString('pre-review-validation failed 3 times in a row', $attention->message);
+        self::assertStringContainsString('pre-review-validation failed the same way 3 times in a row', $attention->message);
         self::assertStringContainsString('[FAIL] php -l src/Foo.php', $attention->message);
 
         $resumed = $this->resolve($attention->id);
@@ -85,7 +85,7 @@ final class ExecutionValidationRepairCapTest extends TestCase
             $projection = $this->validate();
             self::assertSame($failure === 6, $projection->attention !== null, 'failure ' . $failure);
         }
-        self::assertStringContainsString('failed 6 times in a row', (string) $projection->attention?->message);
+        self::assertStringContainsString('failed the same way 6 times in a row', (string) $projection->attention?->message);
     }
 
     /**
@@ -142,6 +142,38 @@ final class ExecutionValidationRepairCapTest extends TestCase
         self::assertStringContainsString('Candidate validation could not complete', (string) $this->gateway->prepareStage('VER-1', 'build')->prompt);
         $this->build('build', "<?php\nbroken 3\n", 'ctx:broken-3');
         self::assertNull($this->validate()->attention, 'the syntax error streak was broken by the incomplete run');
+    }
+
+    public function testUnreadableValidationEvidenceDoesNotDelayTheSameCommandBound(): void
+    {
+        // #1586: the second failure's evidence becomes unreadable; it names no command and still counts in the streak.
+        $this->fixture->reachPreReviewWith("<?php\nbroken 1\n");
+        self::assertNull($this->validate()->attention);
+        $this->build('build', "<?php\nbroken 2\n", 'ctx:broken-2');
+        self::assertNull($this->validate()->attention);
+        $this->makeLastValidationEvidenceUnreadable();
+        $this->build('build', "<?php\nbroken 3\n", 'ctx:broken-3');
+
+        $attention = $this->validate()->attention;
+        self::assertNotNull($attention, 'an unreadable failure in the middle must not push the bound past the third failure');
+        self::assertSame(AttentionKind::VALIDATION_CONFLICT, $attention->kind);
+        self::assertStringContainsString('pre-review-validation failed the same way 3 times in a row', $attention->message);
+    }
+
+    public function testThreeValidationsThatCouldNotCompleteReachTheSameFailureBound(): void
+    {
+        // A run that could not complete names no command (signature ''); three in a row share it.
+        $mutating = static fn (int $value): string => "<?php\n// MUTATE\nfinal class Foo { public const int X = $value; }\n";
+        $this->fixture->reachPreReviewWith($mutating(2), ['php -l src/Foo.php', self::VALUE_CHECK]);
+        self::assertNull($this->validate()->attention);
+        $this->build('build', $mutating(3), 'ctx:mutate-3');
+        self::assertNull($this->validate()->attention);
+        $this->build('build', $mutating(4), 'ctx:mutate-4');
+
+        $attention = $this->validate()->attention;
+        self::assertNotNull($attention);
+        self::assertSame(AttentionKind::VALIDATION_CONFLICT, $attention->kind);
+        self::assertStringContainsString('failed the same way 3 times in a row', $attention->message);
     }
 
     public function testAPassEndsTheCount(): void
@@ -441,6 +473,22 @@ final class ExecutionValidationRepairCapTest extends TestCase
         $attention = $this->validate()->attention;
         self::assertNotNull($attention);
         $this->resolve($attention->id);
+    }
+
+    private function makeLastValidationEvidenceUnreadable(): void
+    {
+        $state = (new ExecutionStateStore($this->fixture->root))->find('VER-1');
+        self::assertNotNull($state);
+        $history = $state->history;
+        $last = end($history);
+        self::assertNotFalse($last);
+        $references = $last->result->validationReferences;
+        $reference = end($references);
+        self::assertIsString($reference);
+        self::assertSame(1, preg_match('/^execution-evidence:sha256:([a-f0-9]{64})$/', $reference, $matches));
+        $path = (new ProjectLayout($this->fixture->root))->runChildFile('VER-1', 'execution-evidence/' . ($matches[1] ?? '') . '.json');
+        self::assertFileExists($path);
+        file_put_contents($path, '{');
     }
 
     private function validate(string $stage = 'pre-review-validation'): ExecutionProjection

@@ -6,6 +6,10 @@
 
 ### Fixed
 
+- `workflow status --all --format=json` emits a digits-only task id as a string, not an int (#1406).
+- `workflow status` on a closed Run with a corrupt Learning decision reports the `learning.unreadable` disagreement instead of failing the whole projection, and its text output shows the closed Run's amendment action (#1237).
+- A stale `workflow attention --resolve` refusal names the requested and the pending Attention id (#1530).
+- The `validation_conflict` Attention message says which bound fired: the same failure three times in a row, or six consecutive failures of any cause (#1586). Counting is unchanged.
 - The Learning skills, the disposition command template and the `pipeline status` comment now say that `no_durable_learning` stays allowed while passing reviews recorded observations, with a reason; the template's placeholder names the reason as required for it (#1556).
 - Docs now say that a Run whose Session is done continues in the reopened Session and only a dropped Session means a new Run, and that a refusal after the reopen converges on retry (#1358). `commit_authority` docs list `not_started` as denied, and the router guidance says to read `pipeline status --all` when single-task status fails (#1481). The runner boundary docs name both validation bounds (#1586).
 - Correction to 0.21.18: the validation bounds apply to both candidate-validation stages (`pre-review-validation`, and in hardened plans `pre-independent-validation`), not only pre-review (#1586). The Git location scrub covers `finish`, verify and both candidate-validation stages and removes only the variables in `GitLocationEnvironment::KEYS` (such as `GIT_DIR`, `GIT_WORK_TREE`, `GIT_INDEX_FILE`, `GIT_CEILING_DIRECTORIES`); other Git variables still pass through (#1487).
