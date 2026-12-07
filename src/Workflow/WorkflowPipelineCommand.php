@@ -410,6 +410,10 @@ final readonly class WorkflowPipelineCommand
             $payload = $this->withHumanDecision($payload, $taskId, $nextAction, $nextActionKind);
             echo json_encode($payload, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES | JSON_THROW_ON_ERROR) . "\n";
         } else {
+            if ($projection->attention !== null) {
+                // #1185: the decision first; the status lines and the stage's own message follow as details.
+                $this->printDecision($taskId, $nextAction, $nextActionKind);
+            }
             echo "agent-loop pipeline status " . $taskId . "\n";
             echo "Profile: " . $projection->profile->value . "\n";
             echo "Status: " . $statusStr . "\n";
@@ -1293,6 +1297,29 @@ final readonly class WorkflowPipelineCommand
         };
     }
 
+    /**
+     * Text form of the pending human decision, decision first (#1185). Presentation only: when no card can
+     * be built, nothing is printed and the gate stays visible in the Next/Resolve line.
+     */
+    private function printDecision(string $taskId, string $nextAction, string $nextActionKind): void
+    {
+        try {
+            $projection = (new WorkflowHumanDecisionProjector($this->rootPath))->project($taskId, $nextAction, $nextActionKind);
+            if ($projection === null) {
+                return;
+            }
+            $card = WorkflowDecisionCardFactory::forRoot($this->rootPath)->forDecision(
+                (string) $projection['type'],
+                $taskId,
+                $nextAction,
+                is_array($projection['subject'] ?? null) ? $projection['subject'] : [],
+            );
+            echo (new WorkflowHumanDecisionTextRenderer($this->rootPath))->renderDecision($card) . "\n";
+        } catch (Throwable) {
+            // The card is presentation; failing to build it must not hide the gate itself.
+        }
+    }
+
     /** @param list<string>|null $candidateFiles */
     private function renderTransitionText(string $taskId, ExecutionProjection $projection, string $nextAction, ?array $candidateFiles, ?string $recoveryCandidate = null, bool $driftBlocked = false): void
     {
@@ -1318,6 +1345,7 @@ final readonly class WorkflowPipelineCommand
             echo "[OK] Pipeline execution complete for " . $taskId . ".\n";
             echo "Next: " . $nextAction . "\n";
         } elseif ($projection->attention !== null) {
+            $this->printDecision($taskId, $nextAction, RunPolicyEvaluation::KIND_DECISION_REQUIRED);
             echo "[WAIT] Pipeline requires attention: " . $projection->attention->message . "\n";
             echo "Attention ID: " . $projection->attention->id . "\n";
             echo "Resolve: " . $nextAction . "\n";
