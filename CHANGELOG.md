@@ -4,6 +4,10 @@
 
 - PR CI now fails when integrating the branch into its target would drop target work (#1533). `tools/verify-merge-scope.php` simulates the merge with `git merge-tree` and compares the paths it changes with the paths the branch's own non-merge commits changed. A path outside them that goes back to an earlier target version, or is deleted, fails the check, as the reverted files of #1497 would have; one with new content (a deliberate adaptation inside a merge) is listed for review. It cannot see a merge that drops part of a file the branch also changed.
 
+### Fixed
+
+- `pipeline status --all` no longer reports a stale plan or a legacy Run as confirmed absence (#1481). For a Run that has not ended, `stale_plan` and `legacy_run` now read `unknown` / `pipeline_state_unreadable` instead of `no_active_pipeline`, because such a Run may still own an uncommitted candidate. Once the Run ended they read `no_active_pipeline` as before.
+
 ## [0.21.13] - 2026-12-06
 
 ### Added

@@ -774,8 +774,14 @@ final class WorkflowPipelineCommandTest extends TestCase
         foreach (["not_started", "in_progress", "waiting_for_attention", "candidate_changed"] as $state) {
             self::assertSame(CommitAuthority::DENIED, CommitAuthority::forPipelineState($state, false)->status, $state);
         }
-        foreach (["none", "selected", "stale_plan", "legacy_run"] as $state) {
+        foreach (["none", "selected"] as $state) {
             self::assertSame(CommitAuthority::REASON_NO_ACTIVE_PIPELINE, CommitAuthority::forPipelineState($state, false)->reasonCode, $state);
+        }
+        // A stale plan or a legacy Run may still own an uncommitted candidate: unreadable while the Run is open,
+        // confirmed absence only once it ended.
+        foreach (["stale_plan", "legacy_run"] as $state) {
+            self::assertSame(CommitAuthority::REASON_PIPELINE_STATE_UNREADABLE, CommitAuthority::forPipelineState($state, false)->reasonCode, $state);
+            self::assertSame(CommitAuthority::REASON_NO_ACTIVE_PIPELINE, CommitAuthority::forPipelineState($state, true)->reasonCode, $state);
         }
         // Anything not recognised, including a state that could not be read, is never reported as absence.
         foreach (["unreadable", "stale_state", "some_future_state"] as $state) {
