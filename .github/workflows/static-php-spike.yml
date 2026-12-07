@@ -1,8 +1,11 @@
 name: StaticPHP distribution spike
 
 # Throwaway feasibility spike on branch claude/static-php-spike only. Not for merge.
-# Compares option B (static PHP CLI + PHAR) and option C (micro single file)
-# against the stock Zend CLI. Evidence only; no release artifacts.
+# Round 1 compared B (static PHP CLI + PHAR) and C (micro); C is out (PHP_BINARY is
+# empty under micro) and the prebuilt "bulk" build lacks pdo_sqlite.
+# Round 2: our own static-php-cli build with exactly the extensions the stack uses,
+# against the prebuilt "common" build, plus SQLite FTS5 and map search-index.
+# Evidence only; no release artifacts.
 
 on:
   push:
@@ -13,6 +16,7 @@ permissions:
 
 env:
   SPC_BASE: https://dl.static-php.dev/static-php-cli
+  SPC_EXTENSIONS: ctype,fileinfo,filter,iconv,intl,mbstring,openssl,pcntl,pdo,pdo_sqlite,phar,posix,sqlite3,tokenizer,zlib
 
 jobs:
   phar:
@@ -43,8 +47,62 @@ jobs:
             ${{ runner.temp }}/agent-loop.phar
             ${{ runner.temp }}/agent-loop.phar.sha256
 
+  custom:
+    name: spc build ${{ matrix.platform }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 120
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - platform: linux-x86_64
+            os: ubuntu-24.04
+          - platform: linux-aarch64
+            os: ubuntu-24.04-arm
+          - platform: macos-aarch64
+            os: macos-15
+    defaults:
+      run:
+        shell: bash
+    env:
+      GITHUB_TOKEN: ${{ github.token }}
+    steps:
+      - name: Fetch latest released spc binary and record its version
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/spc" && cd "$RUNNER_TEMP/spc"
+          gh api repos/crazywhalecc/static-php-cli/releases/latest --jq '.tag_name, (.assets[].name)' | tee release.txt
+          asset=$(grep -E "^spc-${{ matrix.platform }}\.tar\.gz$" release.txt | head -1)
+          [ -n "$asset" ] || { echo "no spc asset for ${{ matrix.platform }}"; exit 1; }
+          gh release download "$(head -1 release.txt)" -R crazywhalecc/static-php-cli -p "$asset"
+          tar xzf "$asset" && chmod +x spc
+          shasum -a 256 "$asset" | tee -a "$GITHUB_STEP_SUMMARY"
+          ./spc --version | tee -a "$GITHUB_STEP_SUMMARY"
+      - name: Doctor
+        working-directory: ${{ runner.temp }}/spc
+        run: ./spc doctor --auto-fix
+      - name: Download sources (prebuilt libraries where offered)
+        working-directory: ${{ runner.temp }}/spc
+        run: ./spc download --with-php=8.4 --for-extensions="$SPC_EXTENSIONS" --prefer-pre-built
+      - name: Build CLI
+        working-directory: ${{ runner.temp }}/spc
+        run: ./spc build "$SPC_EXTENSIONS" --build-cli
+      - name: Inspect
+        working-directory: ${{ runner.temp }}/spc
+        run: |
+          ls -la buildroot/bin/php
+          buildroot/bin/php -v | tee -a "$GITHUB_STEP_SUMMARY"
+          buildroot/bin/php -n -m
+          shasum -a 256 buildroot/bin/php | tee -a "$GITHUB_STEP_SUMMARY"
+          (file buildroot/bin/php; otool -L buildroot/bin/php 2>/dev/null || ldd buildroot/bin/php 2>&1 || true) | tee -a "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: custom-php-${{ matrix.platform }}
+          path: ${{ runner.temp }}/spc/buildroot/bin/php
+
   runtime:
-    needs: phar
+    needs: [phar, custom]
+    if: ${{ !cancelled() && needs.phar.result == 'success' }}
     name: ${{ matrix.platform }} / ${{ matrix.flavor }}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 30
@@ -52,7 +110,7 @@ jobs:
       fail-fast: false
       matrix:
         platform: [linux-x86_64, linux-aarch64, macos-aarch64]
-        flavor: [common, bulk]
+        flavor: [common, custom]
         include:
           - platform: linux-x86_64
             os: ubuntu-24.04
@@ -76,17 +134,25 @@ jobs:
           name: phar
           path: ${{ runner.temp }}/dist
 
-      - name: Fetch newest prebuilt PHP 8.4 cli + micro and record checksums
+      - name: Fetch our custom build
+        if: matrix.flavor == 'custom'
+        uses: actions/download-artifact@v4
+        with:
+          name: custom-php-${{ matrix.platform }}
+          path: ${{ runner.temp }}/rt
+      - name: Fetch newest prebuilt PHP 8.4 cli and record checksums
+        if: matrix.flavor != 'custom'
         run: |
           set -euo pipefail
           mkdir -p "$RUNNER_TEMP/rt" && cd "$RUNNER_TEMP/rt"
-          curl -fsSL "$SPC_BASE/${{ matrix.flavor }}/" -o index.html || { echo "index fetch failed"; exit 1; }
-          pick() { grep -oE "php-8\.4\.[0-9]+-$1-${{ matrix.platform }}\.tar\.gz" index.html | sort -uV | tail -1; }
-          CLI=$(pick cli); MICRO=$(pick micro)
-          if [ -z "$CLI" ]; then echo "No 8.4 cli for ${{ matrix.platform }}"; head -c 3000 index.html; exit 1; fi
-          for f in $CLI $MICRO; do curl -fsSLO "$SPC_BASE/${{ matrix.flavor }}/$f"; tar xzf "$f"; done
-          shasum -a 256 *.tar.gz | tee checksums.txt
-          ls -la
+          curl -fsSL "$SPC_BASE/${{ matrix.flavor }}/" -o index.html
+          CLI=$(grep -oE "php-8\.4\.[0-9]+-cli-${{ matrix.platform }}\.tar\.gz" index.html | sort -uV | tail -1)
+          [ -n "$CLI" ] || { echo "No 8.4 cli for ${{ matrix.platform }}"; exit 1; }
+          curl -fsSLO "$SPC_BASE/${{ matrix.flavor }}/$CLI"; tar xzf "$CLI"
+      - name: Record runtime checksum
+        run: |
+          cd "$RUNNER_TEMP/rt" && chmod +x php
+          shasum -a 256 php | tee checksums.txt
           ./php -v
 
       - name: Extension inventory (with -n, as child processes run)
@@ -129,19 +195,12 @@ jobs:
           "$RUNNER_TEMP/rt/php" -n .github/spike/lint-probe.php "$RUNNER_TEMP/lintB" | tee lintB.json
           { echo '```json'; cat lintB.json; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
 
-      - name: C — micro single file, same lint probe
+      - name: SQLite FTS5 and map search-index
         run: |
           set -euo pipefail
-          cd "$RUNNER_TEMP/rt"
-          [ -f micro.sfx ] || { echo "no micro.sfx in this flavor" | tee -a "$GITHUB_STEP_SUMMARY"; exit 0; }
-          mkdir -p probe-src && cp "$GITHUB_WORKSPACE/.github/spike/lint-probe.php" probe-src/
-          php -d phar.readonly=0 -r '$p=new Phar("probe.phar"); $p->addFile("probe-src/lint-probe.php","lint-probe.php"); $p->setStub("<?php Phar::mapPhar(\"probe.phar\"); require \"phar://probe.phar/lint-probe.php\"; __HALT_COMPILER();");'
-          cat micro.sfx probe.phar > probe && chmod +x probe
-          mkdir -p lintC && ./probe "$PWD/lintC" | tee lintC.json || true
-          { echo '```json'; cat lintC.json; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
-          cat micro.sfx "$RUNNER_TEMP/dist/agent-loop.phar" > agent-loop && chmod +x agent-loop
-          start=$(python3 -c "import time;print(time.time_ns())"); ./agent-loop help >/dev/null; end=$(python3 -c "import time;print(time.time_ns())")
-          echo "C help: $(( (end-start)/1000000 )) ms, size $(wc -c < agent-loop) bytes" | tee -a "$GITHUB_STEP_SUMMARY"
+          "$RUNNER_TEMP/rt/php" -n -r '$p = new PDO("sqlite::memory:"); $p->exec("CREATE VIRTUAL TABLE t USING fts5(x)"); echo "fts5: ", $p->query("select sqlite_version()")->fetchColumn(), " ok\n";' 2>&1 | tee -a "$GITHUB_STEP_SUMMARY" || echo "fts5: unavailable" | tee -a "$GITHUB_STEP_SUMMARY"
+          cd "$RUNNER_TEMP/fx/static"
+          "$RUNNER_TEMP/rt/php" -n "$RUNNER_TEMP/dist/agent-loop.phar" map search-index 2>&1 | tail -5 | tee -a "$GITHUB_STEP_SUMMARY"
 
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         if: always()
@@ -150,5 +209,4 @@ jobs:
           path: |
             ${{ runner.temp }}/rt/checksums.txt
             ${{ runner.temp }}/rt/modules.txt
-            ${{ runner.temp }}/rt/lintC.json
             lintB.json
