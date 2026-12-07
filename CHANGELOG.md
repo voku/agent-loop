@@ -1,5 +1,12 @@
 ## [Unreleased]
 
+## [0.21.20] - 2026-12-08
+
+### Fixed
+
+- While `finish --workspace` observes a worktree, the decision card's review-acknowledgement and Learning commands end with the same `--workspace` as `next_action` (#1487). Before, a reviewer who ran a card command observed the owner checkout's merged content again.
+- `finish --workspace` on a Run that has accepted no candidate (no execution has started, or the plan has no mutating agent stage, as in the manual profile) is refused with that reason instead of `does not hold the reviewed candidate (none)` (#1487).
+
 ## [0.21.19] - 2026-12-07
 
 ### Changed
@@ -36,8 +43,6 @@
 - `--add-scope-covers` is now named in the `agent-loop workflow help` usage line for `workflow plan --supersede --add-scope` and in the carried-approval section of `docs/workflow/lifecycle.md`. Before, only `docs/workflow/humans.md` and the changelog documented it (#1383).
 - `finish --workspace` never reuses verify's validation passes. Its declared commands without a current pass on the reviewed snapshot execute in the worktree, as the docs already said. A pass an earlier `finish` recorded on that same snapshot stays current (#1487).
 - Declared validation (in `finish` and in verify) and the review diff no longer follow an inherited `GIT_DIR`, `GIT_WORK_TREE`, `GIT_INDEX_FILE` or other Git location variable. Git discovers the repository from the directory the command runs in, so a hook or outer tool can no longer point either at another repository (#1487).
-- While `finish --workspace` observes a worktree, the decision card's review-acknowledgement and Learning commands end with the same `--workspace` as `next_action` (#1487). Before, a reviewer who ran a card command observed the owner checkout's merged content again.
-- `finish --workspace` on a Run that has accepted no candidate (no execution has started, or the plan has no mutating agent stage, as in the manual profile) is refused with that reason instead of `does not hold the reviewed candidate (none)` (#1487).
 
 ## [0.21.17] - 2026-12-07
 
