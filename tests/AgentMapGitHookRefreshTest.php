@@ -189,6 +189,56 @@ PHP);
         self::assertContains('--phpstan-config=' . $configuration, $this->refreshArguments());
     }
 
+    public function testDeletingTheDeclaredPhpStanConfigTriggersARefreshThatAgentMapRefuses(): void
+    {
+        mkdir($this->root . '/tools', 0o775, true);
+        $configuration = 'tools/phpstan.cfg';
+        file_put_contents($this->root . '/' . $configuration, "parameters:\n  level: 5\n");
+        $this->declarePhpStanConfig($configuration);
+        $this->commit('declare a PHPStan configuration without a .neon extension');
+        $old = $this->revision();
+        unlink($this->root . '/' . $configuration);
+        $this->commit('delete the declared PHPStan configuration only');
+        $refusal = "Cannot refresh .agent-loop/map/php-symbols.json without --phpstan-config.\n";
+
+        $result = $this->runHookWithOutput($old, $this->revision(), [
+            'MAP_HOOK_TEST_STDERR' => $refusal,
+            'MAP_HOOK_TEST_EXIT' => '1',
+        ]);
+
+        self::assertSame(0, $result['exit']);
+        self::assertSame(1, $this->refreshCount(), 'a deleted declared configuration is a change');
+        // The refresh keeps the strict reader: a configuration that no longer exists is not passed on.
+        self::assertSame([], array_values(array_filter($this->refreshArguments(), static fn (string $argument): bool => str_starts_with($argument, '--phpstan-config'))));
+        self::assertSame(
+            "agent-loop: agent-map refresh did not complete (exit 1); the Git operation continues. agent-map reported:\n" . $refusal,
+            $result['stderr'],
+        );
+    }
+
+    public function testChangingASymlinkedPhpStanConfigTargetTriggersRefresh(): void
+    {
+        mkdir($this->root . '/tools', 0o775, true);
+        file_put_contents($this->root . '/tools/phpstan-target.cfg', "parameters:\n  level: 5\n");
+        symlink('tools/phpstan-target.cfg', $this->root . '/phpstan.cfg');
+        $this->declarePhpStanConfig('phpstan.cfg');
+        $this->commit('declare a symlinked PHPStan configuration');
+
+        $beforeUnrelated = $this->revision();
+        file_put_contents($this->root . '/README.md', "# Updated docs\n");
+        $this->commit('docs only');
+        self::assertSame(0, $this->runHook($beforeUnrelated, $this->revision()));
+        self::assertSame(0, $this->refreshCount(), 'an unrelated commit still does not refresh');
+
+        $old = $this->revision();
+        file_put_contents($this->root . '/tools/phpstan-target.cfg', "parameters:\n  level: 6\n");
+        $this->commit('change only the symlinked configuration target');
+
+        self::assertSame(0, $this->runHook($old, $this->revision()));
+        self::assertSame(1, $this->refreshCount());
+        self::assertContains('--phpstan-config=phpstan.cfg', $this->refreshArguments());
+    }
+
     public function testLoginShellOutputDoesNotHideTheDeclaredPhpStanConfig(): void
     {
         mkdir($this->root . '/tools', 0o775, true);
