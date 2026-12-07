@@ -255,7 +255,7 @@ jobs:
           php-version: '8.4'
           coverage: none
           tools: none
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v8
         with:
           name: runtime-linux-x86_64
           path: ${{ runner.temp }}/runtime
@@ -294,19 +294,19 @@ jobs:
         with:
           ref: ${{ inputs.tag && format('refs/tags/{0}', inputs.tag) || '' }}
           persist-credentials: false
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v8
         with:
           name: phar
           path: ${{ runner.temp }}/phar
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v8
         with:
           name: runtime-${{ matrix.platform }}
           path: ${{ runner.temp }}/runtime
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v8
         with:
           name: notices
           path: ${{ runner.temp }}/notices
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v8
         with:
           name: parity
           path: ${{ runner.temp }}/parity
@@ -379,7 +379,7 @@ jobs:
       GH_TOKEN: ${{ github.token }}
       TAG: ${{ inputs.tag || github.ref_name }}
     steps:
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v8
         with:
           pattern: archive-*
           merge-multiple: true
