@@ -235,6 +235,56 @@ final class PipelineCandidateDriftTest extends TestCase
         self::assertSame(0, $this->finish([]));
     }
 
+    /** #1487: bound to a --workspace, finish executes a declared command that plain finish would reuse from verify. */
+    public function testFinishBoundToAWorkspaceExecutesWhatPlainFinishWouldReuse(): void
+    {
+        foreach ([false, true] as $bound) {
+            $fixture = new VerifyStageRunFixture(inPlace: true);
+            $counter = sys_get_temp_dir() . '/agent-loop-bound-reuse-' . bin2hex(random_bytes(5));
+            try {
+                $command = 'php -r ' . escapeshellarg('file_put_contents(' . var_export($counter, true) . ', "x", FILE_APPEND);');
+                $fixture->reachPreReviewWith("<?php\nfinal class Foo { public int \$x = 1; }\n", [$command]);
+                $gateway = new ExecutionGateway($fixture->root);
+                self::assertSame('review', $gateway->runDeterministicStage('VER-1', 'pre-review-validation', $fixture->root)->currentStageId);
+                $candidate = $gateway->projection('VER-1')->candidateRevision;
+                $fixture->submit($gateway, $gateway->prepareStage('VER-1', 'review'), \voku\AgentLoop\Execution\StageOutcome::PASS, $candidate, 'ctx:review');
+                self::assertTrue($gateway->runDeterministicStage('VER-1', 'verify', $fixture->root)->complete());
+                self::assertSame(1, strlen((string) @file_get_contents($counter)), 'verify reused the pre-review pass');
+
+                $contract = (new TaskContractStore($fixture->root))->load('VER-1');
+                $run = (new \voku\AgentLoop\Run\GovernedRunStore($fixture->root))->find('VER-1');
+                self::assertNotNull($run);
+                $session = (new \voku\AgentSession\SessionStore())->load((new ProjectLayout($fixture->root))->sessionsRoot(), $run->sessionId);
+                $finish = static function () use ($fixture, $contract, $run, $session): int {
+                    (new \voku\AgentLoop\Workflow\WorkflowValidationRunner($fixture->root))->run($contract, $run, $session);
+
+                    return 0;
+                };
+                // The in-place fixture holds the reviewed content itself, so binding it isolates the reuse rule.
+                $bound ? \voku\AgentLoop\Workflow\ObservedWorkspace::during($fixture->root, $fixture->root, $finish) : $finish();
+
+                $evidence = (new \voku\AgentSession\ValidationEvidenceStore())->select(
+                    $session,
+                    $contract->revision,
+                    ImplementationSnapshot::capture($fixture->root, $contract)->digest,
+                    $contract->validation,
+                )->currentFor($command);
+                self::assertNotNull($evidence);
+                self::assertSame(\voku\AgentSession\ValidationStatus::PASSED, $evidence->status);
+                if ($bound) {
+                    self::assertSame(2, strlen((string) file_get_contents($counter)), 'bound finish executed the command');
+                    self::assertFalse(\voku\AgentLoop\Workflow\WorkflowValidationRunner::isReused($evidence->recordedBy));
+                } else {
+                    self::assertSame(1, strlen((string) file_get_contents($counter)), 'plain finish reused the pass');
+                    self::assertTrue(\voku\AgentLoop\Workflow\WorkflowValidationRunner::isReused($evidence->recordedBy));
+                }
+            } finally {
+                $fixture->remove();
+                @unlink($counter);
+            }
+        }
+    }
+
     /** #1487: finish --workspace refuses, before recording anything, a directory that cannot stand for the reviewed candidate. */
     public function testFinishWithAWorkspaceRefusesAnUnregisteredOrUnrelatedDirectory(): void
     {

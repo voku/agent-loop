@@ -377,6 +377,8 @@ its `HEAD`, index and installed dependencies (#1487):
 ```bash
 git worktree add --detach <dir> <commit>
 agent-loop finish <task-id> --workspace <dir>
+# follow each next action finish returns (validation, review acknowledgement,
+# Learning), each with the same --workspace, until finish reports complete
 git worktree remove <dir>
 ```
 
@@ -392,9 +394,17 @@ that is not a registered worktree of the repository and a worktree that does not
 hold exactly the reviewed candidate; on a Run that is already closed it reports
 the closed Run, as plain `finish` does. Nothing stores the workspace. A fresh
 worktree has no installed dependencies, so validation that runs there needs them
-installed first. Earlier passes are not reused here: reuse is checked against
-the owner checkout, which holds the merged content, so `finish` executes the
-declared validation in the worktree.
+installed first. Remove the worktree only after the last `finish` step: until
+then every step observes the content there.
+
+Under `--workspace`, `finish` never reuses verify's passes. Reuse is checked
+against the owner checkout, which holds the merged content, so a command without
+a current pass executes in the worktree. A pass `finish` itself already recorded
+on the same implementation snapshot stays current, as it does without
+`--workspace`: that snapshot is the reviewed content, wherever it was observed.
+Neither the declared validation nor the review diff follows an inherited
+`GIT_DIR`, `GIT_WORK_TREE` or other Git location variable: Git discovers the
+repository from the directory it runs in.
 
 A merge that removes or rewrites a reviewed line is still a changed candidate.
 The canonical order avoids this case altogether. Once verify and the exact-head
@@ -813,6 +823,14 @@ stage bundle carries the plan's revision with the carried revision's scope and
 validation. The Run directory keeps the Contract snapshot and Recall input of
 the revision it left under `carried/rev-NNN/`. The manifest shows the step as
 `references.run_continuation`.
+
+The agent that carries a focused test can also pass
+`--add-scope-covers <test>=<criterion number|sha256:digest>` to `workflow plan`
+to say which acceptance criterion that test claims to cover. The carried
+revision stores the claim in `scope_extension.coverage_claims`. A claim is the
+agent's unverified assertion, not evidence or approval: the blind-spot and code
+review prompts and the review stages of the execution plan quote it and ask the
+reviewer to verify it. See [humans](humans.md) for what `workflow plan` refuses.
 
 Evidence bound to the Contract revision or the implementation snapshot is
 gathered again for the grown scope: the implementation snapshot, finish

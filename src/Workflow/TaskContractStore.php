@@ -11,9 +11,13 @@ use InvalidArgumentException;
 use JsonException;
 use RuntimeException;
 use voku\AgentLoop\Execution\ExecutionPlan;
+use voku\AgentLoop\Execution\ExecutionProfile;
 use voku\AgentLoop\Execution\ExecutionProfileName;
 use voku\AgentLoop\Execution\ExecutionProfileSelectionStore;
 use voku\AgentLoop\Execution\ExecutionProjection;
+use voku\AgentLearning\RunLearningDecisionStore;
+use voku\AgentLoop\Execution\StageOutcome;
+use voku\AgentLoop\Execution\ExecutionStateStore;
 use voku\AgentLoop\GitWorkTree;
 use voku\AgentLoop\Init\InitConfigLoader;
 use voku\AgentLoop\Init\InitContractSettings;
@@ -26,6 +30,13 @@ use voku\AgentLoop\ProjectLayout;
 
 final class TaskContractStore
 {
+    /**
+     * Base refreshes one human approval may carry across its whole revision chain (#1518). Each starts a new Run, so
+     * the chain is bounded, and at most one of them may follow pre-review validation failures; the next refresh needs
+     * a human approval.
+     */
+    public const int MAX_BASE_REFRESH_CARRIES = 3;
+
     /** Exception code of a refused re-planning after a rejection: only a human may decide it (GH-1241). */
     public const int REPLANNING_REQUIRES_HUMAN_DECISION = 1241;
     /** reviseKeeping() was given a revision that is no longer current; re-read the Contract (GH-1546). */
@@ -304,8 +315,7 @@ final class TaskContractStore
      */
     private function assertReplanningAuthority(TaskContract $previous, ?int $replanRejectedRevision): void
     {
-        $rejected = $previous->status === TaskContract::REJECTED
-            && $previous->rejectionKind !== TaskContract::CHANGE_REQUEST;
+        $rejected = $previous->isRejection();
         if ($rejected && $previous->isRetired()) {
             // Retirement is final: the task ends with the retired revision and is never re-planned.
             throw new RuntimeException(sprintf(
@@ -501,6 +511,216 @@ final class TaskContractStore
 
             return $carried;
         });
+    }
+
+    /**
+     * Write the next revision with the current revision's human approval carried over, when the only change is a
+     * newer base commit (#1518, finding.2026-11-29.f8fae5): a mechanical refresh after the target branch moved.
+     *
+     * Eligible only when the current revision holds a named, non-reserved human approval that is its own or was
+     * carried by an earlier base refresh (a focused-test carry keeps its own approval path), the new base descends
+     * from the current one, no approved scope path and not the committed `.agent-loop/init.json` differs between
+     * the two bases, and the owner state allows a carry as for focused tests (an open Run, the standard profile, no
+     * reviewer override). The carried revision starts a new Run; it never continues the Run of the old base.
+     * Returns null, and writes nothing, when the change is not eligible; the reason is appended to $warnings, so the
+     * caller takes the ordinary candidate path that needs a new approval.
+     *
+     * @param list<string> $warnings
+     *
+     * @param-out list<string> $warnings
+     */
+    public function carryApprovalForBaseRefresh(string $taskId, int $expectedRevision, string $baseCommit, string $refreshedBy, array &$warnings = []): ?TaskContract
+    {
+        return $this->withOptionalMutation($taskId, function () use ($taskId, $expectedRevision, $baseCommit, $refreshedBy, &$warnings): ?TaskContract {
+            $refreshedBy = WorkflowActorAttribution::normalize($refreshedBy, 'revise a Task Contract');
+            $previous = $this->load($taskId);
+            if ($previous->revision !== $expectedRevision || !$previous->hasNonReservedApproval()) {
+                return null;
+            }
+            $notCarried = static function (string $why) use (&$warnings): null {
+                $warnings[] = 'approval was not carried, so this revision needs a human approval: ' . $why;
+
+                return null;
+            };
+            $previousExtension = $previous->scopeExtension;
+            if ($previous->hasCarriedApproval() && ($previousExtension['kind'] ?? null) !== TaskContract::SCOPE_EXTENSION_BASE_REFRESH) {
+                return $notCarried(sprintf('revision %d carries a focused-test approval, which a base refresh does not extend', $previous->revision));
+            }
+            $from = $previous->baseCommit === null ? null : GitWorkTree::resolveCommit($this->rootPath, $previous->baseCommit);
+            $to = GitWorkTree::resolveCommit($this->rootPath, $baseCommit);
+            if ($from === null || $to === null) {
+                return $notCarried('the current or the new base commit cannot be resolved');
+            }
+            if ($from === $to) {
+                return null;
+            }
+            if (!GitWorkTree::isAncestor($this->rootPath, $from, $to)) {
+                return $notCarried(sprintf('the new base %s does not descend from the approved base %s', $to, $from));
+            }
+            if (!GitWorkTree::pathsUnchangedBetween($this->rootPath, $from, $to, [...$previous->scope, ProjectLayout::CONFIG_RELATIVE])) {
+                return $notCarried(sprintf('an approved scope path or %s changed between %s and %s', ProjectLayout::CONFIG_RELATIVE, $from, $to));
+            }
+            // A refresh follows a target branch that moved: an empty commit, or one only this checkout holds, is no reason.
+            if (!GitWorkTree::treesDiffer($this->rootPath, $from, $to)) {
+                return $notCarried(sprintf('the new base %s holds the same tree as the approved base %s', $to, $from));
+            }
+            if (!GitWorkTree::publishedOnRemote($this->rootPath, $to)) {
+                return $notCarried(sprintf('no remote-tracking branch contains the new base %s, so it is no published upstream state', $to));
+            }
+            $chain = $this->baseRefreshChain($previous);
+            if (count($chain) >= self::MAX_BASE_REFRESH_CARRIES) {
+                return $notCarried(sprintf('the approval of revision %d already carried %d base refreshes', $previous->approvalCarriedFromRevision ?? $previous->revision, self::MAX_BASE_REFRESH_CARRIES));
+            }
+            $afterValidationFailures = false;
+            try {
+                $refusal = $this->baseRefreshRunRefusal($previous, $afterValidationFailures);
+            } catch (RuntimeException $exception) {
+                $refusal = 'the task\'s governed Run state cannot be read: ' . $exception->getMessage();
+            }
+            if ($refusal !== null) {
+                return $notCarried($refusal);
+            }
+            if ($afterValidationFailures) {
+                foreach ($chain as $refreshed) {
+                    if (($refreshed->scopeExtension['after_validation_failures'] ?? false) === true) {
+                        return $notCarried(sprintf('revision %d already carried the approval across a base refresh after pre-review validation failures', $refreshed->revision));
+                    }
+                }
+            }
+            $warningCount = count($warnings);
+            if (!$this->ownerStateAllowsCarry($previous, $warnings)) {
+                // An unreadable owner file already explained itself; otherwise name the owner state that stopped it.
+                return count($warnings) > $warningCount ? null : $notCarried(sprintf(
+                    'the task\'s Run is closed or retired, or a human selected an execution profile or reviewers for revision %d',
+                    $previous->revision,
+                ));
+            }
+            $now = $this->now();
+            $candidate = $this->newContract(
+                $taskId,
+                $previous->goal,
+                $previous->scope,
+                $previous->nonGoals,
+                $previous->validation,
+                TaskContract::CANDIDATE,
+                $previous->revision + 1,
+                $now,
+                $now,
+                $refreshedBy,
+                $to,
+                $previous->tags,
+                $previous->behaviorAnchors,
+                $previous->operatingPromptManifest,
+                $previous->operatingPrompts,
+                $previous->acceptanceCriteria,
+                $previous->acceptanceObservations,
+                $previous->preReviewValidation,
+                $previous->surfaces,
+            );
+            $carried = new TaskContract(
+                $candidate->taskId,
+                $candidate->goal,
+                $candidate->scope,
+                $candidate->nonGoals,
+                $candidate->validation,
+                TaskContract::APPROVED,
+                $candidate->revision,
+                $candidate->createdAt,
+                $candidate->updatedAt,
+                $candidate->path,
+                $candidate->plannedBy,
+                $candidate->baseCommit,
+                $candidate->tags,
+                $candidate->behaviorAnchors,
+                $candidate->operatingPromptManifest,
+                $candidate->operatingPrompts,
+                $previous->approvedBy,
+                $previous->approvedAt,
+                $candidate->acceptanceCriteria,
+                $candidate->acceptanceObservations,
+                recordedBy: $previous->recordedBy,
+                approvalCarriedFromRevision: $previous->approvalCarriedFromRevision ?? $previous->revision,
+                scopeExtension: [
+                    'kind' => TaskContract::SCOPE_EXTENSION_BASE_REFRESH,
+                    // A chained refresh keeps naming the base the human approved.
+                    'from_base_commit' => is_string($previousExtension['from_base_commit'] ?? null) ? $previousExtension['from_base_commit'] : $from,
+                    'to_base_commit' => $to,
+                    'refreshed_by' => $refreshedBy,
+                    // Recorded on the revision, so a new Run cannot reset the one refresh allowed after failures.
+                    ...($afterValidationFailures ? ['after_validation_failures' => true] : []),
+                ],
+                preReviewValidation: $candidate->preReviewValidation,
+                surfaces: $candidate->surfaces,
+            );
+            if (!$this->runContinuationAllowsCarry($previous, $carried, $warnings)) {
+                return null;
+            }
+            $this->archive($previous);
+            $this->write($carried);
+
+            return $carried;
+        });
+    }
+
+    /**
+     * The base-refresh revisions carried from the human approval `$previous` works under, oldest first; empty when
+     * `$previous` holds that approval itself.
+     *
+     * @return list<TaskContract>
+     */
+    private function baseRefreshChain(TaskContract $previous): array
+    {
+        $approvedRevision = $previous->approvalCarriedFromRevision;
+        if ($approvedRevision === null) {
+            return [];
+        }
+
+        return array_values(array_filter(
+            [...$this->supersededRevisions($previous->taskId), $previous],
+            static fn (TaskContract $revision): bool => $revision->revision > $approvedRevision
+                && ($revision->scopeExtension['kind'] ?? null) === TaskContract::SCOPE_EXTENSION_BASE_REFRESH,
+        ));
+    }
+
+    /**
+     * Why the task's current Run must not be replaced under a carried approval, or null when it may: a new Run starts
+     * with fresh repair and review budgets, so a pending Attention, a review that already requested changes, a failed
+     * verify or another failed stage, a blocked or clarification result, or a recorded Learning decision stays with
+     * the human, never with a base refresh. Failed pre-review validation alone does not refuse; `$afterValidationFailures`
+     * then says so, and the caller allows that only once per human approval.
+     */
+    private function baseRefreshRunRefusal(TaskContract $previous, bool &$afterValidationFailures): ?string
+    {
+        $run = (new GovernedRunStore($this->rootPath))->find($previous->taskId);
+        if ($run === null) {
+            return null;
+        }
+        $state = (new ExecutionStateStore($this->rootPath))->find($previous->taskId);
+        if ($state !== null && $state->runId === $run->runId) {
+            if ($state->attention !== null) {
+                return sprintf('governed Run %s is waiting for Attention %s', $run->runId, $state->attention->id);
+            }
+            foreach ($state->history as $accepted) {
+                $result = $accepted->result;
+                if ($result->outcome === StageOutcome::CHANGES_REQUIRED) {
+                    return sprintf('a review in governed Run %s already requested changes, and a new Run would restart its review budget', $run->runId);
+                }
+                if ($result->outcome === StageOutcome::BLOCKED || $result->outcome === StageOutcome::NEEDS_CLARIFICATION) {
+                    return sprintf('stage %s of governed Run %s ended %s', $result->stageId, $run->runId, $result->outcome->value);
+                }
+                if ($result->outcome === StageOutcome::FAILED) {
+                    if (!ExecutionProfile::isCandidateValidationStage($result->stageId)) {
+                        return sprintf('stage %s failed in governed Run %s', $result->stageId, $run->runId);
+                    }
+                    $afterValidationFailures = true;
+                }
+            }
+        }
+        if ((new RunLearningDecisionStore(WorkflowLearningRoot::forRun($this->rootPath, $run)))->find($run->runId) !== null) {
+            return sprintf('governed Run %s recorded its Learning decision', $run->runId);
+        }
+
+        return null;
     }
 
     /** A config warning as `workflow plan` prints it: its own `[WARN] ` prefix dropped, the committed source named. */
@@ -1503,7 +1723,7 @@ final class TaskContractStore
      * @param list<string> $scope
      * @param list<string> $acceptanceCriteria
      *
-     * @return array{0: int|null, 1: array{kind: string, paths: list<string>, patterns: list<string>, added_by: string, coverage_claims?: list<array{path: string, criterion_sha256: string}>}|null}
+     * @return array{0: int|null, 1: array{kind: string, paths: list<string>, patterns: list<string>, added_by: string, coverage_claims?: list<array{path: string, criterion_sha256: string}>}|array{kind: string, from_base_commit: string, to_base_commit: string, refreshed_by: string, after_validation_failures?: true}|null}
      */
     private function carriedApprovalFields(array $data, string $path, string $status, int $revision, array $scope, ?string $approvedBy, ?string $approvedAt, array $acceptanceCriteria): array
     {
@@ -1526,8 +1746,11 @@ final class TaskContractStore
             throw $invalid('only an approved or archived revision can carry an approval');
         }
         $extension = $data['scope_extension'];
+        if (is_array($extension) && ($extension['kind'] ?? null) === TaskContract::SCOPE_EXTENSION_BASE_REFRESH) {
+            return [$from, self::baseRefreshExtension($extension, $data['base_commit'] ?? null, $invalid)];
+        }
         if (!is_array($extension) || ($extension['kind'] ?? null) !== TaskContract::SCOPE_EXTENSION_FOCUSED_TESTS) {
-            throw $invalid('scope_extension.kind must be ' . TaskContract::SCOPE_EXTENSION_FOCUSED_TESTS);
+            throw $invalid('scope_extension.kind must be ' . TaskContract::SCOPE_EXTENSION_FOCUSED_TESTS . ' or ' . TaskContract::SCOPE_EXTENSION_BASE_REFRESH);
         }
         $paths = $extension['paths'] ?? null;
         $patterns = $extension['patterns'] ?? null;
@@ -1590,6 +1813,49 @@ final class TaskContractStore
             'added_by' => $addedBy,
             ...($claims === [] ? [] : ['coverage_claims' => $claims]),
         ]];
+    }
+
+    /**
+     * The recorded base refresh, refused unless it names exactly two different full commit ids, the newer one being
+     * this revision's own base, and a non-reserved actor.
+     *
+     * @param array<mixed> $extension
+     * @param callable(string): RuntimeException $invalid
+     *
+     * @return array{kind: string, from_base_commit: string, to_base_commit: string, refreshed_by: string, after_validation_failures?: true}
+     */
+    private static function baseRefreshExtension(array $extension, mixed $baseCommit, callable $invalid): array
+    {
+        $afterValidationFailures = array_key_exists('after_validation_failures', $extension);
+        if ($afterValidationFailures && $extension['after_validation_failures'] !== true) {
+            throw $invalid('scope_extension.after_validation_failures is recorded only as true');
+        }
+        unset($extension['after_validation_failures']);
+        $keys = array_keys($extension);
+        sort($keys);
+        if ($keys !== ['from_base_commit', 'kind', 'refreshed_by', 'to_base_commit']) {
+            throw $invalid('a base_refresh scope_extension holds exactly kind, from_base_commit, to_base_commit and refreshed_by, and may add after_validation_failures');
+        }
+        $from = $extension['from_base_commit'];
+        $to = $extension['to_base_commit'];
+        $refreshedBy = $extension['refreshed_by'];
+        $isCommit = static fn (mixed $value): bool => is_string($value) && preg_match('/^[0-9a-f]{40,64}$/D', $value) === 1;
+        if (!$isCommit($from) || !$isCommit($to) || $from === $to || $to !== $baseCommit) {
+            throw $invalid('a base_refresh scope_extension names two different full commit ids, the newer one being base_commit');
+        }
+        if (!is_string($refreshedBy) || trim($refreshedBy) === '' || str_starts_with(trim($refreshedBy), 'standing:')) {
+            throw $invalid('scope_extension.refreshed_by must name a non-reserved actor');
+        }
+        /** @var string $from */
+        /** @var string $to */
+
+        return [
+            'kind' => TaskContract::SCOPE_EXTENSION_BASE_REFRESH,
+            'from_base_commit' => $from,
+            'to_base_commit' => $to,
+            'refreshed_by' => $refreshedBy,
+            ...($afterValidationFailures ? ['after_validation_failures' => true] : []),
+        ];
     }
 
     /**

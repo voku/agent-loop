@@ -172,8 +172,8 @@ final class GovernedRunStore
      * the human approval the Run already works under and adds focused test files. Execution stays bound to
      * the Run's plan; nothing records a new human approval.
      *
-     * False, for the ordinary replacement, when `$contract` holds its own approval or carries a human
-     * approval newer than the Run's. Every other carried revision is refused: one whose Run was retired or
+     * False, for the ordinary replacement, when `$contract` holds its own approval, carries a human
+     * approval newer than the Run's, or carries it across a base refresh (a new base starts a new Run). Every other carried revision is refused: one whose Run was retired or
      * closed, whose approval tuple or carried-from revision is not the Run's human-approved revision, whose
      * intent differs from the Run's revision, that adds a path no focused-test glob committed at its base
      * commit admits, that skips a revision not carried from the same approval, or whose Run already recorded
@@ -308,6 +308,12 @@ final class GovernedRunStore
         }
         $runRevision = $byRevision[$run->contractRevision]
             ?? throw $refuse(sprintf('the Run\'s revision %d is not in the Contract history', $run->contractRevision));
+        if (($contract->scopeExtension['kind'] ?? null) === TaskContract::SCOPE_EXTENSION_BASE_REFRESH
+            && $contract->baseCommit !== $runRevision->baseCommit) {
+            // A refreshed base is a new starting point: the carried approval starts a new Run on it instead of
+            // continuing the one that worked from the old base.
+            return null;
+        }
         $approvedRevision = $run->currentContinuation()['approval']['revision']
             ?? $runRevision->approvalCarriedFromRevision
             ?? $runRevision->revision;
@@ -600,6 +606,10 @@ final class GovernedRunStore
                 $this->assertKeptPlanMayContinue($current, $locked);
                 $extension = $locked->scopeExtension
                     ?? throw new RuntimeException('A carried Contract revision requires its scope extension.');
+                if (!isset($extension['patterns'], $extension['added_by'])) {
+                    // Only a focused-test carry continues a Run; a base refresh always starts a new one.
+                    throw new RuntimeException('Governed Run ' . $current->runId . ' continues only a focused-test scope extension.');
+                }
                 $this->archiveContinuedSnapshot($current);
 
                 $planExists = (new ExecutionPlanStore($this->rootPath))->find($current->taskId) !== null;

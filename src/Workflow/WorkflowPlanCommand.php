@@ -149,23 +149,58 @@ final readonly class WorkflowPlanCommand
                 if (!$options['scopeOnly']) {
                     $preReviewValidation = $this->resolvePreReviewValidation($options['preReviewValidation'], $options['noPreReviewValidation'], $existing, $baseCommit, $planNotes);
                 }
+                $nonGoals = $preserve && $options['nonGoals'] === [] ? $existing->nonGoals : $options['nonGoals'];
+                $tags = $preserve && $options['tags'] === [] ? TaskContract::tagsKeptOnRevision($existing->tags) : $options['tags'];
+                $behaviorAnchors = $preserve && $options['behaviorAnchors'] === [] ? $existing->behaviorAnchors : $options['behaviorAnchors'];
+                $operatingPromptManifest = $preserveOperatingPrompts ? $existing->operatingPromptManifest : $options['operatingPromptManifest'];
+                $operatingPrompts = $preserveOperatingPrompts ? $existing->operatingPrompts : $options['operatingPrompts'];
+                $acceptanceCriteria = $preserveAcceptance ? $existing->acceptanceCriteria : $options['acceptanceCriteria'];
+                $acceptanceObservations = $preserveAcceptance && $options['acceptanceObservations'] === [] ? $existing->acceptanceObservations : $options['acceptanceObservations'];
+                $surfaces = self::revisedSurfaces($existing, $options);
+                if ($carried === null && $options['supersede'] && !$options['scopeOnly'] && $options['baseCommit'] !== null && $baseCommit !== null
+                    && $options['replanRejected'] === null && $existing->hasNonReservedApproval()
+                    && GitWorkTree::resolveCommit($this->rootPath, $baseCommit) !== ($existing->baseCommit === null ? null : GitWorkTree::resolveCommit($this->rootPath, $existing->baseCommit))
+                ) {
+                    $changed = array_keys(array_filter([
+                        'goal' => $goal !== $existing->goal,
+                        'scope' => $scope !== $existing->scope,
+                        'non-goals' => $nonGoals !== $existing->nonGoals,
+                        'validation' => $validation !== $existing->validation,
+                        'tags' => $tags !== $existing->tags,
+                        'behavior anchors' => $behaviorAnchors !== $existing->behaviorAnchors,
+                        'operating prompt manifest' => $operatingPromptManifest !== $existing->operatingPromptManifest,
+                        'operating prompts' => $operatingPrompts !== $existing->operatingPrompts,
+                        'acceptance criteria' => $acceptanceCriteria !== $existing->acceptanceCriteria,
+                        'acceptance observations' => $acceptanceObservations !== $existing->acceptanceObservations,
+                        'pre-review validation' => $preReviewValidation !== $existing->preReviewValidation,
+                        'surfaces' => $surfaces !== $existing->surfaces,
+                    ]));
+                    // Only the base moved: a mechanical refresh may keep the human approval (#1518).
+                    $carried = $changed === []
+                        ? $contracts->carryApprovalForBaseRefresh($taskId->value, $existing->revision, $baseCommit, $options['by'], $carryWarnings)
+                        : null;
+                    if ($changed !== []) {
+                        $carryWarnings[] = 'approval was not carried, so this revision needs a human approval: it changes '
+                            . implode(', ', $changed) . ', not only the base commit';
+                    }
+                }
                 $contract = $carried ?? $contracts->revise(
                     $taskId->value,
                     $goal,
                     $scope,
-                    $preserve && $options['nonGoals'] === [] ? $existing->nonGoals : $options['nonGoals'],
+                    $nonGoals,
                     $validation,
                     $options['by'],
                     $baseCommit,
-                    $preserve && $options['tags'] === [] ? TaskContract::tagsKeptOnRevision($existing->tags) : $options['tags'],
-                    $preserve && $options['behaviorAnchors'] === [] ? $existing->behaviorAnchors : $options['behaviorAnchors'],
-                    $preserveOperatingPrompts ? $existing->operatingPromptManifest : $options['operatingPromptManifest'],
-                    $preserveOperatingPrompts ? $existing->operatingPrompts : $options['operatingPrompts'],
-                    $preserveAcceptance ? $existing->acceptanceCriteria : $options['acceptanceCriteria'],
-                    $preserveAcceptance && $options['acceptanceObservations'] === [] ? $existing->acceptanceObservations : $options['acceptanceObservations'],
+                    $tags,
+                    $behaviorAnchors,
+                    $operatingPromptManifest,
+                    $operatingPrompts,
+                    $acceptanceCriteria,
+                    $acceptanceObservations,
                     $options['replanRejected'],
                     $preReviewValidation,
-                    self::revisedSurfaces($existing, $options),
+                    $surfaces,
                 );
                 if ($activeSession !== null && !$this->continuesInSession($carried, $activeSession)) {
                     // Persist the replacement intent first. If retiring working
@@ -373,8 +408,8 @@ final readonly class WorkflowPlanCommand
     }
 
     /**
-     * A focused-test scope extension needs no approval decision: say plainly whose
-     * earlier approval it carries and which files joined the scope, then route to enter.
+     * A focused-test scope extension or a base refresh needs no approval decision: say plainly whose
+     * earlier approval it carries and what changed, then route to enter.
      *
      * @param list<string> $warnings
      */
@@ -417,8 +452,13 @@ final readonly class WorkflowPlanCommand
             $contract->approvedBy ?? 'unknown',
             $contract->approvedAt ?? 'unknown',
         );
-        echo '[OK] workflow plan: focused test files added by ' . $extension['added_by'] . ': ' . implode(', ', $extension['paths'])
-            . ' (matching ' . implode(', ', $extension['patterns']) . " from the committed .agent-loop/init.json)\n";
+        if (($extension['kind'] ?? null) === TaskContract::SCOPE_EXTENSION_BASE_REFRESH) {
+            echo '[OK] workflow plan: base refreshed by ' . ($extension['refreshed_by'] ?? '') . ' from ' . ($extension['from_base_commit'] ?? '')
+                . ' to ' . ($extension['to_base_commit'] ?? '') . "; no approved scope path or committed .agent-loop/init.json changed in between, and enter starts a new Run on the new base\n";
+        } else {
+            echo '[OK] workflow plan: focused test files added by ' . ($extension['added_by'] ?? '') . ': ' . implode(', ', $extension['paths'] ?? [])
+                . ' (matching ' . implode(', ', $extension['patterns'] ?? []) . " from the committed .agent-loop/init.json)\n";
+        }
         foreach ($contract->coverageClaims() as $claim) {
             // An unverified assertion for the reviewers, not evidence.
             echo '[OK] workflow plan: coverage claim (unverified): ' . $claim['path'] . ' covers acceptance criterion ' . $claim['criterion_sha256'] . "\n";

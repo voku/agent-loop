@@ -56,7 +56,7 @@ final class WorkflowCloseKanbanReconciliationTest extends TestCase
             '--goal', 'Keep the Kanban card with the governed lifecycle.',
             '--validation', 'php -l src/Greeter.php',
         ]));
-        self::assertSame(0, $this->dispatch(['agent-loop', 'map', 'build', '--paths=src']), 'map build');
+        self::assertSame(0, $this->dispatch(['agent-loop', 'map', 'build', '--paths=src', '--backend=structural']), 'map build');
         self::assertSame(0, $this->dispatch(['agent-loop', 'workflow', 'approve', self::TASK, '--revision', '1', '--by', 'lars']), 'approve');
     }
 

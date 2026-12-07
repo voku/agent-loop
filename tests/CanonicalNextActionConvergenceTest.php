@@ -76,7 +76,7 @@ final class CanonicalNextActionConvergenceTest extends TestCase
 
     public function testAStaleMapStillDoesNotAskTheHostToRepairDiscovery(): void
     {
-        self::assertSame(0, $this->dispatch(['agent-loop', 'map', 'build', '--paths=src']));
+        self::assertSame(0, $this->dispatch(['agent-loop', 'map', 'build', '--paths=src', '--backend=structural']));
         file_put_contents($this->root . '/src/Greeter.php', "\n// changed after the map was built\n", FILE_APPEND);
 
         $next = $this->nextAction();
@@ -191,7 +191,7 @@ final class CanonicalNextActionConvergenceTest extends TestCase
         exec('git -C ' . escapeshellarg($this->root) . ' commit --quiet -m fixture', $output, $exit);
         self::assertSame(0, $exit);
 
-        self::assertSame(0, $this->dispatch(['agent-loop', 'map', 'build', '--paths=src']), 'map build');
+        self::assertSame(0, $this->dispatch(['agent-loop', 'map', 'build', '--paths=src', '--backend=structural']), 'map build');
         self::assertSame(0, $this->dispatch([
             'agent-loop',
             'workflow',
@@ -256,7 +256,7 @@ final class CanonicalNextActionConvergenceTest extends TestCase
 
     private function reachMutationReady(): void
     {
-        self::assertSame(0, $this->dispatch(['agent-loop', 'map', 'build', '--paths=src']), 'map build');
+        self::assertSame(0, $this->dispatch(['agent-loop', 'map', 'build', '--paths=src', '--backend=structural']), 'map build');
         self::assertSame(0, $this->dispatch(['agent-loop', 'workflow', 'approve', 'CONV-001', '--revision', '1', '--by', 'lars']), 'approve');
         // enter/finish are front-door commands wired in bin/agent-loop rather
         // than the Dispatcher, so the owner is invoked directly here. Its exit

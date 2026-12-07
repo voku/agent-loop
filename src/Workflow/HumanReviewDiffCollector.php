@@ -6,6 +6,7 @@ namespace voku\AgentLoop\Workflow;
 
 use RuntimeException;
 use voku\AgentLoop\Process\CommandProcessRunner;
+use voku\AgentLoop\Process\GitLocationEnvironment;
 use voku\AgentLoop\ProjectLayout;
 
 final readonly class HumanReviewDiffCollector
@@ -33,11 +34,14 @@ final readonly class HumanReviewDiffCollector
 
         $base = $contract->baseCommit;
         $runner = new CommandProcessRunner();
+        // Git discovers the repository from $root: an inherited GIT_DIR or GIT_WORK_TREE would diff another one (#1487).
+        $environment = GitLocationEnvironment::withoutRepositoryLocation();
         try {
             $verified = $runner->run(
                 ['git', 'rev-parse', '--verify', $base . '^{commit}'],
                 $root,
                 self::COMMAND_TIMEOUT_SECONDS,
+                environment: $environment,
             );
         } catch (RuntimeException) {
             return HumanReviewDiff::unavailable($base, 'Git could not verify the Contract base commit.');
@@ -54,21 +58,25 @@ final readonly class HumanReviewDiffCollector
                 ['git', 'diff', '--name-only', '-z', '--no-ext-diff', '--find-renames', $base, '--'],
                 $root,
                 self::COMMAND_TIMEOUT_SECONDS,
+                environment: $environment,
             );
             $allUntrackedNames = $runner->run(
                 ['git', 'ls-files', '--others', '--exclude-standard', '-z', '--'],
                 $root,
                 self::COMMAND_TIMEOUT_SECONDS,
+                environment: $environment,
             );
             $trackedPatch = $runner->run(
                 ['git', 'diff', '--no-ext-diff', '--no-color', '--find-renames', $base, '--', ...$scope],
                 $root,
                 self::COMMAND_TIMEOUT_SECONDS,
+                environment: $environment,
             );
             $scopedUntrackedNames = $runner->run(
                 ['git', 'ls-files', '--others', '--exclude-standard', '-z', '--', ...$scope],
                 $root,
                 self::COMMAND_TIMEOUT_SECONDS,
+                environment: $environment,
             );
         } catch (RuntimeException) {
             return HumanReviewDiff::unavailable($base, 'Git could not derive the review change orientation.');
