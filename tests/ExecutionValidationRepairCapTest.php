@@ -27,6 +27,7 @@ final class ExecutionValidationRepairCapTest extends TestCase
 {
     private const string VALID = "<?php\nfinal class Foo { public const int X = 1; }\n";
     private const string RESPONSE = 'The missing semicolon is in the constant.';
+    private const string VALUE_CHECK = 'php -r "\$f = file_get_contents(\'src/Foo.php\'); if (str_contains(\$f, \'MUTATE\')) { file_put_contents(\'src/Foo.php\', \'changed\'); } exit(str_contains(\$f, \'X = 1\') ? 0 : 5);"';
 
     private VerifyStageRunFixture $fixture;
     private ExecutionGateway $gateway;
@@ -85,6 +86,62 @@ final class ExecutionValidationRepairCapTest extends TestCase
             self::assertSame($failure === 6, $projection->attention !== null, 'failure ' . $failure);
         }
         self::assertStringContainsString('failed 6 times in a row', (string) $projection->attention?->message);
+    }
+
+    /**
+     * UI-242 (#1518): an environment fix exposes the next failure, then a candidate defect fails the same command
+     * twice. The failing command changed, so the repair is converging and no human is asked.
+     */
+    public function testAChangedFailingCommandKeepsRepairingWithoutAHuman(): void
+    {
+        $this->fixture->reachPreReviewWith("<?php\nbroken 1\n", ['php -l src/Foo.php', self::VALUE_CHECK]);
+        foreach (["<?php\nfinal class Foo { public const int X = 2; }\n", "<?php\nfinal class Foo { public const int X = 3; }\n"] as $round => $source) {
+            $failed = $this->validate();
+            self::assertNull($failed->attention, 'failure ' . ($round + 1));
+            self::assertSame('build', $failed->currentStageId);
+            $this->build('build', $source, 'ctx:repair-' . $round);
+        }
+        $third = $this->validate();
+        self::assertNull($third->attention, 'the third failure repeats the second command only once');
+        self::assertSame('build', $third->currentStageId);
+
+        $this->build('build', self::VALID, 'ctx:fixed');
+        self::assertSame('review', $this->validate()->currentStageId);
+    }
+
+    public function testFailuresWhoseCommandChangesEveryTimeStopAtTheAbsoluteBound(): void
+    {
+        self::assertSame(2 * ExecutionStateStore::MAX_VALIDATION_FAILURES, ExecutionStateStore::MAX_CONSECUTIVE_VALIDATION_FAILURES);
+        $this->fixture->reachPreReviewWith("<?php\nbroken 1\n", ['php -l src/Foo.php', self::VALUE_CHECK]);
+        for ($failure = 1; $failure <= ExecutionStateStore::MAX_CONSECUTIVE_VALIDATION_FAILURES; ++$failure) {
+            $projection = $this->validate();
+            if ($failure === ExecutionStateStore::MAX_CONSECUTIVE_VALIDATION_FAILURES) {
+                break;
+            }
+            self::assertNull($projection->attention, 'failure ' . $failure);
+            // Alternate between a syntax error and a valid file with the wrong value: the failing command alternates.
+            $this->build('build', $failure % 2 === 1
+                ? "<?php\nfinal class Foo { public const int X = " . ($failure + 1) . "; }\n"
+                : "<?php\nbroken $failure\n", 'ctx:repair-' . $failure);
+        }
+        $attention = $projection->attention;
+        self::assertNotNull($attention);
+        self::assertSame(AttentionKind::VALIDATION_CONFLICT, $attention->kind);
+        self::assertStringContainsString('pre-review-validation failed 6 times in a row', $attention->message);
+    }
+
+    public function testAValidationThatCouldNotCompleteIsItsOwnFailure(): void
+    {
+        $this->fixture->reachPreReviewWith("<?php\nbroken 1\n", ['php -l src/Foo.php', self::VALUE_CHECK]);
+        self::assertNull($this->validate()->attention);
+        // The value check rewrites a file marked MUTATE, so the candidate changes and the run cannot complete.
+        $this->build('build', "<?php\n// MUTATE\nfinal class Foo { public const int X = 2; }\n", 'ctx:mutate');
+        $incomplete = $this->validate();
+        self::assertNull($incomplete->attention);
+        self::assertSame('build', $incomplete->currentStageId);
+        self::assertStringContainsString('Candidate validation could not complete', (string) $this->gateway->prepareStage('VER-1', 'build')->prompt);
+        $this->build('build', "<?php\nbroken 3\n", 'ctx:broken-3');
+        self::assertNull($this->validate()->attention, 'the syntax error streak was broken by the incomplete run');
     }
 
     public function testAPassEndsTheCount(): void

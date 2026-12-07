@@ -26,11 +26,18 @@ final readonly class ExecutionStateStore
     public const int MAX_REVIEW_ROUNDS = 3;
 
     /**
-     * Consecutive failed runs of one deterministic validation stage with a repair route before a human decides: the
-     * candidate-validation stages, and verify of a plan that froze a validation policy (#1518). Counted per stage, so
-     * a passing pre-review validation between two failed verify runs does not reset the verify count.
+     * Consecutive failed runs of one candidate-validation stage that stopped at the same declared command before a
+     * human decides (#1518). Counted per stage; see MAX_CONSECUTIVE_VALIDATION_FAILURES for failures of any command.
      */
     public const int MAX_VALIDATION_FAILURES = 3;
+
+    /**
+     * Consecutive failed runs of one candidate-validation stage after which a human decides whatever failed (#1518).
+     * MAX_VALIDATION_FAILURES bounds a repair that keeps failing the same declared command; a sequence whose failing
+     * command changes (an environment fix exposing the next problem, then a candidate defect) keeps repairing until
+     * this absolute bound, so changing diagnostics cannot loop forever.
+     */
+    public const int MAX_CONSECUTIVE_VALIDATION_FAILURES = 2 * self::MAX_VALIDATION_FAILURES;
 
     public function __construct(private string $rootPath)
     {
@@ -129,7 +136,10 @@ final readonly class ExecutionStateStore
             // A repair that keeps failing the same deterministic validation is
             // not converging; without a bound an unattended host would loop.
             $validationFailures = $validationRepair ? $this->consecutiveFailures($stage->id, $history) + 1 : 0;
-            $validationRepairsExhausted = $validationRepair && $validationFailures % self::MAX_VALIDATION_FAILURES === 0;
+            $validationRepairsExhausted = $validationRepair && (
+                $this->sameFailureStreak($plan, $stage->id, $history, $result) % self::MAX_VALIDATION_FAILURES === 0
+                || $validationFailures % self::MAX_CONSECUTIVE_VALIDATION_FAILURES === 0
+            );
             $capHandoff = null;
             if ($reviewRoundsExhausted || $validationRepairsExhausted) {
                 // The cap cannot turn a stage-illegal outcome into durable Attention.
@@ -900,6 +910,62 @@ final readonly class ExecutionStateStore
         }
 
         return $count;
+    }
+
+    /**
+     * How many of the trailing consecutive failures of `$stageId`, `$current` included, failed the same declared
+     * command. A failure whose command cannot be read matches any other, so unreadable evidence never delays Attention.
+     *
+     * @param list<AcceptedStageResult> $history
+     */
+    private function sameFailureStreak(ExecutionPlan $plan, string $stageId, array $history, StageResult $current): int
+    {
+        $signature = $this->failureSignature($plan, $current);
+        $count = 1;
+        foreach (array_reverse($history) as $entry) {
+            if ($entry->result->stageId !== $stageId) {
+                continue;
+            }
+            if ($entry->result->outcome !== StageOutcome::FAILED) {
+                break;
+            }
+            $previous = $this->failureSignature($plan, $entry->result);
+            if ($signature !== null && $previous !== null && $previous !== $signature) {
+                break;
+            }
+            $signature ??= $previous;
+            ++$count;
+        }
+
+        return $count;
+    }
+
+    /**
+     * The declared command a failed candidate validation stopped at: the last validation evidence it recorded, since
+     * the commands stop at the first failure. A run that executed no command (it could not complete) has the empty
+     * signature; null when the evidence cannot be read.
+     */
+    private function failureSignature(ExecutionPlan $plan, StageResult $result): ?string
+    {
+        $references = $result->validationReferences;
+        if ($references === []) {
+            return '';
+        }
+        $signature = null;
+        try {
+            $signature = (new ExecutionEvidenceStore($this->rootPath))->assertCurrent(
+                $references[array_key_last($references)],
+                ExecutionEvidenceKind::VALIDATION,
+                $plan,
+                $result->stageId,
+                $result->attempt,
+                $result->candidateRevision,
+            )->sourceReference;
+        } catch (RuntimeException) {
+            // Missing or stale evidence names no command; the streak then treats this failure as matching any other.
+        }
+
+        return $signature;
     }
 
     private function projectionFromState(ExecutionPlan $plan, ExecutionState $state): ExecutionProjection
