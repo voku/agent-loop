@@ -637,6 +637,51 @@ final class TaskValidityTest extends TestCase
         self::assertCount($asked, $provider->queries(), 'a Run ready to close is not checked remotely');
     }
 
+    /** @return iterable<string, array{bool, string, int, string}> */
+    public static function refusedFindingFinishes(): iterable
+    {
+        foreach (['json', 'text'] as $format) {
+            yield "decision pending ($format)" => [true, $format, 2, 'decision_required'];
+            yield "agent work remains ($format)" => [false, $format, 1, 'command_template'];
+        }
+    }
+
+    /**
+     * A refused `finish --finding` exits by the same policy as every other failed finish (#1530, #1526): 2 while a
+     * human decision is the next action, 1 otherwise, in JSON and text.
+     */
+    #[DataProvider('refusedFindingFinishes')]
+    public function testARefusedFindingFinishExitsByTheFinishFailurePolicy(bool $decisionPending, string $format, int $expectedExit, string $expectedKind): void
+    {
+        $this->reviewedRunWithFinding();
+        if ($decisionPending) {
+            $this->supersedeWithoutApproval();
+        }
+
+        [$exit, $finish] = $this->frontDoor('finish', ['--finding', 'finding.2026-01-01.unknown', '--by', 'lars']);
+        self::assertSame('refused', $finish['mutation_status'], json_encode($finish, JSON_THROW_ON_ERROR));
+        self::assertSame('finish.closeout_failed', $finish['error']['code']);
+        self::assertSame($expectedKind, $finish['next_action_kind']);
+        if ($format === 'text') {
+            $exit = $this->textFrontDoorExit('finish', ['--finding', 'finding.2026-01-01.unknown', '--by', 'lars']);
+        }
+
+        self::assertSame($expectedExit, $exit);
+    }
+
+    public function testAFindingFinishArgumentErrorExitsOneEvenWhileADecisionIsPending(): void
+    {
+        $this->reviewedRunWithFinding();
+        $this->supersedeWithoutApproval();
+
+        [$exit, $finish] = $this->frontDoor('finish', ['--finding', 'finding.2026-01-01.unknown']);
+
+        self::assertSame('decision_required', $finish['next_action_kind'], 'the policy alone would exit 2');
+        self::assertStringContainsString('requires --by', $finish['error']['message']);
+        self::assertSame(1, $exit, 'a usage or argument error exits 1, as at the front door');
+        self::assertSame(1, $this->textFrontDoorExit('finish', ['--finding', 'finding.2026-01-01.unknown']));
+    }
+
     public function testFinishWithExistingFindingIdsRecordsNoLearningWhileTheCardIsDropped(): void
     {
         $findingId = $this->reviewedRunWithFinding();
@@ -1394,6 +1439,30 @@ final class TaskValidityTest extends TestCase
         self::assertIsString($sha);
 
         return $sha;
+    }
+
+    private function supersedeWithoutApproval(): void
+    {
+        self::assertSame(0, $this->dispatch([
+            'agent-loop', 'workflow', 'plan', self::TASK, '--by', 'lars', '--supersede',
+            '--file', 'src/Greeter.php', '--goal', 'Greet again.', '--validation', 'php -l src/Greeter.php',
+        ]), 'supersede');
+    }
+
+    /** @param list<string> $rest */
+    private function textFrontDoorExit(string $command, array $rest): int
+    {
+        $cwd = getcwd();
+        chdir($this->root);
+        ob_start();
+        try {
+            return (new HostFrontDoorApplication($this->root, null, 'status = open'))->run($command, [self::TASK, ...$rest]);
+        } finally {
+            ob_end_clean();
+            if (is_string($cwd)) {
+                chdir($cwd);
+            }
+        }
     }
 
     /**

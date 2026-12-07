@@ -481,6 +481,17 @@ final class GovernedExecutionProtocolTest extends TestCase
         $reviewed = $service->pendingAttention('ABC-123');
         self::assertNotNull($reviewed);
         self::assertSame([WorkflowAttentionProjection::RESOLVE], $reviewed->actions);
+        try {
+            $service->resolveAttention('ABC-123', 'attention.not-the-pending-one', 'lars');
+            self::fail('Resolving an Attention that is not pending must be refused.');
+        } catch (RuntimeException $exception) {
+            // #1530: the refusal names the Attention the caller asked for and the one actually pending.
+            self::assertStringContainsString(
+                'Requested: attention.not-the-pending-one; pending: ' . $attention->id . '.',
+                $exception->getMessage(),
+            );
+        }
+        self::assertSame($attention->id, $service->pendingAttention('ABC-123')?->attention->id, 'the refusal resolves nothing');
         self::assertSame($bundle->contractRevision, $reviewed->contractRevision);
         self::assertSame($bundle->allowedScope, $reviewed->scope);
         $stale = new WorkflowAttentionProjection(
@@ -526,6 +537,8 @@ final class GovernedExecutionProtocolTest extends TestCase
             self::fail('A duplicate human resolution must not advance another attempt.');
         } catch (RuntimeException $exception) {
             self::assertStringContainsString('No matching pending Attention', $exception->getMessage());
+            // #1530: the refusal names the Attention the caller asked for and what is pending instead.
+            self::assertStringContainsString('Requested: ' . $attention->id . '; pending: none.', $exception->getMessage());
         }
         self::assertSame(2, $gateway->projection('ABC-123')->currentAttempt);
     }
