@@ -296,6 +296,11 @@ final class WorkflowDecisionCardTest extends TestCase
         self::assertNotSame([], $learning['unknown']);
         self::assertSame(['Budget 0 admits a target.'], $learning['why_now']['changes']);
 
+        // #1556: with review observations a reasoned no_durable_learning stays allowed; its command requires the reason.
+        $reasoned = $factory->forDecision('learning_disposition', 'DEMO-1', $gate, ['allowed_dispositions' => ['no_durable_learning', 'findings_recorded', 'follow_up_required'], 'review_observations' => ['Budget 0 admits a target.']])->toArray();
+        self::assertSame(['no_durable_learning', 'findings_recorded', 'follow_up_required', 'gate_action'], array_column($reasoned['choices'], 'id'));
+        self::assertSame('agent-loop finish DEMO-1 --learning no_durable_learning --by <actor> --learning-reason <why-the-review-observations-need-no-durable-learning>', $reasoned['choices'][0]['command']);
+
         $review = $factory->forDecision('review_acknowledgement', 'DEMO-1', $gate, ['review_sha256' => 'sha256:' . str_repeat('a', 64), 'report_status' => 'ok', 'findings' => []])->toArray();
         self::assertSame('agent-loop finish DEMO-1 --reviewed-report-sha256 sha256:' . str_repeat('a', 64) . ' --by <actor>', $review['choices'][0]['command']);
         self::assertSame('agent-loop workflow review DEMO-1', $review['choices'][1]['command']);

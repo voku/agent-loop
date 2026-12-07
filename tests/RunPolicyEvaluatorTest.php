@@ -387,7 +387,7 @@ final class RunPolicyEvaluatorTest extends TestCase
 
             // D2 (#1484): no_durable_learning stays available, with a reason.
             self::assertStringContainsString('<no_durable_learning|findings_recorded|follow_up_required>', $policy->nextAction, $learningState);
-            self::assertStringContainsString('[--learning-reason <why-the-review-observations-need-no-durable-learning>]', $policy->nextAction, $learningState);
+            self::assertStringContainsString('[--learning-reason <required-for-no_durable_learning:why-the-review-observations-need-no-durable-learning>]', $policy->nextAction, $learningState);
         }
     }
 

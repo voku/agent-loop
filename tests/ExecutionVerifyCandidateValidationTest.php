@@ -177,15 +177,16 @@ final class ExecutionVerifyCandidateValidationTest extends TestCase
         mkdir($otherRepository);
         $this->run->git($otherRepository, 'init', '-q');
 
+        $inherited = ['GIT_DIR' => getenv('GIT_DIR'), 'GIT_WORK_TREE' => getenv('GIT_WORK_TREE'), 'GIT_INDEX_FILE' => getenv('GIT_INDEX_FILE')];
         putenv('GIT_DIR=' . $otherRepository . '/.git');
         putenv('GIT_WORK_TREE=' . $otherRepository);
         putenv('GIT_INDEX_FILE=' . $otherRepository . '/index');
         try {
             $projection = (new ExecutionGateway($this->run->root))->runDeterministicStage('VER-1', 'verify', $this->run->workspace);
         } finally {
-            putenv('GIT_DIR');
-            putenv('GIT_WORK_TREE');
-            putenv('GIT_INDEX_FILE');
+            foreach ($inherited as $name => $value) {
+                putenv($value === false ? $name : $name . '=' . $value);
+            }
         }
 
         self::assertTrue($projection->complete());

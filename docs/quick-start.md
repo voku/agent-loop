@@ -375,7 +375,9 @@ While the Run is open and keeps its Session, `workflow plan` leaves that Session
 open and `enter` continues the Run under the carried revision at its current
 execution stage (`"run_transition": "continued"`): it keeps its id, Session and
 execution plan, and no new human approval is recorded. A Run whose Session is
-done or dropped is replaced by a new Run, as for any approved revision. When the
+done is continued too: `enter` reopens that Session, and refuses while another
+Session for the task is open. A Run whose Session was dropped by an earlier
+`workflow plan` is replaced by a new Run, as for any approved revision. When the
 current Run refuses the carry, for example because it already recorded its
 Learning decision, `workflow plan` writes an ordinary candidate and a warning
 names the reason. See
