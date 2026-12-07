@@ -9,6 +9,7 @@ use PHPUnit\Framework\TestCase;
 use RuntimeException;
 use voku\AgentLearning\RunLearningDecisionStatus;
 use voku\AgentLearning\RunLearningDecisionStore;
+use voku\AgentLoop\Dispatcher;
 use voku\AgentLoop\Execution\AttentionResolutionStore;
 use voku\AgentLoop\Execution\ExecutionPlan;
 use voku\AgentLoop\Execution\ExecutionProfileSelectionStore;
@@ -851,6 +852,63 @@ final class CarriedRunContinuationTest extends TestCase
         self::assertSame(['investigate'], array_map(static fn ($accepted): string => $accepted->result->stageId, $state->history));
     }
 
+    /**
+     * #1358 through the public CLI only: the Session closed with `session close`, the carried revision entered with
+     * `enter`. Done continues the same Run at its stage; dropped, retired and a competing open Session do not.
+     */
+    #[DataProvider('publicCliSessionCloseCases')]
+    public function testTheCarriedRevisionAfterAPublicSessionCloseThroughTheCli(string $case): void
+    {
+        $before = $this->enteredAtBuild();
+        $this->cli(['workflow', 'plan', self::TASK, '--by', 'claude', '--supersede', '--add-scope', 'tests/FooTest.php', '--format=json']);
+        $this->cli(['session', 'close', self::TASK, '--status', $case === 'dropped' ? 'dropped' : 'done', '--root', $this->sessionsRoot()]);
+        if ($case === 'retired') {
+            $this->cli(['workflow', 'retire', self::TASK, '--run', $before->runId, '--status', 'abandoned', '--reason', 'Stopped by a human.', '--by', 'lars']);
+        }
+        if ($case === 'competing') {
+            $this->cli(['session', 'start', '--task', self::TASK, '--by', 'agent', '--root', $this->sessionsRoot()]);
+        }
+        $runBytes = (string) file_get_contents($this->runPath());
+
+        [$exit, $output] = $this->cliResult(['enter', self::TASK, '--format=json']);
+        $enter = json_decode($output, true);
+
+        if ($case === 'done') {
+            self::assertSame(0, $exit, $output);
+            self::assertIsArray($enter);
+            self::assertSame('continued', $enter['run_transition'] ?? null, $output);
+            $after = $this->governedRun();
+            self::assertSame($before->runId, $after->runId);
+            self::assertSame($before->sessionId, $after->sessionId);
+            self::assertSame(2, $after->contractRevision);
+            self::assertSame('build', $this->state()->currentStageId);
+
+            return;
+        }
+        if ($case === 'dropped') {
+            self::assertSame(0, $exit, $output);
+            self::assertIsArray($enter);
+            self::assertSame('replaced', $enter['run_transition'] ?? null, $output);
+            self::assertNotSame($before->runId, $this->governedRun()->runId);
+
+            return;
+        }
+        // Retired Run, or another open Session: enter refuses and run.json stays as it was.
+        self::assertSame(1, $exit, $output);
+        self::assertIsArray($enter);
+        self::assertStringContainsString('enter.preparation_failed', (string) ($enter['next_action'] ?? ''));
+        self::assertSame($runBytes, file_get_contents($this->runPath()));
+    }
+
+    /** @return iterable<string, array{string}> */
+    public static function publicCliSessionCloseCases(): iterable
+    {
+        yield 'done Session continues' => ['done'];
+        yield 'dropped Session replaces' => ['dropped'];
+        yield 'retired Run is not continued' => ['retired'];
+        yield 'competing open Session refuses' => ['competing'];
+    }
+
     /** #1358: a done Session keeps the Run's plan, so the kept-plan refusals apply to it as to an open one. */
     public function testADoneSessionKeepsTheKeptPlanRefusals(): void
     {
@@ -1394,6 +1452,29 @@ final class CarriedRunContinuationTest extends TestCase
         self::assertNotNull($this->state()->attention, 'recording the resolution applied it');
 
         return $attention->id;
+    }
+
+    /** @param list<string> $arguments */
+    private function cli(array $arguments): void
+    {
+        [$exit, $output] = $this->cliResult($arguments);
+        self::assertSame(0, $exit, implode(' ', $arguments) . ': ' . $output);
+    }
+
+    /**
+     * @param list<string> $arguments
+     * @return array{int, string}
+     */
+    private function cliResult(array $arguments): array
+    {
+        ob_start();
+        try {
+            $exit = (new Dispatcher($this->root))->run(['agent-loop', ...$arguments]);
+        } finally {
+            $output = (string) ob_get_clean();
+        }
+
+        return [$exit, $output];
     }
 
     private function closeSessionAsDone(GovernedRun $run): void

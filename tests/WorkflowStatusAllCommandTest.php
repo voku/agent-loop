@@ -207,6 +207,27 @@ final class WorkflowStatusAllCommandTest extends TestCase
         self::assertSame([], $isolated['blockers']);
     }
 
+    public function testADigitsOnlyTaskIdStaysAStringNextToAnOrdinaryOne(): void
+    {
+        // #1406: PHP turns the array key "123" into int 123; the JSON task_id must stay the string the owner uses.
+        $this->plan('123');
+        $this->plan('KAN-7');
+        $before = $this->agentLoopFiles();
+
+        [$exit, $json] = $this->workflowStatus(['--all', '--format=json']);
+
+        self::assertSame(0, $exit, $json);
+        $view = json_decode($json, true, 512, JSON_THROW_ON_ERROR);
+        $entries = array_merge(...array_values($view['groups']));
+        $ids = array_column($entries, 'task_id');
+        sort($ids, SORT_STRING);
+        self::assertSame(['123', 'KAN-7'], $ids);
+        $digits = array_values(array_filter($entries, static fn (array $entry): bool => $entry['task_id'] === '123'))[0];
+        self::assertSame('decision_required', $digits['next_action_kind']);
+        self::assertNotNull($digits['human_decision']);
+        self::assertSame($before, $this->agentLoopFiles());
+    }
+
     public function testAnEmptyWorkspaceListsNothingAndSucceeds(): void
     {
         [$exit, $json] = $this->workflowStatus(['--all', '--format=json']);

@@ -273,6 +273,11 @@ final readonly class WorkflowStatusCommand
         }
 
         echo "\nNext:\n  " . $policy->nextAction . "\n";
+        // A closed Run is frozen; changing it again needs the owner-projected amendment (#1237).
+        $amendment = $manifest->references['closure']['amendment_action'] ?? null;
+        if (is_string($amendment)) {
+            echo "\nAmend (closed Run):\n  " . $amendment . "\n";
+        }
     }
 
     /**

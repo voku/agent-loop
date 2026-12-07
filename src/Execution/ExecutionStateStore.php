@@ -136,10 +136,10 @@ final readonly class ExecutionStateStore
             // A repair that keeps failing the same deterministic validation is
             // not converging; without a bound an unattended host would loop.
             $validationFailures = $validationRepair ? $this->consecutiveFailures($stage->id, $history) + 1 : 0;
-            $validationRepairsExhausted = $validationRepair && (
-                $this->sameFailureStreak($plan, $stage->id, $history, $result) % self::MAX_VALIDATION_FAILURES === 0
-                || $validationFailures % self::MAX_CONSECUTIVE_VALIDATION_FAILURES === 0
-            );
+            $sameFailures = $validationRepair ? $this->sameFailureStreak($plan, $stage->id, $history, $result) : 0;
+            $sameCommandBound = $validationRepair && $sameFailures % self::MAX_VALIDATION_FAILURES === 0;
+            $validationRepairsExhausted = $sameCommandBound
+                || ($validationRepair && $validationFailures % self::MAX_CONSECUTIVE_VALIDATION_FAILURES === 0);
             $capHandoff = null;
             if ($reviewRoundsExhausted || $validationRepairsExhausted) {
                 // The cap cannot turn a stage-illegal outcome into durable Attention.
@@ -172,7 +172,9 @@ final readonly class ExecutionStateStore
                     },
                     match (true) {
                         $reviewRoundsExhausted => trim(sprintf('Review requested changes in %d rounds; a human decides how to continue. %s', $this->changesRequiredCount($history) + 1, $result->summary)),
-                        $validationRepairsExhausted => trim(sprintf('%s failed %d times in a row; a human decides how to continue. %s', $stage->id, $validationFailures, $result->summary)),
+                        // Name the bound that fired (#1586): the same declared command, or any cause.
+                        $validationRepairsExhausted && $sameCommandBound => trim(sprintf('%s failed the same way %d times in a row (same declared command, or could not complete); a human decides how to continue. %s', $stage->id, $sameFailures, $result->summary)),
+                        $validationRepairsExhausted => trim(sprintf('%s failed %d times in a row with changing failures (limit %d for any cause); a human decides how to continue. %s', $stage->id, $validationFailures, self::MAX_CONSECUTIVE_VALIDATION_FAILURES, $result->summary)),
                         default => trim($result->summary) !== '' ? trim($result->summary) : 'Execution stage requires human attention.',
                     },
                     $stage->id,

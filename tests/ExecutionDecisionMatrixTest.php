@@ -353,8 +353,8 @@ final class ExecutionDecisionMatrixTest extends TestCase
         $result = LifecycleCellFixture::process($this->root(), ['workflow', 'attention', 'VER-1', '--resolve', $attentionId, '--by', 'lars']);
 
         self::assertNotSame(0, $result['exit']);
-        // The owner refuses with its generic reason; it does not name the stale Attention id (reported with #1482).
-        self::assertStringContainsString('No matching pending Attention exists for this execution.', $result['stderr']);
+        // The refusal names the requested stale Attention id (#1530); the exit code and owner state stay unchanged.
+        self::assertStringContainsString('No matching pending Attention exists for this execution. Requested: ' . $attentionId . ';', $result['stderr']);
         self::assertSame($successor, (new GovernedRunStore($this->root()))->find('VER-1')?->runId);
         self::assertSame($before, LifecycleCellFixture::snapshotOf($this->root()));
     }

@@ -84,6 +84,39 @@ final class ClosedRunFreezeTest extends TestCase
         self::assertSame('decided', $manifest['references']['learning']['state'] ?? null);
     }
 
+    public function testTheTextStatusOfAClosedRunNamesTheAmendmentAction(): void
+    {
+        $manifest = $this->statusPayload()['manifest'];
+        $amendment = $manifest['references']['closure']['amendment_action'] ?? null;
+        self::assertIsString($amendment);
+
+        ob_start();
+        $exit = (new Dispatcher($this->root))->run(['agent-loop', 'workflow', 'status', self::TASK]);
+        $text = (string) ob_get_clean();
+
+        self::assertSame(0, $exit, $text);
+        self::assertStringContainsString("Amend (closed Run):\n  " . $amendment . "\n", $text);
+    }
+
+    public function testACorruptLearningDecisionOnAClosedRunIsReportedInsteadOfFailingTheProjection(): void
+    {
+        $run = $this->governedRun();
+        $learningPath = (new RunLearningDecisionStore(WorkflowLearningRoot::forRun($this->root, $run)))->path($run->runId);
+        file_put_contents($learningPath, '{');
+
+        ob_start();
+        $exit = (new Dispatcher($this->root))->run(['agent-loop', 'workflow', 'status', self::TASK, '--format=json']);
+        $payload = json_decode((string) ob_get_clean(), true, 512, JSON_THROW_ON_ERROR);
+
+        // The projection survives: a blocked task, exit 2 as for any blocked state, not a failed command (exit 1).
+        self::assertSame(2, $exit, json_encode($payload, JSON_THROW_ON_ERROR));
+        $manifest = $payload['manifest'];
+        self::assertSame('blocked', $manifest['state']);
+        self::assertSame('invalid', $manifest['references']['learning']['state'] ?? null);
+        self::assertContains('learning.unreadable', array_column($manifest['disagreements'], 'code'));
+        self::assertArrayNotHasKey('closure', $manifest['references']);
+    }
+
     public function testAClosedRunIsProjectedWithoutInspectingTheWorkspace(): void
     {
         // An implementation snapshot refuses a symlinked scope, so any capture would fail.
