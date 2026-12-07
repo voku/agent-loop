@@ -80,7 +80,8 @@ final class PipelineCandidateDriftTest extends TestCase
         // #1481: recover JSON carries the same commit_authority as status for the reopened build stage.
         self::assertSame(CommitAuthority::DENIED, $recovered['commit_authority']['status']);
         self::assertSame(CommitAuthority::REASON_PIPELINE_OWNS_CANDIDATE, $recovered['commit_authority']['reason_code']);
-        [, $reopened] = $this->pipeline(['status', 'VER-1', '--workspace=' . $this->run->workspace]);
+        [$reopenedExit, $reopened] = $this->pipeline(['status', 'VER-1', '--workspace=' . $this->run->workspace]);
+        self::assertSame(0, $reopenedExit, json_encode($reopened, JSON_THROW_ON_ERROR));
         self::assertSame($reopened['commit_authority'], $recovered['commit_authority']);
 
         $after = $this->state();
