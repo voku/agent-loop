@@ -8,7 +8,9 @@ use InvalidArgumentException;
 use Throwable;
 use voku\AgentKanban\ExternalIssue\ExternalIssueProvider;
 use voku\AgentLoop\Cli\OptionTokens;
+use voku\AgentLoop\Run\RunManifest;
 use voku\AgentLoop\Run\RunManifestProjector;
+use voku\AgentLoop\Run\RunPolicyEvaluation;
 use voku\AgentLoop\Run\RunPolicyEvaluator;
 
 /**
@@ -110,15 +112,25 @@ final readonly class HostFinishFindingIdAdapter
 
             return $command->run('finish', $this->finalArgs($taskId->value, $format));
         } catch (Throwable $exception) {
-            $exitCode = $argumentsAccepted
-                ? (new HostFrontDoorCommand($this->rootPath))->failureExitCodeForTask($taskId->value, $exception)
-                : 1;
+            // One guarded projection feeds both the exit code and the printed next action (#1530), so they cannot
+            // disagree, and a manifest that cannot be projected refuses with exit 1 instead of escaping run().
+            $manifest = null;
+            $policy = null;
+            try {
+                $manifest = (new RunManifestProjector($this->rootPath))->project($taskId->value);
+                $policy = (new RunPolicyEvaluator())->evaluateManifest($manifest);
+            } catch (Throwable) {
+                // The refusal below stands without a manifest, as the front door's does.
+            }
+            $exitCode = $argumentsAccepted ? HostFrontDoorCommand::failureExitCodeForPolicy($policy, $exception) : 1;
 
             return $this->refuse(
                 $taskId->value,
                 $format,
                 $exception->getMessage(),
                 $exitCode,
+                $manifest,
+                $policy,
                 UnreadableSessionRecovery::fromThrowable($exception, ['agent-loop', 'finish', ...$args]),
             );
         }
@@ -185,10 +197,18 @@ final readonly class HostFinishFindingIdAdapter
     }
 
     /**
-     * @param int $exitCode from HostFrontDoorCommand::failureExitCodeForTask(), or 1 for an argument error
+     * @param int $exitCode from HostFrontDoorCommand::failureExitCodeForPolicy(), or 1 for an argument error
+     * @param RunManifest|null $manifest the refusal's one projection; null when it could not be projected
      */
-    private function refuse(string $taskId, string $format, string $message, int $exitCode, ?UnreadableSessionRecovery $recovery = null): int
-    {
+    private function refuse(
+        string $taskId,
+        string $format,
+        string $message,
+        int $exitCode,
+        ?RunManifest $manifest,
+        ?RunPolicyEvaluation $policy,
+        ?UnreadableSessionRecovery $recovery = null,
+    ): int {
         if ($format !== 'json') {
             fwrite(STDERR, '[FAIL] finish: ' . $message . "\n");
             if ($recovery !== null) {
@@ -215,24 +235,21 @@ final readonly class HostFinishFindingIdAdapter
                 'next_action_invocation' => null,
                 'unreadable_sessions' => $recovery->unreadableSessions(),
             ];
-            try {
-                $payload['manifest'] = (new RunManifestProjector($this->rootPath))->project($taskId)->toArray();
-            } catch (Throwable) {
+            if ($manifest !== null) {
                 // The manifest may need the same unreadable Session; the recovery above stands without it.
+                $payload['manifest'] = $manifest->toArray();
             }
             echo json_encode($payload, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE | JSON_THROW_ON_ERROR) . "\n";
 
             return $exitCode;
         }
 
-        $manifest = (new RunManifestProjector($this->rootPath))->project($taskId);
-        $policy = (new RunPolicyEvaluator())->evaluateManifest($manifest);
         $error = [
             'code' => 'finish.closeout_failed',
             'owner' => 'agent-loop',
             'message' => $message,
         ];
-        echo json_encode([
+        $payload = [
             'schema_version' => '1.0',
             'command' => 'finish',
             'task_id' => $taskId,
@@ -240,10 +257,15 @@ final readonly class HostFinishFindingIdAdapter
             'mutation_status' => 'refused',
             'error' => $error,
             'blockers' => [$error],
-            'next_action' => $policy->nextAction,
-            'next_action_kind' => $policy->nextActionKind,
-            'manifest' => $manifest->toArray(),
-        ], JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE | JSON_THROW_ON_ERROR) . "\n";
+            // Without a projection there is no routed next action: the failure itself is the host's work, as at
+            // the front door.
+            'next_action' => $policy->nextAction ?? $message,
+            'next_action_kind' => $policy->nextActionKind ?? RunPolicyEvaluation::KIND_HOST_WORK,
+        ];
+        if ($manifest !== null) {
+            $payload['manifest'] = $manifest->toArray();
+        }
+        echo json_encode($payload, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE | JSON_THROW_ON_ERROR) . "\n";
 
         return $exitCode;
     }

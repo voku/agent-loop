@@ -22,6 +22,7 @@ use voku\AgentLoop\Tests\Support\LifecycleCellFixture;
 use voku\AgentLoop\Tests\Support\ManualProfileLifecycleFixture;
 use voku\AgentLoop\Tests\Support\ListingOnlyExternalIssueProvider;
 use voku\AgentLoop\Tests\Support\RecordingExternalIssueProvider;
+use voku\AgentLoop\Workflow\HostFinishFindingIdAdapter;
 use voku\AgentLoop\Workflow\HostFrontDoorApplication;
 use voku\AgentLoop\Workflow\ReviewAcknowledgementStore;
 use voku\AgentLoop\Workflow\TaskContract;
@@ -658,15 +659,23 @@ final class TaskValidityTest extends TestCase
             $this->supersedeWithoutApproval();
         }
 
-        [$exit, $finish] = $this->frontDoor('finish', ['--finding', 'finding.2026-01-01.unknown', '--by', 'lars']);
+        $arguments = ['--finding', 'finding.2026-01-01.unknown', '--by', 'lars'];
+        $textExit = null;
+        if ($format === 'text') {
+            // The text run goes first and must leave the state unchanged, so the JSON run below routes the very
+            // state the text exit code was derived from.
+            $before = $this->stateSnapshot();
+            [$textExit, $stderr] = $this->textFinish($arguments);
+            self::assertStringContainsString('[FAIL] finish:', $stderr);
+            self::assertSame($before, $this->stateSnapshot(), 'a refused finish changes nothing');
+        }
+
+        [$jsonExit, $finish] = $this->frontDoor('finish', $arguments);
         self::assertSame('refused', $finish['mutation_status'], json_encode($finish, JSON_THROW_ON_ERROR));
         self::assertSame('finish.closeout_failed', $finish['error']['code']);
         self::assertSame($expectedKind, $finish['next_action_kind']);
-        if ($format === 'text') {
-            $exit = $this->textFrontDoorExit('finish', ['--finding', 'finding.2026-01-01.unknown', '--by', 'lars']);
-        }
 
-        self::assertSame($expectedExit, $exit);
+        self::assertSame($expectedExit, $textExit ?? $jsonExit);
     }
 
     public function testAFindingFinishArgumentErrorExitsOneEvenWhileADecisionIsPending(): void
@@ -679,7 +688,65 @@ final class TaskValidityTest extends TestCase
         self::assertSame('decision_required', $finish['next_action_kind'], 'the policy alone would exit 2');
         self::assertStringContainsString('requires --by', $finish['error']['message']);
         self::assertSame(1, $exit, 'a usage or argument error exits 1, as at the front door');
-        self::assertSame(1, $this->textFrontDoorExit('finish', ['--finding', 'finding.2026-01-01.unknown']));
+        [$textExit, $stderr] = $this->textFinish(['--finding', 'finding.2026-01-01.unknown']);
+        self::assertSame(1, $textExit);
+        self::assertStringContainsString('[FAIL] finish: A learning decision requires --by <actor>.', $stderr);
+    }
+
+    /**
+     * A manifest that cannot be projected makes the adapter refuse with exit 1 instead of throwing out of run() (#1530).
+     * The adapter is called directly: HostFrontDoorApplication's JSON decoration reads the same Contract on its own.
+     */
+    public function testAFindingFinishWhoseManifestCannotBeProjectedRefusesWithExitOne(): void
+    {
+        $this->reviewedRunWithFinding();
+        $this->supersedeWithoutApproval();
+        foreach (glob($this->root . '/.agent-loop/contracts/' . self::TASK . '/*.json') ?: [] as $contractFile) {
+            file_put_contents($contractFile, '{');
+        }
+
+        $cwd = getcwd();
+        chdir($this->root);
+        ob_start();
+        try {
+            $exit = (new HostFinishFindingIdAdapter($this->root))->run([self::TASK, '--finding', 'finding.2026-01-01.unknown', '--by', 'lars', '--format=json']);
+        } finally {
+            $output = (string) ob_get_clean();
+            if (is_string($cwd)) {
+                chdir($cwd);
+            }
+        }
+        $finish = json_decode($output, true, 512, JSON_THROW_ON_ERROR);
+
+        self::assertSame(1, $exit, $output);
+        self::assertSame('refused', $finish['mutation_status']);
+        self::assertSame('finish.closeout_failed', $finish['error']['code']);
+        self::assertStringContainsString('Invalid Contract JSON', $finish['error']['message']);
+        self::assertSame('host_work', $finish['next_action_kind']);
+        self::assertSame($finish['error']['message'], $finish['next_action']);
+        self::assertArrayNotHasKey('manifest', $finish);
+        // Regression guard, not new behaviour: through the CLI, text output already exited 1 before #1530. JSON output
+        // still fails in HostFrontDoorApplication's decoration, which reads the Contract again (see CHANGELOG).
+        [$textExit, $stderr] = $this->textFinish(['--finding', 'finding.2026-01-01.unknown', '--by', 'lars']);
+        self::assertSame(1, $textExit, $stderr);
+        self::assertStringContainsString('[FAIL] finish:', $stderr);
+    }
+
+    /** A pending task-validity decision makes a --finding finish exit 2 in text as in JSON (#1530, #1526). */
+    public function testFinishWithExistingFindingIdsExitsTwoInTextWhileTheCardIsDropped(): void
+    {
+        $findingId = $this->reviewedRunWithFinding();
+        $this->board(['archive', self::TASK, '--disposition=dropped']);
+        $arguments = ['--finding', $findingId, '--by', 'lars', '--learning-reason', 'Recorded before the drop.'];
+        $before = $this->stateSnapshot();
+
+        [$exit] = $this->textFinish($arguments);
+        self::assertSame($before, $this->stateSnapshot(), 'finish --finding records no Learning and closes nothing');
+        [$jsonExit, $finish] = $this->frontDoor('finish', $arguments);
+
+        self::assertSame('decision_required', $finish['next_action_kind']);
+        self::assertSame(2, $jsonExit);
+        self::assertSame(2, $exit);
     }
 
     public function testFinishWithExistingFindingIdsRecordsNoLearningWhileTheCardIsDropped(): void
@@ -1449,20 +1516,27 @@ final class TaskValidityTest extends TestCase
         ]), 'supersede');
     }
 
-    /** @param list<string> $rest */
-    private function textFrontDoorExit(string $command, array $rest): int
+    /**
+     * Runs `finish` in text mode as the CLI does, capturing STDERR so the refusal's [FAIL] line is asserted, not printed.
+     *
+     * @param list<string> $rest
+     * @return array{0: int, 1: string}
+     */
+    private function textFinish(array $rest): array
     {
-        $cwd = getcwd();
-        chdir($this->root);
-        ob_start();
-        try {
-            return (new HostFrontDoorApplication($this->root, null, 'status = open'))->run($command, [self::TASK, ...$rest]);
-        } finally {
-            ob_end_clean();
-            if (is_string($cwd)) {
-                chdir($cwd);
-            }
-        }
+        $process = proc_open(
+            [PHP_BINARY, dirname(__DIR__) . '/bin/agent-loop', 'finish', self::TASK, ...$rest],
+            [1 => ['pipe', 'w'], 2 => ['pipe', 'w']],
+            $pipes,
+            $this->root,
+        );
+        self::assertIsResource($process);
+        stream_get_contents($pipes[1]);
+        $stderr = (string) stream_get_contents($pipes[2]);
+        fclose($pipes[1]);
+        fclose($pipes[2]);
+
+        return [proc_close($process), $stderr];
     }
 
     /**
