@@ -2,6 +2,7 @@
 
 ### Changed
 
+- Pre-review validation asks a human only when the same declared command failed three times in a row, or after six consecutive failures of any cause (#1518). A failure sequence whose failing command changes, such as an environment fix exposing the next problem and then a candidate defect (UI-242), now keeps repairing without a `validation_conflict` Attention; the absolute bound keeps changing diagnostics from looping forever.
 - The test suite no longer starts PHPStan in ten lifecycle test files that build a map only as setup (#1588). Their fixtures run `map build --backend=structural`, and because agent-map keeps an existing map's backend on refresh, the later `enter`/`finish` refreshes stay structural too. Locally those files (140 tests, same assertions) took 11.7 s instead of 3:03 and started no PHPStan process instead of 151. Tests about the map and PHPStan themselves keep their backend. No production code changed.
 
 ## [0.21.17] - 2026-12-07
@@ -12,7 +13,6 @@
 
 ### Changed
 
-- Pre-review validation asks a human only when the same declared command failed three times in a row, or after six consecutive failures of any cause (#1518). A failure sequence whose failing command changes, such as an environment fix exposing the next problem and then a candidate defect (UI-242), now keeps repairing without a `validation_conflict` Attention; the absolute bound keeps changing diagnostics from looping forever.
 - `finish <task-id> --workspace <registered worktree>` closes a Run against the reviewed content in a separate worktree, so a squash-merged owner checkout is never switched (#1487). It observes the implementation snapshot, the declared validation's working directory, the close-gate comparison and the review diff in that worktree, including the review page and decision card that the JSON response presents, while the Contract, Run, Session, review report, receipt and Learning decision stay in the owner checkout. It refuses, before recording anything, a directory that is not a registered worktree and one that does not hold exactly the reviewed candidate; the next `finish` step it projects carries the same `--workspace`, and on an already closed Run it reports the closed Run. The `merged_with_other_work` guidance of `finish`, `pipeline status` and `pipeline run` now says `git worktree add --detach <dir> <commit> && agent-loop finish <task-id> --workspace <dir>` instead of `git switch --detach`. Nothing stores the workspace, and `finish` without `--workspace` is unchanged.
 
 ## [0.21.16] - 2026-12-07
