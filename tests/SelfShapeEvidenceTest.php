@@ -21,6 +21,9 @@ use voku\AgentLoop\Dogfood\SelfShapeEvidence;
  */
 final class SelfShapeEvidenceTest extends TestCase
 {
+    /** @var list<string> */
+    private array $temporaryRoots = [];
+
     public function testAConsolidatedFindingStillCountsAsRecorded(): void
     {
         // The defect: `learn finding-transition` moves a finding out of
@@ -31,7 +34,7 @@ final class SelfShapeEvidenceTest extends TestCase
         );
 
         self::assertSame(['finding.2026-08-14.005'], $evidence->recordedFindingIds());
-        self::assertSame('findings_recorded', $evidence->learningStatus());
+        self::assertSame('no_durable_learning', $evidence->learningStatus());
     }
 
     public function testAFindingIsCountedOnceAcrossARename(): void
@@ -82,13 +85,87 @@ final class SelfShapeEvidenceTest extends TestCase
         self::assertSame('no_durable_learning', $evidence->learningStatus(true));
     }
 
-    public function testRecordedFindingStillWinsOverVerifiedMaintenance(): void
+    public function testAFindingFromAnotherTaskIsNamedButNeverCited(): void
     {
-        $evidence = new SelfShapeEvidence(
+        // #1576: workflow learn SELF-SHAPE refuses a Finding from another
+        // lineage, and a committed Finding always has one.
+        $root = $this->repositoryWithFindings([
+            'validated/finding.2026-12-07.219668.json' => ['id' => 'finding.2026-12-07.219668', 'task_id' => 'GH-1237-PATHS'],
+        ]);
+
+        $evidence = SelfShapeEvidence::fromRepository(
+            $root,
+            ['.agent-loop/learning/findings/validated/finding.2026-12-07.219668.json'],
+            false,
+        );
+
+        self::assertSame('no_durable_learning', $evidence->learningStatus());
+        self::assertStringContainsString('finding.2026-12-07.219668 (task GH-1237-PATHS)', $evidence->learningReason());
+    }
+
+    public function testAFindingFromAnotherTaskIsStillEvidenceForAMemoryChange(): void
+    {
+        $root = $this->repositoryWithFindings([
+            'consolidated/finding.2026-08-14.005.json' => ['id' => 'finding.2026-08-14.005', 'task_id' => 'GH-1'],
+        ]);
+
+        $evidence = SelfShapeEvidence::fromRepository(
+            $root,
             ['.agent-loop/learning/findings/consolidated/finding.2026-08-14.005.json'],
             true,
         );
-        self::assertSame('findings_recorded', $evidence->learningStatus(true));
+
+        self::assertSame('no_durable_learning', $evidence->learningStatus());
+        self::assertSame('no_durable_learning', $evidence->learningStatus(true));
+    }
+
+    public function testARenamedFindingIsReadFromThePathThatExistsAtHead(): void
+    {
+        $root = $this->repositoryWithFindings([
+            'consolidated/finding.2026-08-14.005.json' => ['id' => 'finding.2026-08-14.005', 'task_id' => 'GH-1'],
+        ]);
+
+        $evidence = SelfShapeEvidence::fromRepository($root, [
+            '.agent-loop/learning/findings/validated/finding.2026-08-14.005.json',
+            '.agent-loop/learning/findings/consolidated/finding.2026-08-14.005.json',
+        ], false);
+
+        self::assertStringContainsString('finding.2026-08-14.005 (task GH-1)', $evidence->learningReason());
+    }
+
+    /**
+     * @return iterable<string, array{string, array<string, mixed>|null}>
+     */
+    public static function unreadableFindings(): iterable
+    {
+        yield 'no task_id' => ['finding.2026-08-14.005.json', ['id' => 'finding.2026-08-14.005']];
+        yield 'empty task_id' => ['finding.2026-08-14.005.json', ['id' => 'finding.2026-08-14.005', 'task_id' => ' ']];
+        yield 'not JSON' => ['finding.2026-08-14.005.json', null];
+        yield 'missing at head' => ['finding.2026-08-14.006.json', ['id' => 'finding.2026-08-14.006', 'task_id' => 'GH-1']];
+    }
+
+    /**
+     * @param array<string, mixed>|null $content
+     */
+    #[\PHPUnit\Framework\Attributes\DataProvider('unreadableFindings')]
+    public function testAFindingWithoutAReadableRecordingTaskFailsClosed(string $file, ?array $content): void
+    {
+        $root = $this->repositoryWithFindings(['validated/' . $file => $content]);
+
+        $this->expectException(RuntimeException::class);
+        SelfShapeEvidence::fromRepository(
+            $root,
+            ['.agent-loop/learning/findings/validated/finding.2026-08-14.005.json'],
+            false,
+        );
+    }
+
+    public function testAReasonIsNeverWrittenWithoutTheRecordingTasks(): void
+    {
+        $evidence = new SelfShapeEvidence(['.agent-loop/learning/findings/validated/finding.2026-08-14.005.json'], false);
+
+        $this->expectException(RuntimeException::class);
+        $evidence->learningReason();
     }
 
     public function testACompleteProjectionHasNoProblems(): void
@@ -130,6 +207,39 @@ final class SelfShapeEvidenceTest extends TestCase
             "'recall_system_consumption_by_agent' => 'not_exercised'",
             $runner,
         );
+    }
+
+    /**
+     * @param array<string, array<string, mixed>|null> $findings content by path below the findings directory; null writes invalid JSON
+     */
+    private function repositoryWithFindings(array $findings): string
+    {
+        $root = sys_get_temp_dir() . '/self-shape-evidence-' . bin2hex(random_bytes(6));
+        foreach ($findings as $path => $content) {
+            $file = $root . '/.agent-loop/learning/findings/' . $path;
+            if (!is_dir(dirname($file))) {
+                mkdir(dirname($file), 0o775, true);
+            }
+            file_put_contents($file, $content === null ? '{not json' : json_encode($content, JSON_THROW_ON_ERROR));
+        }
+        $this->temporaryRoots[] = $root;
+
+        return $root;
+    }
+
+    protected function tearDown(): void
+    {
+        foreach ($this->temporaryRoots as $root) {
+            $files = new \RecursiveIteratorIterator(
+                new \RecursiveDirectoryIterator($root, \FilesystemIterator::SKIP_DOTS),
+                \RecursiveIteratorIterator::CHILD_FIRST,
+            );
+            foreach ($files as $file) {
+                $file->isDir() ? rmdir($file->getPathname()) : unlink($file->getPathname());
+            }
+            rmdir($root);
+        }
+        $this->temporaryRoots = [];
     }
 
     /** @return array<string, mixed> */

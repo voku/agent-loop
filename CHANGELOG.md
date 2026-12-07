@@ -10,6 +10,7 @@
 
 ### Fixed
 
+- The "Agent-loop shapes itself" check no longer fails when a pull request commits a Finding that another governed task recorded through its `finish` (#1576). Self-shape passed every added Finding to `workflow learn SELF-SHAPE --finding`, which refuses Findings from another task's lineage since 74ff140e. It now records `no_durable_learning` with a reason naming each such Finding and the task that recorded it, and cites none. Those Findings still count as evidence for a `MEMORY.md` change. A Finding file that cannot be read or names no `task_id` fails the check instead of being ignored.
 - `--add-scope-covers` is now named in the `agent-loop workflow help` usage line for `workflow plan --supersede --add-scope` and in the carried-approval section of `docs/workflow/lifecycle.md`. Before, only `docs/workflow/humans.md` and the changelog documented it (#1383).
 - `finish --workspace` never reuses verify's validation passes. Its declared commands without a current pass on the reviewed snapshot execute in the worktree, as the docs already said. A pass an earlier `finish` recorded on that same snapshot stays current (#1487).
 - Declared validation (in `finish` and in verify) and the review diff no longer follow an inherited `GIT_DIR`, `GIT_WORK_TREE`, `GIT_INDEX_FILE` or other Git location variable. Git discovers the repository from the directory the command runs in, so a hook or outer tool can no longer point either at another repository (#1487).

@@ -66,13 +66,13 @@ if ($options['pr-number'] !== '' && preg_match('/^\d+$/', $options['pr-number'])
 }
 
 $runner = new ProcessRunner($root);
-$git = static fn (array $arguments): string => trim($runner->mustRun(['git', ...$arguments])['stdout']);
+$git = static fn (array $arguments): string => trim($runner->mustRun(['git', ...array_values($arguments)])['stdout']);
 // Deliberately without `-n`, unlike the repository's *validation* subprocesses.
 // The hermeticity rule exists so a `php -l` check cannot be swayed by a
 // machine-local php.ini; it does not follow that our own CLI should run
 // without one. agent-loop needs mbstring, which `-n` removes, so applying the
 // rule here replaced an ambient-configuration risk with a hard failure.
-$loop = static fn (array $arguments): array => $runner->mustRun([PHP_BINARY, 'bin/agent-loop', ...$arguments]);
+$loop = static fn (array $arguments): array => $runner->mustRun([PHP_BINARY, 'bin/agent-loop', ...array_values($arguments)]);
 
 $sessionToDrop = (new SelfShapeRunRecovery())->sessionToDrop(
     (new SessionStore())->all((new ProjectLayout($root))->sessionsRoot()),
@@ -93,10 +93,15 @@ if ($changedFiles === []) {
     $fail('Self-shape requires at least one changed file between the merge-base and HEAD.');
 }
 
-$evidence = new SelfShapeEvidence(
-    $lines($git(['diff', '--name-only', '--diff-filter=AR', $base, 'HEAD', '--', '.agent-loop/learning/findings'])),
-    $runner->run(['git', 'diff', '--quiet', $base, 'HEAD', '--', 'MEMORY.md'])['exit_code'] !== 0,
-);
+try {
+    $evidence = SelfShapeEvidence::fromRepository(
+        $root,
+        $lines($git(['diff', '--name-only', '--diff-filter=AR', $base, 'HEAD', '--', '.agent-loop/learning/findings'])),
+        $runner->run(['git', 'diff', '--quiet', $base, 'HEAD', '--', 'MEMORY.md'])['exit_code'] !== 0,
+    );
+} catch (RuntimeException $exception) {
+    $fail($exception->getMessage());
+}
 $verifiedMaintenance = false;
 if ($runner->run(['git', 'diff', '--quiet', $base, 'HEAD', '--', 'MEMORY.md'])['exit_code'] !== 0
     && $evidence->recordedFindingIds() === []
@@ -397,11 +402,9 @@ $json($root . '/build/self-shape-review-evidence.json', [
     ],
 ]);
 
-$learn = ['workflow', 'learn', TASK, '--status', $learningStatus, '--by', PLANNER, '--reason', $evidence->learningReason()];
-foreach ($evidence->recordedFindingIds() as $findingId) {
-    $learn = [...$learn, '--finding', $findingId];
-}
-$loop($learn);
+// A Finding this change adds belongs to the governed task that recorded it,
+// never to the SELF-SHAPE lineage, so it is named in the reason, not cited (#1576).
+$loop(['workflow', 'learn', TASK, '--status', $learningStatus, '--by', PLANNER, '--reason', $evidence->learningReason()]);
 
 $memoryReview = $loop(['memory', 'review', '--file=MEMORY.md'])['stdout'];
 echo $memoryReview;
