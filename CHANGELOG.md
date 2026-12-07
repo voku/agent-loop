@@ -1,5 +1,9 @@
 ## [Unreleased]
 
+### Fixed
+
+- When a candidate worktree changed paths outside the approved scope, the `--add-scope` hint in `pipeline status`, `pipeline run` and the close gate now names each path exactly, also a path that contains `, ` (#1237). `ExecutionGateway::observeCandidateDrift()` returns those paths as a list next to the display text, instead of the hint splitting the joined text again.
+
 ## [0.21.15] - 2026-12-07
 
 ### Changed
