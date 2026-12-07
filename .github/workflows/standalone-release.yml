@@ -320,10 +320,11 @@ jobs:
           cp tools/standalone/agent-loop "$dist/agent-loop"
           cp "$RUNNER_TEMP/phar/agent-loop.phar" "$dist/agent-loop.phar"
           cp "$RUNNER_TEMP/runtime/php" "$dist/runtime/php"
+          cp tools/standalone/php.ini "$dist/runtime/php.ini"
           cp LICENSE "$dist/LICENSE"
           cp "$RUNNER_TEMP/notices/THIRD_PARTY_NOTICES.md" "$dist/THIRD_PARTY_NOTICES.md"
           chmod 0755 "$dist/agent-loop" "$dist/runtime/php"
-          chmod 0644 "$dist/agent-loop.phar" "$dist/LICENSE" "$dist/THIRD_PARTY_NOTICES.md"
+          chmod 0644 "$dist/agent-loop.phar" "$dist/runtime/php.ini" "$dist/LICENSE" "$dist/THIRD_PARTY_NOTICES.md"
           mkdir -p "$RUNNER_TEMP/archive"
           archive="agent-loop-$version-${{ matrix.platform }}.tar.gz"
           tar -C "$RUNNER_TEMP/dist" -czf "$RUNNER_TEMP/archive/$archive" agent-loop

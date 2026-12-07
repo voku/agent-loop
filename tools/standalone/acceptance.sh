@@ -60,6 +60,13 @@ done
 [[ -z "$missing" ]] || fail "missing extensions:$missing"
 "$php_bin" -n -v
 
+step "runtime/php.ini reaches PHPStan child processes"
+# Child processes such as PHPStan run without -n and must load runtime/php.ini, which keeps
+# PHPStan from restarting to load an extension the static runtime cannot load.
+ini_state=$(cd "$work/other cwd" && "$php_bin" -r 'echo realpath((string) php_ini_loaded_file()), "|", function_exists("pcntl_fork") ? "fork" : "nofork";')
+[[ "$ini_state" == "$(cd "$(dirname "$php_bin")" && pwd -P)/php.ini|nofork" ]] \
+    || fail "runtime/php does not load runtime/php.ini: $ini_state"
+
 step "SQLite FTS5"
 "$php_bin" -n -r '$pdo = new PDO("sqlite::memory:"); $pdo->setAttribute(PDO::ATTR_ERRMODE, PDO::ERRMODE_EXCEPTION); $pdo->exec("CREATE VIRTUAL TABLE t USING fts5(body)"); $pdo->exec("INSERT INTO t VALUES (\"agent loop\")"); exit((int) $pdo->query("SELECT count(*) FROM t WHERE t MATCH \"loop\"")->fetchColumn() === 1 ? 0 : 1);' \
     || fail "FTS5 is not usable"

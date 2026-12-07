@@ -16,6 +16,7 @@ agent-loop/
   agent-loop              launcher (POSIX sh)
   agent-loop.phar         agent-loop and its Composer dependencies, uncompressed
   runtime/php             static PHP 8.4 CLI built with static-php-cli
+  runtime/php.ini         settings for PHP child processes started without -n
   LICENSE
   THIRD_PARTY_NOTICES.md  licences of the bundled packages, PHP and its libraries
 ```
@@ -23,6 +24,8 @@ agent-loop/
 The PHAR holds the same files a `composer install --no-dev` installs. The launcher runs it with
 `runtime/php -n`, so no host `php.ini` changes its behaviour, and PHP child processes that
 agent-loop starts (lint, the PHPStan analysis behind `map build`) use the same bundled runtime.
+PHPStan runs without `-n` and reads `runtime/php.ini`, which disables `pcntl_fork`: the static
+runtime cannot load PHP extensions, so PHPStan must not restart itself to load its turbo extension.
 
 ## Install
 
