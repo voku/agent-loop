@@ -149,6 +149,52 @@ final class UnreadableSessionRecoveryTest extends TestCase
         self::assertSame(1, substr_count($stderr, 'Unreadable Session metadata (session.unreadable)'), 'The repair must be listed once: ' . $stderr);
     }
 
+    /**
+     * An unreadable Session exits 1 even while a human decision is pending (#1530). The refusal here is the Learning
+     * decision service's, not a Session exception, so the exit code comes from the policy: the projected manifest
+     * routes the Session repair (host work) ahead of the pending decision.
+     */
+    public function testFindingIdFinishWithAnUnreadableSessionExitsOneWhileADecisionIsPending(): void
+    {
+        $this->entered();
+        [, $first] = $this->cli('finish', self::TASK, '--format=json');
+        $review = json_decode($first, true, 512, JSON_THROW_ON_ERROR);
+        $sha = $review['review_presentation']['review_sha256'] ?? null;
+        self::assertIsString($sha, $first);
+        $this->cli('finish', self::TASK, '--reviewed-report-sha256', $sha, '--by', 'lars', '--format=json');
+        [$planExit, , $planErr] = $this->cli(
+            'workflow',
+            'plan',
+            self::TASK,
+            '--by',
+            'planner',
+            '--supersede',
+            '--file',
+            'src/Foo.php',
+            '--goal',
+            'Change Foo again.',
+            '--validation',
+            'php -l src/Foo.php',
+        );
+        self::assertSame(0, $planExit, $planErr);
+        [, $status] = $this->cli('workflow', 'status', self::TASK, '--format', 'json');
+        self::assertSame('decision_required', json_decode($status, true, 512, JSON_THROW_ON_ERROR)['policy']['next_action_kind'] ?? null, $status);
+        $this->corrupt($this->runSessionId());
+
+        [$exit, $stdout] = $this->cli('finish', self::TASK, '--finding', 'finding.x', '--by', 'lars', '--format=json');
+        $result = json_decode($stdout, true, 512, JSON_THROW_ON_ERROR);
+        [$textExit, , $stderr] = $this->cli('finish', self::TASK, '--finding', 'finding.x', '--by', 'lars');
+
+        // A closeout refusal, not the unreadable-Session recovery payload: the next action below is the manifest's.
+        self::assertSame('finish.closeout_failed', $result['error']['code'], $stdout);
+        self::assertArrayHasKey('manifest', $result);
+        self::assertSame('host_work', $result['next_action_kind'], $stdout);
+        self::assertStringContainsString('session.unreadable', $result['next_action']);
+        self::assertSame(1, $exit);
+        self::assertSame(1, $textExit, $stderr);
+        self::assertStringContainsString('[FAIL] finish:', $stderr);
+    }
+
     /** Without a Run, a Finding-ID finish reports the repair instead of crashing in the JSON post-processing. */
     public function testFindingIdFinishBeforeTheRunExistsNamesTheRepair(): void
     {
