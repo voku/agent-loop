@@ -143,7 +143,7 @@ final class EnterPreparationFailureRoutingTest extends TestCase
     private function approveThenChangeManifest(string $selection, array $promptsAfterApproval): void
     {
         self::assertSame(0, $this->plan($selection)[0], 'plan');
-        self::assertSame(0, $this->dispatch(['agent-loop', 'map', 'build', '--paths=src']), 'map build');
+        self::assertSame(0, $this->dispatch(['agent-loop', 'map', 'build', '--paths=src', '--backend=structural']), 'map build');
         self::assertSame(0, $this->dispatch(['agent-loop', 'workflow', 'approve', 'PREP-001', '--revision', '1', '--by', 'lars']), 'approve');
         $this->writeManifest($promptsAfterApproval);
     }

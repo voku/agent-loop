@@ -61,7 +61,7 @@ final class WorkflowFinishBoardReportTest extends TestCase
             '--goal', 'Report the board result of the close that finish performs.',
             '--validation', 'php -l src/Greeter.php',
         ]));
-        self::assertSame(0, $this->dispatch(['agent-loop', 'map', 'build', '--paths=src']), 'map build');
+        self::assertSame(0, $this->dispatch(['agent-loop', 'map', 'build', '--paths=src', '--backend=structural']), 'map build');
         self::assertSame(0, $this->dispatch(['agent-loop', 'workflow', 'approve', self::TASK, '--revision', '1', '--by', 'lars']), 'approve');
         self::assertSame(0, $this->frontDoor('enter')[0], 'enter');
     }

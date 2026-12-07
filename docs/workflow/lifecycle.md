@@ -824,6 +824,14 @@ validation. The Run directory keeps the Contract snapshot and Recall input of
 the revision it left under `carried/rev-NNN/`. The manifest shows the step as
 `references.run_continuation`.
 
+The agent that carries a focused test can also pass
+`--add-scope-covers <test>=<criterion number|sha256:digest>` to `workflow plan`
+to say which acceptance criterion that test claims to cover. The carried
+revision stores the claim in `scope_extension.coverage_claims`. A claim is the
+agent's unverified assertion, not evidence or approval: the blind-spot and code
+review prompts and the review stages of the execution plan quote it and ask the
+reviewer to verify it. See [humans](humans.md) for what `workflow plan` refuses.
+
 Evidence bound to the Contract revision or the implementation snapshot is
 gathered again for the grown scope: the implementation snapshot, finish
 validation and the review acknowledgement. A pre-review validation pass is

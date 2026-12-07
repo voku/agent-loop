@@ -1,13 +1,17 @@
 ## [Unreleased]
 
-### Fixed
-
-- `finish --workspace` never reuses verify's validation passes. Its declared commands without a current pass on the reviewed snapshot execute in the worktree, as the docs already said. A pass an earlier `finish` recorded on that same snapshot stays current (#1487).
-- Declared validation (in `finish` and in verify) and the review diff no longer follow an inherited `GIT_DIR`, `GIT_WORK_TREE`, `GIT_INDEX_FILE` or other Git location variable. Git discovers the repository from the directory the command runs in, so a hook or outer tool can no longer point either at another repository (#1487).
-
 ### Changed
 
+- `TaskContract::isRejection()` says whether a human declined a revision: it was rejected, not returned with a change request, whether or not it was retired since. A legacy rejection without a `rejection_kind` counts. `isRetirableRejection()`, the re-planning authority check in `TaskContractStore` and the rejection decision card now all use it instead of three inline copies of that rule; their messages and cards are unchanged (#1362).
+- Pre-review validation asks a human only when the same declared command failed three times in a row, or after six consecutive failures of any cause (#1518). A failure sequence whose failing command changes, such as an environment fix exposing the next problem and then a candidate defect (UI-242), now keeps repairing without a `validation_conflict` Attention; the absolute bound keeps changing diagnostics from looping forever.
+- The test suite no longer starts PHPStan in ten lifecycle test files that build a map only as setup (#1588). Their fixtures run `map build --backend=structural`, and because agent-map keeps an existing map's backend on refresh, the later `enter`/`finish` refreshes stay structural too. Locally those files (140 tests, same assertions) took 11.7 s instead of 3:03 and started no PHPStan process instead of 151. Tests about the map and PHPStan themselves keep their backend. No production code changed.
 - The `finish --workspace` recipe in `docs/workflow/lifecycle.md` removes the worktree only after every `finish` step has run. It also separates verify-pass reuse from an already-current `finish` pass (#1487).
+
+### Fixed
+
+- `--add-scope-covers` is now named in the `agent-loop workflow help` usage line for `workflow plan --supersede --add-scope` and in the carried-approval section of `docs/workflow/lifecycle.md`. Before, only `docs/workflow/humans.md` and the changelog documented it (#1383).
+- `finish --workspace` never reuses verify's validation passes. Its declared commands without a current pass on the reviewed snapshot execute in the worktree, as the docs already said. A pass an earlier `finish` recorded on that same snapshot stays current (#1487).
+- Declared validation (in `finish` and in verify) and the review diff no longer follow an inherited `GIT_DIR`, `GIT_WORK_TREE`, `GIT_INDEX_FILE` or other Git location variable. Git discovers the repository from the directory the command runs in, so a hook or outer tool can no longer point either at another repository (#1487).
 
 ## [0.21.17] - 2026-12-07
 
