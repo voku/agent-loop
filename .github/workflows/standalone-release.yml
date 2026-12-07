@@ -54,7 +54,7 @@ env:
 jobs:
   phar:
     name: Build agent-loop.phar
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
@@ -193,7 +193,7 @@ jobs:
 
   parity-reference:
     name: PHPStan parity reference (Composer install)
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
@@ -243,7 +243,7 @@ jobs:
   notices:
     name: Third-party notices
     needs: [runtime]
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
@@ -369,7 +369,7 @@ jobs:
     name: Publish release assets
     needs: [package]
     if: ${{ startsWith(github.ref, 'refs/tags/') || inputs.tag != '' }}
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     timeout-minutes: 15
     permissions:
       contents: write
