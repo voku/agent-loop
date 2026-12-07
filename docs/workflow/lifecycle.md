@@ -816,10 +816,13 @@ candidate that needs a human approval instead of a carried revision. `enter`
 repeats the kept-plan checks under the Contract mutation lock while it
 continues the Run; a refusal raised there can come after a pruned Session was
 rehydrated with its own id, still without changing `run.json`, so a retry
-converges. A revision that carries a newer human approval than the Run's, a
-revision with its own approval, and a Run whose Session is done or dropped are
-replaced as before; a replacement gets a new plan, so the kept-plan refusals
-never stop it.
+converges. A Session closed as done, for example by a host that finished or
+switched, is reopened and the open Run continues in it, as a pruned Session is
+rehydrated; the reopen refuses while another open Session exists for the task.
+A revision that carries a newer human approval than the Run's, a revision with
+its own approval, and a Run whose Session was dropped by an earlier `workflow
+plan` are replaced as before; a replacement gets a new plan, so the kept-plan
+refusals never stop it.
 
 An Attention card reviewed before the carry pins the scope it showed: resolving
 it after the continuation fails with `ATTENTION_RESOLUTION_STALE` until the card

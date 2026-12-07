@@ -328,9 +328,9 @@ final class FocusedTestScopeExtensionTest extends TestCase
     /**
      * #1482: a Session marked done is working memory, not the end of the governed Run. Without the Run's own
      * verification receipt or a retirement the Run is still open (TaskValidity::runEnded()), so the focused-test
-     * extension carries the approval, and enter replaces the Run in a new Session because the old one is closed.
+     * extension carries the approval, and enter continues the Run in its reopened Session (#1358).
      */
-    public function testASessionMarkedDoneWithoutAReceiptKeepsTheRunOpenSoTheApprovalCarriesAndEnterReplacesTheRun(): void
+    public function testASessionMarkedDoneWithoutAReceiptKeepsTheRunOpenSoTheApprovalCarriesAndEnterContinuesTheRun(): void
     {
         $this->commitConfig(['tests/**/*Test.php']);
         $contracts = $this->approvedContract();
@@ -348,8 +348,9 @@ final class FocusedTestScopeExtensionTest extends TestCase
         self::assertTrue($carried->hasCarriedApproval());
 
         $successor = (new WorkflowRunPreparer($this->root))->prepare($carried, $this->missingMapReadiness())->run;
-        self::assertNotSame($run->runId, $successor->runId, 'the Run whose Session is closed is replaced, not continued');
-        self::assertNotSame($run->sessionId, $successor->sessionId);
+        self::assertSame($run->runId, $successor->runId, 'the Run whose Session is done continues, not replaced');
+        self::assertSame($run->sessionId, $successor->sessionId);
+        self::assertSame(SessionStatus::ACTIVE, $sessions->load($sessionsRoot, $run->sessionId)->status);
         self::assertSame(2, $successor->contractRevision);
     }
 
