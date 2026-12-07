@@ -37,7 +37,9 @@ ln -sf ~/.local/share/agent-loop/agent-loop ~/.local/bin/agent-loop
 agent-loop help
 ```
 
-`agent-loop` must be on PATH under that name. In a repository without its own
+`agent-loop` must be on PATH under that name, including the PATH of a login shell: the managed Git
+hooks run `bash -lc`, and some systems' `/etc/profile` resets PATH. `~/.local/bin` (added by the
+default `~/.profile` on Debian and Ubuntu) and `/usr/local/bin` work. In a repository without its own
 `vendor/bin/agent-loop`, the commands agent-loop prints, the assets it projects and the Git hooks it
 installs call `agent-loop`. A repository-local Composer install always wins over the standalone one.
 

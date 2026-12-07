@@ -10,6 +10,9 @@
 #
 # Run it where neither PHP nor Composer is installed; set ACCEPTANCE_ALLOW_HOST_PHP=1 only for
 # local debugging. Required host tools: bash, git, coreutils.
+#
+# Git hooks run in a login shell, which may reset PATH (Debian's /etc/profile does). Set
+# ACCEPTANCE_PATH_DIR to a directory on the login PATH, e.g. /usr/local/bin, where that applies.
 set -euo pipefail
 
 if [[ $# -ne 1 && $# -ne 3 ]]; then
@@ -37,10 +40,11 @@ git config --global user.name >/dev/null 2>&1 || git config --global user.name a
 
 step "Relocate to a path with spaces and call through a PATH symlink"
 install="$work/install dir/agent-loop"
-mkdir -p "$install" "$work/bin dir" "$work/other cwd"
+path_dir="${ACCEPTANCE_PATH_DIR:-$work/bin dir}"
+mkdir -p "$install" "$path_dir" "$work/other cwd"
 cp -R "$dist/." "$install/"
-ln -s "$install/agent-loop" "$work/bin dir/agent-loop"
-export PATH="$work/bin dir:$PATH"
+ln -sf "$install/agent-loop" "$path_dir/agent-loop"
+export PATH="$path_dir:$PATH"
 php_bin="$install/runtime/php"
 [[ -x "$php_bin" ]] || fail "runtime/php is missing or not executable"
 cd "$work/other cwd"
@@ -151,6 +155,10 @@ if (!str_contains((string) $actual['backend'], 'phpstan') || ($actual['fingerpri
 $differing = array_filter(array_keys($reference + $actual), static fn (string $key): bool => ($reference[$key] ?? null) !== ($actual[$key] ?? null));
 if ($differing !== []) {
     fwrite(STDERR, 'Differs from the Composer install in: ' . implode(', ', $differing) . "\n");
+    foreach ($differing as $key) {
+        fwrite(STDERR, "--- Composer install {$key}:\n" . substr((string) json_encode($reference[$key] ?? null, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES), 0, 4000) . "\n");
+        fwrite(STDERR, "--- standalone {$key}:\n" . substr((string) json_encode($actual[$key] ?? null, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES), 0, 4000) . "\n");
+    }
     exit(1);
 }
 echo "Identical to the Composer install.\n";

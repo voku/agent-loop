@@ -343,7 +343,7 @@ jobs:
           docker run --rm -v "$RUNNER_TEMP/accept:/accept" debian:bookworm-slim bash -euo pipefail -c '
             apt-get update -qq
             apt-get install -qq -y --no-install-recommends git ca-certificates >/dev/null
-            /accept/tools/acceptance.sh /accept/agent-loop /accept/parity-project /accept/reference-php-symbols.json'
+            ACCEPTANCE_PATH_DIR=/usr/local/bin /accept/tools/acceptance.sh /accept/agent-loop /accept/parity-project /accept/reference-php-symbols.json'
       - name: Acceptance without PHP or Composer on PATH
         if: runner.os == 'macOS'
         run: |
