@@ -116,12 +116,18 @@ jobs:
           ./spc --version
         env:
           CHECKSUM: ${{ matrix.checksum_env }}
+      # Both steps download from the network; retry them a bounded number of times.
       - name: Doctor
         working-directory: ${{ runner.temp }}/spc
-        run: ./spc doctor --auto-fix
+        run: for attempt in 1 2 3; do ./spc doctor --auto-fix && exit 0; sleep $((attempt * 20)); done; exit 1
       - name: Download PHP ${{ env.PHP_VERSION }} and library sources
         working-directory: ${{ runner.temp }}/spc
-        run: ./spc download --with-php="$PHP_VERSION" --for-extensions="$SPC_EXTENSIONS" --prefer-pre-built
+        run: |
+          for attempt in 1 2 3; do
+            ./spc download --with-php="$PHP_VERSION" --for-extensions="$SPC_EXTENSIONS" --prefer-pre-built && exit 0
+            sleep $((attempt * 20))
+          done
+          exit 1
       - name: Build CLI
         working-directory: ${{ runner.temp }}/spc
         run: ./spc build "$SPC_EXTENSIONS" --build-cli
