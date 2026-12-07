@@ -271,7 +271,8 @@ final readonly class WorkflowCloseReadinessInspector
     private function candidateDriftFailure(string $taskId, string $reviewedCandidate): ?string
     {
         try {
-            [$kind, $observed] = (new ExecutionGateway($this->rootPath))->observeCandidateDrift($taskId);
+            // finish --workspace compares the registered worktree it observes (#1487); otherwise the owner checkout.
+            [$kind, $observed] = (new ExecutionGateway($this->rootPath))->observeCandidateDrift($taskId, ObservedWorkspace::bound($this->rootPath));
         } catch (RuntimeException $exception) {
             // Close stays blocked; only the reason names the missing base when that is why.
             return 'the current workspace candidate cannot be compared with the reviewed candidate ' . $reviewedCandidate . ': ' . $exception->getMessage()
@@ -324,8 +325,8 @@ final readonly class WorkflowCloseReadinessInspector
         }
         if ($kind === 'merged_with_other_work' && $observed !== null) {
             return 'the owner checkout\'s HEAD holds the reviewed candidate ' . $reviewedCandidate
-                . ' merged with other committed work on the approved scope, so it is no new candidate and needs no recovery; finish against the reviewed content: git switch --detach ' . $observed
-                . ' && agent-loop finish ' . $taskId . ', then git switch - (commit ' . $observed . ' has exactly the reviewed tree; finish at the reviewed head before merging avoids this)';
+                . ' merged with other committed work on the approved scope, so it is no new candidate and needs no recovery; finish against the reviewed content in a separate worktree, without switching this checkout: git worktree add --detach <dir> ' . $observed
+                . ' && agent-loop finish ' . $taskId . ' --workspace <dir>, then git worktree remove <dir> (commit ' . $observed . ' has exactly the reviewed tree; a fresh worktree has no installed dependencies, so validation that runs there needs them installed first; finish at the reviewed head before merging avoids this)';
         }
         if ($kind === 'changed_with_foreign_files') {
             return 'the owner checkout changed the approved scope after the reviewed candidate ' . $reviewedCandidate

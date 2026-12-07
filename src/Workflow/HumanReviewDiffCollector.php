@@ -25,7 +25,8 @@ final readonly class HumanReviewDiffCollector
             );
         }
 
-        $root = realpath($this->rootPath);
+        // The diff shows the content finish observes: a bound registered worktree under finish --workspace (#1487).
+        $root = realpath(ObservedWorkspace::contentRoot($this->rootPath));
         if ($root === false || !is_dir($root)) {
             return HumanReviewDiff::unavailable($contract->baseCommit, 'Project root is unavailable.');
         }

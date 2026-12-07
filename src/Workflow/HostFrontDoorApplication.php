@@ -53,6 +53,18 @@ final readonly class HostFrontDoorApplication
     /** @param list<string> $args */
     public function run(string $command, array $args): int
     {
+        if ($command !== 'finish') {
+            return $this->respond($command, $args);
+        }
+
+        // #1487: finish --workspace binds the reviewed worktree; the presentation built below after finish
+        // returns (review page, decision card) observes it as well.
+        return ObservedWorkspace::retaining($this->rootPath, fn (): int => $this->respond($command, $args));
+    }
+
+    /** @param list<string> $args */
+    private function respond(string $command, array $args): int
+    {
         if (!$this->jsonRequested($args)) {
             if (!in_array($command, ['enter', 'finish'], true)) {
                 return $this->runFrontDoor($command, $args);
@@ -207,6 +219,13 @@ final readonly class HostFrontDoorApplication
     private function runFrontDoor(string $command, array $args, bool $showDecisionPresentation = true): int
     {
         if ($command === 'finish' && $this->findingIdAdapter->supports($args)) {
+            // #1487: the adapter records Learning between two finish runs, so a workspace finish refuses is
+            // refused here first, before anything is recorded.
+            $refused = $this->command->refuseUnobservableFinishWorkspace($args);
+            if ($refused !== null) {
+                return $refused;
+            }
+
             return $this->findingIdAdapter->run($args);
         }
 

@@ -32,12 +32,18 @@ final readonly class ImplementationSnapshot
 
     public static function capture(string $rootPath, TaskContract $contract): self
     {
-        $root = realpath($rootPath);
-        if ($root === false || !is_dir($root)) {
+        $authorityRoot = realpath($rootPath);
+        if ($authorityRoot === false || !is_dir($authorityRoot)) {
             throw new RuntimeException('Implementation snapshot project root does not exist: ' . $rootPath);
         }
+        // The owner checkout's layout names the metadata to leave out; the content is read where finish --workspace
+        // observes it (#1487), which is the owner checkout itself unless a registered worktree is bound.
+        [$stateRelative, $learningRelative, $projectStateFiles] = self::metadataRoots(rtrim(str_replace('\\', '/', $authorityRoot), '/'));
+        $root = realpath(ObservedWorkspace::contentRoot($rootPath));
+        if ($root === false || !is_dir($root)) {
+            throw new RuntimeException('Implementation snapshot observed workspace does not exist: ' . ObservedWorkspace::contentRoot($rootPath));
+        }
         $root = rtrim(str_replace('\\', '/', $root), '/');
-        [$stateRelative, $learningRelative, $projectStateFiles] = self::metadataRoots($root);
 
         /** @var array<string, string> $files */
         $files = [];
@@ -158,7 +164,7 @@ final readonly class ImplementationSnapshot
      */
     public static function missingScopePaths(string $rootPath, TaskContract $contract): array
     {
-        $root = realpath($rootPath);
+        $root = realpath(ObservedWorkspace::contentRoot($rootPath));
         if ($root === false || !is_dir($root)) {
             return [];
         }

@@ -371,12 +371,30 @@ the scope has no uncommitted change, every path the candidate changed is in
 scope, and `HEAD`'s version of each such path is the reviewed version with lines
 only inserted. Loop instead names a commit that has exactly the reviewed tree on
 the governed base. It writes that commit itself, and no ref points at it.
-Finish there and switch back:
+Finish against it from a separate worktree, so the shared owner checkout keeps
+its `HEAD`, index and installed dependencies (#1487):
 
 ```bash
-git switch --detach <commit> && agent-loop finish <task-id>
-git switch -
+git worktree add --detach <dir> <commit>
+agent-loop finish <task-id> --workspace <dir>
+git worktree remove <dir>
 ```
+
+Run every `finish` step of that close (validation, review acknowledgement,
+Learning) with the same `--workspace`; the next action `finish` projects for
+its own next step already carries it. It observes the content there (the
+implementation snapshot, the declared validation's working directory, the
+close-gate comparison and the review diff, including the review page the JSON
+response presents), while every record stays in the
+owner checkout: Contract, Run, Session, review report, receipt and Learning
+decision. `finish --workspace` refuses, before recording anything, a directory
+that is not a registered worktree of the repository and a worktree that does not
+hold exactly the reviewed candidate; on a Run that is already closed it reports
+the closed Run, as plain `finish` does. Nothing stores the workspace. A fresh
+worktree has no installed dependencies, so validation that runs there needs them
+installed first. Earlier passes are not reused here: reuse is checked against
+the owner checkout, which holds the merged content, so `finish` executes the
+declared validation in the worktree.
 
 A merge that removes or rewrites a reviewed line is still a changed candidate.
 The canonical order avoids this case altogether. Once verify and the exact-head
