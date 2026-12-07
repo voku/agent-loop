@@ -77,6 +77,43 @@ final class TaskContractReviseKeepingTest extends TestCase
         self::assertSame(['docs'], $revised->tags);
     }
 
+    public function testARemovedCriterionDropsItsObservationEvenWhenItsValidationStays(): void
+    {
+        $contracts = $this->storeWithContract([]);
+
+        $revised = $contracts->reviseKeeping(
+            'GH-1',
+            'Fix only Bar.',
+            ['src/Foo.php'],
+            ['composer test', 'composer ci'],
+            'lars',
+            acceptanceCriteria: ['Bar is fixed'],
+        );
+
+        self::assertSame(['composer test', 'composer ci'], $revised->validation);
+        self::assertSame(['Bar is fixed'], $revised->acceptanceCriteria);
+        self::assertSame([], $revised->acceptanceObservations, 'the observation named a removed criterion');
+    }
+
+    public function testAStaleExpectedRevisionWritesNothing(): void
+    {
+        $contracts = $this->storeWithContract([]);
+        $contracts->reviseKeeping('GH-1', 'Someone else edited this.', ['src/Foo.php'], ['composer ci'], 'ana', expectedRevision: 1);
+        $before = $this->contractFiles();
+
+        try {
+            $contracts->reviseKeeping('GH-1', 'An older form.', ['src/Bar.php'], ['composer ci'], 'lars', expectedRevision: 1);
+            self::fail('A revision based on a stale form must be refused.');
+        } catch (RuntimeException $exception) {
+            self::assertSame(TaskContractStore::REVISION_CHANGED_SINCE_SHOWN, $exception->getCode());
+            self::assertStringContainsString('shown 1, current 2', $exception->getMessage());
+        }
+
+        self::assertSame($before, $this->contractFiles(), 'a refused revision writes nothing');
+        self::assertSame('Someone else edited this.', $contracts->load('GH-1')->goal);
+        self::assertSame(3, $contracts->reviseKeeping('GH-1', 'Re-read first.', ['src/Bar.php'], ['composer ci'], 'lars', expectedRevision: 2)->revision);
+    }
+
     public function testRejectedRevisionNeedsTheExplicitReplanningDecision(): void
     {
         $contracts = $this->storeWithContract([]);
@@ -121,6 +158,18 @@ final class TaskContractReviseKeepingTest extends TestCase
         );
 
         return $contracts;
+    }
+
+    /** @return array<string, string> relative path => content hash */
+    private function contractFiles(): array
+    {
+        $files = [];
+        foreach (new RecursiveIteratorIterator(new RecursiveDirectoryIterator($this->root, RecursiveDirectoryIterator::SKIP_DOTS)) as $file) {
+            $files[substr((string) $file, strlen($this->root))] = (string) hash_file('sha256', (string) $file);
+        }
+        ksort($files);
+
+        return $files;
     }
 
     private function removeDirectory(string $path): void
