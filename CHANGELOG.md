@@ -1,5 +1,7 @@
 ## [Unreleased]
 
+## [0.21.17] - 2026-12-07
+
 ### Added
 
 - `workflow explain <task-id> --from <file> --save` keeps a valid decision explanation as the task's current explanation at `<state_root>/explanations/<task-id>/current.json`, and `DecisionExplanationSurface::forTask($rootPath, $taskId)` gives an embedding host such as agent-ui the parsed explanation, its binding to the decision pending now, and `html()`, the same offline page `workflow explain --format html` writes. Before, an explanation existed only in the file the agent passed, so a host had nothing to show next to the decision card. It returns null when nothing is saved and throws for an unreadable or invalid saved document. Saving records nothing else: no approval, no gate, no lifecycle change; an invalid document or one for another task is not saved.
