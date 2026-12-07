@@ -72,7 +72,9 @@ final readonly class WorkflowValidationRunner
         $gateway = new ExecutionGateway($this->rootPath);
         // Like verify, finish reuses a command only while every earlier one was reused: once one executes, it may
         // change state that the reuse identity does not cover, so the rest execute as well.
-        $mayReuse = !$observedNonPass && !$executedByFinish;
+        // Bound to a --workspace (#1487), the content is observed in a worktree while verify's receipts describe the owner
+        // checkout, so nothing is reused there: every command that has no current pass on this snapshot executes.
+        $mayReuse = !$observedNonPass && !$executedByFinish && ObservedWorkspace::bound($this->rootPath) === null;
 
         foreach ($contract->validation as $command) {
             if ($currentPasses[$command] ?? false) {

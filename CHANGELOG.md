@@ -1,5 +1,14 @@
 ## [Unreleased]
 
+### Fixed
+
+- `finish --workspace` never reuses verify's validation passes. Its declared commands without a current pass on the reviewed snapshot execute in the worktree, as the docs already said. A pass an earlier `finish` recorded on that same snapshot stays current (#1487).
+- Declared validation (in `finish` and in verify) and the review diff no longer follow an inherited `GIT_DIR`, `GIT_WORK_TREE`, `GIT_INDEX_FILE` or other Git location variable. Git discovers the repository from the directory the command runs in, so a hook or outer tool can no longer point either at another repository (#1487).
+
+### Changed
+
+- The `finish --workspace` recipe in `docs/workflow/lifecycle.md` removes the worktree only after every `finish` step has run. It also separates verify-pass reuse from an already-current `finish` pass (#1487).
+
 ## [0.21.17] - 2026-12-07
 
 ### Added

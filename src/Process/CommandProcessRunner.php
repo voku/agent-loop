@@ -11,12 +11,14 @@ final readonly class CommandProcessRunner
 {
     /**
      * @param non-empty-list<string> $command
+     * @param array<string, string>|null $environment the child's whole environment; null inherits this process's
      */
     public function run(
         array $command,
         string $workingDirectory,
         int $timeoutSeconds,
         ?string $stdinPath = null,
+        ?array $environment = null,
     ): CommandProcessResult {
         if ($timeoutSeconds < 1) {
             throw new InvalidArgumentException('Process timeout must be at least one second.');
@@ -29,7 +31,7 @@ final readonly class CommandProcessRunner
             1 => ['pipe', 'w'],
             2 => ['pipe', 'w'],
         ];
-        $process = proc_open($command, $descriptors, $pipes, $workingDirectory);
+        $process = proc_open($command, $descriptors, $pipes, $workingDirectory, $environment);
         if (!is_resource($process)) {
             throw new RuntimeException('Unable to start command process.');
         }
