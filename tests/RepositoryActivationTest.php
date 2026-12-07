@@ -43,6 +43,25 @@ final class RepositoryActivationTest extends TestCase
         self::assertSame('bin/agent-loop', (new RepositoryActivation($this->root))->cliPath());
     }
 
+    public function testStandaloneInstallProjectsTheCommandOnPath(): void
+    {
+        $this->writeComposerName('acme/app');
+        $activation = new RepositoryActivation($this->root, 'agent-loop');
+
+        self::assertSame('agent-loop', $activation->cliPath());
+        self::assertTrue($activation->cliAvailable());
+        self::assertSame('[OK] CLI: agent-loop', $activation->cliCheck()->render());
+    }
+
+    public function testRepositoryLocalCliWinsOverAStandaloneInstall(): void
+    {
+        $this->writeComposerName('acme/app');
+        mkdir($this->root . '/vendor/bin', 0o775, true);
+        file_put_contents($this->root . '/vendor/bin/agent-loop', "#!/usr/bin/env php\n");
+
+        self::assertSame('vendor/bin/agent-loop', (new RepositoryActivation($this->root, 'agent-loop'))->cliPath());
+    }
+
     public function testMissingCliIsReportedAsTheFirstThingToFix(): void
     {
         $this->writeComposerName('acme/app');

@@ -1,0 +1,18 @@
+#!/bin/sh
+# agent-loop standalone launcher: runs agent-loop.phar with the bundled static PHP CLI.
+# Install by putting this directory on PATH or symlinking this file into a PATH directory.
+set -eu
+
+self=$0
+while [ -L "$self" ]; do
+    target=$(readlink "$self")
+    case $target in
+        /*) self=$target ;;
+        *) self=$(dirname "$self")/$target ;;
+    esac
+done
+dir=$(CDPATH='' cd -- "$(dirname -- "$self")" && pwd -P)
+
+# -n: no php.ini from the host, exactly like agent-loop's own PHP child processes.
+# memory_limit: the CLI default of Debian/Ubuntu php-cli, which Composer installs usually run with.
+exec "$dir/runtime/php" -n -d memory_limit=-1 "$dir/agent-loop.phar" "$@"
