@@ -5,12 +5,12 @@ from the versions pinned in its `package-lock.json`. agent-loop's own code is MI
 bundled packages keep their own licenses.
 
 - **beautiful-mermaid 1.1.3** (MIT): https://github.com/lukilabs/beautiful-mermaid (npm beautiful-mermaid@1.1.3)
-- **elkjs 0.11.1** (EPL-2.0): https://github.com/kieler/elkjs/tree/0.11.1 (commit 572e73323791d05f09b0815ff639af2b67f202ab); its publish workflow compiles https://github.com/eclipse/elk at branch master, which at the publish time 2026-03-03T12:21:48Z pointed to commit c831ba4613dfd6b0055851193956560351d2f907 (inferred from ELK history; elkjs does not record it)
-- **entities 7.0.1** (BSD-2-Clause): https://github.com/fb55/entities (npm entities@7.0.1)
+- **elkjs 0.12.2** (EPL-2.0): https://github.com/kieler/elkjs/tree/0.12.2 (commit 4ef2a1def157aab8a5ba6ae0807f888c982f8f7d), built from Eclipse ELK release 0.12.2, https://github.com/eclipse-elk/elk/tree/v0.12.2 (commit cd287dc28adc79628ebaaee93d4e47b9e54f4622), as the elkjs 0.12.2 release notes state
+- **entities 9.0.0** (BSD-2-Clause): https://github.com/fb55/entities (npm entities@9.0.0)
 
 ## Source code of elkjs (EPL-2.0)
 
-elkjs 0.11.1 is distributed under the Eclipse Public License 2.0 (https://www.eclipse.org/legal/epl-2.0/). Its Source Code is available under that license: https://github.com/kieler/elkjs/tree/0.11.1 (commit 572e73323791d05f09b0815ff639af2b67f202ab); its publish workflow compiles https://github.com/eclipse/elk at branch master, which at the publish time 2026-03-03T12:21:48Z pointed to commit c831ba4613dfd6b0055851193956560351d2f907 (inferred from ELK history; elkjs does not record it).
+elkjs 0.12.2 (offered under EPL-2.0 OR GPL-3.0-or-later) is distributed here under the Eclipse Public License 2.0 (https://www.eclipse.org/legal/epl-2.0/). Its Source Code is available under that license: https://github.com/kieler/elkjs/tree/0.12.2 (commit 4ef2a1def157aab8a5ba6ae0807f888c982f8f7d), built from Eclipse ELK release 0.12.2, https://github.com/eclipse-elk/elk/tree/v0.12.2 (commit cd287dc28adc79628ebaaee93d4e47b9e54f4622), as the elkjs 0.12.2 release notes state.
 
 
 ## beautiful-mermaid 1.1.3 license (MIT)
@@ -39,7 +39,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-## elkjs 0.11.1 license (EPL-2.0)
+## elkjs 0.12.2 license (EPL-2.0)
 
 ```text
 # Eclipse Public License - v 2.0
@@ -294,8 +294,7 @@ No third-party beneficiary rights are created under this Agreement.
 
 “This Source Code may also be made available under the following
 Secondary Licenses when the conditions for such availability set forth
-in the Eclipse Public License, v. 2.0 are satisfied: {name license(s),
-version(s), and exceptions or additional permissions here}.”
+in the Eclipse Public License, v. 2.0 are satisfied: GNU General Public License v3.0 or later”
 
 > Simply including a copy of this Agreement, including this Exhibit A is
 > not sufficient to license the Source Code under Secondary Licenses.
@@ -308,7 +307,7 @@ version(s), and exceptions or additional permissions here}.”
 > You may add additional accurate notices of copyright ownership.
 ```
 
-## entities 7.0.1 license (BSD-2-Clause)
+## entities 9.0.0 license (BSD-2-Clause)
 
 ```text
 Copyright (c) Felix Böhm
