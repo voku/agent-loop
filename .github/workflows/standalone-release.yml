@@ -101,14 +101,13 @@ jobs:
     defaults:
       run:
         shell: bash
-        working-directory: ${{ runner.temp }}
     env:
       GH_TOKEN: ${{ github.token }}
     steps:
       - name: Download and verify spc ${{ env.SPC_VERSION }}
         run: |
           set -euo pipefail
-          mkdir spc && cd spc
+          mkdir "$RUNNER_TEMP/spc" && cd "$RUNNER_TEMP/spc"
           asset="spc-${{ matrix.platform }}.tar.gz"
           gh release download "$SPC_VERSION" -R crazywhalecc/static-php-cli -p "$asset"
           echo "${!CHECKSUM}  $asset" | shasum -a 256 -c -
