@@ -2,6 +2,7 @@
 
 ### Fixed
 
+- When a candidate worktree changed paths outside the approved scope, the `--add-scope` hint in `pipeline status`, `pipeline run` and the close gate now names each path exactly, also a path that contains `, ` (#1237). `ExecutionGateway::observeCandidateDrift()` returns those paths as a list next to the display text, instead of the hint splitting the joined text again.
 - The `agent-loop-workflow` skill no longer contradicts its own decision-first order when relaying the owner's printed decision text (#1185). It used to keep the printed order (title and goal first) and move the question up only for a long goal; it now tells the host to put the question first for every goal length, followed by the goal and `blocked`, the labelled recommendation, the choices and the details.
 
 ## [0.21.15] - 2026-12-07
