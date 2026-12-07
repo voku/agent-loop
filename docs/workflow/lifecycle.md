@@ -693,6 +693,42 @@ They are not a second mandatory happy path beside `enter -> host work -> finish`
 Derived snapshots may provide drift/diagnostic evidence but cannot override fresh
 owner authority.
 
+### Workspace coordination view
+
+```bash
+vendor/bin/agent-loop workflow status --all [--format text|json]
+```
+
+`workflow status --all` (#1406) lists every task that an owner knows of: a
+Contract, a Run, a readable Session or a card on any configured board. It puts each task in exactly one
+group, from the same policy that `workflow status <task-id>` reports:
+
+- `human_decision`: `next_action_kind` is `decision_required`; the entry carries
+  the owner's whole `human_decision`, subject and card. Present every card field
+  before asking; the text view prints only the type and title and points to
+  `enter <task-id> --format=json` for the card.
+- `runnable_or_repairable`: state `incomplete`, `experiment` or `ready_to_close`.
+- `blocked`: state `blocked`.
+- `completed`: state `complete` or `retired`.
+- `unknown`: any other state, or a task that could not be projected; the entry
+  carries `error`.
+
+Each entry also shows the board card (lane, revision), its claim (actor, claimed
+and expiry time, `expired`) and the task's Sessions. Claims and Sessions are
+facts, not authority: the view never claims, takes over, retires or approves
+anything, and a pending decision on one task does not hold back the others.
+Whether an agent or host is running, and in which checkout, is not observable
+from owner state, so `host_runtime` and `workspace_attribution` are `unknown`.
+An owner source, board card or Session that cannot be read, or a Contract
+directory whose name is not valid UTF-8, is listed in `unreadable_sources`
+instead of hiding the remaining tasks; invalid bytes are shown as `\xNN`. A
+task whose owner text (next action, blockers, decision) is not valid UTF-8 goes
+to `unknown` with an escaped error that names `workflow status <task-id>`; the
+other tasks keep their groups. The command writes nothing; apart from `observed_at`
+the same owner state gives the same output. It exits 0 when it produced a view
+and 1 when it could not; `--expect` and `--format toon` are refused with
+`--all`.
+
 ## Specialist And Recovery Surfaces
 
 Direct `map`, `session`, `recall`, `learn`, `edit`, review and recovery commands

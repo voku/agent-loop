@@ -1,0 +1,328 @@
+<?php
+
+declare(strict_types=1);
+
+namespace voku\AgentLoop\Tests;
+
+use PHPUnit\Framework\Attributes\DataProvider;
+use PHPUnit\Framework\TestCase;
+use RecursiveDirectoryIterator;
+use RecursiveIteratorIterator;
+use voku\AgentLoop\Run\RunPolicyEvaluation;
+use voku\AgentLoop\Workflow\HostFrontDoorCommand;
+use voku\AgentLoop\Workflow\TaskContractStore;
+use voku\AgentLoop\Workflow\WorkflowApproveCommand;
+use voku\AgentLoop\Workflow\WorkflowCoordinationProjector;
+use voku\AgentLoop\Workflow\WorkflowExecutionProfileCommand;
+use voku\AgentLoop\Workflow\WorkflowPlanCommand;
+use voku\AgentLoop\Workflow\WorkflowStatusCommand;
+
+/**
+ * `workflow status --all` (#1406): the read-only coordination view over every task an owner knows of.
+ */
+final class WorkflowStatusAllCommandTest extends TestCase
+{
+    private const string REVISION = '0000000000000000000000000000000000000000000000000000000000000000';
+
+    private string $root;
+    private string $baseCommit;
+
+    protected function setUp(): void
+    {
+        $this->root = sys_get_temp_dir() . '/agent-loop-status-all-' . bin2hex(random_bytes(5));
+        mkdir($this->root . '/.agent-loop/todo/cards', 0o775, true);
+        mkdir($this->root . '/.agent-loop/learning', 0o775, true);
+        mkdir($this->root . '/src', 0o775, true);
+        file_put_contents($this->root . '/src/Foo.php', "<?php\nfinal class Foo {}\n");
+        file_put_contents($this->root . '/.gitignore', "/.agent-loop/\n");
+        file_put_contents($this->root . '/.agent-loop/todo/kanban.config.json', json_encode([
+            'projectPrefix' => 'KAN',
+            'cardDirectory' => 'todo/cards',
+            'lanes' => ['BACKLOG', 'READY', 'DOING', 'VERIFY', 'BLOCKED'],
+            'transitions' => ['BACKLOG' => ['READY'], 'READY' => ['DOING'], 'DOING' => ['VERIFY', 'BLOCKED'], 'VERIFY' => ['DOING'], 'BLOCKED' => ['READY']],
+        ], JSON_THROW_ON_ERROR));
+        $git = 'git -C ' . escapeshellarg($this->root);
+        exec("$git init -q && $git config user.email x@y.test && $git config user.name X && $git config commit.gpgsign false && $git add . && $git commit -qm base", $output, $exit);
+        self::assertSame(0, $exit, implode("\n", $output));
+        $this->baseCommit = trim((string) shell_exec("$git rev-parse HEAD"));
+    }
+
+    protected function tearDown(): void
+    {
+        exec('rm -rf ' . escapeshellarg($this->root));
+    }
+
+    public function testEveryKnownTaskLandsInOneGroupAgreeingWithItsTaskViewAndNothingIsWritten(): void
+    {
+        // KAN-1: planned, not approved: the human decides.
+        $this->plan('KAN-1');
+        // KAN-2: approved and entered: runnable, while KAN-1's decision is pending.
+        $this->card('KAN-2', 'READY', null);
+        $this->plan('KAN-2');
+        $this->approveAndEnter('KAN-2');
+        // KAN-3: a board card nobody has planned yet, with an expired claim.
+        $this->card('KAN-3', 'READY', 'agent-a|claimed=2026-01-01T00:00:00+00:00|expires=2026-01-02T00:00:00+00:00|rev=' . self::REVISION);
+        // KAN-4: an entered Run whose card holds a claim without expiry.
+        $this->card('KAN-4', 'READY', null);
+        $this->plan('KAN-4');
+        $this->approveAndEnter('KAN-4');
+        $this->card('KAN-4', 'DOING', 'agent-b|claimed=2026-01-01T00:00:00+00:00|expires=-|rev=' . self::REVISION);
+        // KAN-5: a Run whose Contract no longer parses: listed, as unknown, with the owner's error.
+        $this->card('KAN-5', 'READY', null);
+        $this->plan('KAN-5');
+        $this->approveAndEnter('KAN-5');
+        foreach (glob($this->root . '/.agent-loop/contracts/KAN-5/*.json') ?: [] as $contractFile) {
+            file_put_contents($contractFile, '{');
+        }
+        // A Contract directory whose name is no task id: unknown, never skipped.
+        mkdir($this->root . '/.agent-loop/contracts/bad id');
+
+        $before = $this->agentLoopFiles();
+        [$exit, $first] = $this->workflowStatus(['--all', '--format=json']);
+        [, $second] = $this->workflowStatus(['--all', '--format', 'json']);
+        [$textExit, $text] = $this->workflowStatus(['--all']);
+        self::assertSame($before, $this->agentLoopFiles(), 'workflow status --all must not write anything');
+
+        self::assertSame(0, $exit, $first);
+        self::assertSame(0, $textExit, $text);
+        $view = json_decode($first, true, 512, JSON_THROW_ON_ERROR);
+        $again = json_decode($second, true, 512, JSON_THROW_ON_ERROR);
+        unset($view['observed_at'], $again['observed_at']);
+        self::assertSame($view, $again, 'Two runs agree apart from observed_at.');
+
+        self::assertSame(['unknown', 'unknown'], [$view['host_runtime'], $view['workspace_attribution']]);
+        $groupOf = [];
+        $entries = [];
+        foreach ($view['groups'] as $group => $list) {
+            foreach ($list as $entry) {
+                self::assertArrayNotHasKey($entry['task_id'], $groupOf, $entry['task_id'] . ' appears once');
+                $groupOf[$entry['task_id']] = $group;
+                $entries[$entry['task_id']] = $entry;
+            }
+        }
+        ksort($groupOf);
+        self::assertSame([
+            'KAN-1' => WorkflowCoordinationProjector::HUMAN_DECISION,
+            'KAN-2' => WorkflowCoordinationProjector::RUNNABLE_OR_REPAIRABLE,
+            'KAN-3' => WorkflowCoordinationProjector::RUNNABLE_OR_REPAIRABLE,
+            'KAN-4' => WorkflowCoordinationProjector::RUNNABLE_OR_REPAIRABLE,
+            'KAN-5' => WorkflowCoordinationProjector::UNKNOWN,
+            'bad id' => WorkflowCoordinationProjector::UNKNOWN,
+        ], $groupOf);
+
+        foreach (['KAN-1', 'KAN-2', 'KAN-3', 'KAN-4'] as $taskId) {
+            [, $single] = $this->workflowStatus([$taskId, '--format=json']);
+            $policy = json_decode($single, true, 512, JSON_THROW_ON_ERROR)['policy'];
+            self::assertSame(
+                [$policy['state'], $policy['next_action_kind'], $policy['next_action'], $policy['blockers']],
+                [$entries[$taskId]['state'], $entries[$taskId]['next_action_kind'], $entries[$taskId]['next_action'], $entries[$taskId]['blockers']],
+                $taskId . ': the project view repeats the task view',
+            );
+        }
+
+        $decision = $entries['KAN-1']['human_decision'];
+        self::assertSame('contract_approval', $decision['type']);
+        self::assertContains('approve', array_column($decision['card']['choices'], 'id'));
+        self::assertSame(1, $decision['subject']['contract_revision'], 'The decision subject is shown, not only its commands.');
+        self::assertSame(1, $entries['KAN-1']['contract_revision']);
+
+        self::assertSame(['card_id' => 'KAN-3', 'lane' => 'READY'], array_intersect_key($entries['KAN-3']['board'], ['card_id' => 1, 'lane' => 1]));
+        self::assertSame(['agent-a', true], [$entries['KAN-3']['claim']['actor'], $entries['KAN-3']['claim']['expired']]);
+        self::assertSame([], $entries['KAN-3']['sessions'], 'No Session is a fact of its own, not a stopped agent.');
+        self::assertSame(['agent-b', null, false], [$entries['KAN-4']['claim']['actor'], $entries['KAN-4']['claim']['expires_at'], $entries['KAN-4']['claim']['expired']]);
+        self::assertNotSame([], $entries['KAN-4']['sessions']);
+        foreach ($entries as $taskId => $entry) {
+            self::assertStringNotContainsString('takeover', (string) $entry['next_action'], $taskId);
+            self::assertStringNotContainsString(' claim ', (string) $entry['next_action'], $taskId);
+        }
+
+        self::assertIsString($entries['KAN-5']['error']);
+        self::assertNull($entries['KAN-5']['next_action']);
+        self::assertStringContainsString('Invalid workflow task id', (string) $entries['bad id']['error']);
+
+        self::assertStringContainsString("Human decision required (1):\n  - KAN-1", $text);
+        self::assertStringContainsString('claim: "agent-a" since 2026-01-01T00:00:00+00:00, expires 2026-01-02T00:00:00+00:00 (expired)', $text);
+        self::assertStringContainsString('claim: "agent-b" since 2026-01-01T00:00:00+00:00, no expiry', $text);
+        self::assertStringContainsString('Host runtime and workspace: unknown.', $text);
+        self::assertStringContainsString('present the full card first: agent-loop enter KAN-1 --format=json', $text);
+        self::assertStringNotContainsString('choice approve', $text, 'Choices are only shown with the full card.');
+    }
+
+    public function testCardsOnEveryBoardAppearAndUnreadableSessionsOrNamesAreListedWithoutHidingThem(): void
+    {
+        mkdir($this->root . '/.agent-loop/todo/ops', 0o775, true);
+        file_put_contents($this->root . '/.agent-loop/todo/kanban.config.json', json_encode(['boards' => [
+            'main' => ['projectPrefix' => 'KAN', 'cardDirectory' => 'todo/cards'],
+            'ops' => ['projectPrefix' => 'OPS', 'cardDirectory' => 'todo/ops'],
+        ]], JSON_THROW_ON_ERROR));
+        $this->card('KAN-1', 'READY', null);
+        file_put_contents(
+            $this->root . '/.agent-loop/todo/ops/OPS-1.md',
+            "# OPS-1: Coordinate\n\n- **Ticket:** OPS-1\n- **Lane:** DOING\n- **Status:** Selected\n- **Claim:** agent-c|claimed=2026-01-01T00:00:00+00:00|expires=-|rev="
+            . self::REVISION . "\n\n## Agent Task Brief\n\nCoordinate the work.\n",
+        );
+        mkdir($this->root . '/.agent-loop/contracts/bad' . "\xFF", 0o775, true);
+        mkdir($this->root . '/.agent-loop/sessions/broken', 0o775, true);
+        file_put_contents($this->root . '/.agent-loop/sessions/broken/session.json', '{');
+
+        [$exit, $json] = $this->workflowStatus(['--format=json', '--all']);
+
+        self::assertSame(0, $exit, $json);
+        $view = json_decode($json, true, 512, JSON_THROW_ON_ERROR);
+        $entries = [];
+        foreach ($view['groups'] as $list) {
+            foreach ($list as $entry) {
+                $entries[$entry['task_id']] = $entry;
+            }
+        }
+        self::assertSame(['KAN-1', 'OPS-1'], array_keys($entries));
+        self::assertSame('DOING', $entries['OPS-1']['board']['lane']);
+        self::assertSame('agent-c', $entries['OPS-1']['claim']['actor']);
+        self::assertContains('sessions', array_column($view['unreadable_sources'], 'source'));
+        self::assertContains('Contract directory name is not valid UTF-8: bad\\xFF', array_column($view['unreadable_sources'], 'error'));
+        self::assertStringStartsWith('broken: ', $view['unreadable_sources'][array_search('sessions', array_column($view['unreadable_sources'], 'source'), true)]['error']);
+    }
+
+    public function testOwnerTextWithInvalidBytesIsolatesOnlyItsTask(): void
+    {
+        // KAN-1's card holds an invalid byte that its owner repeats in the task's blocker and next action.
+        $this->card('KAN-1', 'DO' . "\xFF" . 'ING', null);
+        $this->plan('KAN-1');
+        $this->card('KAN-2', 'READY', null);
+        $this->plan('KAN-2');
+
+        [$exit, $json] = $this->workflowStatus(['--all', '--format=json']);
+        [$textExit, $text] = $this->workflowStatus(['--all']);
+
+        self::assertSame(0, $exit, $json);
+        self::assertSame(0, $textExit, $text);
+        self::assertTrue(mb_check_encoding($text, 'UTF-8'), 'The text view prints valid UTF-8.');
+        $view = json_decode($json, true, 512, JSON_THROW_ON_ERROR);
+        self::assertSame(['KAN-2'], array_column($view['groups'][WorkflowCoordinationProjector::HUMAN_DECISION], 'task_id'), 'The healthy task keeps its group.');
+        self::assertSame(['KAN-1'], array_column($view['groups'][WorkflowCoordinationProjector::UNKNOWN], 'task_id'));
+        $isolated = $view['groups'][WorkflowCoordinationProjector::UNKNOWN][0];
+        self::assertStringContainsString('not valid UTF-8', (string) $isolated['error']);
+        self::assertStringContainsString('workflow status KAN-1', (string) $isolated['error']);
+        self::assertNull($isolated['next_action']);
+        self::assertSame([], $isolated['blockers']);
+    }
+
+    public function testAnEmptyWorkspaceListsNothingAndSucceeds(): void
+    {
+        [$exit, $json] = $this->workflowStatus(['--all', '--format=json']);
+
+        self::assertSame(0, $exit, $json);
+        $view = json_decode($json, true, 512, JSON_THROW_ON_ERROR);
+        self::assertEquals(array_fill_keys(WorkflowCoordinationProjector::GROUPS, 0), $view['counts']);
+        self::assertSame([], $view['unreadable_sources']);
+    }
+
+    /** @return iterable<string, array{list<string>, string}> */
+    public static function refusedOptions(): iterable
+    {
+        yield 'expect' => [['--all', '--expect', 'complete', '--format=json'], 'cannot be combined with --all'];
+        yield 'unknown option' => [['--all', '--workspace', '/tmp', '--format=json'], 'Unknown option: --workspace'];
+    }
+
+    /** @param list<string> $args */
+    #[DataProvider('refusedOptions')]
+    public function testOptionsThatDoNotFitAProjectViewAreRefused(array $args, string $message): void
+    {
+        [$exit, $json] = $this->workflowStatus($args);
+
+        self::assertSame(1, $exit);
+        $payload = json_decode($json, true, 512, JSON_THROW_ON_ERROR);
+        self::assertSame(['error', 'project'], [$payload['status'], $payload['scope']]);
+        self::assertStringContainsString($message, $payload['error']);
+    }
+
+    public function testToonIsRefusedWithAFailureAndNoView(): void
+    {
+        [$exit, $output] = $this->workflowStatus(['--all', '--format=toon']);
+
+        self::assertSame(1, $exit);
+        self::assertSame('', $output, 'The refusal goes to STDERR; no view is printed.');
+    }
+
+    /** @return iterable<string, array{string, string, string}> */
+    public static function policies(): iterable
+    {
+        yield 'decision outranks the state' => ['blocked', RunPolicyEvaluation::KIND_DECISION_REQUIRED, WorkflowCoordinationProjector::HUMAN_DECISION];
+        yield 'blocked' => ['blocked', RunPolicyEvaluation::KIND_COMMAND, WorkflowCoordinationProjector::BLOCKED];
+        yield 'incomplete' => ['incomplete', RunPolicyEvaluation::KIND_HOST_WORK, WorkflowCoordinationProjector::RUNNABLE_OR_REPAIRABLE];
+        yield 'experiment' => ['experiment', RunPolicyEvaluation::KIND_COMMAND, WorkflowCoordinationProjector::RUNNABLE_OR_REPAIRABLE];
+        yield 'ready to close' => ['ready_to_close', RunPolicyEvaluation::KIND_COMMAND_TEMPLATE, WorkflowCoordinationProjector::RUNNABLE_OR_REPAIRABLE];
+        yield 'complete' => ['complete', RunPolicyEvaluation::KIND_NONE, WorkflowCoordinationProjector::COMPLETED];
+        yield 'retired' => ['retired', RunPolicyEvaluation::KIND_NONE, WorkflowCoordinationProjector::COMPLETED];
+        yield 'a new state is unknown, not guessed' => ['paused', RunPolicyEvaluation::KIND_COMMAND, WorkflowCoordinationProjector::UNKNOWN];
+    }
+
+    #[DataProvider('policies')]
+    public function testTheGroupFollowsOnlyThePolicy(string $state, string $kind, string $group): void
+    {
+        self::assertSame($group, WorkflowCoordinationProjector::group(new RunPolicyEvaluation($state, false, false, [], 'x', $kind)));
+    }
+
+    private function plan(string $taskId): void
+    {
+        ob_start();
+        try {
+            (new WorkflowPlanCommand($this->root))->run([
+                $taskId, '--by', 'lars', '--file', 'src/Foo.php', '--goal', 'Coordinate ' . $taskId . '.',
+                '--validation', 'php -l src/Foo.php', '--base-commit', $this->baseCommit,
+            ]);
+        } finally {
+            ob_end_clean();
+        }
+    }
+
+    private function approveAndEnter(string $taskId): void
+    {
+        ob_start();
+        try {
+            $revision = (new TaskContractStore($this->root))->load($taskId)->revision;
+            (new WorkflowApproveCommand($this->root))->run([$taskId, '--revision', (string) $revision, '--by', 'lars']);
+            (new WorkflowExecutionProfileCommand($this->root))->run([$taskId, '--profile', 'surgical', '--by', 'lars']);
+            (new HostFrontDoorCommand($this->root))->run('enter', [$taskId, '--format=json']);
+        } finally {
+            ob_end_clean();
+        }
+    }
+
+    private function card(string $taskId, string $lane, ?string $claim): void
+    {
+        file_put_contents(
+            $this->root . '/.agent-loop/todo/cards/' . $taskId . '.md',
+            '# ' . $taskId . ": Coordinate\n\n- **Ticket:** " . $taskId . "\n- **Lane:** " . $lane . "\n- **Status:** Selected" . ($claim === null ? '' : "\n- **Claim:** " . $claim)
+            . "\n\n## Agent Task Brief\n\nCoordinate the work.\n",
+        );
+    }
+
+    /**
+     * @param list<string> $args
+     * @return array{int, string}
+     */
+    private function workflowStatus(array $args): array
+    {
+        ob_start();
+        try {
+            $exit = (new WorkflowStatusCommand($this->root))->run($args);
+        } finally {
+            $output = (string) ob_get_clean();
+        }
+
+        return [$exit, $output];
+    }
+
+    /** @return array<string, string> */
+    private function agentLoopFiles(): array
+    {
+        $files = [];
+        foreach (new RecursiveIteratorIterator(new RecursiveDirectoryIterator($this->root . '/.agent-loop', RecursiveDirectoryIterator::SKIP_DOTS)) as $file) {
+            $files[substr((string) $file, strlen($this->root))] = hash_file('sha256', (string) $file) . '@' . filemtime((string) $file);
+        }
+        ksort($files);
+
+        return $files;
+    }
+}
