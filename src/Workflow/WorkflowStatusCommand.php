@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace voku\AgentLoop\Workflow;
 
+use DateTimeImmutable;
 use InvalidArgumentException;
 use Throwable;
 use voku\AgentLoop\AgentOutput;
@@ -24,6 +25,10 @@ final readonly class WorkflowStatusCommand
     /** @param list<string> $args */
     public function run(array $args): int
     {
+        if (in_array('--all', $args, true)) {
+            return $this->runAll(array_values(array_filter($args, static fn (string $arg): bool => $arg !== '--all')));
+        }
+
         try {
             $taskId = new WorkflowTaskId($args[0] ?? '');
             $options = $this->parseOptions(array_slice($args, 1));
@@ -84,6 +89,135 @@ final readonly class WorkflowStatusCommand
 
             return 1;
         }
+    }
+
+    /**
+     * `workflow status --all`: the read-only coordination view over every task an owner knows of (#1406). It writes
+     * nothing and exits 0 whatever the tasks' states; a task that cannot be read is listed as unknown.
+     *
+     * @param list<string> $args
+     */
+    private function runAll(array $args): int
+    {
+        try {
+            $options = $this->parseOptions($args);
+            if ($options['expect'] !== null) {
+                throw new InvalidArgumentException('--expect asserts one task\'s state; it cannot be combined with --all.');
+            }
+            if ($options['format'] === 'toon') {
+                throw new InvalidArgumentException('workflow status --all supports --format text|json.');
+            }
+            $view = (new WorkflowCoordinationProjector($this->rootPath))->project(new DateTimeImmutable());
+            if ($options['format'] === 'json') {
+                echo CanonicalJson::pretty($view);
+            } else {
+                $this->renderCoordination($view);
+            }
+
+            return 0;
+        } catch (Throwable $exception) {
+            if ($this->isJsonRequested($args)) {
+                echo json_encode([
+                    'schema_version' => '1.0',
+                    'command' => 'workflow status',
+                    'scope' => 'project',
+                    'status' => 'error',
+                    'error' => $exception->getMessage(),
+                ], JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE | JSON_THROW_ON_ERROR) . "\n";
+
+                return 1;
+            }
+            fwrite(\STDERR, '[FAIL] workflow status --all: ' . $exception->getMessage() . "\n");
+
+            return 1;
+        }
+    }
+
+    /** @param array<string, mixed> $view */
+    private function renderCoordination(array $view): void
+    {
+        $labels = [
+            WorkflowCoordinationProjector::HUMAN_DECISION => 'Human decision required',
+            WorkflowCoordinationProjector::RUNNABLE_OR_REPAIRABLE => 'Runnable or repairable',
+            WorkflowCoordinationProjector::BLOCKED => 'Blocked',
+            WorkflowCoordinationProjector::COMPLETED => 'Completed',
+            WorkflowCoordinationProjector::UNKNOWN => 'Unknown',
+        ];
+        echo 'Workspace coordination (observed ' . $this->scalar($view['observed_at'] ?? null) . ")\n";
+        echo '  Host runtime and workspace: unknown. A live claim or open Session is not proof of a running agent.' . "\n";
+        $groups = is_array($view['groups'] ?? null) ? $view['groups'] : [];
+        foreach ($labels as $group => $label) {
+            $entries = is_array($groups[$group] ?? null) ? $groups[$group] : [];
+            echo "\n" . $label . ' (' . count($entries) . "):\n";
+            foreach ($entries as $entry) {
+                if (is_array($entry)) {
+                    $this->renderCoordinationEntry($entry);
+                }
+            }
+        }
+        $unreadable = is_array($view['unreadable_sources'] ?? null) ? $view['unreadable_sources'] : [];
+        if ($unreadable !== []) {
+            echo "\nUnreadable sources:\n";
+            foreach ($unreadable as $source) {
+                if (is_array($source)) {
+                    echo '  - ' . $this->scalar($source['source'] ?? null) . ': ' . $this->scalar($source['error'] ?? null) . "\n";
+                }
+            }
+        }
+    }
+
+    /** @param array<mixed> $entry */
+    private function renderCoordinationEntry(array $entry): void
+    {
+        $facts = [];
+        if (is_string($entry['run_id'] ?? null) && $entry['run_id'] !== '') {
+            $facts[] = 'run ' . $entry['run_id'];
+        }
+        if (is_int($entry['contract_revision'] ?? null)) {
+            $facts[] = 'revision ' . $entry['contract_revision'];
+        }
+        $board = $entry['board'] ?? null;
+        if (is_array($board)) {
+            $facts[] = 'card ' . $this->scalar($board['lane'] ?? null);
+        }
+        echo '  - ' . $this->scalar($entry['task_id'] ?? null) . ($facts === [] ? '' : ' (' . implode(', ', $facts) . ')') . "\n";
+        if (is_string($entry['error'] ?? null)) {
+            echo '      error: ' . $entry['error'] . "\n";
+        }
+        if (is_string($entry['next_action'] ?? null)) {
+            echo '      next [' . $this->scalar($entry['next_action_kind'] ?? null) . ']: ' . $entry['next_action'] . "\n";
+        }
+        foreach (is_array($entry['blockers'] ?? null) ? $entry['blockers'] : [] as $blocker) {
+            if (is_array($blocker)) {
+                echo '      blocker ' . $this->scalar($blocker['code'] ?? null) . ' [' . $this->scalar($blocker['owner'] ?? null) . ']' . "\n";
+            }
+        }
+        $decision = $entry['human_decision'] ?? null;
+        if (is_array($decision)) {
+            $card = is_array($decision['card'] ?? null) ? $decision['card'] : [];
+            echo '      decision ' . $this->scalar($decision['type'] ?? null) . ': ' . $this->scalar($card['title'] ?? null) . "\n";
+            // The choices stay off this summary: they are only valid next to the full card.
+            echo '      present the full card first: agent-loop enter ' . $this->scalar($entry['task_id'] ?? null) . " --format=json (human_decision.card)\n";
+        }
+        $claim = $entry['claim'] ?? null;
+        if (is_array($claim)) {
+            echo '      claim: ' . json_encode($this->scalar($claim['actor'] ?? null), JSON_UNESCAPED_UNICODE | JSON_THROW_ON_ERROR)
+                . ' since ' . $this->scalar($claim['claimed_at'] ?? null)
+                . (is_string($claim['expires_at'] ?? null) ? ', expires ' . $claim['expires_at'] : ', no expiry')
+                . (($claim['expired'] ?? false) === true ? ' (expired)' : '') . "\n";
+        }
+        foreach (is_array($entry['sessions'] ?? null) ? $entry['sessions'] : [] as $session) {
+            if (is_array($session)) {
+                echo '      session ' . $this->scalar($session['session_id'] ?? null) . ': ' . $this->scalar($session['status'] ?? null)
+                    . (is_string($session['claimed_by'] ?? null) ? ', claimed by ' . json_encode($session['claimed_by'], JSON_UNESCAPED_UNICODE | JSON_THROW_ON_ERROR) : '')
+                    . ', updated ' . $this->scalar($session['updated_at'] ?? null) . "\n";
+            }
+        }
+    }
+
+    private function scalar(mixed $value): string
+    {
+        return is_string($value) || is_int($value) ? (string) $value : 'unknown';
     }
 
     /**
