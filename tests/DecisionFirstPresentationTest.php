@@ -5,8 +5,6 @@ declare(strict_types=1);
 namespace voku\AgentLoop\Tests;
 
 use PHPUnit\Framework\TestCase;
-use RecursiveDirectoryIterator;
-use RecursiveIteratorIterator;
 use voku\AgentLoop\Execution\ExecutionGateway;
 use voku\AgentLoop\Tests\Support\VerifyStageRunFixture;
 use voku\AgentLoop\Workflow\HostFrontDoorApplication;
@@ -60,7 +58,7 @@ final class DecisionFirstPresentationTest extends TestCase
         foreach ($this->environment as $name => $value) {
             putenv($value === false ? $name : $name . '=' . $value);
         }
-        $this->removeTree($this->root);
+        exec('rm -rf ' . escapeshellarg($this->root));
     }
 
     public function testContractApprovalFitsTheFirstPhoneScreenInEnglishAndGerman(): void
@@ -264,19 +262,5 @@ final class DecisionFirstPresentationTest extends TestCase
         ob_start();
         (new HostFrontDoorApplication($root))->run('finish', array_values(['VER-1', '--format=json', ...$options]));
         ob_end_clean();
-    }
-
-    private function removeTree(string $path): void
-    {
-        if (!is_dir($path)) {
-            return;
-        }
-        foreach (new RecursiveIteratorIterator(
-            new RecursiveDirectoryIterator($path, RecursiveDirectoryIterator::SKIP_DOTS),
-            RecursiveIteratorIterator::CHILD_FIRST,
-        ) as $item) {
-            $item->isDir() ? rmdir($item->getPathname()) : unlink($item->getPathname());
-        }
-        rmdir($path);
     }
 }
