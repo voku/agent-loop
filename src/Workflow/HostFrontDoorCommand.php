@@ -11,6 +11,7 @@ use RuntimeException;
 use Throwable;
 use voku\AgentKanban\ExternalIssue\ExternalIssueProvider;
 use voku\AgentLoop\AgentLoopVerifier;
+use voku\AgentLoop\Execution\ExecutionGateway;
 use voku\AgentLoop\Execution\ExecutionProfileName;
 use voku\AgentLoop\Execution\ExecutionProfileSelectionStore;
 use voku\AgentLearning\RunLearningDecisionStore;
@@ -20,6 +21,8 @@ use voku\AgentLoop\Init\InitContractSettings;
 use voku\AgentLoop\Init\RepositorySetupService;
 use voku\AgentLoop\PathResolver;
 use voku\AgentLoop\ProjectLayout;
+use voku\AgentLoop\Run\RunCommandInvocation;
+use voku\AgentLoop\Run\ClosedRunRecord;
 use voku\AgentLoop\Run\GovernedRun;
 use voku\AgentLoop\Run\GovernedRunStore;
 use voku\AgentLoop\Run\CanonicalJson;
@@ -113,71 +116,103 @@ final readonly class HostFrontDoorCommand
                 default => throw new InvalidArgumentException('Unknown host front-door command: ' . $command),
             };
         } catch (Throwable $exception) {
-            if ($this->isJsonFormatRequested($args)) {
-                $taskId = $this->extractTaskIdQuietly($args);
-                $error = [
-                    'code' => $command . '.failed',
-                    'owner' => 'agent-loop',
-                    'message' => $exception->getMessage(),
-                ];
-                $payload = [
-                    'schema_version' => '1.0',
-                    'command' => $command,
-                    'task_id' => $taskId,
-                    'status' => 'error',
-                    'mutation_status' => 'refused',
-                    'error' => $error,
-                    'blockers' => [$error],
-                    'next_action' => $exception->getMessage(),
-                    'next_action_kind' => RunPolicyEvaluation::KIND_HOST_WORK,
-                    'next_action_invocation' => null,
-                ];
-                if ($taskId !== null) {
-                    try {
-                        $manifest = (new RunManifestProjector($this->rootPath))->project($taskId);
-                        $policy = (new RunPolicyEvaluator())->evaluateManifest($manifest);
-                        $payload['next_action'] = $policy->nextAction;
-                        $payload['next_action_kind'] = $policy->nextActionKind;
-                        $payload['next_action_invocation'] = $policy->nextActionInvocation?->toArray();
-                        $payload['manifest'] = $manifest->toArray();
-                    } catch (Throwable) {
-                        // Projecting manifest failed, keep minimal payload
-                    }
-                }
-                // An unreadable Session blocks every task-scoped Session lookup, even when the task's own
-                // manifest looks healthy (the Session may belong to another task), so its repair outranks
-                // the manifest's next action: rerunning the command or a pipeline step cannot clear it.
-                $recovery = self::rerunnable($command)
-                    ? UnreadableSessionRecovery::fromThrowable($exception, $rerunCommand ?? ['agent-loop', $command, ...$args])
-                    : null;
-                if ($recovery !== null) {
-                    $payload['error'] = $recovery->error();
-                    $payload['blockers'] = [$recovery->error()];
-                    $payload['next_action'] = $recovery->nextAction();
-                    $payload['next_action_kind'] = $recovery->nextActionKind();
-                    $payload['next_action_invocation'] = null;
-                    $payload['unreadable_sessions'] = $recovery->unreadableSessions();
-                }
-                echo json_encode($payload, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE | JSON_THROW_ON_ERROR) . "\n";
+            return $this->refuse($command, $args, $exception, $rerunCommand, $unreadableSessionFailureHandler);
+        }
+    }
 
-                return $this->failureExitCode($command, $args, $exception);
+    /**
+     * #1487: refuse `finish --workspace` before a caller outside this class (the Finding-ID adapter) records
+     * anything for it, rendered as finish renders the refusal. Null when finish may observe that workspace: no
+     * --workspace, a closed Run, or a registered worktree holding exactly the reviewed candidate.
+     *
+     * @param list<string> $args
+     */
+    public function refuseUnobservableFinishWorkspace(array $args): ?int
+    {
+        try {
+            $taskId = new WorkflowTaskId($args[0] ?? '');
+            $workspace = OptionTokens::value(array_slice($args, 1), 'workspace');
+            if ($workspace === null || ClosedRunRecord::find($this->rootPath, $taskId->value) !== null) {
+                return null;
             }
+            $this->assertFinishWorkspaceHoldsReviewedCandidate($taskId->value, $workspace);
 
-            if ($unreadableSessionFailureHandler !== null && UnreadableSessionRecovery::fromThrowable($exception, []) !== null) {
-                $unreadableSessionFailureHandler($exception);
+            return null;
+        } catch (Throwable $exception) {
+            return $this->refuse('finish', $args, $exception, null, null);
+        }
+    }
 
-                return 1;
+    /**
+     * @param list<string> $args
+     * @param list<string>|null $rerunCommand
+     */
+    private function refuse(string $command, array $args, Throwable $exception, ?array $rerunCommand, ?Closure $unreadableSessionFailureHandler): int
+    {
+        if ($this->isJsonFormatRequested($args)) {
+            $taskId = $this->extractTaskIdQuietly($args);
+            $error = [
+                'code' => $command . '.failed',
+                'owner' => 'agent-loop',
+                'message' => $exception->getMessage(),
+            ];
+            $payload = [
+                'schema_version' => '1.0',
+                'command' => $command,
+                'task_id' => $taskId,
+                'status' => 'error',
+                'mutation_status' => 'refused',
+                'error' => $error,
+                'blockers' => [$error],
+                'next_action' => $exception->getMessage(),
+                'next_action_kind' => RunPolicyEvaluation::KIND_HOST_WORK,
+                'next_action_invocation' => null,
+            ];
+            if ($taskId !== null) {
+                try {
+                    $manifest = (new RunManifestProjector($this->rootPath))->project($taskId);
+                    $policy = (new RunPolicyEvaluator())->evaluateManifest($manifest);
+                    $payload['next_action'] = $policy->nextAction;
+                    $payload['next_action_kind'] = $policy->nextActionKind;
+                    $payload['next_action_invocation'] = $policy->nextActionInvocation?->toArray();
+                    $payload['manifest'] = $manifest->toArray();
+                } catch (Throwable) {
+                    // Projecting manifest failed, keep minimal payload
+                }
             }
-            fwrite(STDERR, '[FAIL] ' . $command . ': ' . $exception->getMessage() . "\n");
+            // An unreadable Session blocks every task-scoped Session lookup, even when the task's own
+            // manifest looks healthy (the Session may belong to another task), so its repair outranks
+            // the manifest's next action: rerunning the command or a pipeline step cannot clear it.
             $recovery = self::rerunnable($command)
                 ? UnreadableSessionRecovery::fromThrowable($exception, $rerunCommand ?? ['agent-loop', $command, ...$args])
                 : null;
             if ($recovery !== null) {
-                fwrite(STDERR, implode("\n", $recovery->textLines()) . "\n");
+                $payload['error'] = $recovery->error();
+                $payload['blockers'] = [$recovery->error()];
+                $payload['next_action'] = $recovery->nextAction();
+                $payload['next_action_kind'] = $recovery->nextActionKind();
+                $payload['next_action_invocation'] = null;
+                $payload['unreadable_sessions'] = $recovery->unreadableSessions();
             }
+            echo json_encode($payload, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE | JSON_THROW_ON_ERROR) . "\n";
 
             return $this->failureExitCode($command, $args, $exception);
         }
+
+        if ($unreadableSessionFailureHandler !== null && UnreadableSessionRecovery::fromThrowable($exception, []) !== null) {
+            $unreadableSessionFailureHandler($exception);
+
+            return 1;
+        }
+        fwrite(STDERR, '[FAIL] ' . $command . ': ' . $exception->getMessage() . "\n");
+        $recovery = self::rerunnable($command)
+            ? UnreadableSessionRecovery::fromThrowable($exception, $rerunCommand ?? ['agent-loop', $command, ...$args])
+            : null;
+        if ($recovery !== null) {
+            fwrite(STDERR, implode("\n", $recovery->textLines()) . "\n");
+        }
+
+        return $this->failureExitCode($command, $args, $exception);
     }
 
     /**
@@ -683,15 +718,102 @@ final readonly class HostFrontDoorCommand
     private function finish(array $args, bool $showDecisionPresentation): int
     {
         if ($this->helpRequested($args)) {
-            echo "Usage: agent-loop finish <task-id> [--format text|json] [--reviewed-report-sha256 SHA --by ACTOR [--recorded-by ACTOR]] [--learning no_durable_learning --by ACTOR] [--learning-reason TEXT] [--finding-observation TEXT --finding-hypothesis TEXT --finding-conclusion TEXT --finding-confidence LEVEL --finding-sensitivity VALUE] [--follow-up-ref REF] [--recall-outcome-draft PATH --by ACTOR --commit COMMIT] [--revalidate]\n";
+            echo "Usage: agent-loop finish <task-id> [--format text|json] [--reviewed-report-sha256 SHA --by ACTOR [--recorded-by ACTOR]] [--learning no_durable_learning --by ACTOR] [--learning-reason TEXT] [--finding-observation TEXT --finding-hypothesis TEXT --finding-conclusion TEXT --finding-confidence LEVEL --finding-sensitivity VALUE] [--follow-up-ref REF] [--recall-outcome-draft PATH --by ACTOR --commit COMMIT] [--revalidate] [--workspace <registered worktree>]\n";
             echo "Reconcile deterministic validation/review evidence, bind explicit judgments, create Learning Findings through their owner, and close when canonical policy permits.\n";
             echo "Finding input or --finding implies findings_recorded and --follow-up-ref implies follow_up_required; --learning-reason is optional context, except that no_durable_learning needs it when the reviews recorded observations.\n";
             echo "--revalidate re-runs the Contract's declared validation for the current implementation after a failure whose cause was not the code (environment, missing tool); without it a failed result is not re-run.\n";
+            echo "--workspace observes the reviewed content in a registered worktree (snapshot, declared validation, close-gate drift) while every record stays in this checkout, so a squash-merged checkout is never switched; it is refused unless that worktree holds exactly the reviewed candidate.\n";
 
             return 0;
         }
 
         [$taskId, $tokens, $format, $options] = $this->finishArguments($args);
+        $workspace = OptionTokens::value($tokens, 'workspace');
+        if ($workspace === null) {
+            return $this->finishTask($taskId, $tokens, $format, $options, $showDecisionPresentation);
+        }
+        // A closed Run is final (#1237): a repeated finish reports it without observing any workspace.
+        if (ClosedRunRecord::find($this->rootPath, $taskId->value) !== null) {
+            return $this->finishTask($taskId, $tokens, $format, $options, $showDecisionPresentation);
+        }
+        // #1487: finish observes the reviewed content in a registered worktree instead of the owner checkout,
+        // which keeps its HEAD; every store stays at the owner checkout.
+        $this->assertFinishWorkspaceHoldsReviewedCandidate($taskId->value, $workspace);
+
+        return ObservedWorkspace::during(
+            $this->rootPath,
+            $workspace,
+            fn (): int => $this->finishTask($taskId, $tokens, $format, $options, $showDecisionPresentation),
+        );
+    }
+
+    /**
+     * Refuse, before finish records anything, a --workspace that is not a registered worktree of this repository
+     * or that does not hold exactly the reviewed candidate (ExecutionGateway::observeCandidateDrift() is not
+     * `unchanged` there), so no evidence is ever bound to other content.
+     */
+    private function assertFinishWorkspaceHoldsReviewedCandidate(string $taskId, string $workspace): void
+    {
+        try {
+            [$kind] = (new ExecutionGateway($this->rootPath))->observeCandidateDrift($taskId, $workspace);
+        } catch (RuntimeException $exception) {
+            throw new RuntimeException('STALE_CANDIDATE: finish --workspace ' . $workspace . ' cannot be compared with the reviewed candidate: ' . $exception->getMessage(), 0, $exception);
+        }
+        if ($kind !== 'unchanged') {
+            throw new RuntimeException(sprintf(
+                'STALE_CANDIDATE: finish --workspace %s does not hold the reviewed candidate (%s); add a worktree at the commit the close gate names, or finish without --workspace.',
+                $workspace,
+                $kind,
+            ));
+        }
+    }
+
+    /**
+     * While finish observes a registered worktree (#1487), the next finish step must observe the same worktree:
+     * without it, the owner checkout's merged content would block that step again. Only this task's own finish
+     * command gains `--workspace`; every other action is left as projected.
+     */
+    private function keepObservedWorkspace(RunPolicyEvaluation $policy, string $taskId): RunPolicyEvaluation
+    {
+        $workspace = ObservedWorkspace::bound($this->rootPath);
+        $prefix = 'agent-loop finish ' . $taskId;
+        if ($workspace === null
+            || !($policy->nextAction === $prefix || str_starts_with($policy->nextAction, $prefix . ' '))
+            || str_contains($policy->nextAction, ' --workspace ')) {
+            return $policy;
+        }
+        $invocation = $policy->nextActionInvocation;
+        if ($invocation !== null && ($invocation->arguments[0] ?? null) === 'finish' && ($invocation->arguments[1] ?? null) === $taskId) {
+            $invocation = new RunCommandInvocation($invocation->executable, [...$invocation->arguments, '--workspace', $workspace], $invocation->template);
+        }
+
+        return new RunPolicyEvaluation(
+            $policy->state,
+            $policy->mutationAllowed,
+            $policy->ordinaryCloseAllowed,
+            $policy->blockers,
+            $policy->nextAction . ' --workspace ' . escapeshellarg($workspace),
+            $policy->nextActionKind,
+            $invocation,
+        );
+    }
+
+    /**
+     * @param list<string> $tokens
+     * @param array{
+     *   reviewedReportSha256: string|null,
+     *   by: string|null,
+     *   recordedBy: string|null,
+     *   learning: string|null,
+     *   learningReason: string|null,
+     *   findingInputs: list<FinishFindingInput>,
+     *   followUpRef: string|null,
+     *   recallOutcomeDraft: string|null,
+     *   commit: string|null
+     * } $options
+     */
+    private function finishTask(WorkflowTaskId $taskId, array $tokens, string $format, array $options, bool $showDecisionPresentation): int
+    {
         $closeoutFailure = null;
         $board = null;
 
@@ -919,6 +1041,7 @@ final readonly class HostFrontDoorCommand
             }
         }
 
+        $policy = $this->keepObservedWorkspace($policy, $taskId->value);
         $payload = [
             'schema_version' => '1.0',
             'command' => 'finish',
@@ -1771,6 +1894,7 @@ final readonly class HostFrontDoorCommand
             'follow-up-ref',
             'recall-outcome-draft',
             'commit',
+            'workspace',
         ], ['json', 'revalidate']);
     }
 

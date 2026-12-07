@@ -107,7 +107,7 @@ final readonly class WorkflowValidationRunner
             $mayReuse = false;
 
             $started = hrtime(true);
-            $execResult = (new DeclaredValidationShell())->executeDeclaredValidationShell($command, $this->rootPath);
+            $execResult = (new DeclaredValidationShell())->executeDeclaredValidationShell($command, ObservedWorkspace::contentRoot($this->rootPath));
             $exitCode = $execResult['exitCode'];
             $output = $execResult['output'];
             $durationMs = max(0, (int) ((hrtime(true) - $started) / 1_000_000));

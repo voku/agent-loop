@@ -21,6 +21,7 @@ use voku\AgentLoop\Execution\StageOutcome;
 use voku\AgentLoop\ProjectLayout;
 use voku\AgentLoop\Run\GovernedRunStore;
 use voku\AgentLoop\Tests\Support\VerifyStageRunFixture;
+use voku\AgentLoop\Workflow\ImplementationSnapshot;
 use voku\AgentLoop\Workflow\TaskContractStore;
 use voku\AgentLoop\Workflow\WorkflowHumanDecisionService;
 use voku\AgentLoop\Workflow\WorkflowLearningRoot;
@@ -147,17 +148,164 @@ final class PipelineCandidateDriftTest extends TestCase
 
         $failure = $this->closeFailure();
         self::assertSame('execution_review', $failure['gate']);
-        self::assertStringContainsString('git switch --detach ' . $commit . ' && agent-loop finish VER-1', $failure['detail']);
+        // #1487: the guidance never switches the shared owner checkout; it names a separate worktree.
+        self::assertStringContainsString('git worktree add --detach <dir> ' . $commit . ' && agent-loop finish VER-1 --workspace <dir>', $failure['detail']);
+        self::assertStringNotContainsString('git switch', $failure['detail']);
         self::assertStringNotContainsString('pipeline recover', $failure['detail']);
         foreach (['status', 'run'] as $command) {
             [, $payload] = $this->pipeline([$command, 'VER-1']);
             self::assertSame('host_work', $payload['next_action_kind'], $command);
-            self::assertStringContainsString('git switch --detach ' . $commit, $payload['next_action'], $command);
+            self::assertStringContainsString('git worktree add --detach <dir> ' . $commit, $payload['next_action'], $command);
+            self::assertStringNotContainsString('git switch', $payload['next_action'], $command);
         }
 
-        // Finishing against the named commit compares the exact reviewed content.
-        $this->run->git($this->run->root, 'switch', '-q', '--detach', $commit);
-        self::assertSame('unchanged', $gateway->observeCandidateDrift('VER-1')[0]);
+        // A worktree at the named commit holds the exact reviewed content.
+        $finishTree = $this->run->root . '-finish';
+        $this->run->git($this->run->root, 'worktree', 'add', '-q', '--detach', $finishTree, $commit);
+        try {
+            self::assertSame('unchanged', $gateway->observeCandidateDrift('VER-1', $finishTree)[0]);
+        } finally {
+            $this->run->git($this->run->root, 'worktree', 'remove', '--force', $finishTree);
+        }
+    }
+
+    /**
+     * #1487: after a squash merge next to other work, finish closes the Run from a registered worktree at the
+     * named commit. The owner checkout keeps its HEAD, status and ignored files; every record stays in it and
+     * binds the reviewed snapshot.
+     */
+    public function testFinishWithAWorkspaceClosesASquashMergedRunWithoutSwitchingTheOwnerCheckout(): void
+    {
+        $gateway = new ExecutionGateway($this->run->root);
+        self::assertTrue($gateway->runDeterministicStage('VER-1', 'verify', $this->run->workspace)->complete());
+        $contract = (new TaskContractStore($this->run->root))->load('VER-1');
+        $reviewedSnapshot = ImplementationSnapshot::capture($this->run->workspace, $contract)->digest;
+        $reviewedSource = (string) file_get_contents($this->run->workspace . '/src/Foo.php');
+        file_put_contents($this->run->root . '/src/Foo.php', $reviewedSource . "// another task\n");
+        $this->run->git($this->run->root, 'add', 'src/Foo.php');
+        $this->run->git($this->run->root, 'commit', '-qm', 'squash merge next to other work');
+        [$kind, $commit] = $gateway->observeCandidateDrift('VER-1');
+        self::assertSame('merged_with_other_work', $kind);
+        self::assertIsString($commit);
+
+        // An ignored file stands in for vendor/: switching the checkout would leave it out of step.
+        file_put_contents($this->run->root . '/.git/info/exclude', "/vendor-sentinel\n", FILE_APPEND);
+        file_put_contents($this->run->root . '/vendor-sentinel', 'installed for the merged lock file');
+        $ownerBefore = $this->ownerCheckoutState();
+
+        // Without --workspace finish still blocks, as before.
+        self::assertNotSame(0, $this->finish([]));
+        self::assertNull((new \voku\AgentLoop\Run\RunVerificationReceiptStore($this->run->root))->find('VER-1'));
+
+        $finishTree = $this->run->root . '-finish';
+        $this->run->git($this->run->root, 'worktree', 'add', '-q', '--detach', $finishTree, $commit);
+        try {
+            // Each projected finish step keeps observing the same worktree, so a host that follows next_action
+            // never lands back on the owner checkout's merged content.
+            $acknowledge = $this->finishPayload(['--workspace', $finishTree]);
+            self::assertStringStartsWith('agent-loop finish VER-1 --reviewed-report-sha256 ', $acknowledge['next_action']);
+            self::assertStringEndsWith(' --workspace ' . escapeshellarg($finishTree), $acknowledge['next_action']);
+            // The review page the reviewer acknowledges is built from the worktree's reviewed content too.
+            $presentation = $acknowledge['review_presentation'] ?? null;
+            self::assertIsArray($presentation, 'finish --workspace keeps the review presentation');
+            self::assertTrue($presentation['exists']);
+            self::assertSame($reviewedSnapshot, $presentation['implementation_snapshot']);
+            self::assertNull(\voku\AgentLoop\Workflow\ObservedWorkspace::bound($this->run->root), 'no binding outlives the call');
+            $review = (new \voku\AgentLoop\Workflow\WorkflowReviewReportReader($this->run->root))->read('VER-1');
+            self::assertIsString($review['sha256']);
+            self::assertSame($review['sha256'], $presentation['review_sha256']);
+            $learning = $this->finishPayload(['--workspace', $finishTree, '--reviewed-report-sha256', $review['sha256'], '--by', 'fixture-reviewer']);
+            self::assertStringStartsWith('agent-loop finish VER-1 --learning ', $learning['next_action']);
+            self::assertStringEndsWith(' --workspace ' . escapeshellarg($finishTree), $learning['next_action']);
+            if (is_array($learning['next_action_invocation'] ?? null)) {
+                self::assertSame(['--workspace', realpath($finishTree)], array_slice($learning['next_action_invocation']['arguments'], -2));
+            }
+            self::assertSame(0, $this->finish(['--workspace', $finishTree, '--learning', 'no_durable_learning', '--by', 'fixture-reviewer']));
+        } finally {
+            $this->run->git($this->run->root, 'worktree', 'remove', '--force', $finishTree);
+        }
+
+        $receipt = (new \voku\AgentLoop\Run\RunVerificationReceiptStore($this->run->root))->find('VER-1');
+        self::assertNotNull($receipt, 'the receipt is written in the owner checkout');
+        self::assertSame($reviewedSnapshot, $receipt->implementationSnapshot, 'the receipt binds the reviewed snapshot, not the merged one');
+        self::assertSame($ownerBefore, $this->ownerCheckoutState(), 'the owner checkout keeps its HEAD, status and ignored files');
+        self::assertSame('complete', (new \voku\AgentLoop\Run\RunManifestProjector($this->run->root))->project('VER-1')->state);
+        // The closed Run is final: repeating finish with the (now removed) worktree reports it, as plain finish does.
+        self::assertSame(0, $this->finish(['--workspace', $finishTree]));
+        self::assertSame(0, $this->finish([]));
+    }
+
+    /** #1487: finish --workspace refuses, before recording anything, a directory that cannot stand for the reviewed candidate. */
+    public function testFinishWithAWorkspaceRefusesAnUnregisteredOrUnrelatedDirectory(): void
+    {
+        $gateway = new ExecutionGateway($this->run->root);
+        self::assertTrue($gateway->runDeterministicStage('VER-1', 'verify', $this->run->workspace)->complete());
+        $reviewedSource = (string) file_get_contents($this->run->workspace . '/src/Foo.php');
+        file_put_contents($this->run->root . '/src/Foo.php', $reviewedSource . "// another task\n");
+        $this->run->git($this->run->root, 'add', 'src/Foo.php');
+        $this->run->git($this->run->root, 'commit', '-qm', 'squash merge next to other work');
+        [, $commit] = $gateway->observeCandidateDrift('VER-1');
+        self::assertIsString($commit);
+        $records = $this->ownerRecords();
+
+        $copy = $this->run->root . '-copy';
+        $unrelated = $this->run->root . '-unrelated';
+        $this->run->git($this->run->root, 'worktree', 'add', '-q', '--detach', $copy, $commit);
+        exec('cp -a ' . escapeshellarg($copy) . ' ' . escapeshellarg($copy . '-unregistered'));
+        $this->run->git($this->run->root, 'worktree', 'remove', '--force', $copy);
+        $this->run->git($this->run->root, 'worktree', 'add', '-q', '--detach', $unrelated, 'HEAD');
+        try {
+            foreach ([$copy . '-unregistered', $unrelated, $this->run->root . '-missing'] as $workspace) {
+                [$exit, $output] = $this->finishOutput(['--workspace', $workspace]);
+                self::assertNotSame(0, $exit, $workspace);
+                self::assertStringContainsString('STALE_CANDIDATE: finish --workspace', $output, $workspace);
+                self::assertSame($records, $this->ownerRecords(), $workspace . ': nothing is recorded');
+            }
+        } finally {
+            $this->run->git($this->run->root, 'worktree', 'remove', '--force', $unrelated);
+            exec('rm -rf ' . escapeshellarg($copy . '-unregistered'));
+        }
+    }
+
+    /**
+     * #1487: the Finding-ID finish records Learning between two finish runs, so a workspace that finish refuses
+     * is refused before that, even when the owner checkout itself would close.
+     */
+    public function testFinishWithAWorkspaceAndAFindingRefusesAnUnobservableDirectoryBeforeRecordingLearning(): void
+    {
+        $gateway = new ExecutionGateway($this->run->root);
+        self::assertTrue($gateway->runDeterministicStage('VER-1', 'verify', $this->run->workspace)->complete());
+        file_put_contents($this->run->root . '/src/Foo.php', (string) file_get_contents($this->run->workspace . '/src/Foo.php'));
+        $this->run->git($this->run->root, 'add', 'src/Foo.php');
+        $this->run->git($this->run->root, 'commit', '-qm', 'exact merge');
+        $this->finish([]);
+        $review = (new \voku\AgentLoop\Workflow\WorkflowReviewReportReader($this->run->root))->read('VER-1');
+        self::assertIsString($review['sha256']);
+        $this->finish(['--reviewed-report-sha256', $review['sha256'], '--by', 'fixture-reviewer']);
+        $run = (new GovernedRunStore($this->run->root))->find('VER-1');
+        self::assertNotNull($run);
+        $finding = (new \voku\AgentLearning\FindingCreator())->createValidated(
+            root: $this->run->root . '/.agent-loop/learning',
+            taskId: 'VER-1',
+            session: $run->sessionId,
+            createdBy: 'fixture-reviewer',
+            scope: ['src/Foo.php'],
+            observation: 'o',
+            evidence: [['type' => 'runtime_observation', 'summary' => 's']],
+            hypothesis: 'h',
+            validatedConclusion: 'c',
+            confidence: 'high',
+            sensitivity: 'public',
+        )->finding;
+        $records = $this->ownerRecords();
+
+        [$exit, $output] = $this->finishOutput(['--workspace', $this->run->root . '-missing', '--by', 'fixture-reviewer', '--finding', $finding->id]);
+
+        self::assertNotSame(0, $exit);
+        self::assertStringContainsString('STALE_CANDIDATE: finish --workspace', $output);
+        self::assertNull((new RunLearningDecisionStore($this->run->root . '/.agent-loop/learning'))->find($run->runId));
+        self::assertSame($records, $this->ownerRecords(), 'nothing is recorded');
+        self::assertNotSame('complete', (new \voku\AgentLoop\Run\RunManifestProjector($this->run->root))->project('VER-1')->state);
     }
 
     public function testAMergeThatRewritesAReviewedLineIsStillAChangedCandidate(): void
@@ -1452,6 +1600,65 @@ final class PipelineCandidateDriftTest extends TestCase
         self::assertNotNull($failure);
 
         return $failure;
+    }
+
+    /** @return array{string, string, string} HEAD, porcelain status and the ignored sentinel of the owner checkout */
+    private function ownerCheckoutState(): array
+    {
+        return [
+            $this->run->git($this->run->root, 'rev-parse', 'HEAD'),
+            $this->run->git($this->run->root, 'status', '--porcelain'),
+            (string) file_get_contents($this->run->root . '/vendor-sentinel'),
+        ];
+    }
+
+    /** @return array<string, string> every file below the owner checkout's .agent-loop with its content hash */
+    private function ownerRecords(): array
+    {
+        $records = [];
+        $root = $this->run->root . '/.agent-loop';
+        $files = new \RecursiveIteratorIterator(new \RecursiveDirectoryIterator($root, \FilesystemIterator::SKIP_DOTS));
+        foreach ($files as $file) {
+            if ($file instanceof \SplFileInfo && $file->isFile()) {
+                $records[substr($file->getPathname(), strlen($root))] = (string) hash_file('sha256', $file->getPathname());
+            }
+        }
+        ksort($records);
+
+        return $records;
+    }
+
+    /**
+     * @param list<string> $options
+     * @return array{int, string}
+     */
+    private function finishOutput(array $options): array
+    {
+        $level = ob_get_level();
+        ob_start();
+        try {
+            $exit = (new \voku\AgentLoop\Workflow\HostFrontDoorApplication($this->run->root))->run('finish', ['VER-1', '--format=json', ...$options]);
+
+            return [$exit, (string) ob_get_contents()];
+        } finally {
+            while (ob_get_level() > $level) {
+                ob_end_clean();
+            }
+        }
+    }
+
+    /**
+     * @param list<string> $options
+     * @return array<string, mixed>
+     */
+    private function finishPayload(array $options): array
+    {
+        [, $output] = $this->finishOutput($options);
+        $payload = json_decode($output, true, 512, JSON_THROW_ON_ERROR);
+        self::assertIsArray($payload);
+        self::assertIsString($payload['next_action'] ?? null, $output);
+
+        return $payload;
     }
 
     /** @param list<string> $options */
