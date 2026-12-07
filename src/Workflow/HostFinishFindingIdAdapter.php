@@ -47,6 +47,7 @@ final readonly class HostFinishFindingIdAdapter
         $reason = OptionTokens::value($tokens, 'learning-reason');
         $followUpRef = OptionTokens::value($tokens, 'follow-up-ref');
         $findingIds = OptionTokens::values($tokens, 'finding');
+        $argumentsAccepted = false;
 
         try {
             // Finding ids already record findings_recorded; an explicit status is
@@ -66,6 +67,8 @@ final readonly class HostFinishFindingIdAdapter
             if (str_starts_with(trim($by), 'standing:')) {
                 throw new InvalidArgumentException('The standing: actor prefix is reserved and cannot authorize a Finding-ID finish.');
             }
+            // Everything before this point is a usage or argument error, which exits 1 as at the front door.
+            $argumentsAccepted = true;
 
             $provider = $this->externalIssueProvider === null ? null : AnswerOnceExternalIssueProvider::wrap($this->externalIssueProvider);
             $command = new HostFrontDoorCommand($this->rootPath, externalIssueProvider: $provider, externalIssueQuery: $this->externalIssueQuery);
@@ -107,10 +110,15 @@ final readonly class HostFinishFindingIdAdapter
 
             return $command->run('finish', $this->finalArgs($taskId->value, $format));
         } catch (Throwable $exception) {
+            $exitCode = $argumentsAccepted
+                ? (new HostFrontDoorCommand($this->rootPath))->failureExitCodeForTask($taskId->value, $exception)
+                : 1;
+
             return $this->refuse(
                 $taskId->value,
                 $format,
                 $exception->getMessage(),
+                $exitCode,
                 UnreadableSessionRecovery::fromThrowable($exception, ['agent-loop', 'finish', ...$args]),
             );
         }
@@ -176,7 +184,10 @@ final readonly class HostFinishFindingIdAdapter
         return $format === 'json' ? [$taskId, '--format', 'json'] : [$taskId];
     }
 
-    private function refuse(string $taskId, string $format, string $message, ?UnreadableSessionRecovery $recovery = null): int
+    /**
+     * @param int $exitCode from HostFrontDoorCommand::failureExitCodeForTask(), or 1 for an argument error
+     */
+    private function refuse(string $taskId, string $format, string $message, int $exitCode, ?UnreadableSessionRecovery $recovery = null): int
     {
         if ($format !== 'json') {
             fwrite(STDERR, '[FAIL] finish: ' . $message . "\n");
@@ -184,7 +195,7 @@ final readonly class HostFinishFindingIdAdapter
                 fwrite(STDERR, implode("\n", $recovery->textLines()) . "\n");
             }
 
-            return 1;
+            return $exitCode;
         }
 
         if ($recovery !== null) {
@@ -211,7 +222,7 @@ final readonly class HostFinishFindingIdAdapter
             }
             echo json_encode($payload, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE | JSON_THROW_ON_ERROR) . "\n";
 
-            return 1;
+            return $exitCode;
         }
 
         $manifest = (new RunManifestProjector($this->rootPath))->project($taskId);
@@ -234,7 +245,7 @@ final readonly class HostFinishFindingIdAdapter
             'manifest' => $manifest->toArray(),
         ], JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE | JSON_THROW_ON_ERROR) . "\n";
 
-        return 1;
+        return $exitCode;
     }
 
     /** @param list<string> $tokens */

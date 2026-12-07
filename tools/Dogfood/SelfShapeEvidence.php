@@ -29,11 +29,32 @@ final readonly class SelfShapeEvidence
     /**
      * @param list<string> $changedPaths every path added or renamed between base and head
      * @param bool $memoryChanged whether MEMORY.md differs between base and head
+     * @param array<string, string> $findingTasks the governed task that recorded each added Finding, by Finding ID
      */
     public function __construct(
         private array $changedPaths,
         private bool $memoryChanged,
+        private array $findingTasks = [],
     ) {
+    }
+
+    /**
+     * Reads the recording task of every Finding the change adds from the Finding files at head.
+     *
+     * A Finding that cannot be read or names no task fails closed: the gate
+     * would otherwise have to guess whose Learning decision covers it.
+     *
+     * @param list<string> $changedPaths
+     */
+    public static function fromRepository(string $root, array $changedPaths, bool $memoryChanged): self
+    {
+        $probe = new self($changedPaths, $memoryChanged);
+        $tasks = [];
+        foreach ($probe->recordedFindingIds() as $findingId) {
+            $tasks[$findingId] = self::recordingTask($root, $probe->pathsOf($findingId), $findingId);
+        }
+
+        return new self($changedPaths, $memoryChanged, $tasks);
     }
 
     /**
@@ -64,22 +85,22 @@ final readonly class SelfShapeEvidence
     /**
      * The Learning decision this change's own evidence supports.
      *
-     * `findings_recorded` requires at least one cited finding, so it can only
-     * be chosen when one exists. A `MEMORY.md` change with no finding behind it
-     * is not a status to be selected around: the repository's promotion rule
-     * says a durable rule needs evidence, so it fails here instead.
+     * A Finding this change adds was recorded by its own governed task, whose
+     * `finish` already recorded the Learning decision that cites it. The
+     * self-shape Run is a different lineage, and `workflow learn` refuses to
+     * cite a Finding from another lineage, so self-shape cites none and records
+     * `no_durable_learning`, naming those Findings in its reason (#1576).
+     *
+     * Such a Finding is still evidence for a `MEMORY.md` change. A `MEMORY.md`
+     * change with no finding behind it is not a status to be selected around:
+     * the repository's promotion rule says a durable rule needs evidence, so it
+     * fails here instead.
      */
     public function learningStatus(bool $verifiedExistingGuidanceMaintenance = false): string
     {
-        if ($this->recordedFindingIds() !== []) {
-            return 'findings_recorded';
-        }
-
-        if ($this->memoryChanged && $verifiedExistingGuidanceMaintenance) {
-            return 'no_durable_learning';
-        }
-
-        if ($this->memoryChanged) {
+        if ($this->memoryChanged
+            && !$verifiedExistingGuidanceMaintenance
+            && $this->recordedFindingIds() === []) {
             throw new RuntimeException(
                 self::MEMORY_FILE . ' changed but no project finding was recorded; a durable rule needs evidence.',
             );
@@ -90,8 +111,56 @@ final readonly class SelfShapeEvidence
 
     public function learningReason(): string
     {
-        return $this->recordedFindingIds() === []
-            ? 'The self-shape gate observed no new reusable guidance beyond the durable changes already represented by this pull request.'
-            : 'The pull-request evidence recorded project findings; cite that evidence in the governed Run.';
+        $findingIds = $this->recordedFindingIds();
+        if ($findingIds === []) {
+            return 'The self-shape gate observed no new reusable guidance beyond the durable changes already represented by this pull request.';
+        }
+
+        $cited = [];
+        foreach ($findingIds as $findingId) {
+            $task = $this->findingTasks[$findingId] ?? null;
+            if ($task === null) {
+                throw new RuntimeException('The recording task of ' . $findingId . ' is unknown; read the Findings with fromRepository().');
+            }
+            $cited[] = $findingId . ' (task ' . $task . ')';
+        }
+
+        return 'This pull request adds Findings recorded by other governed tasks: ' . implode(', ', $cited)
+            . '. Each task recorded its own Learning decision for them, so the self-shape Run cites none.';
+    }
+
+    /** @return list<string> */
+    private function pathsOf(string $findingId): array
+    {
+        $paths = [];
+        foreach ($this->changedPaths as $path) {
+            $normalized = str_replace('\\', '/', $path);
+            if (str_starts_with($normalized, self::FINDINGS_PREFIX) && basename($normalized, '.json') === $findingId) {
+                $paths[] = $normalized;
+            }
+        }
+
+        return $paths;
+    }
+
+    /** @param list<string> $paths */
+    private static function recordingTask(string $root, array $paths, string $findingId): string
+    {
+        foreach ($paths as $path) {
+            $file = $root . '/' . $path;
+            if (!is_file($file)) {
+                continue;
+            }
+            $raw = file_get_contents($file);
+            $data = is_string($raw) ? json_decode($raw, true) : null;
+            $task = is_array($data) ? ($data['task_id'] ?? null) : null;
+            if (!is_string($task) || trim($task) === '') {
+                throw new RuntimeException('Finding ' . $findingId . ' at ' . $path . ' is unreadable or names no task_id.');
+            }
+
+            return $task;
+        }
+
+        throw new RuntimeException('Finding ' . $findingId . ' is added by this change but no file of it exists at head.');
     }
 }

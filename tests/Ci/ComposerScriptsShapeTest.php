@@ -46,7 +46,7 @@ final class ComposerScriptsShapeTest extends TestCase
             '@review:slop',
         ],
         'cs' => ['php-cs-fixer check --config=.php-cs-fixer.dist.php --diff --show-progress=none'],
-        'test' => ['phpunit --display-warnings --fail-on-warning'],
+        'test' => ['paratest --functional --display-warnings --fail-on-warning'],
         'phpstan' => ['phpstan analyse --configuration=phpstan.neon.dist --memory-limit=512M'],
         'test:project-phpstan-rules' => [
             'php tools/project-phpstan-rules.php',

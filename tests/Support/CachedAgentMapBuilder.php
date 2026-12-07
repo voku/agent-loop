@@ -79,7 +79,7 @@ final class CachedAgentMapBuilder
     private static function readCached(string $cacheFile, string $cachedRelations, string $realRoot): AgentMapIndex
     {
         $directory = self::cacheDirectory() . '/materialized-' . getmypid();
-        if (!is_dir($directory) && !mkdir($directory, 0o775, true) && !is_dir($directory)) {
+        if (!is_dir($directory) && !@mkdir($directory, 0o775, true) && !is_dir($directory)) {
             throw new RuntimeException('Unable to create map cache directory: ' . $directory);
         }
 
@@ -104,7 +104,7 @@ final class CachedAgentMapBuilder
     private static function store(AgentMapIndex $map, string $cacheFile, string $cachedRelations, string $realRoot): void
     {
         $directory = dirname($cacheFile);
-        if (!is_dir($directory) && !mkdir($directory, 0o775, true) && !is_dir($directory)) {
+        if (!is_dir($directory) && !@mkdir($directory, 0o775, true) && !is_dir($directory)) {
             return;
         }
 

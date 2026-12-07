@@ -1,8 +1,8 @@
 {
   "schema_version": 1,
   "file": "mermaid-renderer.js",
-  "sha256": "cffdeb93adb113bdef40ef1ebcb1505dd943670059131f7da569bac9217ba1d2",
-  "bytes": 1627265,
+  "sha256": "10e95b7c7428b26e968eb8ba136e0771e395f6506b1bd34743f41efc6801bdba",
+  "bytes": 1660334,
   "packages": [
     {
       "name": "beautiful-mermaid",
@@ -12,15 +12,15 @@
     },
     {
       "name": "elkjs",
-      "version": "0.11.1",
+      "version": "0.12.2",
       "license": "EPL-2.0",
-      "source": "https://github.com/kieler/elkjs/tree/0.11.1 (commit 572e73323791d05f09b0815ff639af2b67f202ab); its publish workflow compiles https://github.com/eclipse/elk at branch master, which at the publish time 2026-03-03T12:21:48Z pointed to commit c831ba4613dfd6b0055851193956560351d2f907 (inferred from ELK history; elkjs does not record it)"
+      "source": "https://github.com/kieler/elkjs/tree/0.12.2 (commit 4ef2a1def157aab8a5ba6ae0807f888c982f8f7d), built from Eclipse ELK release 0.12.2, https://github.com/eclipse-elk/elk/tree/v0.12.2 (commit cd287dc28adc79628ebaaee93d4e47b9e54f4622), as the elkjs 0.12.2 release notes state"
     },
     {
       "name": "entities",
-      "version": "7.0.1",
+      "version": "9.0.0",
       "license": "BSD-2-Clause",
-      "source": "https://github.com/fb55/entities (npm entities@7.0.1)"
+      "source": "https://github.com/fb55/entities (npm entities@9.0.0)"
     }
   ]
 }
