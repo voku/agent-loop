@@ -57,19 +57,11 @@ final readonly class WorkflowHumanDecisionTextRenderer
     public function renderCard(WorkflowDecisionCard $card, ?bool $german = null): string
     {
         $german ??= WorkflowPresentationLanguage::resolve($this->rootPath)->isGerman();
-        $lines = [$card->title];
-        $taskId = $card->subject['task_id'] ?? null;
-        if (is_string($taskId)) {
-            $lines[] = ($german ? 'Aufgabe: ' : 'Task: ') . $taskId;
-        }
-        $revision = $card->subject['contract_revision'] ?? null;
-        if (is_int($revision)) {
-            $lines[] = sprintf('Revision: %d', $revision);
-        }
-        $goal = $card->subject['goal'] ?? null;
-        if (is_string($goal)) {
-            $this->appendText($lines, $german ? 'Ziel' : 'Goal', $goal);
-        }
+        // #1185: the decision comes first, so the first phone screen is enough to answer it; every line the
+        // card printed before follows under Details, nothing is dropped.
+        $lines = explode("\n", rtrim($this->renderDecision($card, $german), "\n"));
+        $lines[] = '';
+        $lines[] = 'Details:';
         if ($card->type === 'contract_approval') {
             $base = $card->subject['base_commit'] ?? null;
             $head = $card->subject['head_commit'] ?? null;
@@ -167,6 +159,41 @@ final readonly class WorkflowHumanDecisionTextRenderer
             if ($choice['command'] !== null) {
                 $lines[] = '    ' . ($choice['id'] === 'approve' ? ($german ? 'Freigabeaktion: ' : 'Approval action: ') : '') . $choice['command'];
             }
+        }
+
+        return implode("\n", $lines) . "\n";
+    }
+
+    /**
+     * The decision-first part of a card (#1185): title, task, revision, goal, the decision, what waits on it
+     * and each choice with its exact command. Every line comes from the owner card; a card from an older
+     * projection without the decision fields prints only the lines it holds.
+     */
+    public function renderDecision(WorkflowDecisionCard $card, ?bool $german = null): string
+    {
+        $german ??= WorkflowPresentationLanguage::resolve($this->rootPath)->isGerman();
+        $lines = [$card->title];
+        $taskId = $card->subject['task_id'] ?? null;
+        if (is_string($taskId)) {
+            $lines[] = ($german ? 'Aufgabe: ' : 'Task: ') . $taskId;
+        }
+        $revision = $card->subject['contract_revision'] ?? null;
+        if (is_int($revision)) {
+            $lines[] = sprintf('Revision: %d', $revision);
+        }
+        $goal = $card->goal ?? (is_string($card->subject['goal'] ?? null) ? $card->subject['goal'] : null);
+        if ($goal !== null) {
+            $this->appendText($lines, $german ? 'Ziel' : 'Goal', $goal);
+        }
+        if ($card->question !== null) {
+            $lines[] = ($german ? 'Entscheidung: ' : 'Decision: ') . $card->question;
+        }
+        if ($card->blocked !== null) {
+            $lines[] = ($german ? 'Blockiert: ' : 'Blocked: ') . $card->blocked;
+        }
+        $lines[] = $german ? 'Auswahl:' : 'Choices:';
+        foreach ($card->choices as $choice) {
+            $lines[] = '  - ' . $choice['label'] . ': ' . ($choice['command'] ?? $choice['effect']);
         }
 
         return implode("\n", $lines) . "\n";

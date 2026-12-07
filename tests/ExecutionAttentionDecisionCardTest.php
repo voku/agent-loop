@@ -62,6 +62,9 @@ final class ExecutionAttentionDecisionCardTest extends TestCase
         self::assertSame('verify', $decision['subject']['stage_id']);
 
         $card = $decision['card'];
+        self::assertSame('How should the stopped verify stage (runner_failed) of VER-1 be resolved?', $card['question']);
+        self::assertSame('Change Foo.', $card['goal'], 'the Contract goal reaches the attention card (#1185)');
+        self::assertSame('The pipeline of VER-1 stays stopped at the verify stage.', $card['blocked']);
         self::assertSame('execution_attention', $card['why_now']['kind']);
         self::assertStringContainsString('[FAIL] tasks', implode("\n", $card['why_now']['changes']), 'the card names the failing check');
         self::assertStringNotContainsString('see above', implode("\n", $card['why_now']['changes']), 'the verifier summary line names no check');

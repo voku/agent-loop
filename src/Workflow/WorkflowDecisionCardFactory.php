@@ -171,6 +171,7 @@ final readonly class WorkflowDecisionCardFactory
                 'Aktuelles Verhalten: keine separat erfasste Baseline-Beobachtung; Verhaltensanker sind Contract-Angaben.',
             ), ...$this->translationGap()],
             $this->proposedOutcomes($presentation),
+            ...$this->decisionFrame('contract_approval', $contract->taskId, $contract->revision, [], $contract->goal),
         );
     }
 
@@ -650,7 +651,78 @@ final readonly class WorkflowDecisionCardFactory
             $proof,
             $choices,
             [...$unknown, ...$this->translationGap()],
+            null,
+            ...$this->decisionFrame($type, $taskId, $contract?->revision, $subject, $contract?->goal, array_column($choices, 'id')),
         );
+    }
+
+    /**
+     * #1185: the decision-first owner facts of a card: the decision in one line, the Contract goal and what
+     * waits on the answer. Each line restates what this gate type already means for the task; it never
+     * recommends a choice or estimates benefit or cost, which the owner does not hold.
+     *
+     * @param array<string, mixed> $subject
+     * @param list<string> $choiceIds
+     * @return array{question: string, goal: string|null, blocked: string}
+     */
+    private function decisionFrame(string $type, string $taskId, ?int $revision, array $subject, ?string $goal, array $choiceIds = []): array
+    {
+        $validity = is_array($subject['task_validity'] ?? null) ? $subject['task_validity'] : null;
+        // A task-validity card offers giving the task up only when it holds that second choice.
+        $giveUp = array_intersect(['retire_run', 'supersede', 'reject', 'retire'], $choiceIds) !== [];
+        $rev = $revision === null ? '' : ' ' . $this->t('revision', 'Revision') . ' ' . $revision;
+        $stage = is_string($subject['stage_id'] ?? null) ? $subject['stage_id'] : self::UNKNOWN;
+        $kind = is_string($subject['attention_kind'] ?? null) ? $subject['attention_kind'] : self::UNKNOWN;
+        [$question, $blocked] = match (true) {
+            $type === 'contract_approval' => [
+                $this->t(sprintf('Approve Contract %s%s?', $taskId, $rev), sprintf('Contract %s%s freigeben?', $taskId, $rev)),
+                $this->t(sprintf('All work on %s: nothing is edited until a revision is approved.', $taskId), sprintf('Alle Arbeit an %s: nichts wird bearbeitet, bevor eine Revision freigegeben ist.', $taskId)),
+            ],
+            $type === 'review_acknowledgement' => [
+                $this->t(sprintf('Acknowledge the review report for %s?', $taskId), sprintf('Den Review-Bericht für %s bestätigen?', $taskId)),
+                $this->t(sprintf('Closing %s waits for the acknowledgement.', $taskId), sprintf('Der Abschluss von %s wartet auf die Bestätigung.', $taskId)),
+            ],
+            $type === 'learning_disposition' => [
+                $this->t(sprintf('Which Learning disposition should %s record?', $taskId), sprintf('Welche Learning-Entscheidung soll %s festhalten?', $taskId)),
+                $this->t(sprintf('Closing %s waits for the Learning disposition.', $taskId), sprintf('Der Abschluss von %s wartet auf die Learning-Entscheidung.', $taskId)),
+            ],
+            $type === 'execution_attention' => [
+                $this->t(sprintf('How should the stopped %s stage (%s) of %s be resolved?', $stage, $kind, $taskId), sprintf('Wie soll die angehaltene Stage %s (%s) von %s aufgelöst werden?', $stage, $kind, $taskId)),
+                $this->t(sprintf('The pipeline of %s stays stopped at the %s stage.', $taskId, $stage), sprintf('Die Pipeline von %s bleibt in der Stage %s angehalten.', $taskId, $stage)),
+            ],
+            $type === 'risk_acceptance' => [
+                $this->t(sprintf('Accept the named risk and close %s despite the blocker?', $taskId), sprintf('Das benannte Risiko akzeptieren und %s trotz Blocker abschließen?', $taskId)),
+                $this->t(sprintf('Closing %s stays blocked.', $taskId), sprintf('Der Abschluss von %s bleibt blockiert.', $taskId)),
+            ],
+            $type === 'contract_rejection' => [
+                $this->t(sprintf('Contract %s was rejected: how should the task continue?', $taskId), sprintf('Contract %s wurde abgelehnt: wie soll es mit der Aufgabe weitergehen?', $taskId)),
+                $this->t(sprintf('All work on %s stays blocked until a human decides.', $taskId), sprintf('Alle Arbeit an %s bleibt blockiert, bis ein Mensch entscheidet.', $taskId)),
+            ],
+            $type === 'contract_supersession' => [
+                $this->t(sprintf('Revise the Contract of %s, or stop?', $taskId), sprintf('Den Contract von %s überarbeiten oder anhalten?', $taskId)),
+                $this->t(sprintf('Work on %s beyond the current Contract scope.', $taskId), sprintf('Arbeit an %s über den aktuellen Contract-Scope hinaus.', $taskId)),
+            ],
+            ($subject['completed_without_governance_evidence'] ?? false) === true => [
+                $this->t(sprintf('Keep the earlier work on %s as completed, or reopen it?', $taskId), sprintf('Die frühere Arbeit an %s als erledigt behalten oder wieder öffnen?', $taskId)),
+                $this->t(sprintf('Further work on %s waits for this decision.', $taskId), sprintf('Weitere Arbeit an %s wartet auf diese Entscheidung.', $taskId)),
+            ],
+            $validity !== null && ($validity['reason'] ?? null) === 'issue_provider_failed' => [
+                $this->t(sprintf('The external issue of %s could not be checked: how should the task continue?', $taskId), sprintf('Das externe Ticket von %s konnte nicht geprüft werden: wie soll es mit der Aufgabe weitergehen?', $taskId)),
+                $this->t(sprintf('Implementation, validation and close of %s.', $taskId), sprintf('Implementierung, Validierung und Abschluss von %s.', $taskId)),
+            ],
+            $validity !== null => [
+                $giveUp
+                    ? $this->t(sprintf('The board no longer wants %s: continue it or give it up?', $taskId), sprintf('Das Board will %s nicht mehr: fortsetzen oder aufgeben?', $taskId))
+                    : $this->t(sprintf('The board no longer wants %s: how should the task continue?', $taskId), sprintf('Das Board will %s nicht mehr: wie soll es mit der Aufgabe weitergehen?', $taskId)),
+                $this->t(sprintf('Implementation, validation and close of %s.', $taskId), sprintf('Implementierung, Validierung und Abschluss von %s.', $taskId)),
+            ],
+            default => [
+                $this->t(sprintf('Which of the choices below should %s take?', $taskId), sprintf('Welche der folgenden Möglichkeiten soll %s nehmen?', $taskId)),
+                $this->t(sprintf('Further work on %s waits for this decision.', $taskId), sprintf('Weitere Arbeit an %s wartet auf diese Entscheidung.', $taskId)),
+            ],
+        };
+
+        return ['question' => $question, 'goal' => $goal === null || trim($goal) === '' ? null : $goal, 'blocked' => $blocked];
     }
 
     /**

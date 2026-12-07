@@ -8,7 +8,8 @@
 #   2. Never build. A missing index means nobody opted into the map, and a cold build costs
 #      minutes - not something a hook may start behind someone's back.
 #   3. Do nothing when neither PHP files, composer.lock, PHPStan config (*.neon, *.neon.dist or
-#      the file map.phpstan_config names, whatever its extension) nor .agent-loop/init.json moved.
+#      the file map.phpstan_config names, whatever its extension, also when the commit deleted it,
+#      and for a symlink also its target inside the checkout) nor .agent-loop/init.json moved.
 #      `refresh` still has to hash every indexed file, so the no-op case is skipped by
 #      diffing the two revisions first. A lockfile or PHPStan-config change may invalidate
 #      PHPStan's semantic fingerprint even when all PHP sources are identical; agent-map
@@ -61,6 +62,23 @@ if (is_string($v) && $v !== "" && $v[0] !== "/" && !str_contains($v, "\\") && !p
 }'
 printf -v q_read_phpstan_config '%q' "$read_phpstan_config"
 
+# Deciding whether to refresh needs less than the refresh itself (#1537): the declared path is
+# checked for syntax only, so a configuration the commit deleted still counts as changed, and a
+# symlinked configuration also names its target inside the checkout, whose edits do not change
+# the link. Each path is printed on its own marked line.
+read_trigger_paths='$c = json_decode((string) @file_get_contents(".agent-loop/init.json"));
+$v = $c->map->phpstan_config ?? null;
+if (is_string($v) && $v !== "" && $v[0] !== "/" && !str_contains($v, "\\") && !preg_match("/[\\x00-\\x1F\\x7F]/", $v)
+    && !in_array("..", explode("/", $v), true) && !is_dir($v)) {
+    echo "\nagent-loop-declared-config:", $v, "\n";
+    $r = is_link($v) ? realpath($v) : false;
+    $root = getcwd() . "/";
+    if ($r !== false && is_file($r) && str_starts_with($r, $root)) {
+        echo "\nagent-loop-declared-config:", substr($r, strlen($root)), "\n";
+    }
+}'
+printf -v q_read_trigger_paths '%q' "$read_trigger_paths"
+
 old_rev="${1:-}"
 new_rev="${2:-HEAD}"
 if [[ -n "$old_rev" ]]; then
@@ -69,19 +87,20 @@ if [[ -n "$old_rev" ]]; then
     fi
     if git rev-parse --quiet --verify "$old_rev" >/dev/null 2>&1; then
         changed="$(git diff --name-only "$old_rev" "$new_rev" -- '*.php' '*.phtml' 'composer.lock' '*.neon' '*.neon.dist' '.agent-loop/init.json' 2>/dev/null | head -n 1)"
-        # A declared configuration may have any file name, so it is matched by its own path.
-        # PHP runs only when nothing above matched and init.json names a configuration at all.
-        # The value is marked, because a login shell may print its own lines to stdout.
+        # A declared configuration may have any file name, so it is matched by its own path and,
+        # for a symlink, by its target's. PHP runs only when nothing above matched and init.json
+        # names a configuration at all. The values are marked, because a login shell may print
+        # its own lines to stdout.
         if [[ -z "$changed" ]] && grep -qs 'phpstan_config' .agent-loop/init.json; then
-            declared_output="$(agent_loop_hooks_run "printf '\\nagent-loop-declared-config:%s\\n' \"\$(php -r $q_read_phpstan_config 2>/dev/null)\"" 2>/dev/null)"
-            declared_config=""
+            declared_output="$(agent_loop_hooks_run "php -r $q_read_trigger_paths 2>/dev/null" 2>/dev/null)"
+            declared_paths=()
             while IFS= read -r line; do
-                if [[ "$line" == agent-loop-declared-config:* ]]; then
-                    declared_config="${line#agent-loop-declared-config:}"
+                if [[ "$line" == agent-loop-declared-config:?* ]]; then
+                    declared_paths+=(":(literal)${line#agent-loop-declared-config:}")
                 fi
             done <<< "$declared_output"
-            if [[ -n "$declared_config" ]]; then
-                changed="$(git diff --name-only "$old_rev" "$new_rev" -- ":(literal)$declared_config" 2>/dev/null | head -n 1)"
+            if [[ ${#declared_paths[@]} -gt 0 ]]; then
+                changed="$(git diff --name-only "$old_rev" "$new_rev" -- "${declared_paths[@]}" 2>/dev/null | head -n 1)"
             fi
         fi
         if [[ -z "$changed" ]]; then

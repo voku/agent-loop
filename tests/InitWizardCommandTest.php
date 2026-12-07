@@ -722,6 +722,84 @@ final class InitWizardCommandTest extends TestCase
         self::assertSame(['change'], array_column($wizard->next(array_diff_key($unchosen, ['review.required_reviewers' => true]) + $earlier)['step']['actions'], 'action'));
     }
 
+    /** @return iterable<string, array{array<string, mixed>|null}> */
+    public static function reviewSectionStates(): iterable
+    {
+        yield 'unconfigured' => [null];
+        yield 'configured' => [['review' => ['attention_every_changes_required' => 4, 'reviewers' => ['correctness', 'security'], 'required_reviewers' => ['security']]]];
+        yield 'invalid' => [['review' => ['attention_every_changes_required' => 40]]];
+    }
+
+    /** @param array<string, mixed>|null $config */
+    #[DataProvider('reviewSectionStates')]
+    public function testInspectProjectsTheActionsEachStepOffers(?array $config): void
+    {
+        $this->writePhpProject();
+        $before = $config === null ? null : $this->writeConfig($config);
+        $wizard = new InitWizardCommand($this->root);
+
+        $questions = $wizard->inspect()['questions'];
+        $answers = [];
+        foreach ($questions as $question) {
+            self::assertArrayNotHasKey('actions', $question, 'inspect() projects only action ids, not previews.');
+            $step = $wizard->next($answers)['step'];
+            self::assertSame($question['id'], $step['id']);
+            self::assertSame($step['allowed_actions'], array_column($step['actions'], 'action'), $question['id'] . ': the step offers exactly the projected actions.');
+            self::assertSame($question['allowed_actions'], $step['allowed_actions'], $question['id'] . ': batch and step projections agree.');
+            $answers[$question['id']] = ['action' => match (true) {
+                in_array('recommended', $question['allowed_actions'], true) => 'recommended',
+                in_array('keep', $question['allowed_actions'], true) => 'keep',
+                default => 'skip',
+            }];
+            if ($answers[$question['id']]['action'] === 'skip' && !in_array('skip', $question['allowed_actions'], true)) {
+                // Only change is left (a required reviewer set under an invalid section): give the owner's default.
+                $answers[$question['id']] = ['action' => 'change', 'value' => $question['default']];
+            }
+        }
+        self::assertNull($wizard->next($answers)['step'], 'Every question was reached.');
+
+        $byId = array_column($questions, null, 'id');
+        $expected = match (true) {
+            $config === null => [['recommended', 'change'], ['recommended', 'change'], ['recommended', 'change', 'skip']],
+            isset($config['review']['reviewers']) => [['keep', 'recommended', 'change'], ['keep', 'recommended', 'change'], ['keep', 'recommended', 'change', 'skip']],
+            default => [['recommended', 'change'], ['recommended', 'change'], ['change']],
+        };
+        self::assertSame($expected, array_map(static fn (string $id): array => $byId[$id]['allowed_actions'], self::REVIEW_IDS));
+        if ($before !== null) {
+            self::assertSame($before, file_get_contents($this->root . '/.agent-loop/init.json'));
+        }
+    }
+
+    /** @param array<string, mixed>|null $config */
+    #[DataProvider('reviewSectionStates')]
+    public function testAnActionOutsideAllowedActionsIsRefusedWithTheOwnersMessage(?array $config): void
+    {
+        $this->writePhpProject();
+        if ($config !== null) {
+            $this->writeConfig($config);
+        }
+        $wizard = new InitWizardCommand($this->root);
+
+        $refused = 0;
+        foreach ($wizard->inspect()['questions'] as $question) {
+            foreach (array_diff(['keep', 'recommended', 'change', 'skip'], $question['allowed_actions']) as $action) {
+                $message = match ($action) {
+                    'skip' => $question['id'] . ' is required and cannot be skipped.',
+                    'keep' => $question['id'] . ' has no current value to keep (' . $question['current_source'] . ').',
+                    default => $question['id'] . ' has no recommendation to take; give a value.',
+                };
+                try {
+                    $wizard->inspect([$question['id'] => ['action' => $action]]);
+                    self::fail($question['id'] . ': ' . $action . ' is not allowed and must be refused.');
+                } catch (\InvalidArgumentException $exception) {
+                    self::assertSame($message, $exception->getMessage());
+                    ++$refused;
+                }
+            }
+        }
+        self::assertGreaterThan(0, $refused);
+    }
+
     public function testVersionFourAnswersAreStillRead(): void
     {
         $this->writePhpProject();
