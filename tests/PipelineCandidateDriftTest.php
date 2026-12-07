@@ -205,6 +205,11 @@ final class PipelineCandidateDriftTest extends TestCase
             $acknowledge = $this->finishPayload(['--workspace', $finishTree]);
             self::assertStringStartsWith('agent-loop finish VER-1 --reviewed-report-sha256 ', $acknowledge['next_action']);
             self::assertStringEndsWith(' --workspace ' . escapeshellarg($finishTree), $acknowledge['next_action']);
+            $acknowledgeChoices = $this->finishChoiceCommands($finishTree, $acknowledge['next_action']);
+            self::assertNotSame([], $acknowledgeChoices);
+            foreach ($acknowledgeChoices as $choice) {
+                self::assertSame($acknowledge['next_action'], $choice, 'the acknowledge choice runs the projected next action');
+            }
             // The review page the reviewer acknowledges is built from the worktree's reviewed content too.
             $presentation = $acknowledge['review_presentation'] ?? null;
             self::assertIsArray($presentation, 'finish --workspace keeps the review presentation');
@@ -217,6 +222,11 @@ final class PipelineCandidateDriftTest extends TestCase
             $learning = $this->finishPayload(['--workspace', $finishTree, '--reviewed-report-sha256', $review['sha256'], '--by', 'fixture-reviewer']);
             self::assertStringStartsWith('agent-loop finish VER-1 --learning ', $learning['next_action']);
             self::assertStringEndsWith(' --workspace ' . escapeshellarg($finishTree), $learning['next_action']);
+            $learningChoices = $this->finishChoiceCommands($finishTree, $learning['next_action']);
+            self::assertNotSame([], $learningChoices);
+            foreach ($learningChoices as $choice) {
+                self::assertStringEndsWith(' --workspace ' . escapeshellarg($finishTree), $choice, 'every Learning choice keeps observing the worktree');
+            }
             if (is_array($learning['next_action_invocation'] ?? null)) {
                 self::assertSame(['--workspace', realpath($finishTree)], array_slice($learning['next_action_invocation']['arguments'], -2));
             }
@@ -978,6 +988,31 @@ final class PipelineCandidateDriftTest extends TestCase
         }
     }
 
+    /** #1487: a Run that accepted no candidate has nothing a worktree could hold; the refusal says so. */
+    public function testFinishWithAWorkspaceOnARunWithoutACandidateNamesWhy(): void
+    {
+        $manual = new VerifyStageRunFixture();
+        try {
+            $manual->enterWith(ExecutionProfileName::MANUAL);
+            $level = ob_get_level();
+            ob_start();
+            try {
+                $exit = (new \voku\AgentLoop\Workflow\HostFrontDoorApplication($manual->root))->run('finish', ['VER-1', '--format=json', '--workspace', $manual->root]);
+                $output = (string) ob_get_contents();
+            } finally {
+                while (ob_get_level() > $level) {
+                    ob_end_clean();
+                }
+            }
+
+            self::assertNotSame(0, $exit);
+            self::assertStringContainsString('has no reviewed candidate to observe: this Run has accepted no candidate', $output);
+            self::assertStringNotContainsString('(none)', $output);
+        } finally {
+            $manual->remove();
+        }
+    }
+
     public function testDriftBeforeTheCorrectnessReviewStopsTheStageAndRecoveryReopensBuildOnce(): void
     {
         $gateway = $this->reachCorrectnessReview();
@@ -1709,6 +1744,32 @@ final class PipelineCandidateDriftTest extends TestCase
         self::assertIsString($payload['next_action'] ?? null, $output);
 
         return $payload;
+    }
+
+    /**
+     * The finish commands of the decision card for `$nextAction` while finish observes `$workspace`.
+     *
+     * @return list<string>
+     */
+    private function finishChoiceCommands(string $workspace, string $nextAction): array
+    {
+        $decision = null;
+        \voku\AgentLoop\Workflow\ObservedWorkspace::during($this->run->root, $workspace, function () use (&$decision, $nextAction): int {
+            $decision = (new \voku\AgentLoop\Workflow\WorkflowHumanDecisionProjector($this->run->root))->project('VER-1', $nextAction, 'decision_required');
+
+            return 0;
+        });
+        $choices = is_array($decision) ? ($decision['card']['choices'] ?? null) : null;
+        self::assertIsArray($choices, 'a decision card is projected for ' . $nextAction);
+        $commands = [];
+        foreach ($choices as $choice) {
+            $command = is_array($choice) ? ($choice['command'] ?? null) : null;
+            if (is_string($command) && str_starts_with($command, 'agent-loop finish ')) {
+                $commands[] = $command;
+            }
+        }
+
+        return $commands;
     }
 
     /** @param list<string> $options */
