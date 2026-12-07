@@ -1,0 +1,43 @@
+{
+    "id": "finding.2026-12-07.219668",
+    "task_id": "GH-1237-PATHS",
+    "session": "2026-12-07-gh-1237-paths-r3-74c73593",
+    "created_at": "2026-12-07T11:11:32+00:00",
+    "created_by": "claude",
+    "scope": [
+        "src/Execution/ExecutionGateway.php",
+        "src/Workflow/WorkflowCloseReadinessInspector.php",
+        "tests/WorkflowCloseReadinessStatusTest.php",
+        "CHANGELOG.md",
+        "src/Workflow/WorkflowPipelineCommand.php",
+        "tests/PipelineCandidateDriftTest.php"
+    ],
+    "observation": "GH-1237-PATHS rev 2 (base 1bcc1a6) failed pre-review validation: PHPStan method.notFound for WorkflowHumanDecisionTextRenderer::renderDecision at WorkflowPipelineCommand.php:1322. Pre-review validation exports base commit + scoped files; the scoped file on the working tree already used renderDecision(), which only exists on newer main (2b79f53) in an out-of-scope file. Fixing it required superseding the Contract to rev 3 with only base_commit changed (goal, scope, non_goals, acceptance criteria, validation identical) and a fresh human approval. The maintainer had to approve purely to resynchronise the base after parallel agents merged to main.",
+    "evidence": [
+        {
+            "type": "test_result",
+            "command": "composer install --no-interaction --no-progress",
+            "summary": "Reused, not executed: recorded passed with exit code 0 for implementation sha256:26766d0ab0a659ff456e6714c35d89dfd9a553cd3fb9777f27fd5207165aaf14 by agent-loop.finish.reused. reused, not executed: pre-review-validation attempt 1 passed it on the accepted candidate and the identity is unchanged (execution-evidence:sha256:e830836edc1c6c1f9d92c5cde4d41f408151ee5c62735b2af59f67eae07b7f15)"
+        },
+        {
+            "type": "test_result",
+            "command": "composer test -- --filter 'CloseReadiness|ExecutionGateway'",
+            "summary": "Reused, not executed: recorded passed with exit code 0 for implementation sha256:26766d0ab0a659ff456e6714c35d89dfd9a553cd3fb9777f27fd5207165aaf14 by agent-loop.finish.reused. reused, not executed: verify attempt 1 passed it on the accepted candidate and the identity is unchanged (execution-evidence:sha256:4b58fe0d50c9556a2c4c8ac8339c52e626880f35d17f7832921ff3d34c42d845)"
+        },
+        {
+            "type": "test_result",
+            "command": "composer ci",
+            "summary": "Reused, not executed: recorded passed with exit code 0 for implementation sha256:26766d0ab0a659ff456e6714c35d89dfd9a553cd3fb9777f27fd5207165aaf14 by agent-loop.finish.reused. reused, not executed: verify attempt 1 passed it on the accepted candidate and the identity is unchanged (execution-evidence:sha256:2d69d36cede471f9a912ea656923a68c5ff969bb0a1eb039cfaf9c7c366b98a4)"
+        },
+        {
+            "type": "manual_verification",
+            "summary": "Exact blind-spot report acknowledged: sha256:9fa8be4ee493f8f46e9fba4deb6754abe9e4fdc2dcc5103f1ff344b30a4dd45b."
+        }
+    ],
+    "hypothesis": "A Contract base that falls behind main while the checkout moves forward makes the exported candidate mix new scoped files with an old base, so validation fails for reasons unrelated to the change; requiring a new human approval for a base-only revision turns the human into a synchronisation mechanism for parallel agents.",
+    "validated_conclusion": "A Contract revision whose only semantic difference is base_commit (scope, goal, non-goals, acceptance criteria and validation unchanged) is a mechanical update. The workflow should detect the stale-base cause in the validation failure and offer a base refresh that carries the existing approval forward, with the field-by-field diff as evidence, instead of routing it to a new human decision.",
+    "confidence": "high",
+    "validation_status": "validated",
+    "status": "validated",
+    "sensitivity": "public"
+}
