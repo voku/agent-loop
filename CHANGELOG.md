@@ -1,5 +1,9 @@
 ## [Unreleased]
 
+### Changed
+
+- `composer test`, and with it `composer ci`, runs ParaTest with 8 worker processes (`--processes=8`) instead of one per CPU core (#1588). The suite spends much of its time waiting on git and PHPStan child processes, so more workers than cores keeps the CPUs busy. On a 4-core machine the suite took 184 s with 4 workers, 152 s with 6, 139 s and 140 s with 8, and 135 s with 12; every run had the same 3942 tests and 22 skipped tests. On a machine with more than 8 cores this is fewer workers than before.
+
 ### Fixed
 
 - The Learning skills, the disposition command template and the `pipeline status` comment now say that `no_durable_learning` stays allowed while passing reviews recorded observations, with a reason; the template's placeholder names the reason as required for it (#1556).
