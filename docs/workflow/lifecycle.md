@@ -262,8 +262,8 @@ into one project verdict. Both views use one policy, in this order:
 | `complete` | `unknown` / `no_pipeline_restriction` |
 | any state of a Run that ended (retired, or verified) | `unknown` / `no_active_pipeline` |
 | `not_started`, `in_progress`, `waiting_for_attention`, `candidate_changed` | `denied` / `pipeline_owns_candidate` |
-| `none`, `selected` (approved, no Run yet), `stale_plan`, `legacy_run` | `unknown` / `no_active_pipeline` |
-| `unreadable`, `stale_state`, anything else | `unknown` / `pipeline_state_unreadable` |
+| `none`, `selected` (approved, no Run yet) | `unknown` / `no_active_pipeline` |
+| `stale_plan`, `legacy_run`, `unreadable`, `stale_state`, anything else | `unknown` / `pipeline_state_unreadable` |
 
 A completed pipeline is compared with the owner checkout exactly as
 `pipeline status <task-id>` compares it, so a candidate changed after

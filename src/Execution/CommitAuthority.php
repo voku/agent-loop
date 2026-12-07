@@ -25,8 +25,12 @@ final readonly class CommitAuthority
     /** Pipeline states in which the pipeline owns the uncommitted candidate. */
     private const array ACTIVE_STATES = ['not_started', 'in_progress', 'waiting_for_attention', 'candidate_changed'];
 
-    /** States that confirm there is no pipeline to own a candidate: no Run or plan, a stale plan, a legacy Run. */
-    private const array ABSENT_STATES = ['none', 'selected', 'stale_plan', 'legacy_run'];
+    /**
+     * States that confirm there is no pipeline to own a candidate: no Run, or an approved Contract without a Run. A
+     * stale plan or a legacy Run is not among them: such a Run may still own an uncommitted candidate, so it reads as
+     * unreadable until the Run ends (#1481).
+     */
+    private const array ABSENT_STATES = ['none', 'selected'];
 
     private function __construct(
         public string $status,
@@ -75,7 +79,7 @@ final readonly class CommitAuthority
         return self::unreadable();
     }
 
-    /** Confirmed absence: no Run, no plan, a stale plan, a legacy Run, or a Run that ended. Not permission. */
+    /** Confirmed absence: no Run, an approved Contract without a Run, or a Run that ended. Not permission. */
     public static function noActivePipeline(): self
     {
         return new self(
