@@ -1,0 +1,65 @@
+name: Visual bundle
+
+# Rebuilds resources/visual (the vendored Mermaid renderer, its manifest and
+# notices) from the packages pinned in tools/visual-bundle/package-lock.json and
+# fails when the committed files differ from that rebuild. The rebuilt files are
+# uploaded as an artifact, so a renderer dependency update is committed from a
+# reproducible CI build instead of a developer machine.
+
+on:
+  pull_request:
+    paths:
+      - '.github/workflows/visual-bundle.yml'
+      - 'tools/visual-bundle/**'
+      - 'resources/visual/**'
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/visual-bundle.yml'
+      - 'tools/visual-bundle/**'
+      - 'resources/visual/**'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: visual-bundle-${{ github.event.pull_request.number || github.sha }}
+  cancel-in-progress: true
+
+jobs:
+  rebuild:
+    name: Reproducible renderer rebuild
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '26'
+
+      # npm ci installs exactly the lock. When package.json moved on (a dependency
+      # update), npm install resolves a new lock instead, and the diff check below
+      # fails until that lock and its rebuild are committed from the artifact.
+      - name: Install the pinned packages
+        working-directory: tools/visual-bundle
+        run: npm ci --no-audit --no-fund || npm install --no-audit --no-fund
+
+      - name: Rebuild the renderer
+        working-directory: tools/visual-bundle
+        run: npm run build
+
+      - name: Upload the rebuild
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: visual-bundle-rebuild
+          path: |
+            tools/visual-bundle/package-lock.json
+            resources/visual/mermaid-renderer.js
+            resources/visual/mermaid-renderer.json
+            resources/visual/THIRD_PARTY_NOTICES.md
+          if-no-files-found: error
+
+      - name: The committed renderer is this rebuild
+        run: git diff --exit-code --stat -- tools/visual-bundle/package-lock.json resources/visual
