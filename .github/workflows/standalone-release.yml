@@ -311,10 +311,11 @@ jobs:
           name: parity
           path: ${{ runner.temp }}/parity
       - name: Assemble archive
+        env:
+          RELEASE_VERSION: ${{ inputs.tag || (startsWith(github.ref, 'refs/tags/') && github.ref_name) || '' }}
         run: |
           set -euo pipefail
-          version="${{ inputs.tag || (startsWith(github.ref, 'refs/tags/') && github.ref_name) || '' }}"
-          version="${version:-dev-${GITHUB_SHA:0:12}}"
+          version="${RELEASE_VERSION:-dev-${GITHUB_SHA:0:12}}"
           dist="$RUNNER_TEMP/dist/agent-loop"
           mkdir -p "$dist/runtime"
           cp tools/standalone/agent-loop "$dist/agent-loop"

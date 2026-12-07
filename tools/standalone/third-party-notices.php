@@ -29,14 +29,18 @@ if (!is_dir($runtimeLicenses)) {
     exit(2);
 }
 
-$licenceFile = static function (string $directory): ?string {
-    foreach (['LICENSE', 'LICENSE.md', 'LICENSE.txt', 'LICENCE', 'COPYING', 'license', 'License.txt'] as $name) {
-        if (is_file($directory . '/' . $name)) {
-            return $directory . '/' . $name;
+// Every LICENSE*, LICENCE* and COPYING* file: some packages ship one file per licence of a
+// dual licence (voku/portable-utf8: LICENSE-APACHE and LICENSE-GPL).
+$licenceFiles = static function (string $directory): array {
+    $files = [];
+    foreach ((is_dir($directory) ? scandir($directory) : false) ?: [] as $name) {
+        if (preg_match('/^(LICEN[CS]E|COPYING)/i', $name) === 1 && is_file($directory . '/' . $name)) {
+            $files[] = $directory . '/' . $name;
         }
     }
+    sort($files, SORT_STRING);
 
-    return null;
+    return $files;
 };
 
 $packages = $installed['packages'];
@@ -52,18 +56,28 @@ $lines = [
     '',
 ];
 $texts = [];
+$missing = [];
 foreach ($packages as $package) {
     $name = (string) $package['name'];
     $licences = implode(', ', array_map('strval', (array) ($package['license'] ?? ['unknown'])));
     $lines[] = sprintf('- %s %s (%s)', $name, (string) ($package['version'] ?? ''), $licences);
-    $directory = $root . '/vendor/composer/' . (string) ($package['install-path'] ?? ('../' . $name));
-    $file = $licenceFile($directory);
-    if ($file === null) {
-        fwrite(STDERR, "No licence file for {$name}; listed by its declared licence only.\n");
+    // A metapackage installs no files, so nothing of it is bundled.
+    if (($package['type'] ?? '') === 'metapackage' || ($package['install-path'] ?? null) === null) {
+        continue;
+    }
+    $files = $licenceFiles($root . '/vendor/composer/' . (string) $package['install-path']);
+    if ($files === []) {
+        $missing[] = $name;
 
         continue;
     }
-    $texts[] = ['### ' . $name, (string) file_get_contents($file)];
+    foreach ($files as $file) {
+        $texts[] = ['### ' . $name . (count($files) > 1 ? ' (' . basename($file) . ')' : ''), (string) file_get_contents($file)];
+    }
+}
+if ($missing !== []) {
+    fwrite(STDERR, 'No licence file for bundled packages: ' . implode(', ', $missing) . "\n");
+    exit(1);
 }
 
 $lines[] = '';
@@ -91,9 +105,15 @@ foreach ($texts as [$heading, $text]) {
     $lines[] = '';
     $lines[] = $heading;
     $lines[] = '';
-    $lines[] = '```text';
+    // A fence longer than any backtick run in the text, so a licence cannot close it.
+    $longest = 0;
+    if (preg_match_all('/`+/', $text, $runs) > 0) {
+        $longest = max(array_map('strlen', $runs[0]));
+    }
+    $fence = str_repeat('`', max(3, $longest + 1));
+    $lines[] = $fence . 'text';
     $lines[] = rtrim($text);
-    $lines[] = '```';
+    $lines[] = $fence;
 }
 
 file_put_contents($output, implode("\n", $lines) . "\n");
