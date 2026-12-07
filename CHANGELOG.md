@@ -6,6 +6,7 @@
 
 ### Added
 
+- `TaskContractStore::reviseKeeping()` takes an optional `expectedRevision` (#1546). An embedding host passes the revision its form showed; when the Contract has moved on since, the call refuses with code `TaskContractStore::REVISION_CHANGED_SINCE_SHOWN` and writes nothing. Callers that pass none keep the current behavior. The docblock now says how this API's handling of acceptance observations and focused-test coverage claims differs from `workflow plan --supersede`.
 - `pipeline run`, `pipeline submit` and `pipeline recover` with `--format=json` now report `commit_authority`, the same value `pipeline status` gives for that state (#1481). A host driving the pipeline sees that commits are denied without a separate status call. Text output and the existing JSON keys are unchanged.
 - PR CI now fails when integrating the branch into its target would drop target work (#1533). `tools/verify-merge-scope.php` simulates the merge with `git merge-tree` and compares the paths it changes with the paths the branch's own non-merge commits changed. A path outside them that goes back to an earlier target version, or is deleted, fails the check, as the reverted files of #1497 would have; one with new content (a deliberate adaptation inside a merge) is listed for review. It cannot see a merge that drops part of a file the branch also changed.
 
