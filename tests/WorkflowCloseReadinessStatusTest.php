@@ -62,6 +62,22 @@ final class WorkflowCloseReadinessStatusTest extends TestCase
         $this->rm($this->root);
     }
 
+
+    public function testOutOfScopeDriftGuidanceNamesEachPathInItsOwnAddScope(): void
+    {
+        // Ordinary paths keep the exact guidance they had while the paths were re-split from text (#1237).
+        self::assertSame(
+            'the candidate worktree changed paths outside the approved scope after the reviewed candidate abc: README.md, notes.txt'
+            . '; recovery would refuse them, so revert those paths in that worktree, or supersede the Contract with agent-loop workflow plan T-1 --by <actor> --supersede'
+            . " --add-scope 'README.md' --add-scope 'notes.txt'",
+            WorkflowCloseReadinessInspector::driftGuidance('changed_outside_scope', 'README.md, notes.txt', 'T-1', 'abc', outsideScopePaths: ['README.md', 'notes.txt']),
+        );
+        // A path that contains ', ' stays one path.
+        $guidance = (string) WorkflowCloseReadinessInspector::driftGuidance('changed_outside_scope', 'notes, draft.txt', 'T-1', 'abc', outsideScopePaths: ['notes, draft.txt']);
+        self::assertStringEndsWith("--supersede --add-scope 'notes, draft.txt'", $guidance);
+        self::assertSame(1, substr_count($guidance, '--add-scope '));
+    }
+
     public function testRecoveredPipelineStatusOutranksAnUnacknowledgedHistoricalReport(): void
     {
         $policy = (new RunPolicyEvaluator())->evaluate('ABC-123', 'governed', [
