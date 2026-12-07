@@ -167,9 +167,16 @@ jobs:
             cp "$zig" "$out/zig_LICENSE.txt"
           fi
           ls "$out"
+          missing=""
           for component in php-src openssl libiconv icu zlib sqlite; do
-            ls "$out" | grep -q "^$component" || { echo "No licence for $component" >&2; exit 1; }
+            ls "$out" | grep -q "^$component" || missing="$missing $component"
           done
+          if [ -n "$missing" ]; then
+            echo "No licence for:$missing" >&2
+            cat "$out/SUMMARY.json" || true
+            find . -maxdepth 7 \( -iname '*licen*' -o -iname 'copying*' -o -iname 'notice*' \) -not -path './spc*' | head -200
+            exit 1
+          fi
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: runtime-${{ matrix.platform }}
