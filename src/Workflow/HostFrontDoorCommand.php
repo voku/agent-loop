@@ -590,10 +590,10 @@ final readonly class HostFrontDoorCommand
     /**
      * The exit code of an `enter` or `finish` that failed after its arguments were accepted (#1526): 1 for an
      * unreadable Session or a manifest that cannot be projected, otherwise the policy's code for a failed command, so
-     * a failure while a human decision is pending exits 2. Every finish entry point that refuses after parsing uses
-     * this one policy (#1530).
+     * a failure while a human decision is pending exits 2. It projects the manifest and applies
+     * failureExitCodeForPolicy(), the one rule every finish entry point that refuses after parsing uses (#1530).
      */
-    public function failureExitCodeForTask(string $taskId, Throwable $exception): int
+    private function failureExitCodeForTask(string $taskId, Throwable $exception): int
     {
         if (self::isUnreadableSession($exception)) {
             return 1;
@@ -601,6 +601,19 @@ final readonly class HostFrontDoorCommand
         try {
             $policy = (new RunPolicyEvaluator())->evaluateManifest((new RunManifestProjector($this->rootPath))->project($taskId));
         } catch (Throwable) {
+            return 1;
+        }
+
+        return self::failureExitCodeForPolicy($policy, $exception);
+    }
+
+    /**
+     * The same rule for a caller that already projected the manifest, so its exit code and the next action it prints
+     * come from one projection; null means the manifest could not be projected.
+     */
+    public static function failureExitCodeForPolicy(?RunPolicyEvaluation $policy, Throwable $exception): int
+    {
+        if ($policy === null || self::isUnreadableSession($exception)) {
             return 1;
         }
 
