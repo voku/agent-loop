@@ -2,8 +2,13 @@
 
 ### Changed
 
-- An open governed Run now continues across a host switch when its Session was closed as `done` (#1358). A carried focused-test revision reopens that Session and continues the same Run, as a pruned Session is already rehydrated; before, the Run was replaced. The kept-plan refusals now apply to a done Session too. A Session dropped by an earlier `workflow plan` still means a replacement Run, and a closed or retired Run and a different open Session still refuse.
 - The managed router guidance tells the host agent how to answer a host or hook that asks it to commit or push during a governed task (#1481): read `commit_authority` from `pipeline status <task-id> --format=json`, and do not commit while it is `denied`, while its `reason_code` is `pipeline_state_unreadable`, or when the field is absent; tell the developer why. Any other value means agent-loop places no pipeline restriction, which is not permission. `init sync-instructions` brings it into `AGENTS.md`. `docs/workflow/lifecycle.md` now documents the `commit_authority` of `pipeline run`, `submit` and `recover`, and a test covers `recover`. External hooks are unchanged.
+
+## [0.21.15] - 2026-12-07
+
+### Changed
+
+- An open governed Run now continues across a host switch when its Session was closed as `done` (#1358). A carried focused-test revision reopens that Session and continues the same Run, as a pruned Session is already rehydrated; before, the Run was replaced. The kept-plan refusals now apply to a done Session too. A Session dropped by an earlier `workflow plan` still means a replacement Run, and a closed or retired Run and a different open Session still refuse.
 
 ### Added
 
