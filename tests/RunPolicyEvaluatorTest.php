@@ -368,7 +368,7 @@ final class RunPolicyEvaluatorTest extends TestCase
         self::assertStringNotContainsString('--learning', $policy->nextAction);
     }
 
-    public function testLearningTemplateDropsNoDurableLearningWhileObservationsExistInAnyPendingState(): void
+    public function testLearningTemplateAsksForTheReasonWhileObservationsExistInAnyPendingState(): void
     {
         foreach (['missing', 'stale', 'invalid'] as $learningState) {
             $references = $this->references(
@@ -385,8 +385,9 @@ final class RunPolicyEvaluatorTest extends TestCase
 
             $policy = (new RunPolicyEvaluator())->evaluate('ABC-123', 'governed', $references, []);
 
-            self::assertStringContainsString('<findings_recorded|follow_up_required>', $policy->nextAction, $learningState);
-            self::assertStringNotContainsString('no_durable_learning', $policy->nextAction, $learningState);
+            // D2 (#1484): no_durable_learning stays available, with a reason.
+            self::assertStringContainsString('<no_durable_learning|findings_recorded|follow_up_required>', $policy->nextAction, $learningState);
+            self::assertStringContainsString('[--learning-reason <why-the-review-observations-need-no-durable-learning>]', $policy->nextAction, $learningState);
         }
     }
 

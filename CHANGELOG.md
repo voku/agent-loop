@@ -1,14 +1,19 @@
 ## [Unreleased]
 
+### Changed
+
+- A Run whose passing reviews recorded non-blocking observations can close with a reasoned `no_durable_learning` (maintainer decision D2 in #1484, for #457). `finish --learning no_durable_learning --learning-reason <text>` and `workflow learn --status no_durable_learning --reason <text>` now accept it; without a reason both still refuse and name the reason flag next to the Finding and follow-up remedies. The decision stores the reason, and the observations stay readable in the execution state. The `finish` next-action template, the manifest `learning_disposition`, the human decision projection (`allowed_dispositions`) and the decision card offer `no_durable_learning` again, with the reason flag. Blocking review, task validity, candidate identity, validation and Finding lineage gates are unchanged.
+
 ### Added
 
+- `pipeline run`, `pipeline submit` and `pipeline recover` with `--format=json` now report `commit_authority`, the same value `pipeline status` gives for that state (#1481). A host driving the pipeline sees that commits are denied without a separate status call. Text output and the existing JSON keys are unchanged.
 - A standalone distribution for running agent-loop without a local PHP or Composer (docs/standalone.md). Each archive holds `agent-loop.phar`, a static PHP 8.4 CLI (`runtime/php`, built with static-php-cli), a launcher, `LICENSE` and `THIRD_PARTY_NOTICES.md`, for linux-x86_64, linux-aarch64 and macos-aarch64. `.github/workflows/standalone-release.yml` builds the PHAR once and the runtime per platform from a checksum-pinned static-php-cli release. Before an archive is uploaded, `tools/standalone/acceptance.sh` runs it without PHP or Composer, from a relocated path with spaces through a PATH symlink. It checks the extensions, SQLite FTS5, that lint parses without executing, setup and Git hooks, a governed `quick` task through `finish`, rejected and applied edits, Map and Search, and that the PHPStan-backed map of voku/agent-ui matches the one a Composer install builds. A release tag publishes the archives, `SHA256SUMS` and build provenance attestations.
   - Requires `voku/agent-map` `^0.26.5`, which finds the analysed project's own PHPStan when the running process has none, as in the PHAR.
-
 - PR CI now fails when integrating the branch into its target would drop target work (#1533). `tools/verify-merge-scope.php` simulates the merge with `git merge-tree` and compares the paths it changes with the paths the branch's own non-merge commits changed. A path outside them that goes back to an earlier target version, or is deleted, fails the check, as the reverted files of #1497 would have; one with new content (a deliberate adaptation inside a merge) is listed for review. It cannot see a merge that drops part of a file the branch also changed.
 
 ### Fixed
 
+- A frozen execution plan and `ExecutionProfile::withRequiredReviewers()` now refuse an advisory reviewer (`simulated-user`) as a required reviewer, as setup already does (#1531, SIM-1). They checked only that the reviewer is available; an advisory reviewer can still be selected in `review.reviewers`.
 - Package resources resolve inside a PHAR: `PathResolver` treats `phar://` paths as absolute, so `install-assets --with-hooks` installs the Claude hooks from `agent-loop.phar` instead of reporting none.
 - When a repository has no CLI of its own (`vendor/bin/agent-loop`, `bin/agent-loop` or an isolated tool install) and agent-loop runs from the standalone PHAR, printed commands, projected assets and Git hooks name `agent-loop`, the command on PATH, instead of a missing `vendor/bin/agent-loop`. A repository-local CLI still wins.
 - `pipeline status --all` no longer reports a stale plan or a legacy Run as confirmed absence (#1481). For a Run that has not ended, `stale_plan` and `legacy_run` now read `unknown` / `pipeline_state_unreadable` instead of `no_active_pipeline`, because such a Run may still own an uncommitted candidate. Once the Run ended they read `no_active_pipeline` as before.

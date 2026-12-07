@@ -179,7 +179,7 @@ final class ReviewObservationCaptureTest extends TestCase
         self::assertStringContainsString('Review observation: --skip-git-config still writes hook files.', (string) ob_get_clean());
     }
 
-    public function testPassingReviewObservationsPersistAndBlockNoDurableLearning(): void
+    public function testPassingReviewObservationsPersistAndNeedAReasonForNoDurableLearning(): void
     {
         $this->start();
         $candidate = $this->advanceToReview();
@@ -213,18 +213,23 @@ final class ReviewObservationCaptureTest extends TestCase
             'Guide names a bare sync-githooks command.',
         ], $observations);
 
-        WorkflowLearningRecorder::assertObservationsDispositioned(RunLearningDecisionStatus::FINDINGS_RECORDED, $observations, $run->runId);
-        WorkflowLearningRecorder::assertObservationsDispositioned(RunLearningDecisionStatus::FOLLOW_UP_REQUIRED, $observations, $run->runId);
-        WorkflowLearningRecorder::assertObservationsDispositioned(RunLearningDecisionStatus::NO_DURABLE_LEARNING, [], $run->runId);
+        WorkflowLearningRecorder::assertObservationsDispositioned(RunLearningDecisionStatus::FINDINGS_RECORDED, $observations, $run->runId, null);
+        WorkflowLearningRecorder::assertObservationsDispositioned(RunLearningDecisionStatus::FOLLOW_UP_REQUIRED, $observations, $run->runId, null);
+        WorkflowLearningRecorder::assertObservationsDispositioned(RunLearningDecisionStatus::NO_DURABLE_LEARNING, [], $run->runId, null);
+        // D2 (#1484): a reason that assesses the observations admits no_durable_learning.
+        WorkflowLearningRecorder::assertObservationsDispositioned(RunLearningDecisionStatus::NO_DURABLE_LEARNING, $observations, $run->runId, 'Both are task-local; the guide wording is already tracked.');
 
-        try {
-            WorkflowLearningRecorder::assertObservationsDispositioned(RunLearningDecisionStatus::NO_DURABLE_LEARNING, $observations, $run->runId);
-            self::fail('no_durable_learning must be refused while review observations are recorded.');
-        } catch (RuntimeException $exception) {
-            self::assertStringContainsString('2 non-blocking observation(s)', $exception->getMessage());
-            self::assertStringContainsString('Guide names a bare sync-githooks command.', $exception->getMessage());
-            self::assertStringContainsString('--follow-up-ref <ref>', $exception->getMessage());
-            self::assertStringContainsString('finish cannot record', $exception->getMessage());
+        foreach ([null, '', '   '] as $reason) {
+            try {
+                WorkflowLearningRecorder::assertObservationsDispositioned(RunLearningDecisionStatus::NO_DURABLE_LEARNING, $observations, $run->runId, $reason);
+                self::fail('no_durable_learning without a reason must be refused while review observations are recorded.');
+            } catch (RuntimeException $exception) {
+                self::assertStringContainsString('2 non-blocking observation(s)', $exception->getMessage());
+                self::assertStringContainsString('Guide names a bare sync-githooks command.', $exception->getMessage());
+                self::assertStringContainsString('--learning-reason <text>', $exception->getMessage());
+                self::assertStringContainsString('--follow-up-ref <ref>', $exception->getMessage());
+                self::assertStringContainsString('finish cannot record no_durable_learning without a reason', $exception->getMessage());
+            }
         }
     }
 

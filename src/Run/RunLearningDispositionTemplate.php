@@ -12,8 +12,9 @@ namespace voku\AgentLoop\Run;
 final class RunLearningDispositionTemplate
 {
     /**
-     * Recorded review observations make no_durable_learning a refused choice,
-     * so the template does not offer it then.
+     * Recorded review observations keep no_durable_learning available, but only
+     * with a reason that assesses them (D2, #1484), so the template then names
+     * the reason flag.
      */
     public static function invocation(string $taskId, bool $reviewObservationsRecorded): RunCommandInvocation
     {
@@ -23,9 +24,7 @@ final class RunLearningDispositionTemplate
                 'finish',
                 $taskId,
                 '--learning',
-                $reviewObservationsRecorded
-                    ? '<findings_recorded|follow_up_required>'
-                    : '<no_durable_learning|findings_recorded|follow_up_required>',
+                '<no_durable_learning|findings_recorded|follow_up_required>',
                 '--by',
                 '<actor>',
                 '[--finding',
@@ -33,6 +32,9 @@ final class RunLearningDispositionTemplate
                 '...]',
                 '[--follow-up-ref',
                 '<follow-up-ref>]',
+                ...($reviewObservationsRecorded
+                    ? ['[--learning-reason', '<why-the-review-observations-need-no-durable-learning>]']
+                    : []),
             ],
             true,
         );

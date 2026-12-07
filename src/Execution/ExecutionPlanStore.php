@@ -278,7 +278,9 @@ final readonly class ExecutionPlanStore
             }
             $list = [];
             foreach (is_array($policy[$key]) && array_is_list($policy[$key]) ? $policy[$key] : [] as $reviewer) {
-                if (!is_string($reviewer) || !ReviewerCatalog::isAvailable($reviewer) || in_array($reviewer, $list, true)) {
+                // A required reviewer must also be requirable: an advisory reviewer can run but never gate (#1531).
+                $accepted = is_string($reviewer) && ($key === 'required_reviewers' ? ReviewerCatalog::isRequirable($reviewer) : ReviewerCatalog::isAvailable($reviewer));
+                if (!$accepted || in_array($reviewer, $list, true)) {
                     throw $invalid;
                 }
                 $list[] = $reviewer;
