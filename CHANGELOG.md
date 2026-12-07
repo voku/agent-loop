@@ -1,8 +1,15 @@
 ## [Unreleased]
 
+### Added
+
+- A standalone distribution for running agent-loop without a local PHP or Composer (docs/standalone.md). Each archive holds `agent-loop.phar`, a static PHP 8.4 CLI (`runtime/php`, built with static-php-cli), a launcher, `LICENSE` and `THIRD_PARTY_NOTICES.md`, for linux-x86_64, linux-aarch64 and macos-aarch64. `.github/workflows/standalone-release.yml` builds the PHAR once and the runtime per platform from a checksum-pinned static-php-cli release. Before an archive is uploaded, `tools/standalone/acceptance.sh` runs it without PHP or Composer, from a relocated path with spaces through a PATH symlink. It checks the extensions, SQLite FTS5, that lint parses without executing, setup and Git hooks, a governed `quick` task through `finish`, rejected and applied edits, Map and Search, and that the PHPStan-backed map of voku/agent-ui matches the one a Composer install builds. A release tag publishes the archives, `SHA256SUMS` and build provenance attestations.
+  - Requires `voku/agent-map` `^0.26.5`, which finds the analysed project's own PHPStan when the running process has none, as in the PHAR.
+
 ### Fixed
 
 - When a candidate worktree changed paths outside the approved scope, the `--add-scope` hint in `pipeline status`, `pipeline run` and the close gate now names each path exactly, also a path that contains `, ` (#1237). `ExecutionGateway::observeCandidateDrift()` returns those paths as a list next to the display text, instead of the hint splitting the joined text again.
+- Package resources resolve inside a PHAR: `PathResolver` treats `phar://` paths as absolute, so `install-assets --with-hooks` installs the Claude hooks from `agent-loop.phar` instead of reporting none.
+- When a repository has no CLI of its own (`vendor/bin/agent-loop`, `bin/agent-loop` or an isolated tool install) and agent-loop runs from the standalone PHAR, printed commands, projected assets and Git hooks name `agent-loop`, the command on PATH, instead of a missing `vendor/bin/agent-loop`. A repository-local CLI still wins.
 
 ## [0.21.14] - 2026-12-07
 

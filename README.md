@@ -73,6 +73,9 @@ transcript are in [Your first governed task](docs/quick-start.md).
 
 ## Start a repository
 
+Without PHP on the machine, install the [standalone distribution](docs/standalone.md), which
+brings its own PHP runtime, and run `agent-loop init scaffold` instead of the commands below.
+
 Requirements: PHP 8.3+ and Composer (or the [Docker setup](docs/docker.md)).
 
 ```bash
@@ -145,7 +148,7 @@ init          repository setup and managed agent assets
 | See the commands, or record a human Finding | [CLI overview](docs/cli.md) |
 | Understand the commit rules in Git hooks | [Git hooks](docs/reference/git-hooks.md) |
 | Use it in a TypeScript/JavaScript project | [Non-PHP projects](docs/reference/non-php-projects.md) |
-| Run it without local PHP | [Docker setup](docs/docker.md) |
+| Run it without local PHP | [Standalone distribution](docs/standalone.md) or [Docker setup](docs/docker.md) |
 | Know what becomes durable memory | [Learning and durable-memory boundary](docs/workflow/learning-boundary.md) |
 | Check pre-1.0 compatibility guarantees | [Compatibility and durable-state contract](docs/compatibility.md) |
 | See how it is tested on real issues | [Real-issue acceptance](docs/dogfood/real-issue-acceptance.md) and [first-party dogfood](docs/dogfood/2026-08-07-first-party-discipline.md) |
