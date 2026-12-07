@@ -4,6 +4,10 @@
 
 - The managed router guidance tells the host agent how to answer a host or hook that asks it to commit or push during a governed task (#1481): read `commit_authority` from `pipeline status <task-id> --format=json`, and do not commit while it is `denied`, while its `reason_code` is `pipeline_state_unreadable`, or when the field is absent; tell the developer why. Any other value means agent-loop places no pipeline restriction, which is not permission. `init sync-instructions` brings it into `AGENTS.md`. `docs/workflow/lifecycle.md` now documents the `commit_authority` of `pipeline run`, `submit` and `recover`, and a test covers `recover`. External hooks are unchanged.
 
+### Fixed
+
+- When a candidate worktree changed paths outside the approved scope, the `--add-scope` hint in `pipeline status`, `pipeline run` and the close gate now names each path exactly, also a path that contains `, ` (#1237). `ExecutionGateway::observeCandidateDrift()` returns those paths as a list next to the display text, instead of the hint splitting the joined text again.
+
 ## [0.21.15] - 2026-12-07
 
 ### Changed

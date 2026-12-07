@@ -300,9 +300,9 @@ final class PipelineCandidateDriftTest extends TestCase
         $state = file_get_contents($statePath);
 
         $gateway = new ExecutionGateway($this->run->root);
-        self::assertSame(['changed_outside_scope', 'README.md, notes.txt'], $gateway->observeCandidateDrift('VER-1', $this->run->workspace));
+        self::assertSame(['changed_outside_scope', 'README.md, notes.txt', ['README.md', 'notes.txt']], $gateway->observeCandidateDrift('VER-1', $this->run->workspace));
         self::assertNull($gateway->candidateDrift('VER-1', $this->run->workspace));
-        $guidance = WorkflowCloseReadinessInspector::driftGuidance('changed_outside_scope', 'README.md, notes.txt', 'VER-1', $reviewed);
+        $guidance = WorkflowCloseReadinessInspector::driftGuidance('changed_outside_scope', 'README.md, notes.txt', 'VER-1', $reviewed, outsideScopePaths: ['README.md', 'notes.txt']);
         self::assertNotNull($guidance, 'The close gate reports the new drift kind too.');
 
         foreach (['status', 'run'] as $command) {
@@ -330,6 +330,23 @@ final class PipelineCandidateDriftTest extends TestCase
         self::assertSame('host_work', $completed['next_action_kind']);
         self::assertStringContainsString(': README.md;', $completed['next_action']);
         self::assertStringNotContainsString('pipeline recover', $completed['next_action']);
+    }
+
+    public function testAnOutOfScopePathContainingACommaAndSpaceKeepsOneAddScopeHint(): void
+    {
+        $reviewed = $this->state()->candidateRevision;
+        file_put_contents($this->run->workspace . '/src/Foo.php', "<?php\nfinal class Foo { public const int VALUE = 2; }\n");
+        file_put_contents($this->run->workspace . '/notes, draft.txt', "An unrelated change.\n");
+
+        $gateway = new ExecutionGateway($this->run->root);
+        self::assertSame(['changed_outside_scope', 'notes, draft.txt', ['notes, draft.txt']], $gateway->observeCandidateDrift('VER-1', $this->run->workspace));
+
+        [$exit, $payload] = $this->pipeline(['status', 'VER-1', '--workspace=' . $this->run->workspace]);
+        self::assertSame(0, $exit, json_encode($payload, JSON_THROW_ON_ERROR));
+        self::assertSame('host_work', $payload['next_action_kind']);
+        self::assertStringEndsWith('--supersede --add-scope ' . escapeshellarg('notes, draft.txt'), $payload['next_action']);
+        self::assertSame(1, substr_count($payload['next_action'], '--add-scope '), 'one path, one hint');
+        self::assertStringContainsString('after the reviewed candidate ' . $reviewed . ': notes, draft.txt;', $payload['next_action']);
     }
 
     public function testAnUnreachableGovernedBaseNamesTheMissingCommitAndStillBlocksClose(): void

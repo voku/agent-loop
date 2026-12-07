@@ -253,13 +253,14 @@ final readonly class ExecutionGateway
      * recovery route, only the candidate an intended revert would recover to) or
      * 'changed_outside_scope' (a worktree other than the owner checkout changed paths
      * outside the approved scope, which recovery would refuse; the returned value is
-     * those paths, comma-separated, never a candidate) or
+     * those paths, comma-separated for display, never a candidate, and element 2 lists
+     * them one by one, so a path that contains ', ' stays one path (#1237)) or
      * 'merged_with_other_work' (the owner checkout's committed HEAD holds every
      * change of the reviewed candidate next to other committed work on the scope,
      * as after a squash merge; the returned value is a commit with exactly the
      * reviewed tree to finish against, never a recovery candidate).
      *
-     * @return array{0: 'none'|'unchanged'|'awaiting_adoption'|'changed'|'changed_with_foreign_files'|'changed_outside_scope'|'changed_after_learning'|'reverts_reviewed_paths'|'merged_with_other_work', 1: non-empty-string|null}
+     * @return array{0: 'none'|'unchanged'|'awaiting_adoption'|'changed'|'changed_with_foreign_files'|'changed_outside_scope'|'changed_after_learning'|'reverts_reviewed_paths'|'merged_with_other_work', 1: non-empty-string|null, 2?: non-empty-list<string>}
      */
     public function observeCandidateDrift(string $taskId, ?string $candidateWorkspace = null): array
     {
@@ -327,7 +328,7 @@ final readonly class ExecutionGateway
         if ($scope === []) {
             $outsideScope = $this->changedOutsideApprovedScope($plan, $contract, $state->candidateRevision, $observed);
             if ($outsideScope !== []) {
-                return ['changed_outside_scope', implode(', ', $outsideScope)];
+                return ['changed_outside_scope', implode(', ', $outsideScope), $outsideScope];
             }
         }
         // Recovering to a candidate that puts a reviewed path back to its base content

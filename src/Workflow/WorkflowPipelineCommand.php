@@ -866,7 +866,7 @@ final readonly class WorkflowPipelineCommand
      * recovery command instead of reporting completion or dead-ending at verify.
      * Observation only.
      *
-     * @param array{0: string, 1: non-empty-string|null} $observation
+     * @param array{0: string, 1: non-empty-string|null, 2?: non-empty-list<string>} $observation
      * @return non-empty-string|null
      */
     private function recoveryCandidate(array $observation): ?string
@@ -882,7 +882,7 @@ final readonly class WorkflowPipelineCommand
      * decision, reverted reviewed paths), the same host work
      * the close gate names, so pipeline status and finish do not point at each other.
      *
-     * @param array{0: string, 1: non-empty-string|null} $observation
+     * @param array{0: string, 1: non-empty-string|null, 2?: non-empty-list<string>} $observation
      */
     private function driftHostWork(array $observation, string $taskId, ExecutionProjection $projection, ?string $candidateWorkspace): ?string
     {
@@ -900,7 +900,7 @@ final readonly class WorkflowPipelineCommand
             return null;
         }
 
-        return WorkflowCloseReadinessInspector::driftGuidance($kind, $observed, $taskId, $projection->candidateRevision, $candidateWorkspace);
+        return WorkflowCloseReadinessInspector::driftGuidance($kind, $observed, $taskId, $projection->candidateRevision, $candidateWorkspace, $observation[2] ?? []);
     }
 
     /**
@@ -1021,7 +1021,7 @@ final readonly class WorkflowPipelineCommand
         return [$recoveryCandidate, $recoveryCandidate === null ? $this->driftHostWork($observation, $taskId, $projection, $candidateWorkspace) : null];
     }
 
-    /** @return array{0: string, 1: non-empty-string|null} */
+    /** @return array{0: string, 1: non-empty-string|null, 2?: non-empty-list<string>} */
     private function driftObservation(ExecutionGateway $gateway, string $taskId, ExecutionProjection $projection, ?string $candidateWorkspace): array
     {
         if ($projection->attention !== null) {
