@@ -85,7 +85,8 @@ minimum is lower, so keep the project's own lint or PHPStan run in its validatio
 2. builds `runtime/php` per platform with static-php-cli, whose release archive is pinned by
    version and SHA-256, for a pinned PHP version and exactly the extensions agent-loop uses
    (ctype, fileinfo, filter, iconv, intl, mbstring, openssl, pcntl, pdo, pdo_sqlite, phar, posix,
-   sqlite3, tokenizer, zlib); Linux binaries are static, the macOS binary links only libSystem;
+   sqlite3, tokenizer, zlib); Linux binaries are static (musl), the macOS binary links only system
+   libraries from `/usr/lib`;
 3. builds a reference map of voku/agent-ui at a fixed commit with a Composer install of the same
    agent-loop commit;
 4. packs each archive and runs `tools/standalone/acceptance.sh` on it in an environment without

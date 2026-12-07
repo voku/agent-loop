@@ -140,8 +140,9 @@ jobs:
           [ "$version" = "$PHP_VERSION" ] || { echo "Built PHP $version, expected $PHP_VERSION" >&2; exit 1; }
           if [ "$(uname -s)" = Darwin ]; then
             otool -L "$php"
-            if otool -L "$php" | tail -n +2 | grep -v '/usr/lib/libSystem.B.dylib'; then
-              echo "runtime/php links more than libSystem" >&2; exit 1
+            # Only libraries that every macOS installation ships (libSystem, libc++, libresolv).
+            if otool -L "$php" | tail -n +2 | grep -vE '^[[:space:]]+/usr/lib/'; then
+              echo "runtime/php links a library outside /usr/lib" >&2; exit 1
             fi
           else
             linkage=$(file "$php")
@@ -158,6 +159,11 @@ jobs:
           set -euo pipefail
           out="$RUNNER_TEMP/out/licenses"
           ./spc dump-license --for-extensions="$SPC_EXTENSIONS" --for-libs=libiconv,icu,zlib,openssl,sqlite --dump-dir="$out"
+          # spc 3.0.0 does not dump these from prebuilt packages; take them from the extracted sources.
+          for component in icu zlib; do
+            [ -f "source/$component/LICENSE" ] && cp "source/$component/LICENSE" "$out/${component}_LICENSE.txt"
+          done
+          [ -d source/sqlite ] && printf '%s\n' 'SQLite is in the public domain (https://sqlite.org/copyright.html).' >"$out/sqlite_PUBLIC_DOMAIN.txt"
           # Linux builds link musl and zig's compiler-rt; spc does not dump the toolchain's licences.
           if [ "$(uname -s)" = Linux ]; then
             musl=$(find . -path '*/libc/musl/COPYRIGHT' -print -quit)
