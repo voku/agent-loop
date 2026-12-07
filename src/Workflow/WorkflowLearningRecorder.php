@@ -86,7 +86,8 @@ final readonly class WorkflowLearningRecorder
         $decidedBy = self::assertAllowedActor($decidedBy);
         // The decision and its Finding ids or follow-up reference are the
         // evidence. 74% of real decisions were no_durable_learning plus a
-        // filler sentence, so a reason is optional context, never a gate.
+        // filler sentence, so a reason is optional context, never a gate,
+        // except where review observations need an explicit assessment (D2).
         $reason = $reason === null || trim($reason) === '' ? null : trim($reason);
         if ($run->taskId !== $contract->taskId || $session->taskId !== $run->taskId) {
             throw new RuntimeException('Finish learning disposition does not match the governed task lineage.');
@@ -94,7 +95,7 @@ final readonly class WorkflowLearningRecorder
         if (($findingInputs !== [] || $findingIds !== []) && $decision !== RunLearningDecisionStatus::FINDINGS_RECORDED) {
             throw new RuntimeException('Finish Finding content or ids are only valid with --learning findings_recorded.');
         }
-        self::assertObservationsDispositioned($decision, $this->reviewObservations($run), $run->runId);
+        self::assertObservationsDispositioned($decision, $this->reviewObservations($run), $run->runId, $reason);
 
         $boundary = PostExecutionEvidenceBoundary::inspect($this->rootPath, $contract, $session);
         $validationSha256 = $boundary->validationEvidenceSha256();
@@ -156,8 +157,11 @@ final readonly class WorkflowLearningRecorder
 
     /**
      * no_durable_learning is a claim that nothing reusable came out of the Run.
-     * Recorded review observations contradict that claim, so they must become
-     * Findings or be carried by a follow-up reference instead.
+     * Recorded non-blocking review observations do not contradict that claim
+     * by themselves (maintainer decision D2, #1484), but they must be assessed:
+     * with observations, no_durable_learning needs a reason that says why they
+     * carry no reusable lesson or follow-up. Blocking review results never
+     * reach this point; they are enforced by the review and remediation gates.
      *
      * The remedy names the flags of the command that refused, so a host can act
      * on the message without translating between `finish` and `workflow learn`.
@@ -168,21 +172,26 @@ final readonly class WorkflowLearningRecorder
         RunLearningDecisionStatus $decision,
         array $observations,
         string $runId,
+        ?string $reason,
         bool $workflowLearn = false,
     ): void {
-        if ($decision !== RunLearningDecisionStatus::NO_DURABLE_LEARNING || $observations === []) {
+        if (
+            $decision !== RunLearningDecisionStatus::NO_DURABLE_LEARNING
+            || $observations === []
+            || ($reason !== null && trim($reason) !== '')
+        ) {
             return;
         }
 
         throw new RuntimeException(sprintf(
-            "%s cannot record no_durable_learning: the review stages of %s recorded %d non-blocking observation(s):\n- %s\n%s",
+            "%s cannot record no_durable_learning without a reason: the review stages of %s recorded %d non-blocking observation(s):\n- %s\n%s",
             $workflowLearn ? 'workflow learn' : 'finish',
             $runId,
             count($observations),
             implode("\n- ", $observations),
             $workflowLearn
-                ? 'Capture them as Findings (learn capture, then --finding <id>) or link the issue that tracks them (--follow-up <ref>).'
-                : 'Record them as Findings (--finding-observation ... or --finding <id>, both imply findings_recorded) or link the issue that tracks them (--follow-up-ref <ref>, implies follow_up_required).',
+                ? 'State why they carry no reusable lesson or follow-up (--reason <text>), capture them as Findings (learn capture, then --finding <id>) or link the issue that tracks them (--follow-up <ref>).'
+                : 'State why they carry no reusable lesson or follow-up (--learning-reason <text>), record them as Findings (--finding-observation ... or --finding <id>, both imply findings_recorded) or link the issue that tracks them (--follow-up-ref <ref>, implies follow_up_required).',
         ));
     }
 

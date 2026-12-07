@@ -1,5 +1,9 @@
 ## [Unreleased]
 
+### Changed
+
+- A Run whose passing reviews recorded non-blocking observations can close with a reasoned `no_durable_learning` (maintainer decision D2 in #1484, for #457). `finish --learning no_durable_learning --learning-reason <text>` and `workflow learn --status no_durable_learning --reason <text>` now accept it; without a reason both still refuse and name the reason flag next to the Finding and follow-up remedies. The decision stores the reason, and the observations stay readable in the execution state. The `finish` next-action template, the manifest `learning_disposition`, the human decision projection (`allowed_dispositions`) and the decision card offer `no_durable_learning` again, with the reason flag. Blocking review, task validity, candidate identity, validation and Finding lineage gates are unchanged.
+
 ### Added
 
 - PR CI now fails when integrating the branch into its target would drop target work (#1533). `tools/verify-merge-scope.php` simulates the merge with `git merge-tree` and compares the paths it changes with the paths the branch's own non-merge commits changed. A path outside them that goes back to an earlier target version, or is deleted, fails the check, as the reverted files of #1497 would have; one with new content (a deliberate adaptation inside a merge) is listed for review. It cannot see a merge that drops part of a file the branch also changed.

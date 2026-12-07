@@ -192,7 +192,7 @@ final readonly class WorkflowHumanDecisionProjector
     {
         $run = (new GovernedRunStore($this->rootPath))->find($taskId);
         $review = (new WorkflowReviewReportReader($this->rootPath))->detail($taskId);
-        // Recorded review observations make no_durable_learning a refused choice.
+        // Recorded review observations make no_durable_learning need a reason (D2).
         $observations = $run === null ? [] : (new WorkflowLearningRecorder($this->rootPath))->reviewObservations($run);
 
         return $this->decision(
@@ -208,7 +208,7 @@ final readonly class WorkflowHumanDecisionProjector
                 // The card's own catalog, in its order; gate_action is the card's fallback, not a disposition.
                 'allowed_dispositions' => array_values(array_diff(
                     WorkflowDecisionCardFactory::CHOICE_IDS['learning_disposition'],
-                    $observations === [] ? ['gate_action'] : ['gate_action', 'no_durable_learning'],
+                    ['gate_action'],
                 )),
                 'review_observations' => $observations,
                 'reason_required' => true,
