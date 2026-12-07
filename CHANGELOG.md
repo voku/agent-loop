@@ -1,5 +1,9 @@
 ## [Unreleased]
 
+### Added
+
+- `workflow explain <task-id> --from <file> --save` keeps a valid decision explanation as the task's current explanation at `<state_root>/explanations/<task-id>/current.json`, and `DecisionExplanationSurface::forTask($rootPath, $taskId)` gives an embedding host such as agent-ui the parsed explanation, its binding to the decision pending now, and `html()`, the same offline page `workflow explain --format html` writes. Before, an explanation existed only in the file the agent passed, so a host had nothing to show next to the decision card. It returns null when nothing is saved and throws for an unreadable or invalid saved document. Saving records nothing else: no approval, no gate, no lifecycle change; an invalid document or one for another task is not saved.
+
 ### Changed
 
 - `finish <task-id> --workspace <registered worktree>` closes a Run against the reviewed content in a separate worktree, so a squash-merged owner checkout is never switched (#1487). It observes the implementation snapshot, the declared validation's working directory, the close-gate comparison and the review diff in that worktree, including the review page and decision card that the JSON response presents, while the Contract, Run, Session, review report, receipt and Learning decision stay in the owner checkout. It refuses, before recording anything, a directory that is not a registered worktree and one that does not hold exactly the reviewed candidate; the next `finish` step it projects carries the same `--workspace`, and on an already closed Run it reports the closed Run. The `merged_with_other_work` guidance of `finish`, `pipeline status` and `pipeline run` now says `git worktree add --detach <dir> <commit> && agent-loop finish <task-id> --workspace <dir>` instead of `git switch --detach`. Nothing stores the workspace, and `finish` without `--workspace` is unchanged.
