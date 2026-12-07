@@ -193,5 +193,10 @@ This slice intentionally does not:
 - parse durable learning history outside the owning `agent-learning` contracts;
 - replace package-owned readiness/reference APIs planned in the focused repositories.
 
+`workflow status --all` projects the manifest of every known task in one batch
+and groups the tasks by each manifest's policy. It adds board claims and
+Sessions beside the manifest without writing them into it, so the manifest
+bytes stay free of time-dependent claim expiry.
+
 The useful red line is deliberate: derived drift evidence may remain visible,
 but evidence does not silently become authority.
