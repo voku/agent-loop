@@ -28,6 +28,8 @@ final class TaskContractStore
 {
     /** Exception code of a refused re-planning after a rejection: only a human may decide it (GH-1241). */
     public const int REPLANNING_REQUIRES_HUMAN_DECISION = 1241;
+    /** reviseKeeping() was given a revision that is no longer current; re-read the Contract (GH-1546). */
+    public const int REVISION_CHANGED_SINCE_SHOWN = 1546;
 
     /**
      * Whole validation values that only ever come from an unfilled command template: `workflow plan` placeholders
@@ -211,13 +213,22 @@ final class TaskContractStore
     }
 
     /**
-     * Revise a Contract while keeping what the caller does not restate, by the rules of
+     * Revise a Contract while keeping what the caller does not restate, mostly by the rules of
      * `workflow plan --supersede`, so an embedding host (agent-ui) that edits only the plan fields
      * cannot drop the rest. The current revision is read under the same mutation lock that writes the
      * new one. A null $nonGoals or $acceptanceCriteria keeps the current list. The new revision always
      * keeps the tags (without a `quick` task's fast-path tags, see TaskContract::tagsKeptOnRevision()),
-     * behaviour anchors, operating prompts, base commit, pre-review list and surfaces, and each acceptance
-     * observation whose criterion and validation commands are all still part of it (GH-1546).
+     * behaviour anchors, operating prompts, base commit, pre-review list and surfaces.
+     *
+     * Where it differs from the CLI: an acceptance observation is kept only while its criterion and all
+     * of its validation commands are still part of the revision, and any other one is dropped silently.
+     * `workflow plan --supersede` instead keeps every observation while the acceptance criteria are not
+     * restated, and refuses the revision when one names a removed validation command; when the criteria
+     * are restated without --acceptance-observation, it drops all observations, still-valid ones too.
+     * Focused-test coverage claims are dropped without the warning the CLI prints (GH-1546).
+     *
+     * Pass $expectedRevision, the revision the caller showed, so a stale form cannot overwrite a newer
+     * revision: when it differs from the current one, nothing is written. Null skips that check.
      * Re-planning authority is checked as in revise().
      *
      * @param list<string> $scope
@@ -234,6 +245,7 @@ final class TaskContractStore
         ?array $nonGoals = null,
         ?array $acceptanceCriteria = null,
         ?int $replanRejectedRevision = null,
+        ?int $expectedRevision = null,
     ): TaskContract {
         return $this->withMutationLock($taskId, function () use (
             $taskId,
@@ -244,8 +256,16 @@ final class TaskContractStore
             $nonGoals,
             $acceptanceCriteria,
             $replanRejectedRevision,
+            $expectedRevision,
         ): TaskContract {
             $current = $this->load($taskId);
+            if ($expectedRevision !== null && $expectedRevision !== $current->revision) {
+                throw new RuntimeException(sprintf(
+                    'Contract revision changed since it was shown (shown %d, current %d); re-read it and revise again.',
+                    $expectedRevision,
+                    $current->revision,
+                ), self::REVISION_CHANGED_SINCE_SHOWN);
+            }
             $acceptanceCriteria ??= $current->acceptanceCriteria;
             $keptCriteria = $this->normalizedLines($acceptanceCriteria);
             $keptValidation = $this->normalizedLines($validation);
