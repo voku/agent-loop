@@ -320,7 +320,14 @@ jobs:
           cp tools/standalone/agent-loop "$dist/agent-loop"
           cp "$RUNNER_TEMP/phar/agent-loop.phar" "$dist/agent-loop.phar"
           cp "$RUNNER_TEMP/runtime/php" "$dist/runtime/php"
-          cp tools/standalone/php.ini "$dist/runtime/php.ini"
+          # PHP reads php.ini next to its binary. The launcher (-n) and lint (-n -l) ignore it;
+          # PHPStan, started without -n, reads it. The static runtime cannot load extensions, and
+          # PHPStan only restarts to load its turbo extension in a process that can fork: the
+          # failed load prints a startup warning into PHPStan's JSON report.
+          printf '%s\n' '; Settings for PHP child processes agent-loop starts without -n (PHPStan).' \
+            '; The static runtime cannot load extensions; without pcntl_fork PHPStan does not' \
+            '; restart itself to load its turbo extension.' \
+            'disable_functions = pcntl_fork' > "$dist/runtime/php.ini"
           cp LICENSE "$dist/LICENSE"
           cp "$RUNNER_TEMP/notices/THIRD_PARTY_NOTICES.md" "$dist/THIRD_PARTY_NOTICES.md"
           chmod 0755 "$dist/agent-loop" "$dist/runtime/php"
