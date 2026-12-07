@@ -1305,7 +1305,8 @@ final readonly class WorkflowPipelineCommand
     {
         try {
             $projection = (new WorkflowHumanDecisionProjector($this->rootPath))->project($taskId, $nextAction, $nextActionKind);
-            if ($projection === null) {
+            // forDecision has no contract_approval card; that gate is presented by enter and workflow plan.
+            if ($projection === null || $projection['type'] === 'contract_approval') {
                 return;
             }
             $card = WorkflowDecisionCardFactory::forRoot($this->rootPath)->forDecision(

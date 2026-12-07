@@ -230,7 +230,10 @@ final class DecisionFirstPresentationTest extends TestCase
         ob_start();
         (new HostFrontDoorCommand($this->root))->run('enter', ['DEMO-1']);
         $text = (string) ob_get_clean();
-        $start = strpos($text, 'Decision required:') ?: strpos($text, 'Entscheidung erforderlich:');
+        $start = strpos($text, 'Decision required:');
+        if ($start === false) {
+            $start = strpos($text, 'Entscheidung erforderlich:');
+        }
         self::assertNotFalse($start, $text);
 
         return substr($text, $start);
