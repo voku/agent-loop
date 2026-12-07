@@ -70,7 +70,7 @@ final class WorkflowApproveDiscoveryGuardTest extends TestCase
             'planner',
         );
 
-        self::assertSame(0, $this->dispatch(['agent-loop', 'map', 'build', '--paths=src']));
+        self::assertSame(0, $this->dispatch(['agent-loop', 'map', 'build', '--paths=src', '--backend=structural']));
         file_put_contents($source, $this->phpFixture('FooChanged'));
 
         self::assertSame(0, $this->approve(new WorkflowApproveCommand($this->root)));

@@ -1,5 +1,9 @@
 ## [Unreleased]
 
+### Changed
+
+- The test suite no longer starts PHPStan in ten lifecycle test files that build a map only as setup (#1588). Their fixtures run `map build --backend=structural`, and because agent-map keeps an existing map's backend on refresh, the later `enter`/`finish` refreshes stay structural too. Locally those files (140 tests, same assertions) took 11.7 s instead of 3:03 and started no PHPStan process instead of 151. Tests about the map and PHPStan themselves keep their backend. No production code changed.
+
 ## [0.21.17] - 2026-12-07
 
 ### Added

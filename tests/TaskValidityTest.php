@@ -83,7 +83,7 @@ final class TaskValidityTest extends TestCase
         ]], JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES | JSON_THROW_ON_ERROR) . "\n");
         $this->writeImplementation('Hello ');
         $this->planAndApprove(self::TASK, $this->root . '/.agent-loop/todo/cards');
-        self::assertSame(0, $this->dispatch(['agent-loop', 'map', 'build', '--paths=src']), 'map build');
+        self::assertSame(0, $this->dispatch(['agent-loop', 'map', 'build', '--paths=src', '--backend=structural']), 'map build');
     }
 
     protected function tearDown(): void
