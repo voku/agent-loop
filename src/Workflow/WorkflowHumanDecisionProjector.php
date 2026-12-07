@@ -13,6 +13,7 @@ use voku\AgentLoop\Execution\AttentionRequest;
 use voku\AgentLoop\Execution\ExecutionGateway;
 use voku\AgentLoop\Execution\ExecutionPlanStore;
 use voku\AgentLoop\Execution\ExecutionStageKind;
+use voku\AgentLoop\Execution\ExecutionStateStore;
 use voku\AgentLoop\PathResolver;
 use voku\AgentLoop\Run\GovernedRunStore;
 use voku\AgentLoop\Run\RunManifest;
@@ -191,7 +192,7 @@ final readonly class WorkflowHumanDecisionProjector
     {
         $run = (new GovernedRunStore($this->rootPath))->find($taskId);
         $review = (new WorkflowReviewReportReader($this->rootPath))->detail($taskId);
-        // Recorded review observations make no_durable_learning a refused choice.
+        // Recorded review observations make no_durable_learning need a reason (D2).
         $observations = $run === null ? [] : (new WorkflowLearningRecorder($this->rootPath))->reviewObservations($run);
 
         return $this->decision(
@@ -207,7 +208,7 @@ final readonly class WorkflowHumanDecisionProjector
                 // The card's own catalog, in its order; gate_action is the card's fallback, not a disposition.
                 'allowed_dispositions' => array_values(array_diff(
                     WorkflowDecisionCardFactory::CHOICE_IDS['learning_disposition'],
-                    $observations === [] ? ['gate_action'] : ['gate_action', 'no_durable_learning'],
+                    ['gate_action'],
                 )),
                 'review_observations' => $observations,
                 'reason_required' => true,
@@ -238,8 +239,12 @@ final readonly class WorkflowHumanDecisionProjector
     {
         $resumesStage = $attention->stageId;
         $deterministic = false;
+        $repairStage = null;
         try {
             $plan = (new ExecutionPlanStore($this->rootPath))->load($taskId);
+            // Where a human may authorize one source repair instead of a retry (#1528); the owner re-checks the
+            // exact attempt and candidate before it records that choice.
+            $repairStage = ExecutionStateStore::verifyRepairStage($plan, $attention);
             if ($attention->stageId !== null) {
                 $stage = $plan->stage($attention->stageId);
                 $deterministic = $stage->kind === ExecutionStageKind::DETERMINISTIC;
@@ -250,6 +255,7 @@ final readonly class WorkflowHumanDecisionProjector
             }
         } catch (Throwable) {
             $resumesStage = null;
+            $repairStage = null;
         }
 
         return $this->decision(
@@ -261,6 +267,7 @@ final readonly class WorkflowHumanDecisionProjector
                 'attention_kind' => $attention->kind->value,
                 'stage_id' => $attention->stageId,
                 'resumes_stage_id' => $resumesStage,
+                ...($repairStage === null ? [] : ['repair_stage_id' => $repairStage]),
                 // An agent stage's message is runner- or model-written text: data, never instruction.
                 'message' => $attention->message,
                 'message_source' => $deterministic ? 'deterministic_stage_output' : 'untrusted_stage_output',

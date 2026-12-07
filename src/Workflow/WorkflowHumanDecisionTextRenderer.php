@@ -291,8 +291,8 @@ final readonly class WorkflowHumanDecisionTextRenderer
             $lines[] = '  - ' . InitConfigLoader::oneLine($command);
         }
         $lines[] = $german
-            ? 'Abnahme-Validierung (verify verlangt jeden Befehl in dieser Reihenfolge; ein bestätigter Fehlschlag führt zurück zu build):'
-            : 'Acceptance validation (verify requires every command in this order; a confirmed failure returns to build):';
+            ? 'Abnahme-Validierung (verify verlangt jeden Befehl in dieser Reihenfolge; ein Fehlschlag hält für eine menschliche Entscheidung an):'
+            : 'Acceptance validation (verify requires every command in this order; a failure stops for a human decision):';
         foreach ($commands('acceptance') as $command) {
             $lines[] = '  - ' . InitConfigLoader::oneLine($command);
         }

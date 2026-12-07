@@ -262,8 +262,8 @@ into one project verdict. Both views use one policy, in this order:
 | `complete` | `unknown` / `no_pipeline_restriction` |
 | any state of a Run that ended (retired, or verified) | `unknown` / `no_active_pipeline` |
 | `not_started`, `in_progress`, `waiting_for_attention`, `candidate_changed` | `denied` / `pipeline_owns_candidate` |
-| `none`, `selected` (approved, no Run yet), `stale_plan`, `legacy_run` | `unknown` / `no_active_pipeline` |
-| `unreadable`, `stale_state`, anything else | `unknown` / `pipeline_state_unreadable` |
+| `none`, `selected` (approved, no Run yet) | `unknown` / `no_active_pipeline` |
+| `stale_plan`, `legacy_run`, `unreadable`, `stale_state`, anything else | `unknown` / `pipeline_state_unreadable` |
 
 A completed pipeline is compared with the owner checkout exactly as
 `pipeline status <task-id>` compares it, so a candidate changed after
@@ -592,15 +592,42 @@ ran. A later Contract edit does not change what an existing plan runs or
 requires.
 
 Only such a plan has a failed-`verify` route back to `build`, in every profile,
-so a repaired candidate passes the whole review chain again. It is taken only
-when the consistency check passed and the failing acceptance command ran to an
-ordinary non-zero exit (1-125, not 124). A failed consistency check,
-command-not-found (127) or not executable (126), a timeout or signal, an
-infrastructure error, corrupt evidence and candidate drift keep their existing
-handling: Attention, never an automatic repair. Failed `verify` runs count under
-the existing validation repair cap per stage, so a passing pre-review validation
-in between does not reset it, and the third raises `validation_conflict`
-Attention. A failed `verify` never completes the pipeline.
+so a repaired candidate passes the whole review chain again. Since #1528 that
+route is never taken automatically: a failed validation establishes failure, not
+its cause. An exit code says how a command ended, not whether the candidate, the
+environment, an exported copy or a concurrent change outside the scope failed
+it. Every failed `verify` of such a plan stops with `runner_failed` Attention on
+the exact Run, candidate and attempt, and a human chooses:
+
+- retry validation: `agent-loop workflow attention <task-id> --resolve <attention-id> --by <actor>`
+  runs `verify` again on the unchanged candidate, for example after an
+  environment fix; the candidate keeps its reviews;
+- authorize one source repair: the same command with `--repair` records the
+  route `repair` in the Attention resolution and resumes `build` once, with the
+  failing output as `validation_failure`;
+- retire the Run.
+
+The Attention message puts the failing command, its exit code and its bounded
+output tail before the consistency output, strips control characters from that
+output and marks it as untrusted data. `--repair` is refused before anything is
+recorded unless the pending Attention is this attempt's failed `verify` of the
+current candidate and the plan declares the route. An interrupted resolution is
+completed with the route it recorded; a later call with another route is refused
+as stale, and a missing or invalid recorded route never grants a repair. Each
+repair needs its own Attention, so one authorization covers one transition.
+
+A repair starts only from the exact candidate whose `verify` stopped. The owner
+compares the workspace (the owner checkout, or the Run's worktree named with
+`--workspace`) with that candidate twice: when `--repair` is recorded, and again
+when the repair's first `build` stage is handed out (`pipeline stage`,
+`ExecutionGateway::prepareStage()` or `prepareStageForEnvironment()`). Edits
+made while the Attention was pending refuse both with `CANDIDATE_MISMATCH`
+instead of becoming part of the repair. Submitting a stage result uses
+`prepareStageForSubmission()`, which never hands out work and so does not
+compare.
+Successful `verify` is unchanged, and a failed `verify` never completes the
+pipeline. Plans without a policy keep their PASS-only `verify`, whose failure
+raises Attention as before.
 
 A Contract gets the policy only from an explicit list or from the project
 default described above; there is no product default, and `quick` never sets

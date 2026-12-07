@@ -784,7 +784,7 @@ final class ExecutionPreReviewValidationTest extends TestCase
             (new HostFrontDoorCommand($root))->run('enter', ['PRE-1']);
             $text = (string) ob_get_clean();
             $preReview = strpos($text, "Pre-review validation (runs before each review; frozen in the execution plan):\n  - composer ci:fast\n");
-            $acceptance = strpos($text, "Acceptance validation (verify requires every command in this order; a confirmed failure returns to build):\n  - composer ci\n");
+            $acceptance = strpos($text, "Acceptance validation (verify requires every command in this order; a failure stops for a human decision):\n  - composer ci\n");
             $choices = strpos($text, 'Available choices:');
             self::assertIsInt($preReview, $text);
             self::assertIsInt($acceptance, $text);

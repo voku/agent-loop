@@ -673,8 +673,8 @@ final readonly class RunPolicyEvaluator
             return $this->command('agent-loop', ['pipeline', 'status', $taskId, '--format=json']);
         }
         if ($this->referenceState($references, 'learning') !== 'decided') {
-            // Recorded review observations make no_durable_learning a refused
-            // choice, so the template does not offer it.
+            // Recorded review observations make no_durable_learning need a
+            // reason, so the template names the reason flag.
             $observed = ($references['learning']['review_observations'] ?? $references['verification']['learning_disposition']['review_observations'] ?? []) !== [];
             $invocation = RunLearningDispositionTemplate::invocation($taskId, $observed);
 

@@ -25,6 +25,7 @@ final readonly class AttentionResolutionStore
         int $attempt,
         string $actor,
         ?string $response = null,
+        ?string $route = null,
     ): AttentionResolution {
         $actor = WorkflowActorAttribution::normalize($actor, 'resolve execution Attention');
         if ($attention->taskId !== $plan->taskId || $attention->runId !== $plan->runId || $attention->stageId === null) {
@@ -39,6 +40,11 @@ final readonly class AttentionResolutionStore
                 && hash_equals($existing->executionPlanDigest, $plan->digest())
                 && $existing->stageId === $attention->stageId
                 && $existing->attempt === $attempt) {
+                if ($existing->route !== $route) {
+                    // The recorded route is the authoritative decision; a retry
+                    // with another route must not change it silently.
+                    throw new RuntimeException('ATTENTION_RESOLUTION_STALE: this Attention was already resolved with a different route.');
+                }
                 // The human decision for this exact attempt is already recorded,
                 // but execution did not resume (for example the process stopped
                 // between the record and the state write). That record is the
@@ -63,6 +69,7 @@ final readonly class AttentionResolutionStore
             (new DateTimeImmutable())->format(DateTimeInterface::ATOM),
             $response,
             $attention->kind,
+            $route,
         );
         $directory = dirname($path);
         if (!is_dir($directory) && !mkdir($directory, 0o775, true) && !is_dir($directory)) {
@@ -171,6 +178,14 @@ final readonly class AttentionResolutionStore
             }
         }
 
+        $route = null;
+        if (array_key_exists('route', $data)) {
+            if ($data['route'] !== AttentionResolution::ROUTE_REPAIR) {
+                throw new RuntimeException('ATTENTION_RESOLUTION_STALE: invalid Attention resolution route.');
+            }
+            $route = AttentionResolution::ROUTE_REPAIR;
+        }
+
         $actor = WorkflowActorAttribution::normalize(
             ExecutionArtifactValue::string($data['actor'] ?? null, $path . '#actor'),
             'resolve execution Attention',
@@ -188,6 +203,7 @@ final readonly class AttentionResolutionStore
             ExecutionArtifactValue::string($data['resolved_at'] ?? null, $path . '#resolved_at'),
             $response,
             $attentionKind,
+            $route,
         );
     }
 

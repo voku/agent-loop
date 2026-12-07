@@ -184,7 +184,7 @@ final readonly class ExecutionProfile
      * does not already review the final candidate (#1511 slice 3). Every other stage and transition is kept; only the
      * stage that passed to verify now passes to the first appended review. Unchanged when nothing is missing.
      *
-     * @param non-empty-list<string> $required available ReviewerCatalog ids, without duplicates
+     * @param non-empty-list<string> $required requirable ReviewerCatalog ids, without duplicates
      */
     public function withRequiredReviewers(array $required): self
     {
@@ -192,8 +192,9 @@ final readonly class ExecutionProfile
             throw new InvalidArgumentException('A manual profile has no review stages and cannot satisfy required reviewers.');
         }
         foreach ($required as $reviewer) {
-            if (!ReviewerCatalog::isAvailable($reviewer)) {
-                throw new InvalidArgumentException('Reviewer is unknown or not executable: ' . $reviewer);
+            // An advisory reviewer can run but never gates a Run, so it cannot be required (#1531).
+            if (!ReviewerCatalog::isRequirable($reviewer)) {
+                throw new InvalidArgumentException('Reviewer is unknown, not executable or advisory, so it cannot be required: ' . $reviewer);
             }
         }
         $missing = array_values(array_diff($required, $this->finalCandidateReviewers()));
@@ -255,10 +256,10 @@ final readonly class ExecutionProfile
 
     /**
      * This profile with a FAILED route from verify back to build (#1518), for a plan that freezes a separate pre-review
-     * validation list: a confirmed acceptance-command failure in verify then repairs the candidate, which passes the
-     * whole review chain again, under the ordinary validation repair cap. Every other stage and transition is kept;
-     * the presets and plans without that policy keep their PASS-only verify. A profile without a deterministic verify
-     * stage (manual) is returned unchanged.
+     * validation list. The route is never taken automatically: a failed verify stops at Attention, and only a human
+     * resolution with the repair route resumes build (#1528); the repaired candidate then passes the whole review chain
+     * again. Every other stage and transition is kept; the presets and plans without that policy keep their PASS-only
+     * verify. A profile without a deterministic verify stage (manual) is returned unchanged.
      */
     public function withVerifyRepair(): self
     {

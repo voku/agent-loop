@@ -112,7 +112,8 @@ final readonly class ExecutionPlan
      * @param non-empty-list<string>|null $reviewers the selection $profile was compiled with, if any
      * @param non-empty-list<string>|null $requiredReviewers the mandatory reviewers $profile was completed with, if any
      * @param array{pre_review: non-empty-list<string>, acceptance: non-empty-list<string>}|null $validationPolicy the lists
-     *        to freeze; when given, verify also gets its FAILED route back to build (ExecutionProfile::withVerifyRepair())
+     *        to freeze; when given, verify also declares its FAILED route back to build (ExecutionProfile::withVerifyRepair()), which only a
+     *        human-authorized repair takes (#1528)
      */
     public static function resolve(
         ExecutionProfile $profile,
@@ -292,8 +293,8 @@ final readonly class ExecutionPlan
     }
 
     /**
-     * A frozen validation policy holds two non-empty command lists, and only such a plan routes a failed verify back to
-     * build; a plan without one keeps its PASS-only verify (#1518).
+     * A frozen validation policy holds two non-empty command lists, and only such a plan declares a failed-verify route
+     * back to build, taken only by a human-authorized repair (#1528); a plan without one keeps its PASS-only verify (#1518).
      */
     private function assertValidationPolicy(): void
     {

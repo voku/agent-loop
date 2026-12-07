@@ -698,7 +698,7 @@ final class WorkflowCloseReadinessStatusTest extends TestCase
         self::assertStringStartsWith('agent-loop finish ABC-123 --reviewed-report-sha256 sha256:', $policy->nextAction);
     }
 
-    /** Recorded review observations remove no_durable_learning from both templates alike. */
+    /** Recorded review observations make both templates ask for the no_durable_learning reason alike (D2). */
     public function testStaleLearningBindingWithReviewObservationsAlignsTheObservedTemplate(): void
     {
         $this->commitFixtureBase();
@@ -712,7 +712,7 @@ final class WorkflowCloseReadinessStatusTest extends TestCase
         self::assertSame(['Budget 0 still admits one target.'], $manifest['learning']['review_observations'] ?? null);
         self::assertSame('integrity', $manifest['verification']['gate'] ?? null);
         self::assertSame(
-            'agent-loop finish ABC-123 --learning <findings_recorded|follow_up_required> --by <actor> [--finding <finding-id> ...] [--follow-up-ref <follow-up-ref>]',
+            'agent-loop finish ABC-123 --learning <no_durable_learning|findings_recorded|follow_up_required> --by <actor> [--finding <finding-id> ...] [--follow-up-ref <follow-up-ref>] [--learning-reason <why-the-review-observations-need-no-durable-learning>]',
             $policy->nextAction,
         );
         self::assertSame($policy->nextAction, $manifest['verification']['action'] ?? null);
