@@ -27,6 +27,11 @@ final class PathResolver
             return true;
         }
 
+        // A file inside a PHAR, e.g. package resources of the standalone agent-loop.phar
+        if (str_starts_with($path, 'phar://')) {
+            return true;
+        }
+
         // Windows absolute path with drive letter (e.g. C:\ or C:/)
         if (preg_match('/^[a-zA-Z]:[\\\\\/]/', $path) === 1) {
             return true;

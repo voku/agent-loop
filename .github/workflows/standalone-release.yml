@@ -1,0 +1,405 @@
+name: Standalone distribution
+
+# Builds the standalone agent-loop distribution: agent-loop.phar (built once), a static PHP
+# CLI per platform (static-php-cli, pinned and checksum-verified) and the launcher. Every
+# archive is acceptance-tested without a host PHP or Composer before it is uploaded. A release
+# tag publishes the archives, SHA256SUMS and build provenance attestations.
+# Installation and verification: docs/standalone.md.
+
+on:
+  pull_request:
+    paths:
+      - '.github/workflows/standalone-release.yml'
+      - 'tools/standalone/**'
+      - 'composer.json'
+      - 'composer.lock'
+      - 'src/PathResolver.php'
+      - 'src/Init/RepositoryActivation.php'
+  push:
+    branches: [main]
+    tags: ['[0-9]+.[0-9]+.[0-9]+']
+    paths:
+      - '.github/workflows/standalone-release.yml'
+      - 'tools/standalone/**'
+      - 'composer.json'
+      - 'composer.lock'
+      - 'src/PathResolver.php'
+      - 'src/Init/RepositoryActivation.php'
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Existing release tag to build and publish (empty builds without publishing)
+        required: false
+        default: ''
+
+permissions:
+  contents: read
+
+concurrency:
+  group: standalone-${{ github.ref }}-${{ inputs.tag || '' }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+env:
+  # static-php-cli release and the SHA-256 of each platform's spc archive.
+  SPC_VERSION: 3.0.0
+  SPC_SHA256_LINUX_X86_64: 13f09880a269adc39a84ee1ebe5f547026004734dbd9535b602f6edcdd0945a1
+  SPC_SHA256_LINUX_AARCH64: 4ef81247a24dc9292ca00573ab96b504c63c42b482157c1eeec87576974c3b7f
+  SPC_SHA256_MACOS_AARCH64: 7de36e954f7aa88f8b1181870814d3fe2cbb4e31196ff9181e2957f34e67b640
+  PHP_VERSION: 8.4.28
+  SPC_EXTENSIONS: ctype,fileinfo,filter,iconv,intl,mbstring,openssl,pcntl,pdo,pdo_sqlite,phar,posix,sqlite3,tokenizer,zlib
+  # The project the PHPStan parity check analyses: voku/agent-ui at a fixed commit.
+  PARITY_REPOSITORY: voku/agent-ui
+  PARITY_REF: 37d735a180e4b1c88977d0b4bf74b9fa7a50aeb4
+
+jobs:
+  phar:
+    name: Build agent-loop.phar
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          ref: ${{ inputs.tag || '' }}
+          persist-credentials: false
+      - uses: shivammathur/setup-php@eb7c497e18156a6bbabfef1d3a82760b9eda3962 # v2
+        with:
+          php-version: '8.4'
+          ini-values: phar.readonly=0
+          coverage: none
+          tools: none
+      - name: Production install
+        run: composer install --no-dev --classmap-authoritative --no-progress --no-interaction
+      - name: Build
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/phar"
+          php tools/standalone/build-phar.php "$PWD" "$RUNNER_TEMP/phar/agent-loop.phar"
+          (cd "$RUNNER_TEMP/phar" && sha256sum agent-loop.phar | tee -a "$GITHUB_STEP_SUMMARY")
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: phar
+          path: ${{ runner.temp }}/phar/agent-loop.phar
+          if-no-files-found: error
+
+  runtime:
+    name: Build static PHP (${{ matrix.platform }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 120
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - platform: linux-x86_64
+            os: ubuntu-24.04
+            checksum_env: SPC_SHA256_LINUX_X86_64
+          - platform: linux-aarch64
+            os: ubuntu-24.04-arm
+            checksum_env: SPC_SHA256_LINUX_AARCH64
+          - platform: macos-aarch64
+            os: macos-15
+            checksum_env: SPC_SHA256_MACOS_AARCH64
+    defaults:
+      run:
+        shell: bash
+    env:
+      GH_TOKEN: ${{ github.token }}
+      # spc resolves source versions through the GitHub API; unauthenticated calls hit rate limits.
+      GITHUB_TOKEN: ${{ github.token }}
+    steps:
+      - name: Download and verify spc ${{ env.SPC_VERSION }}
+        run: |
+          set -euo pipefail
+          mkdir "$RUNNER_TEMP/spc" && cd "$RUNNER_TEMP/spc"
+          asset="spc-${{ matrix.platform }}.tar.gz"
+          gh release download "$SPC_VERSION" -R crazywhalecc/static-php-cli -p "$asset"
+          echo "${!CHECKSUM}  $asset" | shasum -a 256 -c -
+          tar xzf "$asset"
+          chmod +x spc
+          ./spc --version
+        env:
+          CHECKSUM: ${{ matrix.checksum_env }}
+      # Both steps download from the network; retry them a bounded number of times.
+      - name: Doctor
+        working-directory: ${{ runner.temp }}/spc
+        run: for attempt in 1 2 3; do ./spc doctor --auto-fix && exit 0; sleep $((attempt * 20)); done; exit 1
+      - name: Download PHP ${{ env.PHP_VERSION }} and library sources
+        working-directory: ${{ runner.temp }}/spc
+        run: |
+          for attempt in 1 2 3; do
+            ./spc download --with-php="$PHP_VERSION" --for-extensions="$SPC_EXTENSIONS" --prefer-pre-built && exit 0
+            sleep $((attempt * 20))
+          done
+          exit 1
+      - name: Build CLI
+        working-directory: ${{ runner.temp }}/spc
+        run: ./spc build "$SPC_EXTENSIONS" --build-cli
+      - name: Check the build
+        working-directory: ${{ runner.temp }}/spc
+        run: |
+          set -euo pipefail
+          php=buildroot/bin/php
+          version=$("$php" -n -r 'echo PHP_VERSION;')
+          [ "$version" = "$PHP_VERSION" ] || { echo "Built PHP $version, expected $PHP_VERSION" >&2; exit 1; }
+          if [ "$(uname -s)" = Darwin ]; then
+            otool -L "$php"
+            # Only libraries that every macOS installation ships (libSystem, libc++, libresolv).
+            if otool -L "$php" | tail -n +2 | grep -vE '^[[:space:]]+/usr/lib/'; then
+              echo "runtime/php links a library outside /usr/lib" >&2; exit 1
+            fi
+          else
+            linkage=$(file "$php")
+            echo "$linkage"
+            [[ "$linkage" == *"static-pie linked"* || "$linkage" == *"statically linked"* ]] \
+              || { echo "runtime/php is dynamically linked" >&2; exit 1; }
+          fi
+          mkdir -p "$RUNNER_TEMP/out"
+          cp "$php" "$RUNNER_TEMP/out/php"
+          { echo "spc $SPC_VERSION, PHP $version, ${{ matrix.platform }}"; shasum -a 256 "$php"; } | tee -a "$GITHUB_STEP_SUMMARY"
+      - name: Runtime licences
+        working-directory: ${{ runner.temp }}/spc
+        run: |
+          set -euo pipefail
+          out="$RUNNER_TEMP/out/licenses"
+          ./spc dump-license --for-extensions="$SPC_EXTENSIONS" --for-libs=libiconv,icu,zlib,openssl,sqlite --dump-dir="$out"
+          # spc 3.0.0 does not dump these from prebuilt packages; take them from the extracted sources.
+          for component in icu zlib; do
+            [ -f "source/$component/LICENSE" ] && cp "source/$component/LICENSE" "$out/${component}_LICENSE.txt"
+          done
+          [ -d source/sqlite ] && printf '%s\n' 'SQLite is in the public domain (https://sqlite.org/copyright.html).' >"$out/sqlite_PUBLIC_DOMAIN.txt"
+          # Linux builds link musl and zig's compiler-rt; spc does not dump the toolchain's licences.
+          if [ "$(uname -s)" = Linux ]; then
+            musl=$(find . -path '*/libc/musl/COPYRIGHT' -print -quit)
+            zig=$(find . -name LICENSE -path '*zig*' -maxdepth 4 -print -quit)
+            [ -n "$musl" ] && [ -n "$zig" ] || { echo "musl or zig licence not found" >&2; exit 1; }
+            cp "$musl" "$out/musl_COPYRIGHT.txt"
+            cp "$zig" "$out/zig_LICENSE.txt"
+          fi
+          ls "$out"
+          missing=""
+          for component in php-src openssl libiconv icu zlib sqlite; do
+            ls "$out" | grep -q "^$component" || missing="$missing $component"
+          done
+          if [ -n "$missing" ]; then
+            echo "No licence for:$missing" >&2
+            cat "$out/SUMMARY.json" || true
+            find . -maxdepth 7 \( -iname '*licen*' -o -iname 'copying*' -o -iname 'notice*' \) -not -path './spc*' | head -200
+            exit 1
+          fi
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: runtime-${{ matrix.platform }}
+          path: ${{ runner.temp }}/out
+          if-no-files-found: error
+
+  parity-reference:
+    name: PHPStan parity reference (Composer install)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          ref: ${{ inputs.tag || '' }}
+          persist-credentials: false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          repository: ${{ env.PARITY_REPOSITORY }}
+          ref: ${{ env.PARITY_REF }}
+          path: parity-project
+          persist-credentials: false
+      - uses: shivammathur/setup-php@eb7c497e18156a6bbabfef1d3a82760b9eda3962 # v2
+        with:
+          php-version: '8.4'
+          coverage: none
+          tools: none
+      - name: Install agent-loop (no dev) and the analysed project
+        run: |
+          set -euo pipefail
+          composer install --no-dev --classmap-authoritative --no-progress --no-interaction
+          composer install --no-progress --no-interaction --working-dir=parity-project
+          rm -rf parity-project/.git
+      - name: Build the reference map with the Composer install
+        run: |
+          set -euo pipefail
+          # Copy first, so the archived project carries no map and no PHPStan cache.
+          cp -R parity-project "$RUNNER_TEMP/reference-project"
+          cd "$RUNNER_TEMP/reference-project"
+          git init -q && git add -A && git -c user.email=ci@example.invalid -c user.name=ci commit -qm fixture
+          php "$GITHUB_WORKSPACE/bin/agent-loop" map build --format=json >/dev/null
+          mkdir -p "$RUNNER_TEMP/parity"
+          cp .agent-loop/map/php-symbols.json "$RUNNER_TEMP/parity/reference-php-symbols.json"
+          php -r '$m = json_decode(file_get_contents($argv[1]), true); echo $m["backend"], " ", $m["fingerprint"]["phpstan_version"] ?? "none", "\n";' \
+            "$RUNNER_TEMP/parity/reference-php-symbols.json" | tee -a "$GITHUB_STEP_SUMMARY"
+      - name: Archive the project
+        run: |
+          set -euo pipefail
+          (cd parity-project && git init -q && git add -A && git -c user.email=ci@example.invalid -c user.name=ci commit -qm fixture)
+          tar czf "$RUNNER_TEMP/parity/project.tar.gz" parity-project
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: parity
+          path: ${{ runner.temp }}/parity
+          if-no-files-found: error
+
+  notices:
+    name: Third-party notices
+    needs: [runtime]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          ref: ${{ inputs.tag || '' }}
+          persist-credentials: false
+      - uses: shivammathur/setup-php@eb7c497e18156a6bbabfef1d3a82760b9eda3962 # v2
+        with:
+          php-version: '8.4'
+          coverage: none
+          tools: none
+      - uses: actions/download-artifact@v4
+        with:
+          name: runtime-linux-x86_64
+          path: ${{ runner.temp }}/runtime
+      - name: Write THIRD_PARTY_NOTICES.md
+        run: |
+          set -euo pipefail
+          composer install --no-dev --classmap-authoritative --no-progress --no-interaction
+          mkdir -p "$RUNNER_TEMP/notices"
+          php tools/standalone/third-party-notices.php "$PWD" "$RUNNER_TEMP/runtime/licenses" "$RUNNER_TEMP/notices/THIRD_PARTY_NOTICES.md"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: notices
+          path: ${{ runner.temp }}/notices/THIRD_PARTY_NOTICES.md
+          if-no-files-found: error
+
+  package:
+    name: Package and accept (${{ matrix.platform }})
+    needs: [phar, runtime, parity-reference, notices]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - platform: linux-x86_64
+            os: ubuntu-24.04
+          - platform: linux-aarch64
+            os: ubuntu-24.04-arm
+          - platform: macos-aarch64
+            os: macos-15
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          ref: ${{ inputs.tag || '' }}
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          name: phar
+          path: ${{ runner.temp }}/phar
+      - uses: actions/download-artifact@v4
+        with:
+          name: runtime-${{ matrix.platform }}
+          path: ${{ runner.temp }}/runtime
+      - uses: actions/download-artifact@v4
+        with:
+          name: notices
+          path: ${{ runner.temp }}/notices
+      - uses: actions/download-artifact@v4
+        with:
+          name: parity
+          path: ${{ runner.temp }}/parity
+      - name: Assemble archive
+        env:
+          RELEASE_VERSION: ${{ inputs.tag || (startsWith(github.ref, 'refs/tags/') && github.ref_name) || '' }}
+        run: |
+          set -euo pipefail
+          version="${RELEASE_VERSION:-dev-${GITHUB_SHA:0:12}}"
+          dist="$RUNNER_TEMP/dist/agent-loop"
+          mkdir -p "$dist/runtime"
+          cp tools/standalone/agent-loop "$dist/agent-loop"
+          cp "$RUNNER_TEMP/phar/agent-loop.phar" "$dist/agent-loop.phar"
+          cp "$RUNNER_TEMP/runtime/php" "$dist/runtime/php"
+          # PHP reads php.ini next to its binary. The launcher (-n) and lint (-n -l) ignore it;
+          # PHPStan, started without -n, reads it. The static runtime cannot load extensions, and
+          # PHPStan only restarts to load its turbo extension in a process that can fork: the
+          # failed load prints a startup warning into PHPStan's JSON report.
+          printf '%s\n' '; Settings for PHP child processes agent-loop starts without -n (PHPStan).' \
+            '; The static runtime cannot load extensions; without pcntl_fork PHPStan does not' \
+            '; restart itself to load its turbo extension.' \
+            'disable_functions = pcntl_fork' > "$dist/runtime/php.ini"
+          cp LICENSE "$dist/LICENSE"
+          cp "$RUNNER_TEMP/notices/THIRD_PARTY_NOTICES.md" "$dist/THIRD_PARTY_NOTICES.md"
+          chmod 0755 "$dist/agent-loop" "$dist/runtime/php"
+          chmod 0644 "$dist/agent-loop.phar" "$dist/runtime/php.ini" "$dist/LICENSE" "$dist/THIRD_PARTY_NOTICES.md"
+          mkdir -p "$RUNNER_TEMP/archive"
+          archive="agent-loop-$version-${{ matrix.platform }}.tar.gz"
+          tar -C "$RUNNER_TEMP/dist" -czf "$RUNNER_TEMP/archive/$archive" agent-loop
+          (cd "$RUNNER_TEMP/archive" && shasum -a 256 "$archive" | tee -a "$GITHUB_STEP_SUMMARY")
+          echo "ARCHIVE=$RUNNER_TEMP/archive/$archive" >> "$GITHUB_ENV"
+      - name: Unpack the archive for acceptance
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/accept"
+          tar -C "$RUNNER_TEMP/accept" -xzf "$ARCHIVE"
+          tar -C "$RUNNER_TEMP/accept" -xzf "$RUNNER_TEMP/parity/project.tar.gz"
+          cp "$RUNNER_TEMP/parity/reference-php-symbols.json" "$RUNNER_TEMP/accept/"
+          cp -R tools/standalone "$RUNNER_TEMP/accept/tools"
+      - name: Acceptance in a container without PHP or Composer
+        if: runner.os == 'Linux'
+        run: |
+          docker run --rm -v "$RUNNER_TEMP/accept:/accept" debian:bookworm-slim bash -euo pipefail -c '
+            apt-get update -qq
+            apt-get install -qq -y --no-install-recommends git ca-certificates >/dev/null
+            ACCEPTANCE_PATH_DIR=/usr/local/bin /accept/tools/acceptance.sh /accept/agent-loop /accept/parity-project /accept/reference-php-symbols.json'
+      - name: Acceptance without PHP or Composer on PATH
+        if: runner.os == 'macOS'
+        run: |
+          env -i HOME="$HOME" TMPDIR="$RUNNER_TEMP" PATH=/usr/bin:/bin:/usr/sbin:/sbin \
+            bash "$RUNNER_TEMP/accept/tools/acceptance.sh" "$RUNNER_TEMP/accept/agent-loop" \
+            "$RUNNER_TEMP/accept/parity-project" "$RUNNER_TEMP/accept/reference-php-symbols.json"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: archive-${{ matrix.platform }}
+          path: ${{ env.ARCHIVE }}
+          if-no-files-found: error
+
+  publish:
+    name: Publish release assets
+    needs: [package]
+    if: ${{ startsWith(github.ref, 'refs/tags/') || inputs.tag != '' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: write
+      id-token: write
+      attestations: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      TAG: ${{ inputs.tag || github.ref_name }}
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: archive-*
+          merge-multiple: true
+          path: ${{ runner.temp }}/release
+      - name: Checksums
+        working-directory: ${{ runner.temp }}/release
+        run: |
+          set -euo pipefail
+          sha256sum agent-loop-*.tar.gz > SHA256SUMS
+          cat SHA256SUMS | tee -a "$GITHUB_STEP_SUMMARY"
+          [ "$(wc -l < SHA256SUMS)" -eq 3 ] || { echo "Expected three archives" >&2; exit 1; }
+      - uses: actions/attest-build-provenance@v3
+        with:
+          subject-path: ${{ runner.temp }}/release/agent-loop-*.tar.gz
+      - name: Upload to the GitHub release
+        working-directory: ${{ runner.temp }}/release
+        run: |
+          set -euo pipefail
+          if ! gh release view "$TAG" -R "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            gh release create "$TAG" -R "$GITHUB_REPOSITORY" --verify-tag --title "agent-loop $TAG" \
+              --notes "See CHANGELOG.md. Standalone archives: docs/standalone.md."
+          fi
+          gh release upload "$TAG" -R "$GITHUB_REPOSITORY" --clobber agent-loop-*.tar.gz SHA256SUMS
