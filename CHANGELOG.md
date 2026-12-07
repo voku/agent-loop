@@ -6,6 +6,8 @@
 
 ### Added
 
+- `setup wizard` lists on each question the answer actions it accepts (#1531, for voku/agent-ui#243). Every question in `inspect()` and `--answers` output now has `allowed_actions`, in the order `keep`, `recommended`, `change`, `skip`: `keep` only with a current value, `recommended` unless the question is required and its default is empty, `change` always, `skip` only for an optional question. One owner rule decides this. The `--next` step's `actions` list the same ids with their value and effect, and an answer with any other action is refused with the same message as before. `allowed_actions` says which actions exist, not whether a value or the section the answers produce is valid. No question changed, so the schema version stays 5.
+
 - PR CI now fails when integrating the branch into its target would drop target work (#1533). `tools/verify-merge-scope.php` simulates the merge with `git merge-tree` and compares the paths it changes with the paths the branch's own non-merge commits changed. A path outside them that goes back to an earlier target version, or is deleted, fails the check, as the reverted files of #1497 would have; one with new content (a deliberate adaptation inside a merge) is listed for review. It cannot see a merge that drops part of a file the branch also changed.
 
 ### Fixed
