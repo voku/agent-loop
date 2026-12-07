@@ -110,6 +110,24 @@ final readonly class TaskContract
         return $this->scopeExtension['coverage_claims'] ?? [];
     }
 
+    /**
+     * The tags a revision keeps when it does not restate them: all of them, except the fast-path tags of a
+     * `quick` task. Re-planning is how a fast-path task escalates to a standard Contract, so it must leave the
+     * micro-task ceilings behind (#1296); an explicit fast_path tag on the new revision keeps the fast path.
+     * `workflow plan --supersede` and TaskContractStore::reviseKeeping() share this rule.
+     *
+     * @param list<string> $tags
+     * @return list<string>
+     */
+    public static function tagsKeptOnRevision(array $tags): array
+    {
+        if (!in_array('fast_path', $tags, true)) {
+            return $tags;
+        }
+
+        return array_values(array_diff($tags, self::FAST_PATH_TAGS));
+    }
+
     /** Whether a human retired this rejected revision; a retired revision cannot be re-planned. */
     public function isRetired(): bool
     {
