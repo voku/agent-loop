@@ -1225,18 +1225,22 @@ final readonly class WorkflowPipelineCommand
             }
         }
 
+        $status = $this->transitionStatus($projection, $recoveryCandidate !== null || $driftHostWork !== null);
         $payload = [
             "schema_version" => "1.0",
             "command" => "pipeline",
             "task_id" => $taskId,
             "profile" => $projection->profile->value,
-            "status" => $this->transitionStatus($projection, $recoveryCandidate !== null || $driftHostWork !== null),
+            "status" => $status,
             "complete" => $isComplete,
             "current_stage" => $currentStage,
             "attempt" => $projection->currentAttempt,
             "attention" => $projection->attention?->toArray(),
             "next_action" => $nextAction,
             "next_action_kind" => $nextActionKind,
+            // #1481: the same owner value `pipeline status` reports for this state, so a host
+            // driving run/submit/recover sees that commits are denied without a status call.
+            "commit_authority" => CommitAuthority::forPipelineState($status, false)->toArray($taskId, $plan->runId),
         ];
 
         $state = (new ExecutionStateStore($this->rootPath))->find($taskId);
