@@ -16,7 +16,7 @@ use voku\AgentLoop\Presentation\Mermaid\MermaidRendererBundle;
  */
 final class VisualBundleTest extends TestCase
 {
-    private const string PINNED_SHA256 = 'cffdeb93adb113bdef40ef1ebcb1505dd943670059131f7da569bac9217ba1d2';
+    private const string PINNED_SHA256 = '10e95b7c7428b26e968eb8ba136e0771e395f6506b1bd34743f41efc6801bdba';
 
     public function testBundleMatchesThePinAndItsManifest(): void
     {
@@ -59,7 +59,8 @@ final class VisualBundleTest extends TestCase
         self::assertStringNotContainsStringIgnoringCase('</script', $javascript);
         // The library's SVG carries a font @import; the exposed svg() strips it, and the page CSP blocks any fetch anyway.
         self::assertStringContainsString('globalThis.AgentLoopMermaid=Object.freeze({svg(', $javascript);
-        self::assertMatchesRegularExpression('/svg\(g,v\)\{return \w+\(g,v\)\.replace\(\w+,""\)\}/', $javascript);
+        // The minifier renames the parameters on every esbuild update; only their forwarding is the contract.
+        self::assertMatchesRegularExpression('/svg\((\w+),(\w+)\)\{return \w+\(\1,\2\)\.replace\(\w+,""\)\}/', $javascript);
     }
 
     public function testModifiedBundleIsRefused(): void
