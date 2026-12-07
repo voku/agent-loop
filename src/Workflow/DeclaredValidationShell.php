@@ -5,12 +5,16 @@ declare(strict_types=1);
 namespace voku\AgentLoop\Workflow;
 
 use RuntimeException;
+use voku\AgentLoop\Process\GitLocationEnvironment;
 
 /**
  * Executes one already-approved Contract validation command through the shell and observes its exit code.
  *
  * Shared by finish-owned validation (project checkout) and the deterministic verify stage (governed candidate
  * workspace) so both observe a declared command the same way.
+ *
+ * The command runs without inherited Git location variables, so a git it calls acts on the repository of its working
+ * directory, not on one an outer hook or tool named (#1487).
  */
 final readonly class DeclaredValidationShell
 {
@@ -32,6 +36,7 @@ final readonly class DeclaredValidationShell
             ],
             $pipes,
             $workingDirectory,
+            GitLocationEnvironment::withoutRepositoryLocation(),
         );
         if (!is_resource($process)) {
             throw new RuntimeException('Unable to execute declared validation command: ' . $command);

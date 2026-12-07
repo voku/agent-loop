@@ -78,6 +78,57 @@ final class HumanReviewDiffCollectorTest extends TestCase
         self::assertStringNotContainsString('generated', $diff->patch);
     }
 
+    public function testAnInheritedGitLocationCannotRedirectTheDiffToAnotherRepository(): void
+    {
+        if (!$this->gitAvailable()) {
+            self::markTestSkipped('Git is required for review-diff integration coverage.');
+        }
+
+        $root = $this->tempDir();
+        $this->git($root, ['init']);
+        $this->git($root, ['config', 'user.email', 'review@example.test']);
+        $this->git($root, ['config', 'user.name', 'Review Test']);
+        file_put_contents($root . '/README.md', "before\n");
+        $this->git($root, ['add', 'README.md']);
+        $this->git($root, ['commit', '-m', 'base']);
+        $base = trim($this->git($root, ['rev-parse', 'HEAD']));
+        file_put_contents($root . '/README.md', "reviewed change\n");
+        // An outer hook or tool exports the location of another repository that also holds the base commit.
+        $other = $this->tempDir();
+        $this->git($other, ['clone', '-q', $root, '.']);
+        file_put_contents($other . '/README.md', "other repository change\n");
+
+        $contract = new TaskContract(
+            taskId: 'REVIEW-ENV',
+            goal: 'Review the working directory.',
+            scope: ['README.md'],
+            nonGoals: [],
+            validation: ['composer test'],
+            status: TaskContract::APPROVED,
+            revision: 1,
+            createdAt: '2026-08-20T20:00:00+00:00',
+            updatedAt: '2026-08-20T20:00:00+00:00',
+            path: $root . '/contract.json',
+            plannedBy: 'planner',
+            baseCommit: $base,
+            approvedBy: 'reviewer',
+            approvedAt: '2026-08-20T20:00:00+00:00',
+        );
+
+        putenv('GIT_DIR=' . $other . '/.git');
+        putenv('GIT_WORK_TREE=' . $other);
+        try {
+            $diff = (new HumanReviewDiffCollector($root))->collect($contract);
+        } finally {
+            putenv('GIT_DIR');
+            putenv('GIT_WORK_TREE');
+        }
+
+        self::assertTrue($diff->available, $diff->unavailableReason ?? 'diff unavailable');
+        self::assertStringContainsString('reviewed change', $diff->patch);
+        self::assertStringNotContainsString('other repository change', $diff->patch);
+    }
+
     public function testExplicitStateRootScopeRemainsReviewable(): void
     {
         if (!$this->gitAvailable()) {

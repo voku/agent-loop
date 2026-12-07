@@ -75,4 +75,33 @@ final class DeclaredValidationShellTest extends TestCase
             sys_get_temp_dir(),
         );
     }
+
+    public function testAnInheritedGitLocationCannotRedirectGitInTheCommand(): void
+    {
+        exec('git --version', $ignored, $gitExit);
+        if ($gitExit !== 0) {
+            self::markTestSkipped('Git is required.');
+        }
+        $base = sys_get_temp_dir() . '/agent-loop-shell-git-' . bin2hex(random_bytes(6));
+        $work = $base . '/work';
+        $other = $base . '/other';
+        mkdir($work, 0o775, true);
+        mkdir($other, 0o775, true);
+        exec('env -u GIT_DIR -u GIT_WORK_TREE git -C ' . escapeshellarg($work) . ' init -q 2>&1');
+        exec('env -u GIT_DIR -u GIT_WORK_TREE git -C ' . escapeshellarg($other) . ' init -q 2>&1');
+
+        $expected = realpath($work);
+        putenv('GIT_DIR=' . $other . '/.git');
+        putenv('GIT_WORK_TREE=' . $other);
+        try {
+            $result = (new DeclaredValidationShell())->executeDeclaredValidationShell('git rev-parse --show-toplevel', $work);
+        } finally {
+            putenv('GIT_DIR');
+            putenv('GIT_WORK_TREE');
+            exec('rm -rf ' . escapeshellarg($base));
+        }
+
+        self::assertSame(0, $result['exitCode'], $result['output']);
+        self::assertSame($expected, $result['output'], 'git acts on the working directory, not on the inherited GIT_DIR');
+    }
 }
