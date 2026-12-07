@@ -500,8 +500,18 @@ final readonly class WorkflowRunPreparer
                     $contract->baseCommit,
                 );
             }
-            // A closed Session (dropped by an earlier plan command, or done) is not reopened for the
-            // continuation: the Run is replaced in a new Session, as before #1263.
+            $closed = $sessions->load($sessionsRoot, $currentRun->sessionId);
+            if ($closed->status === SessionStatus::DONE) {
+                // #1358: a Session closed as done (a host finished or switched) carries strictly more than
+                // a lost one, which is rehydrated above, so the open Run continues in it. reopen() refuses
+                // while another open Session exists for the task.
+                return $sessions->reopen(
+                    $closed,
+                    sprintf('Governed Run %s continues under a carried revision after its Session was closed.', $currentRun->runId),
+                );
+            }
+            // A Session dropped by an earlier plan command is not reopened for the continuation: the drop
+            // was a deliberate supersession, so the Run is replaced in a new Session, as before #1263.
         }
         if ($currentRun !== null) {
             if ($currentRun->contractRevision >= $contract->revision) {

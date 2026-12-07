@@ -23,6 +23,7 @@ use voku\AgentLoop\Workflow\TaskContract;
 use voku\AgentLoop\Workflow\TaskContractStore;
 use voku\AgentLoop\Workflow\WorkflowLearningRoot;
 use voku\AgentSession\Session;
+use voku\AgentSession\SessionStatus;
 use voku\AgentSession\SessionStore;
 
 final class GovernedRunStore
@@ -131,7 +132,7 @@ final class GovernedRunStore
      * Whether `$contract` only carries the human approval of the task's current governed Run, so that prepare()
      * continues that Run instead of replacing it when the Run keeps its Session. See carriedContinuation();
      * false when no Run exists or `$contract` is not newer than it. This does not read the Session: a Run whose
-     * Session is closed (done or dropped) is still replaced, so callers check the Session themselves.
+     * Session was dropped is still replaced, so callers check the Session themselves.
      *
      * @throws RuntimeException when `$contract` only carries an approval and may not succeed the Run
      */
@@ -179,7 +180,7 @@ final class GovernedRunStore
      * its Learning decision (it stays bound to the Run's revision). While the Run keeps its Session, a carried
      * revision is also refused when the kept execution plan no longer fits it: a plan not bound to the Run, an
      * execution profile selected for the carried revision other than the plan's, or a recorded but unapplied
-     * resolution of its pending Attention. A Run whose Session is closed (done or dropped) is replaced instead.
+     * resolution of its pending Attention. A Run whose Session was dropped is replaced instead.
      *
      * @param list<TaskContract> $revisions the task's earlier revisions, from the Run's human-approved one on
      *
@@ -198,8 +199,9 @@ final class GovernedRunStore
     }
 
     /**
-     * Whether preparing a successor keeps the Run's Session (open, or pruned and rehydrated) and so continues
-     * the Run with its execution plan, instead of replacing the Run in a new Session (a closed Session).
+     * Whether preparing a successor keeps the Run's Session (open, done and reopened, or pruned and rehydrated)
+     * and so continues the Run with its execution plan, instead of replacing the Run in a new Session (a Session
+     * dropped by an earlier plan command, #1358).
      */
     private function keepsSession(GovernedRun $run): bool
     {
@@ -208,12 +210,12 @@ final class GovernedRunStore
 
         return !is_dir($root)
             || !$sessions->exists($root, $run->sessionId)
-            || !$sessions->load($root, $run->sessionId)->status->isClosed();
+            || $sessions->load($root, $run->sessionId)->status !== SessionStatus::DROPPED;
     }
 
     /**
      * Refuse a continuation that would keep an execution plan the carried revision no longer matches. Only a
-     * continued Run keeps its plan; a Run replaced because its Session is closed (done or dropped) gets a new plan, so these
+     * continued Run keeps its plan; a Run replaced because its Session was dropped gets a new plan, so these
      * checks never stop that replacement.
      *
      * @throws RuntimeException

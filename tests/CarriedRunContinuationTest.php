@@ -827,6 +827,68 @@ final class CarriedRunContinuationTest extends TestCase
         self::assertSame($before->sessionId, (new SessionStore())->activeForTask($this->sessionsRoot(), self::TASK)?->id);
     }
 
+    /**
+     * #1358: a host that finished or switched closed the Session as done while the Run was mid-pipeline. A fresh
+     * host entering the carried revision continues the same Run at its stage in the reopened Session.
+     */
+    public function testADoneSessionIsReopenedAndThePartiallyCompletedRunContinues(): void
+    {
+        $before = $this->enteredAtBuild();
+        $planDigest = (new ExecutionPlanStore($this->root))->load(self::TASK)->digest();
+        $this->planJson('--add-scope', 'tests/FooTest.php');
+        $this->closeSessionAsDone($before);
+
+        self::assertSame('continued', $this->enterJson()['run_transition']);
+
+        $after = $this->governedRun();
+        self::assertSame($before->runId, $after->runId);
+        self::assertSame($before->sessionId, $after->sessionId);
+        self::assertSame(2, $after->contractRevision);
+        self::assertSame($before->sessionId, (new SessionStore())->activeForTask($this->sessionsRoot(), self::TASK)?->id);
+        self::assertSame($planDigest, (new ExecutionPlanStore($this->root))->load(self::TASK)->digest());
+        $state = $this->state();
+        self::assertSame('build', $state->currentStageId);
+        self::assertSame(['investigate'], array_map(static fn ($accepted): string => $accepted->result->stageId, $state->history));
+    }
+
+    /** #1358: a done Session keeps the Run's plan, so the kept-plan refusals apply to it as to an open one. */
+    public function testADoneSessionKeepsTheKeptPlanRefusals(): void
+    {
+        $before = $this->enteredAtBuild();
+        $this->planJson('--add-scope', 'tests/FooTest.php');
+        $this->closeSessionAsDone($before);
+        $this->unbindExecutionPlan();
+
+        $this->assertRefusedWithoutChangingTheRun('its execution plan is not bound to the Run');
+        self::assertSame(SessionStatus::DONE, (new SessionStore())->load($this->sessionsRoot(), $before->sessionId)->status);
+    }
+
+    /** #1358: a done Session never reopens a closed Run for a carried successor. */
+    public function testAClosedRunWithADoneSessionStillRefusesTheCarriedSuccessor(): void
+    {
+        $run = $this->enteredAtBuild();
+        $contracts = new TaskContractStore($this->root);
+        $contract = $contracts->load(self::TASK);
+        $receipts = new RunVerificationReceiptStore($this->root);
+        $receipts->record(
+            $run,
+            $contract,
+            (new SessionStore())->load($this->sessionsRoot(), $run->sessionId),
+            ImplementationSnapshot::capture($this->root, $contract)->digest,
+            'satisfied',
+            [['command' => 'php -l src/Foo.php', 'status' => 'passed', 'exit_code' => 0, 'executed_at' => '2026-11-29T09:00:00+00:00', 'recorded_by' => 'fixture', 'duration_ms' => 10]],
+        );
+        // Hide the receipt while the carry is planned: a closed Run refuses the carry itself.
+        $receipt = $receipts->path(self::TASK);
+        rename($receipt, $receipt . '.hidden');
+        $this->planJson('--add-scope', 'tests/FooTest.php');
+        rename($receipt . '.hidden', $receipt);
+        $this->closeSessionAsDone($run);
+
+        $this->assertRefusedWithoutChangingTheRun('has been closed');
+        self::assertSame(SessionStatus::DONE, (new SessionStore())->load($this->sessionsRoot(), $run->sessionId)->status);
+    }
+
     /** Owner choice (a): a dropped Session, as the plan command left it before #1263, means a replacement Run. */
     public function testADroppedSessionReplacesTheRunAsBefore(): void
     {
@@ -1332,6 +1394,12 @@ final class CarriedRunContinuationTest extends TestCase
         self::assertNotNull($this->state()->attention, 'recording the resolution applied it');
 
         return $attention->id;
+    }
+
+    private function closeSessionAsDone(GovernedRun $run): void
+    {
+        $sessions = new SessionStore();
+        $sessions->setStatus($sessions->load($this->sessionsRoot(), $run->sessionId), SessionStatus::DONE);
     }
 
     private function dropSession(GovernedRun $run): void
