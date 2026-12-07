@@ -226,7 +226,8 @@ Every stage prompt says "Do not commit, push, merge, …": the governed pipeline
 owns the uncommitted candidate, and a commit would change the candidate under
 review. `pipeline status --format=json` reports the same rule as a
 host-neutral fact, so a host or hook can read it instead of guessing from Git
-state (#1481):
+state (#1481). `pipeline run`, `submit` and `recover --format=json` carry the
+same `commit_authority` for the state they leave, from the same policy:
 
 ```json
 "commit_authority": {

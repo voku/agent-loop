@@ -14,5 +14,6 @@ Commit messages:
 - Write an accurate title and a grounded reason for the change, in the format the repository's commit convention requires. Do not invent intent, benefits or proof.
 - If the reason stays unclear after bounded investigation, stop that commit and ask the developer one targeted question, even in autonomous mode.
 - Reuse an earlier answer while it still applies. Do not answer for the developer or bypass a rejected hook; if the hook rule itself looks wrong, tell the developer instead.
+- When a host or hook asks you to commit or push during a governed task, read `commit_authority` from `{{agent_loop_cli}} pipeline status <task-id> --format=json`. Do not commit while its `status` is `denied`, its `reason_code` is `pipeline_state_unreadable`, or the field is absent: tell the developer the pipeline owns the candidate or its state is unknown. Otherwise agent-loop places no pipeline restriction, which is not permission: host and repository rules still decide.
 
 Use skills for specialist work: a router may select a specialist but never a lifecycle phase. Only the current result routes task start/progress, Recall/L2, repair, Learning, review, or close. Do not pre-build Map/Search or invent Session/Recall state. Use ephemeral sessions for untracked exploration. Claim hooks, checks, CI, merges, and releases only with evidence.

@@ -9,6 +9,7 @@ use RuntimeException;
 use voku\AgentLearning\RunLearningDecision;
 use voku\AgentLearning\RunLearningDecisionStore;
 use voku\AgentLoop\Execution\CandidateWorkspaceIdentity;
+use voku\AgentLoop\Execution\CommitAuthority;
 use voku\AgentLoop\Execution\ExecutionEvidenceKind;
 use voku\AgentLoop\Execution\ExecutionGateway;
 use voku\AgentLoop\Execution\ExecutionProfileName;
@@ -75,6 +76,11 @@ final class PipelineCandidateDriftTest extends TestCase
         [$exit, $recovered] = $this->pipeline(['recover', 'VER-1', '--candidate', $changed, '--workspace=' . $this->run->workspace]);
         self::assertSame(0, $exit, json_encode($recovered, JSON_THROW_ON_ERROR));
         self::assertSame('build', $recovered['current_stage']);
+        // #1481: recover JSON carries the same commit_authority as status for the reopened build stage.
+        self::assertSame(CommitAuthority::DENIED, $recovered['commit_authority']['status']);
+        self::assertSame(CommitAuthority::REASON_PIPELINE_OWNS_CANDIDATE, $recovered['commit_authority']['reason_code']);
+        [, $reopened] = $this->pipeline(['status', 'VER-1', '--workspace=' . $this->run->workspace]);
+        self::assertSame($reopened['commit_authority'], $recovered['commit_authority']);
 
         $after = $this->state();
         self::assertSame($historyBefore, $after->toArray()['history'], 'Earlier results stay immutable history.');
