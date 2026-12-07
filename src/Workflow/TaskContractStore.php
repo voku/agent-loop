@@ -211,6 +211,72 @@ final class TaskContractStore
     }
 
     /**
+     * Revise a Contract while keeping what the caller does not restate, by the rules of
+     * `workflow plan --supersede`, so an embedding host (agent-ui) that edits only the plan fields
+     * cannot drop the rest. The current revision is read under the same mutation lock that writes the
+     * new one. A null $nonGoals or $acceptanceCriteria keeps the current list. The new revision always
+     * keeps the tags (without a `quick` task's fast-path tags, see TaskContract::tagsKeptOnRevision()),
+     * behaviour anchors, operating prompts, base commit, pre-review list and surfaces, and each acceptance
+     * observation whose criterion and validation commands are all still part of it (GH-1546).
+     * Re-planning authority is checked as in revise().
+     *
+     * @param list<string> $scope
+     * @param list<string> $validation
+     * @param ?list<string> $nonGoals
+     * @param ?list<string> $acceptanceCriteria
+     */
+    public function reviseKeeping(
+        string $taskId,
+        string $goal,
+        array $scope,
+        array $validation,
+        string $plannedBy,
+        ?array $nonGoals = null,
+        ?array $acceptanceCriteria = null,
+        ?int $replanRejectedRevision = null,
+    ): TaskContract {
+        return $this->withMutationLock($taskId, function () use (
+            $taskId,
+            $goal,
+            $scope,
+            $validation,
+            $plannedBy,
+            $nonGoals,
+            $acceptanceCriteria,
+            $replanRejectedRevision,
+        ): TaskContract {
+            $current = $this->load($taskId);
+            $acceptanceCriteria ??= $current->acceptanceCriteria;
+            $keptCriteria = $this->normalizedLines($acceptanceCriteria);
+            $keptValidation = $this->normalizedLines($validation);
+            $observations = array_values(array_filter(
+                $current->acceptanceObservations,
+                static fn (array $observation): bool => in_array(trim($observation['acceptance']), $keptCriteria, true)
+                    && array_diff(array_map('trim', $observation['validations']), $keptValidation) === [],
+            ));
+
+            return $this->revise(
+                $taskId,
+                $goal,
+                $scope,
+                $nonGoals ?? $current->nonGoals,
+                $validation,
+                $plannedBy,
+                $current->baseCommit,
+                TaskContract::tagsKeptOnRevision($current->tags),
+                $current->behaviorAnchors,
+                $current->operatingPromptManifest,
+                $current->operatingPrompts,
+                $acceptanceCriteria,
+                $observations,
+                $replanRejectedRevision,
+                $current->preReviewValidation,
+                $current->surfaces,
+            );
+        });
+    }
+
+    /**
      * A rejection (unlike a change request) declines the work, so the next revision may
      * only be planned when the caller passes the exact rejected revision as the explicit
      * re-planning decision. Checked under the mutation lock; a stale or mismatched
