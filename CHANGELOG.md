@@ -1,5 +1,11 @@
 ## [Unreleased]
 
+### Fixed
+
+- When a candidate worktree changed paths outside the approved scope, the `--add-scope` hint in `pipeline status`, `pipeline run` and the close gate now names each path exactly, also a path that contains `, ` (#1237). `ExecutionGateway::observeCandidateDrift()` returns those paths as a list next to the display text, instead of the hint splitting the joined text again.
+
+## [0.21.15] - 2026-12-07
+
 ### Changed
 
 - An open governed Run now continues across a host switch when its Session was closed as `done` (#1358). A carried focused-test revision reopens that Session and continues the same Run, as a pruned Session is already rehydrated; before, the Run was replaced. The kept-plan refusals now apply to a done Session too. A Session dropped by an earlier `workflow plan` still means a replacement Run, and a closed or retired Run and a different open Session still refuse.
@@ -11,7 +17,6 @@
 
 ### Fixed
 
-- When a candidate worktree changed paths outside the approved scope, the `--add-scope` hint in `pipeline status`, `pipeline run` and the close gate now names each path exactly, also a path that contains `, ` (#1237). `ExecutionGateway::observeCandidateDrift()` returns those paths as a list next to the display text, instead of the hint splitting the joined text again.
 - Package resources resolve inside a PHAR: `PathResolver` treats `phar://` paths as absolute, so `install-assets --with-hooks` installs the Claude hooks from `agent-loop.phar` instead of reporting none.
 - When a repository has no CLI of its own (`vendor/bin/agent-loop`, `bin/agent-loop` or an isolated tool install) and agent-loop runs from the standalone PHAR, printed commands, projected assets and Git hooks name `agent-loop`, the command on PATH, instead of a missing `vendor/bin/agent-loop`. A repository-local CLI still wins.
 
