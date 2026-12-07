@@ -16,7 +16,7 @@ use voku\AgentLoop\Presentation\Mermaid\MermaidRendererBundle;
  */
 final class VisualBundleTest extends TestCase
 {
-    private const string PINNED_SHA256 = 'cffdeb93adb113bdef40ef1ebcb1505dd943670059131f7da569bac9217ba1d2';
+    private const string PINNED_SHA256 = '10e95b7c7428b26e968eb8ba136e0771e395f6506b1bd34743f41efc6801bdba';
 
     public function testBundleMatchesThePinAndItsManifest(): void
     {
@@ -26,7 +26,7 @@ final class VisualBundleTest extends TestCase
         $manifest = json_decode((string) file_get_contents(PackageResources::visualRoot() . '/' . MermaidRendererBundle::MANIFEST), true);
         self::assertIsArray($manifest);
         self::assertSame(strlen($bundle->javascript), $manifest['bytes']);
-        self::assertSame(['beautiful-mermaid@1.1.3', 'elkjs@0.11.1', 'entities@7.0.1'], array_map(
+        self::assertSame(['beautiful-mermaid@1.1.3', 'elkjs@0.12.2', 'entities@9.0.0'], array_map(
             static fn (array $package): string => $package['name'] . '@' . $package['version'],
             $manifest['packages'],
         ));
@@ -38,12 +38,13 @@ final class VisualBundleTest extends TestCase
 
         self::assertStringContainsString('MIT License', $bundle->notices);
         self::assertStringContainsString('Eclipse Public License - v 2.0', $bundle->notices);
-        self::assertStringContainsString('entities 7.0.1 license (BSD-2-Clause)', $bundle->notices);
+        self::assertStringContainsString('entities 9.0.0 license (BSD-2-Clause)', $bundle->notices);
         self::assertStringContainsString('Redistribution and use in source and binary forms', $bundle->notices);
         // EPL-2.0 3.1(a): say where the Source Code of the distributed version is.
-        self::assertStringContainsString('https://github.com/kieler/elkjs/tree/0.11.1', $bundle->notices);
-        self::assertStringContainsString('572e73323791d05f09b0815ff639af2b67f202ab', $bundle->notices);
-        self::assertStringContainsString('c831ba4613dfd6b0055851193956560351d2f907', $bundle->notices);
+        self::assertStringContainsString('https://github.com/kieler/elkjs/tree/0.12.2', $bundle->notices);
+        self::assertStringContainsString('4ef2a1def157aab8a5ba6ae0807f888c982f8f7d', $bundle->notices);
+        self::assertStringContainsString('https://github.com/eclipse-elk/elk/tree/v0.12.2', $bundle->notices);
+        self::assertStringContainsString('cd287dc28adc79628ebaaee93d4e47b9e54f4622', $bundle->notices);
 
         // EPL-2.0 3.3: minification strips the elkjs headers, so the banner must carry them.
         $banner = substr($bundle->javascript, 0, (int) strpos($bundle->javascript, '*/', (int) strpos($bundle->javascript, 'Kiel University')) + 2);
@@ -58,7 +59,8 @@ final class VisualBundleTest extends TestCase
         self::assertStringNotContainsStringIgnoringCase('</script', $javascript);
         // The library's SVG carries a font @import; the exposed svg() strips it, and the page CSP blocks any fetch anyway.
         self::assertStringContainsString('globalThis.AgentLoopMermaid=Object.freeze({svg(', $javascript);
-        self::assertMatchesRegularExpression('/svg\(g,v\)\{return \w+\(g,v\)\.replace\(\w+,""\)\}/', $javascript);
+        // The minifier renames the parameters on every esbuild update; only their forwarding is the contract.
+        self::assertMatchesRegularExpression('/svg\((\w+),(\w+)\)\{return \w+\(\1,\2\)\.replace\(\w+,""\)\}/', $javascript);
     }
 
     public function testModifiedBundleIsRefused(): void

@@ -47,7 +47,7 @@ final class HtmlPageTest extends TestCase
         }
         self::assertStringNotContainsString("'unsafe-eval'", $csp);
         self::assertStringContainsString('Eclipse Public License', $html);
-        self::assertStringContainsString('572e73323791d05f09b0815ff639af2b67f202ab', $html, 'a standalone page still says where the EPL-2.0 source is');
+        self::assertStringContainsString('cd287dc28adc79628ebaaee93d4e47b9e54f4622', $html, 'a standalone page still says where the EPL-2.0 source is');
     }
 
     public function testRefusesAnAssetThatWouldCloseItsOwnElement(): void

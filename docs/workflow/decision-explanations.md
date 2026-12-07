@@ -132,7 +132,7 @@ Every string in an explanation is untrusted. HTML output escapes it; terminal ou
 
 ## Third-party code
 
-`resources/visual/mermaid-renderer.js` bundles beautiful-mermaid 1.1.3 (MIT), elkjs 0.11.1 (EPL-2.0) and entities 7.0.1 (BSD-2-Clause). `resources/visual/THIRD_PARTY_NOTICES.md` holds the license texts and where the elkjs source code is available. Every HTML page that contains drawings embeds the same notices. `tools/visual-bundle` rebuilds the bundle reproducibly; it is not part of the distributed package.
+`resources/visual/mermaid-renderer.js` bundles beautiful-mermaid 1.1.3 (MIT), elkjs 0.12.2 (EPL-2.0 OR GPL-3.0-or-later, distributed under EPL-2.0) and entities 9.0.0 (BSD-2-Clause). `resources/visual/THIRD_PARTY_NOTICES.md` holds the license texts and where the elkjs source code is available. Every HTML page that contains drawings embeds the same notices. `tools/visual-bundle` rebuilds the bundle reproducibly; it is not part of the distributed package.
 
 ## Examples
 

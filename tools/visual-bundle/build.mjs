@@ -28,19 +28,19 @@ const packages = [
     source: 'https://github.com/lukilabs/beautiful-mermaid (npm beautiful-mermaid@1.1.3)',
   },
   {
+    // elkjs 0.12 is offered under EPL-2.0 OR GPL-3.0-or-later; agent-loop distributes it under EPL-2.0.
     name: 'elkjs', license: 'EPL-2.0', licenseFile: ['elkjs', 'LICENSE.md'],
-    source: 'https://github.com/kieler/elkjs/tree/0.11.1 (commit 572e73323791d05f09b0815ff639af2b67f202ab); '
-      + 'its publish workflow compiles https://github.com/eclipse/elk at branch master, which at the publish time '
-      + '2026-03-03T12:21:48Z pointed to commit c831ba4613dfd6b0055851193956560351d2f907 (inferred from ELK history; '
-      + 'elkjs does not record it)',
+    source: 'https://github.com/kieler/elkjs/tree/0.12.2 (commit 4ef2a1def157aab8a5ba6ae0807f888c982f8f7d), '
+      + 'built from Eclipse ELK release 0.12.2, https://github.com/eclipse-elk/elk/tree/v0.12.2 '
+      + '(commit cd287dc28adc79628ebaaee93d4e47b9e54f4622), as the elkjs 0.12.2 release notes state',
   },
   {
     name: 'entities', license: 'BSD-2-Clause', licenseFile: ['entities', 'LICENSE'],
-    source: 'https://github.com/fb55/entities (npm entities@7.0.1)',
+    source: 'https://github.com/fb55/entities (npm entities@9.0.0)',
   },
 ].map((p) => ({ ...p, version: pkg(p.name).version }));
 
-const sourceStatement = 'elkjs ' + packages[1].version + ' is distributed under the Eclipse Public License 2.0 '
+const sourceStatement = 'elkjs ' + packages[1].version + ' (offered under EPL-2.0 OR GPL-3.0-or-later) is distributed here under the Eclipse Public License 2.0 '
   + '(https://www.eclipse.org/legal/epl-2.0/). Its Source Code is available under that license: ' + packages[1].source + '.';
 
 const banner = [
