@@ -28,7 +28,7 @@ final class MermaidRendererCompatibilityTest extends TestCase
     public static function diagrams(): iterable
     {
         yield 'flowchart' => ["flowchart LR\n  a[Start] -->|go| b{Check}\n  b -.-> c([Done])\n  b ==> d[(Store)]", ['Start', 'Check', 'Done', 'Store']];
-        yield 'flowchart with a group' => ["flowchart TD\n  a[Writer] --> b\n  subgraph g [Storage]\n    b[(Store)]\n  end", ['Writer', 'Store', 'Storage']];
+        yield 'flowchart with a group' => ["flowchart LR\n  subgraph g [Storage]\n    b[(Store)]\n  end\n  a[Writer] -->|writes| b", ['Writer', 'writes', 'Store', 'Storage']];
         yield 'state diagram' => ["stateDiagram-v2\n  [*] --> Draft\n  state \"In review\" as Review\n  Draft --> Review: submit\n  Review --> [*]", ['Draft', 'In review', 'submit']];
         yield 'sequence diagram' => ["sequenceDiagram\n  participant U as User\n  participant S as Server\n  U->>S: request\n  S-->>U: answer\n  Note over U,S: done", ['User', 'Server', 'request', 'answer']];
         yield 'xy chart' => ["xychart-beta\n  title \"Findings\"\n  x-axis [s1, s2]\n  y-axis \"n\" 0 --> 10\n  bar [2, 5]", ['Findings', 's1', 's2']];
@@ -76,7 +76,7 @@ final class MermaidRendererCompatibilityTest extends TestCase
     private function accepted(string $source): MermaidDiagram
     {
         $diagram = (new MermaidSubsetValidator())->validate($source);
-        self::assertTrue($diagram->isValid(), implode('; ', $diagram->errors));
+        self::assertTrue($diagram->isValid(), (string) json_encode($diagram->errors));
 
         return $diagram;
     }
