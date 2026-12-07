@@ -1,5 +1,7 @@
 ## [Unreleased]
 
+## [0.21.18] - 2026-12-07
+
 ### Changed
 
 - The vendored Mermaid renderer is rebuilt with elkjs 0.12.2, entities 9.0.0 and esbuild 0.28.2 (replacing #1501, #1505 and #1502) in one reproducible CI rebuild. beautiful-mermaid 1.1.3 itself declares `elkjs ^0.11.0` and `entities ^7.0.1`; the newer versions are pinned through `overrides`, and `MermaidRendererCompatibilityTest` renders every diagram kind the allowlist accepts to SVG and, where the terminal draws it faithfully, through the Node bridge. elkjs 0.12 is offered under EPL-2.0 OR GPL-3.0-or-later and stays distributed under EPL-2.0; the notices now name the exact Eclipse ELK release it was built from (v0.12.2, `cd287dc`) instead of an inferred master commit. The new `visual-bundle` workflow rebuilds `resources/visual` from `tools/visual-bundle/package-lock.json` and fails when the committed files differ.
