@@ -157,7 +157,7 @@ final readonly class WorkflowPlanCommand
                     $validation,
                     $options['by'],
                     $baseCommit,
-                    $preserve && $options['tags'] === [] ? self::tagsKeptOnRevision($existing->tags) : $options['tags'],
+                    $preserve && $options['tags'] === [] ? TaskContract::tagsKeptOnRevision($existing->tags) : $options['tags'],
                     $preserve && $options['behaviorAnchors'] === [] ? $existing->behaviorAnchors : $options['behaviorAnchors'],
                     $preserveOperatingPrompts ? $existing->operatingPromptManifest : $options['operatingPromptManifest'],
                     $preserveOperatingPrompts ? $existing->operatingPrompts : $options['operatingPrompts'],
@@ -561,23 +561,6 @@ final readonly class WorkflowPlanCommand
         }
 
         return $options['surfaces'];
-    }
-
-    /**
-     * A revision that does not restate its tags keeps them, except the fast-path tags of a `quick` task:
-     * re-planning is how a fast-path task escalates to a standard Contract, so it must leave the
-     * micro-task ceilings behind (#1296). An explicit --tag fast_path keeps the fast path.
-     *
-     * @param list<string> $tags
-     * @return list<string>
-     */
-    private static function tagsKeptOnRevision(array $tags): array
-    {
-        if (!in_array('fast_path', $tags, true)) {
-            return $tags;
-        }
-
-        return array_values(array_diff($tags, TaskContract::FAST_PATH_TAGS));
     }
 
     /**

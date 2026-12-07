@@ -81,7 +81,8 @@ final class ContractSurface
      * Contract offers none; an unreadable one throws, so the caller decides how much that matters.
      * finish uses this for a complete finish; a host reading the manifest uses developerHintsForManifest().
      *
-     * @throws RuntimeException when the Contract exists but cannot be read
+     * @throws RuntimeException when the Contract exists but cannot be read or decoded, or the task id or the
+     *         Contract path is unsafe (an invalid task id, a symlinked or out-of-root state path)
      *
      * @return list<array{surface: string, activity: string, entry_points: list<string>, authority: 'advisory'}>
      */
@@ -97,9 +98,10 @@ final class ContractSurface
 
     /**
      * The task's hints once the owner reports its Run complete, for an embedding host that reads the
-     * Run manifest instead of finish output; none in any other state.
+     * Run manifest instead of finish output; none in any other state. The hints come from the task's
+     * current Contract, not from the revision the manifest records.
      *
-     * @throws RuntimeException when the Contract exists but cannot be read
+     * @throws RuntimeException as developerHintsForTask()
      *
      * @return list<array{surface: string, activity: string, entry_points: list<string>, authority: 'advisory'}>
      */
