@@ -184,7 +184,7 @@ final readonly class ExecutionProfile
      * does not already review the final candidate (#1511 slice 3). Every other stage and transition is kept; only the
      * stage that passed to verify now passes to the first appended review. Unchanged when nothing is missing.
      *
-     * @param non-empty-list<string> $required available ReviewerCatalog ids, without duplicates
+     * @param non-empty-list<string> $required requirable ReviewerCatalog ids, without duplicates
      */
     public function withRequiredReviewers(array $required): self
     {
@@ -192,8 +192,9 @@ final readonly class ExecutionProfile
             throw new InvalidArgumentException('A manual profile has no review stages and cannot satisfy required reviewers.');
         }
         foreach ($required as $reviewer) {
-            if (!ReviewerCatalog::isAvailable($reviewer)) {
-                throw new InvalidArgumentException('Reviewer is unknown or not executable: ' . $reviewer);
+            // An advisory reviewer can run but never gates a Run, so it cannot be required (#1531).
+            if (!ReviewerCatalog::isRequirable($reviewer)) {
+                throw new InvalidArgumentException('Reviewer is unknown, not executable or advisory, so it cannot be required: ' . $reviewer);
             }
         }
         $missing = array_values(array_diff($required, $this->finalCandidateReviewers()));

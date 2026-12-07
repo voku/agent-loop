@@ -10,6 +10,7 @@
 
 ### Fixed
 
+- A frozen execution plan and `ExecutionProfile::withRequiredReviewers()` now refuse an advisory reviewer (`simulated-user`) as a required reviewer, as setup already does (#1531, SIM-1). They checked only that the reviewer is available; an advisory reviewer can still be selected in `review.reviewers`.
 - `pipeline status --all` no longer reports a stale plan or a legacy Run as confirmed absence (#1481). For a Run that has not ended, `stale_plan` and `legacy_run` now read `unknown` / `pipeline_state_unreadable` instead of `no_active_pipeline`, because such a Run may still own an uncommitted candidate. Once the Run ended they read `no_active_pipeline` as before.
 
 ## [0.21.13] - 2026-12-06
