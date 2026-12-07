@@ -1,5 +1,9 @@
 ## [Unreleased]
 
+### Changed
+
+- `composer test`, and with it `composer ci`, runs ParaTest with 8 worker processes (`--processes=8`) instead of one per CPU core (#1588). The suite spends much of its time waiting on git and PHPStan child processes, so more workers than cores keeps the CPUs busy. On a 4-core machine the suite took 184 s with 4 workers, 152 s with 6, 139 s and 140 s with 8, and 135 s with 12; every run had the same 3942 tests and 22 skipped tests. On a machine with more than 8 cores this is fewer workers than before.
+
 ### Fixed
 
 - A refused `finish --finding` now exits through the same failure policy as `enter` and `finish` (#1530): 2 when a human decision is the next action, such as an unapproved Contract revision, and 1 otherwise. Before, it always exited 1. Argument errors and an unreadable Session still exit 1. `HostFrontDoorCommand::failureExitCodeForTask()` holds that policy once, for both callers. Resolving an Attention that is not pending now names the requested Attention and the pending one (or `none`). `docs/workflow/lifecycle.md` documents the unreadable-Session exit code and points the ungated `finish` options at #1483 instead of #1482.
