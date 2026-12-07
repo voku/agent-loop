@@ -39,7 +39,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          test "$(git -C build/released-agent-map rev-parse 'HEAD^{commit}')" = "39afd616290699d16856644e53888c97682e10fd"
+          test "$(git -C build/released-agent-map rev-parse 'HEAD^{commit}')" = "0ecccf59122f14bc77973b5793c535430f5fcc0b"
 
       - name: Run released class-constant plan through governed installed consumer
         shell: bash

@@ -73,8 +73,10 @@ transcript are in [Your first governed task](docs/quick-start.md).
 
 ## Start a repository
 
-Requirements: PHP 8.3+ and Composer (or the [Docker setup](docs/docker.md), or the
-[standalone distribution](docs/standalone.md) with its own PHP runtime).
+Without PHP on the machine, install the [standalone distribution](docs/standalone.md), which
+brings its own PHP runtime, and run `agent-loop init scaffold` instead of the commands below.
+
+Requirements: PHP 8.3+ and Composer (or the [Docker setup](docs/docker.md)).
 
 ```bash
 composer require --dev voku/agent-loop

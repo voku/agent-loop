@@ -22,6 +22,11 @@ fi
 
 here=$(cd -- "$(dirname -- "$0")" && pwd -P)
 dist=$(cd -- "$1" && pwd -P)
+if [[ $# -eq 3 ]]; then
+    # Resolve before the script changes directory.
+    parity_source=$(cd -- "$2" && pwd -P)
+    reference=$(cd -- "$(dirname -- "$3")" && pwd -P)/$(basename -- "$3")
+fi
 work=$(mktemp -d "${TMPDIR:-/tmp}/agent-loop acceptance.XXXXXX")
 trap 'rm -rf "$work"' EXIT
 
@@ -136,9 +141,8 @@ agent-loop map search-index build >"$work/search.log" 2>&1 || { cat "$work/searc
 
 if [[ $# -eq 3 ]]; then
     step "PHPStan semantic parity with the Composer install"
-    reference=$(cd -- "$(dirname -- "$3")" && pwd -P)/$(basename -- "$3")
     parity="$work/phpstan project"
-    cp -R "$2" "$parity"
+    cp -R "$parity_source" "$parity"
     rm -rf "$parity/.agent-loop/map"
     cd "$parity"
     agent-loop map build --format=json >"$work/parity.json" 2>"$work/parity.err" || { cat "$work/parity.err"; fail "map build on the PHPStan project failed"; }

@@ -34,9 +34,12 @@ version=X.Y.Z   # the release to install
 platform=linux-x86_64
 curl -fsSLO "https://github.com/voku/agent-loop/releases/download/$version/agent-loop-$version-$platform.tar.gz"
 curl -fsSLO "https://github.com/voku/agent-loop/releases/download/$version/SHA256SUMS"
-sha256sum --ignore-missing -c SHA256SUMS        # macOS: shasum -a 256 --ignore-missing -c SHA256SUMS
-tar -xzf "agent-loop-$version-$platform.tar.gz" -C ~/.local/share
-ln -sf ~/.local/share/agent-loop/agent-loop ~/.local/bin/agent-loop
+mkdir -p ~/.local/share ~/.local/bin
+# macOS: shasum -a 256 --ignore-missing -c SHA256SUMS
+sha256sum --ignore-missing -c SHA256SUMS \
+  && tar -xzf "agent-loop-$version-$platform.tar.gz" -C ~/.local/share \
+  && ln -sf ~/.local/share/agent-loop/agent-loop ~/.local/bin/agent-loop
+export PATH="$HOME/.local/bin:$PATH"   # if ~/.local/bin is not on PATH yet
 agent-loop help
 ```
 
