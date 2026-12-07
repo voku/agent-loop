@@ -27,7 +27,7 @@ final class TemporalDispatcherTest extends TestCase
         try {
             $dispatcher = new Dispatcher($directory);
             ob_start();
-            $build = $dispatcher->run(['agent-loop', 'map', 'build', '--paths=src']);
+            $build = $dispatcher->run(['agent-loop', 'map', 'build', '--paths=src', '--backend=structural']);
             ob_end_clean();
             self::assertSame(0, $build);
 
