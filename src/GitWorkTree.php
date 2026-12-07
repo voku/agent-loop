@@ -146,6 +146,73 @@ final readonly class GitWorkTree
         return self::ask($rootPath, ['git', 'rev-parse', '--git-path', $name]);
     }
 
+    /**
+     * Whether $ancestor is $descendant or one of its ancestors. False when it is not, and also when either is not a
+     * full commit id or Git cannot tell: callers use it to allow something, so an unknown answer must not.
+     */
+    public static function isAncestor(string $rootPath, string $ancestor, string $descendant): bool
+    {
+        if (preg_match('/^[0-9a-f]{40,64}$/D', $ancestor) !== 1 || preg_match('/^[0-9a-f]{40,64}$/D', $descendant) !== 1) {
+            return false;
+        }
+
+        return self::ask($rootPath, ['git', '--no-replace-objects', 'merge-base', '--is-ancestor', $ancestor, $descendant]) !== null;
+    }
+
+    /**
+     * Whether no repository-relative path in $paths (a file or a directory, relative to $rootPath) differs between the
+     * commits $from and $to. False when any differs, and also when a commit is not a full commit id, a path is not
+     * normalized or Git cannot tell. Compares committed trees only, never the working tree.
+     *
+     * @param list<string> $paths
+     */
+    public static function pathsUnchangedBetween(string $rootPath, string $from, string $to, array $paths): bool
+    {
+        if (preg_match('/^[0-9a-f]{40,64}$/D', $from) !== 1 || preg_match('/^[0-9a-f]{40,64}$/D', $to) !== 1 || $paths === []) {
+            return false;
+        }
+        $pathspecs = [];
+        foreach ($paths as $path) {
+            if ($path === '' || str_starts_with($path, '/') || in_array('..', explode('/', $path), true)) {
+                return false;
+            }
+            // A literal pathspec: a scope entry never acts as a glob or another pathspec magic.
+            $pathspecs[] = ':(literal)' . $path;
+        }
+
+        // --quiet exits 0 only when nothing differs; any difference or error leaves ask() without an answer.
+        return self::ask($rootPath, ['git', '--no-replace-objects', 'diff', '--quiet', '--no-ext-diff', '--no-textconv', $from, $to, '--', ...$pathspecs]) !== null;
+    }
+
+    /**
+     * Whether the trees of the commits $from and $to differ. False when they are the same tree (an empty commit), and
+     * also when either is not a full commit id or Git cannot tell: callers use it to allow something.
+     */
+    public static function treesDiffer(string $rootPath, string $from, string $to): bool
+    {
+        if (preg_match('/^[0-9a-f]{40,64}$/D', $from) !== 1 || preg_match('/^[0-9a-f]{40,64}$/D', $to) !== 1) {
+            return false;
+        }
+        $fromTree = self::ask($rootPath, ['git', '--no-replace-objects', 'rev-parse', '--verify', '--end-of-options', $from . '^{tree}']);
+        $toTree = self::ask($rootPath, ['git', '--no-replace-objects', 'rev-parse', '--verify', '--end-of-options', $to . '^{tree}']);
+
+        return $fromTree !== null && $toTree !== null && $fromTree !== '' && $toTree !== '' && $fromTree !== $toTree;
+    }
+
+    /**
+     * Whether a remote-tracking branch contains $commit: it was published upstream, not only committed locally. False
+     * when no remote-tracking branch contains it, when it is not a full commit id, or when Git cannot tell.
+     */
+    public static function publishedOnRemote(string $rootPath, string $commit): bool
+    {
+        if (preg_match('/^[0-9a-f]{40,64}$/D', $commit) !== 1) {
+            return false;
+        }
+        $refs = self::ask($rootPath, ['git', '--no-replace-objects', 'for-each-ref', '--contains', $commit, '--format=%(refname)', 'refs/remotes/']);
+
+        return $refs !== null && $refs !== '';
+    }
+
     /** @param non-empty-list<string> $command */
     private static function ask(string $workingDirectory, array $command): ?string
     {

@@ -17,6 +17,9 @@ final readonly class TaskContract
     public const array REJECTION_KINDS = [self::REJECTION, self::CHANGE_REQUEST];
     /** A scope extension that added only files matching the project's committed focused-test globs. */
     public const string SCOPE_EXTENSION_FOCUSED_TESTS = 'focused_tests';
+
+    /** A revision that only moved its base commit forward, with no approved scope path changed in between. */
+    public const string SCOPE_EXTENSION_BASE_REFRESH = 'base_refresh';
     /** Tags `quick` writes; `fast_path` turns on the micro-task ceilings at finish. */
     public const array FAST_PATH_TAGS = ['fast_path', 'micro_task', 'surgical'];
 
@@ -61,16 +64,20 @@ final readonly class TaskContract
         /** Who entered the decision, when it was not the decision-maker; attribution, not authentication. */
         public ?string $recordedBy = null,
         /**
-         * The earlier revision whose human approval this revision carries, when it only added focused test files.
-         * The approval fields then repeat that revision's decision; no new human approval was recorded.
+         * The earlier revision whose human approval this revision carries, when it only added focused test files or
+         * only refreshed its base commit. The approval fields then repeat that revision's decision; no new human
+         * approval was recorded.
          */
         public ?int $approvalCarriedFromRevision = null,
         /**
-         * `paths` holds every focused test file added since the carried human approval, across chained carries.
-         * `coverage_claims`, present only when an agent recorded one, lists which added test claims to cover which
-         * acceptance criterion (by its digest); a claim is unverified review input, never evidence or approval.
+         * For `focused_tests`, `paths` holds every focused test file added since the carried human approval, across
+         * chained carries. `coverage_claims`, present only when an agent recorded one, lists which added test claims
+         * to cover which acceptance criterion (by its digest); a claim is unverified review input, never evidence or
+         * approval. For `base_refresh`, `from_base_commit` is the base the human approved and `to_base_commit` this
+         * revision's base; no approved scope path differs between them. `after_validation_failures` marks the one refresh
+         * of the chain that followed failed pre-review validation.
          *
-         * @var array{kind: string, paths: list<string>, patterns: list<string>, added_by: string, coverage_claims?: list<array{path: string, criterion_sha256: string}>}|null
+         * @var array{kind: string, paths: list<string>, patterns: list<string>, added_by: string, coverage_claims?: list<array{path: string, criterion_sha256: string}>}|array{kind: string, from_base_commit: string, to_base_commit: string, refreshed_by: string, after_validation_failures?: true}|null
          */
         public ?array $scopeExtension = null,
         /**
