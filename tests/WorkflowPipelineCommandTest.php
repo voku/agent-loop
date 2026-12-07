@@ -646,6 +646,63 @@ final class WorkflowPipelineCommandTest extends TestCase
         self::assertSame(CommitAuthority::DENIED, $this->commitAuthority($command, "PIPE-COMMIT-DRIFT", "candidate_changed", ["--workspace", $this->root])["status"]);
     }
 
+    public function testPipelineTransitionJsonReportsTheSameCommitAuthorityAsStatus(): void
+    {
+        $this->prepareSurgicalRun("PIPE-COMMIT-RUN");
+        $command = new WorkflowPipelineCommand($this->root);
+        $runId = (new ExecutionPlanStore($this->root))->load("PIPE-COMMIT-RUN")->runId;
+
+        $investigate = $this->transition($command, ["submit", "PIPE-COMMIT-RUN", "--outcome=completed", "--summary=Done"], "in_progress");
+        self::assertSame(CommitAuthority::activePipeline()->toArray("PIPE-COMMIT-RUN", $runId), $investigate["commit_authority"]);
+        self::assertSame($this->commitAuthority($command, "PIPE-COMMIT-RUN", "in_progress"), $investigate["commit_authority"], "submit and status agree");
+        $this->transition($command, ["submit", "PIPE-COMMIT-RUN", "--outcome=completed", "--summary=Done", "--context-id=ctx:build", "--auto-verify"], "in_progress");
+        $this->transition($command, ["submit", "PIPE-COMMIT-RUN", "--outcome=pass", "--summary=Passed", "--context-id=ctx:review"], "in_progress");
+
+        $complete = $this->transition($command, ["run", "PIPE-COMMIT-RUN"], "complete");
+        self::assertSame(CommitAuthority::forPipelineState("complete", false)->toArray("PIPE-COMMIT-RUN", $runId), $complete["commit_authority"]);
+        self::assertSame($this->commitAuthority($command, "PIPE-COMMIT-RUN", "complete"), $complete["commit_authority"], "run and status agree");
+
+        // A drifted candidate after completion stays denied in the transition view too.
+        file_put_contents($this->root . "/src/Foo.php", "<?php\nfinal class Foo { public const int CHANGED_AFTER_COMPLETION = 1; }\n");
+        $drift = $this->transition($command, ["run", "PIPE-COMMIT-RUN", "--workspace", $this->root], "candidate_changed", null);
+        self::assertSame(CommitAuthority::forPipelineState("candidate_changed", false)->toArray("PIPE-COMMIT-RUN", $runId), $drift["commit_authority"]);
+        self::assertSame(CommitAuthority::DENIED, $drift["commit_authority"]["status"]);
+
+        // The text output carries no commit line of its own.
+        $this->prepareSurgicalRun("PIPE-COMMIT-TEXT");
+        $text = $this->captureRun($command, ["submit", "PIPE-COMMIT-TEXT", "--outcome=completed", "--summary=Done"]);
+        self::assertStringNotContainsString("Commits:", $text["stdout"]);
+    }
+
+    public function testPipelineTransitionJsonDeniesCommitsWhileWaitingForAttention(): void
+    {
+        $this->prepareSurgicalRun("PIPE-COMMIT-RUN-ATT");
+        $command = new WorkflowPipelineCommand($this->root);
+
+        $waiting = $this->transition($command, ["submit", "PIPE-COMMIT-RUN-ATT", "--outcome=needs_clarification", "--summary=Which behaviour is intended?"], "waiting_for_attention", 1);
+        self::assertSame(CommitAuthority::DENIED, $waiting["commit_authority"]["status"]);
+        self::assertSame(CommitAuthority::REASON_PIPELINE_OWNS_CANDIDATE, $waiting["commit_authority"]["reason_code"]);
+    }
+
+    /**
+     * @param list<string> $argv
+     * @return array<string, mixed>
+     */
+    private function transition(WorkflowPipelineCommand $command, array $argv, string $expectedStatus, ?int $expectedExit = 0): array
+    {
+        $res = $this->captureRun($command, [...$argv, "--format=json"]);
+        if ($expectedExit !== null) {
+            self::assertSame($expectedExit, $res["exit"], $res["stdout"]);
+        }
+        $payload = json_decode($res["stdout"], true, 512, JSON_THROW_ON_ERROR);
+        self::assertIsArray($payload);
+        self::assertSame("pipeline", $payload["command"]);
+        self::assertSame($expectedStatus, $payload["status"]);
+        self::assertIsArray($payload["commit_authority"]);
+
+        return $payload;
+    }
+
     public function testPipelineStatusWithCommitAuthorityStaysReadOnly(): void
     {
         $this->prepareSurgicalRun("PIPE-COMMIT-RO");

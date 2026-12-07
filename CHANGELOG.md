@@ -8,10 +8,12 @@
 
 - `setup wizard` lists on each question the answer actions it accepts (#1531, for voku/agent-ui#243). Every question in `inspect()` and `--answers` output now has `allowed_actions`, in the order `keep`, `recommended`, `change`, `skip`: `keep` only with a current value, `recommended` unless the question is required and its default is empty, `change` always, `skip` only for an optional question. One owner rule decides this. The `--next` step's `actions` list the same ids with their value and effect, and an answer with any other action is refused with the same message as before. `allowed_actions` says which actions exist, not whether a value or the section the answers produce is valid. No question changed, so the schema version stays 5.
 
+- `pipeline run`, `pipeline submit` and `pipeline recover` with `--format=json` now report `commit_authority`, the same value `pipeline status` gives for that state (#1481). A host driving the pipeline sees that commits are denied without a separate status call. Text output and the existing JSON keys are unchanged.
 - PR CI now fails when integrating the branch into its target would drop target work (#1533). `tools/verify-merge-scope.php` simulates the merge with `git merge-tree` and compares the paths it changes with the paths the branch's own non-merge commits changed. A path outside them that goes back to an earlier target version, or is deleted, fails the check, as the reverted files of #1497 would have; one with new content (a deliberate adaptation inside a merge) is listed for review. It cannot see a merge that drops part of a file the branch also changed.
 
 ### Fixed
 
+- A frozen execution plan and `ExecutionProfile::withRequiredReviewers()` now refuse an advisory reviewer (`simulated-user`) as a required reviewer, as setup already does (#1531, SIM-1). They checked only that the reviewer is available; an advisory reviewer can still be selected in `review.reviewers`.
 - `pipeline status --all` no longer reports a stale plan or a legacy Run as confirmed absence (#1481). For a Run that has not ended, `stale_plan` and `legacy_run` now read `unknown` / `pipeline_state_unreadable` instead of `no_active_pipeline`, because such a Run may still own an uncommitted candidate. Once the Run ended they read `no_active_pipeline` as before.
 
 ## [0.21.13] - 2026-12-06
