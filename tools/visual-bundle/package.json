@@ -12,6 +12,6 @@
   },
   "overrides": {
     "elkjs": "0.11.1",
-    "entities": "7.0.1"
+    "entities": "9.0.0"
   }
 }
