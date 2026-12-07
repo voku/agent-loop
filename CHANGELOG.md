@@ -1,5 +1,9 @@
 ## [Unreleased]
 
+### Fixed
+
+- When a candidate worktree changed paths outside the approved scope, the `--add-scope` hint in `pipeline status`, `pipeline run` and the close gate now names each path exactly, also a path that contains `, ` (#1237). `ExecutionGateway::observeCandidateDrift()` returns those paths as a list next to the display text, instead of the hint splitting the joined text again.
+
 ## [0.21.14] - 2026-12-07
 
 ### Changed
@@ -18,7 +22,6 @@
 
 ### Fixed
 
-- When a candidate worktree changed paths outside the approved scope, the `--add-scope` hint in `pipeline status`, `pipeline run` and the close gate now names each path exactly, also a path that contains `, ` (#1237). `ExecutionGateway::observeCandidateDrift()` returns those paths as a list next to the display text, instead of the hint splitting the joined text again.
 - The agent-map refresh Git hook no longer skips a refresh silently when the declared `map.phpstan_config` changes in two ways (#1537). If a commit deletes the configuration, the hook still treats it as a change: agent-map then refuses the refresh, and the hook prints its usual warning and exits 0. If the configuration is a symlink, a change to its target inside the checkout triggers a refresh. Trigger detection checks only the path syntax. The refresh itself still passes `--phpstan-config` only for an existing file.
 - A frozen execution plan and `ExecutionProfile::withRequiredReviewers()` now refuse an advisory reviewer (`simulated-user`) as a required reviewer, as setup already does (#1531, SIM-1). They checked only that the reviewer is available; an advisory reviewer can still be selected in `review.reviewers`.
 - `pipeline status --all` no longer reports a stale plan or a legacy Run as confirmed absence (#1481). For a Run that has not ended, `stale_plan` and `legacy_run` now read `unknown` / `pipeline_state_unreadable` instead of `no_active_pipeline`, because such a Run may still own an uncommitted candidate. Once the Run ended they read `no_active_pipeline` as before.
