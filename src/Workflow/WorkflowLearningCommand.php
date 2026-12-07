@@ -65,6 +65,7 @@ final readonly class WorkflowLearningCommand
                 $options['status'],
                 $recorder->reviewObservations($run),
                 $run->runId,
+                $options['reason'],
                 workflowLearn: true,
             );
 

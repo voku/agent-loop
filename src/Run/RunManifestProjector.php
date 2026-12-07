@@ -1295,7 +1295,7 @@ final class RunManifestProjector
                     'out_of_scope_work' => 'provide the concrete follow-up reference',
                     'no_durable_learning' => $observations === []
                         ? 'choose explicitly only after evaluating the run and finding no reusable lesson or follow-up'
-                        : 'unavailable: passing reviews recorded the review_observations below; record them as Findings or link a follow-up',
+                        : 'only with --learning-reason stating why the review_observations below carry no reusable lesson or follow-up; otherwise record them as Findings or link a follow-up',
                     'anti_shortcut' => 'Do not choose no_durable_learning merely to complete the Run.',
                     'review_observations' => $observations,
                 ];
@@ -1623,7 +1623,7 @@ final class RunManifestProjector
         }
         if ($decision === null) {
             // The pending decision carries the observations whatever gate blocks first,
-            // so no template offers the refused no_durable_learning.
+            // so every template asks for the reason no_durable_learning then needs.
             return [
                 'owner' => 'agent-learning',
                 'state' => 'missing',

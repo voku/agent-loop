@@ -23,6 +23,7 @@ use voku\AgentLoop\Run\RunPolicyEvaluator;
 use voku\AgentLoop\Workflow\HostFrontDoorApplication;
 use voku\AgentLoop\Workflow\TaskContractStore;
 use voku\AgentLoop\Workflow\WorkflowHumanDecisionProjector;
+use voku\AgentLoop\Workflow\WorkflowLearningRecorder;
 use voku\AgentLoop\Workflow\WorkflowReviewReportReader;
 use voku\AgentSession\SessionStore;
 
@@ -62,30 +63,47 @@ final class ReviewObservationLearningGateTest extends TestCase
         rmdir($this->root);
     }
 
-    public function testFinishShowsObservationsAtTheDecisionAndRefusesNoDurableLearning(): void
+    public function testFinishShowsObservationsAndAcceptsNoDurableLearningOnlyWithAReason(): void
     {
         $run = $this->prepareLearningDecision(['Budget 0 still admits one target.']);
 
         $pending = $this->finishJson([]);
         $encoded = json_encode($pending['payload'], JSON_THROW_ON_ERROR | JSON_UNESCAPED_SLASHES);
         self::assertStringContainsString('"review_observations":["Budget 0 still admits one target."]', $encoded);
-        self::assertStringContainsString('<findings_recorded|follow_up_required>', $encoded);
-        self::assertStringNotContainsString('<no_durable_learning|', $encoded);
+        self::assertStringContainsString('<no_durable_learning|findings_recorded|follow_up_required>', $encoded);
+        self::assertStringContainsString('[--learning-reason <why-the-review-observations-need-no-durable-learning>]', $encoded);
 
         $refused = $this->finishJson(['--learning', 'no_durable_learning', '--by', 'fixture-reviewer']);
         self::assertSame(1, $refused['exit']);
         $message = json_encode($refused['payload'], JSON_THROW_ON_ERROR | JSON_UNESCAPED_SLASHES);
-        self::assertStringContainsString('finish cannot record no_durable_learning', $message);
+        self::assertStringContainsString('finish cannot record no_durable_learning without a reason', $message);
         self::assertStringContainsString('Budget 0 still admits one target.', $message);
+        self::assertStringContainsString('--learning-reason <text>', $message);
         self::assertStringContainsString('--follow-up-ref <ref>', $message);
         self::assertNull($this->decisionStore()->find($run->runId));
+
+        // D2 (#1484): a reasoned assessment of the observations admits no_durable_learning.
+        $reason = 'The budget limit is the documented contract of this task, not a reusable lesson.';
+        $recorded = $this->finishJson(['--learning', 'no_durable_learning', '--learning-reason', $reason, '--by', 'fixture-reviewer']);
+        self::assertSame(0, $recorded['exit'], json_encode($recorded['payload'], JSON_THROW_ON_ERROR));
+        $decision = $this->decisionStore()->find($run->runId);
+        self::assertNotNull($decision);
+        self::assertSame(RunLearningDecisionStatus::NO_DURABLE_LEARNING, $decision->decision);
+        self::assertSame($reason, $decision->reason);
+        // The observations stay readable for audit after the decision.
+        self::assertSame(['Budget 0 still admits one target.'], (new WorkflowLearningRecorder($this->root))->reviewObservations($run));
+    }
+
+    public function testFinishWithObservationsStillAcceptsAFollowUp(): void
+    {
+        $run = $this->prepareLearningDecision(['Budget 0 still admits one target.']);
 
         $followUp = $this->finishJson(['--follow-up-ref', 'voku/agent-loop#1120', '--by', 'fixture-reviewer']);
         self::assertSame(0, $followUp['exit'], json_encode($followUp['payload'], JSON_THROW_ON_ERROR));
         self::assertSame(RunLearningDecisionStatus::FOLLOW_UP_REQUIRED, $this->decisionStore()->find($run->runId)?->decision);
     }
 
-    public function testHumanDecisionProjectionDoesNotOfferTheRefusedDisposition(): void
+    public function testHumanDecisionProjectionOffersTheReasonedDisposition(): void
     {
         $this->prepareLearningDecision(['Budget 0 still admits one target.']);
 
@@ -93,11 +111,12 @@ final class ReviewObservationLearningGateTest extends TestCase
 
         self::assertIsArray($decision);
         $encoded = json_encode($decision, JSON_THROW_ON_ERROR | JSON_UNESCAPED_SLASHES);
-        self::assertStringContainsString('"allowed_dispositions":["findings_recorded","follow_up_required"]', $encoded);
+        self::assertStringContainsString('"allowed_dispositions":["no_durable_learning","findings_recorded","follow_up_required"]', $encoded);
         self::assertStringContainsString('"review_observations":["Budget 0 still admits one target."]', $encoded);
+        self::assertStringContainsString('"reason_required":true', $encoded);
     }
 
-    public function testInvalidReservedActorDecisionStillProjectsObservationsAndDropsTheRefusedChoice(): void
+    public function testInvalidReservedActorDecisionStillProjectsObservationsAndAsksForTheReason(): void
     {
         $run = $this->prepareLearningDecision(['Budget 0 still admits one target.']);
         $path = $this->decisionStore()->path($run->runId);
@@ -125,11 +144,11 @@ final class ReviewObservationLearningGateTest extends TestCase
         self::assertSame(['Budget 0 still admits one target.'], $manifest->references['learning']['review_observations'] ?? null);
 
         $policy = (new RunPolicyEvaluator())->evaluateManifest($manifest);
-        self::assertStringContainsString('--learning <findings_recorded|follow_up_required>', $policy->nextAction);
-        self::assertStringNotContainsString('<no_durable_learning|', $policy->nextAction);
+        self::assertStringContainsString('--learning <no_durable_learning|findings_recorded|follow_up_required>', $policy->nextAction);
+        self::assertStringContainsString('[--learning-reason <why-the-review-observations-need-no-durable-learning>]', $policy->nextAction);
     }
 
-    public function testWorkflowLearnRefusalNamesItsOwnFlags(): void
+    public function testWorkflowLearnRefusalNamesItsOwnFlagsAndAcceptsAReason(): void
     {
         $run = $this->prepareLearningDecision(['Guide names a bare sync-githooks command.']);
 
@@ -138,11 +157,21 @@ final class ReviewObservationLearningGateTest extends TestCase
         $stderr = $result['stderr'];
 
         self::assertSame(1, $exit);
-        self::assertStringContainsString('workflow learn cannot record no_durable_learning', $stderr);
+        self::assertStringContainsString('workflow learn cannot record no_durable_learning without a reason', $stderr);
+        self::assertStringContainsString('--reason <text>', $stderr);
         self::assertStringContainsString('--follow-up <ref>', $stderr);
         self::assertStringNotContainsString('--follow-up-ref', $stderr);
+        self::assertStringNotContainsString('--learning-reason', $stderr);
         self::assertStringNotContainsString('--finding-observation', $stderr);
         self::assertNull($this->decisionStore()->find($run->runId));
+
+        $reason = 'The guide wording is cosmetic and already fixed on main.';
+        $accepted = $this->runCli(['workflow', 'learn', self::TASK, '--status', 'no_durable_learning', '--reason', $reason, '--by', 'fixture-reviewer']);
+        self::assertSame(0, $accepted['exit'], $accepted['stdout'] . $accepted['stderr']);
+        $decision = $this->decisionStore()->find($run->runId);
+        self::assertNotNull($decision);
+        self::assertSame(RunLearningDecisionStatus::NO_DURABLE_LEARNING, $decision->decision);
+        self::assertSame($reason, $decision->reason);
     }
 
     public function testFinishWithoutObservationsStillOffersNoDurableLearning(): void
@@ -176,7 +205,7 @@ final class ReviewObservationLearningGateTest extends TestCase
         self::assertStringContainsString('Known limit X.', $plain['stdout']);
         // A pending Learning decision, not the gate's refusal of an auto-close.
         self::assertStringNotContainsString('cannot record no_durable_learning', $plain['stdout']);
-        self::assertStringContainsString('<findings_recorded|follow_up_required>', $plain['stdout']);
+        self::assertStringContainsString('[--learning-reason <why-the-review-observations-need-no-durable-learning>]', $plain['stdout']);
         self::assertNull($this->decisionStore()->find($run->runId));
 
         // The remedy the refusal names works on the fast path too.

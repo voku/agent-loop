@@ -343,7 +343,7 @@ final readonly class WorkflowDecisionCardFactory
                 $title = $this->t('Decision required: Learning disposition', 'Entscheidung erforderlich: Learning-Entscheidung');
                 $whyNow = ['kind' => 'learning_required', 'summary' => $observations === []
                     ? $this->t('Validation and review are bound; the Run needs a Learning disposition to close.', 'Validierung und Review sind gebunden; der Run braucht zum Abschluss eine Learning-Entscheidung.')
-                    : $this->t(sprintf('The reviews recorded %d observation(s); they must become Findings or a follow-up.', count($observations)), sprintf('Die Reviews haben %d Beobachtung(en) festgehalten; sie müssen zu Findings oder einem Follow-up werden.', count($observations))),
+                    : $this->t(sprintf('The reviews recorded %d observation(s); record them as Findings or a follow-up, or state why they need no durable Learning.', count($observations)), sprintf('Die Reviews haben %d Beobachtung(en) festgehalten; sie als Findings oder Follow-up festhalten oder begründen, warum sie kein dauerhaftes Learning brauchen.', count($observations))),
                     'changes' => $observations];
                 $outOfScope = [$this->t('Changing the implementation.', 'Die Implementierung ändern.')];
                 $authorizes = $this->t(
@@ -356,7 +356,7 @@ final readonly class WorkflowDecisionCardFactory
                     'follow_up_required' => $this->t('Link the issue that tracks the remaining work.', 'Das Issue verknüpfen, das die offene Arbeit verfolgt.'),
                 ];
                 $commands = [
-                    'no_durable_learning' => 'agent-loop finish ' . $taskId . ' --learning no_durable_learning --by <actor>',
+                    'no_durable_learning' => 'agent-loop finish ' . $taskId . ' --learning no_durable_learning --by <actor>' . ($observations === [] ? '' : ' --learning-reason <why-the-review-observations-need-no-durable-learning>'),
                     'findings_recorded' => 'agent-loop finish ' . $taskId . ' --learning findings_recorded --by <actor> --finding <finding-id>',
                     'follow_up_required' => 'agent-loop finish ' . $taskId . ' --by <actor> --follow-up-ref <follow-up-ref>',
                 ];
