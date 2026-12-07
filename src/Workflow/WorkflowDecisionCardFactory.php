@@ -652,7 +652,7 @@ final readonly class WorkflowDecisionCardFactory
             $choices,
             [...$unknown, ...$this->translationGap()],
             null,
-            ...$this->decisionFrame($type, $taskId, $contract?->revision, $subject, $contract?->goal),
+            ...$this->decisionFrame($type, $taskId, $contract?->revision, $subject, $contract?->goal, array_column($choices, 'id')),
         );
     }
 
@@ -662,10 +662,14 @@ final readonly class WorkflowDecisionCardFactory
      * recommends a choice or estimates benefit or cost, which the owner does not hold.
      *
      * @param array<string, mixed> $subject
+     * @param list<string> $choiceIds
      * @return array{question: string, goal: string|null, blocked: string}
      */
-    private function decisionFrame(string $type, string $taskId, ?int $revision, array $subject, ?string $goal): array
+    private function decisionFrame(string $type, string $taskId, ?int $revision, array $subject, ?string $goal, array $choiceIds = []): array
     {
+        $validity = is_array($subject['task_validity'] ?? null) ? $subject['task_validity'] : null;
+        // A task-validity card offers giving the task up only when it holds that second choice.
+        $giveUp = array_intersect(['retire_run', 'supersede', 'reject', 'retire'], $choiceIds) !== [];
         $rev = $revision === null ? '' : ' ' . $this->t('revision', 'Revision') . ' ' . $revision;
         $stage = is_string($subject['stage_id'] ?? null) ? $subject['stage_id'] : self::UNKNOWN;
         $kind = is_string($subject['attention_kind'] ?? null) ? $subject['attention_kind'] : self::UNKNOWN;
@@ -702,12 +706,18 @@ final readonly class WorkflowDecisionCardFactory
                 $this->t(sprintf('Keep the earlier work on %s as completed, or reopen it?', $taskId), sprintf('Die frühere Arbeit an %s als erledigt behalten oder wieder öffnen?', $taskId)),
                 $this->t(sprintf('Further work on %s waits for this decision.', $taskId), sprintf('Weitere Arbeit an %s wartet auf diese Entscheidung.', $taskId)),
             ],
-            is_array($subject['task_validity'] ?? null) => [
-                $this->t(sprintf('The board no longer wants %s: continue it or give it up?', $taskId), sprintf('Das Board will %s nicht mehr: fortsetzen oder aufgeben?', $taskId)),
+            $validity !== null && ($validity['reason'] ?? null) === 'issue_provider_failed' => [
+                $this->t(sprintf('The external issue of %s could not be checked: how should the task continue?', $taskId), sprintf('Das externe Ticket von %s konnte nicht geprüft werden: wie soll es mit der Aufgabe weitergehen?', $taskId)),
+                $this->t(sprintf('Implementation, validation and close of %s.', $taskId), sprintf('Implementierung, Validierung und Abschluss von %s.', $taskId)),
+            ],
+            $validity !== null => [
+                $giveUp
+                    ? $this->t(sprintf('The board no longer wants %s: continue it or give it up?', $taskId), sprintf('Das Board will %s nicht mehr: fortsetzen oder aufgeben?', $taskId))
+                    : $this->t(sprintf('The board no longer wants %s: how should the task continue?', $taskId), sprintf('Das Board will %s nicht mehr: wie soll es mit der Aufgabe weitergehen?', $taskId)),
                 $this->t(sprintf('Implementation, validation and close of %s.', $taskId), sprintf('Implementierung, Validierung und Abschluss von %s.', $taskId)),
             ],
             default => [
-                $this->t(sprintf('Allow the owner\'s next action for %s?', $taskId), sprintf('Die nächste Aktion des Owners für %s erlauben?', $taskId)),
+                $this->t(sprintf('Which of the choices below should %s take?', $taskId), sprintf('Welche der folgenden Möglichkeiten soll %s nehmen?', $taskId)),
                 $this->t(sprintf('Further work on %s waits for this decision.', $taskId), sprintf('Weitere Arbeit an %s wartet auf diese Entscheidung.', $taskId)),
             ],
         };

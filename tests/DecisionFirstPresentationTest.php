@@ -20,7 +20,7 @@ use voku\AgentLoop\Workflow\WorkflowReviewReportReader;
 
 /**
  * #1185: a developer must be able to answer a consequential decision from the first phone screen.
- * A 390 px wide, 844 px tall phone at a 16 px monospace font shows about 44 columns and 35 lines, so
+ * A 390 px wide, 844 px tall phone with a 14 px monospace font shows about 44 columns and 35 lines, so
  * the decision, the goal, what waits and the first exact command must fit there once wrapped.
  *
  * @internal
@@ -172,6 +172,23 @@ final class DecisionFirstPresentationTest extends TestCase
             self::assertStringContainsString("\nDetails:\n", $text, $type);
             self::assertStringContainsString("\nAvailable choices:\n", $text, $type . ': the full choices stay under Details');
         }
+    }
+
+    public function testATaskValidityQuestionClaimsOnlyWhatItsCardOffers(): void
+    {
+        $factory = WorkflowDecisionCardFactory::forRoot($this->root);
+        $card = static fn (array $validity): array => $factory->forDecision('human_authority', 'DEMO-9', 'agent-loop enter DEMO-9', ['task_validity' => $validity])->toArray();
+
+        $failed = $card(['reason' => 'issue_provider_failed', 'card_id' => 'DEMO-9']);
+        self::assertSame('The external issue of DEMO-9 could not be checked: how should the task continue?', $failed['question'], 'a failed provider is not a board that dropped the task');
+
+        $noContract = $card(['reason' => 'card_dropped', 'card_id' => 'DEMO-9']);
+        self::assertSame([], array_intersect(['retire_run', 'supersede', 'reject', 'retire'], array_column($noContract['choices'], 'id')));
+        self::assertSame('The board no longer wants DEMO-9: how should the task continue?', $noContract['question'], 'no give-up choice, so the question offers none');
+
+        $withContract = $card(['reason' => 'card_dropped', 'card_id' => 'DEMO-9', 'contract_revision' => 1, 'contract_status' => 'candidate']);
+        self::assertContains('reject', array_column($withContract['choices'], 'id'));
+        self::assertSame('The board no longer wants DEMO-9: continue it or give it up?', $withContract['question']);
     }
 
     /** @param list<string> $needles */

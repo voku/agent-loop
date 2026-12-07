@@ -191,7 +191,7 @@ final readonly class WorkflowHumanDecisionTextRenderer
         if ($card->blocked !== null) {
             $lines[] = ($german ? 'Blockiert: ' : 'Blocked: ') . $card->blocked;
         }
-        $lines[] = $german ? 'Antworten:' : 'Choices:';
+        $lines[] = $german ? 'Auswahl:' : 'Choices:';
         foreach ($card->choices as $choice) {
             $lines[] = '  - ' . $choice['label'] . ': ' . ($choice['command'] ?? $choice['effect']);
         }

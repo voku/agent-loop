@@ -90,13 +90,13 @@ Before asking for any `decision_required` action, present the smallest complete 
 4. Each choice with its label and exact command.
 5. The rest of the card, complete, as details: subject, why now, may change, out of scope, proof, unknown, what it authorizes and each choice's effect.
 
-The text form the owner prints (`enter`, `workflow plan`, `pipeline status` while a pipeline waits on Attention) already follows items 1, 4 and 5; relaying it keeps the order. A rendered HTML explanation (`workflow explain`) is an optional extra view, never a replacement: the message itself must be enough to decide. A card without `question` (an older projection) is presented from its title and subject.
+The text form the owner prints (`enter`, `workflow plan`, `pipeline status` while a pipeline waits on Attention) starts with the title, task, revision and goal, then the question, `blocked`, the choices and the details; when you relay it, insert your labelled recommendation before the choices. When the goal is long, put the question above it in your own message. A rendered HTML explanation (`workflow explain`) is an optional extra view, never a replacement: the message itself must be enough to decide. A card without `question` (an older projection) is presented from its title and subject.
 
 Apply this contract only when the current owner result says `decision_required`. Follow `command`, `command_template`, and `host_work` without turning them into confirmation questions. Ordinary review acknowledgement and Learning disposition remain agent work unless the owner explicitly marks a human decision as required.
 
 The message must make the human's choice clear:
 
-**Approval briefing first, details second.** Before any approval question, give a short, plain-language decision card grounded in the current `human_decision` projection (prefer `human_decision.card`; this paragraph describes what to cover when you must compose the card yourself), not a generic progress summary. Cover: **what exact revision/digest is being approved and why now; what will be allowed to change; what remains explicitly out of scope; what proof exists versus what is unverified; what approving, requesting changes, or declining actually does**. For a revision, summarize changes relative to the last genuinely approved baseline when owner evidence provides one. If a required fact is unavailable, mark it unknown rather than inventing it. Never say tests passed when only a validation plan exists. Brevity removes filler, not conditions, unresolved risks or identity anchors.
+**When you must compose the card yourself.** Still lead with the decision as above. Before any approval question, give a short, plain-language decision card grounded in the current `human_decision` projection (prefer `human_decision.card`; this paragraph describes what to cover when you must compose the card yourself), not a generic progress summary. Cover: **what exact revision/digest is being approved and why now; what will be allowed to change; what remains explicitly out of scope; what proof exists versus what is unverified; what approving, requesting changes, or declining actually does**. For a revision, summarize changes relative to the last genuinely approved baseline when owner evidence provides one. If a required fact is unavailable, mark it unknown rather than inventing it. Never say tests passed when only a validation plan exists. Brevity removes filler, not conditions, unresolved risks or identity anchors.
 
 Keep the card readable at a glance; offer the full typed Contract/review evidence immediately below it or through existing owner-backed links. If `control_plane_presentation.status=ready`, include its exact task URL as an optional rich view. If it is `unreachable` and a `start_command` exists, show that command as an explicit **manual** option; do not auto-start a service, assume a URL is live, or treat viewing the UI as approval. For `wrong_project`, `wrong_service`, `probe_failed`, or missing UI, retain the CLI/JSON evidence and do not fabricate a clickable task URL. Never replace an exact Contract or review record with a compressed paraphrase.
 
@@ -108,7 +108,7 @@ Keep the card readable at a glance; offer the full typed Contract/review evidenc
 
 Apply these details to common decisions:
 
-- **Contract Approval:** Show candidate Contract revision (goal, scope, non-goals, acceptance criteria, validation commands). Refresh context if needed via:
+- **Contract Approval:** After the decision-first block, show the candidate Contract revision (scope, non-goals, acceptance criteria, validation commands) as details. Refresh context if needed via:
   ```bash
   vendor/bin/agent-loop workflow context <task-id> --format=json
   ```
