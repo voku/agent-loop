@@ -42,6 +42,11 @@ final readonly class WorkflowDecisionCard
         public array $choices,
         public array $unknown,
         public ?array $proposedOutcomes = null,
+        // Decision-first owner facts (#1185): the decision in one line, the Contract goal when the owner
+        // holds one, and what waits on the answer. Never a recommendation, benefit or cost estimate.
+        public ?string $question = null,
+        public ?string $goal = null,
+        public ?string $blocked = null,
     ) {
     }
 
@@ -55,6 +60,9 @@ final readonly class WorkflowDecisionCard
             'language' => $this->language,
             'requested_language' => $this->requestedLanguage,
             'title' => $this->title,
+            'question' => $this->question,
+            'goal' => $this->goal,
+            'blocked' => $this->blocked,
             'subject' => $this->subject,
             'why_now' => $this->whyNow,
             'may_change' => $this->mayChange,

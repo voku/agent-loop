@@ -55,6 +55,10 @@ project, wrong service or failed probe is not a safe reason to launch another
 server or pretend a task URL is available. The CLI decision card remains the
 fallback, and the human must still explicitly approve the exact Contract revision.
 
+The HTML view is optional. The text card is decision first (question, goal,
+what is blocked, the exact choices, then the details) and is always enough to
+decide, on a phone as well; no HTML delivery is required.
+
 Contract approval cards expose `proposed_outcomes` in JSON and the CLI before
 file scope: declared behavior anchors and acceptance criteria, not observed
 results. Empty lists mean nothing was declared. The lifecycle `why_now` is not

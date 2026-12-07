@@ -60,6 +60,8 @@ Present, in this order:
 
 Do not replace the subject with a generic question such as "continue?" or "approve?". Do not include routine agent-owned commands as choices merely because they happen next mechanically.
 
+Every decision card leads with three owner facts: `question` (the decision in one line), `goal` (the Contract goal, `null` when the owner holds none) and `blocked` (what waits on your answer). The text the CLI prints (`enter`, `workflow plan`, and `pipeline status` while a pipeline waits on Attention) puts them first, followed by each choice with its exact command, so the first phone screen is enough to decide. Everything else the card holds follows under `Details:`, complete. A presenting agent may add its own recommendation, labelled as advice; benefit, cost and risks appear only where evidence supports them. The owner card never carries a recommendation, a benefit or a cost estimate.
+
 When the decision needs more than the card, an agent can write a decision explanation: verified facts, assumptions, unknowns, alternatives, diagrams and an optional advisory preference. `agent-loop workflow explain <task-id> --from <file>` shows it next to the authoritative card as offline HTML, terminal text or JSON, and marks it stale or unlinked when it no longer matches the pending decision. See [decision-explanations.md](decision-explanations.md).
 
 For Contract approval, `agent-loop enter` renders the exact candidate, the

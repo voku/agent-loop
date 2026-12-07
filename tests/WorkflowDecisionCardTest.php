@@ -68,6 +68,12 @@ final class WorkflowDecisionCardTest extends TestCase
         $card = $this->enterJson()['human_decision']['card'];
 
         self::assertSame('contract_approval', $card['type']);
+        // #1185: the decision-first owner facts; the subject keeps its own goal unchanged.
+        self::assertSame('Approve Contract DEMO-1 revision 1?', $card['question']);
+        self::assertSame('Add a bar() method to Foo.', $card['goal']);
+        self::assertSame($card['goal'], $card['subject']['goal']);
+        self::assertSame('All work on DEMO-1: nothing is edited until a revision is approved.', $card['blocked']);
+        self::assertSame(['schema_version', 'type', 'language', 'requested_language', 'title', 'question', 'goal', 'blocked', 'subject', 'why_now', 'may_change', 'out_of_scope', 'proof', 'authorizes', 'choices', 'unknown', 'proposed_outcomes'], array_keys($card));
         self::assertSame('DEMO-1', $card['subject']['task_id']);
         self::assertSame(1, $card['subject']['contract_revision']);
         self::assertSame('first_revision', $card['why_now']['kind']);
