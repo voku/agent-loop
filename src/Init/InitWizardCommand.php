@@ -211,7 +211,7 @@ final readonly class InitWizardCommand
                 $skipped[] = ['id' => $question['id'], 'order' => $question['order'], 'reason' => $question['skipped_because']];
                 continue;
             }
-            $questions[] = $question;
+            $questions[] = [...$question, 'allowed_actions' => self::allowedActions($question)];
         }
 
         $result = [
@@ -366,17 +366,38 @@ final readonly class InitWizardCommand
     private function actions(array $question, bool $recommendedProposes): array
     {
         $consequence = self::CONSEQUENCES[$question['id']];
+
+        return array_map(static fn (string $action): array => match ($action) {
+            // An invalid stored value reads as the built-in default; keeping that default repairs the file.
+            'keep' => ['action' => 'keep', 'value' => $question['current'], 'effect' => $question['current_source'] === 'invalid_config' ? $consequence : 'No change.'],
+            'recommended' => ['action' => 'recommended', 'value' => $question['default'], 'effect' => $recommendedProposes ? $consequence : 'No change.'],
+            'change' => ['action' => 'change', 'effect' => $consequence],
+            default => ['action' => 'skip', 'effect' => 'Not answered; nothing is proposed for this question.'],
+        }, self::allowedActions($question));
+    }
+
+    /**
+     * The answer actions a question accepts, in the order keep, recommended, change, skip. This is the one rule for
+     * which actions exist: `inspect()` projects it as `allowed_actions`, `next()` adds each action's value and effect,
+     * and `normalizeAnswer()` refuses any other action. It says nothing about whether a value is valid or whether the
+     * section the answers produce passes; `change` is always listed, and its value is checked when given.
+     *
+     * @param array<string, mixed> $question
+     * @return list<'keep'|'recommended'|'change'|'skip'>
+     */
+    private static function allowedActions(array $question): array
+    {
         $actions = [];
         if ($question['current'] !== null) {
-            // An invalid stored value reads as the built-in default; keeping that default repairs the file.
-            $actions[] = ['action' => 'keep', 'value' => $question['current'], 'effect' => $question['current_source'] === 'invalid_config' ? $consequence : 'No change.'];
+            $actions[] = 'keep';
         }
+        // An empty default would answer a required question nobody answered.
         if ($question['default'] !== [] || !$question['required']) {
-            $actions[] = ['action' => 'recommended', 'value' => $question['default'], 'effect' => $recommendedProposes ? $consequence : 'No change.'];
+            $actions[] = 'recommended';
         }
-        $actions[] = ['action' => 'change', 'effect' => $consequence];
+        $actions[] = 'change';
         if (!$question['required']) {
-            $actions[] = ['action' => 'skip', 'effect' => 'Not answered; nothing is proposed for this question.'];
+            $actions[] = 'skip';
         }
 
         return $actions;
@@ -627,19 +648,15 @@ final readonly class InitWizardCommand
             if (!is_string($action) || $extra !== [] || !in_array($action, ['keep', 'recommended', 'skip', 'change'], true)) {
                 throw new InvalidArgumentException($id . ' accepts a value or {"action": "keep|recommended|skip"} or {"action": "change", "value": ...}.');
             }
+            if (!in_array($action, self::allowedActions($question), true)) {
+                throw new InvalidArgumentException(match ($action) {
+                    'skip' => $id . ' is required and cannot be skipped.',
+                    'keep' => $id . ' has no current value to keep (' . $question['current_source'] . ').',
+                    default => $id . ' has no recommendation to take; give a value.',
+                });
+            }
             if ($action === 'skip') {
-                if ($question['required']) {
-                    throw new InvalidArgumentException($id . ' is required and cannot be skipped.');
-                }
-
                 return self::SKIP;
-            }
-            if ($action === 'keep' && $question['current'] === null) {
-                throw new InvalidArgumentException($id . ' has no current value to keep (' . $question['current_source'] . ').');
-            }
-            if ($action === 'recommended' && $question['default'] === [] && $question['required']) {
-                // Not offered (see actions()): an empty default would answer a required question nobody answered.
-                throw new InvalidArgumentException($id . ' has no recommendation to take; give a value.');
             }
             $value = match ($action) {
                 'keep' => $question['current'],
