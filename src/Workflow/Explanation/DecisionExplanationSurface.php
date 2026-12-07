@@ -30,6 +30,8 @@ final readonly class DecisionExplanationSurface
      * @throws RuntimeException when the saved explanation cannot be read or is invalid, the pending
      *         decision cannot be projected, or the task id or state path is unsafe; the host decides
      *         how much that matters
+     *
+     * @phpstan-impure reads the saved document and the pending decision, which change between calls
      */
     public static function forTask(string $rootPath, string $taskId): ?self
     {
