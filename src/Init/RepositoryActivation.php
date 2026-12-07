@@ -19,6 +19,8 @@ use voku\AgentLoop\PathResolver;
  * bin/agent-loop and its tracked resources/githooks/ directory; consumers normally use
  * vendor/bin/agent-loop and .githooks/. Consumers whose PHP floor cannot host
  * agent-loop may install it as an isolated Composer tool below tools/.
+ * The standalone distribution runs from agent-loop.phar with no repository-local
+ * CLI at all; it is installed on PATH as `agent-loop`.
  */
 final readonly class RepositoryActivation
 {
@@ -32,8 +34,17 @@ final readonly class RepositoryActivation
     /** One entry that only the package-owned hook set installs. */
     private const string HOOK_MARKER_ENTRY = 'lib/agent-loop-hooks.sh';
 
-    public function __construct(private string $rootPath)
+    private const string STANDALONE_COMMAND = 'agent-loop';
+
+    private ?string $standaloneCommand;
+
+    /**
+     * @param string|null $standaloneCommand the command of a standalone (PHAR) install;
+     *                                       null detects whether this process runs from one
+     */
+    public function __construct(private string $rootPath, ?string $standaloneCommand = null)
     {
+        $this->standaloneCommand = $standaloneCommand ?? self::runningStandaloneCommand();
     }
 
     public function cliPath(): string
@@ -48,14 +59,15 @@ final readonly class RepositoryActivation
             return $alternative;
         }
 
-        $isolatedToolCli = $this->isolatedToolCliPath();
-
-        return $isolatedToolCli ?? $expected;
+        // A repository-local CLI always wins, so a Composer install keeps its own paths.
+        return $this->isolatedToolCliPath() ?? $this->standaloneCommand ?? $expected;
     }
 
     public function cliAvailable(): bool
     {
-        return is_file($this->absolute($this->cliPath()));
+        $cliPath = $this->cliPath();
+
+        return $cliPath === $this->standaloneCommand || is_file($this->absolute($cliPath));
     }
 
     public function cliCheck(): InitCheckResult
@@ -473,6 +485,15 @@ final readonly class RepositoryActivation
         }
 
         return !is_file($target . '/' . InitSyncManifest::fileName());
+    }
+
+    private static function runningStandaloneCommand(): ?string
+    {
+        if (!class_exists(\Phar::class, false) || \Phar::running(false) === '') {
+            return null;
+        }
+
+        return self::STANDALONE_COMMAND;
     }
 
     private function isolatedToolCliPath(): ?string

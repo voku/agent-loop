@@ -1,0 +1,160 @@
+#!/usr/bin/env bash
+# Acceptance test for an unpacked standalone agent-loop distribution.
+#
+# Usage: tools/standalone/acceptance.sh <dist-dir> [<phpstan-project> <reference-php-symbols.json>]
+#
+# <dist-dir> holds agent-loop (launcher), agent-loop.phar and runtime/php. The script copies it
+# to a path with spaces, runs it through a symlink on PATH from another working directory and
+# fails on the first broken expectation. With a PHPStan project and the php-symbols.json that a
+# Composer install of the same agent-loop commit built for it, it also asserts semantic parity.
+#
+# Run it where neither PHP nor Composer is installed; set ACCEPTANCE_ALLOW_HOST_PHP=1 only for
+# local debugging. Required host tools: bash, git, coreutils.
+set -euo pipefail
+
+if [[ $# -ne 1 && $# -ne 3 ]]; then
+    echo "Usage: $0 <dist-dir> [<phpstan-project> <reference-php-symbols.json>]" >&2
+    exit 2
+fi
+
+here=$(cd -- "$(dirname -- "$0")" && pwd -P)
+dist=$(cd -- "$1" && pwd -P)
+work=$(mktemp -d "${TMPDIR:-/tmp}/agent-loop acceptance.XXXXXX")
+trap 'rm -rf "$work"' EXIT
+
+step() { printf '\n== %s\n' "$*"; }
+fail() { printf 'FAIL: %s\n' "$*" >&2; exit 1; }
+contains() { [[ "$1" == *"$2"* ]]; }
+
+step "Clean environment"
+if [[ "${ACCEPTANCE_ALLOW_HOST_PHP:-0}" != 1 ]]; then
+    ! command -v php >/dev/null 2>&1 || fail "php is on PATH ($(command -v php)); run without a host PHP"
+    ! command -v composer >/dev/null 2>&1 || fail "composer is on PATH; run without Composer"
+fi
+command -v git >/dev/null 2>&1 || fail "git is required"
+git config --global user.email >/dev/null 2>&1 || git config --global user.email acceptance@example.invalid
+git config --global user.name >/dev/null 2>&1 || git config --global user.name acceptance
+
+step "Relocate to a path with spaces and call through a PATH symlink"
+install="$work/install dir/agent-loop"
+mkdir -p "$install" "$work/bin dir" "$work/other cwd"
+cp -R "$dist/." "$install/"
+ln -s "$install/agent-loop" "$work/bin dir/agent-loop"
+export PATH="$work/bin dir:$PATH"
+php_bin="$install/runtime/php"
+[[ -x "$php_bin" ]] || fail "runtime/php is missing or not executable"
+cd "$work/other cwd"
+help=$(agent-loop help 2>&1) || fail "agent-loop help failed: $help"
+contains "$help" "agent-loop - unified CLI" || fail "unexpected help output"
+
+step "Extensions (with -n, as agent-loop child processes run)"
+modules=$("$php_bin" -n -m)
+missing=""
+for extension in Core ctype fileinfo filter iconv intl json mbstring openssl pcntl pcre PDO pdo_sqlite Phar posix SPL sqlite3 tokenizer zlib; do
+    grep -qix "$extension" <<<"$modules" || missing="$missing $extension"
+done
+[[ -z "$missing" ]] || fail "missing extensions:$missing"
+"$php_bin" -n -v
+
+step "SQLite FTS5"
+"$php_bin" -n -r '$pdo = new PDO("sqlite::memory:"); $pdo->setAttribute(PDO::ATTR_ERRMODE, PDO::ERRMODE_EXCEPTION); $pdo->exec("CREATE VIRTUAL TABLE t USING fts5(body)"); $pdo->exec("INSERT INTO t VALUES (\"agent loop\")"); exit((int) $pdo->query("SELECT count(*) FROM t WHERE t MATCH \"loop\"")->fetchColumn() === 1 ? 0 : 1);' \
+    || fail "FTS5 is not usable"
+
+step "Lint parses without executing (PHP_BINARY -n -l)"
+mkdir -p "$work/lint"
+"$php_bin" -n "$here/lint-probe.php" "$work/lint" || fail "lint probe failed"
+
+step "Setup in a fresh project"
+project="$work/project dir"
+mkdir -p "$project/src"
+cd "$project"
+git init -q
+printf '%s\n' '{"name":"acme/demo","autoload":{"psr-4":{"Demo\\":"src/"}},"require":{"php":">=8.3"}}' >composer.json
+printf '<?php\n\nnamespace Demo;\n\nfinal class A\n{\n    public function x(): int\n    {\n        return 1;\n    }\n}\n' >src/A.php
+git add -A
+git commit -qm "Initial fixture"
+
+agent-loop setup install-assets --agent=claude --with-hooks --skip-git-config >"$work/install-assets.log" 2>&1 \
+    || { cat "$work/install-assets.log"; fail "setup install-assets failed"; }
+[[ -f .claude/skills/agent-loop-discipline/SKILL.md ]] || fail "skills were not installed"
+[[ -f .claude/hooks/context.php ]] || fail "Claude hooks were not installed from the PHAR"
+settings=$(cat .claude/settings.json)
+contains "$settings" "context.php" || fail "Claude hook registration is missing"
+
+agent-loop setup scaffold --prefix=DEMO >"$work/scaffold.log" 2>&1 || { cat "$work/scaffold.log"; fail "setup scaffold failed"; }
+agent-loop setup sync-githooks >"$work/githooks.log" 2>&1 || { cat "$work/githooks.log"; fail "setup sync-githooks failed"; }
+hook_env=$(cat .githooks/lib/agent-loop-hooks.env)
+contains "$hook_env" "AGENT_LOOP_BIN='agent-loop'" || fail "git hooks do not call the standalone command: $hook_env"
+status=$(agent-loop init status 2>&1) || true
+contains "$status" "[OK] CLI: agent-loop" || fail "init status does not report the standalone CLI"
+contains "$status" "vendor/bin/agent-loop" && fail "init status still projects vendor/bin/agent-loop"
+git add -A
+git commit -qm "Install agent-loop assets" -m "WHY: the fixture needs managed assets before workflow work." \
+    || fail "commit through the installed git hooks failed"
+
+step "Governed quick task through finish"
+quick=$(agent-loop quick "Return two from A::x" --file=src/A.php --verify="git diff --quiet HEAD -- composer.json" --format=json 2>"$work/quick.err") \
+    || { cat "$work/quick.err"; fail "quick failed"; }
+task=$("$php_bin" -n -r '$d = json_decode(stream_get_contents(STDIN), true); echo $d["mutation_ready"] === true ? $d["task_id"] : "";' <<<"$quick")
+[[ -n "$task" ]] || fail "quick is not mutation ready: $quick"
+sed 's/return 1;/return 2;/' src/A.php >"$work/A.php" && cp "$work/A.php" src/A.php
+agent-loop finish "$task" --format=json >"$work/finish.json" 2>"$work/finish.err" || { cat "$work/finish.err"; fail "finish failed"; }
+agent-loop workflow status "$task" --expect complete >/dev/null || fail "task $task did not complete"
+git add -A
+git commit -qm "Return two from A::x" -m "WHY: acceptance fixture for the governed quick flow." || fail "commit after finish failed"
+
+step "Edit: invalid PHP is rejected and rolled back, valid PHP is applied"
+cp src/A.php "$work/A.before"
+if agent-loop edit 'Demo\A::x' --runner=mechanical --replace-old='return 2;' --replace-new='return 2 +;' -- "Break the syntax" >"$work/edit-bad.log" 2>&1; then
+    fail "an edit producing invalid PHP was accepted"
+fi
+cmp -s src/A.php "$work/A.before" || fail "the rejected edit changed src/A.php"
+rejection=$(cat .agent-loop/edit/*/evidence/runner/stderr.txt)
+contains "$rejection" "reverted because PHP lint failed" || fail "the rejection was not a lint rollback: $rejection"
+rm -rf .agent-loop/edit
+agent-loop edit 'Demo\A::x' --runner=mechanical --replace-old='return 2;' --replace-new='return 3;' -- "Return three" >"$work/edit-good.log" 2>&1 \
+    || { cat "$work/edit-good.log"; fail "a valid mechanical edit failed"; }
+edited=$(cat src/A.php)
+contains "$edited" "return 3;" || fail "the valid edit was not applied"
+
+step "Map and Search"
+agent-loop map build --format=json >"$work/map.json" 2>"$work/map.err" || { cat "$work/map.err"; fail "map build failed"; }
+[[ -f .agent-loop/map/php-symbols.json ]] || fail "map build wrote no php-symbols.json"
+agent-loop map search-index build >"$work/search.log" 2>&1 || { cat "$work/search.log"; fail "map search-index build failed"; }
+[[ -f .agent-loop/map/search.sqlite ]] || fail "map search-index wrote no search.sqlite"
+
+if [[ $# -eq 3 ]]; then
+    step "PHPStan semantic parity with the Composer install"
+    reference=$(cd -- "$(dirname -- "$3")" && pwd -P)/$(basename -- "$3")
+    parity="$work/phpstan project"
+    cp -R "$2" "$parity"
+    rm -rf "$parity/.agent-loop/map"
+    cd "$parity"
+    agent-loop map build --format=json >"$work/parity.json" 2>"$work/parity.err" || { cat "$work/parity.err"; fail "map build on the PHPStan project failed"; }
+    "$php_bin" -n -- "$reference" "$parity/.agent-loop/map/php-symbols.json" <<'PHP' || fail "semantic map differs from the Composer install"
+<?php
+// Compares two php-symbols.json files with each project root replaced by ROOT.
+$load = static function (string $file): array {
+    $map = json_decode((string) file_get_contents($file), true, 512, JSON_THROW_ON_ERROR);
+    $json = str_replace(json_encode($map['root'], JSON_UNESCAPED_SLASHES), '"ROOT"', json_encode($map, JSON_UNESCAPED_SLASHES));
+    $json = str_replace(trim(json_encode($map['root'] . '/', JSON_UNESCAPED_SLASHES), '"'), 'ROOT/', $json);
+
+    return json_decode($json, true, 512, JSON_THROW_ON_ERROR);
+};
+[$reference, $actual] = [$load($argv[1]), $load($argv[2])];
+$statuses = array_count_values(array_map(static fn (array $file): string => (string) ($file['semantic_status'] ?? 'none'), $actual['files']));
+printf("backend=%s phpstan=%s (%s) files=%d statuses=%s diagnostics=%d\n", $actual['backend'], $actual['fingerprint']['phpstan_version'] ?? 'none', $actual['fingerprint']['phpstan_reference'] ?? 'none', count($actual['files']), json_encode($statuses), count($actual['diagnostics']));
+if (!str_contains((string) $actual['backend'], 'phpstan') || ($actual['fingerprint']['phpstan_version'] ?? null) === null) {
+    fwrite(STDERR, "The standalone map is structural only.\n");
+    exit(1);
+}
+$differing = array_filter(array_keys($reference + $actual), static fn (string $key): bool => ($reference[$key] ?? null) !== ($actual[$key] ?? null));
+if ($differing !== []) {
+    fwrite(STDERR, 'Differs from the Composer install in: ' . implode(', ', $differing) . "\n");
+    exit(1);
+}
+echo "Identical to the Composer install.\n";
+PHP
+fi
+
+printf '\nPASS: standalone distribution acceptance\n'
