@@ -1,0 +1,38 @@
+{
+    "id": "finding.2026-12-08.0e31bd",
+    "task_id": "GH-CONV-K1",
+    "session": "2026-12-08-gh-conv-k1-r2-4571e855",
+    "created_at": "2026-12-08T01:51:21+00:00",
+    "created_by": "Claude Code session_01Jpe7RDt7jVZhKuBCghKcZZ",
+    "scope": [
+        "tests/CarriedRunContinuationTest.php"
+    ],
+    "observation": "GH-CONV-K1 (#1358): CarriedRunContinuationTest::assertPreparationRefused() called self::fail() inside a try whose catch (RuntimeException) asserted the refusal message. PHPUnit's AssertionFailedError extends PHPUnit\\Framework\\Exception, which extends RuntimeException, so the catch swallowed the failure; because the fail() message embedded the expected reason, the helper passed when preparation was not refused. A draft regression test was observed to pass for this reason while run.json had in fact been rewritten. Fixed by recording the refusal in the catch and asserting it after the try. A regex scan found about 171 test sites with self::fail() inside a try that catches RuntimeException, Exception, Throwable or a subclass; whether each can false-pass depends on its catch body and was not audited.",
+    "evidence": [
+        {
+            "type": "file_reference",
+            "path": "tests/CarriedRunContinuationTest.php",
+            "line": 1494
+        },
+        {
+            "type": "file_reference",
+            "path": "vendor/phpunit/phpunit/src/Framework/Exception/Exception.php",
+            "line": 43
+        },
+        {
+            "type": "test_result",
+            "command": "vendor/bin/phpunit tests/CarriedRunContinuationTest.php",
+            "summary": "76 tests pass with the strict helper; a draft regression test passed under the old helper although preparation was not refused (run.json was rewritten)."
+        },
+        {
+            "type": "issue_reference",
+            "issue": "voku/agent-loop#1358"
+        }
+    ],
+    "hypothesis": "Any PHPUnit test that calls self::fail() inside a try whose catch accepts RuntimeException (or a parent) can pass without the expected exception when the catch body does not assert, or asserts text the fail() message also contains.",
+    "validated_conclusion": "Validated mechanism (reproduced in GH-CONV-K1): self::fail() inside a try that catches RuntimeException, Exception or Throwable is caught by that try. Record the exception in the catch and assert after the try, or use expectException. The other ~171 sites are unaudited; a deterministic check (PHPStan rule) is a candidate constraint, not yet proposed.",
+    "confidence": "high",
+    "validation_status": "validated",
+    "status": "validated",
+    "sensitivity": "internal"
+}
