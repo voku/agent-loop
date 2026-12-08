@@ -251,6 +251,12 @@ same `commit_authority` for the state they leave, from the same policy:
   stale or corrupt execution state), the field is absent; treat that as
   `unknown`, never as permission. A pending task-validity decision does not
   hide it.
+- `pipeline status <task-id>` never prepares a missing execution plan or
+  state. When the Run has none (`enter` writes both, so that is a Run that predates
+  execution plans or a crash after `run.json`), it reports
+  `"status": "not_prepared"` with the task's `pipeline_state` and the
+  `commit_authority` `--all` gives for it, and routes to
+  `agent-loop pipeline stage <task-id>`, which prepares them (#1481).
 
 Without a task id, `pipeline status --all [--format text|json]` lists every
 task that has a Contract, sorted by task id, with the Run that the manifest

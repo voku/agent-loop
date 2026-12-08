@@ -8,6 +8,10 @@ namespace voku\AgentLoop\Execution;
  * Selects the most recent failed validation for the unchanged candidate's ordinary repair stage: a failed candidate
  * validation stage, or a failed verify whose Attention a human resolved with a source repair (#1528). A FAILED verify
  * that an earlier release routed to build automatically still delivers its evidence.
+ *
+ * It skips history entries recorded for another candidate and keeps looking. Review-finding feedback
+ * ({@see ExecutionGateway}) instead reads only the last history entry, so a newer result of any kind hides an older
+ * review finding (#1529).
  */
 final class ValidationRepairFeedback
 {

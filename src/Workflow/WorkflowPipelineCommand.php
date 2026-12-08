@@ -299,14 +299,51 @@ final readonly class WorkflowPipelineCommand
     }
 
     /**
+     * The Run's execution plan or state is missing (a Run that predates plans, or a crash after run.json). Status reports that
+     * with the commit authority `pipeline status --all` gives for the task, and routes to `pipeline stage`, which
+     * prepares them, instead of preparing them itself (#1481).
+     */
+    private function notPreparedStatus(string $taskId, string $format): int
+    {
+        [$runId, $pipelineState, $runEnded] = $this->observedPipeline($taskId);
+        $commitAuthority = CommitAuthority::forPipelineState($pipelineState, $runEnded)->toArray($taskId, $runId);
+        $nextAction = "agent-loop pipeline stage " . $taskId;
+        if ($format === "json") {
+            echo json_encode([
+                "schema_version" => "1.0",
+                "command" => "pipeline status",
+                "task_id" => $taskId,
+                "status" => "not_prepared",
+                "pipeline_state" => $pipelineState,
+                "complete" => false,
+                "commit_authority" => $commitAuthority,
+                "next_action" => $nextAction,
+                "next_action_kind" => RunPolicyEvaluation::KIND_HOST_WORK,
+            ], JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES | JSON_THROW_ON_ERROR) . "\n";
+
+            return 0;
+        }
+        echo "agent-loop pipeline status " . $taskId . "\n";
+        echo "Status: not_prepared (the Run has no execution plan or state yet; status does not prepare them)\n";
+        echo "Commits: " . $commitAuthority["status"] . " (" . $commitAuthority["reason_code"] . ")\n";
+        echo "Next action: " . $nextAction . "\n";
+
+        return 0;
+    }
+
+    /**
      * @param list<string> $tokens
      */
     private function status(string $taskIdString, array $tokens, string $format): int
     {
         $taskId = (new WorkflowTaskId($taskIdString))->value;
         $gateway = new ExecutionGateway($this->rootPath);
-        $projection = $gateway->projection($taskId);
-        $plan = (new ExecutionPlanStore($this->rootPath))->load($taskId);
+        // Read-only (#1481): status never prepares a missing plan or state.
+        $observed = $gateway->observeStatusProjection($taskId);
+        if ($observed === null) {
+            return $this->notPreparedStatus($taskId, $format);
+        }
+        [$plan, $projection] = $observed;
 
         $isComplete = $projection->complete();
         $currentStage = null;
@@ -374,7 +411,7 @@ final readonly class WorkflowPipelineCommand
 
         // #1481: only a completed pipeline lifts its own commit restriction, and even then agent-loop does not
         // grant permission; candidate_changed is reported before complete, so a drifted candidate stays denied.
-        // A retired Run never reaches here (ExecutionGateway::current() refuses it); the policy checks complete
+        // A retired Run never reaches here (ExecutionGateway::observeStatusProjection() refuses it); the policy checks complete
         // before an ended Run, so a closed Run reads no_pipeline_restriction as before.
         $commitAuthority = CommitAuthority::forPipelineState($statusStr, false);
 
