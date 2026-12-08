@@ -147,6 +147,27 @@ final class ContractBaseRefreshCarryTest extends TestCase
         self::assertStringContainsString('an archived Contract revision cannot be read', implode("\n", $warnings));
     }
 
+    /**
+     * #1593: a focused-test `--add-scope` on a base-refresh revision before `enter` carries nothing; the Run still
+     * belongs to the old base, so the extension becomes an ordinary candidate. Pinned as observed; whether that is
+     * intended stays open on #1593.
+     */
+    public function testAFocusedTestExtensionOfABaseRefreshBeforeEnterNeedsAHumanApproval(): void
+    {
+        mkdir($this->root . '/.agent-loop', 0o775, true);
+        file_put_contents($this->root . '/.agent-loop/init.json', json_encode(['contract' => ['focused_test_paths' => ['tests/**/*Test.php']]], JSON_THROW_ON_ERROR));
+        $base = $this->commit('base');
+        $contracts = $this->approvedContract($base);
+        $this->preparedRun($contracts);
+        $this->plan($this->commitFile('README.md', "changed upstream\n"));
+        self::assertSame(TaskContract::SCOPE_EXTENSION_BASE_REFRESH, $contracts->load(self::TASK)->approvalCarryKind());
+
+        $warnings = [];
+        $carried = $contracts->carryApprovalForFocusedTests(self::TASK, 2, ['tests/FooTest.php'], 'claude', $warnings);
+
+        self::assertNull($carried, implode("\n", $warnings));
+    }
+
     /** @return iterable<string, array{0: callable(self, string): string, 1: string}> */
     public static function ineligibleRefreshes(): iterable
     {
