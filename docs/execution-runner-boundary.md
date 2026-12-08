@@ -417,6 +417,18 @@ except that `validation_conflict` Attention is created when the same declared
 command failed `MAX_VALIDATION_FAILURES` (3) times in a row, or the stage failed
 `MAX_CONSECUTIVE_VALIDATION_FAILURES` (6) times in a row for any cause, so a
 repair that does not converge stops for a human instead of looping. A pass ends the count.
+The declared command a failure stopped at (its failure signature; empty for a
+run that could not complete) is read once, when the failure is accepted, and
+kept on that history entry as `failure_signature`. The same-command count
+compares only these recorded signatures, so evidence that is damaged or removed
+later cannot change it (#1586). A signature that is unknown, because the
+evidence could not be read at acceptance or the entry was written before
+signatures were recorded, matches no other: it ends the same-command count, and
+only the bound for any cause still applies to it. Both bounds count every
+failure of the streak, also across a resolved `validation_conflict`, and each
+fires at its own multiple: after the same-command bound stopped at the third
+failure, three further failures of changing commands reach the sixth failure
+and stop again through the bound for any cause.
 Resolving it resumes the mutation stage with the validation feedback and the
 human response.
 Resolving pending Attention starts a new attempt of its routed stage.
