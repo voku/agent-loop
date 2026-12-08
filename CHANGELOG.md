@@ -1,5 +1,9 @@
 ## [Unreleased]
 
+### Changed
+
+- `CandidateWorkspaceIdentity::assertHolds()` returns the `git-tree-v1` identity it observed and proved instead of nothing (#1588). Verify and candidate-validation stages and the `finish` readiness check use it instead of observing the same workspace again right after the check, so each saves one candidate-tree observation (4-7 git calls). In the test suite this removed 649 of 5595 tree observations and 5036 of 88591 git calls; suite wall time did not change measurably (175 s before and after).
+
 ## [0.21.20] - 2026-12-08
 
 ### Fixed

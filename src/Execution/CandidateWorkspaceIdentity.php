@@ -42,9 +42,12 @@ final readonly class CandidateWorkspaceIdentity
     }
 
     /**
+     * Returns the `git-tree-v1:<base>:<tree>` identity it observed and proved, the same value {@see self::observe()}
+     * yields for these arguments, so a caller need not observe the workspace again right after the check.
+     *
      * @param list<string> $scopePaths when non-empty, the workspace is compared with the candidate on those paths only
      */
-    public function assertHolds(string $workspace, ?string $baseCommit, string $candidateRevision, ?string $excludedStatePath = null, array $scopePaths = []): void
+    public function assertHolds(string $workspace, ?string $baseCommit, string $candidateRevision, ?string $excludedStatePath = null, array $scopePaths = []): string
     {
         if ($baseCommit === null || preg_match('/^[0-9a-f]{40,64}$/', $baseCommit) !== 1) {
             throw new RuntimeException('STALE_CANDIDATE: verify requires an exact governed base commit.');
@@ -62,6 +65,8 @@ final readonly class CandidateWorkspaceIdentity
                 $candidateRevision,
             ));
         }
+
+        return 'git-tree-v1:' . $baseCommit . ':' . $observedTree;
     }
 
     /**
