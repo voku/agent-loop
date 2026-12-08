@@ -366,7 +366,7 @@ final readonly class InitSyncSubagentsCommand
 
         if (!$dryRun && $recorded !== []) {
             try {
-                $manifest->writeProjections($recorded, [HostCapability::SubagentProjection], $adopted, $plan['retain']);
+                $manifest->writeProjections($recorded, [HostCapability::SubagentProjection], $adopted, $plan['retain'], true);
             } catch (InvalidArgumentException $exception) {
                 echo '[FAIL] sync subagents: ' . $exception->getMessage() . "\n";
 

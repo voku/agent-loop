@@ -382,6 +382,7 @@ final readonly class RepositoryManagedAssetInstaller
             $capabilities,
             [],
             array_values(array_diff($manifest->managedEntries(), array_keys($recorded))),
+            true,
         );
     }
 

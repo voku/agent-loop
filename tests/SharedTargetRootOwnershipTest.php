@@ -344,6 +344,50 @@ final class SharedTargetRootOwnershipTest extends TestCase
         self::assertStringContainsString('carries no drift evidence', (string) $setup[0]['decision']);
     }
 
+    /** #1440: another project's recorded requirement survives this project's write into the shared root. */
+    public function testTheTypedInstallKeepsAnotherProjectsRequiredCapabilities(): void
+    {
+        $this->silently(fn (): int => (new InitInstallAssetsCommand($this->alpha))->run(['--agent=codex']));
+        $manifestPath = $this->shared . '/skills/' . InitSyncManifest::fileName();
+        $manifest = json_decode((string) file_get_contents($manifestPath), true, 512, JSON_THROW_ON_ERROR);
+        self::assertIsArray($manifest);
+        $manifest['required_capabilities'] = [HostCapability::PolicyProjection->value, HostCapability::SkillProjection->value];
+        file_put_contents($manifestPath, json_encode($manifest, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES | JSON_THROW_ON_ERROR) . "\n");
+        mkdir($this->beta . '/local-skills/beta-two', 0o775, true);
+        file_put_contents($this->beta . '/local-skills/beta-two/SKILL.md', $this->skill('beta-two', '# beta two'));
+
+        $service = new RepositorySetupService($this->beta);
+        $plan = $service->planInstall('codex');
+        self::assertTrue($service->install($plan, $plan->expectedState->value)->succeeded);
+
+        self::assertContains('beta-two', $this->manifestTargets($this->shared . '/skills'));
+        self::assertSame(
+            [HostCapability::PolicyProjection->value, HostCapability::SkillProjection->value],
+            InitSyncManifest::load($this->shared . '/skills', 'skills', 'codex')->requiredCapabilities(),
+        );
+    }
+
+    public function testKeepingRecordedCapabilitiesMergesInsteadOfReplacing(): void
+    {
+        mkdir($this->shared . '/skills/alpha-only', 0o775, true);
+        file_put_contents($this->shared . '/skills/alpha-only/SKILL.md', $this->skill('alpha-only', '# alpha v1'));
+        mkdir($this->shared . '/skills/beta-only', 0o775, true);
+        file_put_contents($this->shared . '/skills/beta-only/SKILL.md', $this->skill('beta-only', '# beta v1'));
+        InitSyncManifest::load($this->shared . '/skills', 'skills', 'codex')->writeProjections(
+            ['alpha-only' => ManagedAssetSource::fromPath($this->alpha, $this->alpha . '/local-skills/alpha-only', 'skill:alpha-only')],
+            [HostCapability::PolicyProjection],
+        );
+        $betaSource = ['beta-only' => ManagedAssetSource::fromPath($this->beta, $this->beta . '/local-skills/beta-only', 'skill:beta-only')];
+
+        $merged = InitSyncManifest::load($this->shared . '/skills', 'skills', 'codex');
+        $merged->writeProjections($betaSource, [HostCapability::SkillProjection], [], ['alpha-only'], true);
+        self::assertSame(['policy-projection', 'skill-projection'], InitSyncManifest::load($this->shared . '/skills', 'skills', 'codex')->requiredCapabilities());
+
+        $replaced = InitSyncManifest::load($this->shared . '/skills', 'skills', 'codex');
+        $replaced->writeProjections($betaSource, [HostCapability::SkillProjection]);
+        self::assertSame(['skill-projection'], InitSyncManifest::load($this->shared . '/skills', 'skills', 'codex')->requiredCapabilities(), 'a project-local write still replaces the list');
+    }
+
     public function testAManifestChangedBetweenLoadAndWriteIsNotOverwritten(): void
     {
         mkdir($this->shared . '/skills/alpha-only', 0o775, true);

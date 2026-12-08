@@ -217,12 +217,16 @@ final class InitSyncManifest
      * @param list<HostCapability> $requiredCapabilities
      * @param list<string> $adoptedEntries
      * @param list<string> $retainedEntries
+     * @param bool $keepRecordedCapabilities merge the capabilities already recorded instead of replacing them: a root
+     *                                       outside the project is shared, and the records this write keeps may belong
+     *                                       to another project whose requirements must survive this project's write
      */
     public function writeProjections(
         array $sources,
         array $requiredCapabilities,
         array $adoptedEntries = [],
         array $retainedEntries = [],
+        bool $keepRecordedCapabilities = false,
     ): void {
         $adopted = array_fill_keys($adoptedEntries, true);
         $targetRoot = dirname($this->path);
@@ -265,10 +269,14 @@ final class InitSyncManifest
             $records[] = self::projectionRecord($target, $entry, self::PORTABLE_PROVENANCE_VERSION);
         }
 
-        $capabilityValues = array_values(array_unique(array_map(
+        $capabilityValues = array_map(
             static fn (HostCapability $capability): string => $capability->value,
             $requiredCapabilities,
-        )));
+        );
+        if ($keepRecordedCapabilities) {
+            $capabilityValues = [...$this->requiredCapabilities, ...$capabilityValues];
+        }
+        $capabilityValues = array_values(array_unique($capabilityValues));
         sort($capabilityValues, SORT_STRING);
 
         $this->writePayload([
