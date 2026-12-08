@@ -89,7 +89,7 @@ final class WorkflowExplainCommandTest extends TestCase
         $text = (string) ob_get_clean();
 
         self::assertSame(0, $exit, $text);
-        self::assertMatchesRegularExpression('/[│┃║|] *Old *[│┃║|]/u', $text, 'The actual terminal view must include a drawn node, not just the outline.');
+        self::assertMatchesRegularExpression('/│ *Old *├[^\n]*► *│ *New *│/u', $text, 'The actual terminal view must include two drawn nodes connected by an arrow, not just the outline.');
         self::assertStringContainsString('Old -- copy --> New', $text);
         self::assertStringContainsString('agent-loop workflow approve EXPLAIN-1 --revision 1', $text);
         self::assertFileExists($this->root . '/.agent-loop/explanations/EXPLAIN-1/current.json');
