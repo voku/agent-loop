@@ -695,7 +695,7 @@ final class TaskValidityTest extends TestCase
 
     /**
      * A manifest that cannot be projected makes the adapter refuse with exit 1 instead of throwing out of run() (#1530).
-     * The adapter is called directly: HostFrontDoorApplication's JSON decoration reads the same Contract on its own.
+     * The actual binary must preserve that refusal when its presentation layer cannot read the Contract (#1603).
      */
     public function testAFindingFinishWhoseManifestCannotBeProjectedRefusesWithExitOne(): void
     {
@@ -725,8 +725,15 @@ final class TaskValidityTest extends TestCase
         self::assertSame('host_work', $finish['next_action_kind']);
         self::assertSame($finish['error']['message'], $finish['next_action']);
         self::assertArrayNotHasKey('manifest', $finish);
-        // Regression guard, not new behaviour: through the CLI, text output already exited 1 before #1530. JSON output
-        // still fails in HostFrontDoorApplication's decoration, which reads the Contract again (see CHANGELOG).
+        $before = $this->stateSnapshot();
+        $result = LifecycleCellFixture::process($this->root, [
+            'finish', self::TASK, '--finding', 'finding.2026-01-01.unknown', '--by', 'lars', '--format=json',
+        ]);
+        self::assertSame(1, $result['exit'], $result['stdout'] . $result['stderr']);
+        self::assertSame($finish, json_decode($result['stdout'], true, 512, JSON_THROW_ON_ERROR));
+        self::assertSame($before, $this->stateSnapshot(), 'an undecodable Contract must not record Learning or close the Run');
+
+        // Regression guard: through the CLI, text output already exited 1 before #1530.
         [$textExit, $stderr] = $this->textFinish(['--finding', 'finding.2026-01-01.unknown', '--by', 'lars']);
         self::assertSame(1, $textExit, $stderr);
         self::assertStringContainsString('[FAIL] finish:', $stderr);
@@ -745,6 +752,7 @@ final class TaskValidityTest extends TestCase
         [$jsonExit, $finish] = $this->frontDoor('finish', $arguments);
 
         self::assertSame('decision_required', $finish['next_action_kind']);
+        self::assertIsArray($finish['human_decision'] ?? null, 'a routed refusal still carries its human decision');
         self::assertSame(2, $jsonExit);
         self::assertSame(2, $exit);
     }
