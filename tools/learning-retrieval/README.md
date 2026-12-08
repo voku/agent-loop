@@ -17,11 +17,11 @@ There is no network access and no external model.
 ## Inputs, read at `--ref`
 
 - **Learning units.** Every finding (except `candidate`) and every LearningNote, each in the version **first committed**, following renames (archive and consolidate moves). Later edits, such as archive reasons or redactions, are not visible to queries.
-  - A unit is **available** from the author time of its first commit, or from its `created_at` if that is later (the author time can precede the merge into `--ref`; on this repository by at most 0.4 days) (`--availability=ref`, the default; this is an agent working on the ref).
-  - `--availability=created` uses `created_at` alone, which models a workspace that already holds the unit.
+  - A unit is **available** from the author time of its first commit, or from its `created_at` if that is later (the author time can precede the merge into `--ref`; a review probe measured at most 0.395 days on this repository, which the tool itself does not report) (`--availability=ref`, the default; this is an agent working on the ref).
+  - `--availability=created` uses `created_at`, which models a workspace that already holds the unit. A unit without `created_at` falls back to the author time of its first commit in both views; the output counts those units as `created_at_fallback_units`.
   - Proposals are read at `--ref`, only to build the ground truth. Rejected proposals are left out, because a rejected consolidation is no evidence that its findings share a lesson.
 - **Git history.** Used for co-change, citations and the commit just before each query.
-- **Code graph.** agent-map PHP relations, rebuilt **per query at the last commit before the query time**. The tool uses a temporary worktree, `bin/agent-loop map build --paths=src,tests` and caches the result in `build/learning-retrieval-cache`, keyed by commit only: delete the cache after changing `--map-paths`. The snapshot worktree links today's `vendor/`, so each historical map is built with the current agent-map version. `--no-snapshots` uses the current map instead and is marked as leaking future code. A query older than every commit on `--ref` (for example in a shallow clone) gets an empty code graph.
+- **Code graph.** agent-map PHP relations, rebuilt **per query at the last commit before the query time**. The tool uses a temporary worktree, `bin/agent-loop map build --paths=src,tests` and caches the result in `build/learning-retrieval-cache`, keyed by commit and `--map-paths`. The snapshot worktree links today's `vendor/`, so each historical map is built with the current agent-map version. `--no-snapshots` uses the current map instead and is marked as leaking future code. A query older than every commit on `--ref`, or a citing commit at a shallow-clone boundary, gets an empty code graph; the output counts those queries as `empty_graph_queries`. A failing snapshot build ends with a message that names the commit, not a traceback.
 
 ## Ground truths (never produced by the tool)
 
@@ -40,14 +40,14 @@ There is no network access and no external model.
 
 **Corpora.**
 - `raw`: findings plus notes, everything that could be offered.
-- `curated`: published active notes only, what Recall's note provider (`LearningNoteRecallProvider`) serves today. Production Recall also serves `MEMORY.md` (`MemoryRecallProvider`) and active guidance from applied proposals (`LearningRecallProvider`); neither is modelled, so a lesson delivered through them counts as a miss.
+- `curated`: published active notes only, what Recall's note provider (`LearningNoteRecallProvider`) serves today. Production Recall also serves other channels, including `MEMORY.md` (`MemoryRecallProvider`), active guidance from applied proposals (`LearningRecallProvider`), `ScopedDocumentRecallProvider`, `TaskContextRecallProvider` and `KanbanContextRecallProvider`; none of them is modelled, so a lesson delivered through them counts as a miss.
 
 ## Strategies
 
 | Name | Signal |
 |---|---|
 | `baseline_random`, `baseline_recent` | calibration |
-| `baseline_production_recall` | notes only; scope prefix or project-wide scope, as `LearningNoteRecallProvider::match` (tags are empty because tasks carry none here) |
+| `baseline_learning_note_recall` | notes only; scope prefix or project-wide scope, as `LearningNoteRecallProvider::match` (tags are empty because tasks carry none here) |
 | `exact_scope` | scope prefix over findings and notes |
 | `graph_d1`, `graph_d2` | weighted code-graph neighbours of the planned files (extends/implements > instantiates > calls > type references > property access), from the per-query snapshot |
 | `cochange` | files changed together with the planned files in earlier commits |

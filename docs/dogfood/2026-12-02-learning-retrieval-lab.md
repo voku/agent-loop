@@ -62,7 +62,7 @@ The changes below are recorded so that the first numbers in #457 are not reused.
 | **domain terms (BM25)** | **0.61** | 0.46 | 0.71 | 0.48 | **0.48** | **0.63** | 10/1 |
 | terms + graph-neighbour terms | 0.54 | 0.46 | **0.80** | 0.48 | 0.48 | 0.56 | 9/2 |
 | local LSA | 0.58 | **0.50** | 0.75 | **0.51** | 0.44 | 0.60 | 11/2 |
-| exact scope first, then terms | 0.47 | n/a | n/a | n/a | n/a | n/a | 5/0 |
+| exact scope first, then terms | 0.47 | 0.11 | not recorded | not recorded | not recorded | not recorded | 5/0 |
 | **RRF equal weights + LSA** | 0.59 | 0.46 | 0.67 | 0.49 | 0.47 | 0.62 | **9/0** |
 | RRF + LSA, adaptive cut | 0.59 | 0.46 | 0.67 | 0.49 | 0.47 | 0.62 | 9/0, **21 units instead of 38** |
 | RRF + LSA, MMR diversity | 0.45 | 0.19 | 0.64 | 0.49 | 0.39 | 0.47 | 6/0 |
@@ -80,7 +80,7 @@ Further run facts:
 
 1. **Recall's note provider delivered nothing relevant in any measurable case,** under both availability views: no note derived from the relevant findings existed at the query time. This is a statement about `LearningNoteRecallProvider` only. Production Recall also serves `MEMORY.md` (`MemoryRecallProvider`) and active guidance from applied proposals (`LearningRecallProvider`), and the lab models neither: memory rows and proposals are never candidates. At least one measured case got its lesson through such a channel: holdout query `B2:25cd95c3be` has `finding.2026-08-14.892b26` as relevant, and that finding's applied `proposal.2026-08-14.d7d793` put "Dogfood runners are orchestration only" into `MEMORY.md` on 2026-08-14 (`e05cf7d2`). How many other queries had their lesson in `MEMORY.md` or active guidance was not measured. So the 0.00 says the note path alone did not carry these findings; it does not say the knowledge never reached the agent, and it does not rank curation against ranking as the larger gap.
 2. **Domain vocabulary beats paths.** Terms of the planned files, or local LSA, find two to five times more relevant learnings than the exact scope prefix. This also holds at a **constant token budget**: within 1,000 tokens, 0.48 against 0.18 (created view). The gain is not just more context.
-3. **Giving exact scope precedence is the worst choice.** "Scope first, then terms" stays at the scope baseline on holdout in the ref view (0.06) and barely above it in the created view (0.11 against 0.06). Scope is one weak signal and should not be a gate.
+3. **Giving exact scope precedence is the weakest term strategy on holdout.** "Scope first, then terms" stays at the scope baseline on holdout in the ref view (0.06) and barely above it in the created view (0.11 against 0.06). Over all queries it does better: 0.47 R@5 in the created view (0.78 on B1), above exact scope, recency, graph, co-change and random. Scope is one weak signal and should not be a gate.
 4. **The historically correct code graph adds nothing as a ranking signal** (0.09 or 0.27, equal to scope). Graph-neighbour terms help R@10 and, in the ref view, R@5. The graph's value here is vocabulary widening, not ranking.
 5. **Fusion is robust, not best.** Equal-weight RRF with LSA never loses against scope (9/0), but plain terms or LSA alone rank higher in the ref view. Fusion averages away the stronger signals when the weaker ones are noise. The adaptive cut halves the units at the same recall.
 6. **Negative results:**
@@ -96,7 +96,7 @@ Further run facts:
 - **B2 inputs come after the fact:** they are the commit's change set, not a planned scope.
 - **B1 inputs assume the finding's scope was planned.** The scope is recorded with the finding.
 - **No pretrained embeddings:** `huggingface.co` is refused by this environment's proxy. LSA trained per query on the local corpus is the stand-in, and its similarity stays advisory.
-- **Only one Recall channel modelled.** The Recall baseline is the note provider; `MEMORY.md` and applied-proposal guidance are not candidates, so lessons delivered there count as misses for every strategy.
+- **Only one Recall channel modelled.** The Recall baseline is the note provider; other channels, including `MEMORY.md`, applied-proposal guidance and agent-recall-compiler's scoped-document, task-context and Kanban-context providers, are not candidates, so lessons delivered there count as misses for every strategy.
 - **No effect on later tasks measured.** Whether a retrieved learning changes a later agent's decision or result needs #457 Stage B: a treatment/control run on independent tasks with the oracle written first.
 
 ## Connected-knowledge probes (round 1, same data)

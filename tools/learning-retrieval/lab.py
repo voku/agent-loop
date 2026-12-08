@@ -14,7 +14,8 @@ Ground truths, never produced by the lab:
   B2 explicit citation: a commit cites an existing finding/note/proposal id. Query input: the commit's
      changed files (known only after the fact; reported separately). The commit subject is never used.
 Corpora: 'raw' = findings + notes (what could be offered); 'curated' = published notes only (what
-production Recall serves today, with its own matching as the baseline).
+agent-recall-compiler's LearningNoteRecallProvider serves today, with its own matching as the baseline;
+other Recall channels are not modelled).
 Probabilistic similarity (LSA) is a ranking signal only, never evidence or authority.
 """
 import argparse, collections, glob, hashlib, json, math, os, random, re, shutil, subprocess, sys, tempfile, time
@@ -77,8 +78,12 @@ def first_version(path):
         return None, None
 
 # ------------------------------------------------------------------ corpus (first committed versions)
+CREATED_FALLBACK = 0
 def avail(j, first_at):
+    global CREATED_FALLBACK
     if not j.get('created_at'):
+        # Also under --availability=created: a unit without created_at falls back to its first commit; counted.
+        CREATED_FALLBACK += 1
         return first_at
     created = ts(j['created_at'])
     return max(created, first_at) if args.availability == 'ref' else created
@@ -173,7 +178,7 @@ for block in git('log', args.ref, '--no-merges', '--format=@@%H|%at%n%B').split(
         rel |= {i for i in ids if i in UNITS and UNITS[i]['t'] < at - 3600 and UNITS[i]['task'] not in tasks}
     if files and rel:
         Q.append(dict(id='B2:' + h[:10], bench='B2', t=at, tasks=tasks, files=files, rel=rel,
-                      base=git('rev-parse', f'{h}^').strip()))
+                      base=git('rev-parse', '--verify', '--quiet', f'{h}^', check=False).strip() or None))
 Q.sort(key=lambda q: (q['t'], q['id']))
 assert len({q['id'] for q in Q}) == len(Q), 'duplicate query ids'
 if not Q:
@@ -193,7 +198,8 @@ def graph_at(commit):
         return {}
     if commit in GRAPHS:
         return GRAPHS[commit]
-    cached = os.path.join(CACHE, f'{commit}.json')
+    paths_key = hashlib.sha256(args.map_paths.encode()).hexdigest()[:12]
+    cached = os.path.join(CACHE, f'{commit}-{paths_key}.json')
     if commit == 'current':
         src = os.path.join(REPO, '.agent-loop/map/php-relations.json')
         if not os.path.exists(src):
@@ -205,8 +211,16 @@ def graph_at(commit):
         try:
             subprocess.run(['git', '-C', REPO, 'worktree', 'add', '-q', '--detach', wt, commit], check=True, capture_output=True)
             os.symlink(os.path.join(REPO, 'vendor'), os.path.join(wt, 'vendor'))
-            subprocess.run(['php', AGENT_LOOP, 'map', 'build', '--paths=' + args.map_paths], cwd=wt, capture_output=True, check=True)
-            shutil.copy(os.path.join(wt, '.agent-loop/map/php-relations.json'), cached)
+            built = subprocess.run(['php', AGENT_LOOP, 'map', 'build', '--paths=' + args.map_paths], cwd=wt, capture_output=True, text=True)
+            relations = os.path.join(wt, '.agent-loop/map/php-relations.json')
+            if built.returncode != 0 or not os.path.exists(relations):
+                detail = (built.stderr or built.stdout).strip().splitlines()[-1:] or ['no output']
+                sys.exit(f'map build at {commit} failed (exit {built.returncode}, {relations} '
+                         f"{'present' if os.path.exists(relations) else 'missing'}): {detail[0]}; "
+                         'fix the snapshot build or rerun with --no-snapshots')
+            shutil.copy(relations, cached)
+        except subprocess.CalledProcessError as error:
+            sys.exit(f'cannot create a snapshot worktree at {commit}: {(error.stderr or b"").decode(errors="replace").strip()}')
         finally:
             subprocess.run(['git', '-C', REPO, 'worktree', 'remove', '--force', wt], capture_output=True)
         src = cached
@@ -398,7 +412,7 @@ def adaptive(rank, frac=0.35):
     top = rank[0][0]
     return [x for x in rank if x[0] >= frac * top]
 
-def production_baseline(q, units):
+def learning_note_baseline(q, units):
     """agent-recall-compiler LearningNoteRecallProvider::match: notes only, scope prefix or tag overlap."""
     out = []
     for u in units:
@@ -414,7 +428,7 @@ def production_baseline(q, units):
 STRATEGIES = {
     'baseline_random': lambda S, q, U: sorted(((random.Random(hashlib.sha256((q['id'] + u['id']).encode()).hexdigest()).random(), u['id'], 'random') for u in U), key=lambda x: -x[0]),
     'baseline_recent': lambda S, q, U: ranked(S['recency']),
-    'baseline_production_recall': lambda S, q, U: production_baseline(q, U),
+    'baseline_learning_note_recall': lambda S, q, U: learning_note_baseline(q, U),
     'exact_scope': lambda S, q, U: ranked(S['exact_scope']),
     'graph_d1': lambda S, q, U: ranked(S['graph_d1']),
     'graph_d2': lambda S, q, U: ranked(S['graph_d2']),
@@ -500,7 +514,10 @@ def bootstrap(per_q, name, metric='r5', n=2000):
 report = dict(ref=args.ref, availability=args.availability, units=len(UNITS), queries=len(Q), b1=sum(q['bench'] == 'B1' for q in Q), b2=sum(q['bench'] == 'B2' for q in Q),
               dev=sum(q['split'] == 'dev' for q in Q), holdout=sum(q['split'] == 'holdout' for q in Q),
               lsa=HAVE_LSA, snapshots=not args.no_snapshots, corpora={},
-              curated_notes=sum(1 for u in UNITS.values() if u['kind'] == 'note'))
+              curated_notes=sum(1 for u in UNITS.values() if u['kind'] == 'note'),
+              # Queries whose graph strategies ran on an empty code graph, and units without created_at.
+              empty_graph_queries=sum(1 for q in Q if not graph_at(q['base'])),
+              created_at_fallback_units=CREATED_FALLBACK)
 cols = ['r5', 'r10', 'p5', 'fp5', 'mrr', 'ndcg10', 'r@1000tok', 'r@2000tok', 'tok5', 'returned', 'explained']
 for corpus_name, curated in (('raw', False), ('curated', True)):
     results, per_q, timings, hashes = run(curated)
@@ -519,7 +536,8 @@ if args.json:
     sys.exit(0)
 print(f"ref={args.ref} availability={args.availability} units={report['units']} queries={report['queries']} (B1 {report['b1']}, B2 {report['b2']}; "
       f"dev {report['dev']}, holdout {report['holdout']}) lsa={'on' if HAVE_LSA else 'off (numpy/scikit-learn missing)'} "
-      f"snapshots={'per query' if report['snapshots'] else 'OFF (current map: leaks future code)'}")
+      f"snapshots={'per query' if report['snapshots'] else 'OFF (current map: leaks future code)'} "
+      f"empty_graph_queries={report['empty_graph_queries']} created_at_fallback_units={report['created_at_fallback_units']}")
 for corpus_name, c in report['corpora'].items():
     if not c['all']:
         print(f"\n== corpus={corpus_name}: no query had a relevant unit in this corpus at its query time "
