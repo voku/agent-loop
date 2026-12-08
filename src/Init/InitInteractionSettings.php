@@ -47,8 +47,8 @@ final readonly class InitInteractionSettings
         $questions = [];
         $items = [];
         foreach ($this->definitions() as $key => $definition) {
-            $id = 'interaction.' . $key;
-            $diagnostics = self::warningsForKey($config['warnings'], $id);
+            $questionId = 'interaction.' . $key;
+            $diagnostics = self::warningsForKey($config['warnings'], $questionId);
             $invalid = $sectionInvalid || $diagnostics !== [];
             $explicit = $storedSection instanceof stdClass && property_exists($storedSection, $key);
 
@@ -68,14 +68,14 @@ final readonly class InitInteractionSettings
             }
 
             $questions[] = [
-                'id' => $id,
+                'id' => $questionId,
                 'applies_to' => 'project',
                 'kind' => 'single_choice',
                 'required' => false,
                 'prompt' => $definition['prompt'],
                 ...$fields,
             ];
-            $items[$id] = [
+            $items[$questionId] = [
                 'key' => $key,
                 'current' => $current,
                 'current_source' => $currentSource,
@@ -108,8 +108,8 @@ final readonly class InitInteractionSettings
     public function changes(array $answers, array $state): array
     {
         $changes = [];
-        foreach ($state['items'] as $id => $item) {
-            $answer = $answers[$id] ?? InitWizardCommand::SKIP;
+        foreach ($state['items'] as $questionId => $item) {
+            $answer = $answers[$questionId] ?? InitWizardCommand::SKIP;
             if ($answer === InitWizardCommand::SKIP) {
                 continue;
             }
@@ -119,7 +119,7 @@ final readonly class InitInteractionSettings
 
             $key = $item['key'];
             $changes[] = [
-                'id' => $id,
+                'id' => $questionId,
                 'target' => ProjectLayout::CONFIG_RELATIVE,
                 'pointer' => '/interaction/' . $key,
                 'before' => $item['invalid'] ? $item['stored'] : $item['current'],
@@ -151,10 +151,11 @@ final readonly class InitInteractionSettings
             'human_explanations' => [
                 'prompt' => 'When should agents generate a human decision explanation? (ask, always, or never)',
                 'default' => HumanExplanationPolicy::ASK->value,
-                'options' => array_map(
-                    static fn (HumanExplanationPolicy $policy): string => $policy->value,
-                    HumanExplanationPolicy::cases(),
-                ),
+                'options' => [
+                    HumanExplanationPolicy::ASK->value,
+                    HumanExplanationPolicy::ALWAYS->value,
+                    HumanExplanationPolicy::NEVER->value,
+                ],
             ],
             'decision_presentation' => [
                 'prompt' => 'How should agents present decisions by default? (cli or html)',
@@ -186,9 +187,9 @@ final readonly class InitInteractionSettings
      * @param list<string> $warnings
      * @return list<string>
      */
-    private static function warningsForKey(array $warnings, string $id): array
+    private static function warningsForKey(array $warnings, string $questionId): array
     {
-        $prefix = '[WARN] setup config: ' . $id . ' ';
+        $prefix = '[WARN] setup config: ' . $questionId . ' ';
 
         return array_values(array_filter(
             $warnings,
