@@ -1,5 +1,9 @@
 ## [Unreleased]
 
+### Added
+
+- `TaskContractStore::reviseKeeping()` takes an optional `&$warnings` out-parameter that names what the new revision drops: acceptance observations whose criterion or validation command left it, and focused-test coverage claims, in the same wording as `workflow plan --supersede` (#1546). An embedding host such as agent-ui can show it; existing callers are unchanged.
+
 ### Fixed
 
 - Standalone distribution (#1562): the launcher unsets a host `PHPRC` and `PHP_INI_SCAN_DIR`, which replaced `runtime/php.ini` for PHPStan child processes and brought back the restart warning in PHPStan's JSON; the acceptance script checks this. The macOS build fails without an `LC_BUILD_VERSION minos` and prints it in the build summary, and `docs/standalone.md` says how to read it.

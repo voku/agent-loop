@@ -236,7 +236,9 @@ final class TaskContractStore
      * `workflow plan --supersede` instead keeps every observation while the acceptance criteria are not
      * restated, and refuses the revision when one names a removed validation command; when the criteria
      * are restated without --acceptance-observation, it drops all observations, still-valid ones too.
-     * Focused-test coverage claims are dropped without the warning the CLI prints (GH-1546).
+     * Focused-test coverage claims are dropped, because only a carried focused-test revision records them.
+     * Each drop is named in $warnings, the same out-parameter the carry methods use, so an embedding host
+     * can show what the CLI prints (GH-1546).
      *
      * Pass $expectedRevision, the revision the caller showed, so a stale form cannot overwrite a newer
      * revision: when it differs from the current one, nothing is written. Null skips that check.
@@ -246,6 +248,9 @@ final class TaskContractStore
      * @param list<string> $validation
      * @param ?list<string> $nonGoals
      * @param ?list<string> $acceptanceCriteria
+     * @param list<string> $warnings
+     *
+     * @param-out list<string> $warnings
      */
     public function reviseKeeping(
         string $taskId,
@@ -257,6 +262,7 @@ final class TaskContractStore
         ?array $acceptanceCriteria = null,
         ?int $replanRejectedRevision = null,
         ?int $expectedRevision = null,
+        array &$warnings = [],
     ): TaskContract {
         return $this->withMutationLock($taskId, function () use (
             $taskId,
@@ -268,6 +274,7 @@ final class TaskContractStore
             $acceptanceCriteria,
             $replanRejectedRevision,
             $expectedRevision,
+            &$warnings,
         ): TaskContract {
             $current = $this->load($taskId);
             if ($expectedRevision !== null && $expectedRevision !== $current->revision) {
@@ -285,6 +292,22 @@ final class TaskContractStore
                 static fn (array $observation): bool => in_array(trim($observation['acceptance']), $keptCriteria, true)
                     && array_diff(array_map('trim', $observation['validations']), $keptValidation) === [],
             ));
+            $droppedObservations = count($current->acceptanceObservations) - count($observations);
+            if ($droppedObservations > 0) {
+                $warnings[] = sprintf(
+                    'the %d acceptance observation(s) of revision %d whose criterion or validation command left the revision are not on the new revision',
+                    $droppedObservations,
+                    $current->revision,
+                );
+            }
+            if ($current->coverageClaims() !== []) {
+                // The wording of `workflow plan --supersede`, so a host and the CLI say the same thing.
+                $warnings[] = sprintf(
+                    'the %d coverage claim(s) of revision %d are not on the new revision: only a revision that carries a focused-test approval records coverage claims',
+                    count($current->coverageClaims()),
+                    $current->revision,
+                );
+            }
 
             return $this->revise(
                 $taskId,
