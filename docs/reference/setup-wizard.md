@@ -11,7 +11,7 @@ vendor/bin/agent-loop setup wizard --format=json                                
 
 The wizard turns the existing [project-aware setup evidence](project-aware-init.md) into a versioned question contract. All four forms use the same questions, the same validation and the same result. It never writes a file, never runs a project script and never calls a model, so it is safe to run again at any time. The same evidence, answers, project config and user preferences give byte-identical output.
 
-## Question contract (`agent-loop.setup-wizard`, version 5)
+## Question contract (`agent-loop.setup-wizard`, version 6)
 
 Every run asks the core questions in this order. The two check questions and `agent_skills.optional` are asked only when their evidence exists; otherwise they appear under `skipped` with a reason and keep their position number.
 
@@ -27,10 +27,16 @@ Every run asks the core questions in this order. The two check questions and `ag
 | 8 | `review.attention_every_changes_required` | project | `integer_range` (1 to 10) | always |
 | 9 | `review.reviewers` | project | `reviewer_sequence` (ordered reviewer ids, or `preset`) | always |
 | 10 | `review.required_reviewers` | project | `reviewer_set` (reviewer ids, `[]` for none) | always; optional unless the review section is invalid |
+| 11 | `interaction.human_explanations` | project | `single_choice` (`ask`, `always`, `never`) | always; optional |
+| 12 | `interaction.decision_presentation` | project | `single_choice` (`cli`, `html`) | always; optional |
 
 Each question has `default` and `default_source` (the evidence the default comes from), plus `current` and `current_source` (what is in effect now and where it comes from). `allowed_actions` lists the answer actions the question accepts, in the order `keep`, `recommended`, `change`, `skip`: `keep` only with a current value, `recommended` unless the question is required and its default is empty, `change` always, and `skip` only for an optional question. Any other action is refused with the same message as before. The list says which actions exist, not whether a value or the resulting section is valid: a `change` value is still checked, and answers can still fail together (see [Review policy](#review-policy)). The `--next` step's `actions` are the same list with each action's value and effect. Check questions offer only script names that are actually declared, and default to none. `agent_skills.optional` offers the skills of the installed `voku/agent-skills` package minus the ones `install-assets` always projects (`FirstPartyPackageCatalog::AGENT_SKILLS_EXPORTS`); a new skill in a newer package release appears without a Loop change. It defaults to none, because every projected skill lands in each host session's skill list. A declared script name is not proof that the script is safe to run. `evidence_sha256` is the `init plan` evidence digest.
 
-Adding, removing or reordering a question, or changing what one means, requires a new schema version. Version 2 changed `personal.language` from the current host session's language to your default language for every session. Version 3 adds a reviewed `map.paths` fragment for `.agent-loop/init.json` when the selected scope differs from the current setting. Version 4 adds `agent_skills.optional`. Version 5 appends the three review questions. Conditional questions depend only on recorded evidence.
+Adding, removing or reordering a question, or changing what one means, requires a new schema version. Version 2 changed `personal.language` from the current host session's language to your default language for every session. Version 3 adds a reviewed `map.paths` fragment for `.agent-loop/init.json` when the selected scope differs from the current setting. Version 4 adds `agent_skills.optional`. Version 5 appends the three review questions. Version 6 appends the two interaction questions. Versions 1–5 remain readable. Conditional questions depend only on recorded evidence.
+
+## Human interaction
+
+Choose when agents generate decision explanations (`ask`, `always`, or `never`) and the preferred presentation (`cli` or `html`). Defaults remain `ask` and `cli`. The wizard proposes only the changed leaf in `.agent-loop/init.json`, preserving sibling settings such as `interaction.control_plane`. Review and merge the fragment; the wizard itself writes nothing. See [decision explanations](../workflow/decision-explanations.md) and [prompting preferences](../prompting-preferences.md).
 
 ## Review policy
 
@@ -78,7 +84,7 @@ For a coding host, `--next` is the same flow without a terminal. Pass the answer
 
 ```json
 {
-  "version": 5,
+  "version": 6,
   "answers": {
     "map.languages": ["php", "typescript"],
     "map.paths": {"action": "recommended"},
@@ -88,12 +94,14 @@ For a coding host, `--next` is the same flow without a terminal. Pass the answer
     "agent_skills.optional": ["linux-strace"],
     "review.attention_every_changes_required": 4,
     "review.reviewers": ["correctness", "security", "blindspot"],
-    "review.required_reviewers": ["security"]
+    "review.required_reviewers": ["security"],
+    "interaction.human_explanations": "always",
+    "interaction.decision_presentation": "html"
   }
 }
 ```
 
-An answer is a value (meaning change to it) or an action: `{"action": "keep"}`, `{"action": "recommended"}`, `{"action": "skip"}` or `{"action": "change", "value": …}`. `keep` needs a current value, and `skip` only works on optional questions. Version 1 to 4 answer files are still read (they do not answer the questions added later); their `personal.language` now sets your default language, so a version 1 file that sets it gets a `[WARN] setup wizard:` entry in `warnings`. Write version 2 or later to confirm the new meaning. Language tags are case-insensitive and stored lower-cased (`de-DE` becomes `de-de`), as `prompting.language` always was.
+An answer is a value (meaning change to it) or an action: `{"action": "keep"}`, `{"action": "recommended"}`, `{"action": "skip"}` or `{"action": "change", "value": …}`. `keep` needs a current value, and `skip` only works on optional questions. Version 1 to 5 answer files are still read (they do not answer the questions added later); their `personal.language` now sets your default language, so a version 1 file that sets it gets a `[WARN] setup wizard:` entry in `warnings`. Write version 2 or later to confirm the new meaning. Language tags are case-insensitive and stored lower-cased (`de-DE` becomes `de-de`), as `prompting.language` always was.
 
 The wizard validates the answers file. An unknown question ID, an answer to a skipped question, a value outside the offered options, a path that is not an existing project-relative directory, or an invalid language tag fails with `[FAIL] setup wizard: …` and exit code 1. The output then adds:
 
@@ -108,13 +116,14 @@ The wizard validates the answers file. An unknown question ID, an answer to a sk
 | `map.paths` and `map.languages` | `manual_review`: the exact `.agent-loop/init.json` fragment to add. There is deliberately no generic config writer. |
 | `agent_skills.optional` | `manual_review`: the `{"agent_skills": [...]}` fragment. `install-assets` then projects the selected skills with owner `voku/agent-skills`; `setup host-status` reports `skills: missing` until it ran. An entry that is installed by default or not in the installed package is ignored and reported as `[INFO] setup config:` by `install-assets` and `sync-skills`, and under the question's `ignored`; it never blocks a governed Run, because a later Loop or agent-skills release can cause it without an edit. A malformed `agent_skills` value is a `[WARN]` like any other shape error. |
 | `review.*` | `manual_review` with `operation: replace_section` at `/review`: `fragment` is the complete new `review` section (unanswered keys keep their working-tree values), `remove` lists the pointers that must be deleted, and `instruction` says it in words. Merging the fragment is not enough when `remove` is not empty: after `preset`, the old `/review/reviewers` would otherwise stay in effect. When nothing is left, `fragment` is `null` and `remove` is `["/review"]`. Every changed review answer carries the same `apply`, plus `takes_effect`. |
+| `interaction.*` | `manual_review`: per-key fragment (`{"interaction": {"human_explanations": ...}}` or `{"interaction": {"decision_presentation": ...}}`) that updates only that leaf and preserves sibling `interaction` settings such as `control_plane`. When `init.json` or `interaction` itself is malformed, `apply` reports `prerequisite_required` until repaired. |
 | `personal.language` | `supported`: `workflow interaction --default-language=…`, stored with the shared default in your own user state directory ([interaction preference](../workflow/interaction-preference.md)). Without a shared default mode, the route is `prerequisite_required`: it names the mode command, and the language command is under `then`. Without a known user state directory, the route is also `prerequisite_required`. |
 
 ## Editing the configuration by hand
 
 The wizard is optional. It only proposes changes, so you can make the same changes without it and without an LLM:
 
-- **Project settings** are the tracked file `.agent-loop/init.json`. Edit `map.languages`, `map.paths`, `prompting.language` and the `review` section there directly, using the same keys and values the wizard's `map` and `review` fragments and `setup apply` would write. Review and commit the file like any other change.
+- **Project settings** are the tracked file `.agent-loop/init.json`. Edit `map.languages`, `map.paths`, `prompting.language`, `review`, and `interaction` there directly, using the same keys and values the wizard's `map`, `review`, and `interaction` fragments and `setup apply` would write. Review and commit the file like any other change.
 - **Your personal default language** is not in the repository. Set it with `vendor/bin/agent-loop workflow interaction --default-language=<BCP47>`, which stores it in your user state directory.
 - **Validation checks** are not stored by the wizard at all. They are the `--validation` commands of each Contract (`workflow plan`).
 

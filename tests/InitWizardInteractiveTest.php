@@ -21,7 +21,7 @@ final class InitWizardInteractiveTest extends TestCase
     private const array ENVIRONMENT = ['AGENT_LOOP_HOST_SESSION_ID', 'CLAUDE_CODE_SESSION_ID', 'AGENT_LOOP_INTERACTION_DIR'];
 
     /** Line answers for the polyglot fixture, in contract order. */
-    private const string SCRIPT = "php,typescript\n\ns\ntest\nde\n\ns\n4\ncorrectness, security, blindspot\nsecurity\n";
+    private const string SCRIPT = "php,typescript\n\ns\ntest\nde\n\ns\n4\ncorrectness, security, blindspot\nsecurity\nalways\nhtml\n";
 
     /** The same answers as an answers document. */
     private const array EQUIVALENT = [
@@ -35,6 +35,8 @@ final class InitWizardInteractiveTest extends TestCase
         'review.attention_every_changes_required' => 4,
         'review.reviewers' => ['correctness', 'security', 'blindspot'],
         'review.required_reviewers' => ['security'],
+        'interaction.human_explanations' => 'always',
+        'interaction.decision_presentation' => 'html',
     ];
 
     private string $root;
@@ -92,7 +94,7 @@ final class InitWizardInteractiveTest extends TestCase
             self::assertSame(InitWizardCommand::encode([$key => $answers[$key]]), InitWizardCommand::encode([$key => $interactive[$key]]), $key);
         }
         self::assertNull($interactive['step']);
-        self::assertSame(['map.languages', 'map.paths', 'prompting.language', 'review.attention_every_changes_required', 'review.reviewers', 'review.required_reviewers'], array_column($interactive['changes'], 'id'));
+        self::assertSame(['map.languages', 'map.paths', 'prompting.language', 'review.attention_every_changes_required', 'review.reviewers', 'review.required_reviewers', 'interaction.human_explanations', 'interaction.decision_presentation'], array_column($interactive['changes'], 'id'));
         self::assertStringContainsString('recommended: 3 (agent-loop default)', $stderr);
         self::assertStringContainsString('preset standard review stages: correctness-review, blindspot-review', $stderr);
         self::assertStringContainsString('or type a value (comma-separated, in order, or preset).', $stderr);
@@ -127,8 +129,8 @@ final class InitWizardInteractiveTest extends TestCase
 
     public function testReviewAnswersAreTypedAsANumberPresetOrNone(): void
     {
-        $earlier = substr(self::SCRIPT, 0, -strlen("4\ncorrectness, security, blindspot\nsecurity\n"));
-        [$exit, $stdout, $stderr] = $this->wizard(['--interactive'], $earlier . "three\n12\n5\npreset\nnone\n");
+        $earlier = substr(self::SCRIPT, 0, -strlen("4\ncorrectness, security, blindspot\nsecurity\nalways\nhtml\n"));
+        [$exit, $stdout, $stderr] = $this->wizard(['--interactive'], $earlier . "three\n12\n5\npreset\nnone\n\n\n");
 
         self::assertSame(0, $exit, $stderr);
         self::assertStringContainsString('review.attention_every_changes_required is invalid: REVIEW_POLICY_INVALID: review.attention_every_changes_required must be an integer from 1 to 10', $stderr);
@@ -144,9 +146,9 @@ final class InitWizardInteractiveTest extends TestCase
     {
         $config = json_encode(['review' => ['attention_every_changes_required' => 42, 'required_reviewers' => ['security']]], JSON_THROW_ON_ERROR);
         file_put_contents($this->root . '/.agent-loop/init.json', $config);
-        $earlier = substr(self::SCRIPT, 0, -strlen("4\ncorrectness, security, blindspot\nsecurity\n"));
+        $earlier = substr(self::SCRIPT, 0, -strlen("4\ncorrectness, security, blindspot\nsecurity\nalways\nhtml\n"));
 
-        [$exit, $stdout, $stderr] = $this->wizard(['--interactive'], $earlier . "\n\n\n\nsecurity\n");
+        [$exit, $stdout, $stderr] = $this->wizard(['--interactive'], $earlier . "\n\n\n\nsecurity\n\n\n");
 
         self::assertSame(0, $exit, $stderr);
         self::assertStringContainsString('Type a value (comma-separated, or none). Required.', $stderr);
@@ -173,13 +175,13 @@ final class InitWizardInteractiveTest extends TestCase
         $stdout = '';
         $stderr = '';
         try {
-            self::assertTrue($this->waitFor($pipes[2], $stderr, '[1/10] map.languages'));
+            self::assertTrue($this->waitFor($pipes[2], $stderr, '[1/12] map.languages'));
             foreach (explode("\n", substr(self::SCRIPT, 0, -1)) as $index => $line) {
                 // stdin stays open: the wizard must not need the next line to show the next question.
                 fwrite($pipes[0], $line . "\n");
                 fflush($pipes[0]);
-                if ($index < 9) {
-                    self::assertTrue($this->waitFor($pipes[2], $stderr, sprintf('[%d/10] %s', $index + 2, InitWizardCommand::QUESTION_IDS[$index + 1])), 'Prompt ' . ($index + 2) . ' did not appear: ' . $stderr);
+                if ($index < 11) {
+                    self::assertTrue($this->waitFor($pipes[2], $stderr, sprintf('[%d/12] %s', $index + 2, InitWizardCommand::QUESTION_IDS[$index + 1])), 'Prompt ' . ($index + 2) . ' did not appear: ' . $stderr);
                 }
             }
             self::assertTrue($this->waitFor($pipes[1], $stdout, '"answers_document"'), 'The result must not wait for the end of input.');
@@ -197,7 +199,7 @@ final class InitWizardInteractiveTest extends TestCase
 
         $first = $wizard->next([]);
         self::assertSame('map.languages', $first['step']['id']);
-        self::assertSame(['position' => 1, 'total' => 10, 'answered' => []], $first['progress']);
+        self::assertSame(['position' => 1, 'total' => 12, 'answered' => []], $first['progress']);
         self::assertSame(['recommended', 'change'], array_column($first['step']['actions'], 'action'), 'Nothing to keep yet, and a required question cannot be skipped.');
 
         $partial = ['map.languages' => ['php'], 'map.paths' => ['src']];
@@ -281,6 +283,26 @@ final class InitWizardInteractiveTest extends TestCase
         self::assertSame(0, $versionOne, 'A version 1 answers document is still read.');
         [$combined] = $this->wizard(['--interactive', '--next'], '');
         self::assertSame(1, $combined);
+    }
+
+    public function testInteractionQuestionsShareValidationAcrossNextAndInteractiveModes(): void
+    {
+        $earlier = substr(self::SCRIPT, 0, -strlen("always\nhtml\n"));
+        [$exit, $stdout, $stderr] = $this->wizard(['--interactive'], $earlier . "sometimes\nnever\npdf\nhtml\n");
+
+        self::assertSame(0, $exit, $stderr);
+        self::assertStringContainsString('interaction.human_explanations accepts only: ask, always, never.', $stderr);
+        self::assertStringContainsString('interaction.decision_presentation accepts only: cli, html.', $stderr);
+        $result = json_decode($stdout, true, 512, JSON_THROW_ON_ERROR);
+        self::assertSame('never', $result['answers']['interaction.human_explanations']);
+        self::assertSame('html', $result['answers']['interaction.decision_presentation']);
+
+        [$nextExit, $nextStdout, $nextStderr] = $this->wizard([
+            '--next',
+            '--answers=' . $this->answersFile(['interaction.human_explanations' => 'sometimes']),
+        ], '');
+        self::assertSame([1, ''], [$nextExit, $nextStdout]);
+        self::assertStringContainsString('interaction.human_explanations accepts only: ask, always, never.', $nextStderr);
     }
 
     /** @param resource $stream */
