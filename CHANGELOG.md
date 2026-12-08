@@ -2,6 +2,7 @@
 
 ### Fixed
 
+- Standalone distribution follow-ups (#1562): the release workflow refuses to upload over a release that already has assets instead of `--clobber`ing archives users may have verified, its concurrency group is keyed on the release tag so a tag push and a manual dispatch for that tag cannot publish at once, `download-artifact` and `attest-build-provenance` are pinned by commit like every other action, and its pull-request and push filters cover all of `src/**` and `resources/**`, so a change that breaks the PHAR fails before a tag exists. `docs/standalone.md` says how to put `agent-loop` on a macOS login-shell PATH.
 - Base-refresh approval carry hardening (#1593): one unreadable archived Contract revision now degrades the refresh to an ordinary candidate with a warning instead of an error, and Git calls made by `GitWorkTree` ignore `$GIT_DIR/info/grafts`. The earlier entry's "published upstream moved" means only that some remote-tracking branch contains the new base.
 - A carried Run whose review policy cannot be resolved at continuation is refused with the usual carried-approval refusal, which now names the policy error and says to select the execution profile again once the Run's Session is closed (#1531). A plan built under an older preset or reviewer list is refused when a carried revision continues its Run.
 

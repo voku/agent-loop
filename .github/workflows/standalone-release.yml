@@ -13,8 +13,8 @@ on:
       - 'tools/standalone/**'
       - 'composer.json'
       - 'composer.lock'
-      - 'src/PathResolver.php'
-      - 'src/Init/RepositoryActivation.php'
+      - 'src/**'
+      - 'resources/**'
   push:
     branches: [main]
     tags: ['[0-9]+.[0-9]+.[0-9]+']
@@ -23,8 +23,8 @@ on:
       - 'tools/standalone/**'
       - 'composer.json'
       - 'composer.lock'
-      - 'src/PathResolver.php'
-      - 'src/Init/RepositoryActivation.php'
+      - 'src/**'
+      - 'resources/**'
   workflow_dispatch:
     inputs:
       tag:
@@ -36,7 +36,8 @@ permissions:
   contents: read
 
 concurrency:
-  group: standalone-${{ github.ref }}-${{ inputs.tag || '' }}
+  # Keyed on the release tag, so a tag push and a manual dispatch for the same tag never publish at once.
+  group: standalone-${{ inputs.tag || (startsWith(github.ref, 'refs/tags/') && github.ref_name) || github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 env:
@@ -255,7 +256,7 @@ jobs:
           php-version: '8.4'
           coverage: none
           tools: none
-      - uses: actions/download-artifact@v8
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
         with:
           name: runtime-linux-x86_64
           path: ${{ runner.temp }}/runtime
@@ -294,19 +295,19 @@ jobs:
         with:
           ref: ${{ inputs.tag && format('refs/tags/{0}', inputs.tag) || '' }}
           persist-credentials: false
-      - uses: actions/download-artifact@v8
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
         with:
           name: phar
           path: ${{ runner.temp }}/phar
-      - uses: actions/download-artifact@v8
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
         with:
           name: runtime-${{ matrix.platform }}
           path: ${{ runner.temp }}/runtime
-      - uses: actions/download-artifact@v8
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
         with:
           name: notices
           path: ${{ runner.temp }}/notices
-      - uses: actions/download-artifact@v8
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
         with:
           name: parity
           path: ${{ runner.temp }}/parity
@@ -379,7 +380,7 @@ jobs:
       GH_TOKEN: ${{ github.token }}
       TAG: ${{ inputs.tag || github.ref_name }}
     steps:
-      - uses: actions/download-artifact@v8
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
         with:
           pattern: archive-*
           merge-multiple: true
@@ -391,7 +392,7 @@ jobs:
           sha256sum agent-loop-*.tar.gz > SHA256SUMS
           cat SHA256SUMS | tee -a "$GITHUB_STEP_SUMMARY"
           [ "$(wc -l < SHA256SUMS)" -eq 3 ] || { echo "Expected three archives" >&2; exit 1; }
-      - uses: actions/attest-build-provenance@v4
+      - uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
         with:
           subject-path: ${{ runner.temp }}/release/agent-loop-*.tar.gz
       - name: Upload to the GitHub release
@@ -402,4 +403,10 @@ jobs:
             gh release create "$TAG" -R "$GITHUB_REPOSITORY" --verify-tag --title "agent-loop $TAG" \
               --notes "See CHANGELOG.md. Standalone archives: docs/standalone.md."
           fi
-          gh release upload "$TAG" -R "$GITHUB_REPOSITORY" --clobber agent-loop-*.tar.gz SHA256SUMS
+          # Never replace assets users may already have verified: the archives are not byte-reproducible.
+          existing="$(gh release view "$TAG" -R "$GITHUB_REPOSITORY" --json assets --jq '.assets | length')"
+          if [ "$existing" != "0" ]; then
+            echo "Release $TAG already has $existing asset(s); refusing to upload over them. Delete them first to republish." >&2
+            exit 1
+          fi
+          gh release upload "$TAG" -R "$GITHUB_REPOSITORY" agent-loop-*.tar.gz SHA256SUMS
