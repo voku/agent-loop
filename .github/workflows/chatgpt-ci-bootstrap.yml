@@ -72,3 +72,43 @@ jobs:
             build/ci-bootstrap/task-validity.xml
           if-no-files-found: error
           retention-days: 7
+      - name: Calibrate merged 1603 regression against old and fixed source
+        shell: bash
+        run: |
+          set -euo pipefail
+          base=54b0d09d7e04087da90818c1bf4f8956c921ce48
+          fixed=55bf2e7ae02e525f027f300eede2a6c1689050ba
+          test_path=tests/TaskValidityTest.php
+          source_path=src/Workflow/HostFrontDoorApplication.php
+          git cat-file -e "$fixed^{commit}"
+          test "$(git diff --name-only "$base" "$fixed" | sort)" = "$(printf '%s\n' CHANGELOG.md "$source_path" "$test_path" | sort)"
+          mkdir -p build/ci-bootstrap/1603
+          evidence="$PWD/build/ci-bootstrap/1603"
+          trap 'git restore -- "$test_path" "$source_path"' EXIT
+          git show "$fixed:$test_path" > "$test_path"
+          test "$(git hash-object "$test_path")" = "$(git rev-parse "$fixed:$test_path")"
+          test "$(git hash-object "$source_path")" = "$(git rev-parse "$base:$source_path")"
+          cmd=(vendor/bin/phpunit --colors=never --filter testAFindingFinishWhoseManifestCannotBeProjectedRefusesWithExitOne tests/TaskValidityTest.php)
+          red=0
+          "${cmd[@]}" --log-junit "$evidence/red.xml" > "$evidence/red.log" 2>&1 || red=$?
+          cat "$evidence/red.log"
+          test "$red" -eq 1
+          grep -F 'Failed asserting that 255 is identical to 1' "$evidence/red.log"
+          git show "$fixed:$source_path" > "$source_path"
+          test "$(git hash-object "$source_path")" = "$(git rev-parse "$fixed:$source_path")"
+          green=0
+          "${cmd[@]}" --log-junit "$evidence/green.xml" > "$evidence/green.log" 2>&1 || green=$?
+          cat "$evidence/green.log"
+          test "$green" -eq 0
+          jq -n --arg base "$base" --arg fixed "$fixed" --arg test_blob "$(git rev-parse "$fixed:$test_path")" --arg old_source_blob "$(git rev-parse "$base:$source_path")" --arg fixed_source_blob "$(git rev-parse "$fixed:$source_path")" --argjson red "$red" --argjson green "$green" --arg run "$GITHUB_RUN_ID" '{base:$base,fixed:$fixed,test_blob:$test_blob,old_source_blob:$old_source_blob,fixed_source_blob:$fixed_source_blob,red_exit:$red,green_exit:$green,run:$run,authority:"diagnostic only"}' > "$evidence/report.json"
+          cat "$evidence/report.json"
+          git restore -- "$test_path" "$source_path"
+          git diff --exit-code
+      - name: Upload red-green calibration
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: regression-calibration-1603-${{ github.sha }}
+          path: build/ci-bootstrap/1603/
+          if-no-files-found: warn
+          retention-days: 7
