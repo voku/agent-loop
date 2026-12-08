@@ -213,7 +213,7 @@ final readonly class InitWizardCommand
         $interaction = $interactionSettings->inspect($config);
         $allQuestions = [
             ...$this->questions($evidence, $config, $configUnreadable, $preference, $defaultLanguage),
-            ...$this->reviewQuestions($reviewPolicy['working_tree']),
+            ...$this->reviewQuestions($reviewPolicy['working_tree'], $reviewPolicy['committed']),
             ...$interaction['questions'],
         ];
         foreach ($allQuestions as $order => $question) {
@@ -382,10 +382,31 @@ final readonly class InitWizardCommand
         return array_map(static fn (string $action): array => match ($action) {
             // An invalid stored value reads as the built-in default; keeping that default repairs the file.
             'keep' => ['action' => 'keep', 'value' => $question['current'], 'effect' => $question['current_source'] === 'invalid_config' ? $consequence : 'No change.'],
-            'recommended' => ['action' => 'recommended', 'value' => $question['default'], 'effect' => $recommendedProposes ? $consequence : 'No change.'],
+            'recommended' => ['action' => 'recommended', 'value' => $question['default'], 'effect' => $recommendedProposes ? self::removalNotice($question) . $consequence : 'No change.'],
             'change' => ['action' => 'change', 'effect' => $consequence],
             default => ['action' => 'skip', 'effect' => 'Not answered; nothing is proposed for this question.'],
         }, self::allowedActions($question));
+    }
+
+    /**
+     * Says so when taking a review question's recommendation deletes a configured value: an empty required list
+     * removes the requirement, and `preset` replaces a configured reviewer chain with each profile's own (#1531).
+     *
+     * @param array<string, mixed> $question
+     */
+    private static function removalNotice(array $question): string
+    {
+        if (!isset(self::REVIEW_QUESTIONS[$question['id']]) || $question['current'] === null || $question['current_source'] !== ProjectLayout::CONFIG_RELATIVE) {
+            return '';
+        }
+
+        $configured = is_array($question['current']) ? implode(', ', $question['current']) : '';
+
+        return match ($question['default']) {
+            [] => 'Removes the configured ' . self::REVIEW_QUESTIONS[$question['id']] . ' (' . $configured . '). ',
+            self::PRESET => 'Replaces the configured reviewers (' . $configured . ') with each profile\'s preset reviewers. ',
+            default => '',
+        };
     }
 
     /**
@@ -464,20 +485,28 @@ final readonly class InitWizardCommand
             $workingTree = ['attention_every_changes_required' => null, 'reviewers' => null, 'required_reviewers' => null, 'source' => 'invalid_config', 'error' => $exception->getMessage()];
         }
         $head = GitWorkTree::headCommit($this->rootPath);
+        // Without a commit nothing is committed: the values below are then the defaults a Contract would freeze, and
+        // `state` says so instead of letting them read like a committed policy (#1531).
+        $state = $head === null ? 'no_commit' : 'committed';
 
         return [
             'working_tree' => $workingTree,
-            'committed' => ['commit' => $head, ...$settings->effective($head)],
+            'committed' => ['commit' => $head, 'state' => $state, ...$settings->effective($head)],
             'note' => 'Plans read the review section as committed at the Contract base commit, never the working tree. A change takes effect for Contracts planned on a commit that contains it; existing and recovered Runs keep their frozen plan.',
         ];
     }
 
     /**
      * @param array{attention_every_changes_required: int|null, reviewers: non-empty-list<string>|null, required_reviewers: non-empty-list<string>|null, source: string, error: string|null} $workingTree
+     * @param array<string, mixed> $committed
      * @return list<array<string, mixed>>
      */
-    private function reviewQuestions(array $workingTree): array
+    private function reviewQuestions(array $workingTree, array $committed = []): array
     {
+        // Each step shows the committed value next to the working tree's, not only at the end (#1531).
+        $committedValue = static fn (string $key): array => ($committed['state'] ?? null) === 'committed'
+            ? ['committed' => $committed[$key] ?? null, 'committed_source' => $committed[$key . '_source'] ?? $committed['source'] ?? null]
+            : [];
         $invalid = $workingTree['source'] === 'invalid_config';
         $source = static fn (int|array|null $value): string => $invalid ? 'invalid_config' : ($value === null ? 'not_configured' : ProjectLayout::CONFIG_RELATIVE);
         $diagnostic = $invalid ? ['diagnostic' => $workingTree['error']] : [];
@@ -494,6 +523,7 @@ final readonly class InitWizardCommand
                 'default_source' => 'agent-loop default',
                 'current' => $workingTree['attention_every_changes_required'],
                 'current_source' => $source($workingTree['attention_every_changes_required']),
+                ...$committedValue('attention_every_changes_required'),
                 ...$diagnostic,
             ]),
             $this->question('review.reviewers', 'project', 'reviewer_sequence', true, 'Which reviewers should surgical and standard plans run, in order? (preset keeps each profile\'s own reviewers)', [
@@ -504,6 +534,7 @@ final readonly class InitWizardCommand
                 'preset_review_stages' => $presets,
                 'current' => $workingTree['reviewers'],
                 'current_source' => $source($workingTree['reviewers']),
+                ...$committedValue('reviewers'),
                 ...$diagnostic,
             ]),
             // A skipped answer would drop an unreadable requirement from the replacement, so it is required then.
@@ -513,6 +544,7 @@ final readonly class InitWizardCommand
                 'default_source' => 'opt_in',
                 'current' => $workingTree['required_reviewers'],
                 'current_source' => $source($workingTree['required_reviewers']),
+                ...$committedValue('required_reviewers'),
                 ...$diagnostic,
             ]),
         ];
@@ -545,12 +577,36 @@ final readonly class InitWizardCommand
 
         $section = [];
         foreach (self::REVIEW_QUESTIONS as $id => $key) {
-            $section[$key] = array_key_exists($id, $answered) ? self::reviewValue($id, $answered[$id], $workingTree[$key]) : $workingTree[$key];
+            $section[$key] = array_key_exists($id, $answered) ? self::reviewValue($id, $answered[$id], $workingTree[$key], $invalid) : $workingTree[$key];
         }
         try {
             $proposed = InitReviewPolicySettings::proposal($section);
         } catch (RuntimeException $exception) {
-            throw new InvalidArgumentException('The review answers do not form a valid review section: ' . $exception->getMessage(), 0, $exception);
+            // The step flow asks review.reviewers before review.required_reviewers (#1531): an answer that conflicts
+            // only with a configured key still to be asked is not refused yet, so that key can still be changed.
+            $invalidAnswers = new InvalidArgumentException('The review answers do not form a valid review section: ' . $exception->getMessage(), 0, $exception);
+            // Only a configured key can conflict; an unconfigured one is already absent from the section.
+            $pending = array_filter(array_diff_key(self::REVIEW_QUESTIONS, $answered), static fn (string $key): bool => $section[$key] !== null);
+            if ($pending === []) {
+                throw $invalidAnswers;
+            }
+            $withoutPending = $section;
+            foreach ($pending as $key) {
+                $withoutPending[$key] = null;
+            }
+            try {
+                InitReviewPolicySettings::proposal($withoutPending);
+            } catch (RuntimeException) {
+                // The answers are invalid on their own, not only against a key still to be asked.
+                throw $invalidAnswers;
+            }
+
+            return ['proposed' => null, 'changes' => [], 'next_actions' => [[
+                'id' => 'review',
+                'status' => 'prerequisite_required',
+                'prerequisite' => 'The review answers so far conflict with the configured ' . implode(', ', $pending) . ' (' . rtrim($exception->getMessage(), '.') . '). Answer ' . implode(', ', array_keys($pending)) . ' too.',
+                'requires_confirmation' => true,
+            ]]];
         }
 
         $configured = array_keys(array_filter(array_intersect_key($workingTree, $section), static fn (int|array|null $value): bool => $value !== null));
@@ -560,6 +616,10 @@ final readonly class InitWizardCommand
             // Nothing is left: the whole section goes, because an empty review section is refused.
             $remove = ['/review'];
         }
+        // A file that is not a JSON object has no review section to replace on its own (#1531).
+        $configPath = $this->rootPath . '/' . ProjectLayout::CONFIG_RELATIVE;
+        $configBytes = $invalid && is_file($configPath) ? file_get_contents($configPath) : false;
+        $fileUnreadable = $invalid && !(is_string($configBytes) && json_decode($configBytes) instanceof \stdClass);
         $apply = [
             'status' => 'manual_review',
             'operation' => 'replace_section',
@@ -568,6 +628,8 @@ final readonly class InitWizardCommand
             // Merging the fragment alone would keep a key it leaves out; each of these must be deleted.
             'remove' => $remove,
             'instruction' => match (true) {
+                $fileUnreadable => ProjectLayout::CONFIG_RELATIVE . ' is not a JSON object, so it has no review section to replace: repair the file first, then '
+                    . ($proposed === [] ? 'leave out the review section.' : 'set its review section to the fragment.'),
                 $proposed === [] => 'Delete the review section of ' . ProjectLayout::CONFIG_RELATIVE . '.',
                 $invalid => 'Replace the whole invalid review section of ' . ProjectLayout::CONFIG_RELATIVE . ' with the fragment; none of its current keys is kept.',
                 $remove === [] => 'Replace the review section of ' . ProjectLayout::CONFIG_RELATIVE . ' with the fragment.',
@@ -598,19 +660,20 @@ final readonly class InitWizardCommand
 
     /**
      * The key value an answer stands for: `preset` and an empty required list are an absent key, and the default
-     * budget for an unset budget stays unset, so taking the recommendation proposes nothing.
+     * budget for an unset budget stays unset, so taking the recommendation proposes nothing. Under an invalid section the
+     * budget is stated as answered, because the replacement must show every value it writes (#1531).
      *
      * @param int|list<string>|string $answer a normalized review answer
      * @param int|list<string>|null $current
      * @return int|non-empty-list<string>|null
      */
-    private static function reviewValue(string $id, int|array|string $answer, int|array|null $current): int|array|null
+    private static function reviewValue(string $id, int|array|string $answer, int|array|null $current, bool $invalid = false): int|array|null
     {
         if (is_string($answer) || $answer === []) {
             return null;
         }
         if (is_int($answer)) {
-            return $current === null && $answer === ExecutionStateStore::MAX_REVIEW_ROUNDS && $id === 'review.attention_every_changes_required' ? null : $answer;
+            return !$invalid && $current === null && $answer === ExecutionStateStore::MAX_REVIEW_ROUNDS && $id === 'review.attention_every_changes_required' ? null : $answer;
         }
 
         return $answer;

@@ -172,7 +172,7 @@ final readonly class WorkflowReportCommand
     }
 
     /**
-     * @return array{status: string, revision: int|null, goal: string|null, acceptance_criteria: list<string>, behavior_anchors: list<string>, scope: list<string>, non_goals: list<string>, path: string|null, approval: array{revision: int|null, by: string|null, at: string|null, approval_carried_from_revision: int|null}}
+     * @return array{status: string, revision: int|null, goal: string|null, acceptance_criteria: list<string>, behavior_anchors: list<string>, scope: list<string>, non_goals: list<string>, path: string|null, approval: array{revision: int|null, by: string|null, at: string|null, approval_carried_from_revision: int|null, approval_carry_kind: string|null}}
      */
     private function contractReport(?TaskContract $contract): array
     {
@@ -186,7 +186,7 @@ final readonly class WorkflowReportCommand
                 'scope' => [],
                 'non_goals' => [],
                 'path' => null,
-                'approval' => ['revision' => null, 'by' => null, 'at' => null, 'approval_carried_from_revision' => null],
+                'approval' => ['revision' => null, 'by' => null, 'at' => null, 'approval_carried_from_revision' => null, 'approval_carry_kind' => null],
             ];
         }
 
@@ -204,6 +204,7 @@ final readonly class WorkflowReportCommand
                 'by' => $contract->approvedBy,
                 'at' => $contract->approvedAt,
                 'approval_carried_from_revision' => $contract->approvalCarriedFromRevision,
+                'approval_carry_kind' => $contract->approvalCarryKind(),
             ],
         ];
     }
@@ -504,7 +505,7 @@ final readonly class WorkflowReportCommand
         } else {
             $approval = $contract['approval']['by'] === null ? 'not approved' : 'approved by ' . $contract['approval']['by'];
             if (is_int($contract['approval']['approval_carried_from_revision'] ?? null)) {
-                $approval .= ', carried from revision ' . $contract['approval']['approval_carried_from_revision'];
+                $approval .= ', ' . TaskContract::carriedApprovalLabel($contract['approval']['approval_carried_from_revision'], $contract['approval']['approval_carry_kind'] ?? null);
             }
             echo sprintf("Contract: %s revision %d (%s)\n", $contract['status'], $contract['revision'], $approval);
             if ($contract['acceptance_criteria'] !== []) {

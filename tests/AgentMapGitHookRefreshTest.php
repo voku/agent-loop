@@ -239,6 +239,24 @@ PHP);
         self::assertContains('--phpstan-config=phpstan.cfg', $this->refreshArguments());
     }
 
+    /** #1537 review follow-up: deleting only the target of a symlinked configuration leaves a dangling link. */
+    public function testDeletingTheTargetOfASymlinkedPhpStanConfigTriggersRefresh(): void
+    {
+        mkdir($this->root . '/tools', 0o775, true);
+        file_put_contents($this->root . '/tools/phpstan-target.cfg', "parameters:\n  level: 5\n");
+        symlink('phpstan-target.cfg', $this->root . '/tools/phpstan-link.cfg');
+        $this->declarePhpStanConfig('tools/phpstan-link.cfg');
+        $this->commit('declare a symlinked PHPStan configuration');
+
+        $old = $this->revision();
+        unlink($this->root . '/tools/phpstan-target.cfg');
+        $this->commit('delete only the symlinked configuration target');
+
+        self::assertSame(0, $this->runHook($old, $this->revision()));
+        self::assertSame(1, $this->refreshCount());
+        self::assertNotContains('--phpstan-config=tools/phpstan-link.cfg', $this->refreshArguments());
+    }
+
     public function testLoginShellOutputDoesNotHideTheDeclaredPhpStanConfig(): void
     {
         mkdir($this->root . '/tools', 0o775, true);

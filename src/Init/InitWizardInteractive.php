@@ -122,7 +122,13 @@ final readonly class InitWizardInteractive
     {
         $text = sprintf("\n[%d/%d] %s\n  %s\n", $progress['position'], $progress['total'], $question['id'], $question['prompt']);
         $text .= sprintf("  current:     %s (%s)\n", self::value($question['current']), $question['current_source']);
-        $text .= sprintf("  recommended: %s (%s)\n", self::value($question['default']), $question['default_source']);
+        if (array_key_exists('committed', $question)) {
+            $text .= sprintf("  committed:   %s (%s)\n", self::value($question['committed']), (string) $question['committed_source']);
+        }
+        // A required question with an empty default offers no recommendation; printing "(none)" would suggest one (#1531).
+        if (in_array('recommended', array_column($question['actions'], 'action'), true)) {
+            $text .= sprintf("  recommended: %s (%s)\n", self::value($question['default']), $question['default_source']);
+        }
         if (isset($question['diagnostic'])) {
             $text .= '  invalid:     ' . $question['diagnostic'] . "\n";
         }

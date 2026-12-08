@@ -9,7 +9,8 @@
 #      minutes - not something a hook may start behind someone's back.
 #   3. Do nothing when neither PHP files, composer.lock, PHPStan config (*.neon, *.neon.dist or
 #      the file map.phpstan_config names, whatever its extension, also when the commit deleted it,
-#      and for a symlink also its target inside the checkout) nor .agent-loop/init.json moved.
+#      and for a symlink also its target inside the checkout, even once that target is deleted)
+#      nor .agent-loop/init.json moved.
 #      `refresh` still has to hash every indexed file, so the no-op case is skipped by
 #      diffing the two revisions first. A lockfile or PHPStan-config change may invalidate
 #      PHPStan's semantic fingerprint even when all PHP sources are identical; agent-map
@@ -75,6 +76,28 @@ if (is_string($v) && $v !== "" && $v[0] !== "/" && !str_contains($v, "\\") && !p
     $root = getcwd() . "/";
     if ($r !== false && is_file($r) && str_starts_with($r, $root)) {
         echo "\nagent-loop-declared-config:", substr($r, strlen($root)), "\n";
+    }
+    // The link'"'"'s own relative target, resolved lexically, so deleting the target (a dangling link) counts too.
+    $t = is_link($v) ? readlink($v) : false;
+    if (is_string($t) && $t !== "" && $t[0] !== "/") {
+        $parts = [];
+        foreach (explode("/", (dirname($v) === "." ? "" : dirname($v) . "/") . $t) as $p) {
+            if ($p === "" || $p === ".") {
+                continue;
+            }
+            if ($p === "..") {
+                if ($parts === []) {
+                    $parts = null;
+                    break;
+                }
+                array_pop($parts);
+                continue;
+            }
+            $parts[] = $p;
+        }
+        if (is_array($parts) && $parts !== []) {
+            echo "\nagent-loop-declared-config:", implode("/", $parts), "\n";
+        }
     }
 }'
 printf -v q_read_trigger_paths '%q' "$read_trigger_paths"

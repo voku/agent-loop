@@ -22,6 +22,7 @@ use voku\AgentLoop\ProjectLayout;
 use voku\AgentLoop\Run\GovernedRun;
 use voku\AgentLoop\Run\GovernedRunStore;
 use voku\AgentLoop\Workflow\TaskContract;
+use voku\AgentLoop\Workflow\Transparency\ContractBoundary;
 use voku\AgentLoop\Workflow\TaskContractStore;
 use voku\AgentLoop\Workflow\WorkflowPlanCommand;
 use voku\AgentSession\SessionStore;
@@ -124,6 +125,47 @@ final class ContractBaseRefreshCarryTest extends TestCase
             'to_base_commit' => $latest,
             'refreshed_by' => 'claude',
         ], $carried->scopeExtension);
+        self::assertSame(TaskContract::SCOPE_EXTENSION_BASE_REFRESH, $carried->approvalCarryKind());
+        self::assertSame(TaskContract::SCOPE_EXTENSION_BASE_REFRESH, ContractBoundary::fromContract($carried)->toArray()['approval_carry_kind']);
+        self::assertSame('carried from revision 1 across a base refresh', TaskContract::carriedApprovalLabel(1, $carried->approvalCarryKind()));
+    }
+
+    /** #1593: one unreadable archived revision degrades the refresh to an ordinary candidate instead of erroring out. */
+    public function testAnUnreadableArchivedRevisionDegradesToACandidateWithAWarning(): void
+    {
+        $base = $this->commit('base');
+        $contracts = $this->approvedContract($base);
+        $this->plan($this->commitFile('README.md', "one\n"));
+        $archives = glob((new ProjectLayout($this->root))->contractHistoryRoot(self::TASK) . '/contract.*.json') ?: [];
+        self::assertNotSame([], $archives);
+        file_put_contents($archives[0], '{not json');
+
+        $warnings = [];
+        $carried = $contracts->carryApprovalForBaseRefresh(self::TASK, 2, $this->commitFile('README.md', "two\n"), 'claude', $warnings);
+
+        self::assertNull($carried);
+        self::assertStringContainsString('an archived Contract revision cannot be read', implode("\n", $warnings));
+    }
+
+    /**
+     * #1593: a focused-test `--add-scope` on a base-refresh revision before `enter` carries nothing; the Run still
+     * belongs to the old base, so the extension becomes an ordinary candidate. Pinned as observed; whether that is
+     * intended stays open on #1593.
+     */
+    public function testAFocusedTestExtensionOfABaseRefreshBeforeEnterNeedsAHumanApproval(): void
+    {
+        mkdir($this->root . '/.agent-loop', 0o775, true);
+        file_put_contents($this->root . '/.agent-loop/init.json', json_encode(['contract' => ['focused_test_paths' => ['tests/**/*Test.php']]], JSON_THROW_ON_ERROR));
+        $base = $this->commit('base');
+        $contracts = $this->approvedContract($base);
+        $this->preparedRun($contracts);
+        $this->plan($this->commitFile('README.md', "changed upstream\n"));
+        self::assertSame(TaskContract::SCOPE_EXTENSION_BASE_REFRESH, $contracts->load(self::TASK)->approvalCarryKind());
+
+        $warnings = [];
+        $carried = $contracts->carryApprovalForFocusedTests(self::TASK, 2, ['tests/FooTest.php'], 'claude', $warnings);
+
+        self::assertNull($carried, implode("\n", $warnings));
     }
 
     /** @return iterable<string, array{0: callable(self, string): string, 1: string}> */

@@ -45,7 +45,10 @@ agent-loop help
 
 `agent-loop` must be on PATH under that name, including the PATH of a login shell: the managed Git
 hooks run `bash -lc`, and some systems' `/etc/profile` resets PATH. `~/.local/bin` (added by the
-default `~/.profile` on Debian and Ubuntu) and `/usr/local/bin` work. In a repository without its own
+default `~/.profile` on Debian and Ubuntu) and `/usr/local/bin` work. On macOS, `bash -l` does not
+add `~/.local/bin`, so the managed pre-commit hook fails with `agent-loop: command not found`: link
+into `/usr/local/bin` instead (`sudo ln -sf ~/.local/share/agent-loop/agent-loop /usr/local/bin/agent-loop`),
+or add `~/.local/bin` to PATH in `~/.bash_profile`. In a repository without its own
 `vendor/bin/agent-loop`, the commands agent-loop prints, the assets it projects and the Git hooks it
 installs call `agent-loop`. A repository-local Composer install always wins over the standalone one.
 
@@ -62,6 +65,8 @@ gh attestation verify "agent-loop-$version-$platform.tar.gz" --repo voku/agent-l
 ```
 
 ### macOS
+
+The macOS runtime is built on a `macos-15` runner. The oldest macOS it runs on is its `LC_BUILD_VERSION minos`, which the release build prints in its summary; check it with `otool -l ~/.local/share/agent-loop/runtime/php | grep -A3 LC_BUILD_VERSION`.
 
 `runtime/php` is ad-hoc signed by the linker, which Apple silicon requires to run it. It is not
 signed with a Developer ID or notarized. Files downloaded with `curl` carry no quarantine flag and

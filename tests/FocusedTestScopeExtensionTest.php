@@ -304,6 +304,17 @@ final class FocusedTestScopeExtensionTest extends TestCase
         self::assertSame(TaskContract::CANDIDATE, $contracts->load(self::TASK)->status);
     }
 
+    /** #1531: a task reviewer override binds to its revision, so the store alone refuses the focused-test carry too. */
+    public function testTheStoreRefusesTheCarryWhenAHumanSelectedReviewers(): void
+    {
+        $this->commitConfig(['tests/**/*Test.php']);
+        $contracts = $this->approvedContract();
+        (new ExecutionProfileSelectionStore($this->root))->select(self::TASK, ExecutionProfileName::STANDARD, 'lars', ['correctness', 'blindspot']);
+
+        self::assertNull($contracts->carryApprovalForFocusedTests(self::TASK, 1, ['tests/FooTest.php'], 'claude'));
+        self::assertSame(1, $contracts->load(self::TASK)->revision);
+    }
+
     /** @return iterable<string, array{string}> */
     public static function retirementStatuses(): iterable
     {

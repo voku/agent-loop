@@ -33,6 +33,7 @@ final readonly class ContractBoundary
         public ?string $approvedBy,
         public ?string $approvedAt,
         public ?int $approvalCarriedFromRevision = null,
+        public ?string $approvalCarryKind = null,
     ) {
     }
 
@@ -56,6 +57,7 @@ final readonly class ContractBoundary
             approvedBy: $contract->approvedBy,
             approvedAt: $contract->approvedAt,
             approvalCarriedFromRevision: $contract->approvalCarriedFromRevision,
+            approvalCarryKind: $contract->approvalCarryKind(),
         );
     }
 
@@ -78,7 +80,8 @@ final readonly class ContractBoundary
      *     base_commit: string|null,
      *     approved_by: string|null,
      *     approved_at: string|null,
-     *     approval_carried_from_revision: int|null
+     *     approval_carried_from_revision: int|null,
+     *     approval_carry_kind: string|null
      * }
      */
     public function toArray(): array
@@ -97,6 +100,7 @@ final readonly class ContractBoundary
             'approved_by' => $this->approvedBy,
             'approved_at' => $this->approvedAt,
             'approval_carried_from_revision' => $this->approvalCarriedFromRevision,
+            'approval_carry_kind' => $this->approvalCarryKind,
         ];
     }
 }

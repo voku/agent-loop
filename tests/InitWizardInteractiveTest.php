@@ -155,7 +155,8 @@ final class InitWizardInteractiveTest extends TestCase
         self::assertSame(2, substr_count($stderr, 'review.required_reviewers has no recommendation to take; give a value.'), 'Each empty line is asked again.');
         $result = json_decode($stdout, true, 512, JSON_THROW_ON_ERROR);
         self::assertSame(['security'], $result['answers']['review.required_reviewers']);
-        self::assertSame(['review' => ['required_reviewers' => ['security']]], $result['changes'][count($result['changes']) - 1]['apply']['fragment']);
+        // #1531: the replacement of an invalid section states the budget it writes, the default included.
+        self::assertSame(['review' => ['attention_every_changes_required' => 3, 'required_reviewers' => ['security']]], $result['changes'][count($result['changes']) - 1]['apply']['fragment']);
         self::assertSame($config, file_get_contents($this->root . '/.agent-loop/init.json'));
     }
 

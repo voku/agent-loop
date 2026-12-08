@@ -213,6 +213,21 @@ final class FocusedTestCoverageClaimTest extends TestCase
         );
     }
 
+    /** GH-1546: the typed revision API names the claims it drops, as `workflow plan --supersede` does. */
+    public function testReviseKeepingWarnsThatItDropsTheEarlierClaims(): void
+    {
+        $this->approved();
+        $this->plan('--add-scope', 'tests/FooTest.php', '--add-scope-covers', 'tests/FooTest.php=1');
+        $contracts = new TaskContractStore($this->root);
+        $warnings = [];
+
+        $revised = $contracts->reviseKeeping(self::TASK, 'Change Foo again.', ['src/Foo.php'], ['php -l src/Foo.php'], 'lars', expectedRevision: 2, warnings: $warnings);
+
+        self::assertSame(3, $revised->revision);
+        self::assertSame([], $revised->coverageClaims());
+        self::assertSame(['the 1 coverage claim(s) of revision 2 are not on the new revision: only a revision that carries a focused-test approval records coverage claims'], $warnings);
+    }
+
     public function testAPlainSupersedeOfARevisionWithoutClaimsDoesNotWarnAboutClaims(): void
     {
         $this->approved();

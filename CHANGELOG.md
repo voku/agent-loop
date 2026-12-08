@@ -1,5 +1,27 @@
 ## [Unreleased]
 
+### Added
+
+- `TaskContractStore::reviseKeeping()` takes an optional `&$warnings` out-parameter that names what the new revision drops: acceptance observations whose criterion or validation command left it, and focused-test coverage claims, in the same wording as `workflow plan --supersede` (#1546). An embedding host such as agent-ui can show it; existing callers are unchanged.
+
+### Fixed
+
+- Standalone distribution (#1562): the launcher unsets a host `PHPRC` and `PHP_INI_SCAN_DIR`, which replaced `runtime/php.ini` for PHPStan child processes and brought back the restart warning in PHPStan's JSON; the acceptance script checks this. The macOS build fails without an `LC_BUILD_VERSION minos` and prints it in the build summary, and `docs/standalone.md` says how to read it.
+- Setup wizard review-policy follow-ups (#1531):
+  - Under an invalid review section, an answered budget equal to the default is written into the replacement and shown as `after`, instead of `after: null`.
+  - The interactive step no longer prints `recommended: (none)` for a question that offers no recommendation.
+  - When `.agent-loop/init.json` is not a JSON object, the instruction says to repair the file first instead of replacing "the review section".
+  - `review_policy.committed` gains `state` (`committed` or `no_commit`), so the defaults shown in a project without a commit no longer read like a committed policy.
+  - The set form of `workflow execution-profile` warns when the revision only carries an earlier approval and the open Run keeps a plan with other stages, because `enter` then refuses the continuation; before, it printed the new stages as if they would run.
+  - A `review.reviewers` answer that conflicts only with a configured `review.required_reviewers` not yet answered now reports a `prerequisite_required` next action instead of refusing the step, so the step flow, which asks `review.reviewers` first, can still remove that requirement.
+  - Each review question shows its committed value (`committed`, `committed_source`) next to the working tree's, and taking the recommendation says when it removes configured `required_reviewers` or replaces configured reviewers with the presets.
+- `workflow report` and `workflow transparency` name why a revision carries an earlier approval (#1593): their JSON gains `approval_carry_kind` (`focused_tests`, `base_refresh` or null) and their text reads "carried from revision N for added focused tests" or "carried from revision N across a base refresh" instead of only "carried from revision N".
+- The agent-map refresh hook also refreshes when a commit deletes only the target of a symlinked `map.phpstan_config` (a dangling link): the link's own relative target is diffed too (#1537 review follow-up). `docs/reference/non-php-projects.md` lists every change the hook reacts to.
+- Learning-retrieval lab follow-ups (#1421): the snapshot cache key includes `--map-paths`, a failing snapshot `map build` or worktree ends with a message instead of a traceback, a citing commit at a shallow-clone boundary gets an empty graph instead of a traceback, the output counts `empty_graph_queries` and `created_at_fallback_units`, and the Recall baseline strategy is renamed `baseline_learning_note_recall` because it models only `LearningNoteRecallProvider`. The README and the 2026-12-02 dogfood record no longer overstate the scope-first result or the 0.4-day bound, and fill the holdout value the record showed as n/a.
+- Standalone distribution follow-ups (#1562): the release workflow refuses to upload over a release that already has assets instead of `--clobber`ing archives users may have verified, its concurrency group is keyed on the release tag so a tag push and a manual dispatch for that tag cannot publish at once, `download-artifact` and `attest-build-provenance` are pinned by commit like every other action, and its pull-request and push filters cover all of `src/**` and `resources/**`, so a change that breaks the PHAR fails before a tag exists. `docs/standalone.md` says how to put `agent-loop` on a macOS login-shell PATH.
+- Base-refresh approval carry hardening (#1593): one unreadable archived Contract revision now degrades the refresh to an ordinary candidate with a warning instead of an error, and Git calls made by `GitWorkTree` ignore `$GIT_DIR/info/grafts`. The earlier entry's "published upstream moved" means only that some remote-tracking branch contains the new base.
+- A carried Run whose review policy cannot be resolved at continuation is refused with the usual carried-approval refusal, which now names the policy error and says to select the execution profile again once the Run's Session is closed (#1531). A plan built under an older preset or reviewer list is refused when a carried revision continues its Run.
+
 ## [0.21.23] - 2026-12-08
 
 ### Added

@@ -80,6 +80,7 @@ final class TaskContractReviseKeepingTest extends TestCase
     public function testARemovedCriterionDropsItsObservationEvenWhenItsValidationStays(): void
     {
         $contracts = $this->storeWithContract([]);
+        $warnings = [];
 
         $revised = $contracts->reviseKeeping(
             'GH-1',
@@ -88,7 +89,10 @@ final class TaskContractReviseKeepingTest extends TestCase
             ['composer test', 'composer ci'],
             'lars',
             acceptanceCriteria: ['Bar is fixed'],
+            warnings: $warnings,
         );
+
+        self::assertSame(['the 1 acceptance observation(s) of revision 1 whose criterion or validation command left the revision are not on the new revision'], $warnings);
 
         self::assertSame(['composer test', 'composer ci'], $revised->validation);
         self::assertSame(['Bar is fixed'], $revised->acceptanceCriteria);

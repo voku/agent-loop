@@ -576,6 +576,58 @@ final class InitWizardCommandTest extends TestCase
         self::assertSame([['action' => 'recommended', 'value' => 3, 'effect' => 'No change.'], ['action' => 'change', 'effect' => $step['consequence']]], $step['actions'], 'Nothing to keep while unset; the recommendation keeps it unset.');
     }
 
+    /** #1531: taking the recommendation names the requirement it deletes, and each step shows the committed value. */
+    public function testRecommendedRemovalOfAConfiguredRequirementIsNamed(): void
+    {
+        $this->writePhpProject();
+        $this->writeConfig(['review' => ['required_reviewers' => ['security']]]);
+        $this->git('init', '-q');
+        $this->git('add', '-A');
+        $this->git('-c', 'user.name=t', '-c', 'user.email=t@example.invalid', 'commit', '-qm', 'init');
+        $wizard = new InitWizardCommand($this->root);
+
+        $questions = array_column($wizard->inspect()['questions'], null, 'id');
+        self::assertSame([['security'], 'committed_config'], [$questions['review.required_reviewers']['committed'], $questions['review.required_reviewers']['committed_source']]);
+
+        $earlier = [];
+        foreach ($questions as $id => $question) {
+            if (!in_array($id, self::REVIEW_IDS, true)) {
+                $earlier[$id] = $question['required'] ? ['action' => 'recommended'] : ['action' => 'skip'];
+            }
+        }
+        $step = $wizard->next([...$earlier, 'review.attention_every_changes_required' => ['action' => 'recommended'], 'review.reviewers' => ['action' => 'recommended']])['step'];
+        self::assertSame('review.required_reviewers', $step['id']);
+        $recommended = array_column($step['actions'], null, 'action')['recommended'];
+        self::assertStringStartsWith('Removes the configured required_reviewers (security). ', $recommended['effect']);
+    }
+
+    /** #1531: the step flow can drop a required reviewer that the earlier reviewers answer leaves out. */
+    public function testAReviewersAnswerThatConflictsOnlyWithAPendingRequirementWaitsForIt(): void
+    {
+        $this->writePhpProject();
+        $this->writeConfig(['review' => ['reviewers' => ['correctness', 'security'], 'required_reviewers' => ['security']]]);
+        $wizard = new InitWizardCommand($this->root);
+
+        $partial = $wizard->inspect(['review.reviewers' => ['correctness']]);
+        self::assertSame([], $partial['changes']);
+        self::assertSame(['review', 'prerequisite_required'], [$partial['next_actions'][0]['id'], $partial['next_actions'][0]['status']]);
+        self::assertStringContainsString('Answer review.required_reviewers too.', $partial['next_actions'][0]['prerequisite']);
+
+        $complete = $wizard->inspect(['review.reviewers' => ['correctness'], 'review.required_reviewers' => []]);
+        self::assertSame(['review' => ['reviewers' => ['correctness']]], $complete['changes'][0]['apply']['fragment']);
+    }
+
+    /** #1531: in a project without a commit, the committed view says nothing is committed. */
+    public function testReviewPolicyWithoutACommitSaysNothingIsCommitted(): void
+    {
+        $this->writePhpProject();
+        $this->writeConfig(['review' => ['attention_every_changes_required' => 4]]);
+
+        $committed = (new InitWizardCommand($this->root))->inspect()['review_policy']['committed'];
+
+        self::assertSame([null, 'no_commit'], [$committed['commit'], $committed['state']]);
+    }
+
     public function testReviewPolicyShowsTheWorkingTreeApartFromTheCommittedPolicy(): void
     {
         $this->writePhpProject();
@@ -590,6 +642,7 @@ final class InitWizardCommandTest extends TestCase
         self::assertSame(['attention_every_changes_required' => 6, 'reviewers' => ['correctness', 'security'], 'required_reviewers' => null, 'source' => '.agent-loop/init.json', 'error' => null], $policy['working_tree']);
         self::assertSame([4, 'committed_config', null], [$policy['committed']['attention_every_changes_required'], $policy['committed']['source'], $policy['committed']['reviewers']]);
         self::assertSame(40, strlen((string) $policy['committed']['commit']));
+        self::assertSame('committed', $policy['committed']['state']);
         self::assertSame(['attention_every_changes_required' => 7, 'reviewers' => ['correctness', 'security']], $policy['proposed']);
     }
 
@@ -671,7 +724,7 @@ final class InitWizardCommandTest extends TestCase
         yield 'advisory required reviewer' => [[], ['review.required_reviewers' => ['simulated-user']], 'review.required_reviewers names reviewer simulated-user, which is advisory and cannot be required'];
         yield 'duplicate required reviewer' => [[], ['review.required_reviewers' => ['security', 'security']], 'review.required_reviewers names reviewer security more than once'];
         yield 'answered required reviewer omitted' => [[], ['review.reviewers' => ['correctness'], 'review.required_reviewers' => ['security']], 'review.reviewers omits required reviewer security'];
-        yield 'configured required reviewer omitted' => [['review' => ['required_reviewers' => ['security']]], ['review.reviewers' => ['correctness', 'blindspot']], 'review.reviewers omits required reviewer security'];
+        yield 'configured required reviewer omitted' => [['review' => ['required_reviewers' => ['security']]], ['review.reviewers' => ['correctness', 'blindspot'], 'review.required_reviewers' => ['action' => 'keep']], 'review.reviewers omits required reviewer security'];
     }
 
     public function testAnInvalidReviewSectionStaysInvalidUntilEveryKeyIsAnswered(): void
@@ -705,7 +758,9 @@ final class InitWizardCommandTest extends TestCase
 
         $complete = $wizard->inspect(['review.attention_every_changes_required' => 3, 'review.reviewers' => 'preset', 'review.required_reviewers' => ['security']]);
         self::assertSame(self::REVIEW_IDS, array_column($complete['changes'], 'id'), 'Even an answer equal to the default repairs the file.');
-        self::assertSame(['review' => ['required_reviewers' => ['security']]], $complete['changes'][0]['apply']['fragment']);
+        // #1531: the replacement states the budget it writes, even the default; `after: null` hid it.
+        self::assertSame(3, $complete['changes'][0]['after']);
+        self::assertSame(['review' => ['attention_every_changes_required' => 3, 'required_reviewers' => ['security']]], $complete['changes'][0]['apply']['fragment']);
         self::assertSame(['/review'], $complete['changes'][0]['apply']['remove']);
         self::assertSame($config, file_get_contents($this->root . '/.agent-loop/init.json'));
 
@@ -721,6 +776,22 @@ final class InitWizardCommandTest extends TestCase
         self::assertSame([1, ''], [$exit, $stdout]);
         self::assertStringContainsString('review.required_reviewers has no recommendation to take; give a value.', $stderr);
         self::assertSame(['change'], array_column($wizard->next(array_diff_key($unchosen, ['review.required_reviewers' => true]) + $earlier)['step']['actions'], 'action'));
+    }
+
+    /** #1531: a file that is not a JSON object has no review section to replace on its own. */
+    public function testAnInitFileThatIsNotJsonIsNotDescribedAsAReviewSection(): void
+    {
+        $this->writePhpProject();
+        $this->writeConfig([]);
+        file_put_contents($this->root . '/.agent-loop/init.json', '{not json');
+
+        $complete = (new InitWizardCommand($this->root))->inspect(['review.attention_every_changes_required' => 4, 'review.reviewers' => 'preset', 'review.required_reviewers' => ['security']]);
+
+        self::assertNotSame([], $complete['changes']);
+        self::assertSame(
+            '.agent-loop/init.json is not a JSON object, so it has no review section to replace: repair the file first, then set its review section to the fragment.',
+            $complete['changes'][0]['apply']['instruction'],
+        );
     }
 
     /** @return iterable<string, array{array<string, mixed>|null}> */

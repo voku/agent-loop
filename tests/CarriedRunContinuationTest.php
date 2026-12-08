@@ -36,6 +36,7 @@ use voku\AgentLoop\Workflow\TaskContract;
 use voku\AgentLoop\Workflow\WorkflowHumanDecisionService;
 use voku\AgentLoop\Workflow\TaskContractStore;
 use voku\AgentLoop\Workflow\WorkflowApproveCommand;
+use voku\AgentLoop\Workflow\WorkflowExecutionProfileCommand;
 use voku\AgentLoop\Workflow\WorkflowHumanDecisionProjector;
 use voku\AgentLoop\Workflow\WorkflowPlanCommand;
 use voku\AgentLoop\Workflow\WorkflowRunPreparationResult;
@@ -337,6 +338,45 @@ final class CarriedRunContinuationTest extends TestCase
         (new ExecutionProfileSelectionStore($this->root))->select(self::TASK, ExecutionProfileName::HARDENED, 'lars');
 
         $this->assertRefusedWithoutChangingTheRun('execution profile hardened is selected for revision 2');
+    }
+
+    /** #1531: on a Run continued under a carried revision, the query form reports the kept plan's profile. */
+    public function testTheQueryFormOfExecutionProfileReportsTheContinuedRunsPlan(): void
+    {
+        $this->enteredAtBuild();
+        $profile = (new ExecutionPlanStore($this->root))->load(self::TASK)->profile->value;
+        $this->planJson('--add-scope', 'tests/FooTest.php');
+        self::assertSame('continued', $this->enterJson()['run_transition']);
+
+        ob_start();
+        try {
+            $exit = (new WorkflowExecutionProfileCommand($this->root))->run([self::TASK]);
+            $output = (string) ob_get_contents();
+        } finally {
+            ob_end_clean();
+        }
+
+        self::assertSame(0, $exit, $output);
+        self::assertSame($profile, strtok($output, "\n"));
+    }
+
+    /** #1531: the set form says that enter will refuse these stages instead of printing them as if they run. */
+    public function testTheSetFormOfExecutionProfileWarnsWhenTheKeptPlanWillRefuseTheSelection(): void
+    {
+        $this->enteredAtBuild();
+        $this->planJson('--add-scope', 'tests/FooTest.php');
+
+        ob_start();
+        try {
+            $exit = (new WorkflowExecutionProfileCommand($this->root))->run([self::TASK, '--profile', 'hardened', '--by', 'lars']);
+            $output = (string) ob_get_contents();
+        } finally {
+            ob_end_clean();
+        }
+
+        self::assertSame(0, $exit, $output);
+        self::assertStringContainsString('[WARN] workflow execution-profile: revision 2 only carries an earlier approval', $output);
+        self::assertStringContainsString('enter refuses to continue that Run with this selection', $output);
     }
 
     /** A kept plan that no longer binds to the Run is never adopted for the carried revision (#1358). */

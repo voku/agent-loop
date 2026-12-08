@@ -240,7 +240,15 @@ final class GovernedRunStore
             }
             // A reviewer selection (task override or committed list) is a second dimension of the same choice:
             // the kept plan must run the stages this revision would compile, or the selection is silently dropped.
-            $wanted = array_map(static fn (ExecutionStage $stage): string => $stage->id, EffectiveReviewPolicy::resolve($this->rootPath, $contract)->profile->stages);
+            try {
+                $effective = EffectiveReviewPolicy::resolve($this->rootPath, $contract);
+            } catch (RuntimeException $exception) {
+                throw $this->refusal($run, $contract, sprintf(
+                    'its review policy cannot be resolved (%s); fix the policy and select the execution profile again, which needs the Run\'s Session to be closed',
+                    $exception->getMessage(),
+                ));
+            }
+            $wanted = array_map(static fn (ExecutionStage $stage): string => $stage->id, $effective->profile->stages);
             $kept = array_map(static fn (ExecutionStage $stage): string => $stage->id, $plan->stages);
             if ($wanted !== $kept) {
                 throw $this->refusal($run, $contract, sprintf(

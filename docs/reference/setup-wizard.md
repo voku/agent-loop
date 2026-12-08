@@ -53,7 +53,7 @@ Every output has a `review_policy` block with separate views:
 | View | What it is |
 | --- | --- |
 | `working_tree` | What `.agent-loop/init.json` says now, with `source` (`.agent-loop/init.json`, `not_configured` or `invalid_config`) and `error`. The questions' `current` values come from here. |
-| `committed` | The effective policy as committed at HEAD (`commit`), the same view as the approval card's `review_budget`. A Contract planned now would freeze this, not the working tree. |
+| `committed` | The effective policy as committed at HEAD (`commit`), the same view as the approval card's `review_budget`. A Contract planned now would freeze this, not the working tree. `state` is `committed`, or `no_commit` when the project has no commit, and then the values are only the defaults. Each review question also shows its committed value as `committed` and `committed_source` while a commit exists. |
 | `proposed` | With review answers: the complete `review` section they produce, or `null` when they leave none. Absent without review answers. |
 
 Plans read the section only as committed at the Contract base commit. A change takes effect for Contracts planned on a commit that contains it; existing and recovered Runs keep their frozen execution plan. The wizard never writes the file and never touches a plan.
@@ -62,7 +62,7 @@ When the working-tree `review` section (or the whole file) is invalid, it stays 
 
 ## One question at a time
 
-`--interactive` asks each question in contract order. It shows the current value and the recommendation, each with its source, the options, and what the answer touches. Then it reads one line:
+`--interactive` asks each question in contract order. It shows the current value, a review question's committed value, and the recommendation when the question offers one, each with its source, the options, and what the answer touches. Then it reads one line:
 
 | Input | Meaning |
 | --- | --- |
