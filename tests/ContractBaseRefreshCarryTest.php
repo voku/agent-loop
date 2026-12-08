@@ -22,6 +22,7 @@ use voku\AgentLoop\ProjectLayout;
 use voku\AgentLoop\Run\GovernedRun;
 use voku\AgentLoop\Run\GovernedRunStore;
 use voku\AgentLoop\Workflow\TaskContract;
+use voku\AgentLoop\Workflow\Transparency\ContractBoundary;
 use voku\AgentLoop\Workflow\TaskContractStore;
 use voku\AgentLoop\Workflow\WorkflowPlanCommand;
 use voku\AgentSession\SessionStore;
@@ -124,6 +125,9 @@ final class ContractBaseRefreshCarryTest extends TestCase
             'to_base_commit' => $latest,
             'refreshed_by' => 'claude',
         ], $carried->scopeExtension);
+        self::assertSame(TaskContract::SCOPE_EXTENSION_BASE_REFRESH, $carried->approvalCarryKind());
+        self::assertSame(TaskContract::SCOPE_EXTENSION_BASE_REFRESH, ContractBoundary::fromContract($carried)->toArray()['approval_carry_kind']);
+        self::assertSame('carried from revision 1 across a base refresh', TaskContract::carriedApprovalLabel(1, $carried->approvalCarryKind()));
     }
 
     /** #1593: one unreadable archived revision degrades the refresh to an ordinary candidate instead of erroring out. */

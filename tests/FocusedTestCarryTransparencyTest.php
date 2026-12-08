@@ -172,11 +172,13 @@ final class FocusedTestCarryTransparencyTest extends TestCase
 
         [$reportJson, $reportText] = $this->commandOutputs(WorkflowReportCommand::class);
         self::assertSame(1, $reportJson['contract']['approval']['approval_carried_from_revision']);
-        self::assertStringContainsString('Contract: approved revision 2 (approved by lars, carried from revision 1)', $reportText);
+        self::assertSame('focused_tests', $reportJson['contract']['approval']['approval_carry_kind']);
+        self::assertStringContainsString('Contract: approved revision 2 (approved by lars, carried from revision 1 for added focused tests)', $reportText);
 
         [$transparencyJson, $transparencyText] = $this->commandOutputs(WorkflowTransparencyCommand::class);
         self::assertSame(1, $transparencyJson['contract']['approval_carried_from_revision']);
-        self::assertStringContainsString('Contract: approved revision 2 (approved by lars, carried from revision 1)', $transparencyText);
+        self::assertSame('focused_tests', $transparencyJson['contract']['approval_carry_kind']);
+        self::assertStringContainsString('Contract: approved revision 2 (approved by lars, carried from revision 1 for added focused tests)', $transparencyText);
     }
 
     public function testAGenuinelyApprovedRevisionIsShownAsBefore(): void
@@ -199,6 +201,7 @@ final class FocusedTestCarryTransparencyTest extends TestCase
 
         [$transparencyJson, $transparencyText] = $this->commandOutputs(WorkflowTransparencyCommand::class);
         self::assertNull($transparencyJson['contract']['approval_carried_from_revision']);
+        self::assertNull($transparencyJson['contract']['approval_carry_kind']);
         self::assertStringContainsString("Contract: approved revision 1 (approved by lars)\n", $transparencyText);
     }
 

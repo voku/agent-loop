@@ -179,6 +179,30 @@ final readonly class TaskContract
     }
 
     /**
+     * Why this revision carries an earlier approval: `focused_tests` or `base_refresh` (#1593); null when it holds
+     * its own approval or none.
+     */
+    public function approvalCarryKind(): ?string
+    {
+        if (!$this->hasCarriedApproval()) {
+            return null;
+        }
+        $kind = $this->scopeExtension['kind'] ?? self::SCOPE_EXTENSION_FOCUSED_TESTS;
+
+        return is_string($kind) ? $kind : null;
+    }
+
+    /** The text label for an approval carried from revision `$revision` by `$kind`, as the human surfaces print it. */
+    public static function carriedApprovalLabel(int $revision, ?string $kind): string
+    {
+        return 'carried from revision ' . $revision . match ($kind) {
+            self::SCOPE_EXTENSION_BASE_REFRESH => ' across a base refresh',
+            self::SCOPE_EXTENSION_FOCUSED_TESTS => ' for added focused tests',
+            default => '',
+        };
+    }
+
+    /**
      * Classify recorded approval metadata independently of the current status.
      *
      * Archived, formerly approved revisions have status SUPERSEDED. This
