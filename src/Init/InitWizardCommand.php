@@ -585,7 +585,8 @@ final readonly class InitWizardCommand
             // The step flow asks review.reviewers before review.required_reviewers (#1531): an answer that conflicts
             // only with a configured key still to be asked is not refused yet, so that key can still be changed.
             $invalidAnswers = new InvalidArgumentException('The review answers do not form a valid review section: ' . $exception->getMessage(), 0, $exception);
-            $pending = array_diff_key(self::REVIEW_QUESTIONS, $answered);
+            // Only a configured key can conflict; an unconfigured one is already absent from the section.
+            $pending = array_filter(array_diff_key(self::REVIEW_QUESTIONS, $answered), static fn (string $key): bool => $section[$key] !== null);
             if ($pending === []) {
                 throw $invalidAnswers;
             }
