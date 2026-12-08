@@ -1041,16 +1041,16 @@
         },
         {
             "name": "voku/agent-kanban",
-            "version": "0.5.0",
+            "version": "0.5.1",
             "source": {
                 "type": "git",
                 "url": "https://github.com/voku/agent-kanban.git",
-                "reference": "051fffacb739f31cd84d97a0361a48e5c84ed94d"
+                "reference": "9fe2346882446e48f17c6afdc9ba64b549b39202"
             },
             "dist": {
                 "type": "zip",
-                "url": "https://api.github.com/repos/voku/agent-kanban/zipball/051fffacb739f31cd84d97a0361a48e5c84ed94d",
-                "reference": "051fffacb739f31cd84d97a0361a48e5c84ed94d",
+                "url": "https://api.github.com/repos/voku/agent-kanban/zipball/9fe2346882446e48f17c6afdc9ba64b549b39202",
+                "reference": "9fe2346882446e48f17c6afdc9ba64b549b39202",
                 "shasum": ""
             },
             "require": {
@@ -1106,7 +1106,8 @@
                     "type": "github"
                 }
             ],
-            "time": "2026-12-05T23:02:47+00:00"
+            "time": "2026-12-07T23:44:42+00:00",
+            "published-time": "2026-12-07T23:45:56+00:00"
         },
         {
             "name": "voku/agent-learning",
