@@ -1,0 +1,42 @@
+name: Isolated agent-loop CLI bootstrap
+on:
+  push:
+    branches: [chatgpt/ci-bootstrap-1602]
+    paths: ['.github/workflows/chatgpt-ci-bootstrap.yml']
+permissions:
+  contents: read
+jobs:
+  bootstrap:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - uses: shivammathur/setup-php@eb7c497e18156a6bbabfef1d3a82760b9eda3962
+        with:
+          php-version: '8.3'
+          coverage: none
+          tools: composer:v2
+      - name: Bootstrap exact checkout
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          git diff --exit-code 54b0d09d7e04087da90818c1bf4f8956c921ce48 HEAD -- . ':!.github/workflows/chatgpt-ci-bootstrap.yml'
+          composer install --no-interaction --prefer-dist --no-progress
+          php --version
+          bin/agent-loop --help
+      - name: Inspect owner routing without mutation
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p build/ci-bootstrap
+          status=0
+          bin/agent-loop init host-status --format=json > build/ci-bootstrap/host-status.json || status=$?
+          printf 'host-status exit=%s\n' "$status"
+          jq -e 'type == "object"' build/ci-bootstrap/host-status.json >/dev/null
+          jq '{status, next_action_kind, next_action, runtime_boundary}' build/ci-bootstrap/host-status.json
+          git diff --exit-code
+          exit "$status"
