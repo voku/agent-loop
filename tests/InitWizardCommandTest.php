@@ -19,6 +19,7 @@ final class InitWizardCommandTest extends TestCase
     private const array ENVIRONMENT = ['AGENT_LOOP_HOST_SESSION_ID', 'CLAUDE_CODE_SESSION_ID', 'AGENT_LOOP_INTERACTION_DIR'];
 
     private const array REVIEW_IDS = ['review.attention_every_changes_required', 'review.reviewers', 'review.required_reviewers'];
+    private const array INTERACTION_IDS = ['interaction.human_explanations', 'interaction.decision_presentation'];
 
     private string $root;
 
@@ -62,7 +63,7 @@ final class InitWizardCommandTest extends TestCase
         self::assertSame($first, $second);
         $payload = json_decode($first, true, 512, JSON_THROW_ON_ERROR);
         self::assertSame(InitWizardCommand::SCHEMA, $payload['schema']);
-        self::assertSame(5, $payload['version']);
+        self::assertSame(6, $payload['version']);
         $order = array_merge(array_column($payload['questions'], 'order', 'id'), array_column($payload['skipped'], 'order', 'id'));
         asort($order);
         self::assertSame(InitWizardCommand::QUESTION_IDS, array_keys($order), 'Asked and skipped questions keep their fixed positions.');
@@ -75,7 +76,7 @@ final class InitWizardCommandTest extends TestCase
 
         $wizard = (new InitWizardCommand($this->root))->inspect();
 
-        self::assertSame(['map.languages', 'map.paths', 'checks.composer_scripts', 'prompting.language', 'personal.language', 'agent_skills.optional', ...self::REVIEW_IDS], array_column($wizard['questions'], 'id'));
+        self::assertSame(['map.languages', 'map.paths', 'checks.composer_scripts', 'prompting.language', 'personal.language', 'agent_skills.optional', ...self::REVIEW_IDS, ...self::INTERACTION_IDS], array_column($wizard['questions'], 'id'));
         self::assertSame([['id' => 'checks.package_scripts', 'order' => 4, 'reason' => 'no package.json']], $wizard['skipped']);
         $questions = array_column($wizard['questions'], null, 'id');
         self::assertSame(['php'], $questions['map.languages']['default']);
@@ -120,7 +121,7 @@ final class InitWizardCommandTest extends TestCase
     {
         $wizard = (new InitWizardCommand($this->root))->inspect();
 
-        self::assertSame(['map.languages', 'map.paths', 'prompting.language', 'personal.language', 'agent_skills.optional', ...self::REVIEW_IDS], array_column($wizard['questions'], 'id'));
+        self::assertSame(['map.languages', 'map.paths', 'prompting.language', 'personal.language', 'agent_skills.optional', ...self::REVIEW_IDS, ...self::INTERACTION_IDS], array_column($wizard['questions'], 'id'));
         self::assertSame(['no composer.json', 'no package.json'], array_column($wizard['skipped'], 'reason'));
         $questions = array_column($wizard['questions'], null, 'id');
         self::assertSame([], $questions['map.paths']['default']);
@@ -800,6 +801,50 @@ final class InitWizardCommandTest extends TestCase
         self::assertGreaterThan(0, $refused);
     }
 
+    public function testInteractionOptionsAreOwnerBackedAndProduceReviewedLeafChanges(): void
+    {
+        $this->writePhpProject();
+        $wizard = new InitWizardCommand($this->root);
+        $questions = array_column($wizard->inspect()['questions'], null, 'id');
+        self::assertSame(['ask', 'always', 'never'], $questions['interaction.human_explanations']['options']);
+        self::assertSame(['cli', 'html'], $questions['interaction.decision_presentation']['options']);
+        self::assertSame([11, 12], array_column(array_intersect_key($questions, array_flip(self::INTERACTION_IDS)), 'order'));
+        self::assertSame([], $wizard->inspect(array_fill_keys(self::INTERACTION_IDS, ['action' => 'recommended']))['changes']);
+
+        $before = $this->writeConfig(['interaction' => ['human_explanations' => 'never', 'decision_presentation' => 'cli', 'control_plane' => ['enabled' => true]]]);
+        $changes = array_column($wizard->inspect(['interaction.human_explanations' => 'always', 'interaction.decision_presentation' => 'html'])['changes'], null, 'id');
+        self::assertSame('never', $changes['interaction.human_explanations']['before']);
+        self::assertSame(['interaction' => ['human_explanations' => 'always']], $changes['interaction.human_explanations']['apply']['fragment']);
+        self::assertSame(['interaction' => ['decision_presentation' => 'html']], $changes['interaction.decision_presentation']['apply']['fragment']);
+        self::assertTrue($changes['interaction.decision_presentation']['requires_confirmation']);
+        self::assertSame([], $wizard->inspect(array_fill_keys(self::INTERACTION_IDS, ['action' => 'keep']))['changes']);
+        self::assertSame($before, file_get_contents($this->root . '/.agent-loop/init.json'));
+
+        foreach (['always', 'ask', 'never'] as $policy) {
+            self::assertSame($policy, $wizard->inspect(['interaction.human_explanations' => $policy])['answers']['interaction.human_explanations']);
+        }
+        foreach (['cli', 'html'] as $presentation) {
+            self::assertSame($presentation, $wizard->inspect(['interaction.decision_presentation' => $presentation])['answers']['interaction.decision_presentation']);
+        }
+    }
+
+    public function testInvalidInteractionIsNotReportedAsAValidDefault(): void
+    {
+        $this->writePhpProject();
+        $this->writeConfig(['interaction' => ['human_explanations' => 'sometimes']]);
+        $wizard = new InitWizardCommand($this->root);
+        $questions = array_column($wizard->inspect()['questions'], null, 'id');
+        self::assertSame('invalid_config', $questions['interaction.human_explanations']['current_source']);
+        self::assertNull($questions['interaction.human_explanations']['current']);
+        self::assertNotContains('keep', $questions['interaction.human_explanations']['allowed_actions']);
+        self::assertSame('ask', $wizard->inspect(['interaction.human_explanations' => 'ask'])['changes'][0]['after']);
+        $this->writeConfig(['interaction' => 'broken']);
+        self::assertSame('prerequisite_required', $wizard->inspect(['interaction.human_explanations' => 'always'])['changes'][0]['apply']['status']);
+
+        $this->expectException(\InvalidArgumentException::class);
+        $wizard->inspect(['interaction.decision_presentation' => 'pdf']);
+    }
+
     public function testVersionFourAnswersAreStillRead(): void
     {
         $this->writePhpProject();
@@ -808,7 +853,7 @@ final class InitWizardCommandTest extends TestCase
 
         self::assertSame(0, $exit, $stderr);
         $payload = json_decode($stdout, true, 512, JSON_THROW_ON_ERROR);
-        self::assertSame([5, ['prompting.language']], [$payload['version'], array_column($payload['changes'], 'id')]);
+        self::assertSame([6, ['prompting.language']], [$payload['version'], array_column($payload['changes'], 'id')]);
     }
 
     /**
