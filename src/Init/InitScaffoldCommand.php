@@ -14,12 +14,13 @@ use voku\AgentKanban\Mutation\CardMutationService;
 use voku\AgentKanban\Repository\BoardConfigurationWriter;
 use voku\AgentKanban\Repository\BoardContext;
 use voku\AgentKanban\Repository\BoardContextResolver;
+use voku\AgentLoop\Presentation\TerminalText;
 
 /**
  * Creates the smallest local state needed for the governed workflow.
  *
  * Demo state is opt-in. Board configuration and storage are bootstrapped through
- * agent-kanban's owner API, while the example card still uses its public CLI.
+ * agent-kanban's owner API, including the example card.
  */
 final readonly class InitScaffoldCommand
 {
@@ -202,7 +203,7 @@ MD
                 taskBrief: 'Choose one small real change, then record the validation that proves it.',
             );
         } catch (AgentKanbanException $exception) {
-            fwrite(STDERR, 'ERROR: ' . $exception->getMessage() . "\n");
+            fwrite(STDERR, 'ERROR: ' . TerminalText::line($exception->getMessage()) . "\n");
             fwrite(STDERR, '[FAIL] setup scaffold: could not create the example board card.' . "\n");
 
             return 1;

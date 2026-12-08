@@ -10,6 +10,7 @@ use RecursiveIteratorIterator;
 use voku\AgentKanban\Domain\CardId;
 use voku\AgentKanban\Repository\BoardContextResolver;
 use voku\AgentLoop\Dispatcher;
+use voku\AgentLoop\Tests\Support\LifecycleCellFixture;
 
 final class InitScaffoldOwnerBoundaryTest extends TestCase
 {
@@ -96,6 +97,28 @@ final class InitScaffoldOwnerBoundaryTest extends TestCase
         self::assertStringNotContainsString('[CREATE] demo board card', $stdout);
         self::assertFileDoesNotExist($this->root . '/.agent-loop/todo/cards/DEMO-1.md');
         self::assertFileExists($this->root . '/.agent-loop/todo/archive/DEMO-1.md');
+    }
+
+    /** The owner names a refused symlink path; its untrusted bytes must not reach STDERR (#1622). */
+    public function testDemoCardRefusalSanitizesTerminalControlCharactersInOwnerMessage(): void
+    {
+        $this->root = sys_get_temp_dir() . '/agent-loop-scaffold-owner-' . bin2hex(random_bytes(6)) . "\x1b[31m";
+        self::assertSame(0, $this->scaffoldDemo()['exit']);
+
+        $cardPath = $this->root . '/.agent-loop/todo/cards/DEMO-1.md';
+        $target = $this->root . '/preserve.txt';
+        self::assertTrue(unlink($cardPath));
+        self::assertSame(9, file_put_contents($target, 'unchanged'));
+        self::assertTrue(symlink($target, $cardPath));
+
+        $result = LifecycleCellFixture::process($this->root, ['init', 'scaffold', '--demo']);
+
+        self::assertSame(1, $result['exit'], $result['stdout'] . $result['stderr']);
+        self::assertStringContainsString('ERROR: Refusing to follow symlinked path:', $result['stderr']);
+        self::assertStringContainsString('DEMO-1.md', $result['stderr']);
+        self::assertStringNotContainsString("\x1b", $result['stderr']);
+        self::assertTrue(is_link($cardPath));
+        self::assertSame('unchanged', file_get_contents($target));
     }
 
     /** @return array{exit: int, output: string} */

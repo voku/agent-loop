@@ -6,6 +6,8 @@
 - Review-finding and validation repair feedback in a stage prompt is bounded by its escaped size, not its raw size (#1529). The prompt escapes `<`, `>`, `&`, quotes and non-ASCII characters, so 4096 raw bytes could reach the prompt as about 24 KB; now the escaped JSON string stays within 4096 bytes, cut at a character boundary. Truncated validation output is now marked in the prompt, as review findings already were with `summary_truncated`.
 - A stage prompt's `Contract revision` line shows the execution plan's revision, the one stage results must claim, instead of the current Contract revision; after a carried revision, the current one follows on its own line, `Current Contract revision (carried)` (#1358). A test helper that also passed when preparation was not refused now fails in that case (#1358).
 
+- Manifest and task-validity projections use agent-kanban's nullable `CardId::tryFromString()` for expected non-card task IDs, while preserving the existing board-read failure handling (#1622). Demo-card creation refusals now sanitize the owner's message before printing to STDERR.
+
 ## [0.21.21] - 2026-12-08
 
 ### Changed
