@@ -1,0 +1,40 @@
+{
+    "id": "finding.2026-12-08.1a65db",
+    "task_id": "MAINT-1586",
+    "session": "2026-12-07-maint-1586-r1-4dd73fdd",
+    "created_at": "2026-12-08T00:16:35+00:00",
+    "created_by": "Claude Code session_01Jpe7RAcmvc7ynhFWDmpbb7 (Learning candidate proposed by Lars Moelleken)",
+    "scope": [],
+    "observation": "MAINT-1586 (#1586): ExecutionStateStore re-derived the same-command validation streak on every evaluation from the evidence files of all earlier accepted failures, and counted unreadable evidence as matching any command. Damaging the evidence of one earlier failure after acceptance moved the streak from 2 to 5, skipped the % 3 bound and reported a wrong count. Fixed in e403362f91b36389ab19cd2e9a02d9bd5cc3de28 by recording the failure signature on AcceptedStageResult at acceptance and counting only recorded signatures; an unknown signature matches nothing.",
+    "evidence": [
+        {
+            "type": "file_reference",
+            "path": "src/Execution/ExecutionStateStore.php",
+            "line": 141
+        },
+        {
+            "type": "file_reference",
+            "path": "src/Execution/AcceptedStageResult.php",
+            "line": 18
+        },
+        {
+            "type": "commit",
+            "commit": "e403362f91b36389ab19cd2e9a02d9bd5cc3de28"
+        },
+        {
+            "type": "test_result",
+            "command": "vendor/bin/phpunit tests/ExecutionValidationRepairCapTest.php",
+            "summary": "19 tests pass; testDamageToEarlierEvidenceDoesNotChangeTheRecordedStreak and testHistoryWithoutRecordedSignaturesNeverCountsAsTheSameFailure fail without the fix."
+        },
+        {
+            "type": "issue_reference",
+            "issue": "voku/agent-loop#1586"
+        }
+    ],
+    "hypothesis": "A derived count or decision that re-reads mutable evidence of already accepted results can change retroactively when that evidence is damaged or removed; the same risk applies wherever owner state recomputes accepted history from evidence files instead of from facts recorded at acceptance.",
+    "validated_conclusion": "Candidate principle (maintainer, 2026-12-08): an accepted historical fact must not change later because its original evidence changes. Evidence stays checkable, but its later damage must not alter the meaning of an accepted result; record the fact at acceptance and treat unknown facts as matching nothing. Not yet a global constraint; other recomputing readers of accepted history are unaudited.",
+    "confidence": "high",
+    "validation_status": "validated",
+    "status": "validated",
+    "sensitivity": "internal"
+}

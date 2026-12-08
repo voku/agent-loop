@@ -4,6 +4,10 @@
 
 - This repository's `.agent-loop/init.json` sets `contract.focused_test_paths` to `["tests/**/*Test.php"]`: a test file matching it, as committed at a Contract's base commit, may join an approved `standard` Contract through `workflow plan --supersede --add-scope` without a new human approval. `interaction.human_explanations` stays `ask`.
 
+### Fixed
+
+- The same-command bound of candidate validation (`MAX_VALIDATION_FAILURES`) no longer changes when earlier validation evidence is damaged later (#1586). Before, every evaluation re-read the evidence of all earlier failures and counted an unreadable one as matching any command, so the count could jump (for example from 2 to 5), step over the third failure and report a wrong number. `ExecutionStateStore` now reads the failed command once when it accepts the failure and keeps it on the history entry as `failure_signature`; the count compares only recorded signatures. An unknown signature, including every entry of execution state written before this change, matches no other and ends the count; the bound of six failures for any cause is unchanged. `docs/execution-runner-boundary.md` describes the recorded signature and how both bounds keep counting after a resolved `validation_conflict`.
+
 ## [0.21.20] - 2026-12-08
 
 ### Fixed
