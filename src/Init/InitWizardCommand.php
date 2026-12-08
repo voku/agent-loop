@@ -213,7 +213,7 @@ final readonly class InitWizardCommand
         $interaction = $interactionSettings->inspect($config);
         $allQuestions = [
             ...$this->questions($evidence, $config, $configUnreadable, $preference, $defaultLanguage),
-            ...$this->reviewQuestions($reviewPolicy['working_tree']),
+            ...$this->reviewQuestions($reviewPolicy['working_tree'], $reviewPolicy['committed']),
             ...$interaction['questions'],
         ];
         foreach ($allQuestions as $order => $question) {
@@ -382,10 +382,29 @@ final readonly class InitWizardCommand
         return array_map(static fn (string $action): array => match ($action) {
             // An invalid stored value reads as the built-in default; keeping that default repairs the file.
             'keep' => ['action' => 'keep', 'value' => $question['current'], 'effect' => $question['current_source'] === 'invalid_config' ? $consequence : 'No change.'],
-            'recommended' => ['action' => 'recommended', 'value' => $question['default'], 'effect' => $recommendedProposes ? $consequence : 'No change.'],
+            'recommended' => ['action' => 'recommended', 'value' => $question['default'], 'effect' => $recommendedProposes ? self::removalNotice($question) . $consequence : 'No change.'],
             'change' => ['action' => 'change', 'effect' => $consequence],
             default => ['action' => 'skip', 'effect' => 'Not answered; nothing is proposed for this question.'],
         }, self::allowedActions($question));
+    }
+
+    /**
+     * Says so when taking a review question's recommendation deletes a configured value: an empty required list
+     * removes the requirement, and `preset` replaces a configured reviewer chain with each profile's own (#1531).
+     *
+     * @param array<string, mixed> $question
+     */
+    private static function removalNotice(array $question): string
+    {
+        if (!isset(self::REVIEW_QUESTIONS[$question['id']]) || $question['current'] === null || $question['current_source'] !== ProjectLayout::CONFIG_RELATIVE) {
+            return '';
+        }
+
+        return match ($question['default']) {
+            [] => 'Removes the configured ' . self::REVIEW_QUESTIONS[$question['id']] . ' (' . implode(', ', (array) $question['current']) . '). ',
+            self::PRESET => 'Replaces the configured reviewers (' . implode(', ', (array) $question['current']) . ') with each profile\'s preset reviewers. ',
+            default => '',
+        };
     }
 
     /**
@@ -477,10 +496,15 @@ final readonly class InitWizardCommand
 
     /**
      * @param array{attention_every_changes_required: int|null, reviewers: non-empty-list<string>|null, required_reviewers: non-empty-list<string>|null, source: string, error: string|null} $workingTree
+     * @param array<string, mixed> $committed
      * @return list<array<string, mixed>>
      */
-    private function reviewQuestions(array $workingTree): array
+    private function reviewQuestions(array $workingTree, array $committed = []): array
     {
+        // Each step shows the committed value next to the working tree's, not only at the end (#1531).
+        $committedValue = static fn (string $key): array => ($committed['state'] ?? null) === 'committed'
+            ? ['committed' => $committed[$key] ?? null, 'committed_source' => $committed[$key . '_source'] ?? $committed['source'] ?? null]
+            : [];
         $invalid = $workingTree['source'] === 'invalid_config';
         $source = static fn (int|array|null $value): string => $invalid ? 'invalid_config' : ($value === null ? 'not_configured' : ProjectLayout::CONFIG_RELATIVE);
         $diagnostic = $invalid ? ['diagnostic' => $workingTree['error']] : [];
@@ -497,6 +521,7 @@ final readonly class InitWizardCommand
                 'default_source' => 'agent-loop default',
                 'current' => $workingTree['attention_every_changes_required'],
                 'current_source' => $source($workingTree['attention_every_changes_required']),
+                ...$committedValue('attention_every_changes_required'),
                 ...$diagnostic,
             ]),
             $this->question('review.reviewers', 'project', 'reviewer_sequence', true, 'Which reviewers should surgical and standard plans run, in order? (preset keeps each profile\'s own reviewers)', [
@@ -507,6 +532,7 @@ final readonly class InitWizardCommand
                 'preset_review_stages' => $presets,
                 'current' => $workingTree['reviewers'],
                 'current_source' => $source($workingTree['reviewers']),
+                ...$committedValue('reviewers'),
                 ...$diagnostic,
             ]),
             // A skipped answer would drop an unreadable requirement from the replacement, so it is required then.
@@ -516,6 +542,7 @@ final readonly class InitWizardCommand
                 'default_source' => 'opt_in',
                 'current' => $workingTree['required_reviewers'],
                 'current_source' => $source($workingTree['required_reviewers']),
+                ...$committedValue('required_reviewers'),
                 ...$diagnostic,
             ]),
         ];

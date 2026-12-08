@@ -576,6 +576,31 @@ final class InitWizardCommandTest extends TestCase
         self::assertSame([['action' => 'recommended', 'value' => 3, 'effect' => 'No change.'], ['action' => 'change', 'effect' => $step['consequence']]], $step['actions'], 'Nothing to keep while unset; the recommendation keeps it unset.');
     }
 
+    /** #1531: taking the recommendation names the requirement it deletes, and each step shows the committed value. */
+    public function testRecommendedRemovalOfAConfiguredRequirementIsNamed(): void
+    {
+        $this->writePhpProject();
+        $this->writeConfig(['review' => ['required_reviewers' => ['security']]]);
+        $this->git('init', '-q');
+        $this->git('add', '-A');
+        $this->git('-c', 'user.name=t', '-c', 'user.email=t@example.invalid', 'commit', '-qm', 'init');
+        $wizard = new InitWizardCommand($this->root);
+
+        $questions = array_column($wizard->inspect()['questions'], null, 'id');
+        self::assertSame([['security'], 'committed_config'], [$questions['review.required_reviewers']['committed'], $questions['review.required_reviewers']['committed_source']]);
+
+        $earlier = [];
+        foreach ($questions as $id => $question) {
+            if (!in_array($id, self::REVIEW_IDS, true)) {
+                $earlier[$id] = $question['required'] ? ['action' => 'recommended'] : ['action' => 'skip'];
+            }
+        }
+        $step = $wizard->next([...$earlier, 'review.attention_every_changes_required' => ['action' => 'recommended'], 'review.reviewers' => ['action' => 'recommended']])['step'];
+        self::assertSame('review.required_reviewers', $step['id']);
+        $recommended = array_column($step['actions'], null, 'action')['recommended'];
+        self::assertStringStartsWith('Removes the configured required_reviewers (security). ', $recommended['effect']);
+    }
+
     /** #1531: in a project without a commit, the committed view says nothing is committed. */
     public function testReviewPolicyWithoutACommitSaysNothingIsCommitted(): void
     {
