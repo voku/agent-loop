@@ -710,11 +710,10 @@ final readonly class ExecutionGateway
             // In the owner checkout only the approved scope can belong to the candidate: files other tasks keep
             // uncommitted there are not part of it. A candidate worktree keeps the exact whole-tree identity.
             $scope = $this->scopeFor($bundle, $workspace);
-            $identity->assertHolds($workspace, $bundle->baseCommit, $bundle->candidateRevision, $statePath, $scope);
-            $treeBeforeValidation = $identity->observe($workspace, $bundle->baseCommit, $statePath);
             // What validation must leave unchanged: the approved scope in the owner checkout, the whole tree in a
             // candidate worktree. Other tasks may keep editing their own files in a shared checkout meanwhile.
-            $candidateBeforeValidation = $scope === [] ? $treeBeforeValidation : $identity->observe($workspace, $bundle->baseCommit, $statePath, $scope);
+            $candidateBeforeValidation = $identity->assertHolds($workspace, $bundle->baseCommit, $bundle->candidateRevision, $statePath, $scope);
+            $treeBeforeValidation = $scope === [] ? $candidateBeforeValidation : $identity->observe($workspace, $bundle->baseCommit, $statePath);
             $foreign = !hash_equals($treeBeforeValidation, $candidateBeforeValidation);
 
             $exit = 0;
@@ -1113,9 +1112,8 @@ final readonly class ExecutionGateway
         $statePath = $this->relativeStateRoot();
         $scope = CandidateWorkspaceIdentity::normalizeScope($contract->scope);
         try {
-            $identity->assertHolds($workspace, $plan->baseCommit, $projection->candidateRevision, $statePath, $scope);
-            $wholeTree = $identity->observe($workspace, $plan->baseCommit, $statePath);
-            $scopedTree = $identity->observe($workspace, $plan->baseCommit, $statePath, $scope);
+            $scopedTree = $identity->assertHolds($workspace, $plan->baseCommit, $projection->candidateRevision, $statePath, $scope);
+            $wholeTree = $scope === [] ? $scopedTree : $identity->observe($workspace, $plan->baseCommit, $statePath);
             $reason = hash_equals($wholeTree, $scopedTree) ? null : 'the checkout holds changes outside the approved scope';
         } catch (RuntimeException $mismatch) {
             $wholeTree = '';

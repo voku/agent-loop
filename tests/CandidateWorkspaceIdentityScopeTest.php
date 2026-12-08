@@ -46,6 +46,22 @@ final class CandidateWorkspaceIdentityScopeTest extends TestCase
         $this->addToAssertionCount(1);
     }
 
+    /** Callers reuse the returned identity instead of observing the workspace again right after the check. */
+    public function testAssertHoldsReturnsTheIdentityObserveYieldsForTheSameScope(): void
+    {
+        $identity = new CandidateWorkspaceIdentity();
+        file_put_contents($this->root . '/src/Foo.php', "<?php\n// candidate\n");
+        $candidate = $identity->observe($this->root, $this->base, null, ['src/Foo.php']);
+        file_put_contents($this->root . '/other/Bar.php', "<?php\n// another task\n");
+
+        self::assertSame($candidate, $identity->assertHolds($this->root, $this->base, $candidate, null, ['src/Foo.php']));
+        self::assertSame($candidate, $identity->observe($this->root, $this->base, null, ['src/Foo.php']));
+
+        $whole = $identity->observe($this->root, $this->base);
+        self::assertNotSame($candidate, $whole, 'The foreign edit is part of the whole tree only.');
+        self::assertSame($whole, $identity->assertHolds($this->root, $this->base, $whole));
+    }
+
     public function testForeignFilesNeverEnterTheObservedCandidate(): void
     {
         $identity = new CandidateWorkspaceIdentity();
