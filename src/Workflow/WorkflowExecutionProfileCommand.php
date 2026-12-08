@@ -12,6 +12,7 @@ use voku\AgentLoop\Execution\ExecutionStateStore;
 use voku\AgentLoop\Run\GovernedRunStore;
 use voku\AgentLoop\Execution\ExecutionProfileName;
 use voku\AgentLoop\Execution\ExecutionProfileSelectionStore;
+use voku\AgentLoop\Execution\ExecutionStage;
 
 final readonly class WorkflowExecutionProfileCommand
 {
@@ -90,7 +91,10 @@ final readonly class WorkflowExecutionProfileCommand
                 $selection->taskId,
                 $selection->contractRevision,
             );
-            $this->printEffectiveReview(EffectiveReviewPolicy::resolve($this->rootPath, (new TaskContractStore($this->rootPath))->load($taskId)));
+            $contract = (new TaskContractStore($this->rootPath))->load($taskId);
+            $policy = EffectiveReviewPolicy::resolve($this->rootPath, $contract);
+            $this->printEffectiveReview($policy);
+            $this->warnAboutAKeptPlan($contract, $policy);
 
             return 0;
         } catch (Throwable $exception) {
@@ -98,6 +102,34 @@ final readonly class WorkflowExecutionProfileCommand
 
             return 1;
         }
+    }
+
+    /**
+     * A revision that only carries an earlier approval continues the open Run with that Run's plan, and enter refuses the
+     * continuation when the selection would run other stages (#1531). Say so here, instead of printing stages as if
+     * they will run.
+     */
+    private function warnAboutAKeptPlan(TaskContract $contract, EffectiveReviewPolicy $policy): void
+    {
+        if (!$contract->hasCarriedApproval()) {
+            return;
+        }
+        $run = (new GovernedRunStore($this->rootPath))->find($contract->taskId);
+        $plan = (new ExecutionPlanStore($this->rootPath))->find($contract->taskId);
+        if ($run === null || $plan === null || !$plan->isBoundToRun($run)) {
+            return;
+        }
+        $kept = array_map(static fn (ExecutionStage $stage): string => $stage->id, $plan->stages);
+        $wanted = array_map(static fn (ExecutionStage $stage): string => $stage->id, $policy->profile->stages);
+        if ($plan->profile === $policy->profile->name && $kept === $wanted) {
+            return;
+        }
+        echo sprintf(
+            "[WARN] workflow execution-profile: revision %d only carries an earlier approval, and governed Run %s keeps its execution plan (%s); enter refuses to continue that Run with this selection, so these stages run only under a new, human-approved revision.\n",
+            $contract->revision,
+            $run->runId,
+            $plan->profile->value,
+        );
     }
 
     /** What the execution plan will freeze, so the selection is checked before the Run exists. */
