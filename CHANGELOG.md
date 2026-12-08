@@ -1,5 +1,11 @@
 ## [Unreleased]
 
+### Fixed
+
+- `pipeline status <task-id>` no longer prepares a missing execution plan or state (#1481). When they are missing, which `enter` never leaves behind (a Run from before execution plans, or a crash after `run.json`), it reports `"status": "not_prepared"` with the task's `pipeline_state` and the same `commit_authority` as `pipeline status --all`, and names `agent-loop pipeline stage <task-id>`, which prepares them. Before, status prepared the missing plan and state itself. Tests now pin how `--all` classifies a retired Run, an approved revision not yet entered, a Run without a plan and a rejected revision.
+- Review-finding and validation repair feedback in a stage prompt is bounded by its escaped size, not its raw size (#1529). The prompt escapes `<`, `>`, `&`, quotes and non-ASCII characters, so 4096 raw bytes could reach the prompt as about 24 KB; now the escaped JSON string stays within 4096 bytes, cut at a character boundary. Truncated validation output is now marked in the prompt, as review findings already were with `summary_truncated`.
+- A stage prompt's `Contract revision` line shows the execution plan's revision, the one stage results must claim, instead of the current Contract revision; after a carried revision, the current one follows on its own line, `Current Contract revision (carried)` (#1358). A test helper that also passed when preparation was not refused now fails in that case (#1358).
+
 ## [0.21.21] - 2026-12-08
 
 ### Changed

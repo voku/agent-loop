@@ -16,6 +16,7 @@ use voku\AgentLoop\Execution\ExecutionStage;
 use voku\AgentLoop\Execution\ExecutionState;
 use voku\AgentLoop\Execution\ExecutionStateStore;
 use voku\AgentLoop\Execution\StageResult;
+use voku\AgentLoop\Tests\Support\VerifyStageRunFixture;
 use voku\AgentLoop\Workflow\HostFrontDoorCommand;
 use voku\AgentLoop\Workflow\WorkflowApproveCommand;
 use voku\AgentLoop\Workflow\WorkflowExecutionProfileCommand;
@@ -37,6 +38,9 @@ final class ExecutionRepairFindingProjectionTest extends TestCase
 
     protected function tearDown(): void
     {
+        if (!isset($this->root)) {
+            return; // a test that brings its own fixture removes it itself
+        }
         exec('git -C ' . escapeshellarg($this->root) . ' worktree remove --force ' . escapeshellarg($this->workspace) . ' 2>/dev/null');
         exec('rm -rf ' . escapeshellarg($this->root) . ' ' . escapeshellarg($this->workspace));
     }
@@ -255,18 +259,69 @@ final class ExecutionRepairFindingProjectionTest extends TestCase
 
         $finding = $this->finding((new ExecutionGateway($this->root))->prepareStage('SUB-1', 'build')->prompt);
         self::assertTrue($finding['summary_truncated']);
-        self::assertSame(4096, strlen($finding['summary']));
         self::assertTrue(mb_check_encoding($finding['summary'], 'UTF-8'));
-        self::assertSame(str_repeat('ä', 2048), $finding['summary']);
+        // The bound applies to the escaped form that reaches the prompt: each ä is escaped to \u00e4 (#1529).
+        self::assertSame(str_repeat('ä', intdiv(4096, 6)), $finding['summary']);
+        self::assertLessThanOrEqual(4096, self::escapedLength($finding['summary']));
 
         $plan = (new ExecutionPlanStore($this->root))->load('SUB-1');
         $state = $this->state();
         $invalid = $this->withLastResult($state, summary: str_repeat("\xff\xfe<tag>&'\"", 1200));
         $finding = $this->finding($this->project($plan, $invalid, $state->runId, $plan->stage('build')));
         self::assertTrue($finding['summary_truncated']);
-        self::assertLessThanOrEqual(4096, strlen($finding['summary']));
+        self::assertLessThanOrEqual(4096, self::escapedLength($finding['summary']));
         self::assertTrue(mb_check_encoding($finding['summary'], 'UTF-8'));
         self::assertStringContainsString("<tag>&'\"", $finding['summary']);
+    }
+
+    /** Escaped characters expand up to six times; 4096 of them used to reach the prompt as about 24 KB (#1529). */
+    public function testTheSummaryLimitBoundsTheEscapedPromptBytes(): void
+    {
+        $this->setUpRun('surgical');
+        $this->build(1);
+        $this->ok(['--outcome', 'changes_required', '--artifact', 'src/Foo.php', '--summary', 'x', '--context-id', 'ctx:review-1']);
+        $plan = (new ExecutionPlanStore($this->root))->load('SUB-1');
+        $state = $this->state();
+
+        $escaped = $this->withLastResult($state, summary: str_repeat("<>&'\"", 2000));
+        $prompt = $this->project($plan, $escaped, $state->runId, $plan->stage('build'));
+        $finding = $this->finding($prompt);
+        self::assertTrue($finding['summary_truncated']);
+        self::assertLessThanOrEqual(4096, self::escapedLength($finding['summary']));
+        self::assertGreaterThan(4096 - 6, self::escapedLength($finding['summary']), 'The bound keeps as much as fits.');
+        self::assertLessThan(4096 + 1024, strlen($prompt) - strlen($this->project($plan, $this->withLastResult($state, summary: ''), $state->runId, $plan->stage('build'))));
+
+        $short = $this->withLastResult($state, summary: "<b>short</b> ä");
+        $finding = $this->finding($this->project($plan, $short, $state->runId, $plan->stage('build')));
+        self::assertFalse($finding['summary_truncated']);
+        self::assertSame("<b>short</b> ä", $finding['summary']);
+    }
+
+    /** Failed validation output is bounded by its escaped size too, and a cut is marked in the prompt (#1529). */
+    public function testValidationRepairFeedbackIsBoundedByEscapedBytesAndMarksATruncation(): void
+    {
+        $fixture = new VerifyStageRunFixture();
+        try {
+            $failing = 'php -r "fwrite(STDERR, str_repeat(\'<&>\', 3000)); exit(7);"';
+            $fixture->reachPreReviewWith("<?php\nfinal class Foo {}\n", [$failing]);
+            $gateway = new ExecutionGateway($fixture->root);
+            self::assertSame('build', $gateway->runDeterministicStage('VER-1', 'pre-review-validation', $fixture->workspace)->currentStageId);
+
+            $prompt = $gateway->prepareStage('VER-1', 'build')->prompt;
+            if (preg_match("~<validation-failure-json>\n(.*)\n</validation-failure-json>\n(.*)\n~", $prompt, $match) !== 1) {
+                self::fail('The repair prompt carries no validation failure block.');
+            }
+            self::assertLessThanOrEqual(4096 + 2, strlen($match[1]), 'The escaped JSON string, quotes included.');
+            self::assertIsString(json_decode($match[1], true, 512, JSON_THROW_ON_ERROR));
+            self::assertSame('The validation output was truncated to its first 4096 escaped bytes.', $match[2]);
+        } finally {
+            $fixture->remove();
+        }
+    }
+
+    private static function escapedLength(string $summary): int
+    {
+        return strlen(json_encode($summary, JSON_UNESCAPED_SLASHES | JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT | JSON_THROW_ON_ERROR)) - 2;
     }
 
     /** @return array<string, mixed> */

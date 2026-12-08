@@ -157,6 +157,8 @@ final class CarriedRunContinuationTest extends TestCase
         self::assertSame(1, $build->contractRevision);
         self::assertSame(1, $build->attempt);
         self::assertContains('tests/FooTest.php', $build->allowedScope);
+        // The prompt names the revision result claims must match, and the carried one separately (#1358).
+        self::assertStringContainsString("\nContract revision: 1\nCurrent Contract revision (carried): 2\n", $build->prompt);
 
         // The build writes the focused test file the carried revision added.
         mkdir($this->root . '/tests');
@@ -1491,12 +1493,15 @@ final class CarriedRunContinuationTest extends TestCase
 
     private function assertPreparationRefused(string $reason): void
     {
+        // self::fail() inside the try would be caught as the refusal and could match $reason (#1358).
+        $refusal = null;
         try {
             (new WorkflowRunPreparer($this->root))->prepare((new TaskContractStore($this->root))->load(self::TASK), $this->missingMapReadiness());
-            self::fail('the carried revision must not prepare: ' . $reason);
         } catch (RuntimeException $exception) {
-            self::assertStringContainsString($reason, $exception->getMessage());
+            $refusal = $exception->getMessage();
         }
+        self::assertNotNull($refusal, 'the carried revision must not prepare: ' . $reason);
+        self::assertStringContainsString($reason, $refusal);
     }
 
     /** A Run entered at build whose approved revision declares surfaces and an ordered pre-review list. */

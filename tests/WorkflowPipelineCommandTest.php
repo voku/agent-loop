@@ -23,6 +23,8 @@ use voku\AgentLoop\Workflow\WorkflowApproveCommand;
 use voku\AgentLoop\Workflow\WorkflowExecutionProfileCommand;
 use voku\AgentLoop\Workflow\WorkflowPipelineCommand;
 use voku\AgentLoop\Workflow\WorkflowPlanCommand;
+use voku\AgentLoop\Workflow\WorkflowRejectCommand;
+use voku\AgentLoop\Workflow\WorkflowRetireCommand;
 
 final class WorkflowPipelineCommandTest extends TestCase
 {
@@ -776,6 +778,80 @@ final class WorkflowPipelineCommandTest extends TestCase
         ], $lines);
     }
 
+    /** #1481: a Run whose execution plan or state is missing is reported, not prepared, by the task view. */
+    public function testPipelineStatusDoesNotPrepareAMissingPlanOrState(): void
+    {
+        $command = new WorkflowPipelineCommand($this->root);
+        $this->prepareSurgicalRun("RO-STATE");
+        unlink($this->root . "/.agent-loop/runs/RO-STATE/execution-state.json");
+        $this->prepareSurgicalRun("RO-PLAN");
+        unlink($this->root . "/.agent-loop/runs/RO-PLAN/execution-state.json");
+        unlink($this->root . "/.agent-loop/runs/RO-PLAN/execution-plan.json");
+
+        $expected = [
+            "RO-STATE" => ["not_started", CommitAuthority::DENIED],
+            "RO-PLAN" => ["legacy_run", CommitAuthority::UNKNOWN],
+        ];
+        foreach ($expected as $taskId => [$pipelineState, $authority]) {
+            $before = $this->agentLoopFiles();
+            $json = $this->captureRun($command, ["status", $taskId, "--format=json"]);
+            $text = $this->captureRun($command, ["status", $taskId]);
+            self::assertSame($before, $this->agentLoopFiles(), $taskId . ": pipeline status must not write anything");
+
+            self::assertSame(0, $json["exit"], $json["stdout"]);
+            $payload = json_decode($json["stdout"], true, 512, JSON_THROW_ON_ERROR);
+            self::assertSame("not_prepared", $payload["status"]);
+            self::assertSame($pipelineState, $payload["pipeline_state"]);
+            self::assertSame($authority, $payload["commit_authority"]["status"]);
+            self::assertSame("agent-loop pipeline stage " . $taskId, $payload["next_action"]);
+            $all = json_decode($this->captureRun($command, ["status", "--all", "--format=json"])["stdout"], true, 512, JSON_THROW_ON_ERROR);
+            self::assertSame(array_column($all["pipelines"], null, "task_id")[$taskId]["commit_authority"], $payload["commit_authority"], $taskId . ": task and project views agree");
+            self::assertSame(0, $text["exit"]);
+            self::assertStringContainsString("Status: not_prepared", $text["stdout"]);
+        }
+    }
+
+    /** #1481: the lifecycle states --all must classify without writing, pinned by real task fixtures. */
+    public function testStatusAllClassifiesEndedSupersededPlanlessAndRejectedTasks(): void
+    {
+        $command = new WorkflowPipelineCommand($this->root);
+        // ALL-RETIRED: the Run was retired.
+        $this->prepareSurgicalRun("ALL-RETIRED");
+        ob_start();
+        (new WorkflowRetireCommand($this->root))->run(["ALL-RETIRED", "--status", "abandoned", "--reason", "Obsolete.", "--by", "lars"]);
+        ob_end_clean();
+        // ALL-NEWER: revision 2 is approved but not entered; the Run still belongs to revision 1.
+        $this->prepareSurgicalRun("ALL-NEWER");
+        $this->supersede("ALL-NEWER");
+        ob_start();
+        (new WorkflowApproveCommand($this->root))->run(["ALL-NEWER", "--revision", "2", "--by", "lars"]);
+        ob_end_clean();
+        // ALL-NOPLAN: the Run exists, its execution plan was deleted.
+        $this->prepareSurgicalRun("ALL-NOPLAN");
+        unlink($this->root . "/.agent-loop/runs/ALL-NOPLAN/execution-state.json");
+        unlink($this->root . "/.agent-loop/runs/ALL-NOPLAN/execution-plan.json");
+        // ALL-REJECTED: revision 2 was rejected; the Run still belongs to revision 1.
+        $this->prepareSurgicalRun("ALL-REJECTED");
+        $this->supersede("ALL-REJECTED");
+        ob_start();
+        (new WorkflowRejectCommand($this->root))->run(["ALL-REJECTED", "--revision", "2", "--by", "lars", "--reason", "Not this way."]);
+        ob_end_clean();
+
+        $before = $this->agentLoopFiles();
+        $json = $this->captureRun($command, ["status", "--all", "--format=json"]);
+        self::assertSame($before, $this->agentLoopFiles(), "pipeline status --all must not write anything");
+        self::assertSame(0, $json["exit"], $json["stdout"]);
+        $byTask = array_column(json_decode($json["stdout"], true, 512, JSON_THROW_ON_ERROR)["pipelines"], null, "task_id");
+
+        // An ended Run has no active pipeline; a plan left by another revision, or a Run without one, is unknown
+        // state, which is never permission.
+        self::assertSame(["in_progress", CommitAuthority::UNKNOWN, CommitAuthority::REASON_NO_ACTIVE_PIPELINE], $this->entry($byTask["ALL-RETIRED"]));
+        self::assertSame(["stale_plan", CommitAuthority::UNKNOWN, CommitAuthority::REASON_PIPELINE_STATE_UNREADABLE], $this->entry($byTask["ALL-NEWER"]));
+        self::assertSame(["legacy_run", CommitAuthority::UNKNOWN, CommitAuthority::REASON_PIPELINE_STATE_UNREADABLE], $this->entry($byTask["ALL-NOPLAN"]));
+        self::assertSame(["stale_plan", CommitAuthority::UNKNOWN, CommitAuthority::REASON_PIPELINE_STATE_UNREADABLE], $this->entry($byTask["ALL-REJECTED"]));
+        self::assertFileDoesNotExist($this->root . "/.agent-loop/runs/ALL-NOPLAN/execution-plan.json");
+    }
+
     public function testStatusAllReportsACompletedPipelineLikeTheTaskView(): void
     {
         $this->prepareSurgicalRun("ALL-DONE");
@@ -984,6 +1060,16 @@ final class WorkflowPipelineCommandTest extends TestCase
         (new HostFrontDoorCommand(
             $this->root,
         ))->run("enter", [$taskId, "--format=json"]);
+        ob_end_clean();
+    }
+
+    private function supersede(string $taskId): void
+    {
+        ob_start();
+        (new WorkflowPlanCommand($this->root))->run([
+            $taskId, "--by", "lars", "--supersede", "--file", "src/Foo.php", "--file", "src/Bar.php",
+            "--goal", "Pipeline execution test.", "--validation", "php -l src/Foo.php", "--base-commit", $this->baseCommit,
+        ]);
         ob_end_clean();
     }
 
