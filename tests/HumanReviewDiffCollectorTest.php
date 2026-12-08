@@ -115,13 +115,15 @@ final class HumanReviewDiffCollectorTest extends TestCase
             approvedAt: '2026-08-20T20:00:00+00:00',
         );
 
+        $inherited = ['GIT_DIR' => getenv('GIT_DIR'), 'GIT_WORK_TREE' => getenv('GIT_WORK_TREE')];
         putenv('GIT_DIR=' . $other . '/.git');
         putenv('GIT_WORK_TREE=' . $other);
         try {
             $diff = (new HumanReviewDiffCollector($root))->collect($contract);
         } finally {
-            putenv('GIT_DIR');
-            putenv('GIT_WORK_TREE');
+            foreach ($inherited as $name => $value) {
+                putenv($value === false ? $name : $name . '=' . $value);
+            }
         }
 
         self::assertTrue($diff->available, $diff->unavailableReason ?? 'diff unavailable');

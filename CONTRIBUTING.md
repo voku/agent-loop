@@ -67,7 +67,7 @@ composer test
 # Quick feedback while developing: skips the tests tagged #[Group('slow')]
 composer test:fast
 
-# The same ParaTest run without --display-warnings and --fail-on-warning
+# ParaTest with one worker per CPU core, without --display-warnings and --fail-on-warning
 composer test:parallel
 
 # Run PHPStan static analysis

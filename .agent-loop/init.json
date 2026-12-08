@@ -22,6 +22,9 @@
     "reason": "The maintainer authorized agent sessions to push, open and merge pull requests for the agent-* packages after green exact-head CI (2026-11-28). Contract approval, review, CI and merge gates are unchanged."
   },
   "contract": {
+    "focused_test_paths": [
+      "tests/**/*Test.php"
+    ],
     "validation": {
       "prepare": [
         "composer install --no-interaction --no-progress",

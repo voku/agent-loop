@@ -1,8 +1,38 @@
 ## [Unreleased]
 
+### Changed
+
+- This repository's `.agent-loop/init.json` sets `contract.focused_test_paths` to `["tests/**/*Test.php"]`: a test file matching it, as committed at a Contract's base commit, may join an approved `standard` Contract through `workflow plan --supersede --add-scope` without a new human approval. `interaction.human_explanations` stays `ask`.
+- `CandidateWorkspaceIdentity::assertHolds()` returns the `git-tree-v1` identity it observed and proved instead of nothing (#1588). Verify and candidate-validation stages and the `finish` readiness check use it instead of observing the same workspace again right after the check, so each saves one candidate-tree observation (4-7 git calls). In the test suite this removed 649 of 5595 tree observations and 5036 of 88591 git calls; suite wall time did not change measurably (175 s before and after).
+
 ### Fixed
 
 - Loop now uses agent-kanban's typed card APIs instead of its CLI and a copied card-ID pattern (#1607). `init scaffold --demo` creates the demo card through `CardMutationService::create()` with the same fields. When the owner refuses (for example, `DEMO-1` is archived), it prints the owner's message as `ERROR: …` and the existing `[FAIL]` line, and exits 1, Loop's failure code; it used to pass through the kanban CLI's exit code (3 for that conflict). `KanbanLaneSynchronizer` and `WorkflowKanbanContextProjector` take card identity from agent-kanban 0.5.1's `CardId::tryFromString()` (now required), so a task id that only the copied pattern accepted, such as `ABC-99999999999999999999`, is treated as a task without a card instead of throwing.
+- The same-command bound of candidate validation (`MAX_VALIDATION_FAILURES`) no longer changes when earlier validation evidence is damaged later (#1586). Before, every evaluation re-read the evidence of all earlier failures and counted an unreadable one as matching any command, so the count could jump (for example from 2 to 5), step over the third failure and report a wrong number. `ExecutionStateStore` now reads the failed command once when it accepts the failure and keeps it on the history entry as `failure_signature`; the count compares only recorded signatures. An unknown signature, including every entry of execution state written before this change, matches no other and ends the count; the bound of six failures for any cause is unchanged. `docs/execution-runner-boundary.md` describes the recorded signature and how both bounds keep counting after a resolved `validation_conflict`.
+
+## [0.21.20] - 2026-12-08
+
+### Fixed
+
+- While `finish --workspace` observes a worktree, the decision card's review-acknowledgement and Learning commands end with the same `--workspace` as `next_action` (#1487). Before, a reviewer who ran a card command observed the owner checkout's merged content again.
+- `finish --workspace` on a Run that has accepted no candidate (no execution has started, or the plan has no mutating agent stage, as in the manual profile) is refused with that reason instead of `does not hold the reviewed candidate (none)` (#1487).
+
+## [0.21.19] - 2026-12-07
+
+### Changed
+
+- `composer test`, and with it `composer ci`, runs ParaTest with 8 worker processes (`--processes=8`) instead of one per CPU core (#1588). The suite spends much of its time waiting on git and PHPStan child processes, so more workers than cores keeps the CPUs busy. On a 4-core machine the suite took 184 s with 4 workers, 152 s with 6, 139 s and 140 s with 8, and 135 s with 12; every run had the same 3942 tests and 22 skipped tests. On a machine with more than 8 cores this is fewer workers than before.
+
+### Fixed
+
+- `workflow status --all --format=json` emits a digits-only task id as a string, not an int (#1406).
+- `workflow status` on a closed Run with a corrupt Learning decision reports the `learning.unreadable` disagreement instead of failing the whole projection, and its text output shows the closed Run's amendment action (#1237).
+- A stale `workflow attention --resolve` refusal names the requested and the pending Attention id (#1530).
+- The `validation_conflict` Attention message says which bound fired: the same failure three times in a row, or six consecutive failures of any cause (#1586). Counting is unchanged.
+- The Learning skills, the disposition command template and the `pipeline status` comment now say that `no_durable_learning` stays allowed while passing reviews recorded observations, with a reason; the template's placeholder names the reason as required for it (#1556).
+- Docs now say that a Run whose Session is done continues in the reopened Session and only a dropped Session means a new Run, and that a refusal after the reopen converges on retry (#1358). `commit_authority` docs list `not_started` as denied, and the router guidance says to read `pipeline status --all` when single-task status fails (#1481). The runner boundary docs name both validation bounds (#1586).
+- Correction to 0.21.18: the validation bounds apply to both candidate-validation stages (`pre-review-validation`, and in hardened plans `pre-independent-validation`), not only pre-review (#1586). The Git location scrub covers `finish`, verify and both candidate-validation stages and removes only the variables in `GitLocationEnvironment::KEYS` (such as `GIT_DIR`, `GIT_WORK_TREE`, `GIT_INDEX_FILE`, `GIT_CEILING_DIRECTORIES`); other Git variables still pass through (#1487).
+- Tests that point Git location variables at another repository restore the inherited values afterwards (#1487).
 - A refused `finish --finding` now exits through the same failure policy as `enter` and `finish` (#1530, #1526): 2 when a human decision is the next action, such as an unapproved Contract revision, and 1 otherwise. Before, it always exited 1. Argument errors and an unreadable Session still exit 1. `HostFrontDoorCommand::failureExitCodeForPolicy()` holds that policy once: the front door reaches it through `failureExitCodeForTask()`, and the `--finding` refusal calls it with the manifest it read once, guarded, so its exit code and the next action it prints come from the same projection. When the manifest cannot be projected, `HostFinishFindingIdAdapter::run()` no longer throws: it exits 1 with a payload without a manifest. Through the CLI nothing changes yet: text output already exited 1, and `agent-loop finish --finding --format=json` still exits 255 with no output when the Contract cannot be decoded, because `HostFrontDoorApplication`'s JSON decoration reads the Contract again; guarding that is a follow-up. Resolving an Attention that is not pending now names the requested Attention and the pending one (or `none`). `docs/workflow/lifecycle.md` documents the unreadable-Session exit code and points the ungated `finish` options at #1483 instead of #1482.
 
 ## [0.21.18] - 2026-12-07

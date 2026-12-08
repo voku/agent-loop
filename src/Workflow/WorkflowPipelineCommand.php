@@ -330,7 +330,7 @@ final readonly class WorkflowPipelineCommand
             static fn ($h) => $h->toArray(),
             $projection->handoffs,
         );
-        // Same binding as the Learning gate: only the current Run's observations block it.
+        // Same binding as the Learning gate: only the current Run's observations count there.
         $state = (new ExecutionStateStore($this->rootPath))->find($taskId);
         $run = (new GovernedRunStore($this->rootPath))->find($taskId);
         $observations = $state !== null && ($run === null || $run->runId === $state->runId) ? $state->reviewObservations() : [];

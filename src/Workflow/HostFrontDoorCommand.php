@@ -787,6 +787,14 @@ final readonly class HostFrontDoorCommand
         } catch (RuntimeException $exception) {
             throw new RuntimeException('STALE_CANDIDATE: finish --workspace ' . $workspace . ' cannot be compared with the reviewed candidate: ' . $exception->getMessage(), 0, $exception);
         }
+        if ($kind === 'none') {
+            // No accepted candidate (#1487): no execution has started, or its plan has no mutating agent stage
+            // (the manual profile), so there is nothing a worktree could hold.
+            throw new RuntimeException(sprintf(
+                'STALE_CANDIDATE: finish --workspace %s has no reviewed candidate to observe: this Run has accepted no candidate (no execution has started, or its plan has no mutating agent stage); finish without --workspace.',
+                $workspace,
+            ));
+        }
         if ($kind !== 'unchanged') {
             throw new RuntimeException(sprintf(
                 'STALE_CANDIDATE: finish --workspace %s does not hold the reviewed candidate (%s); add a worktree at the commit the close gate names, or finish without --workspace.',

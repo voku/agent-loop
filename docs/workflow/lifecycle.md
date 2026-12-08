@@ -241,8 +241,8 @@ same `commit_authority` for the state they leave, from the same policy:
 }
 ```
 
-- `denied` (`pipeline_owns_candidate`) while the pipeline is `in_progress`,
-  `waiting_for_attention` or `candidate_changed`.
+- `denied` (`pipeline_owns_candidate`) while the pipeline is `not_started`,
+  `in_progress`, `waiting_for_attention` or `candidate_changed`.
 - `unknown` (`no_pipeline_restriction`) once it is `complete`. agent-loop then
   places no pipeline restriction, but that is not permission: host, sandbox and
   repository rules still apply.
@@ -404,9 +404,13 @@ against the owner checkout, which holds the merged content, so a command without
 a current pass executes in the worktree. A pass `finish` itself already recorded
 on the same implementation snapshot stays current, as it does without
 `--workspace`: that snapshot is the reviewed content, wherever it was observed.
-Neither the declared validation nor the review diff follows an inherited
-`GIT_DIR`, `GIT_WORK_TREE` or other Git location variable: Git discovers the
-repository from the directory it runs in.
+That pass may itself be one an earlier plain `finish` reused from verify.
+Declared validation (in `finish`, verify and the `pre-review-validation` and
+`pre-independent-validation` stages) and the review diff do not follow the
+inherited Git location variables in `GitLocationEnvironment::KEYS`, such as
+`GIT_DIR`, `GIT_WORK_TREE`, `GIT_INDEX_FILE` and `GIT_CEILING_DIRECTORIES`: Git
+discovers the repository from the directory it runs in. Other Git variables,
+such as `GIT_CONFIG_*`, are passed through.
 
 A merge that removes or rewrites a reviewed line is still a changed candidate.
 The canonical order avoids this case altogether. Once verify and the exact-head
@@ -854,10 +858,13 @@ or an unapplied Attention resolution, and when one refuses it writes an ordinary
 candidate that needs a human approval instead of a carried revision. `enter`
 repeats the kept-plan checks under the Contract mutation lock while it
 continues the Run; a refusal raised there can come after a pruned Session was
-rehydrated with its own id, still without changing `run.json`, so a retry
-converges. A Session closed as done, for example by a host that finished or
+rehydrated with its own id or a done Session was reopened, leaving that Session
+open without changing `run.json`, so a retry converges. A Session closed as done, for example by a host that finished or
 switched, is reopened and the open Run continues in it, as a pruned Session is
 rehydrated; the reopen refuses while another open Session exists for the task.
+The kept-plan refusals apply to a done Session too: when the execution profile or reviewer
+selection changed, `workflow plan` writes a candidate that needs `workflow approve`
+instead of carrying the approval.
 A revision that carries a newer human approval than the Run's, a revision with
 its own approval, and a Run whose Session was dropped by an earlier `workflow
 plan` are replaced as before; a replacement gets a new plan, so the kept-plan

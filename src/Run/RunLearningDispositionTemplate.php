@@ -33,7 +33,7 @@ final class RunLearningDispositionTemplate
                 '[--follow-up-ref',
                 '<follow-up-ref>]',
                 ...($reviewObservationsRecorded
-                    ? ['[--learning-reason', '<why-the-review-observations-need-no-durable-learning>]']
+                    ? ['[--learning-reason', '<required-for-no_durable_learning:why-the-review-observations-need-no-durable-learning>]']
                     : []),
             ],
             true,

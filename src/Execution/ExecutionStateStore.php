@@ -136,10 +136,13 @@ final readonly class ExecutionStateStore
             // A repair that keeps failing the same deterministic validation is
             // not converging; without a bound an unattended host would loop.
             $validationFailures = $validationRepair ? $this->consecutiveFailures($stage->id, $history) + 1 : 0;
-            $validationRepairsExhausted = $validationRepair && (
-                $this->sameFailureStreak($plan, $stage->id, $history, $result) % self::MAX_VALIDATION_FAILURES === 0
-                || $validationFailures % self::MAX_CONSECUTIVE_VALIDATION_FAILURES === 0
-            );
+            // Read the failed command once, now, and keep it on the accepted result (#1586): the streak counts
+            // stored signatures only, so later damage to earlier evidence cannot change it.
+            $failureSignature = $validationRepair ? $this->failureSignature($plan, $result) : null;
+            $sameFailures = $validationRepair ? $this->sameFailureStreak($stage->id, $history, $failureSignature) : 0;
+            $sameCommandBound = $validationRepair && $sameFailures % self::MAX_VALIDATION_FAILURES === 0;
+            $validationRepairsExhausted = $sameCommandBound
+                || ($validationRepair && $validationFailures % self::MAX_CONSECUTIVE_VALIDATION_FAILURES === 0);
             $capHandoff = null;
             if ($reviewRoundsExhausted || $validationRepairsExhausted) {
                 // The cap cannot turn a stage-illegal outcome into durable Attention.
@@ -172,13 +175,15 @@ final readonly class ExecutionStateStore
                     },
                     match (true) {
                         $reviewRoundsExhausted => trim(sprintf('Review requested changes in %d rounds; a human decides how to continue. %s', $this->changesRequiredCount($history) + 1, $result->summary)),
-                        $validationRepairsExhausted => trim(sprintf('%s failed %d times in a row; a human decides how to continue. %s', $stage->id, $validationFailures, $result->summary)),
+                        // Name the bound that fired (#1586): the same declared command, or any cause.
+                        $validationRepairsExhausted && $sameCommandBound => trim(sprintf('%s failed the same way %d times in a row (same declared command, or could not complete); a human decides how to continue. %s', $stage->id, $sameFailures, $result->summary)),
+                        $validationRepairsExhausted => trim(sprintf('%s failed %d times in a row with changing failures (limit %d for any cause); a human decides how to continue. %s', $stage->id, $validationFailures, self::MAX_CONSECUTIVE_VALIDATION_FAILURES, $result->summary)),
                         default => trim($result->summary) !== '' ? trim($result->summary) : 'Execution stage requires human attention.',
                     },
                     $stage->id,
                     $acceptedAt,
                 );
-                $history[] = new AcceptedStageResult($result, $capHandoff, $acceptedAt);
+                $history[] = new AcceptedStageResult($result, $capHandoff, $acceptedAt, $failureSignature, $validationRepair);
                 $next = new ExecutionState(
                     $state->taskId,
                     $state->runId,
@@ -212,7 +217,7 @@ final readonly class ExecutionStateStore
                 $result->validationReferences,
                 $acceptedAt,
             );
-            $history[] = new AcceptedStageResult($result, $handoff, $acceptedAt);
+            $history[] = new AcceptedStageResult($result, $handoff, $acceptedAt, $failureSignature, $validationRepair);
             $nextAttempt = $nextStageId === null ? 0 : $this->attemptFor($nextStageId, $history);
             $next = new ExecutionState(
                 $state->taskId,
@@ -918,27 +923,26 @@ final readonly class ExecutionStateStore
     }
 
     /**
-     * How many of the trailing consecutive failures of `$stageId`, `$current` included, failed the same declared
-     * command. A failure whose command cannot be read matches any other, so unreadable evidence never delays Attention.
+     * How many of the trailing consecutive failures of `$stageId`, the current one included, failed the same declared
+     * command. It compares the signatures recorded when each failure was accepted and reads no evidence (#1586). An
+     * unknown signature (unreadable at acceptance, or history from before #1586) matches nothing: it ends the streak
+     * and never counts as the same failure; the bound of consecutive failures of any cause still applies.
      *
      * @param list<AcceptedStageResult> $history
      */
-    private function sameFailureStreak(ExecutionPlan $plan, string $stageId, array $history, StageResult $current): int
+    private function sameFailureStreak(string $stageId, array $history, ?string $signature): int
     {
-        $signature = $this->failureSignature($plan, $current);
+        if ($signature === null) {
+            return 1;
+        }
         $count = 1;
         foreach (array_reverse($history) as $entry) {
             if ($entry->result->stageId !== $stageId) {
                 continue;
             }
-            if ($entry->result->outcome !== StageOutcome::FAILED) {
+            if ($entry->result->outcome !== StageOutcome::FAILED || $entry->failureSignature !== $signature) {
                 break;
             }
-            $previous = $this->failureSignature($plan, $entry->result);
-            if ($signature !== null && $previous !== null && $previous !== $signature) {
-                break;
-            }
-            $signature ??= $previous;
             ++$count;
         }
 
@@ -967,7 +971,7 @@ final readonly class ExecutionStateStore
                 $result->candidateRevision,
             )->sourceReference;
         } catch (RuntimeException) {
-            // Missing or stale evidence names no command; the streak then treats this failure as matching any other.
+            // Missing or stale evidence names no command; the signature stays unknown and matches no other.
         }
 
         return $signature;
@@ -1288,10 +1292,17 @@ final readonly class ExecutionStateStore
             $result = $this->decodeResult($entry['result'], $path . '#history[' . $index . '].result');
             $handoffValue = $entry['handoff'] ?? null;
             $handoff = $handoffValue === null ? null : $this->decodeHandoff($handoffValue, $path . '#history[' . $index . '].handoff');
+            $signatureRecorded = array_key_exists('failure_signature', $entry);
+            $signature = $entry['failure_signature'] ?? null;
+            if ($signature !== null && !is_string($signature)) {
+                throw new RuntimeException('Execution state history failure_signature must be a string or null in ' . $path . '#history[' . $index . '].');
+            }
             $history[] = new AcceptedStageResult(
                 $result,
                 $handoff,
                 $this->requiredString($entry, 'accepted_at', $path . '#history[' . $index . ']'),
+                $signature,
+                $signatureRecorded,
             );
         }
 

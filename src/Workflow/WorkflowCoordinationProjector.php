@@ -85,6 +85,8 @@ final readonly class WorkflowCoordinationProjector
 
         $groups = array_fill_keys(self::GROUPS, []);
         foreach ($this->manifests($taskIds) as $taskId => $manifest) {
+            // PHP turns a digits-only array key into an int; the task id is always a string (#1406).
+            $taskId = (string) $taskId;
             $entry = [
                 'task_id' => $taskId,
                 'run_id' => null,
@@ -166,7 +168,7 @@ final readonly class WorkflowCoordinationProjector
      * task fails it, every task is projected on its own so one unreadable task cannot hide the others.
      *
      * @param list<string> $taskIds
-     * @return array<string, RunManifest|string>
+     * @return array<array-key, RunManifest|string> keyed by task id; a digits-only id becomes an int key
      */
     private function manifests(array $taskIds): array
     {

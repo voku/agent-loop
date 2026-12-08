@@ -13,8 +13,8 @@ use RecursiveIteratorIterator;
 use voku\AgentLoop\Edit\Verify\MapRefresher;
 use voku\AgentLoop\Edit\Verify\ObjectiveGateRunner;
 use voku\AgentLoop\Edit\Verify\VerificationBundle;
+use voku\AgentLoop\Tests\Support\CachedAgentMapBuilder;
 use voku\AgentLoop\Tests\Support\VerificationPlanFixture;
-use voku\AgentMap\Index\AgentMapBuilder;
 use voku\AgentMap\Index\IndexWriter;
 
 /**
@@ -38,7 +38,7 @@ final class MapRefresherTest extends TestCase
         $this->write('src/Alpha.php', 'Alpha', 'run');
         $this->write('src/Beta.php', 'Beta', 'go');
 
-        $index = (new AgentMapBuilder())->build($this->root, ['src'], []);
+        $index = CachedAgentMapBuilder::build($this->root, ['src']);
         (new IndexWriter())->write($index, $this->sharedIndex());
         file_put_contents($this->bundle . '/request.json', json_encode(['map_index' => $this->sharedIndex()], JSON_THROW_ON_ERROR));
     }

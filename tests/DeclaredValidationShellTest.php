@@ -91,13 +91,15 @@ final class DeclaredValidationShellTest extends TestCase
         exec('env -u GIT_DIR -u GIT_WORK_TREE git -C ' . escapeshellarg($other) . ' init -q 2>&1');
 
         $expected = realpath($work);
+        $inherited = ['GIT_DIR' => getenv('GIT_DIR'), 'GIT_WORK_TREE' => getenv('GIT_WORK_TREE')];
         putenv('GIT_DIR=' . $other . '/.git');
         putenv('GIT_WORK_TREE=' . $other);
         try {
             $result = (new DeclaredValidationShell())->executeDeclaredValidationShell('git rev-parse --show-toplevel', $work);
         } finally {
-            putenv('GIT_DIR');
-            putenv('GIT_WORK_TREE');
+            foreach ($inherited as $name => $value) {
+                putenv($value === false ? $name : $name . '=' . $value);
+            }
             exec('rm -rf ' . escapeshellarg($base));
         }
 

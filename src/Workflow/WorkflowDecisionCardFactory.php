@@ -334,7 +334,7 @@ final readonly class WorkflowDecisionCardFactory
                 }
                 // Same template RunPolicyEvaluator routes for an unacknowledged report.
                 $choices = [
-                    $this->choice('review_acknowledgement', 'acknowledge', $this->t('Acknowledge', 'Bestätigen'), $this->t('Bind the acknowledgement to this report digest.', 'Die Bestätigung an diesen Bericht-Digest binden.'), $digest === null ? null : 'agent-loop finish ' . $taskId . ' --reviewed-report-sha256 ' . $digest . ' --by <actor>'),
+                    $this->choice('review_acknowledgement', 'acknowledge', $this->t('Acknowledge', 'Bestätigen'), $this->t('Bind the acknowledgement to this report digest.', 'Die Bestätigung an diesen Bericht-Digest binden.'), $digest === null ? null : $this->finishCommand($taskId, ' --reviewed-report-sha256 ' . $digest . ' --by <actor>')),
                     $this->choice('review_acknowledgement', 'inspect', $this->t('Inspect first', 'Erst ansehen'), $this->t('Open the report presentation; no decision is recorded.', 'Die Bericht-Darstellung öffnen; keine Entscheidung wird festgehalten.'), 'agent-loop workflow review ' . $taskId),
                 ];
                 break;
@@ -357,9 +357,9 @@ final readonly class WorkflowDecisionCardFactory
                     'follow_up_required' => $this->t('Link the issue that tracks the remaining work.', 'Das Issue verknüpfen, das die offene Arbeit verfolgt.'),
                 ];
                 $commands = [
-                    'no_durable_learning' => 'agent-loop finish ' . $taskId . ' --learning no_durable_learning --by <actor>' . ($observations === [] ? '' : ' --learning-reason <why-the-review-observations-need-no-durable-learning>'),
-                    'findings_recorded' => 'agent-loop finish ' . $taskId . ' --learning findings_recorded --by <actor> --finding <finding-id>',
-                    'follow_up_required' => 'agent-loop finish ' . $taskId . ' --by <actor> --follow-up-ref <follow-up-ref>',
+                    'no_durable_learning' => $this->finishCommand($taskId, ' --learning no_durable_learning --by <actor>' . ($observations === [] ? '' : ' --learning-reason <why-the-review-observations-need-no-durable-learning>')),
+                    'findings_recorded' => $this->finishCommand($taskId, ' --learning findings_recorded --by <actor> --finding <finding-id>'),
+                    'follow_up_required' => $this->finishCommand($taskId, ' --by <actor> --follow-up-ref <follow-up-ref>'),
                 ];
                 $choices = [];
                 foreach ($allowed as $disposition) {
@@ -887,6 +887,18 @@ final readonly class WorkflowDecisionCardFactory
         }
 
         return ['id' => $id, 'label' => $label, 'effect' => $effect, 'command' => $command];
+    }
+
+    /**
+     * A finish choice for `$taskId`. While finish observes a registered worktree (#1487), the choice names the same
+     * `--workspace` as the next action HostFrontDoorCommand projects, so a reviewer who runs the choice does not
+     * land back on the owner checkout's merged content.
+     */
+    private function finishCommand(string $taskId, string $options): string
+    {
+        $workspace = ObservedWorkspace::bound($this->rootPath);
+
+        return 'agent-loop finish ' . $taskId . $options . ($workspace === null ? '' : ' --workspace ' . escapeshellarg($workspace));
     }
 
     private function t(string $english, string $german): string

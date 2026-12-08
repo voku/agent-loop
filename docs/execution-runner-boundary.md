@@ -50,7 +50,7 @@ hardened
               -> blindspot-review -> verify
 ```
 
-New surgical and standard plans run the approved Contract commands on each accepted build candidate before review. Hardened plans do the same before correctness review and again after the mutating hardening stage before independent verification. Failure returns to the corresponding mutation stage with the command output; a revised candidate is validated again. Every `MAX_VALIDATION_FAILURES`-th (3rd) consecutive failure of the same validation stage instead creates `validation_conflict` Attention and stops for a human (see below). Final verify still runs the consistency check itself; it re-executes a declared command unless it can reuse this Run's pre-review pass of it (see [Reusing a pre-review pass in verify](#reusing-a-pre-review-pass-in-verify)). Persisted plans retain their original stage graph, and manual has no pipeline.
+New surgical and standard plans run the approved Contract commands on each accepted build candidate before review. Hardened plans do the same before correctness review and again after the mutating hardening stage before independent verification. Failure returns to the corresponding mutation stage with the command output; a revised candidate is validated again. When the same declared command failed `MAX_VALIDATION_FAILURES` (3) times in a row, or the validation stage failed `MAX_CONSECUTIVE_VALIDATION_FAILURES` (6) times in a row for any cause, the failure instead creates `validation_conflict` Attention and stops for a human (see below). Final verify still runs the consistency check itself; it re-executes a declared command unless it can reuse this Run's pre-review pass of it (see [Reusing a pre-review pass in verify](#reusing-a-pre-review-pass-in-verify)). Persisted plans retain their original stage graph, and manual has no pipeline.
 
 The new pre-review gates check candidate identity before validation and after
 each declared command. Like the existing workspace checks, these are observations
@@ -59,9 +59,10 @@ makes and restores before it exits. They do not provide an execution sandbox.
 Final `verify` retains its existing post-sequence candidate check, including for
 persisted plans; it does not inherit the new per-command gate. A failed pre-review
 validation returns to its mutation stage with the command and bounded output in
-the repair briefing, except at the repair cap: every `MAX_VALIDATION_FAILURES`-th
-(3rd) consecutive failure of the same validation stage stops with
-`validation_conflict` Attention instead (see [Attention](#attention)). The human
+the repair briefing, except at the repair cap: when the same declared command failed
+`MAX_VALIDATION_FAILURES` (3) times in a row, or the stage failed
+`MAX_CONSECUTIVE_VALIDATION_FAILURES` (6) times in a row for any cause, it stops
+with `validation_conflict` Attention instead (see [Attention](#attention)). The human
 response to that Attention reaches every later prompt of the mutation stage,
 including after a clarification or a further failure, until that validation
 stage passes; it never crosses into another Run or Contract revision. The
@@ -412,9 +413,22 @@ This is distinct from `workflow handoff`:
 ordinary mutating recovery route, create typed pending Attention and leave the
 current stage bound to its current candidate. A failed pre-review validation is
 an ordinary transition back to its mutation stage and does not create Attention,
-except that every `MAX_VALIDATION_FAILURES`-th (3rd) consecutive failure of the
-same validation stage creates `validation_conflict` Attention, so a repair that
-does not converge stops for a human instead of looping. A pass ends the count.
+except that `validation_conflict` Attention is created when the same declared
+command failed `MAX_VALIDATION_FAILURES` (3) times in a row, or the stage failed
+`MAX_CONSECUTIVE_VALIDATION_FAILURES` (6) times in a row for any cause, so a
+repair that does not converge stops for a human instead of looping. A pass ends the count.
+The declared command a failure stopped at (its failure signature; empty for a
+run that could not complete) is read once, when the failure is accepted, and
+kept on that history entry as `failure_signature`. The same-command count
+compares only these recorded signatures, so evidence that is damaged or removed
+later cannot change it (#1586). A signature that is unknown, because the
+evidence could not be read at acceptance or the entry was written before
+signatures were recorded, matches no other: it ends the same-command count, and
+only the bound for any cause still applies to it. Both bounds count every
+failure of the streak, also across a resolved `validation_conflict`, and each
+fires at its own multiple: after the same-command bound stopped at the third
+failure, three further failures of changing commands reach the sixth failure
+and stop again through the bound for any cause.
 Resolving it resumes the mutation stage with the validation feedback and the
 human response.
 Resolving pending Attention starts a new attempt of its routed stage.

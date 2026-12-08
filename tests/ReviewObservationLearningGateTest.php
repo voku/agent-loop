@@ -71,7 +71,7 @@ final class ReviewObservationLearningGateTest extends TestCase
         $encoded = json_encode($pending['payload'], JSON_THROW_ON_ERROR | JSON_UNESCAPED_SLASHES);
         self::assertStringContainsString('"review_observations":["Budget 0 still admits one target."]', $encoded);
         self::assertStringContainsString('<no_durable_learning|findings_recorded|follow_up_required>', $encoded);
-        self::assertStringContainsString('[--learning-reason <why-the-review-observations-need-no-durable-learning>]', $encoded);
+        self::assertStringContainsString('[--learning-reason <required-for-no_durable_learning:why-the-review-observations-need-no-durable-learning>]', $encoded);
 
         $refused = $this->finishJson(['--learning', 'no_durable_learning', '--by', 'fixture-reviewer']);
         self::assertSame(1, $refused['exit']);
@@ -145,7 +145,7 @@ final class ReviewObservationLearningGateTest extends TestCase
 
         $policy = (new RunPolicyEvaluator())->evaluateManifest($manifest);
         self::assertStringContainsString('--learning <no_durable_learning|findings_recorded|follow_up_required>', $policy->nextAction);
-        self::assertStringContainsString('[--learning-reason <why-the-review-observations-need-no-durable-learning>]', $policy->nextAction);
+        self::assertStringContainsString('[--learning-reason <required-for-no_durable_learning:why-the-review-observations-need-no-durable-learning>]', $policy->nextAction);
     }
 
     public function testWorkflowLearnRefusalNamesItsOwnFlagsAndAcceptsAReason(): void
@@ -205,7 +205,7 @@ final class ReviewObservationLearningGateTest extends TestCase
         self::assertStringContainsString('Known limit X.', $plain['stdout']);
         // A pending Learning decision, not the gate's refusal of an auto-close.
         self::assertStringNotContainsString('cannot record no_durable_learning', $plain['stdout']);
-        self::assertStringContainsString('[--learning-reason <why-the-review-observations-need-no-durable-learning>]', $plain['stdout']);
+        self::assertStringContainsString('[--learning-reason <required-for-no_durable_learning:why-the-review-observations-need-no-durable-learning>]', $plain['stdout']);
         self::assertNull($this->decisionStore()->find($run->runId));
 
         // The remedy the refusal names works on the fast path too.
