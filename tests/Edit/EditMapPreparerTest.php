@@ -10,7 +10,9 @@ use PHPUnit\Framework\TestCase;
 use RuntimeException;
 use voku\AgentLoop\Edit\EditMapPreparer;
 use voku\AgentLoop\Edit\EditRequest;
+use voku\AgentLoop\Tests\Support\CachedAgentMapBuilder;
 use voku\AgentMap\Index\IndexReader;
+use voku\AgentMap\Index\IndexWriter;
 
 /**
  * Pins how the edit pipeline obtains its map: missing, current, stale, added, deleted and moved
@@ -72,7 +74,7 @@ final class EditMapPreparerTest extends TestCase
 
     public function testStaleIndexIsRebuiltAndPublishedWhenAllowed(): void
     {
-        (new EditMapPreparer())->prepare($this->request());
+        $this->seedCurrentIndex();
         $this->write('src/Alpha.php', 'Alpha', 'runRenamed');
 
         $map = (new EditMapPreparer())->prepare($this->request(target: 'Demo\Alpha::runRenamed'));
@@ -83,7 +85,7 @@ final class EditMapPreparerTest extends TestCase
 
     public function testStaleIndexIsRefusedAndLeftUntouchedWhenRebuildingIsForbidden(): void
     {
-        (new EditMapPreparer())->prepare($this->request());
+        $this->seedCurrentIndex();
         $this->write('src/Alpha.php', 'Alpha', 'runRenamed');
         $before = $this->snapshot($this->index);
 
@@ -100,7 +102,7 @@ final class EditMapPreparerTest extends TestCase
 
     public function testDeletedFileIsDroppedFromTheRebuiltMap(): void
     {
-        (new EditMapPreparer())->prepare($this->request());
+        $this->seedCurrentIndex();
         unlink($this->root . '/src/Beta.php');
 
         $map = (new EditMapPreparer())->prepare($this->request());
@@ -110,7 +112,7 @@ final class EditMapPreparerTest extends TestCase
 
     public function testMovedFileIsReindexedUnderItsNewPath(): void
     {
-        (new EditMapPreparer())->prepare($this->request());
+        $this->seedCurrentIndex();
         mkdir($this->root . '/src/Moved', 0o775, true);
         rename($this->root . '/src/Beta.php', $this->root . '/src/Moved/Beta.php');
 
@@ -125,7 +127,7 @@ final class EditMapPreparerTest extends TestCase
      */
     public function testAddedFileIsNotPickedUpUnlessTheMapIsRebuilt(): void
     {
-        (new EditMapPreparer())->prepare($this->request());
+        $this->seedCurrentIndex();
         $this->write('src/Gamma.php', 'Gamma', 'fire');
 
         self::assertSame(['src/Alpha.php', 'src/Beta.php'], $this->paths((new EditMapPreparer())->prepare($this->request())));
@@ -137,7 +139,7 @@ final class EditMapPreparerTest extends TestCase
 
     public function testForcedRebuildRewritesACurrentMapButIsRefusedWhenRebuildingIsForbidden(): void
     {
-        (new EditMapPreparer())->prepare($this->request());
+        $this->seedCurrentIndex();
         $before = $this->snapshot($this->index);
 
         $refused = false;
@@ -155,7 +157,7 @@ final class EditMapPreparerTest extends TestCase
 
     public function testRuntimeRootOverridesTheIndexedRootWithoutTouchingThePublishedIndex(): void
     {
-        (new EditMapPreparer())->prepare($this->request());
+        $this->seedCurrentIndex();
         $before = $this->snapshot($this->index);
         $runtime = $this->root . '/runtime-view';
         mkdir($runtime . '/src', 0o775, true);
@@ -173,6 +175,16 @@ final class EditMapPreparerTest extends TestCase
         $this->expectException(RuntimeException::class);
 
         (new EditMapPreparer())->prepare($this->request(target: 'Demo\Alpha::missing'));
+    }
+
+    /**
+     * Publishes a current map of the pristine fixture, as a first prepare() call would, from the
+     * content-keyed test cache instead of a fresh PHPStan run. Tests of the missing-index path and
+     * of reusing a map that prepare() itself published keep building through EditMapPreparer.
+     */
+    private function seedCurrentIndex(): void
+    {
+        (new IndexWriter())->write(CachedAgentMapBuilder::build($this->root, ['src']), $this->index);
     }
 
     private function request(
