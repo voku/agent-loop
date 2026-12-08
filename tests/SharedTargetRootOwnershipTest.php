@@ -222,6 +222,42 @@ final class SharedTargetRootOwnershipTest extends TestCase
         self::assertSame($before, $this->snapshot($this->shared), 'a second typed install changes no file and no manifest byte');
     }
 
+    /** #1440 slice 2: another project's record in the shared root is left alone, not a blocker of this install. */
+    public function testTheTypedInstallIsNotBlockedByAnotherProjectsRecords(): void
+    {
+        $this->silently(fn (): int => (new InitInstallAssetsCommand($this->alpha))->run(['--agent=codex']));
+        mkdir($this->beta . '/local-skills/beta-two', 0o775, true);
+        file_put_contents($this->beta . '/local-skills/beta-two/SKILL.md', $this->skill('beta-two', '# beta two'));
+        $alphaRecord = $this->manifestRecord($this->shared . '/skills', 'alpha-only');
+
+        $service = new RepositorySetupService($this->beta);
+        $plan = $service->planInstall('codex');
+
+        self::assertSame([], array_values(array_filter($plan->blocked, static fn ($operation): bool => $operation->entry === 'alpha-only')), 'alpha-only is another project\'s entry, not stale for beta');
+        self::assertTrue($service->install($plan, $plan->expectedState->value)->succeeded);
+        self::assertSame("# beta two\n", $this->skillBody('beta-two'));
+        self::assertSame("# alpha v1\n", $this->skillBody('alpha-only'));
+        self::assertSame($alphaRecord, $this->manifestRecord($this->shared . '/skills', 'alpha-only'), 'the other project\'s record stays exactly as it was');
+    }
+
+    /** #1440 slice 2: an entry that already holds this project's projection is a no-op, even against another digest. */
+    public function testAnIdenticalTargetWithAnotherRecordedDigestIsNotBlockedAsLocallyModified(): void
+    {
+        $this->silently(fn (): int => (new InitInstallAssetsCommand($this->alpha))->run(['--agent=codex']));
+        // The shared entry and the project source both moved to v2 outside agent-loop; the record still holds v1.
+        file_put_contents($this->alpha . '/local-skills/alpha-only/SKILL.md', $this->skill('alpha-only', '# alpha v2'));
+        file_put_contents($this->shared . '/skills/alpha-only/SKILL.md', $this->skill('alpha-only', '# alpha v2'));
+        $before = $this->snapshot($this->shared);
+
+        $service = new RepositorySetupService($this->alpha);
+        $plan = $service->planInstall('codex');
+
+        self::assertSame([], array_values(array_filter($plan->blocked, static fn ($operation): bool => $operation->entry === 'alpha-only')));
+        self::assertSame([], array_values(array_filter($plan->operations, static fn ($operation): bool => $operation->entry === 'alpha-only')), 'identical bytes need no write');
+        self::assertTrue($service->install($plan, $plan->expectedState->value)->succeeded);
+        self::assertSame($before, $this->snapshot($this->shared));
+    }
+
     public function testUninstallAndCodexHookSyncRemoveNothingFromTheSharedRoot(): void
     {
         $this->silently(fn (): int => (new InitInstallAssetsCommand($this->alpha))->run(['--agent=codex']));

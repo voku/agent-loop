@@ -6,6 +6,7 @@
 
 ### Fixed
 
+- The typed install plan for a target root outside the project (a shared `CODEX_HOME` or a `*_SKILLS_DIR` / `*_AGENTS_DIR` override) no longer blocks the whole install on another project's recorded entries, which it now leaves untouched, and no longer blocks an entry as locally modified when it already equals this project's projection (#1440). `sync-skills`, `sync-subagents` and `install-assets` already decided this way.
 - Standalone distribution (#1562): the launcher unsets a host `PHPRC` and `PHP_INI_SCAN_DIR`, which replaced `runtime/php.ini` for PHPStan child processes and brought back the restart warning in PHPStan's JSON; the acceptance script checks this. The macOS build fails without an `LC_BUILD_VERSION minos` and prints it in the build summary, and `docs/standalone.md` says how to read it.
 - Setup wizard review-policy follow-ups (#1531):
   - Under an invalid review section, an answered budget equal to the default is written into the replacement and shown as `after`, instead of `after: null`.
