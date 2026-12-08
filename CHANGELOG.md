@@ -2,6 +2,11 @@
 
 ### Fixed
 
+- Setup wizard review-policy follow-ups (#1531):
+  - Under an invalid review section, an answered budget equal to the default is written into the replacement and shown as `after`, instead of `after: null`.
+  - The interactive step no longer prints `recommended: (none)` for a question that offers no recommendation.
+  - When `.agent-loop/init.json` is not a JSON object, the instruction says to repair the file first instead of replacing "the review section".
+  - `review_policy.committed` gains `state` (`committed` or `no_commit`), so the defaults shown in a project without a commit no longer read like a committed policy.
 - `workflow report` and `workflow transparency` name why a revision carries an earlier approval (#1593): their JSON gains `approval_carry_kind` (`focused_tests`, `base_refresh` or null) and their text reads "carried from revision N for added focused tests" or "carried from revision N across a base refresh" instead of only "carried from revision N".
 - The agent-map refresh hook also refreshes when a commit deletes only the target of a symlinked `map.phpstan_config` (a dangling link): the link's own relative target is diffed too (#1537 review follow-up). `docs/reference/non-php-projects.md` lists every change the hook reacts to.
 - Learning-retrieval lab follow-ups (#1421): the snapshot cache key includes `--map-paths`, a failing snapshot `map build` or worktree ends with a message instead of a traceback, a citing commit at a shallow-clone boundary gets an empty graph instead of a traceback, the output counts `empty_graph_queries` and `created_at_fallback_units`, and the Recall baseline strategy is renamed `baseline_learning_note_recall` because it models only `LearningNoteRecallProvider`. The README and the 2026-12-02 dogfood record no longer overstate the scope-first result or the 0.4-day bound, and fill the holdout value the record showed as n/a.

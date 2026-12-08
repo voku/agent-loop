@@ -464,10 +464,13 @@ final readonly class InitWizardCommand
             $workingTree = ['attention_every_changes_required' => null, 'reviewers' => null, 'required_reviewers' => null, 'source' => 'invalid_config', 'error' => $exception->getMessage()];
         }
         $head = GitWorkTree::headCommit($this->rootPath);
+        // Without a commit nothing is committed: the values below are then the defaults a Contract would freeze, and
+        // `state` says so instead of letting them read like a committed policy (#1531).
+        $state = $head === null ? 'no_commit' : 'committed';
 
         return [
             'working_tree' => $workingTree,
-            'committed' => ['commit' => $head, ...$settings->effective($head)],
+            'committed' => ['commit' => $head, 'state' => $state, ...$settings->effective($head)],
             'note' => 'Plans read the review section as committed at the Contract base commit, never the working tree. A change takes effect for Contracts planned on a commit that contains it; existing and recovered Runs keep their frozen plan.',
         ];
     }
@@ -545,7 +548,7 @@ final readonly class InitWizardCommand
 
         $section = [];
         foreach (self::REVIEW_QUESTIONS as $id => $key) {
-            $section[$key] = array_key_exists($id, $answered) ? self::reviewValue($id, $answered[$id], $workingTree[$key]) : $workingTree[$key];
+            $section[$key] = array_key_exists($id, $answered) ? self::reviewValue($id, $answered[$id], $workingTree[$key], $invalid) : $workingTree[$key];
         }
         try {
             $proposed = InitReviewPolicySettings::proposal($section);
@@ -560,6 +563,8 @@ final readonly class InitWizardCommand
             // Nothing is left: the whole section goes, because an empty review section is refused.
             $remove = ['/review'];
         }
+        // A file that is not a JSON object has no review section to replace on its own (#1531).
+        $fileUnreadable = $invalid && !(json_decode((string) @file_get_contents($this->rootPath . '/' . ProjectLayout::CONFIG_RELATIVE)) instanceof \stdClass);
         $apply = [
             'status' => 'manual_review',
             'operation' => 'replace_section',
@@ -568,6 +573,8 @@ final readonly class InitWizardCommand
             // Merging the fragment alone would keep a key it leaves out; each of these must be deleted.
             'remove' => $remove,
             'instruction' => match (true) {
+                $fileUnreadable => ProjectLayout::CONFIG_RELATIVE . ' is not a JSON object, so it has no review section to replace: repair the file first, then '
+                    . ($proposed === [] ? 'leave out the review section.' : 'set its review section to the fragment.'),
                 $proposed === [] => 'Delete the review section of ' . ProjectLayout::CONFIG_RELATIVE . '.',
                 $invalid => 'Replace the whole invalid review section of ' . ProjectLayout::CONFIG_RELATIVE . ' with the fragment; none of its current keys is kept.',
                 $remove === [] => 'Replace the review section of ' . ProjectLayout::CONFIG_RELATIVE . ' with the fragment.',
@@ -598,19 +605,20 @@ final readonly class InitWizardCommand
 
     /**
      * The key value an answer stands for: `preset` and an empty required list are an absent key, and the default
-     * budget for an unset budget stays unset, so taking the recommendation proposes nothing.
+     * budget for an unset budget stays unset, so taking the recommendation proposes nothing. Under an invalid section the
+     * budget is stated as answered, because the replacement must show every value it writes (#1531).
      *
      * @param int|list<string>|string $answer a normalized review answer
      * @param int|list<string>|null $current
      * @return int|non-empty-list<string>|null
      */
-    private static function reviewValue(string $id, int|array|string $answer, int|array|null $current): int|array|null
+    private static function reviewValue(string $id, int|array|string $answer, int|array|null $current, bool $invalid = false): int|array|null
     {
         if (is_string($answer) || $answer === []) {
             return null;
         }
         if (is_int($answer)) {
-            return $current === null && $answer === ExecutionStateStore::MAX_REVIEW_ROUNDS && $id === 'review.attention_every_changes_required' ? null : $answer;
+            return !$invalid && $current === null && $answer === ExecutionStateStore::MAX_REVIEW_ROUNDS && $id === 'review.attention_every_changes_required' ? null : $answer;
         }
 
         return $answer;
