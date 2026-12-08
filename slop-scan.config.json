@@ -75,6 +75,11 @@
         },
         {
             "ruleId": "php.catch-default-fallbacks",
+            "path": "src/Run/RunManifestProjector.php",
+            "count": 1
+        },
+        {
+            "ruleId": "php.catch-default-fallbacks",
             "path": "src/AgentLoopVerifier.php",
             "count": 3
         },
