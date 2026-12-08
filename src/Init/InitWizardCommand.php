@@ -18,6 +18,7 @@ use voku\AgentLoop\Execution\ExecutionProfileName;
 use voku\AgentLoop\Execution\ExecutionStateStore;
 use voku\AgentLoop\Execution\ReviewerCatalog;
 use voku\AgentLoop\GitWorkTree;
+use voku\AgentLoop\HumanExplanationPolicy;
 use voku\AgentLoop\ProjectLayout;
 use voku\AgentLoop\Workflow\WorkflowPresentationLanguage;
 use voku\AgentMap\IO\SourceLanguage;
@@ -38,11 +39,11 @@ use voku\AgentMap\IO\SourceLanguage;
 final readonly class InitWizardCommand
 {
     public const string SCHEMA = 'agent-loop.setup-wizard';
-    /** Version 5 appends the review budget and reviewer policy questions (#1511 slice 4). */
-    public const int VERSION = 5;
+    /** Version 6 appends the interaction policy questions (#1632). */
+    public const int VERSION = 6;
 
     /** Answers files of every version share one shape. */
-    private const array ANSWERS_VERSIONS = [1, 2, 3, 4, 5];
+    private const array ANSWERS_VERSIONS = [1, 2, 3, 4, 5, 6];
 
     /** What answering a question touches; nothing runs without confirmation. */
     private const array CONSEQUENCES = [
@@ -56,6 +57,8 @@ final readonly class InitWizardCommand
         'review.attention_every_changes_required' => self::REVIEW_CONSEQUENCE,
         'review.reviewers' => self::REVIEW_CONSEQUENCE,
         'review.required_reviewers' => self::REVIEW_CONSEQUENCE,
+        'interaction.human_explanations' => 'Proposes when agents generate decision explanations; approval authority is unchanged.',
+        'interaction.decision_presentation' => 'Proposes the preferred decision presentation (CLI or HTML); approval authority is unchanged.',
     ];
 
     private const string REVIEW_CONSEQUENCE = 'Proposes a replacement review section for .agent-loop/init.json (manual review). Plans read it only once it is committed at a Contract base commit; existing and recovered Runs keep their frozen plan.';
@@ -85,6 +88,8 @@ final readonly class InitWizardCommand
         'review.attention_every_changes_required',
         'review.reviewers',
         'review.required_reviewers',
+        'interaction.human_explanations',
+        'interaction.decision_presentation',
     ];
 
     /** How a skipped optional question is recorded in the normalized answers. */
@@ -205,7 +210,7 @@ final readonly class InitWizardCommand
         // An init.json that is not valid JSON is ignored by every reader; its values are defaults, not configuration.
         $configUnreadable = in_array('[WARN] setup config: invalid JSON', $config['warnings'], true);
         $reviewPolicy = $this->reviewPolicy();
-        foreach ([...$this->questions($evidence, $config, $configUnreadable, $preference, $defaultLanguage), ...$this->reviewQuestions($reviewPolicy['working_tree'])] as $order => $question) {
+        foreach ([...$this->questions($evidence, $config, $configUnreadable, $preference, $defaultLanguage), ...$this->reviewQuestions($reviewPolicy['working_tree']), ...$this->interactionQuestions($config)] as $order => $question) {
             $question = ['order' => $order + 1, ...$question];
             if (isset($question['skipped_because'])) {
                 $skipped[] = ['id' => $question['id'], 'order' => $question['order'], 'reason' => $question['skipped_because']];
@@ -233,6 +238,7 @@ final readonly class InitWizardCommand
                 array_push($result['changes'], ...$review['changes']);
                 array_push($result['next_actions'], ...$review['next_actions']);
             }
+            array_push($result['changes'], ...$this->interactionChanges($normalized, $questions));
         }
 
         return $result + [
@@ -293,6 +299,83 @@ final readonly class InitWizardCommand
             ]),
             $this->agentSkillsQuestion($config),
         ];
+    }
+
+    /**
+     * @param array<string, mixed> $config
+     * @return list<array<string, mixed>>
+     */
+    private function interactionQuestions(array $config): array
+    {
+        $path = (new ProjectLayout($this->rootPath))->configPath();
+        $bytes = is_file($path) ? file_get_contents($path) : false;
+        $stored = is_string($bytes) ? json_decode($bytes) : null;
+        $section = $stored instanceof stdClass ? ($stored->interaction ?? null) : null;
+        $sectionInvalid = in_array('[WARN] setup config: invalid JSON', $config['warnings'], true)
+            || in_array('[WARN] setup config: interaction must be an object', $config['warnings'], true);
+
+        $questions = [];
+        foreach ([
+            'human_explanations' => [
+                'prompt' => 'When should agents generate a human decision explanation? (ask, always, or never)',
+                'default' => HumanExplanationPolicy::ASK->value,
+                'options' => array_map(static fn (HumanExplanationPolicy $policy): string => $policy->value, HumanExplanationPolicy::cases()),
+            ],
+            'decision_presentation' => [
+                'prompt' => 'How should agents present decisions by default? (cli or html)',
+                'default' => InitConfigLoader::DEFAULT_DECISION_PRESENTATION,
+                'options' => InitConfigLoader::DECISION_PRESENTATIONS,
+            ],
+        ] as $key => $definition) {
+            $id = 'interaction.' . $key;
+            $diagnostics = array_values(array_filter($config['warnings'], static fn (string $warning): bool => str_starts_with($warning, '[WARN] setup config: ' . $id . ' ')));
+            $invalid = $sectionInvalid || $diagnostics !== [];
+            $explicit = $section instanceof stdClass && property_exists($section, $key);
+            $questions[] = $this->question($id, 'project', 'single_choice', false, $definition['prompt'], [
+                'options' => $definition['options'],
+                'default' => $definition['default'],
+                'default_source' => 'agent-loop default',
+                'current' => $invalid ? null : $config['interaction'][$key],
+                'current_source' => $invalid ? 'invalid_config' : ($explicit ? ProjectLayout::CONFIG_RELATIVE : 'agent-loop default'),
+                ...($invalid ? ['diagnostic' => $sectionInvalid ? 'Repair the invalid init.json or interaction section first.' : implode('; ', $diagnostics)] : []),
+                'section_invalid' => $sectionInvalid,
+            ]);
+        }
+
+        return $questions;
+    }
+
+    /**
+     * @param array<string, mixed> $answers
+     * @param list<array<string, mixed>> $questions
+     * @return list<array<string, mixed>>
+     */
+    private function interactionChanges(array $answers, array $questions): array
+    {
+        $byId = array_column($questions, null, 'id');
+        $changes = [];
+        foreach (['human_explanations', 'decision_presentation'] as $key) {
+            $id = 'interaction.' . $key;
+            $answer = $answers[$id] ?? self::SKIP;
+            $question = $byId[$id];
+            if ($answer === self::SKIP || $answer === $question['current']) {
+                continue;
+            }
+            $changes[] = [
+                'id' => $id,
+                'target' => ProjectLayout::CONFIG_RELATIVE,
+                'pointer' => '/interaction/' . $key,
+                'before' => $question['current'],
+                'before_source' => $question['current_source'],
+                'after' => $answer,
+                'apply' => $question['section_invalid']
+                    ? ['status' => 'prerequisite_required', 'prerequisite' => 'Repair the invalid init.json or interaction section, then rerun the wizard.']
+                    : ['status' => 'manual_review', 'fragment' => ['interaction' => [$key => $answer]], 'instruction' => 'Merge only this interaction key; preserve every other setting.'],
+                'requires_confirmation' => true,
+            ];
+        }
+
+        return $changes;
     }
 
     /**
@@ -668,6 +751,13 @@ final readonly class InitWizardCommand
         if (isset(self::REVIEW_QUESTIONS[$id])) {
             return $this->reviewAnswer($question, $value);
         }
+        if ($question['kind'] === 'single_choice') {
+            if (!is_string($value) || !in_array($value, $question['options'], true)) {
+                throw new InvalidArgumentException(sprintf('%s accepts only: %s.', $id, implode(', ', $question['options'])));
+            }
+
+            return $value;
+        }
         $isLanguage = in_array($question['kind'], ['bcp47', 'bcp47_or_inherit'], true);
         if ($isLanguage ? !is_string($value) : !is_array($value) || !array_is_list($value)) {
             throw new InvalidArgumentException($id . ($isLanguage ? ' must be a BCP 47 language tag such as de-DE or en.' : ' must be a list.'));
@@ -971,7 +1061,7 @@ final readonly class InitWizardCommand
         }
         $contents = file_get_contents($path);
         $decoded = is_string($contents) ? json_decode($contents, true, 16, JSON_THROW_ON_ERROR) : null;
-        $shape = 'Answers file must be {"version": ' . self::VERSION . ', "answers": {"<question-id>": <value>}} (versions 1 and 2 are also read).';
+        $shape = 'Answers file must be {"version": ' . self::VERSION . ', "answers": {"<question-id>": <value>}} (versions 1 to 5 are also read).';
         if (!is_array($decoded) || !in_array($decoded['version'] ?? null, self::ANSWERS_VERSIONS, true) || !is_array($decoded['answers'] ?? null)) {
             throw new InvalidArgumentException($shape);
         }
