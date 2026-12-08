@@ -6,6 +6,7 @@ namespace voku\AgentLoop\Tests;
 
 use PHPUnit\Framework\TestCase;
 use voku\AgentLoop\Run\RunManifestProjector;
+use voku\AgentLoop\Workflow\TaskValidity;
 
 final class RunManifestKanbanOwnerBoundaryTest extends TestCase
 {
@@ -64,6 +65,18 @@ MD
                 '.agent-loop/todo/kanban.config.json',
                 $manifest->references['board']['configuration']['source']['path'],
             );
+
+            // The same real board must distinguish valid, missing and non-card task identities (#1622).
+            self::assertNull(TaskValidity::unlistedCardCode($root, 'XYZ-1'));
+            self::assertSame(' --board=' . escapeshellarg('xyz'), TaskValidity::boardSelector($root, 'XYZ-1'));
+            self::assertSame(TaskValidity::CARD_MISSING, TaskValidity::unlistedCardCode($root, 'ABC-2'));
+            self::assertSame('', TaskValidity::boardSelector($root, 'ABC-2'));
+            foreach (['ABC-0', 'ABC-01', 'ABC-99999999999999999999', 'ordinary-task'] as $taskId) {
+                $adHoc = (new RunManifestProjector($root))->project($taskId);
+                self::assertSame('ad_hoc_task', $adHoc->references['board']['state'], $taskId);
+                self::assertNull(TaskValidity::unlistedCardCode($root, $taskId), $taskId);
+                self::assertSame('', TaskValidity::boardSelector($root, $taskId), $taskId);
+            }
         } finally {
             $this->removeDirectory($root);
         }

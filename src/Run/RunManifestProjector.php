@@ -11,7 +11,6 @@ use voku\AgentKanban\Config\BoardConfig;
 use voku\AgentKanban\Domain\ArchiveDisposition;
 use voku\AgentKanban\Domain\CardId;
 use voku\AgentKanban\Domain\Lane;
-use voku\AgentKanban\Exception\ValidationException;
 use voku\AgentKanban\Repository\BoardConfigurationMode;
 use voku\AgentKanban\Repository\BoardContextResolution;
 use voku\AgentKanban\Repository\BoardContextResolver;
@@ -456,9 +455,8 @@ final class RunManifestProjector
 
             $context = $resolution->context;
             $configuration = $this->boardConfigurationReference($resolution);
-            try {
-                $cardId = CardId::fromString($taskId);
-            } catch (ValidationException) {
+            $cardId = CardId::tryFromString($taskId);
+            if ($cardId === null) {
                 return [
                     'owner' => 'agent-kanban',
                     'state' => 'ad_hoc_task',

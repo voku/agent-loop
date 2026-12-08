@@ -7,7 +7,6 @@ namespace voku\AgentLoop\Workflow;
 use Throwable;
 use voku\AgentKanban\Domain\ArchiveDisposition;
 use voku\AgentKanban\Domain\CardId;
-use voku\AgentKanban\Exception\ValidationException;
 use voku\AgentKanban\ExternalIssue\CardIssueObserver;
 use voku\AgentKanban\ExternalIssue\ExternalIssueProvider;
 use voku\AgentKanban\ExternalIssue\ExternalIssueStatus;
@@ -287,12 +286,7 @@ final readonly class TaskValidity
     {
         $boardRoot = (new ProjectLayout($rootPath))->boardRoot();
         $resolver = new BoardContextResolver();
-        $cardId = null;
-        try {
-            $cardId = CardId::fromString($taskId);
-        } catch (ValidationException) {
-            // A task id that is no card id names no card; quick keeps today's behaviour for it.
-        }
+        $cardId = CardId::tryFromString($taskId);
         if ($cardId === null || $resolver->resolveOptional($boardRoot) === null) {
             return null;
         }
@@ -342,8 +336,12 @@ final readonly class TaskValidity
      */
     public static function boardSelector(string $rootPath, string $taskId): string
     {
+        $cardId = CardId::tryFromString($taskId);
+        if ($cardId === null) {
+            return '';
+        }
+
         try {
-            $cardId = CardId::fromString($taskId);
             $boardRoot = (new ProjectLayout($rootPath))->boardRoot();
             $resolver = new BoardContextResolver();
             $default = $resolver->resolveOptional($boardRoot);
