@@ -580,6 +580,18 @@ final readonly class InitWizardCommand
         try {
             $proposed = InitReviewPolicySettings::proposal($section);
         } catch (RuntimeException $exception) {
+            // The step flow asks review.reviewers before review.required_reviewers (#1531): an answer that conflicts
+            // only with a configured key still to be asked is not refused yet, so that key can still be changed.
+            $pending = array_diff_key(self::REVIEW_QUESTIONS, $answered);
+            if ($pending !== [] && self::validOnItsOwn($section, $pending)) {
+                return ['proposed' => null, 'changes' => [], 'next_actions' => [[
+                    'id' => 'review',
+                    'status' => 'prerequisite_required',
+                    'prerequisite' => 'The review answers so far conflict with the configured ' . implode(', ', $pending) . ' (' . rtrim($exception->getMessage(), '.') . '). Answer ' . implode(', ', array_keys($pending)) . ' too.',
+                    'requires_confirmation' => true,
+                ]]];
+            }
+
             throw new InvalidArgumentException('The review answers do not form a valid review section: ' . $exception->getMessage(), 0, $exception);
         }
 
@@ -628,6 +640,26 @@ final readonly class InitWizardCommand
         }
 
         return ['proposed' => $proposed === [] ? null : $proposed, 'changes' => $changes, 'next_actions' => []];
+    }
+
+    /**
+     * Whether the review section is valid without the keys of the questions still pending.
+     *
+     * @param array<string, mixed>  $section
+     * @param array<string, string> $pending question id => key
+     */
+    private static function validOnItsOwn(array $section, array $pending): bool
+    {
+        foreach ($pending as $key) {
+            $section[$key] = null;
+        }
+        try {
+            InitReviewPolicySettings::proposal($section);
+        } catch (RuntimeException) {
+            return false;
+        }
+
+        return true;
     }
 
     /**

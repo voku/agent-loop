@@ -601,6 +601,22 @@ final class InitWizardCommandTest extends TestCase
         self::assertStringStartsWith('Removes the configured required_reviewers (security). ', $recommended['effect']);
     }
 
+    /** #1531: the step flow can drop a required reviewer that the earlier reviewers answer leaves out. */
+    public function testAReviewersAnswerThatConflictsOnlyWithAPendingRequirementWaitsForIt(): void
+    {
+        $this->writePhpProject();
+        $this->writeConfig(['review' => ['reviewers' => ['correctness', 'security'], 'required_reviewers' => ['security']]]);
+        $wizard = new InitWizardCommand($this->root);
+
+        $partial = $wizard->inspect(['review.reviewers' => ['correctness']]);
+        self::assertSame([], $partial['changes']);
+        self::assertSame(['review', 'prerequisite_required'], [$partial['next_actions'][0]['id'], $partial['next_actions'][0]['status']]);
+        self::assertStringContainsString('Answer review.required_reviewers too.', $partial['next_actions'][0]['prerequisite']);
+
+        $complete = $wizard->inspect(['review.reviewers' => ['correctness'], 'review.required_reviewers' => []]);
+        self::assertSame(['review' => ['reviewers' => ['correctness']]], $complete['changes'][0]['apply']['fragment']);
+    }
+
     /** #1531: in a project without a commit, the committed view says nothing is committed. */
     public function testReviewPolicyWithoutACommitSaysNothingIsCommitted(): void
     {
@@ -708,7 +724,7 @@ final class InitWizardCommandTest extends TestCase
         yield 'advisory required reviewer' => [[], ['review.required_reviewers' => ['simulated-user']], 'review.required_reviewers names reviewer simulated-user, which is advisory and cannot be required'];
         yield 'duplicate required reviewer' => [[], ['review.required_reviewers' => ['security', 'security']], 'review.required_reviewers names reviewer security more than once'];
         yield 'answered required reviewer omitted' => [[], ['review.reviewers' => ['correctness'], 'review.required_reviewers' => ['security']], 'review.reviewers omits required reviewer security'];
-        yield 'configured required reviewer omitted' => [['review' => ['required_reviewers' => ['security']]], ['review.reviewers' => ['correctness', 'blindspot']], 'review.reviewers omits required reviewer security'];
+        yield 'configured required reviewer omitted' => [['review' => ['required_reviewers' => ['security']]], ['review.reviewers' => ['correctness', 'blindspot'], 'review.required_reviewers' => ['action' => 'keep']], 'review.reviewers omits required reviewer security'];
     }
 
     public function testAnInvalidReviewSectionStaysInvalidUntilEveryKeyIsAnswered(): void
