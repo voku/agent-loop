@@ -217,16 +217,61 @@ final class InitSyncManifest
      * @param list<HostCapability> $requiredCapabilities
      * @param list<string> $adoptedEntries
      * @param list<string> $retainedEntries
-     * @param bool $keepRecordedCapabilities merge the capabilities already recorded instead of replacing them: a root
-     *                                       outside the project is shared, and the records this write keeps may belong
-     *                                       to another project whose requirements must survive this project's write
      */
     public function writeProjections(
         array $sources,
         array $requiredCapabilities,
         array $adoptedEntries = [],
         array $retainedEntries = [],
-        bool $keepRecordedCapabilities = false,
+    ): void {
+        $this->writeProjectionRecords($sources, self::capabilityValues($requiredCapabilities), $adoptedEntries, $retainedEntries);
+    }
+
+    /**
+     * Records fresh projections for `$sources` in a root outside the project, like {@see writeProjections()}, but
+     * keeps the capabilities the manifest already requires and adds `$requiredCapabilities` to them. Such a root is
+     * shared, and the records this write keeps may belong to another project whose requirements must survive it.
+     *
+     * @param array<string, ManagedAssetSource> $sources target entry => semantic source
+     * @param list<HostCapability> $requiredCapabilities
+     * @param list<string> $adoptedEntries
+     * @param list<string> $retainedEntries
+     */
+    public function writeSharedProjections(
+        array $sources,
+        array $requiredCapabilities,
+        array $adoptedEntries,
+        array $retainedEntries,
+    ): void {
+        $this->writeProjectionRecords(
+            $sources,
+            [...$this->requiredCapabilities, ...self::capabilityValues($requiredCapabilities)],
+            $adoptedEntries,
+            $retainedEntries,
+        );
+    }
+
+    /**
+     * @param list<HostCapability> $capabilities
+     *
+     * @return list<string>
+     */
+    private static function capabilityValues(array $capabilities): array
+    {
+        return array_map(static fn (HostCapability $capability): string => $capability->value, $capabilities);
+    }
+
+    /**
+     * @param array<string, ManagedAssetSource> $sources
+     * @param list<string> $capabilityValues
+     * @param list<string> $adoptedEntries
+     * @param list<string> $retainedEntries
+     */
+    private function writeProjectionRecords(
+        array $sources,
+        array $capabilityValues,
+        array $adoptedEntries,
+        array $retainedEntries,
     ): void {
         $adopted = array_fill_keys($adoptedEntries, true);
         $targetRoot = dirname($this->path);
@@ -269,13 +314,6 @@ final class InitSyncManifest
             $records[] = self::projectionRecord($target, $entry, self::PORTABLE_PROVENANCE_VERSION);
         }
 
-        $capabilityValues = array_map(
-            static fn (HostCapability $capability): string => $capability->value,
-            $requiredCapabilities,
-        );
-        if ($keepRecordedCapabilities) {
-            $capabilityValues = [...$this->requiredCapabilities, ...$capabilityValues];
-        }
         $capabilityValues = array_values(array_unique($capabilityValues));
         sort($capabilityValues, SORT_STRING);
 

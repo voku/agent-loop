@@ -367,7 +367,7 @@ final class SharedTargetRootOwnershipTest extends TestCase
         );
     }
 
-    public function testKeepingRecordedCapabilitiesMergesInsteadOfReplacing(): void
+    public function testASharedWriteMergesRecordedCapabilitiesInsteadOfReplacing(): void
     {
         mkdir($this->shared . '/skills/alpha-only', 0o775, true);
         file_put_contents($this->shared . '/skills/alpha-only/SKILL.md', $this->skill('alpha-only', '# alpha v1'));
@@ -380,7 +380,7 @@ final class SharedTargetRootOwnershipTest extends TestCase
         $betaSource = ['beta-only' => ManagedAssetSource::fromPath($this->beta, $this->beta . '/local-skills/beta-only', 'skill:beta-only')];
 
         $merged = InitSyncManifest::load($this->shared . '/skills', 'skills', 'codex');
-        $merged->writeProjections($betaSource, [HostCapability::SkillProjection], [], ['alpha-only'], true);
+        $merged->writeSharedProjections($betaSource, [HostCapability::SkillProjection], [], ['alpha-only']);
         self::assertSame(['policy-projection', 'skill-projection'], InitSyncManifest::load($this->shared . '/skills', 'skills', 'codex')->requiredCapabilities());
 
         $replaced = InitSyncManifest::load($this->shared . '/skills', 'skills', 'codex');

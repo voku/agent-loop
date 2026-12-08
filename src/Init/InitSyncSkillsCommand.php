@@ -393,7 +393,7 @@ final readonly class InitSyncSkillsCommand
 
         if (!$dryRun && $recorded !== []) {
             try {
-                $manifest->writeProjections($recorded, [HostCapability::SkillProjection], $adopted, $plan['retain'], true);
+                $manifest->writeSharedProjections($recorded, [HostCapability::SkillProjection], $adopted, $plan['retain']);
             } catch (InvalidArgumentException $exception) {
                 echo '[FAIL] sync skills: ' . $exception->getMessage() . "\n";
 
