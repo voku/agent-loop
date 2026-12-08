@@ -16,6 +16,7 @@ use voku\AgentLoop\Execution\ExecutionStateStore;
 use voku\AgentLoop\Execution\StageCandidateObservation;
 use voku\AgentLoop\Execution\StageOutcome;
 use voku\AgentLoop\ProjectLayout;
+use voku\AgentLoop\Run\CanonicalJson;
 use voku\AgentLoop\Tests\Support\VerifyStageRunFixture;
 use voku\AgentLoop\Workflow\WorkflowHumanDecisionService;
 
@@ -146,7 +147,7 @@ final class ExecutionValidationRepairCapTest extends TestCase
 
     public function testUnreadableValidationEvidenceDoesNotDelayTheSameCommandBound(): void
     {
-        // #1586: the second failure's evidence becomes unreadable; it names no command and still counts in the streak.
+        // #1586: the second failure's evidence becomes unreadable after it was accepted; its signature was recorded then.
         $this->fixture->reachPreReviewWith("<?php\nbroken 1\n");
         self::assertNull($this->validate()->attention);
         $this->build('build', "<?php\nbroken 2\n", 'ctx:broken-2');
@@ -158,6 +159,75 @@ final class ExecutionValidationRepairCapTest extends TestCase
         self::assertNotNull($attention, 'an unreadable failure in the middle must not push the bound past the third failure');
         self::assertSame(AttentionKind::VALIDATION_CONFLICT, $attention->kind);
         self::assertStringContainsString('pre-review-validation failed the same way 3 times in a row', $attention->message);
+    }
+
+    public function testDamageToEarlierEvidenceDoesNotChangeTheRecordedStreak(): void
+    {
+        // #1586 reproduction: lint, value, lint, lint; then the value failure's evidence is damaged. Re-reading it made
+        // the streak jump from 2 to 5 and skip the bound; the recorded signatures keep it at 3.
+        $this->fixture->reachPreReviewWith("<?php\nbroken 1\n", ['php -l src/Foo.php', self::VALUE_CHECK]);
+        self::assertNull($this->validate()->attention);
+        foreach (["<?php\nfinal class Foo { public const int X = 2; }\n", "<?php\nbroken 3\n", "<?php\nbroken 4\n"] as $round => $source) {
+            $this->build('build', $source, 'ctx:round-' . $round);
+            self::assertNull($this->validate()->attention, 'failure ' . ($round + 2));
+        }
+        $this->makeValidationEvidenceUnreadable(1);
+        $reloaded = (new ExecutionStateStore($this->fixture->root))->find('VER-1');
+        self::assertNotNull($reloaded);
+        $signatures = array_map(
+            static fn ($accepted): ?string => $accepted->failureSignature,
+            array_values(array_filter($reloaded->history, static fn ($accepted): bool => $accepted->failureSignatureRecorded)),
+        );
+        self::assertCount(4, $signatures);
+        self::assertSame($signatures[0], $signatures[2]);
+        self::assertNotSame($signatures[0], $signatures[1]);
+        self::assertNotNull($signatures[1], 'the damaged evidence keeps the signature recorded at acceptance');
+
+        $this->build('build', "<?php\nbroken 5\n", 'ctx:broken-5');
+        $attention = $this->validate()->attention;
+        self::assertNotNull($attention, 'the third lint failure in a row reaches the bound although earlier evidence is damaged');
+        self::assertSame(AttentionKind::VALIDATION_CONFLICT, $attention->kind);
+        self::assertStringContainsString('pre-review-validation failed the same way 3 times in a row', $attention->message);
+    }
+
+    public function testHistoryWithoutRecordedSignaturesNeverCountsAsTheSameFailure(): void
+    {
+        // State written before #1586 has no failure_signature: it loads, is written back unchanged and matches nothing.
+        $this->fixture->reachPreReviewWith("<?php\nbroken 1\n");
+        self::assertNull($this->validate()->attention);
+        $this->build('build', "<?php\nbroken 2\n", 'ctx:broken-2');
+        self::assertNull($this->validate()->attention);
+        $path = (new ProjectLayout($this->fixture->root))->executionStatePath('VER-1');
+        $state = json_decode((string) file_get_contents($path), true, 512, JSON_THROW_ON_ERROR);
+        self::assertIsArray($state);
+        self::assertIsArray($state['history']);
+        $legacy = 0;
+        foreach ($state['history'] as $index => $entry) {
+            self::assertIsArray($entry);
+            if (array_key_exists('failure_signature', $entry)) {
+                unset($state['history'][$index]['failure_signature']);
+                ++$legacy;
+            }
+        }
+        self::assertSame(2, $legacy);
+        file_put_contents($path, CanonicalJson::pretty($state));
+        $loaded = (new ExecutionStateStore($this->fixture->root))->find('VER-1');
+        self::assertNotNull($loaded);
+        self::assertSame(CanonicalJson::pretty($state), CanonicalJson::pretty($loaded->toArray()), 'legacy history round-trips unchanged');
+
+        foreach ([3, 4] as $next) {
+            $this->build('build', "<?php\nbroken $next\n", 'ctx:broken-' . $next);
+            self::assertNull($this->validate()->attention, 'failure ' . $next . ' does not match a legacy failure');
+        }
+        $this->build('build', "<?php\nbroken 5\n", 'ctx:broken-5');
+        $attention = $this->validate()->attention;
+        self::assertNotNull($attention);
+        self::assertStringContainsString('pre-review-validation failed the same way 3 times in a row', $attention->message);
+        $written = json_decode((string) file_get_contents($path), true, 512, JSON_THROW_ON_ERROR);
+        self::assertIsArray($written);
+        self::assertIsArray($written['history']);
+        $recorded = array_map(static fn (mixed $entry): bool => is_array($entry) && array_key_exists('failure_signature', $entry), $written['history']);
+        self::assertSame(3, count(array_filter($recorded)), 'only the new failures carry a recorded signature');
     }
 
     public function testThreeValidationsThatCouldNotCompleteReachTheSameFailureBound(): void
@@ -477,12 +547,21 @@ final class ExecutionValidationRepairCapTest extends TestCase
 
     private function makeLastValidationEvidenceUnreadable(): void
     {
+        $this->makeValidationEvidenceUnreadable(-1);
+    }
+
+    /** @param int $failure index among the accepted pre-review-validation results; -1 for the last one */
+    private function makeValidationEvidenceUnreadable(int $failure): void
+    {
         $state = (new ExecutionStateStore($this->fixture->root))->find('VER-1');
         self::assertNotNull($state);
-        $history = $state->history;
-        $last = end($history);
-        self::assertNotFalse($last);
-        $references = $last->result->validationReferences;
+        $validations = array_values(array_filter(
+            $state->history,
+            static fn ($accepted): bool => $accepted->result->stageId === 'pre-review-validation',
+        ));
+        $accepted = $validations[$failure < 0 ? count($validations) + $failure : $failure] ?? null;
+        self::assertNotNull($accepted);
+        $references = $accepted->result->validationReferences;
         $reference = end($references);
         self::assertIsString($reference);
         self::assertSame(1, preg_match('/^execution-evidence:sha256:([a-f0-9]{64})$/', $reference, $matches));
