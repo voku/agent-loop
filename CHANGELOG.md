@@ -1,5 +1,9 @@
 ## [Unreleased]
 
+### Added
+
+- Setup wizard schema v6 offers `interaction.human_explanations` and `interaction.decision_presentation` (#1632), retaining existing defaults and reading earlier answer documents. Changes are reviewed per-key proposals, not writes.
+
 ## [0.21.22] - 2026-12-08
 
 ### Fixed
