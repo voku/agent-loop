@@ -1,5 +1,7 @@
 ## [Unreleased]
 
+## [0.21.22] - 2026-12-08
+
 ### Fixed
 
 - `finish --finding --format=json` preserves the adapter's refusal when the Contract cannot be decoded, instead of attempting to decorate it with another read of the broken Contract (#1603). The CLI exits 1 with the original JSON refusal; routed refusals with a manifest still receive human-decision presentation.
