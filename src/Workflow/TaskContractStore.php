@@ -567,7 +567,11 @@ final class TaskContractStore
             if (!GitWorkTree::publishedOnRemote($this->rootPath, $to)) {
                 return $notCarried(sprintf('no remote-tracking branch contains the new base %s, so it is no published upstream state', $to));
             }
-            $chain = $this->baseRefreshChain($previous);
+            try {
+                $chain = $this->baseRefreshChain($previous);
+            } catch (RuntimeException $exception) {
+                return $notCarried('an archived Contract revision cannot be read: ' . $exception->getMessage());
+            }
             if (count($chain) >= self::MAX_BASE_REFRESH_CARRIES) {
                 return $notCarried(sprintf('the approval of revision %d already carried %d base refreshes', $previous->approvalCarriedFromRevision ?? $previous->revision, self::MAX_BASE_REFRESH_CARRIES));
             }

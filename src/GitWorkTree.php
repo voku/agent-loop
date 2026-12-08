@@ -228,6 +228,8 @@ final readonly class GitWorkTree
             [1 => ['pipe', 'w'], 2 => ['pipe', 'w']],
             $pipes,
             $workingDirectory,
+            // A local $GIT_DIR/info/grafts file must not rewrite ancestry that callers treat as proof.
+            [...getenv(), 'GIT_GRAFT_FILE' => '/dev/null'],
         );
         if (!is_resource($process)) {
             return null;

@@ -126,6 +126,23 @@ final class ContractBaseRefreshCarryTest extends TestCase
         ], $carried->scopeExtension);
     }
 
+    /** #1593: one unreadable archived revision degrades the refresh to an ordinary candidate instead of erroring out. */
+    public function testAnUnreadableArchivedRevisionDegradesToACandidateWithAWarning(): void
+    {
+        $base = $this->commit('base');
+        $contracts = $this->approvedContract($base);
+        $this->plan($this->commitFile('README.md', "one\n"));
+        $archives = glob((new ProjectLayout($this->root))->contractHistoryRoot(self::TASK) . '/contract.*.json') ?: [];
+        self::assertNotSame([], $archives);
+        file_put_contents($archives[0], '{not json');
+
+        $result = $this->plan($this->commitFile('README.md', "two\n"));
+
+        self::assertSame('decision_required', $result['next_action_kind']);
+        self::assertSame(TaskContract::CANDIDATE, $contracts->load(self::TASK)->status);
+        self::assertStringContainsString('an archived Contract revision cannot be read', implode("\n", $this->warnings($result)));
+    }
+
     /** @return iterable<string, array{0: callable(self, string): string, 1: string}> */
     public static function ineligibleRefreshes(): iterable
     {
