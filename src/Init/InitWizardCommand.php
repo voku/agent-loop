@@ -400,9 +400,11 @@ final readonly class InitWizardCommand
             return '';
         }
 
+        $configured = is_array($question['current']) ? implode(', ', $question['current']) : '';
+
         return match ($question['default']) {
-            [] => 'Removes the configured ' . self::REVIEW_QUESTIONS[$question['id']] . ' (' . implode(', ', (array) $question['current']) . '). ',
-            self::PRESET => 'Replaces the configured reviewers (' . implode(', ', (array) $question['current']) . ') with each profile\'s preset reviewers. ',
+            [] => 'Removes the configured ' . self::REVIEW_QUESTIONS[$question['id']] . ' (' . $configured . '). ',
+            self::PRESET => 'Replaces the configured reviewers (' . $configured . ') with each profile\'s preset reviewers. ',
             default => '',
         };
     }
@@ -582,17 +584,28 @@ final readonly class InitWizardCommand
         } catch (RuntimeException $exception) {
             // The step flow asks review.reviewers before review.required_reviewers (#1531): an answer that conflicts
             // only with a configured key still to be asked is not refused yet, so that key can still be changed.
+            $invalidAnswers = new InvalidArgumentException('The review answers do not form a valid review section: ' . $exception->getMessage(), 0, $exception);
             $pending = array_diff_key(self::REVIEW_QUESTIONS, $answered);
-            if ($pending !== [] && self::validOnItsOwn($section, $pending)) {
-                return ['proposed' => null, 'changes' => [], 'next_actions' => [[
-                    'id' => 'review',
-                    'status' => 'prerequisite_required',
-                    'prerequisite' => 'The review answers so far conflict with the configured ' . implode(', ', $pending) . ' (' . rtrim($exception->getMessage(), '.') . '). Answer ' . implode(', ', array_keys($pending)) . ' too.',
-                    'requires_confirmation' => true,
-                ]]];
+            if ($pending === []) {
+                throw $invalidAnswers;
+            }
+            $withoutPending = $section;
+            foreach ($pending as $key) {
+                $withoutPending[$key] = null;
+            }
+            try {
+                InitReviewPolicySettings::proposal($withoutPending);
+            } catch (RuntimeException) {
+                // The answers are invalid on their own, not only against a key still to be asked.
+                throw $invalidAnswers;
             }
 
-            throw new InvalidArgumentException('The review answers do not form a valid review section: ' . $exception->getMessage(), 0, $exception);
+            return ['proposed' => null, 'changes' => [], 'next_actions' => [[
+                'id' => 'review',
+                'status' => 'prerequisite_required',
+                'prerequisite' => 'The review answers so far conflict with the configured ' . implode(', ', $pending) . ' (' . rtrim($exception->getMessage(), '.') . '). Answer ' . implode(', ', array_keys($pending)) . ' too.',
+                'requires_confirmation' => true,
+            ]]];
         }
 
         $configured = array_keys(array_filter(array_intersect_key($workingTree, $section), static fn (int|array|null $value): bool => $value !== null));
@@ -603,7 +616,9 @@ final readonly class InitWizardCommand
             $remove = ['/review'];
         }
         // A file that is not a JSON object has no review section to replace on its own (#1531).
-        $fileUnreadable = $invalid && !(json_decode((string) @file_get_contents($this->rootPath . '/' . ProjectLayout::CONFIG_RELATIVE)) instanceof \stdClass);
+        $configPath = $this->rootPath . '/' . ProjectLayout::CONFIG_RELATIVE;
+        $configBytes = $invalid && is_file($configPath) ? file_get_contents($configPath) : false;
+        $fileUnreadable = $invalid && !(is_string($configBytes) && json_decode($configBytes) instanceof \stdClass);
         $apply = [
             'status' => 'manual_review',
             'operation' => 'replace_section',
@@ -640,26 +655,6 @@ final readonly class InitWizardCommand
         }
 
         return ['proposed' => $proposed === [] ? null : $proposed, 'changes' => $changes, 'next_actions' => []];
-    }
-
-    /**
-     * Whether the review section is valid without the keys of the questions still pending.
-     *
-     * @param array<string, mixed>  $section
-     * @param array<string, string> $pending question id => key
-     */
-    private static function validOnItsOwn(array $section, array $pending): bool
-    {
-        foreach ($pending as $key) {
-            $section[$key] = null;
-        }
-        try {
-            InitReviewPolicySettings::proposal($section);
-        } catch (RuntimeException) {
-            return false;
-        }
-
-        return true;
     }
 
     /**

@@ -187,9 +187,7 @@ final readonly class TaskContract
         if (!$this->hasCarriedApproval()) {
             return null;
         }
-        $kind = $this->scopeExtension['kind'] ?? self::SCOPE_EXTENSION_FOCUSED_TESTS;
-
-        return is_string($kind) ? $kind : null;
+        return $this->scopeExtension['kind'] ?? self::SCOPE_EXTENSION_FOCUSED_TESTS;
     }
 
     /** The text label for an approval carried from revision `$revision` by `$kind`, as the human surfaces print it. */
