@@ -11,7 +11,7 @@ vendor/bin/agent-loop setup wizard --format=json                                
 
 The wizard turns the existing [project-aware setup evidence](project-aware-init.md) into a versioned question contract. All four forms use the same questions, the same validation and the same result. It never writes a file, never runs a project script and never calls a model, so it is safe to run again at any time. The same evidence, answers, project config and user preferences give byte-identical output.
 
-## Question contract (`agent-loop.setup-wizard`, version 5)
+## Question contract (`agent-loop.setup-wizard`, version 6)
 
 Every run asks the core questions in this order. The two check questions and `agent_skills.optional` are asked only when their evidence exists; otherwise they appear under `skipped` with a reason and keep their position number.
 
@@ -27,10 +27,16 @@ Every run asks the core questions in this order. The two check questions and `ag
 | 8 | `review.attention_every_changes_required` | project | `integer_range` (1 to 10) | always |
 | 9 | `review.reviewers` | project | `reviewer_sequence` (ordered reviewer ids, or `preset`) | always |
 | 10 | `review.required_reviewers` | project | `reviewer_set` (reviewer ids, `[]` for none) | always; optional unless the review section is invalid |
+| 11 | `interaction.human_explanations` | project | `single_choice` (`ask`, `always`, `never`) | always; optional |
+| 12 | `interaction.decision_presentation` | project | `single_choice` (`cli`, `html`) | always; optional |
 
 Each question has `default` and `default_source` (the evidence the default comes from), plus `current` and `current_source` (what is in effect now and where it comes from). `allowed_actions` lists the answer actions the question accepts, in the order `keep`, `recommended`, `change`, `skip`: `keep` only with a current value, `recommended` unless the question is required and its default is empty, `change` always, and `skip` only for an optional question. Any other action is refused with the same message as before. The list says which actions exist, not whether a value or the resulting section is valid: a `change` value is still checked, and answers can still fail together (see [Review policy](#review-policy)). The `--next` step's `actions` are the same list with each action's value and effect. Check questions offer only script names that are actually declared, and default to none. `agent_skills.optional` offers the skills of the installed `voku/agent-skills` package minus the ones `install-assets` always projects (`FirstPartyPackageCatalog::AGENT_SKILLS_EXPORTS`); a new skill in a newer package release appears without a Loop change. It defaults to none, because every projected skill lands in each host session's skill list. A declared script name is not proof that the script is safe to run. `evidence_sha256` is the `init plan` evidence digest.
 
-Adding, removing or reordering a question, or changing what one means, requires a new schema version. Version 2 changed `personal.language` from the current host session's language to your default language for every session. Version 3 adds a reviewed `map.paths` fragment for `.agent-loop/init.json` when the selected scope differs from the current setting. Version 4 adds `agent_skills.optional`. Version 5 appends the three review questions. Conditional questions depend only on recorded evidence.
+Adding, removing or reordering a question, or changing what one means, requires a new schema version. Version 2 changed `personal.language` from the current host session's language to your default language for every session. Version 3 adds a reviewed `map.paths` fragment for `.agent-loop/init.json` when the selected scope differs from the current setting. Version 4 adds `agent_skills.optional`. Version 5 appends the three review questions. Version 6 appends the two interaction questions. Versions 1–5 remain readable. Conditional questions depend only on recorded evidence.
+
+## Human interaction
+
+Choose when agents generate decision explanations (`ask`, `always`, or `never`) and the preferred presentation (`cli` or `html`). Defaults remain `ask` and `cli`. The wizard proposes only the changed leaf in `.agent-loop/init.json`, preserving sibling settings such as `interaction.control_plane`. Review and merge the fragment; the wizard itself writes nothing. See [decision explanations](../workflow/decision-explanations.md).
 
 ## Review policy
 
@@ -78,7 +84,7 @@ For a coding host, `--next` is the same flow without a terminal. Pass the answer
 
 ```json
 {
-  "version": 5,
+  "version": 6,
   "answers": {
     "map.languages": ["php", "typescript"],
     "map.paths": {"action": "recommended"},
@@ -88,7 +94,9 @@ For a coding host, `--next` is the same flow without a terminal. Pass the answer
     "agent_skills.optional": ["linux-strace"],
     "review.attention_every_changes_required": 4,
     "review.reviewers": ["correctness", "security", "blindspot"],
-    "review.required_reviewers": ["security"]
+    "review.required_reviewers": ["security"],
+    "interaction.human_explanations": "always",
+    "interaction.decision_presentation": "html"
   }
 }
 ```
