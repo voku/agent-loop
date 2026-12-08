@@ -66,6 +66,8 @@ gh attestation verify "agent-loop-$version-$platform.tar.gz" --repo voku/agent-l
 
 ### macOS
 
+The macOS runtime is built on a `macos-15` runner. The oldest macOS it runs on is its `LC_BUILD_VERSION minos`, which the release build prints in its summary; check it with `otool -l ~/.local/share/agent-loop/runtime/php | grep -A3 LC_BUILD_VERSION`.
+
 `runtime/php` is ad-hoc signed by the linker, which Apple silicon requires to run it. It is not
 signed with a Developer ID or notarized. Files downloaded with `curl` carry no quarantine flag and
 run as is; after a browser download, Gatekeeper blocks the binary until the flag is removed:

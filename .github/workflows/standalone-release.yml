@@ -147,6 +147,10 @@ jobs:
             if otool -L "$php" | tail -n +2 | grep -vE '^[[:space:]]+/usr/lib/'; then
               echo "runtime/php links a library outside /usr/lib" >&2; exit 1
             fi
+            # The oldest macOS the binary runs on (#1562): recorded, since macos-15 runners set it.
+            minos=$(otool -l "$php" | awk '/LC_BUILD_VERSION/ { found = 1 } found && $1 == "minos" { print $2; exit }')
+            [ -n "$minos" ] || { echo "runtime/php has no LC_BUILD_VERSION minos" >&2; exit 1; }
+            echo "macOS minimum version (LC_BUILD_VERSION minos): $minos" | tee -a "$GITHUB_STEP_SUMMARY"
           else
             linkage=$(file "$php")
             echo "$linkage"

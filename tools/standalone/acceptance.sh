@@ -72,6 +72,15 @@ ini_state=$(cd "$work/other cwd" && "$php_bin" -r 'echo realpath((string) php_in
 [[ "$ini_state" == "$(cd "$(dirname "$php_bin")" && pwd -P)/php.ini|nofork" ]] \
     || fail "runtime/php does not load runtime/php.ini: $ini_state"
 
+step "The launcher drops a host PHPRC and PHP_INI_SCAN_DIR"
+probe="$work/launcher probe"
+mkdir -p "$probe/runtime"
+cp "$install/agent-loop" "$probe/agent-loop"
+printf '#!/bin/sh\necho "PHPRC=${PHPRC-unset} PHP_INI_SCAN_DIR=${PHP_INI_SCAN_DIR-unset}"\n' > "$probe/runtime/php"
+chmod +x "$probe/runtime/php"
+probe_env=$(PHPRC=/nonexistent PHP_INI_SCAN_DIR=/nonexistent "$probe/agent-loop")
+[[ "$probe_env" == "PHPRC=unset PHP_INI_SCAN_DIR=unset" ]] || fail "the launcher passes host ini settings to runtime/php: $probe_env"
+
 step "SQLite FTS5"
 "$php_bin" -n -r '$pdo = new PDO("sqlite::memory:"); $pdo->setAttribute(PDO::ATTR_ERRMODE, PDO::ERRMODE_EXCEPTION); $pdo->exec("CREATE VIRTUAL TABLE t USING fts5(body)"); $pdo->exec("INSERT INTO t VALUES (\"agent loop\")"); exit((int) $pdo->query("SELECT count(*) FROM t WHERE t MATCH \"loop\"")->fetchColumn() === 1 ? 0 : 1);' \
     || fail "FTS5 is not usable"

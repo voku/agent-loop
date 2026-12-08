@@ -13,6 +13,10 @@ while [ -L "$self" ]; do
 done
 dir=$(CDPATH='' cd -- "$(dirname -- "$self")" && pwd -P)
 
+# A host PHPRC or PHP_INI_SCAN_DIR would replace runtime/php.ini for child processes such as PHPStan,
+# which run without -n, and bring back PHPStan's restart warning in its JSON output (#1562).
+unset PHPRC PHP_INI_SCAN_DIR
+
 # -n: no php.ini from the host, exactly like agent-loop's own PHP child processes.
 # memory_limit: the CLI default of Debian/Ubuntu php-cli, which Composer installs usually run with.
 exec "$dir/runtime/php" -n -d memory_limit=-1 "$dir/agent-loop.phar" "$@"

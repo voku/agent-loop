@@ -2,6 +2,7 @@
 
 ### Fixed
 
+- Standalone distribution (#1562): the launcher unsets a host `PHPRC` and `PHP_INI_SCAN_DIR`, which replaced `runtime/php.ini` for PHPStan child processes and brought back the restart warning in PHPStan's JSON; the acceptance script checks this. The macOS build fails without an `LC_BUILD_VERSION minos` and prints it in the build summary, and `docs/standalone.md` says how to read it.
 - Setup wizard review-policy follow-ups (#1531):
   - Under an invalid review section, an answered budget equal to the default is written into the replacement and shown as `after`, instead of `after: null`.
   - The interactive step no longer prints `recommended: (none)` for a question that offers no recommendation.
