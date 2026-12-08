@@ -35,8 +35,6 @@ use voku\AgentLoop\ProjectLayout;
  */
 final readonly class KanbanLaneSynchronizer
 {
-    private const string CARD_ID_PATTERN = '/^[A-Z][A-Z0-9]*-[1-9][0-9]*$/';
-
     /** The actor of every lane move this synchronisation makes: the workflow itself, never the Contract's approver or planner. */
     public const string ACTOR = 'agent-loop';
 
@@ -52,12 +50,10 @@ final readonly class KanbanLaneSynchronizer
      */
     public function synchronizeWorkStart(TaskContract $contract, ?string $executingActor = null): ?KanbanLaneSyncResult
     {
-        $taskId = trim($contract->taskId);
-        if (str_contains($taskId, "\0") || preg_match(self::CARD_ID_PATTERN, strtoupper($taskId)) !== 1) {
-            return null;
+        $cardId = CardId::tryFromString($contract->taskId);
+        if ($cardId === null) {
+            return null; // an ad-hoc task id has no card
         }
-
-        $cardId = CardId::fromString(strtoupper($taskId));
         $context = $this->resolveBoardContext($cardId);
         if ($context === null || !$context->repository->exists($cardId)) {
             return null;
@@ -192,12 +188,10 @@ final readonly class KanbanLaneSynchronizer
      */
     public function synchronizeCompletion(TaskContract $contract, ?string $executingActor = null): ?KanbanLaneSyncResult
     {
-        $taskId = trim($contract->taskId);
-        if (str_contains($taskId, "\0") || preg_match(self::CARD_ID_PATTERN, strtoupper($taskId)) !== 1) {
-            return null;
+        $cardId = CardId::tryFromString($contract->taskId);
+        if ($cardId === null) {
+            return null; // an ad-hoc task id has no card
         }
-
-        $cardId = CardId::fromString(strtoupper($taskId));
         $context = $this->resolveBoardContext($cardId);
         // No board, no card, or the card is archived already: nothing to reconcile.
         if ($context === null || !$context->repository->exists($cardId)) {

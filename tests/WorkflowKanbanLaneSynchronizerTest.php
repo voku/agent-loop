@@ -353,6 +353,18 @@ CARD
         self::assertNull($result);
     }
 
+    /**
+     * A task id shaped like a card id that the owner's CardId still rejects (the number exceeds PHP_INT_MAX) has no
+     * card identity: both synchronisations return null instead of throwing (#1607).
+     */
+    public function testATaskIdTheOwnerRejectsAsACardIdIsNotSynchronised(): void
+    {
+        $synchronizer = new KanbanLaneSynchronizer($this->root);
+
+        self::assertNull($synchronizer->synchronizeWorkStart($this->contract('ABC-99999999999999999999')));
+        self::assertNull($synchronizer->synchronizeCompletion($this->contract('ABC-99999999999999999999')));
+    }
+
     /** #1406: a card waiting in READY starts with the Run; no claim appears, a repeated enter changes nothing. */
     public function testReadyCardReachesDoingWithoutAClaimAndARepeatIsIdempotent(): void
     {
