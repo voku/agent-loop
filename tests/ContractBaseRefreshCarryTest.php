@@ -136,11 +136,11 @@ final class ContractBaseRefreshCarryTest extends TestCase
         self::assertNotSame([], $archives);
         file_put_contents($archives[0], '{not json');
 
-        $result = $this->plan($this->commitFile('README.md', "two\n"));
+        $warnings = [];
+        $carried = $contracts->carryApprovalForBaseRefresh(self::TASK, 2, $this->commitFile('README.md', "two\n"), 'claude', $warnings);
 
-        self::assertSame('decision_required', $result['next_action_kind']);
-        self::assertSame(TaskContract::CANDIDATE, $contracts->load(self::TASK)->status);
-        self::assertStringContainsString('an archived Contract revision cannot be read', implode("\n", $this->warnings($result)));
+        self::assertNull($carried);
+        self::assertStringContainsString('an archived Contract revision cannot be read', implode("\n", $warnings));
     }
 
     /** @return iterable<string, array{0: callable(self, string): string, 1: string}> */
