@@ -138,7 +138,16 @@ final readonly class HostFrontDoorApplication
         $nextActionKind = $payload['next_action_kind'] ?? null;
         $blockers = $this->blockers($payload['blockers'] ?? null);
 
-        if (($payload['status'] ?? null) === 'error') {
+        // A Finding-ID refusal without a manifest already explains why projection failed (#1603).
+        // Do not read the broken owner state again to decorate it. A routed refusal with a manifest
+        // still needs its human-decision card.
+        if (
+            ($payload['status'] ?? null) === 'error'
+            || ($command === 'finish'
+                && $exitCode === 1
+                && ($payload['mutation_status'] ?? null) === 'refused'
+                && !isset($payload['manifest']))
+        ) {
             echo json_encode(
                 $payload,
                 JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE | JSON_THROW_ON_ERROR,
