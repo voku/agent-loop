@@ -41,3 +41,34 @@ jobs:
           jq '{status, next_action_kind, next_action, runtime_boundary}' build/ci-bootstrap/host-status.json
           git diff --exit-code
           exit "$status"
+      - name: Run existing targeted regression test with bound evidence
+        shell: bash
+        run: |
+          set -euo pipefail
+          cmd=(vendor/bin/phpunit --filter testAFindingFinishWhoseManifestCannotBeProjectedRefusesWithExitOne --log-junit build/ci-bootstrap/task-validity.xml tests/TaskValidityTest.php)
+          result=0
+          "${cmd[@]}" || result=$?
+          jq -n \
+            --arg head "$(git rev-parse HEAD)" \
+            --arg tree "$(git rev-parse 'HEAD^{tree}')" \
+            --arg base '54b0d09d7e04087da90818c1bf4f8956c921ce48' \
+            --arg lock_sha256 "$(sha256sum composer.lock | cut -d' ' -f1)" \
+            --arg run "$GITHUB_RUN_ID" \
+            --arg attempt "$GITHUB_RUN_ATTEMPT" \
+            --arg job "$GITHUB_JOB" \
+            --arg php "$(php -r 'echo PHP_VERSION;')" \
+            --argjson exit "$result" \
+            '{head_sha:$head, tree_sha:$tree, unchanged_product_base:$base, composer_lock_sha256:$lock_sha256, run_id:$run, run_attempt:$attempt, job:$job, php:$php, command:"vendor/bin/phpunit --filter testAFindingFinishWhoseManifestCannotBeProjectedRefusesWithExitOne --log-junit build/ci-bootstrap/task-validity.xml tests/TaskValidityTest.php", exit_code:$exit, authority:"diagnostic only; not a governed validation observation"}' > build/ci-bootstrap/test-evidence.json
+          cat build/ci-bootstrap/test-evidence.json
+          git diff --exit-code
+          exit "$result"
+      - name: Upload diagnostic test evidence
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: isolated-test-evidence-${{ github.sha }}
+          path: |
+            build/ci-bootstrap/test-evidence.json
+            build/ci-bootstrap/task-validity.xml
+          if-no-files-found: error
+          retention-days: 7
