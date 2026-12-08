@@ -52,6 +52,50 @@ final class WorkflowExplainCommandTest extends TestCase
         self::assertSame('ask', $template['_policy']['human_explanations']);
     }
 
+    public function testConfiguredHumanExplanationsPolicyIsProjectedIntoTemplate(): void
+    {
+        foreach (['always', 'never'] as $policy) {
+            file_put_contents($this->root . '/.agent-loop/init.json', json_encode([
+                'interaction' => ['human_explanations' => $policy],
+            ], JSON_THROW_ON_ERROR));
+
+            [$exit, $out] = $this->explain(['EXPLAIN-1', '--template']);
+            self::assertSame(0, $exit, $out);
+            $template = json_decode($out, true);
+            self::assertIsArray($template);
+            self::assertSame($policy, $template['_policy']['human_explanations']);
+            self::assertSame('contract_approval', $template['decision']['type']);
+        }
+    }
+
+    public function testHumanDecisionTerminalActuallyDrawsTheBoundDiagram(): void
+    {
+        self::requireNode2213();
+
+        file_put_contents($this->root . '/.agent-loop/init.json', json_encode([
+            'interaction' => ['human_explanations' => 'always'],
+        ], JSON_THROW_ON_ERROR));
+        $file = $this->explanation($this->boundDecision());
+
+        ob_start();
+        $exit = (new WorkflowExplainCommand($this->root))->run(['EXPLAIN-1', '--from', $file, '--save', '--format', 'text', '--width', '120']);
+        $text = (string) ob_get_clean();
+
+        self::assertSame(0, $exit, $text);
+        self::assertMatchesRegularExpression('/│ *Old *├[^\n]*► *│ *New *│/u', $text, 'The actual terminal view must include two drawn nodes connected by an arrow, not just the outline.');
+        self::assertStringContainsString('Old -- copy --> New', $text);
+        self::assertStringContainsString('agent-loop workflow approve EXPLAIN-1 --revision 1', $text);
+        self::assertFileExists($this->root . '/.agent-loop/explanations/EXPLAIN-1/current.json');
+
+        [$exit, $out] = $this->explain(['EXPLAIN-1', '--from', $file]);
+        self::assertSame(0, $exit, $out);
+        $html = $this->writtenHtml($out);
+        self::assertStringContainsString('banner--current', $html);
+        self::assertStringContainsString('agent-loop workflow approve EXPLAIN-1 --revision 1', $html);
+        self::assertStringContainsString('Old', $html);
+        self::assertStringContainsString('New', $html);
+    }
+
     public function testTheTemplateSummaryPassesTheReaderAsGenerated(): void
     {
         [, $out] = $this->explain(['EXPLAIN-1', '--template']);
@@ -300,5 +344,20 @@ final class WorkflowExplainCommandTest extends TestCase
         $exit = (new WorkflowExplainCommand($this->root, null))->run($args);
 
         return [$exit, (string) ob_get_clean()];
+    }
+
+    private static function requireNode2213(): void
+    {
+        $pipes = [];
+        $process = @proc_open(['node', '--version'], [1 => ['pipe', 'w'], 2 => ['pipe', 'w']], $pipes);
+        if (!is_resource($process)) {
+            self::markTestSkipped('Node.js is not available.');
+        }
+        $version = (string) stream_get_contents($pipes[1]);
+        fclose($pipes[1]);
+        fclose($pipes[2]);
+        if (proc_close($process) !== 0 || preg_match('/^v(\d+)\.(\d+)/', trim($version), $matches) !== 1 || version_compare($matches[1] . '.' . $matches[2], '22.13', '<')) {
+            self::markTestSkipped('Node.js 22.13 or newer is not available.');
+        }
     }
 }
