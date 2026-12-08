@@ -519,7 +519,8 @@ Run's plan is refused at continuation. `quick` checks the policy before it
 creates its Contract. `workflow execution-profile` prints the review stages,
 required reviewers and budget after a selection; its query form reports the
 plan of a Run of the current revision once one exists, and exits 1 with the
-diagnostic while the committed policy is invalid, and the pre-Run manifest's
+diagnostic while the committed policy is invalid or the plan is refused on load,
+and the pre-Run manifest's
 `execution_plan` reports the same stages.
 
 A candidate workspace may hold commits on top of the governed base: the
