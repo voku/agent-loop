@@ -76,6 +76,15 @@ CARD,
         self::assertDirectoryDoesNotExist($this->root . '/.agent-loop/sessions');
     }
 
+    /** A task id the owner's CardId rejects has no card identity, as an ad-hoc task id (#1607). */
+    public function testATaskIdTheOwnerRejectsAsACardIdProjectsNoCardContext(): void
+    {
+        $projector = new WorkflowKanbanContextProjector($this->root);
+
+        self::assertNull($projector->project('ABC-99999999999999999999'));
+        self::assertNull($projector->project('adhoc-task'));
+    }
+
     public function testResolvesDirectKanbanConfigFileAtBoardRoot(): void
     {
         $customRoot = sys_get_temp_dir() . '/agent-loop-flat-board-' . bin2hex(random_bytes(8));

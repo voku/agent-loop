@@ -18,21 +18,18 @@ use voku\AgentRecallCompiler\KanbanContextProjection;
  */
 final readonly class WorkflowKanbanContextProjector
 {
-    private const string CARD_ID_PATTERN = '/^[A-Z][A-Z0-9]*-[1-9][0-9]*$/';
-
     public function __construct(private string $rootPath)
     {
     }
 
     public function project(string $taskId): ?KanbanContextProjection
     {
-        $normalizedTaskId = strtoupper(trim($taskId));
-        if (str_contains($taskId, "\0") || preg_match(self::CARD_ID_PATTERN, $normalizedTaskId) !== 1) {
+        $cardId = CardId::tryFromString($taskId);
+        if ($cardId === null) {
             // Local/ad-hoc task IDs are valid workflow tasks but have no card
             // identity in the typed board contract.
             return null;
         }
-        $cardId = CardId::fromString($normalizedTaskId);
 
         $boardRoot = (new ProjectLayout($this->rootPath))->boardRoot();
         $resolver = new BoardContextResolver();

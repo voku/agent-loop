@@ -22,6 +22,19 @@ final class WorkflowKanbanOwnerBoundaryTest extends TestCase
         self::assertStringNotContainsString('new MarkdownCardRepository', $source);
     }
 
+    /** Card identity comes from the owner's CardId, never from a private copy of its pattern (#1607). */
+    public function testWorkflowCardIdentityUsesTheOwnersCardIdWithoutAPatternCopy(): void
+    {
+        foreach (['WorkflowKanbanContextProjector.php', 'KanbanLaneSynchronizer.php'] as $file) {
+            $source = file_get_contents(dirname(__DIR__) . '/src/Workflow/' . $file);
+            self::assertIsString($source);
+            self::assertStringContainsString('CardId::tryFromString(', $source, $file);
+            self::assertStringNotContainsString('catch (ValidationException', $source, $file);
+            self::assertStringNotContainsString('CARD_ID_PATTERN', $source, $file);
+            self::assertStringNotContainsString('[A-Z][A-Z0-9]*-', $source, $file);
+        }
+    }
+
     public function testProjectorCanUseMetadataOnlyBoardResolvedByOwner(): void
     {
         $root = sys_get_temp_dir() . '/agent-loop-kanban-owner-' . bin2hex(random_bytes(8));

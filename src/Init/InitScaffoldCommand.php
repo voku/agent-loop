@@ -4,10 +4,13 @@ declare(strict_types=1);
 
 namespace voku\AgentLoop\Init;
 
-use voku\AgentKanban\Cli\CliApplication;
 use voku\AgentKanban\Config\BoardConfig;
 use voku\AgentKanban\Domain\CardId;
+use voku\AgentKanban\Domain\CardStatus;
+use voku\AgentKanban\Domain\Lane;
+use voku\AgentKanban\Exception\AgentKanbanException;
 use voku\AgentKanban\Exception\ConfigurationException;
+use voku\AgentKanban\Mutation\CardMutationService;
 use voku\AgentKanban\Repository\BoardConfigurationWriter;
 use voku\AgentKanban\Repository\BoardContext;
 use voku\AgentKanban\Repository\BoardContextResolver;
@@ -189,27 +192,20 @@ MD
             return 0;
         }
 
-        $board = new CliApplication($stateRoot);
-        ob_start();
         try {
-            $exit = $board->run([
-                'agent-loop',
-                'card',
-                'create',
-                self::EXAMPLE_TASK_ID,
-                '--title=Add a small validated change',
-                '--lane=READY',
-                '--status=Selected',
-                '--summary=Generated example task for your first governed workflow.',
-                '--brief=Choose one small real change, then record the validation that proves it.',
-            ]);
-        } finally {
-            ob_end_clean();
-        }
-        if ($exit !== 0) {
+            (new CardMutationService($boardContext->rootPath, $boardContext->config, $boardContext->repository))->create(
+                id: $cardId,
+                lane: Lane::fromString('READY'),
+                status: CardStatus::fromString('Selected'),
+                title: 'Add a small validated change',
+                summary: 'Generated example task for your first governed workflow.',
+                taskBrief: 'Choose one small real change, then record the validation that proves it.',
+            );
+        } catch (AgentKanbanException $exception) {
+            fwrite(STDERR, 'ERROR: ' . $exception->getMessage() . "\n");
             fwrite(STDERR, '[FAIL] setup scaffold: could not create the example board card.' . "\n");
 
-            return $exit;
+            return 1;
         }
 
         echo '[CREATE] demo board card ' . self::EXAMPLE_TASK_ID . "\n";
