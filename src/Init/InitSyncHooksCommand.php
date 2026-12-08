@@ -487,7 +487,12 @@ final readonly class InitSyncHooksCommand
 
         if (!$dryRun && $recorded !== []) {
             try {
-                $manifest->writeSharedProjections($recorded, $this->hookCapabilities(), $adopted, $plan['retain']);
+                $manifest->writeSharedProjections(
+                    $recorded,
+                    $this->hookCapabilities(),
+                    $adopted,
+                    $plan['retain'],
+                );
             } catch (InvalidArgumentException $exception) {
                 echo '[FAIL] sync hooks: ' . $exception->getMessage() . "\n";
 

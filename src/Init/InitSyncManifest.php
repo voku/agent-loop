@@ -224,7 +224,12 @@ final class InitSyncManifest
         array $adoptedEntries = [],
         array $retainedEntries = [],
     ): void {
-        $this->writeProjectionRecords($sources, self::capabilityValues($requiredCapabilities), $adoptedEntries, $retainedEntries);
+        $this->writeProjectionRecords(
+            $sources,
+            self::capabilityValues($requiredCapabilities),
+            $adoptedEntries,
+            $retainedEntries,
+        );
     }
 
     /**
