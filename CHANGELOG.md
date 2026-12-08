@@ -1,5 +1,9 @@
 ## [Unreleased]
 
+### Changed
+
+- This repository's `.agent-loop/init.json` sets `contract.focused_test_paths` to `["tests/**/*Test.php"]`: a test file matching it, as committed at a Contract's base commit, may join an approved `standard` Contract through `workflow plan --supersede --add-scope` without a new human approval. `interaction.human_explanations` stays `ask`.
+
 ## [0.21.20] - 2026-12-08
 
 ### Fixed
