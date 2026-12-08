@@ -91,6 +91,9 @@ final readonly class InitConfigLoader
         );
     }
 
+    public const array DECISION_PRESENTATIONS = ['cli', 'html'];
+    public const string DEFAULT_DECISION_PRESENTATION = 'cli';
+
     public const string PUBLICATION_PROJECTED = 'projected';
     public const string PUBLICATION_HOST_MANAGED = 'host_managed';
 
@@ -142,7 +145,7 @@ final readonly class InitConfigLoader
             ],
             'interaction' => [
                 'human_explanations' => HumanExplanationPolicy::ASK->value,
-                'decision_presentation' => 'cli',
+                'decision_presentation' => self::DEFAULT_DECISION_PRESENTATION,
                 'control_plane' => [
                     'enabled' => false,
                     'host' => '127.0.0.1',
@@ -370,7 +373,7 @@ final readonly class InitConfigLoader
             if (array_key_exists('decision_presentation', $interaction)) {
                 $configured = $interaction['decision_presentation'];
                 $presentation = is_string($configured) ? strtolower(trim($configured)) : null;
-                if ($presentation === null || !in_array($presentation, ['cli', 'html'], true)) {
+                if ($presentation === null || !in_array($presentation, self::DECISION_PRESENTATIONS, true)) {
                     $result['warnings'][] = '[WARN] setup config: interaction.decision_presentation must be cli or html';
                 } else {
                     $result['interaction']['decision_presentation'] = $presentation;

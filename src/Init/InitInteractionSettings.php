@@ -1,0 +1,217 @@
+<?php
+
+declare(strict_types=1);
+
+namespace voku\AgentLoop\Init;
+
+use stdClass;
+use voku\AgentLoop\HumanExplanationPolicy;
+use voku\AgentLoop\ProjectLayout;
+
+/**
+ * Inspects and proposes `interaction` configuration leaves (`human_explanations` and
+ * `decision_presentation`) for the setup wizard without replacing sibling keys such as
+ * `interaction.control_plane`.
+ *
+ * @phpstan-import-type InitConfig from InitConfigLoader
+ */
+final readonly class InitInteractionSettings
+{
+    private const string DEFAULT_SOURCE = 'agent-loop default';
+    private const string INVALID_SOURCE = 'invalid_config';
+
+    public function __construct(private string $rootPath)
+    {
+    }
+
+    /**
+     * @param InitConfig $config
+     * @return array{
+     *     section_invalid: bool,
+     *     questions: list<array<string, mixed>>,
+     *     items: array<string, array{
+     *         key: string,
+     *         current: string|null,
+     *         current_source: string,
+     *         invalid: bool,
+     *         stored: string|null
+     *     }>
+     * }
+     */
+    public function inspect(array $config): array
+    {
+        $storedSection = $this->readStoredInteractionSection();
+        $sectionInvalid = in_array('[WARN] setup config: invalid JSON', $config['warnings'], true)
+            || in_array('[WARN] setup config: interaction must be an object', $config['warnings'], true);
+
+        $questions = [];
+        $items = [];
+        foreach ($this->definitions() as $key => $definition) {
+            $id = 'interaction.' . $key;
+            $diagnostics = self::warningsForKey($config['warnings'], $id);
+            $invalid = $sectionInvalid || $diagnostics !== [];
+            $explicit = $storedSection instanceof stdClass && property_exists($storedSection, $key);
+
+            $current = $invalid ? null : $config['interaction'][$key];
+            $currentSource = self::resolveCurrentSource($invalid, $explicit);
+            $fields = [
+                'options' => $definition['options'],
+                'default' => $definition['default'],
+                'default_source' => self::DEFAULT_SOURCE,
+                'current' => $current,
+                'current_source' => $currentSource,
+            ];
+            if ($invalid) {
+                $fields['diagnostic'] = $sectionInvalid
+                    ? 'Repair the invalid init.json or interaction section first.'
+                    : implode('; ', $diagnostics);
+            }
+
+            $questions[] = [
+                'id' => $id,
+                'applies_to' => 'project',
+                'kind' => 'single_choice',
+                'required' => false,
+                'prompt' => $definition['prompt'],
+                ...$fields,
+            ];
+            $items[$id] = [
+                'key' => $key,
+                'current' => $current,
+                'current_source' => $currentSource,
+                'invalid' => $invalid,
+                'stored' => $explicit ? self::formatStoredValue($storedSection->{$key}) : null,
+            ];
+        }
+
+        return [
+            'section_invalid' => $sectionInvalid,
+            'questions' => $questions,
+            'items' => $items,
+        ];
+    }
+
+    /**
+     * @param array<string, mixed> $answers normalized answers keyed by question ID
+     * @param array{
+     *     section_invalid: bool,
+     *     items: array<string, array{
+     *         key: string,
+     *         current: string|null,
+     *         current_source: string,
+     *         invalid: bool,
+     *         stored: string|null
+     *     }>
+     * } $state
+     * @return list<array<string, mixed>>
+     */
+    public function changes(array $answers, array $state): array
+    {
+        $changes = [];
+        foreach ($state['items'] as $id => $item) {
+            $answer = $answers[$id] ?? InitWizardCommand::SKIP;
+            if ($answer === InitWizardCommand::SKIP) {
+                continue;
+            }
+            if (!$item['invalid'] && $answer === $item['current']) {
+                continue;
+            }
+
+            $key = $item['key'];
+            $changes[] = [
+                'id' => $id,
+                'target' => ProjectLayout::CONFIG_RELATIVE,
+                'pointer' => '/interaction/' . $key,
+                'before' => $item['invalid'] ? $item['stored'] : $item['current'],
+                'before_source' => $item['current_source'],
+                'after' => $answer,
+                'apply' => $state['section_invalid']
+                    ? [
+                        'status' => 'prerequisite_required',
+                        'prerequisite' => 'Repair the invalid init.json or interaction section, then rerun the wizard.',
+                    ]
+                    : [
+                        'status' => 'manual_review',
+                        'fragment' => ['interaction' => [$key => $answer]],
+                        'instruction' => 'Merge only this interaction key; preserve every other setting.',
+                    ],
+                'requires_confirmation' => true,
+            ];
+        }
+
+        return $changes;
+    }
+
+    /**
+     * @return array<'human_explanations'|'decision_presentation', array{prompt: string, default: string, options: list<string>}>
+     */
+    private function definitions(): array
+    {
+        return [
+            'human_explanations' => [
+                'prompt' => 'When should agents generate a human decision explanation? (ask, always, or never)',
+                'default' => HumanExplanationPolicy::ASK->value,
+                'options' => array_map(
+                    static fn (HumanExplanationPolicy $policy): string => $policy->value,
+                    HumanExplanationPolicy::cases(),
+                ),
+            ],
+            'decision_presentation' => [
+                'prompt' => 'How should agents present decisions by default? (cli or html)',
+                'default' => InitConfigLoader::DEFAULT_DECISION_PRESENTATION,
+                'options' => InitConfigLoader::DECISION_PRESENTATIONS,
+            ],
+        ];
+    }
+
+    private function readStoredInteractionSection(): ?stdClass
+    {
+        $path = (new ProjectLayout($this->rootPath))->configPath();
+        if (!is_file($path)) {
+            return null;
+        }
+        $bytes = file_get_contents($path);
+        if (!is_string($bytes)) {
+            return null;
+        }
+        $stored = json_decode($bytes);
+        if (!$stored instanceof stdClass || !property_exists($stored, 'interaction')) {
+            return null;
+        }
+
+        return $stored->interaction instanceof stdClass ? $stored->interaction : null;
+    }
+
+    /**
+     * @param list<string> $warnings
+     * @return list<string>
+     */
+    private static function warningsForKey(array $warnings, string $id): array
+    {
+        $prefix = '[WARN] setup config: ' . $id . ' ';
+
+        return array_values(array_filter(
+            $warnings,
+            static fn (string $warning): bool => str_starts_with($warning, $prefix),
+        ));
+    }
+
+    private static function resolveCurrentSource(bool $invalid, bool $explicit): string
+    {
+        if ($invalid) {
+            return self::INVALID_SOURCE;
+        }
+
+        return $explicit ? ProjectLayout::CONFIG_RELATIVE : self::DEFAULT_SOURCE;
+    }
+
+    private static function formatStoredValue(mixed $value): ?string
+    {
+        if ($value === null || is_string($value)) {
+            return $value;
+        }
+        $encoded = json_encode($value);
+
+        return $encoded === false ? null : $encoded;
+    }
+}

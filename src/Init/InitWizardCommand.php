@@ -38,11 +38,11 @@ use voku\AgentMap\IO\SourceLanguage;
 final readonly class InitWizardCommand
 {
     public const string SCHEMA = 'agent-loop.setup-wizard';
-    /** Version 5 appends the review budget and reviewer policy questions (#1511 slice 4). */
-    public const int VERSION = 5;
+    /** Version 6 appends the human interaction policy questions (#1632). */
+    public const int VERSION = 6;
 
     /** Answers files of every version share one shape. */
-    private const array ANSWERS_VERSIONS = [1, 2, 3, 4, 5];
+    private const array ANSWERS_VERSIONS = [1, 2, 3, 4, 5, 6];
 
     /** What answering a question touches; nothing runs without confirmation. */
     private const array CONSEQUENCES = [
@@ -56,6 +56,8 @@ final readonly class InitWizardCommand
         'review.attention_every_changes_required' => self::REVIEW_CONSEQUENCE,
         'review.reviewers' => self::REVIEW_CONSEQUENCE,
         'review.required_reviewers' => self::REVIEW_CONSEQUENCE,
+        'interaction.human_explanations' => 'Proposes when agents generate decision explanations; approval authority is unchanged.',
+        'interaction.decision_presentation' => 'Proposes the preferred decision presentation (CLI or HTML); approval authority is unchanged.',
     ];
 
     private const string REVIEW_CONSEQUENCE = 'Proposes a replacement review section for .agent-loop/init.json (manual review). Plans read it only once it is committed at a Contract base commit; existing and recovered Runs keep their frozen plan.';
@@ -85,6 +87,8 @@ final readonly class InitWizardCommand
         'review.attention_every_changes_required',
         'review.reviewers',
         'review.required_reviewers',
+        'interaction.human_explanations',
+        'interaction.decision_presentation',
     ];
 
     /** How a skipped optional question is recorded in the normalized answers. */
@@ -205,7 +209,14 @@ final readonly class InitWizardCommand
         // An init.json that is not valid JSON is ignored by every reader; its values are defaults, not configuration.
         $configUnreadable = in_array('[WARN] setup config: invalid JSON', $config['warnings'], true);
         $reviewPolicy = $this->reviewPolicy();
-        foreach ([...$this->questions($evidence, $config, $configUnreadable, $preference, $defaultLanguage), ...$this->reviewQuestions($reviewPolicy['working_tree'])] as $order => $question) {
+        $interactionSettings = new InitInteractionSettings($this->rootPath);
+        $interaction = $interactionSettings->inspect($config);
+        $allQuestions = [
+            ...$this->questions($evidence, $config, $configUnreadable, $preference, $defaultLanguage),
+            ...$this->reviewQuestions($reviewPolicy['working_tree']),
+            ...$interaction['questions'],
+        ];
+        foreach ($allQuestions as $order => $question) {
             $question = ['order' => $order + 1, ...$question];
             if (isset($question['skipped_because'])) {
                 $skipped[] = ['id' => $question['id'], 'order' => $question['order'], 'reason' => $question['skipped_because']];
@@ -233,6 +244,7 @@ final readonly class InitWizardCommand
                 array_push($result['changes'], ...$review['changes']);
                 array_push($result['next_actions'], ...$review['next_actions']);
             }
+            array_push($result['changes'], ...$interactionSettings->changes($normalized, $interaction));
         }
 
         return $result + [
@@ -668,6 +680,13 @@ final readonly class InitWizardCommand
         if (isset(self::REVIEW_QUESTIONS[$id])) {
             return $this->reviewAnswer($question, $value);
         }
+        if ($question['kind'] === 'single_choice') {
+            if (!is_string($value) || !in_array($value, $question['options'], true)) {
+                throw new InvalidArgumentException(sprintf('%s accepts only: %s.', $id, implode(', ', $question['options'])));
+            }
+
+            return $value;
+        }
         $isLanguage = in_array($question['kind'], ['bcp47', 'bcp47_or_inherit'], true);
         if ($isLanguage ? !is_string($value) : !is_array($value) || !array_is_list($value)) {
             throw new InvalidArgumentException($id . ($isLanguage ? ' must be a BCP 47 language tag such as de-DE or en.' : ' must be a list.'));
@@ -971,7 +990,7 @@ final readonly class InitWizardCommand
         }
         $contents = file_get_contents($path);
         $decoded = is_string($contents) ? json_decode($contents, true, 16, JSON_THROW_ON_ERROR) : null;
-        $shape = 'Answers file must be {"version": ' . self::VERSION . ', "answers": {"<question-id>": <value>}} (versions 1 and 2 are also read).';
+        $shape = 'Answers file must be {"version": ' . self::VERSION . ', "answers": {"<question-id>": <value>}} (versions 1 to ' . (self::VERSION - 1) . ' are also read).';
         if (!is_array($decoded) || !in_array($decoded['version'] ?? null, self::ANSWERS_VERSIONS, true) || !is_array($decoded['answers'] ?? null)) {
             throw new InvalidArgumentException($shape);
         }
