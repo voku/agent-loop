@@ -140,7 +140,13 @@ final readonly class InitWizardInteractive
                 $text .= sprintf("  preset %s review stages: %s\n", $profile, implode(', ', $stages));
             }
         }
-        if (isset($question['options'])) {
+        if (isset($question['option_details'])) {
+            $text .= "  options:\n";
+            foreach ($question['option_details'] as $id => $detail) {
+                // The first sentence of the catalog focus: enough to tell the lenses apart.
+                $text .= sprintf("    %s%s: %s\n", $id, $detail['requirable'] ? '' : ' (advisory, never required)', strtok($detail['focus'], '.') . '.');
+            }
+        } elseif (isset($question['options'])) {
             $text .= '  options:     ' . implode(', ', $question['options']) . "\n";
         }
         if (($question['session_override'] ?? null) !== null) {

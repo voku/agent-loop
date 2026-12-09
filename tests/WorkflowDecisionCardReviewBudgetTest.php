@@ -64,7 +64,7 @@ final class WorkflowDecisionCardReviewBudgetTest extends TestCase
             'required_reviewers' => null,
             'required_reviewers_source' => 'default',
             'required_reviewers_apply_to_profiles' => ['surgical', 'standard', 'hardened'],
-            'available_reviewers' => ['correctness', 'blindspot', 'architecture', 'security', 'performance', 'independent-verification', 'simulated-user'],
+            'available_reviewers' => ['correctness', 'blindspot', 'architecture', 'security', 'performance', 'error-handling', 'simplicity', 'type-safety', 'independent-verification', 'simulated-user'],
             'error' => null,
         ], $card['subject']['review_budget']);
         self::assertStringNotContainsString('Reviewers:', $this->text());

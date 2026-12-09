@@ -619,6 +619,7 @@ final readonly class InitWizardCommand
             ]),
             $this->question('review.reviewers', 'project', 'reviewer_sequence', true, 'Which reviewers should surgical and standard plans run, in order? (preset keeps each profile\'s own reviewers)', [
                 'options' => ReviewerCatalog::availableIds(),
+                'option_details' => self::reviewerDetails(ReviewerCatalog::availableIds()),
                 'default' => self::PRESET,
                 'default_source' => 'profile_presets',
                 'recommended_profile' => self::RECOMMENDED_PROFILE->value,
@@ -631,6 +632,7 @@ final readonly class InitWizardCommand
             // A skipped answer would drop an unreadable requirement from the replacement, so it is required then.
             $this->question('review.required_reviewers', 'project', 'reviewer_set', $invalid, 'Which reviewers must review the final candidate of every surgical, standard and hardened Run? (manual is then refused)', [
                 'options' => ReviewerCatalog::requirableIds(),
+                'option_details' => self::reviewerDetails(ReviewerCatalog::requirableIds()),
                 'default' => [],
                 'default_source' => 'opt_in',
                 'current' => $workingTree['required_reviewers'],
@@ -639,6 +641,23 @@ final readonly class InitWizardCommand
                 ...$diagnostic,
             ]),
         ];
+    }
+
+    /**
+     * What each offered reviewer brings, from the catalog, so a person or agent can choose knowingly. Additive: option
+     * ids, answers and validation stay as they are.
+     *
+     * @param list<string> $ids
+     * @return array<string, array{focus: string, requirable: bool, skill: string|null}>
+     */
+    private static function reviewerDetails(array $ids): array
+    {
+        $details = [];
+        foreach ($ids as $id) {
+            $details[$id] = ['focus' => ReviewerCatalog::focus($id), 'requirable' => ReviewerCatalog::isRequirable($id), 'skill' => ReviewerCatalog::skill($id)];
+        }
+
+        return $details;
     }
 
     /**

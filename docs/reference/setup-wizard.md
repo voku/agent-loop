@@ -65,6 +65,7 @@ The review questions set the `review` section of `.agent-loop/init.json` describ
 - `review.attention_every_changes_required` recommends 3, the built-in default. On a project that sets no budget, answering 3 proposes nothing.
 - `review.reviewers` recommends `preset`, with `recommended_profile: standard`. `preset` means no `review.reviewers` key, so each profile keeps its own reviewers; `preset_review_stages` lists them (standard: `correctness-review`, `blindspot-review`). Any other answer is an ordered list from `options`, the reviewers agent-loop can execute.
 - `review.required_reviewers` defaults to none (`[]`). While one is set, manual is refused and a `review.reviewers` list must include it.
+- Both reviewer questions carry `option_details`: for each option id, in option order, the catalog `focus`, whether it is `requirable` (an advisory reviewer such as `simulated-user` is not) and its `skill` (`null` when none is named). The interactive form prints the first sentence of each focus. This is additive: option ids, answers and validation are unchanged, so it needs no new schema version.
 
 Answers are checked by the rules plan preparation applies: the budget is an integer from 1 to 10; reviewers are known, executable and listed once; a reviewer list is not empty. The section the answers produce is checked as a whole, so a `review.reviewers` list that leaves out an answered or already configured required reviewer fails. To drop both, remove the requirement first or in the same answers.
 

@@ -9,6 +9,7 @@ use PHPUnit\Framework\TestCase;
 use RecursiveDirectoryIterator;
 use RecursiveIteratorIterator;
 use voku\AgentLoop\Dispatcher;
+use voku\AgentLoop\Execution\ReviewerCatalog;
 use voku\AgentLoop\Init\InitPlanCommand;
 use voku\AgentLoop\Init\InitWizardCommand;
 use voku\AgentLoop\Workflow\WorkflowPresentationLanguage;
@@ -562,6 +563,14 @@ final class InitWizardCommandTest extends TestCase
         $required = $questions['review.required_reviewers'];
         self::assertSame([[], false], [$required['default'], $required['required']]);
         self::assertNotContains('simulated-user', $required['options'], 'An advisory reviewer is never offered as required.');
+        self::assertSame($reviewers['options'], array_keys($reviewers['option_details']), 'Every offered reviewer is described, in option order.');
+        self::assertSame($required['options'], array_keys($required['option_details']));
+        self::assertSame(['focus' => ReviewerCatalog::focus('simplicity'), 'requirable' => true, 'skill' => 'code-review-simplicity'], $reviewers['option_details']['simplicity']);
+        self::assertFalse($reviewers['option_details']['simulated-user']['requirable']);
+        self::assertNull($reviewers['option_details']['independent-verification']['skill']);
+        foreach (['error-handling', 'simplicity', 'type-safety'] as $lens) {
+            self::assertContains($lens, $required['options'], 'A shipped engineering lens may be required.');
+        }
 
         $recommended = $wizard->inspect(array_fill_keys(self::REVIEW_IDS, ['action' => 'recommended']));
         self::assertSame([], $recommended['changes'], 'The default budget and the presets are what an unconfigured project already runs.');

@@ -106,6 +106,8 @@ final class InitWizardInteractiveTest extends TestCase
         self::assertSame(['map.languages', 'map.paths', 'prompting.language', 'review.attention_every_changes_required', 'review.reviewers', 'review.required_reviewers', 'interaction.human_explanations', 'interaction.decision_presentation', 'git_actions.commit', 'git_actions.pull_request'], array_column($interactive['changes'], 'id'));
         self::assertStringContainsString('recommended: 3 (agent-loop default)', $stderr);
         self::assertStringContainsString('preset standard review stages: correctness-review, blindspot-review', $stderr);
+        self::assertStringContainsString("    simplicity: Review YAGNI, needless indirection, dead or duplicated logic.\n", $stderr, 'Each reviewer option shows its catalog focus.');
+        self::assertStringContainsString('    simulated-user (advisory, never required): ', $stderr);
         self::assertStringContainsString('or type a value (comma-separated, in order, or preset).', $stderr);
 
         [$replayExit, $replayStdout] = $this->wizard(['--interactive'], self::SCRIPT);
