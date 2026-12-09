@@ -287,6 +287,19 @@ final class ExecutionReviewerSelectionTest extends TestCase
         self::assertStringContainsString('Use the `code-review-type-safety` skill for this lens', $prompt);
     }
 
+    public function testATaskOverrideCanSelectAnEngineeringLens(): void
+    {
+        $this->bootstrap(null, 'standard', ['--reviewers', 'correctness,simplicity']);
+        self::assertSame([0, 0, 0, 0], $this->enterExits, $this->enterOutput);
+
+        $plan = (new ExecutionPlanStore($this->root))->load('SUB-1');
+        self::assertSame(['correctness', 'simplicity'], $plan->reviewers);
+        $stages = array_values(array_filter($plan->stages, static fn (ExecutionStage $stage): bool => $stage->id === 'simplicity-review'));
+        self::assertCount(1, $stages);
+        self::assertFalse($stages[0]->mayMutate);
+        self::assertSame(ExecutionContextPolicy::FRESH_REQUIRED, $stages[0]->contextPolicy);
+    }
+
     /** @return iterable<string, array{string, string}> */
     public static function engineeringLenses(): iterable
     {
@@ -337,7 +350,8 @@ final class ExecutionReviewerSelectionTest extends TestCase
         self::assertSame([], ReviewerCatalog::promptLines('builder'));
     }
 
-    private function bootstrap(?string $initJson, string $profile): void
+    /** @param list<string> $profileOptions */
+    private function bootstrap(?string $initJson, string $profile, array $profileOptions = []): void
     {
         $suffix = bin2hex(random_bytes(5));
         $this->root = sys_get_temp_dir() . '/agent-loop-reviewers-' . $suffix;
@@ -365,7 +379,7 @@ final class ExecutionReviewerSelectionTest extends TestCase
                     '--validation', 'php -l src/Foo.php', '--base-commit', $base,
                 ]),
                 (new WorkflowApproveCommand($this->root))->run(['SUB-1', '--revision', '1', '--by', 'approver']),
-                (new WorkflowExecutionProfileCommand($this->root))->run(['SUB-1', '--profile', $profile, '--by', 'approver']),
+                (new WorkflowExecutionProfileCommand($this->root))->run(['SUB-1', '--profile', $profile, ...$profileOptions, '--by', 'approver']),
                 (new HostFrontDoorCommand($this->root))->run('enter', ['SUB-1', '--format=json']),
             ];
         } finally {

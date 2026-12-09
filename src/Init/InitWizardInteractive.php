@@ -143,8 +143,9 @@ final readonly class InitWizardInteractive
         if (isset($question['option_details'])) {
             $text .= "  options:\n";
             foreach ($question['option_details'] as $id => $detail) {
-                // The first sentence of the catalog focus: enough to tell the lenses apart.
-                $text .= sprintf("    %s%s: %s\n", $id, $detail['requirable'] ? '' : ' (advisory, never required)', strtok($detail['focus'], '.') . '.');
+                // The first sentence of the catalog focus: enough to tell the lenses apart. A sentence ends at a period
+                // followed by whitespace, so a version number does not cut it short, nor does an abbreviation like `e.g.`.
+                $text .= sprintf("    %s%s: %s\n", $id, $detail['requirable'] ? '' : ' (advisory, never required)', self::firstSentence($detail['focus']));
             }
         } elseif (isset($question['options'])) {
             $text .= '  options:     ' . implode(', ', $question['options']) . "\n";
@@ -155,6 +156,12 @@ final readonly class InitWizardInteractive
         $text .= '  effect:      ' . $question['consequence'] . "\n";
 
         return $text . '  ' . self::hint($question) . "\n> ";
+    }
+
+    /** The text up to its first sentence end: a period followed by whitespace, not one closing an `x.y.` abbreviation. */
+    public static function firstSentence(string $text): string
+    {
+        return preg_split('/(?<=\.)(?<!\b\p{L}\.\p{L}\.)\s+/u', trim($text), 2)[0] ?? '';
     }
 
     /**

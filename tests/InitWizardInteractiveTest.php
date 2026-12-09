@@ -7,8 +7,10 @@ namespace voku\AgentLoop\Tests;
 use PHPUnit\Framework\TestCase;
 use RecursiveDirectoryIterator;
 use RecursiveIteratorIterator;
+use ReflectionMethod;
 use RuntimeException;
 use voku\AgentLoop\Init\InitWizardCommand;
+use voku\AgentLoop\Init\InitWizardInteractive;
 
 /**
  * The step protocol and the terminal flow walk the same question contract one question
@@ -84,6 +86,24 @@ final class InitWizardInteractiveTest extends TestCase
             }
             rmdir($path);
         }
+    }
+
+    public function testEnterKeepsACurrentValueSkipsAnUnsetOptionalChangeAndOtherwiseTakesTheRecommendation(): void
+    {
+        $enter = new ReflectionMethod(InitWizardInteractive::class, 'enterAction');
+        $question = static fn (array $effects): array => ['actions' => array_map(static fn (string $action, string $effect): array => ['action' => $action, 'effect' => $effect], array_keys($effects), $effects)];
+
+        self::assertSame('keep', $enter->invoke(null, $question(['keep' => 'No change.', 'recommended' => 'Changes x.', 'skip' => 'No change.'])), 'A current value is kept.');
+        self::assertSame('skip', $enter->invoke(null, $question(['recommended' => 'Changes x.', 'skip' => 'No change.'])), 'Nothing to keep and the recommendation would change something: an optional question is skipped.');
+        self::assertSame('recommended', $enter->invoke(null, $question(['recommended' => 'No change.', 'skip' => 'No change.'])), 'A recommendation that changes nothing is taken.');
+        self::assertSame('recommended', $enter->invoke(null, $question(['recommended' => 'Changes x.'])), 'A required question takes the recommendation.');
+    }
+
+    public function testAReviewerFocusIsShownUpToItsFirstSentence(): void
+    {
+        self::assertSame('Review e.g. retries in v1.2 code.', InitWizardInteractive::firstSentence('Review e.g. retries in v1.2 code. Record the rest as observations.'));
+        self::assertSame('No period', InitWizardInteractive::firstSentence('No period'));
+        self::assertSame('', InitWizardInteractive::firstSentence(''));
     }
 
     public function testInteractiveRunAsksInContractOrderAndMatchesTheEquivalentAnswersRun(): void

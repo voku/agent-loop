@@ -2029,6 +2029,10 @@ final readonly class HostFrontDoorCommand
         $format = $this->format($tokens);
         $maxLines = $this->positiveOption($tokens, 'max-lines', 120);
         $maxBytes = $this->positiveOption($tokens, 'max-bytes', 12000);
+        // The same floor as enter, checked before any Contract is created or approved.
+        if ($maxLines < 12 || $maxBytes < 512) {
+            throw new InvalidArgumentException('Context budgets require at least --max-lines=12 and --max-bytes=512.');
+        }
         $actor = OptionTokens::value($tokens, 'actor') ?? OptionTokens::value($tokens, 'by') ?? 'fast-path-preapproval';
         $recordedBy = WorkflowActorAttribution::recorder(OptionTokens::value($tokens, 'recorded-by'));
 

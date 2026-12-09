@@ -9,7 +9,13 @@
   - `workflow context` (and the context of `enter`) always carries one `Git actions:` line with the effective values and sources, and that project policy grants no execution authority: the pipeline's `commit_authority`, approval, CI and merge gates and workflow, host and user restrictions stay binding. A configured `permitted` is rendered as `not prohibited by project policy`, so the guidance never claims a permission nothing has determined. It is in the protected authority category, so a context budget never omits it and fails closed when it cannot hold it. An omittable legend line spells out each value and source. The JSON context adds `git_actions`.
   - Setup wizard schema version 7 appends `git_actions.commit`, `git_actions.push`, `git_actions.pull_request` and `git_actions.merge` with the effective value, source, options, recommendation and a per-key `manual_review` fragment; answers files of versions 1–6 stay readable. In the interactive flow, Enter skips an optional question whose recommendation would propose a change when there is no current value to keep.
   - `host_policy.publication`, the host deny rules it projects, `CommitAuthority` and the stage prompts are unchanged.
-  - Compatibility limitation: the protected line needs room. At the smallest budget `workflow context` and `enter` accept (`--max-lines=12 --max-bytes=512`), the context now fails closed with `Context budget cannot preserve protected projections; increase --max-lines/--max-bytes.` instead of rendering; before, it rendered with omissions. Raise the budget (640 bytes is enough for the fixtures in the test suite); the default budget (120 lines, 12000 bytes) is unaffected.
+  - Compatibility limitation: the protected line needs room. At the smallest budget `workflow context`, `enter` and `quick` accept (`--max-lines=12 --max-bytes=512`), the context now fails closed with `Context budget cannot preserve protected projections; increase --max-lines/--max-bytes.` instead of rendering; before, it rendered with omissions. Raise the budget (640 bytes is enough for the fixtures in the test suite); the default budget (120 lines, 12000 bytes) is unaffected.
+
+### Fixed
+
+- `quick` refuses `--max-lines` below 12 or `--max-bytes` below 512, as `enter` does, before it creates or approves a Contract; before, a tiny budget failed only after the Contract was approved and the Run prepared.
+- The interactive setup wizard shows a reviewer's focus up to its first sentence end without cutting at an abbreviation such as `e.g.` or a version number.
+- The interactive Enter rule of the setup wizard (keep; else skip an optional question whose recommendation would change something; else the recommendation) is documented in the key table and has a dedicated test.
 
 ## [0.21.24] - 2026-12-09
 
