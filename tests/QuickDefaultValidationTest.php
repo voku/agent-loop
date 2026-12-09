@@ -27,6 +27,15 @@ final class QuickDefaultValidationTest extends TestCase
         exec('rm -rf ' . escapeshellarg($this->root));
     }
 
+    public function testABudgetBelowTheEnterFloorIsRefusedBeforeAnyContractIsWritten(): void
+    {
+        $this->commit('{}');
+
+        $refusal = $this->quick('QUICK-BUDGET', 'src/Foo.php', ['--max-bytes=100']);
+        self::assertStringContainsString('Context budgets require at least --max-lines=12 and --max-bytes=512.', json_encode($refusal, JSON_THROW_ON_ERROR | JSON_UNESCAPED_SLASHES));
+        self::assertDirectoryDoesNotExist($this->root . '/.agent-loop/contracts/QUICK-BUDGET', 'Nothing is created or approved first.');
+    }
+
     public function testANonPhpFileGetsADiffCheckThatFailsOnAConflictMarker(): void
     {
         $base = $this->commit('{}');

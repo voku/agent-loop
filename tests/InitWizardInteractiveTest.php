@@ -7,8 +7,10 @@ namespace voku\AgentLoop\Tests;
 use PHPUnit\Framework\TestCase;
 use RecursiveDirectoryIterator;
 use RecursiveIteratorIterator;
+use ReflectionMethod;
 use RuntimeException;
 use voku\AgentLoop\Init\InitWizardCommand;
+use voku\AgentLoop\Init\InitWizardInteractive;
 
 /**
  * The step protocol and the terminal flow walk the same question contract one question
@@ -20,8 +22,13 @@ final class InitWizardInteractiveTest extends TestCase
 {
     private const array ENVIRONMENT = ['AGENT_LOOP_HOST_SESSION_ID', 'CLAUDE_CODE_SESSION_ID', 'AGENT_LOOP_INTERACTION_DIR'];
 
-    /** Line answers for the polyglot fixture, in contract order. */
-    private const string SCRIPT = "php,typescript\n\ns\ntest\nde\n\ns\n4\ncorrectness, security, blindspot\nsecurity\nalways\nhtml\n";
+    /** Line answers for the polyglot fixture up to the interaction questions, in contract order. */
+    private const string CORE_SCRIPT = "php,typescript\n\ns\ntest\nde\n\ns\n4\ncorrectness, security, blindspot\nsecurity\nalways\nhtml\n";
+
+    /** The git action answers: commit permitted, push kept (Enter), pull_request ask, merge kept (Enter). */
+    private const string GIT_SCRIPT = "permitted\n\nask\n\n";
+
+    private const string SCRIPT = self::CORE_SCRIPT . self::GIT_SCRIPT;
 
     /** The same answers as an answers document. */
     private const array EQUIVALENT = [
@@ -37,6 +44,10 @@ final class InitWizardInteractiveTest extends TestCase
         'review.required_reviewers' => ['security'],
         'interaction.human_explanations' => 'always',
         'interaction.decision_presentation' => 'html',
+        'git_actions.commit' => 'permitted',
+        'git_actions.push' => ['action' => 'keep'],
+        'git_actions.pull_request' => 'ask',
+        'git_actions.merge' => ['action' => 'keep'],
     ];
 
     private string $root;
@@ -77,6 +88,24 @@ final class InitWizardInteractiveTest extends TestCase
         }
     }
 
+    public function testEnterKeepsACurrentValueSkipsAnUnsetOptionalChangeAndOtherwiseTakesTheRecommendation(): void
+    {
+        $enter = new ReflectionMethod(InitWizardInteractive::class, 'enterAction');
+        $question = static fn (array $effects): array => ['actions' => array_map(static fn (string $action, string $effect): array => ['action' => $action, 'effect' => $effect], array_keys($effects), $effects)];
+
+        self::assertSame('keep', $enter->invoke(null, $question(['keep' => 'No change.', 'recommended' => 'Changes x.', 'skip' => 'No change.'])), 'A current value is kept.');
+        self::assertSame('skip', $enter->invoke(null, $question(['recommended' => 'Changes x.', 'skip' => 'No change.'])), 'Nothing to keep and the recommendation would change something: an optional question is skipped.');
+        self::assertSame('recommended', $enter->invoke(null, $question(['recommended' => 'No change.', 'skip' => 'No change.'])), 'A recommendation that changes nothing is taken.');
+        self::assertSame('recommended', $enter->invoke(null, $question(['recommended' => 'Changes x.'])), 'A required question takes the recommendation.');
+    }
+
+    public function testAReviewerFocusIsShownUpToItsFirstSentence(): void
+    {
+        self::assertSame('Review e.g. retries in v1.2 code.', InitWizardInteractive::firstSentence('Review e.g. retries in v1.2 code. Record the rest as observations.'));
+        self::assertSame('No period', InitWizardInteractive::firstSentence('No period'));
+        self::assertSame('', InitWizardInteractive::firstSentence(''));
+    }
+
     public function testInteractiveRunAsksInContractOrderAndMatchesTheEquivalentAnswersRun(): void
     {
         [$exit, $stdout, $stderr] = $this->wizard(['--interactive'], self::SCRIPT);
@@ -94,9 +123,11 @@ final class InitWizardInteractiveTest extends TestCase
             self::assertSame(InitWizardCommand::encode([$key => $answers[$key]]), InitWizardCommand::encode([$key => $interactive[$key]]), $key);
         }
         self::assertNull($interactive['step']);
-        self::assertSame(['map.languages', 'map.paths', 'prompting.language', 'review.attention_every_changes_required', 'review.reviewers', 'review.required_reviewers', 'interaction.human_explanations', 'interaction.decision_presentation'], array_column($interactive['changes'], 'id'));
+        self::assertSame(['map.languages', 'map.paths', 'prompting.language', 'review.attention_every_changes_required', 'review.reviewers', 'review.required_reviewers', 'interaction.human_explanations', 'interaction.decision_presentation', 'git_actions.commit', 'git_actions.pull_request'], array_column($interactive['changes'], 'id'));
         self::assertStringContainsString('recommended: 3 (agent-loop default)', $stderr);
         self::assertStringContainsString('preset standard review stages: correctness-review, blindspot-review', $stderr);
+        self::assertStringContainsString("    simplicity: Review YAGNI, needless indirection, dead or duplicated logic.\n", $stderr, 'Each reviewer option shows its catalog focus.');
+        self::assertStringContainsString('    simulated-user (advisory, never required): ', $stderr);
         self::assertStringContainsString('or type a value (comma-separated, in order, or preset).', $stderr);
 
         [$replayExit, $replayStdout] = $this->wizard(['--interactive'], self::SCRIPT);
@@ -129,8 +160,8 @@ final class InitWizardInteractiveTest extends TestCase
 
     public function testReviewAnswersAreTypedAsANumberPresetOrNone(): void
     {
-        $earlier = substr(self::SCRIPT, 0, -strlen("4\ncorrectness, security, blindspot\nsecurity\nalways\nhtml\n"));
-        [$exit, $stdout, $stderr] = $this->wizard(['--interactive'], $earlier . "three\n12\n5\npreset\nnone\n\n\n");
+        $earlier = substr(self::CORE_SCRIPT, 0, -strlen("4\ncorrectness, security, blindspot\nsecurity\nalways\nhtml\n"));
+        [$exit, $stdout, $stderr] = $this->wizard(['--interactive'], $earlier . "three\n12\n5\npreset\nnone\n\n\n" . self::GIT_SCRIPT);
 
         self::assertSame(0, $exit, $stderr);
         self::assertStringContainsString('review.attention_every_changes_required is invalid: REVIEW_POLICY_INVALID: review.attention_every_changes_required must be an integer from 1 to 10', $stderr);
@@ -146,9 +177,9 @@ final class InitWizardInteractiveTest extends TestCase
     {
         $config = json_encode(['review' => ['attention_every_changes_required' => 42, 'required_reviewers' => ['security']]], JSON_THROW_ON_ERROR);
         file_put_contents($this->root . '/.agent-loop/init.json', $config);
-        $earlier = substr(self::SCRIPT, 0, -strlen("4\ncorrectness, security, blindspot\nsecurity\nalways\nhtml\n"));
+        $earlier = substr(self::CORE_SCRIPT, 0, -strlen("4\ncorrectness, security, blindspot\nsecurity\nalways\nhtml\n"));
 
-        [$exit, $stdout, $stderr] = $this->wizard(['--interactive'], $earlier . "\n\n\n\nsecurity\n\n\n");
+        [$exit, $stdout, $stderr] = $this->wizard(['--interactive'], $earlier . "\n\n\n\nsecurity\n\n\n" . self::GIT_SCRIPT);
 
         self::assertSame(0, $exit, $stderr);
         self::assertStringContainsString('Type a value (comma-separated, or none). Required.', $stderr);
@@ -156,7 +187,7 @@ final class InitWizardInteractiveTest extends TestCase
         $result = json_decode($stdout, true, 512, JSON_THROW_ON_ERROR);
         self::assertSame(['security'], $result['answers']['review.required_reviewers']);
         // #1531: the replacement of an invalid section states the budget it writes, the default included.
-        self::assertSame(['review' => ['attention_every_changes_required' => 3, 'required_reviewers' => ['security']]], $result['changes'][count($result['changes']) - 1]['apply']['fragment']);
+        self::assertSame(['review' => ['attention_every_changes_required' => 3, 'required_reviewers' => ['security']]], array_slice(array_values(array_filter($result['changes'], static fn (array $change): bool => str_starts_with($change['id'], 'review.'))), -1)[0]['apply']['fragment']);
         self::assertSame($config, file_get_contents($this->root . '/.agent-loop/init.json'));
     }
 
@@ -176,13 +207,13 @@ final class InitWizardInteractiveTest extends TestCase
         $stdout = '';
         $stderr = '';
         try {
-            self::assertTrue($this->waitFor($pipes[2], $stderr, '[1/12] map.languages'));
+            self::assertTrue($this->waitFor($pipes[2], $stderr, '[1/16] map.languages'));
             foreach (explode("\n", substr(self::SCRIPT, 0, -1)) as $index => $line) {
                 // stdin stays open: the wizard must not need the next line to show the next question.
                 fwrite($pipes[0], $line . "\n");
                 fflush($pipes[0]);
-                if ($index < 11) {
-                    self::assertTrue($this->waitFor($pipes[2], $stderr, sprintf('[%d/12] %s', $index + 2, InitWizardCommand::QUESTION_IDS[$index + 1])), 'Prompt ' . ($index + 2) . ' did not appear: ' . $stderr);
+                if ($index < 15) {
+                    self::assertTrue($this->waitFor($pipes[2], $stderr, sprintf('[%d/16] %s', $index + 2, InitWizardCommand::QUESTION_IDS[$index + 1])), 'Prompt ' . ($index + 2) . ' did not appear: ' . $stderr);
                 }
             }
             self::assertTrue($this->waitFor($pipes[1], $stdout, '"answers_document"'), 'The result must not wait for the end of input.');
@@ -200,7 +231,7 @@ final class InitWizardInteractiveTest extends TestCase
 
         $first = $wizard->next([]);
         self::assertSame('map.languages', $first['step']['id']);
-        self::assertSame(['position' => 1, 'total' => 12, 'answered' => []], $first['progress']);
+        self::assertSame(['position' => 1, 'total' => 16, 'answered' => []], $first['progress']);
         self::assertSame(['recommended', 'change'], array_column($first['step']['actions'], 'action'), 'Nothing to keep yet, and a required question cannot be skipped.');
 
         $partial = ['map.languages' => ['php'], 'map.paths' => ['src']];
@@ -288,8 +319,8 @@ final class InitWizardInteractiveTest extends TestCase
 
     public function testInteractionQuestionsShareValidationAcrossNextAndInteractiveModes(): void
     {
-        $earlier = substr(self::SCRIPT, 0, -strlen("always\nhtml\n"));
-        [$exit, $stdout, $stderr] = $this->wizard(['--interactive'], $earlier . "sometimes\nnever\npdf\nhtml\n");
+        $earlier = substr(self::CORE_SCRIPT, 0, -strlen("always\nhtml\n"));
+        [$exit, $stdout, $stderr] = $this->wizard(['--interactive'], $earlier . "sometimes\nnever\npdf\nhtml\n" . self::GIT_SCRIPT);
 
         self::assertSame(0, $exit, $stderr);
         self::assertStringContainsString('interaction.human_explanations accepts only: ask, always, never.', $stderr);

@@ -11,7 +11,7 @@ vendor/bin/agent-loop setup wizard --format=json                                
 
 The wizard turns the existing [project-aware setup evidence](project-aware-init.md) into a versioned question contract. All four forms use the same questions, the same validation and the same result. It never writes a file, never runs a project script and never calls a model, so it is safe to run again at any time. The same evidence, answers, project config and user preferences give byte-identical output.
 
-## Question contract (`agent-loop.setup-wizard`, version 6)
+## Question contract (`agent-loop.setup-wizard`, version 7)
 
 Every run asks the core questions in this order. The two check questions and `agent_skills.optional` are asked only when their evidence exists; otherwise they appear under `skipped` with a reason and keep their position number.
 
@@ -29,14 +29,34 @@ Every run asks the core questions in this order. The two check questions and `ag
 | 10 | `review.required_reviewers` | project | `reviewer_set` (reviewer ids, `[]` for none) | always; optional unless the review section is invalid |
 | 11 | `interaction.human_explanations` | project | `single_choice` (`ask`, `always`, `never`) | always; optional |
 | 12 | `interaction.decision_presentation` | project | `single_choice` (`cli`, `html`) | always; optional |
+| 13 | `git_actions.commit` | project | `single_choice` (`denied`, `ask`, `permitted`) | always; optional |
+| 14 | `git_actions.push` | project | `single_choice` (`denied`, `ask`, `permitted`) | always; optional |
+| 15 | `git_actions.pull_request` | project | `single_choice` (`denied`, `ask`, `permitted`) | always; optional |
+| 16 | `git_actions.merge` | project | `single_choice` (`denied`, `ask`, `permitted`) | always; optional |
 
 Each question has `default` and `default_source` (the evidence the default comes from), plus `current` and `current_source` (what is in effect now and where it comes from). `allowed_actions` lists the answer actions the question accepts, in the order `keep`, `recommended`, `change`, `skip`: `keep` only with a current value, `recommended` unless the question is required and its default is empty, `change` always, and `skip` only for an optional question. Any other action is refused with the same message as before. The list says which actions exist, not whether a value or the resulting section is valid: a `change` value is still checked, and answers can still fail together (see [Review policy](#review-policy)). The `--next` step's `actions` are the same list with each action's value and effect. Check questions offer only script names that are actually declared, and default to none. `agent_skills.optional` offers the skills of the installed `voku/agent-skills` package minus the ones `install-assets` always projects (`FirstPartyPackageCatalog::AGENT_SKILLS_EXPORTS`); a new skill in a newer package release appears without a Loop change. It defaults to none, because every projected skill lands in each host session's skill list. A declared script name is not proof that the script is safe to run. `evidence_sha256` is the `init plan` evidence digest.
 
-Adding, removing or reordering a question, or changing what one means, requires a new schema version. Version 2 changed `personal.language` from the current host session's language to your default language for every session. Version 3 adds a reviewed `map.paths` fragment for `.agent-loop/init.json` when the selected scope differs from the current setting. Version 4 adds `agent_skills.optional`. Version 5 appends the three review questions. Version 6 appends the two interaction questions. Versions 1–5 remain readable. Conditional questions depend only on recorded evidence.
+Adding, removing or reordering a question, or changing what one means, requires a new schema version. Version 2 changed `personal.language` from the current host session's language to your default language for every session. Version 3 adds a reviewed `map.paths` fragment for `.agent-loop/init.json` when the selected scope differs from the current setting. Version 4 adds `agent_skills.optional`. Version 5 appends the three review questions. Version 6 appends the two interaction questions. Version 7 appends the four git action questions. Versions 1–6 remain readable. Conditional questions depend only on recorded evidence.
 
 ## Human interaction
 
 Choose when agents generate decision explanations (`ask`, `always`, or `never`) and the preferred presentation (`cli` or `html`). Defaults remain `ask` and `cli`. The wizard proposes only the changed leaf in `.agent-loop/init.json`, preserving sibling settings such as `interaction.control_plane`. Review and merge the fragment; the wizard itself writes nothing. See [decision explanations](../workflow/decision-explanations.md) and [prompting preferences](../prompting-preferences.md).
+
+## Git actions
+
+Choose, per action, whether agents may commit, push, open pull requests and merge in this project on their own: `denied` (do not), `ask` (ask the developer each time) or `permitted` (the project does not object). Each question shows the effective value as `effective`, and as `current` when it is a choice you can keep, with its source in `current_source`:
+
+| Effective value | Source | When |
+| --- | --- | --- |
+| the configured value | `.agent-loop/init.json` | `git_actions.<action>` is set to a valid value |
+| `denied` | `invalid_config` | the value, the `git_actions` section or `init.json` is malformed; never read as `permitted` |
+| `denied` | `host_policy.publication=projected` | push, pull_request and merge when not configured and agent-loop projects the publication deny rules (the default) |
+| `unset` | `host_policy.publication=host_managed` | push, pull_request and merge when not configured and the project manages publication rules itself |
+| `unset` | `agent-loop default` | commit when not configured |
+
+`unset` means no project preference; host and repository rules decide, as before. It is not an answer you can give. An action without a current choice recommends `ask`; in the interactive flow Enter then skips the question instead of proposing it, because taking that recommendation would change the project. An answer equal to the effective value proposes nothing.
+
+This is workflow guidance, not permission and not a security boundary. `workflow context` (and the context of `enter`) always carries the effective values and this precedence in one protected `Git actions:` line that a context budget never omits; a budget too small for it fails closed instead. **Compatibility limitation:** at the smallest budget `workflow context`, `enter` and `quick` accept (`--max-lines=12 --max-bytes=512`) the context can now fail with `Context budget cannot preserve protected projections; increase --max-lines/--max-bytes.` where it used to render with omissions; raise the budget (for example to 640 bytes). `quick` refuses a budget below that floor before it creates or approves a Contract; within the floor, a context failure after approval leaves the approved Contract in place. The default budget is unaffected. A configured `permitted` is rendered as `not prohibited by project policy`, and the line states that project policy grants no execution authority. `permitted` is only a project preference: an active pipeline's `commit_authority` denial (`pipeline status <task-id>`), Contract approval, CI and merge gates, and host, sandbox and user rules take precedence. The policy changes neither `host_policy.publication` nor the host rules it projects: a `permitted` push still meets those deny rules where the host enforces them, and the guidance line says so.
 
 ## Review policy
 
@@ -45,6 +65,7 @@ The review questions set the `review` section of `.agent-loop/init.json` describ
 - `review.attention_every_changes_required` recommends 3, the built-in default. On a project that sets no budget, answering 3 proposes nothing.
 - `review.reviewers` recommends `preset`, with `recommended_profile: standard`. `preset` means no `review.reviewers` key, so each profile keeps its own reviewers; `preset_review_stages` lists them (standard: `correctness-review`, `blindspot-review`). Any other answer is an ordered list from `options`, the reviewers agent-loop can execute.
 - `review.required_reviewers` defaults to none (`[]`). While one is set, manual is refused and a `review.reviewers` list must include it.
+- Both reviewer questions carry `option_details`: for each option id, in option order, the catalog `focus`, whether it is `requirable` (an advisory reviewer such as `simulated-user` is not) and its `skill` (`null` when none is named). The interactive form prints the first sentence of each focus. This is additive: option ids, answers and validation are unchanged, so it needs no new schema version.
 
 Answers are checked by the rules plan preparation applies: the budget is an integer from 1 to 10; reviewers are known, executable and listed once; a reviewer list is not empty. The section the answers produce is checked as a whole, so a `review.reviewers` list that leaves out an answered or already configured required reviewer fails. To drop both, remove the requirement first or in the same answers.
 
@@ -66,7 +87,7 @@ When the working-tree `review` section (or the whole file) is invalid, it stays 
 
 | Input | Meaning |
 | --- | --- |
-| Enter | keep the current value, or take the recommendation when there is nothing to keep |
+| Enter | keep the current value; with nothing to keep, skip an optional question whose recommendation would propose a change, otherwise take the recommendation |
 | `k` / `keep` | keep the current value |
 | `r` / `recommended` | take the evidence-backed recommendation |
 | `s` / `skip` | skip an optional question; nothing is proposed for it |
@@ -117,13 +138,14 @@ The wizard validates the answers file. An unknown question ID, an answer to a sk
 | `agent_skills.optional` | `manual_review`: the `{"agent_skills": [...]}` fragment. `install-assets` then projects the selected skills with owner `voku/agent-skills`; `setup host-status` reports `skills: missing` until it ran. An entry that is installed by default or not in the installed package is ignored and reported as `[INFO] setup config:` by `install-assets` and `sync-skills`, and under the question's `ignored`; it never blocks a governed Run, because a later Loop or agent-skills release can cause it without an edit. A malformed `agent_skills` value is a `[WARN]` like any other shape error. |
 | `review.*` | `manual_review` with `operation: replace_section` at `/review`: `fragment` is the complete new `review` section (unanswered keys keep their working-tree values), `remove` lists the pointers that must be deleted, and `instruction` says it in words. Merging the fragment is not enough when `remove` is not empty: after `preset`, the old `/review/reviewers` would otherwise stay in effect. When nothing is left, `fragment` is `null` and `remove` is `["/review"]`. Every changed review answer carries the same `apply`, plus `takes_effect`. |
 | `interaction.*` | `manual_review`: per-key fragment (`{"interaction": {"human_explanations": ...}}` or `{"interaction": {"decision_presentation": ...}}`) that updates only that leaf and preserves sibling `interaction` settings such as `control_plane`. When `init.json` or `interaction` itself is malformed, `apply` reports `prerequisite_required` until repaired. |
+| `git_actions.*` | `manual_review`: per-key fragment (`{"git_actions": {"push": "denied"}}`) at `/git_actions/<action>` that updates only that action and preserves every other setting. `before` is the effective value and `before_source` its source. When `init.json` or `git_actions` itself is malformed, `apply` reports `prerequisite_required` until repaired. |
 | `personal.language` | `supported`: `workflow interaction --default-language=…`, stored with the shared default in your own user state directory ([interaction preference](../workflow/interaction-preference.md)). Without a shared default mode, the route is `prerequisite_required`: it names the mode command, and the language command is under `then`. Without a known user state directory, the route is also `prerequisite_required`. |
 
 ## Editing the configuration by hand
 
 The wizard is optional. It only proposes changes, so you can make the same changes without it and without an LLM:
 
-- **Project settings** are the tracked file `.agent-loop/init.json`. Edit `map.languages`, `map.paths`, `prompting.language`, `review`, and `interaction` there directly, using the same keys and values the wizard's `map`, `review`, and `interaction` fragments and `setup apply` would write. Review and commit the file like any other change.
+- **Project settings** are the tracked file `.agent-loop/init.json`. Edit `map.languages`, `map.paths`, `prompting.language`, `review`, `interaction` and `git_actions` there directly, using the same keys and values the wizard's `map`, `review`, `interaction` and `git_actions` fragments and `setup apply` would write. Review and commit the file like any other change.
 - **Your personal default language** is not in the repository. Set it with `vendor/bin/agent-loop workflow interaction --default-language=<BCP47>`, which stores it in your user state directory.
 - **Validation checks** are not stored by the wizard at all. They are the `--validation` commands of each Contract (`workflow plan`).
 

@@ -206,7 +206,8 @@ final class ExecutionGatewayExecutionContractTest extends TestCase
         $this->expectException(RuntimeException::class);
         $this->expectExceptionMessage('refusing to present a partial L1');
 
-        (new WorkflowContextCommand($this->root))->build(self::TASK, 12, 512);
+        // 640 bytes: at 512 the protected Git actions line (#1656) already refuses before the L1 is reached.
+        (new WorkflowContextCommand($this->root))->build(self::TASK, 12, 640);
     }
 
     public function testExecutionBindingIsNullWithoutContract(): void
