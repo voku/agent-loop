@@ -1,0 +1,38 @@
+{
+    "id": "finding.2026-12-09.de2bed",
+    "task_id": "GH-345",
+    "session": "2026-12-09-gh-345-review-triage",
+    "created_at": "2026-12-09T10:58:02+00:00",
+    "created_by": "Claude Code session_01EXnDSBC8FbtT87wVHd27uf (Learning requested by Lars Moelleken)",
+    "scope": [],
+    "observation": "#680 (4c8f382d) removed the solution-premise check (CONTINUE/REPLAN/HUMAN_DECISION_REQUIRED, added for #345 in 42892f42) from the always-on discipline because its benchmark showed no benefit. Both benchmark tasks had correct premises, so the check's actual use case, repeated review findings driving an approach whose premise is wrong, was never exercised. A real consumer review loop later went through 5+ rounds (cache bypass, global cache generation, finally-invalidation, scope extension, race conditions) where the proportionate fix was a local guard; no premise check fired because it no longer existed.",
+    "evidence": [
+        {
+            "type": "commit",
+            "commit": "4c8f382d8f06cc6394fc227186fac0351d1bbaf1"
+        },
+        {
+            "type": "commit",
+            "commit": "42892f42"
+        },
+        {
+            "type": "issue_reference",
+            "issue": "voku/agent-loop#680"
+        },
+        {
+            "type": "issue_reference",
+            "issue": "voku/agent-loop#345"
+        },
+        {
+            "type": "file_reference",
+            "path": "src/Execution/ReviewTriageGuidance.php",
+            "line": 1
+        }
+    ],
+    "hypothesis": "A benchmark can only justify removing a function for the cases it covers; a null result on tasks that never trigger the function says nothing about its value where it is meant to act.",
+    "validated_conclusion": "Validated by the maintainer (2026-12-09): removing a function because of a benchmark that does not cover its actual use case is methodologically unjustified. Before removing guidance or a mechanism on benchmark evidence, check that the benchmark exercises the case the mechanism exists for; otherwise record the result as not covering it. The #345 premise check is restored as ReviewTriageGuidance, triggered deterministically from the second review round of a Run.",
+    "confidence": "high",
+    "validation_status": "validated",
+    "status": "validated",
+    "sensitivity": "internal"
+}

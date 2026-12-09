@@ -1,0 +1,60 @@
+<?php
+
+declare(strict_types=1);
+
+namespace voku\AgentLoop\Execution;
+
+/**
+ * The one source of the review-triage and solution-premise guidance (#345, restored after #680 removed it from the
+ * always-on discipline). Stage prompts render these lines; the review skills and reviewer subagents quote REVIEW
+ * verbatim, and ReviewTriageGuidanceTest keeps every copy identical.
+ *
+ * Nothing here is a phase, a questionnaire or a record: a reviewer triages a finding before deciding whether it
+ * blocks, and a repair stage checks its solution premise once review findings repeat.
+ */
+final class ReviewTriageGuidance
+{
+    /** How a reviewer decides whether a finding blocks. Free of outcome tokens, so skills can quote it unchanged. */
+    public const array REVIEW = [
+        'A finding is not an implementation order. Triage each finding against the approved Contract before you decide whether it blocks.',
+        'A finding blocks only when the candidate misses an approved goal or acceptance criterion, breaks a binding project or security rule, or when this diff introduces or worsens the defect. Name which one, with path:line evidence. A risk that existed before this diff still blocks when it breaks a binding requirement or security rule.',
+        'Every other finding is a non-blocking observation: for example a pre-existing risk, one outside the approved goal, or one no change here can fully remove (a form already open in a browser, a change made outside the system). Say what is known about how often it occurs and its impact, whether a change here can remove it, and the simplest local alternative.',
+        'Missing evidence is unknown, not a pass. When a fact that decides whether a finding blocks (how often it occurs, its business impact, the intended behaviour) is missing and the Contract does not settle it, ask the developer that one question instead of guessing.',
+        'Your analysis may cross module boundaries; a change you ask for must fit the approved change scope.',
+    ];
+
+    /** How REVIEW maps to the outcomes of a governed review stage. */
+    public const string REVIEW_STAGE_OUTCOMES = 'In this stage, a blocking finding is changes_required, a non-blocking observation is an entry of observations with pass, and a question for the developer is needs_clarification.';
+
+    /** Every repair stage that a review finding routed. */
+    public const string REPAIR = 'A review finding is not an implementation order. If it is not a defect against the approved Contract, dispute it: submit completed with a --summary rebuttal and at least one --artifact <current candidate file>, and a fresh review judges it. When concrete evidence already shows that a fix needs new infrastructure or more scope, or cannot remove the cause, check the solution premise below before you change the candidate.';
+
+    /** Lead of the premise check for the first review round of a Run. */
+    public const string PREMISE_CHECK_FIRST_ROUND = 'This repair answers the first review round of this Run. Check the premise now only when concrete evidence calls for it; from the second round on it is required.';
+
+    /** Lead of the premise check from PREMISE_CHECK_FROM_ROUND on; %d is the round. */
+    public const string PREMISE_CHECK_REPEATED_ROUND = 'This repair answers review round %d of this Run. Repeated review findings are evidence that the approach itself may be the problem: check its premise before you change the candidate again.';
+
+    /** The premise check of a repair stage that a review finding routed (#345). */
+    public const array PREMISE_CHECK = [
+        '1. Which approved outcome does the Contract require?',
+        '2. Which assumption of the current approach makes each new fix necessary?',
+        '3. Does the evidence (how often the problem occurs, its impact, whether a change here can remove it) still support that assumption?',
+        '4. Is there a materially simpler route to the same approved outcome within the approved scope?',
+        'Then choose one: continue fixing; replan to the simpler route within the approved scope and remove what it no longer needs; dispute a finding that is not a defect against the Contract, as above; or return needs_clarification when the better route would change the goal, the acceptance criteria or the scope.',
+        'Do not widen the scope or add infrastructure only to keep the current approach viable. This check is not a new phase and needs no separate record: state your choice and its reason in your summary.',
+    ];
+
+    /** The review round of a Run from which a repair stage always gets the premise check. */
+    public const int PREMISE_CHECK_FROM_ROUND = 2;
+
+    /** Bytes of a review summary's first line shown per round in the review history; never an LLM summary. */
+    public const int HISTORY_EXCERPT_BYTES = 240;
+
+    /** Most recent review rounds shown in the review history. */
+    public const int HISTORY_MAX_ROUNDS = 10;
+
+    private function __construct()
+    {
+    }
+}

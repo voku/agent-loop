@@ -15,6 +15,7 @@ use voku\AgentLoop\Execution\ExecutionPlanStore;
 use voku\AgentLoop\Execution\ExecutionStage;
 use voku\AgentLoop\Execution\ExecutionState;
 use voku\AgentLoop\Execution\ExecutionStateStore;
+use voku\AgentLoop\Execution\ReviewTriageGuidance;
 use voku\AgentLoop\Execution\StageResult;
 use voku\AgentLoop\Tests\Support\VerifyStageRunFixture;
 use voku\AgentLoop\Workflow\HostFrontDoorCommand;
@@ -95,7 +96,8 @@ final class ExecutionRepairFindingProjectionTest extends TestCase
         $finding = $this->finding($prompt);
         self::assertSame('blindspot-review', $finding['review_stage']);
         self::assertSame('Blind spot: Foo::$x leaks state.', $finding['summary']);
-        self::assertStringNotContainsString('Foo::$x is unused', $prompt);
+        self::assertStringNotContainsString('Foo::$x is unused', self::withoutReviewHistory($prompt));
+        self::assertSame(['correctness-review', 'blindspot-review'], array_column(self::reviewHistory($prompt), 'review_stage'));
     }
 
     public function testAnOlderReviewAttemptOnTheIdenticalCandidateNeverReappears(): void
@@ -120,8 +122,9 @@ final class ExecutionRepairFindingProjectionTest extends TestCase
         $finding = $this->finding($prompt);
         self::assertSame($requests[1]->result->submissionId, $finding['submission_id']);
         self::assertSame(2, $finding['review_attempt']);
-        self::assertStringNotContainsString('OLD: Foo', $prompt);
+        self::assertStringNotContainsString('OLD: Foo', self::withoutReviewHistory($prompt));
         self::assertStringNotContainsString($requests[0]->result->submissionId, $prompt);
+        self::assertSame([1, 2], array_column(self::reviewHistory($prompt), 'review_attempt'), 'The history names rounds, not submissions.');
     }
 
     public function testAStaleFindingIsAbsentOnceTheRepairChangedTheCandidateAndValidationFailed(): void
@@ -188,8 +191,11 @@ final class ExecutionRepairFindingProjectionTest extends TestCase
             'summary' => 'ROUND-3: Foo needs a change.',
             'summary_truncated' => false,
         ], $this->ruledFinding($prompt));
-        self::assertStringNotContainsString('ROUND-1', $prompt);
-        self::assertStringNotContainsString('ROUND-2', $prompt);
+        // Earlier rounds appear only as the compact review history, never as the finding the repair answers (#345).
+        self::assertStringNotContainsString('ROUND-1', self::withoutReviewHistory($prompt));
+        self::assertStringNotContainsString('ROUND-2', self::withoutReviewHistory($prompt));
+        self::assertSame(['ROUND-1: Foo needs a change.', 'ROUND-2: Foo needs a change.', 'ROUND-3: Foo needs a change.'], array_column(self::reviewHistory($prompt), 'summary_excerpt'));
+        self::assertStringContainsString(sprintf(ReviewTriageGuidance::PREMISE_CHECK_REPEATED_ROUND, ExecutionStateStore::MAX_REVIEW_ROUNDS), $prompt);
 
         // The target review after the resume is read-only and gets no finding block.
         $this->build(9);
@@ -197,6 +203,85 @@ final class ExecutionRepairFindingProjectionTest extends TestCase
         $review = (new ExecutionGateway($this->root))->prepareStage('SUB-1', 'review')->prompt;
         self::assertStringNotContainsString(self::RULED_HEADING, $review);
         self::assertStringNotContainsString(self::HEADING, $review);
+    }
+
+    public function testAReviewStageTriagesFindingsAndTheFirstBuildGetsNoRepairGuidance(): void
+    {
+        $this->setUpRun('surgical');
+        $build = (new ExecutionGateway($this->root))->prepareStage('SUB-1', 'build')->prompt;
+        self::assertStringNotContainsString(ReviewTriageGuidance::REPAIR, $build);
+        self::assertStringNotContainsString('# Solution premise check', $build);
+
+        $this->build(1);
+        $review = (new ExecutionGateway($this->root))->prepareStage('SUB-1', 'review')->prompt;
+        foreach ([...ReviewTriageGuidance::REVIEW, ReviewTriageGuidance::REVIEW_STAGE_OUTCOMES] as $line) {
+            self::assertStringContainsString($line . "\n", $review);
+        }
+        self::assertStringNotContainsString('# Solution premise check', $review, 'A read-only review never gets the repair guidance.');
+    }
+
+    public function testTheFirstReviewRoundGivesTheRepairTheTriageRuleButNoHistory(): void
+    {
+        $this->setUpRun('surgical');
+        $this->build(1);
+        $this->ok(['--outcome', 'changes_required', '--artifact', 'src/Foo.php', '--summary', 'Foo::$x must not be public.', '--context-id', 'ctx:review-1']);
+
+        $prompt = (new ExecutionGateway($this->root))->prepareStage('SUB-1', 'build')->prompt;
+        self::assertStringContainsString("# Review triage for this repair\n" . ReviewTriageGuidance::REPAIR . "\n", $prompt);
+        self::assertStringContainsString("# Solution premise check\n" . ReviewTriageGuidance::PREMISE_CHECK_FIRST_ROUND . "\n" . implode("\n", ReviewTriageGuidance::PREMISE_CHECK) . "\n", $prompt);
+        self::assertStringNotContainsString('<review-history-jsonl>', $prompt, 'One round is no history.');
+        self::assertLessThan(strpos($prompt, '# Review triage for this repair'), strpos($prompt, self::HEADING), 'The triage follows the finding it is about.');
+    }
+
+    public function testFromTheSecondRoundTheRepairSeesEveryRoundAndMustCheckItsPremise(): void
+    {
+        $this->setUpRun('surgical');
+        $this->build(1);
+        $this->ok(['--outcome', 'changes_required', '--artifact', 'src/Foo.php', '--summary', "Add a cache bypass for renamed rows.\nDetails: the select list is cached.", '--context-id', 'ctx:review-1']);
+        $first = $this->state()->candidateRevision;
+        $this->build(2);
+        $this->ok(['--outcome', 'changes_required', '--artifact', 'src/Foo.php', '--summary', str_repeat('Full scans on unknown names are expensive. ', 10), '--context-id', 'ctx:review-2']);
+        $second = $this->state()->candidateRevision;
+
+        $prompt = (new ExecutionGateway($this->root))->prepareStage('SUB-1', 'build')->prompt;
+        self::assertStringContainsString("# Solution premise check\n" . sprintf(ReviewTriageGuidance::PREMISE_CHECK_REPEATED_ROUND, 2) . "\n", $prompt);
+        $history = self::reviewHistory($prompt);
+        self::assertSame([
+            'round' => 1,
+            'review_stage' => 'review',
+            'review_attempt' => 1,
+            'contract_revision' => 1,
+            'candidate_revision' => substr($first, 0, 12),
+            'summary_excerpt' => 'Add a cache bypass for renamed rows.',
+            'excerpt_truncated' => true,
+        ], $history[0], 'Only the first line, never rewritten.');
+        self::assertSame(2, $history[1]['round']);
+        self::assertSame(substr($second, 0, 12), $history[1]['candidate_revision']);
+        self::assertSame(ReviewTriageGuidance::HISTORY_EXCERPT_BYTES, strlen($history[1]['summary_excerpt']));
+        self::assertTrue($history[1]['excerpt_truncated']);
+        self::assertStringNotContainsString('Earlier rounds not shown', $prompt);
+
+        // The newest round is still the finding the repair answers, unchanged.
+        self::assertSame(trim(str_repeat('Full scans on unknown names are expensive. ', 10)), $this->finding($prompt)['summary']);
+    }
+
+    public function testTheReviewHistoryShowsOnlyTheMostRecentRounds(): void
+    {
+        $this->setUpRun('surgical');
+        $this->build(1);
+        $this->ok(['--outcome', 'changes_required', '--artifact', 'src/Foo.php', '--summary', 'Round finding.', '--context-id', 'ctx:review-1']);
+        $result = $this->lastAccepted($this->state())->result;
+        $rounds = [];
+        for ($round = 1; $round <= ReviewTriageGuidance::HISTORY_MAX_ROUNDS + 2; ++$round) {
+            $rounds[] = new StageResult($result->submissionId, $result->taskId, $result->runId, $result->contractRevision, $result->executionPlanDigest, $result->stageId, $round, $result->outcome, $result->candidateRevision, $result->artifactReferences, $result->validationReferences, 'Round ' . $round . '.');
+        }
+
+        $text = (string) (new ReflectionMethod(ExecutionGateway::class, 'reviewHistory'))->invoke(null, $rounds);
+        self::assertStringContainsString("Earlier rounds not shown: 2.\n", $text);
+        $history = self::reviewHistory($text);
+        self::assertCount(ReviewTriageGuidance::HISTORY_MAX_ROUNDS, $history);
+        self::assertSame([3, 'Round 3.'], [$history[0]['round'], $history[0]['summary_excerpt']]);
+        self::assertSame(ReviewTriageGuidance::HISTORY_MAX_ROUNDS + 2, $history[ReviewTriageGuidance::HISTORY_MAX_ROUNDS - 1]['round']);
     }
 
     public function testAHumanResolvedValidationAttentionAddsNoReviewFinding(): void
@@ -322,6 +407,21 @@ final class ExecutionRepairFindingProjectionTest extends TestCase
     private static function escapedLength(string $summary): int
     {
         return strlen(json_encode($summary, JSON_UNESCAPED_SLASHES | JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT | JSON_THROW_ON_ERROR)) - 2;
+    }
+
+    private static function withoutReviewHistory(string $prompt): string
+    {
+        return (string) preg_replace('~<review-history-jsonl>\n.*?\n</review-history-jsonl>\n~s', '', $prompt);
+    }
+
+    /** @return list<array<string, mixed>> */
+    private static function reviewHistory(string $prompt): array
+    {
+        if (preg_match('~<review-history-jsonl>\n(.*?)\n</review-history-jsonl>\n~s', $prompt, $match) !== 1) {
+            self::fail('No review history in: ' . $prompt);
+        }
+
+        return array_map(static fn (string $line): array => json_decode($line, true, 512, JSON_THROW_ON_ERROR), explode("\n", $match[1]));
     }
 
     /** @return array<string, mixed> */
