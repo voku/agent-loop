@@ -205,7 +205,7 @@ final readonly class WorkflowInterviewCommand
 
     /**
      * @param array{state: string, policy: string, policy_warnings: list<string>, interview: ?ContractInterview} $gate
-     * @param array{documented_rules: array{passages: list<array{ref: string, text: string, matched: list<string>}>}, source_rule_hints: array<string, mixed>, gaps: list<array{code: string, message: string}>, guidance: string}|null $evidence
+     * @param array{documented_rules: array{passages: list<array{ref: string, text: string, matched: list<string>}>}, gaps: list<array{code: string, message: string}>, guidance: string}|null $evidence
      */
     private function text(string $taskId, ?string $recorded, TaskContract $contract, array $gate, ?array $evidence, string $nextAction): string
     {
@@ -248,12 +248,6 @@ final readonly class WorkflowInterviewCommand
             foreach ($evidence['documented_rules']['passages'] as $passage) {
                 $lines[] = '  ' . $passage['ref'] . ' ' . $passage['text'];
             }
-            $rules = $evidence['source_rule_hints']['rules'] ?? null;
-            foreach (is_array($rules) ? $rules : [] as $rule) {
-                if (is_array($rule) && is_string($rule['rule_id'] ?? null)) {
-                    $lines[] = '  rule:' . $rule['rule_id'];
-                }
-            }
             $lines[] = '  ' . $evidence['guidance'];
         }
         $lines[] = 'Next action: ' . $nextAction;
@@ -271,6 +265,6 @@ final readonly class WorkflowInterviewCommand
 
     private static function questionsFileFormat(): string
     {
-        return 'The questions file is JSON: {"questions": [{"question": "<one decision to ask>", "why": "<why the evidence leaves it open>", "evidence": ["<path:line | gap:<code> | rule:<id> | scope path>", ...]}, ...]}.';
+        return 'The questions file is JSON: {"questions": [{"question": "<one decision to ask>", "why": "<why the evidence leaves it open>", "evidence": ["<path:line | gap:<code> | scope path>", ...]}, ...]}.';
     }
 }

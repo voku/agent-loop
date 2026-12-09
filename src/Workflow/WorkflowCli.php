@@ -89,7 +89,7 @@ Usage:
 Commands:
   plan               Create or revise a durable candidate Contract, including explicit required acceptance outcomes when supplied. PLAN creates no Session and no Run. After a rejection (not a change request) a revision needs --replan-rejected with that exact revision: a human's decision to re-plan.
   approve            Approve the exact Contract revision only; deterministic Run/Session/Recall preparation belongs to `agent-loop enter`.
-  interview          The developer interview round of a candidate Contract (opt-in: contract.interview = required). Shows the evidence pack (Contract gaps, rule-document passages, itp-context rule ids, Map/Search leads); --questions-file records the agent's evidence-grounded questions; --answer/--waive record a named human's answer or waiver. While required, approve waits until every question is answered or waived.
+  interview          The developer interview round of a candidate Contract (opt-in: contract.interview = required). Shows the evidence pack (Contract gaps, rule-document passages, Map/Search leads); --questions-file records the agent's evidence-grounded questions; --answer/--waive record a named human's answer or waiver. While required, approve waits until every question is answered or waived.
   execution-profile  Select an execution topology before Run creation; standard independent review is the default, manual is opt-in.
   attention          Resolve pending human-owned execution Attention through an explicit actor-owned workflow transition; runner-facing APIs cannot manufacture this authority.
   contract           Persist the project-specific L1 execution contract, or an explicit BLOCKED/REJECTED result.

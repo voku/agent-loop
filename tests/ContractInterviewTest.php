@@ -217,7 +217,7 @@ final class ContractInterviewTest extends TestCase
         self::assertContains('no_acceptance_criteria', $gaps);
         self::assertContains('no_non_goals', $gaps);
         self::assertNotContains('scope_not_documented', $gaps, 'MEMORY.md documents the billing scope');
-        self::assertSame('itp-context', $pack['source_rule_hints']['owner']);
+        self::assertArrayNotHasKey('source_rule_hints', $pack, 'itp-context is a development dependency, not a run-time owner API');
 
         [$exit, $output] = $this->cli(['interview', self::TASK, '--format=json']);
         self::assertSame(0, $exit, $output);

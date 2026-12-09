@@ -260,8 +260,10 @@ final readonly class WorkflowPlanCommand
         }
         if (
             $contract->status === TaskContract::CANDIDATE
-            && $this->taskValidityDecision($taskId->value, $contract) === null
+            // The interview check reads only the committed policy and the interview record; the task-validity check
+            // projects the Run manifest, so it runs only for a project that requires the round.
             && (new ContractInterviewGate($this->rootPath))->refusal($contract) !== null
+            && $this->taskValidityDecision($taskId->value, $contract) === null
         ) {
             return $this->renderInterviewRound($taskId->value, $contract, $action, $warnings, $planNotes, $options['format']);
         }

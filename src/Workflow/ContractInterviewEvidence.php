@@ -5,7 +5,6 @@ declare(strict_types=1);
 namespace voku\AgentLoop\Workflow;
 
 use FilesystemIterator;
-use ItpContext\Service\SourceRuleHintProjector;
 use RecursiveDirectoryIterator;
 use RecursiveIteratorIterator;
 use SplFileInfo;
@@ -15,8 +14,9 @@ use SplFileInfo;
  *
  * It gathers what the repository already says about the candidate Contract: the Contract's own gaps, passages of
  * the project's rule documents (MEMORY.md, AGENTS.md, ADRs; `contract.interview_context`) that mention the scope
- * or goal, the itp-context rule ids attached to the scope's PHP sources, and the bounded Map/Search leads for the
- * goal. A gap is a reason to ask, never an answer: the pack holds no authority and decides nothing.
+ * or goal, and the bounded Map/Search leads for the goal. Every source is language-neutral: source-attached rule
+ * ids (itp-context) are not part of it, because itp-context is a development dependency of Loop, not an owner API
+ * it may call at run time. A gap is a reason to ask, never an answer: the pack holds no authority and decides nothing.
  */
 final readonly class ContractInterviewEvidence
 {
@@ -46,7 +46,6 @@ final readonly class ContractInterviewEvidence
      *     contract: array<string, mixed>,
      *     search_terms: list<string>,
      *     documented_rules: array{searched: list<string>, missing: list<string>, passages: list<array{ref: string, text: string, matched: list<string>}>, omitted_passages: int, omitted_documents: int},
-     *     source_rule_hints: array<string, mixed>,
      *     discovery: array<string, mixed>,
      *     gaps: list<array{code: string, message: string}>,
      *     guidance: string
@@ -56,7 +55,6 @@ final readonly class ContractInterviewEvidence
     {
         $terms = $this->terms($contract);
         $documents = $this->documentedRules($contextPaths, $terms);
-        $ruleHints = $this->sourceRuleHints($contract->scope);
         $discovery = (new WorkflowPrePlanDiscoveryProjector($this->rootPath))->project($contract->goal);
 
         return [
@@ -73,11 +71,10 @@ final readonly class ContractInterviewEvidence
             ],
             'search_terms' => $terms,
             'documented_rules' => $documents,
-            'source_rule_hints' => $ruleHints,
             'discovery' => $discovery,
-            'gaps' => $this->gaps($contract, $documents, $ruleHints),
+            'gaps' => $this->gaps($contract, $documents),
             'guidance' => 'Ask the developer about the business rules this work depends on that the code and these documents do not state, '
-                . 'one decision per question, each naming the evidence it rests on (a path:line, gap:<code>, rule:<id> or scope path). '
+                . 'one decision per question, each naming the evidence it rests on (a path:line, gap:<code> or scope path). '
                 . 'Do not answer a question yourself, and do not ask what the evidence already settles.',
         ];
     }
@@ -187,32 +184,11 @@ final readonly class ContractInterviewEvidence
     }
 
     /**
-     * The itp-context rule ids attached to the scope's PHP sources: syntax only, never resolved or autoloaded.
-     *
-     * @param list<string> $scope
-     *
-     * @return array<string, mixed>
-     */
-    private function sourceRuleHints(array $scope): array
-    {
-        $paths = array_values(array_filter($scope, static fn (string $path): bool => str_ends_with(strtolower($path), '.php')));
-        if ($paths === []) {
-            return ['owner' => 'itp-context', 'status' => 'abstained', 'authority' => 'none', 'reason' => 'no_php_scope'];
-        }
-        if (!class_exists(SourceRuleHintProjector::class)) {
-            return ['owner' => 'itp-context', 'status' => 'abstained', 'authority' => 'none', 'reason' => 'itp_context_unavailable'];
-        }
-
-        return (new SourceRuleHintProjector($this->rootPath))->project($paths);
-    }
-
-    /**
      * @param array{searched: list<string>, missing: list<string>, passages: list<array{ref: string, text: string, matched: list<string>}>, omitted_passages: int, omitted_documents: int} $documents
-     * @param array<string, mixed> $ruleHints
      *
      * @return list<array{code: string, message: string}>
      */
-    private function gaps(TaskContract $contract, array $documents, array $ruleHints): array
+    private function gaps(TaskContract $contract, array $documents): array
     {
         $gaps = [];
         if ($contract->acceptanceCriteria === []) {
@@ -225,9 +201,6 @@ final readonly class ContractInterviewEvidence
             $gaps[] = ['code' => 'no_rule_documents', 'message' => 'None of the interview context documents exists, so no written business rule was found for this work.'];
         } elseif ($documents['passages'] === []) {
             $gaps[] = ['code' => 'scope_not_documented', 'message' => 'No passage of the searched rule documents mentions the scope or the goal: its business rules may live only in people\'s heads.'];
-        }
-        if (($ruleHints['status'] ?? null) !== 'ready' && ($ruleHints['reason'] ?? null) === 'no_rules_in_inspected_files') {
-            $gaps[] = ['code' => 'no_source_rules', 'message' => 'The scope\'s PHP sources carry no itp-context rule attribute.'];
         }
 
         return $gaps;

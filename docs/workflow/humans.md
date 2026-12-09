@@ -32,7 +32,6 @@ While it is required, the agent first reads the evidence pack from `agent-loop w
 
 - the Contract's gaps;
 - passages of `MEMORY.md`, `AGENTS.md` and the ADRs under `docs/adr` and `docs/decisions` that mention the scope or the goal (`contract.interview_context` changes this list);
-- the itp-context rule ids attached to the scope's PHP sources;
 - the bounded Map/Search leads.
 
 The agent records the questions this evidence leaves open, each naming the evidence it rests on. You then get one `contract_interview` card per open question. On each card you can:

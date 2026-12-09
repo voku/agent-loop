@@ -21,7 +21,7 @@ final readonly class ContractInterviewQuestion
 
     /**
      * @param list<string> $evidence references into the evidence pack (`MEMORY.md:12`, `gap:no_acceptance_criteria`,
-     *                               `rule:<id>`, a scope path): what made the agent ask, not proof of an answer
+     *                               a scope path): what made the agent ask, not proof of an answer
      */
     public function __construct(
         public string $id,
@@ -186,7 +186,7 @@ final readonly class ContractInterviewQuestion
         }
         $refs = array_values(array_unique($refs));
         if ($refs === []) {
-            throw new RuntimeException('Each interview question must name the evidence it rests on (a path:line, gap:<code>, rule:<id> or scope path).');
+            throw new RuntimeException('Each interview question must name the evidence it rests on (a path:line, gap:<code> or scope path).');
         }
         if (count($refs) > self::MAX_EVIDENCE) {
             throw new RuntimeException(sprintf('An interview question names at most %d evidence references.', self::MAX_EVIDENCE));
