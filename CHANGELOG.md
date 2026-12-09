@@ -2,7 +2,7 @@
 
 ### Changed
 
-- `workflow learn` records the Learning decision through `WorkflowLearningRecorder`, the same writer as `finish` (#1483). Like `finish`, it now needs a named human's acknowledgement of the exact current review report first; the refusal prints the `finish --reviewed-report-sha256 <sha256> --by <named-human>` command with the current identity. A PHPStan rule (`OnlyLearningRecorderWritesLearningDecisionsRule`) reports any other production class that calls agent-learning's `RunLearningDecisionStore::record()`.
+- `workflow learn` records the Learning decision through `WorkflowLearningRecorder`, the same writer as `finish` (#1483), so task validity and Finding lineage are checked in one place. Unlike `finish`, it still needs no review acknowledgement: it may decide from failed validation or review evidence, and only ok/warn reports can be acknowledged. A PHPStan rule (`OnlyLearningRecorderWritesLearningDecisionsRule`) reports any other production class that calls agent-learning's `RunLearningDecisionStore::record()`.
 
 ### Fixed
 

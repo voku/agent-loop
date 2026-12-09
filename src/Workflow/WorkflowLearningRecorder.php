@@ -69,6 +69,8 @@ final readonly class WorkflowLearningRecorder
     /**
      * @param list<FinishFindingInput> $findingInputs
      * @param list<string> $findingIds
+     * @param bool $workflowLearn the `workflow learn` caller: its own refusal wording, and no review acknowledgement,
+     *                            because it may decide from failed evidence that cannot be acknowledged
      */
     public function record(
         GovernedRun $run,
@@ -106,17 +108,19 @@ final readonly class WorkflowLearningRecorder
             throw new RuntimeException('Finish learning disposition requires current validation and review evidence.');
         }
 
-        $acknowledgement = (new ReviewAcknowledgementStore($this->rootPath))->find($run->taskId);
-        if (
-            $acknowledgement === null
-            || $acknowledgement->runId !== $run->runId
-            || $acknowledgement->contractRevision !== $contract->revision
-            || !hash_equals($acknowledgement->implementationSnapshot, $boundary->implementation->digest)
-            || !hash_equals($acknowledgement->reportSha256, $reviewSha256)
-        ) {
-            throw new RuntimeException($workflowLearn
-                ? sprintf('workflow learn requires acknowledgement of the exact current review report first: agent-loop finish %s --reviewed-report-sha256 %s --by <named-human>.', $run->taskId, $reviewSha256)
-                : 'Finish learning disposition requires acknowledgement of the exact current review report.');
+        // workflow learn may decide from failed validation or review evidence, which no one can acknowledge
+        // (only ok/warn reports are acknowledgeable), so it never needed the acknowledgement (#1483 decision).
+        if (!$workflowLearn) {
+            $acknowledgement = (new ReviewAcknowledgementStore($this->rootPath))->find($run->taskId);
+            if (
+                $acknowledgement === null
+                || $acknowledgement->runId !== $run->runId
+                || $acknowledgement->contractRevision !== $contract->revision
+                || !hash_equals($acknowledgement->implementationSnapshot, $boundary->implementation->digest)
+                || !hash_equals($acknowledgement->reportSha256, $reviewSha256)
+            ) {
+                throw new RuntimeException('Finish learning disposition requires acknowledgement of the exact current review report.');
+            }
         }
 
         $learningRoot = WorkflowLearningRoot::forRun($this->rootPath, $run);
