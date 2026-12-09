@@ -1,5 +1,13 @@
 ## [Unreleased]
 
+### Fixed
+
+- A developer-interview answer binds only where the approved Contract states it (#1649). The approval card, the interview card and `workflow context` said the answers were "bound to the Contract". They now say that only what the approved Contract states binds.
+  - When a human answered an agent question, the approval card adds an `unknown` entry: nothing checks that the goal, scope or acceptance criteria state each answer. An answer the Contract leaves out stays non-binding and does not reach execution or review; request changes to adopt one.
+  - The `agent-loop-workflow` skill tells the agent to name each consequential answer the proposed Contract does not state before it presents the approval card, as advice. There is no new approval step, disposition record or Recall input.
+  - `tests/InterviewDecisionHandoffTest.php` runs the real Recall compiler end to end. An answer adopted as an acceptance criterion of a revised revision reaches the compiled briefing, the runner prompt and the blind-spot review prompt, and the Run binds the approved revision and its exact bytes. An answer the approved revision does not adopt, a waiver, an agent response and a superseded answer reach none of them. Scope is unchanged by the interview, and the record refuses every write once the revision is approved.
+  - The Run does not snapshot `interview.json`. Nothing in the execution or review context reads it; it reaches them only through the approved Contract, which the Run snapshots. Each entry keeps the revision it was given on, so the record of an earlier revision stays readable.
+
 ### Added
 
 - Developer interview round before Contract approval, opt-in per project. Set `contract.interview` to `required` in `.agent-loop/init.json` (default `off`). It is read as committed at the Contract base commit, so a working-tree edit cannot switch it off; an unknown value fails closed to `required`. While it is required:

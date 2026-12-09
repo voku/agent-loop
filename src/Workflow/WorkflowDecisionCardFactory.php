@@ -120,6 +120,7 @@ final readonly class WorkflowDecisionCardFactory
         $validation['planned'] = $contract->validation;
         // The review policy the execution plan will freeze for this revision, so approving it is a visible choice.
         $reviewPolicy = (new InitReviewPolicySettings($this->rootPath))->effective($contract->baseCommit);
+        $developerInterview = $this->developerInterview($contract);
 
         return new WorkflowDecisionCard(
             'contract_approval',
@@ -142,7 +143,7 @@ final readonly class WorkflowDecisionCardFactory
                 'focused_test_paths' => $this->focusedTestPaths($presentation),
                 'validation_guidance' => (new ContractValidationGuidance($this->rootPath))->evaluate($contract->validation, $contract->baseCommit),
                 'review_budget' => $reviewPolicy,
-            ] + $this->validationPolicy($contract) + ($contract->surfaces === [] ? [] : ['surfaces' => $contract->surfaces]) + $this->developerInterview($contract),
+            ] + $this->validationPolicy($contract) + ($contract->surfaces === [] ? [] : ['surfaces' => $contract->surfaces]) + $developerInterview,
             $whyNow,
             $contract->scope,
             $contract->nonGoals,
@@ -170,7 +171,7 @@ final readonly class WorkflowDecisionCardFactory
             ), $this->t(
                 'Current behavior: no independently recorded baseline observation; behavior anchors are Contract declarations.',
                 'Aktuelles Verhalten: keine separat erfasste Baseline-Beobachtung; Verhaltensanker sind Contract-Angaben.',
-            ), ...$this->translationGap()],
+            ), ...$this->unadoptedAnswerNotice($developerInterview), ...$this->translationGap()],
             $this->proposedOutcomes($presentation),
             ...$this->decisionFrame('contract_approval', $contract->taskId, $contract->revision, [], $contract->goal),
         );
@@ -200,6 +201,29 @@ final readonly class WorkflowDecisionCardFactory
             'questions' => array_map(static fn (ContractInterviewQuestion $question): array => $question->toArray(), $interview->questions),
             'round_waiver' => $record['round_waiver'],
         ]];
+    }
+
+    /**
+     * What the card cannot check about the interview: whether the goal, scope or acceptance criteria state each human
+     * answer. Only what the approved Contract states binds, so an answer it leaves out stays non-binding, whether it
+     * was left out on purpose or not. Present only when a human answered an agent question; derived from the card's
+     * own interview subject, which already reports an unreadable record.
+     *
+     * @param array{}|array{developer_interview: array{questions: list<array<string, mixed>>, round_waiver: mixed, unreadable?: string}} $developerInterview
+     * @return list<string>
+     */
+    private function unadoptedAnswerNotice(array $developerInterview): array
+    {
+        foreach ($developerInterview['developer_interview']['questions'] ?? [] as $question) {
+            if (is_array($question['answer'] ?? null) && ($question['asked_by_role'] ?? null) !== ContractInterviewQuestion::ROLE_DEVELOPER) {
+                return [$this->t(
+                    'Interview answers in this Contract: nothing checks that its goal, scope or acceptance criteria state each answer listed under the developer interview. Only what the approved Contract states binds; an answer it leaves out stays non-binding and does not reach execution or review. To adopt one, request changes.',
+                    'Interview-Antworten in diesem Contract: nichts prüft, ob Ziel, Scope oder Akzeptanzkriterien jede unter dem Entwickler-Interview gelistete Antwort aufnehmen. Bindend ist nur, was der freigegebene Contract festhält; eine nicht aufgenommene Antwort bleibt unverbindlich und erreicht weder Ausführung noch Review. Um eine aufzunehmen, Änderungen anfordern.',
+                )];
+            }
+        }
+
+        return [];
     }
 
     /**
@@ -515,7 +539,7 @@ final readonly class WorkflowDecisionCardFactory
                 }
                 $mayChange = $contract === null ? [] : $contract->scope;
                 $outOfScope = [
-                    $this->t('Approving the Contract: answers are bound to it, approval stays a separate decision.', 'Den Contract freigeben: Antworten werden an ihn gebunden, die Freigabe bleibt eine eigene Entscheidung.'),
+                    $this->t('Approving the Contract: an answer binds only where the approved Contract states it, and approval stays a separate decision.', 'Den Contract freigeben: eine Antwort bindet nur, soweit der freigegebene Contract sie festhält, und die Freigabe bleibt eine eigene Entscheidung.'),
                     $this->t('Any implementation.', 'Jede Implementierung.'),
                 ];
                 $authorizes = $this->t(

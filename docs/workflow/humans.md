@@ -45,7 +45,7 @@ The agent records the questions this evidence leaves open, each naming the evide
 
 Answers you recorded earlier count as evidence: the agent does not ask them again. An interview record that exists but cannot be read blocks approval, whether or not the project requires the round.
 
-Approval waits until every question is answered or waived; a change request and a rejection do not wait. The approval card then lists each question with your answer under `subject.developer_interview`. The answers also appear in `workflow context`. An answer becomes binding acceptance only when the agent plans a revised revision whose `--acceptance` criteria state it and you approve that revision. The round only reports documentation gaps: it writes no Learning proposal and changes no document.
+Approval waits until every question is answered or waived; a change request and a rejection do not wait. The approval card then lists each question with your answer under `subject.developer_interview`. The answers also appear in `workflow context`. Only what the approved Contract states binds. An answer becomes binding when the agent plans a revised revision that states it, for example as an `--acceptance` criterion, and you approve that revision. An answer the Contract leaves out stays non-binding and does not reach the execution or review briefing, whether it was left out on purpose or not. The approval card says this under `unknown`, and the agent names the consequential answers the proposed Contract does not state; request changes to adopt one. The round only reports documentation gaps: it writes no Learning proposal and changes no document.
 
 The round runs both ways. You can ask the agent too, whatever the policy, for example before you answer one of its questions:
 
