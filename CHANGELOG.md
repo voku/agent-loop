@@ -1,5 +1,9 @@
 ## [Unreleased]
 
+### Changed
+
+- Require agent-recall-compiler `^0.29.25` (was `^0.29.24`); the acceptance-criteria and prompt-primitives candidate workflows pin tag 0.29.25 at `dc63dded2ffec25c5d5f0dd3d431fd79e2ac9b5d`. When Recall prunes a repository memory file to the sections whose heading matched the task, the compiled briefing now says under `## Repository Global Memory` that it shows an excerpt, that an omitted section is not evidence that no rule exists, and gives the full source SHA-256 (voku/agent-recall-compiler#346).
+
 ### Fixed
 
 - A developer-interview answer binds only where the approved Contract states it (#1649). The approval card, the interview card and `workflow context` said the answers were "bound to the Contract". They now say that only what the approved Contract states binds.
