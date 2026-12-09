@@ -80,6 +80,7 @@ final readonly class WorkflowLearningRecorder
         array $findingInputs = [],
         ?string $followUpRef = null,
         array $findingIds = [],
+        bool $workflowLearn = false,
     ): RunLearningDecision {
         $decision = RunLearningDecisionStatus::tryFrom($decisionValue)
             ?? throw new RuntimeException('Unknown finish learning decision: ' . $decisionValue . '.');
@@ -92,10 +93,11 @@ final readonly class WorkflowLearningRecorder
         if ($run->taskId !== $contract->taskId || $session->taskId !== $run->taskId) {
             throw new RuntimeException('Finish learning disposition does not match the governed task lineage.');
         }
+        TaskValidity::assertStillWanted($this->rootPath, $contract, 'Learning decision');
         if (($findingInputs !== [] || $findingIds !== []) && $decision !== RunLearningDecisionStatus::FINDINGS_RECORDED) {
             throw new RuntimeException('Finish Finding content or ids are only valid with --learning findings_recorded.');
         }
-        self::assertObservationsDispositioned($decision, $this->reviewObservations($run), $run->runId, $reason);
+        self::assertObservationsDispositioned($decision, $this->reviewObservations($run), $run->runId, $reason, $workflowLearn);
 
         $boundary = PostExecutionEvidenceBoundary::inspect($this->rootPath, $contract, $session);
         $validationSha256 = $boundary->validationEvidenceSha256();
@@ -112,7 +114,9 @@ final readonly class WorkflowLearningRecorder
             || !hash_equals($acknowledgement->implementationSnapshot, $boundary->implementation->digest)
             || !hash_equals($acknowledgement->reportSha256, $reviewSha256)
         ) {
-            throw new RuntimeException('Finish learning disposition requires acknowledgement of the exact current review report.');
+            throw new RuntimeException($workflowLearn
+                ? sprintf('workflow learn requires acknowledgement of the exact current review report first: agent-loop finish %s --reviewed-report-sha256 %s --by <named-human>.', $run->taskId, $reviewSha256)
+                : 'Finish learning disposition requires acknowledgement of the exact current review report.');
         }
 
         $learningRoot = WorkflowLearningRoot::forRun($this->rootPath, $run);

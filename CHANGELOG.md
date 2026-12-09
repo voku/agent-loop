@@ -1,5 +1,13 @@
 ## [Unreleased]
 
+### Changed
+
+- `workflow learn` records the Learning decision through `WorkflowLearningRecorder`, the same writer as `finish` (#1483). Like `finish`, it now needs a named human's acknowledgement of the exact current review report first; the refusal prints the `finish --reviewed-report-sha256 <sha256> --by <named-human>` command with the current identity. A PHPStan rule (`OnlyLearningRecorderWritesLearningDecisionsRule`) reports any other production class that calls agent-learning's `RunLearningDecisionStore::record()`.
+
+### Fixed
+
+- Task validity is enforced by the writers themselves, not only by the commands in front of them (#1483). `GovernedRunStore::prepare()` and `assertMayPrepare()`, `ReviewAcknowledgementStore::record()`, `WorkflowLearningRecorder::record()` and `RunVerificationReceiptStore::record()` refuse, before they write anything, while the task's board card is archived as dropped or missing for an approved Contract (`TaskValidity::assertStillWanted()`, the same predicate approval already used). A card that cannot be read refuses too. Two side entries that wrote while the card was dropped are closed: `workflow learn` and `workflow close --accept-risk`, whose accepted-risk record and receipt were written. A closed or retired Run is not questioned, and `workflow retire` stays available. Remote issue validity remains a front-door check.
+
 ## [0.21.24] - 2026-12-09
 
 ### Changed

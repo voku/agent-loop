@@ -46,6 +46,7 @@ final readonly class ReviewAcknowledgementStore
         ) {
             throw new RuntimeException('Review acknowledgement does not match the current Run / Contract / implementation boundary.');
         }
+        TaskValidity::assertStillWanted($this->rootPath, $contract, 'Review acknowledgement');
 
         $path = $this->path($run->taskId);
         $existing = $this->load($run->taskId);

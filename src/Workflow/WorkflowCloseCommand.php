@@ -212,6 +212,8 @@ final readonly class WorkflowCloseCommand
             if ($acceptRiskBy === null) {
                 return ['outcome' => 'accept_risk_by_missing'];
             }
+            // Accepted risk waives gate failures, never task validity (#1483): refused before the risk record.
+            TaskValidity::assertStillWanted($this->rootPath, $contract, 'Accepted-risk close');
             $path = (new AcceptedRiskWriter($this->rootPath))->write($taskId, $acceptRisk, $acceptRiskBy, $readiness->gateFailures);
             $report("[WARN] workflow close: accepted risk recorded at {$path}");
         } else {

@@ -258,14 +258,6 @@ final class InitCliTest extends TestCase
         self::assertSame(0, $checkpoint['exit'], $checkpoint['output']);
         self::assertSame(0, $this->dispatch(['agent-loop', 'review', 'blindspots', 'DEMO-1'])['exit']);
 
-        $learning = $this->dispatch([
-            'agent-loop', 'workflow', 'learn', 'DEMO-1',
-            '--status', 'no_durable_learning',
-            '--by', 'tester',
-            '--reason', 'The scaffold proof produced no reusable guidance.',
-        ]);
-        self::assertSame(0, $learning['exit'], $learning['output']);
-
         $verify = $this->dispatch(['agent-loop', 'verify', '--task-id=DEMO-1']);
         self::assertSame(0, $verify['exit'], $verify['output']);
 
@@ -279,11 +271,23 @@ final class InitCliTest extends TestCase
         $reviewDigest = $matches[1] ?? null;
         self::assertIsString($reviewDigest);
 
-        $close = $this->dispatch([
+        // workflow learn records through the same recorder as finish, so the review is acknowledged first (#1483).
+        $acknowledge = $this->dispatch([
             'agent-loop', 'finish', 'DEMO-1',
             '--reviewed-report-sha256', $reviewDigest,
             '--by', 'tester',
         ]);
+        self::assertFileExists($this->root . '/.agent-loop/runs/DEMO-1/review-acknowledgement.json', $acknowledge['output']);
+
+        $learning = $this->dispatch([
+            'agent-loop', 'workflow', 'learn', 'DEMO-1',
+            '--status', 'no_durable_learning',
+            '--by', 'tester',
+            '--reason', 'The scaffold proof produced no reusable guidance.',
+        ]);
+        self::assertSame(0, $learning['exit'], $learning['output']);
+
+        $close = $this->dispatch(['agent-loop', 'finish', 'DEMO-1']);
         self::assertSame(0, $close['exit'], $close['output']);
         self::assertFileExists($this->root . '/.agent-loop/runs/DEMO-1/verification.json');
     }

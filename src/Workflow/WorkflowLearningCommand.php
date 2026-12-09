@@ -8,7 +8,6 @@ use InvalidArgumentException;
 use RuntimeException;
 use Throwable;
 use voku\AgentLearning\RunLearningDecisionStatus;
-use voku\AgentLearning\RunLearningDecisionStore;
 use voku\AgentLoop\ProjectLayout;
 use voku\AgentLoop\Run\GovernedRunStore;
 use voku\AgentSession\SessionStore;
@@ -51,37 +50,25 @@ final readonly class WorkflowLearningCommand
             if ($integrityFailures !== []) {
                 throw new RuntimeException('Learning evidence is stale: ' . implode('; ', $integrityFailures));
             }
-            $validationEvidenceSha256 = $boundary->validationEvidenceSha256();
-            if ($validationEvidenceSha256 === null) {
+            if ($boundary->validationEvidenceSha256() === null) {
                 throw new RuntimeException('Learning requires current validation evidence for every Contract validation command.');
             }
-            $reviewEvidenceSha256 = $boundary->reviewEvidenceSha256();
-            if ($reviewEvidenceSha256 === null) {
+            if ($boundary->reviewEvidenceSha256() === null) {
                 throw new RuntimeException('Learning requires a current blind-spot review bound to the current Contract revision and implementation snapshot.');
             }
 
-            $recorder = new WorkflowLearningRecorder($this->rootPath);
-            WorkflowLearningRecorder::assertObservationsDispositioned(
-                $options['status'],
-                $recorder->reviewObservations($run),
-                $run->runId,
-                $options['reason'],
-                workflowLearn: true,
-            );
-
-            $learningRoot = WorkflowLearningRoot::forRun($this->rootPath, $run);
-            $recorder->assertFindingLineage($learningRoot, $options['findingIds'], $run, $session);
-            $decision = (new RunLearningDecisionStore($learningRoot))->record(
-                $run->runId,
-                $options['status'],
+            // The one Learning writer (#1483): task validity, the exact review acknowledgement and Finding
+            // lineage hold here exactly as for finish.
+            $decision = (new WorkflowLearningRecorder($this->rootPath))->record(
+                $run,
+                $contract,
+                $session,
+                $options['status']->value,
                 $options['by'],
                 $options['reason'],
-                $options['findingIds'],
-                $options['followUp'],
-                contractRevision: $contract->revision,
-                implementationSnapshot: $boundary->implementation->digest,
-                validationEvidenceSha256: $validationEvidenceSha256,
-                reviewEvidenceSha256: $reviewEvidenceSha256,
+                followUpRef: $options['followUp'],
+                findingIds: $options['findingIds'],
+                workflowLearn: true,
             );
             echo "[OK] workflow learn: {$decision->decision->value} recorded for {$run->runId} at implementation {$boundary->implementation->digest}\n";
 

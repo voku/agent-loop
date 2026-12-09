@@ -59,3 +59,7 @@ services:
     class: voku\AgentLoop\PHPStan\Rules\NoGitDirectoryShapeAliasRule
     tags:
       - phpstan.rules.rule
+  -
+    class: voku\AgentLoop\PHPStan\Rules\OnlyLearningRecorderWritesLearningDecisionsRule
+    tags:
+      - phpstan.rules.rule

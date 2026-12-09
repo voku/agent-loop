@@ -8,10 +8,15 @@ use PHPUnit\Framework\TestCase;
 use RecursiveDirectoryIterator;
 use RecursiveIteratorIterator;
 use voku\AgentLearning\RunLearningDecisionStore;
+use voku\AgentLoop\Run\GovernedRun;
 use voku\AgentLoop\Run\GovernedRunStore;
 use voku\AgentLoop\Workflow\ImplementationSnapshot;
+use voku\AgentLoop\Workflow\PostExecutionEvidenceBoundary;
+use voku\AgentLoop\Workflow\ReviewAcknowledgementStore;
+use voku\AgentLoop\Workflow\TaskContract;
 use voku\AgentLoop\Workflow\TaskContractStore;
 use voku\AgentLoop\Workflow\WorkflowLearningCommand;
+use voku\AgentSession\Session;
 use voku\AgentSession\SessionStore;
 use voku\AgentSession\ValidationEvidenceStore;
 use voku\AgentSession\ValidationStatus;
@@ -94,11 +99,15 @@ final class WorkflowLearningEvidenceTest extends TestCase
             ], JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES | JSON_THROW_ON_ERROR) . "\n",
         );
 
-        $exit = (new WorkflowLearningCommand($this->root))->run([
-            'LEARN-FAILED-1',
-            '--status', 'no_durable_learning',
-            '--by', 'fixture',
-        ]);
+        $learn = ['LEARN-FAILED-1', '--status', 'no_durable_learning', '--by', 'fixture'];
+        ob_start();
+        $refused = (new WorkflowLearningCommand($this->root))->run($learn);
+        ob_end_clean();
+        self::assertSame(1, $refused, 'workflow learn needs the exact current review acknowledgement, as finish does (#1483).');
+        self::assertNull((new RunLearningDecisionStore($this->root . '/.agent-loop/learning'))->find($run->runId));
+
+        $this->acknowledgeCurrentReview($run, $contract, $session);
+        $exit = (new WorkflowLearningCommand($this->root))->run($learn);
 
         self::assertSame(0, $exit, 'Learning must remain available for current failed validation/review evidence.');
         $decision = (new RunLearningDecisionStore($this->root . '/.agent-loop/learning'))->find($run->runId);
@@ -144,6 +153,7 @@ final class WorkflowLearningEvidenceTest extends TestCase
             ], JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES | JSON_THROW_ON_ERROR) . "\n",
         );
 
+        $this->acknowledgeCurrentReview($run, $contract, $session);
         $command = new WorkflowLearningCommand($this->root);
         self::assertSame(0, $command->run([
             'LEARN-LEGACY-1',
@@ -222,6 +232,14 @@ final class WorkflowLearningEvidenceTest extends TestCase
             (new RunLearningDecisionStore($this->root . '/.agent-loop/learning'))->find($run->runId),
             'A rejected reserved actor must not persist a Learning decision.',
         );
+    }
+
+    private function acknowledgeCurrentReview(GovernedRun $run, TaskContract $contract, Session $session): void
+    {
+        $boundary = PostExecutionEvidenceBoundary::inspect($this->root, $contract, $session);
+        $reviewSha256 = $boundary->reviewEvidenceSha256();
+        self::assertNotNull($reviewSha256);
+        (new ReviewAcknowledgementStore($this->root))->record($run, $contract, $boundary->implementation, $reviewSha256, 'fixture');
     }
 
     private function removeDirectory(string $directory): void

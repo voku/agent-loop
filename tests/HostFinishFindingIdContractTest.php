@@ -278,7 +278,10 @@ final class HostFinishFindingIdContractTest extends TestCase
      */
     public function testWorkflowLearnEnforcesTheSameFindingLineageAsFinish(): void
     {
-        [$run, $session] = $this->prepareReview('FINISH-1535');
+        [$run, $session, $reviewSha256] = $this->prepareReview('FINISH-1535');
+        // workflow learn records through the same recorder as finish, so it needs the same acknowledgement first.
+        $acknowledged = $this->finishJson('FINISH-1535', ['--reviewed-report-sha256', $reviewSha256, '--by', 'fixture-reviewer']);
+        self::assertNotNull((new ReviewAcknowledgementStore($this->root))->find('FINISH-1535'), json_encode($acknowledged['payload'], JSON_THROW_ON_ERROR));
         if (!is_dir($this->root . '/.agent-loop/learning/findings')) {
             mkdir($this->root . '/.agent-loop/learning/findings', 0o775, true);
         }
