@@ -260,6 +260,14 @@ final readonly class ProjectLayout
         return $this->stateFile('contracts/' . $taskId . '/contract.json');
     }
 
+    /** The developer interview round of a task's Contract (`workflow interview`); one file across revisions. */
+    public function contractInterviewPath(string $taskId): string
+    {
+        self::assertTaskId($taskId);
+
+        return $this->stateFile('contracts/' . $taskId . '/interview.json');
+    }
+
     public function contractHistoryRoot(string $taskId): string
     {
         self::assertTaskId($taskId);

@@ -63,11 +63,17 @@ final class ExecutionReviewRoundCapTest extends TestCase
 
         ob_start();
         try {
+            $planned = (new WorkflowPlanCommand($this->root))->run([
+                'SUB-1', '--by', 'planner', '--file', 'src/Foo.php', '--goal', 'Change Foo.',
+                '--validation', 'php -l src/Foo.php', '--base-commit', $this->base,
+            ]);
+            if ($initJson !== null && trim($initJson) === '') {
+                // An empty committed init.json fails closed to the developer interview round; a human waives it so the
+                // Run reaches the plan preparation this test is about.
+                (new WorkflowHumanDecisionService($this->root))->waiveInterviewQuestion('SUB-1', 'all', 'Fixture: no business rule is in question.', 'approver');
+            }
             $exits = [
-                (new WorkflowPlanCommand($this->root))->run([
-                    'SUB-1', '--by', 'planner', '--file', 'src/Foo.php', '--goal', 'Change Foo.',
-                    '--validation', 'php -l src/Foo.php', '--base-commit', $this->base,
-                ]),
+                $planned,
                 (new WorkflowApproveCommand($this->root))->run(['SUB-1', '--revision', '1', '--by', 'approver']),
                 (new WorkflowExecutionProfileCommand($this->root))->run(['SUB-1', '--profile', 'surgical', '--by', 'approver']),
                 (new HostFrontDoorCommand($this->root))->run('enter', ['SUB-1', '--format=json']),

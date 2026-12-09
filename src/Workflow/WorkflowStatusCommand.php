@@ -313,6 +313,7 @@ final readonly class WorkflowStatusCommand
             'session',
             'contract',
             'approval',
+            'interview',
             'map',
             'search_index',
             'recall',
@@ -350,12 +351,29 @@ final readonly class WorkflowStatusCommand
             'session' => $this->value($reference, 'session_id', 'agent-session'),
             'contract' => $this->revisionDetail($reference),
             'approval' => $this->approvalDetail($reference),
+            'interview' => $this->interviewDetail($reference),
             'recall' => $this->value($reference, 'compilation_id', $this->pathOrOwner($reference)),
             'execution_contract' => $this->executionContractDetail($reference),
             'learning' => $this->learningDetail($reference),
             'retirement' => $this->retirementDetail($reference),
             default => $this->pathOrOwner($reference),
         };
+    }
+
+    /** @param array<string, mixed> $reference */
+    private function interviewDetail(array $reference): string
+    {
+        $open = is_array($reference['open_question_ids'] ?? null) ? count($reference['open_question_ids']) : 0;
+        $forAgent = is_array($reference['open_developer_question_ids'] ?? null) ? count($reference['open_developer_question_ids']) : 0;
+        $total = is_array($reference['questions'] ?? null) ? count($reference['questions']) : 0;
+
+        return sprintf(
+            '%d question(s), %d open for the developer, %d open for the agent; policy %s',
+            $total,
+            $open,
+            $forAgent,
+            is_string($reference['policy'] ?? null) ? $reference['policy'] : 'unknown',
+        );
     }
 
     /** @param array<string, mixed> $reference */

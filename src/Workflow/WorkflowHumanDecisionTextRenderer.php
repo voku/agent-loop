@@ -121,6 +121,7 @@ final readonly class WorkflowHumanDecisionTextRenderer
             $this->appendList($lines, $german ? 'Nicht enthalten' : 'Out of scope', $card->outOfScope, $german);
         }
         if ($card->type === 'contract_approval') {
+            $this->appendDeveloperInterview($lines, $card->subject['developer_interview'] ?? null, $german);
             $this->appendFocusedTestPaths($lines, $card->subject['focused_test_paths'] ?? null, $german);
             $guidance = $card->subject['validation_guidance'] ?? null;
             if (is_array($guidance)) {
@@ -197,6 +198,57 @@ final readonly class WorkflowHumanDecisionTextRenderer
         }
 
         return implode("\n", $lines) . "\n";
+    }
+
+    /**
+     * The developer interview Q&A the approval rests on; a card without a recorded round prints nothing.
+     *
+     * @param list<string> $lines
+     */
+    private function appendDeveloperInterview(array &$lines, mixed $interview, bool $german): void
+    {
+        if (!is_array($interview)) {
+            return;
+        }
+        $lines[] = $german ? 'Entwickler-Interview (Antworten sind an den Contract gebunden):' : 'Developer interview (answers are bound to the Contract):';
+        if (is_string($interview['unreadable'] ?? null)) {
+            $lines[] = ($german ? '  nicht lesbar: ' : '  unreadable: ') . InitConfigLoader::oneLine($interview['unreadable']);
+        }
+        $waiver = $interview['round_waiver'] ?? null;
+        if (is_array($waiver)) {
+            $lines[] = sprintf($german ? '  Runde verzichtet von %s: %s' : '  round waived by %s: %s', self::oneLineField($waiver, 'by'), self::oneLineField($waiver, 'reason'));
+        }
+        foreach (is_array($interview['questions'] ?? null) ? $interview['questions'] : [] as $question) {
+            if (!is_array($question)) {
+                continue;
+            }
+            $toAgent = ($question['asked_by_role'] ?? null) === ContractInterviewQuestion::ROLE_DEVELOPER;
+            $lines[] = $toAgent
+                ? sprintf($german ? '  %s (%s fragt den Agenten): %s' : '  %s (%s asks the agent): %s', self::oneLineField($question, 'id'), self::oneLineField($question, 'asked_by'), self::oneLineField($question, 'question'))
+                : sprintf('  %s: %s', self::oneLineField($question, 'id'), self::oneLineField($question, 'question'));
+            $answer = $question['answer'] ?? null;
+            $waived = $question['waiver'] ?? null;
+            $lines[] = match (true) {
+                is_array($answer) && $toAgent => sprintf(
+                    $german ? '    Agent-Antwort von %s (Evidenz, keine Autorität; %s): %s' : '    agent response by %s (evidence, not authority; %s): %s',
+                    self::oneLineField($answer, 'by'),
+                    InitConfigLoader::oneLine(implode(', ', array_filter(is_array($answer['evidence'] ?? null) ? $answer['evidence'] : [], is_string(...)))),
+                    self::oneLineField($answer, 'text'),
+                ),
+                is_array($answer) => sprintf($german ? '    Antwort von %s: %s' : '    answer by %s: %s', self::oneLineField($answer, 'by'), self::oneLineField($answer, 'text')),
+                is_array($waived) => sprintf($german ? '    verzichtet von %s: %s' : '    waived by %s: %s', self::oneLineField($waived, 'by'), self::oneLineField($waived, 'reason')),
+                $toAgent => $german ? '    offen: der Agent hat noch nicht geantwortet' : '    open: the agent has not responded yet',
+                default => $german ? '    offen' : '    open',
+            };
+        }
+    }
+
+    /** @param array<array-key, mixed> $record */
+    private static function oneLineField(array $record, string $key): string
+    {
+        $value = $record[$key] ?? null;
+
+        return is_string($value) ? InitConfigLoader::oneLine($value) : '?';
     }
 
     /**

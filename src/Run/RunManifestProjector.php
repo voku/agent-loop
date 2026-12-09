@@ -24,6 +24,9 @@ use voku\AgentLoop\Execution\ExecutionStateStore;
 use voku\AgentLoop\PathResolver;
 use voku\AgentLoop\ProjectLayout;
 use voku\AgentLoop\RecallOutputRoot;
+use voku\AgentLoop\Workflow\ContractInterviewGate;
+use voku\AgentLoop\Workflow\ContractInterviewQuestion;
+use voku\AgentLoop\Workflow\ContractInterviewStore;
 use voku\AgentLoop\Workflow\ExecutionContractStore;
 use voku\AgentLoop\Workflow\ImplementationSnapshot;
 use voku\AgentLoop\Workflow\KanbanLaneSynchronizer;
@@ -225,6 +228,11 @@ final class RunManifestProjector
                 'run_id' => $run?->runId,
             ],
         ];
+
+        $interview = $this->interviewReference($contract);
+        if ($interview !== null) {
+            $references['interview'] = $interview;
+        }
 
         $continuation = $run?->currentContinuation();
         if ($run !== null && $continuation !== null) {
@@ -848,6 +856,48 @@ final class RunManifestProjector
             'approval_carried_from_revision' => $contract->approvalCarriedFromRevision,
             'source' => $this->artifact($contract->path),
         ] + WorkflowActorAttribution::recorderFields($contract->recordedBy);
+    }
+
+    /**
+     * The developer interview round (`workflow interview`), present only where it matters: the committed
+     * `contract.interview` policy requires it, or a round was recorded. Questions and answers are human decisions
+     * bound to the Contract for the agent, review and context to read; they are never proof.
+     *
+     * @return array<string, mixed>|null
+     */
+    private function interviewReference(?TaskContract $contract): ?array
+    {
+        if ($contract === null) {
+            return null;
+        }
+        $source = (new ContractInterviewStore($this->rootPath))->path($contract->taskId);
+        if ($contract->status !== TaskContract::CANDIDATE && !is_file($source)) {
+            // Past approval the round only matters as a record; without one there is nothing to show.
+            return null;
+        }
+        $gate = (new ContractInterviewGate($this->rootPath))->evaluate($contract);
+        $interview = $gate['interview'];
+        if ($gate['state'] === ContractInterviewGate::NOT_REQUIRED && ($interview === null || $interview->questions === [])) {
+            return null;
+        }
+
+        return [
+            'owner' => 'agent-loop',
+            'state' => $gate['state'],
+            'observation_mode' => 'checked',
+            'policy' => $gate['policy'],
+            'policy_warnings' => $gate['policy_warnings'],
+            'open_question_ids' => $gate['open_question_ids'],
+            'open_developer_question_ids' => $gate['open_developer_question_ids'],
+            'questions' => $interview === null ? [] : array_map(
+                static fn (ContractInterviewQuestion $question): array => $question->toArray(),
+                $interview->questions,
+            ),
+            'round_waiver' => $interview?->toArray()['round_waiver'],
+            'reason' => $gate['reason'],
+            'evidence_command' => 'agent-loop workflow interview ' . $contract->taskId . ' --format=json',
+            'source' => is_file($source) ? $this->artifact($source) : null,
+        ];
     }
 
     /**

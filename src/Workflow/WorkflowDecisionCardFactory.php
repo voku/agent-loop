@@ -35,6 +35,7 @@ final readonly class WorkflowDecisionCardFactory
      */
     public const array CHOICE_IDS = [
         'contract_approval' => ['approve', 'request_changes', 'reject'],
+        'contract_interview' => ['answer_question', 'ask_agent', 'waive_question', 'request_changes', 'reject'],
         'review_acknowledgement' => ['acknowledge', 'inspect', 'gate_action'],
         'learning_disposition' => ['no_durable_learning', 'findings_recorded', 'follow_up_required', 'gate_action'],
         'execution_attention' => ['answer_then_resolve', 'resolve_to_rework', 'fix_then_resolve', 'authorize_repair', 'resolve', 'retire_run', 'inspect'],
@@ -141,7 +142,7 @@ final readonly class WorkflowDecisionCardFactory
                 'focused_test_paths' => $this->focusedTestPaths($presentation),
                 'validation_guidance' => (new ContractValidationGuidance($this->rootPath))->evaluate($contract->validation, $contract->baseCommit),
                 'review_budget' => $reviewPolicy,
-            ] + $this->validationPolicy($contract) + ($contract->surfaces === [] ? [] : ['surfaces' => $contract->surfaces]),
+            ] + $this->validationPolicy($contract) + ($contract->surfaces === [] ? [] : ['surfaces' => $contract->surfaces]) + $this->developerInterview($contract),
             $whyNow,
             $contract->scope,
             $contract->nonGoals,
@@ -173,6 +174,32 @@ final readonly class WorkflowDecisionCardFactory
             $this->proposedOutcomes($presentation),
             ...$this->decisionFrame('contract_approval', $contract->taskId, $contract->revision, [], $contract->goal),
         );
+    }
+
+    /**
+     * The developer interview round the approval rests on: each question with its answer or waiver, so the human
+     * approves the Contract together with the business rules they stated. Absent when no round was recorded, so a
+     * project without interviews sees an unchanged card.
+     *
+     * @return array{}|array{developer_interview: array{questions: list<array<string, mixed>>, round_waiver: mixed, unreadable?: string}}
+     */
+    private function developerInterview(TaskContract $contract): array
+    {
+        try {
+            $interview = (new ContractInterviewStore($this->rootPath))->find($contract->taskId);
+        } catch (RuntimeException $exception) {
+            // Say that the record exists but cannot be read; never present the approval as if no round was held.
+            return ['developer_interview' => ['questions' => [], 'round_waiver' => null, 'unreadable' => $exception->getMessage()]];
+        }
+        if ($interview === null) {
+            return [];
+        }
+        $record = $interview->toArray();
+
+        return ['developer_interview' => [
+            'questions' => array_map(static fn (ContractInterviewQuestion $question): array => $question->toArray(), $interview->questions),
+            'round_waiver' => $record['round_waiver'],
+        ]];
     }
 
     /**
@@ -470,6 +497,54 @@ final readonly class WorkflowDecisionCardFactory
                     $this->choice('risk_acceptance', 'fix_blocker', $this->t('Fix the blocker', 'Blocker beheben'), $this->t('Leave the task open and repair the blocker first.', 'Die Aufgabe offen lassen und zuerst den Blocker beheben.'), null),
                 ];
                 break;
+            case 'contract_interview':
+                $questionId = is_string($subject['question_id'] ?? null) ? $subject['question_id'] : null;
+                $questionText = is_string($subject['question'] ?? null) ? $subject['question'] : null;
+                $revision = $contract?->revision;
+                $title = $this->t('Decision required: developer interview', 'Entscheidung erforderlich: Entwickler-Interview');
+                $whyNow = ['kind' => 'contract_interview', 'summary' => $this->t(
+                    'The project requires a developer interview before Contract approval: the agent asked about business rules the code and the documents do not settle.',
+                    'Das Projekt verlangt vor der Contract-Freigabe ein Entwickler-Interview: der Agent hat nach Geschäftsregeln gefragt, die weder der Code noch die Dokumente klären.',
+                ), 'changes' => array_values(array_filter([
+                    is_string($subject['why'] ?? null) ? $this->t('Why it is asked: ', 'Warum gefragt wird: ') . $subject['why'] : null,
+                    ...array_map(fn (string $ref): string => $this->t('Evidence: ', 'Beleg: ') . $ref, $this->stringList($subject['evidence'] ?? [])),
+                    ...array_map(fn (string $id): string => $this->t('Also open: ', 'Ebenfalls offen: ') . $id, array_values(array_diff($this->stringList($subject['open_question_ids'] ?? []), [$questionId ?? '']))),
+                ], static fn (?string $line): bool => $line !== null && $line !== ''))];
+                if ($questionText === null) {
+                    $unknown[] = $this->t('The interview question could not be read.', 'Die Interview-Frage konnte nicht gelesen werden.');
+                }
+                $mayChange = $contract === null ? [] : $contract->scope;
+                $outOfScope = [
+                    $this->t('Approving the Contract: answers are bound to it, approval stays a separate decision.', 'Den Contract freigeben: Antworten werden an ihn gebunden, die Freigabe bleibt eine eigene Entscheidung.'),
+                    $this->t('Any implementation.', 'Jede Implementierung.'),
+                ];
+                $authorizes = $this->t(
+                    'Your answer is recorded with the Contract and shown on the approval card; the agent may turn it into acceptance criteria in a revised revision you approve. It approves nothing.',
+                    'Deine Antwort wird mit dem Contract gespeichert und auf der Freigabekarte gezeigt; der Agent darf daraus Akzeptanzkriterien einer überarbeiteten Revision machen, die du freigibst. Sie genehmigt nichts.',
+                );
+                $choices = [
+                    $this->choice('contract_interview', 'answer_question', $this->t('Answer', 'Antworten'), $this->t(
+                        'State the rule in your own words; the agent must not answer for you.',
+                        'Die Regel in eigenen Worten festhalten; der Agent darf nicht für dich antworten.',
+                    ), $action === '' ? null : $action),
+                    $this->choice('contract_interview', 'ask_agent', $this->t('Ask the agent first', 'Zuerst den Agenten fragen'), $this->t(
+                        'Ask the agent what you need to know before you answer; it responds with the evidence it read, or unknown. Approval also waits for that response.',
+                        'Den Agenten fragen, was du vor deiner Antwort wissen musst; er antwortet mit den gelesenen Belegen oder unknown. Auch die Freigabe wartet auf diese Antwort.',
+                    ), 'agent-loop workflow interview ' . $taskId . ' --ask-agent <question> --by <named-actor>'),
+                    $this->choice('contract_interview', 'waive_question', $this->t('Waive', 'Verzichten'), $this->t(
+                        'Record why this question needs no answer; the waiver and its reason stay on the record.',
+                        'Festhalten, warum die Frage keine Antwort braucht; der Verzicht und sein Grund bleiben dokumentiert.',
+                    ), $questionId === null ? null : 'agent-loop workflow interview ' . $taskId . ' --waive ' . $questionId . ' --reason <reason> --by <named-actor>'),
+                    $this->choice('contract_interview', 'request_changes', $this->t('Request changes', 'Änderungen anfordern'), $this->t(
+                        'The question shows the Contract itself is wrong; ask for a revised revision instead of answering.',
+                        'Die Frage zeigt, dass der Contract selbst falsch ist; eine überarbeitete Revision anfordern statt zu antworten.',
+                    ), $revision === null ? null : 'agent-loop workflow request-changes ' . $taskId . ' --revision ' . $revision . ' --by <actor> --reason <reason>'),
+                    $this->choice('contract_interview', 'reject', $this->t('Reject', 'Ablehnen'), $this->t(
+                        'Record a rejection and reason. The task stays blocked; only a human may decide to re-plan it.',
+                        'Die Ablehnung mit Begründung festhalten. Die Aufgabe bleibt blockiert; nur ein Mensch darf entscheiden, sie neu zu planen.',
+                    ), $revision === null ? null : 'agent-loop workflow reject ' . $taskId . ' --revision ' . $revision . ' --by <actor> --reason <reason>'),
+                ];
+                break;
             case 'contract_rejection':
                 $revision = is_int($subject['rejected_revision'] ?? null) ? $subject['rejected_revision'] : null;
                 $rejectedBy = is_string($subject['rejected_by'] ?? null) ? $subject['rejected_by'] : null;
@@ -693,6 +768,13 @@ final readonly class WorkflowDecisionCardFactory
             $type === 'risk_acceptance' => [
                 $this->t(sprintf('Accept the named risk and close %s despite the blocker?', $taskId), sprintf('Das benannte Risiko akzeptieren und %s trotz Blocker abschließen?', $taskId)),
                 $this->t(sprintf('Closing %s stays blocked.', $taskId), sprintf('Der Abschluss von %s bleibt blockiert.', $taskId)),
+            ],
+            $type === 'contract_interview' => [
+                $this->t(
+                    sprintf('Developer interview for %s (%s): %s', $taskId, is_string($subject['question_id'] ?? null) ? $subject['question_id'] : self::UNKNOWN, is_string($subject['question'] ?? null) ? $subject['question'] : self::UNKNOWN),
+                    sprintf('Entwickler-Interview für %s (%s): %s', $taskId, is_string($subject['question_id'] ?? null) ? $subject['question_id'] : self::UNKNOWN, is_string($subject['question'] ?? null) ? $subject['question'] : self::UNKNOWN),
+                ),
+                $this->t(sprintf('Approval of %s%s waits until every interview question is answered or waived.', $taskId, $rev), sprintf('Die Freigabe von %s%s wartet, bis jede Interview-Frage beantwortet oder verzichtet ist.', $taskId, $rev)),
             ],
             $type === 'contract_rejection' => [
                 $this->t(sprintf('Contract %s was rejected: how should the task continue?', $taskId), sprintf('Contract %s wurde abgelehnt: wie soll es mit der Aufgabe weitergehen?', $taskId)),

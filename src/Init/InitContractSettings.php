@@ -32,6 +32,13 @@ use voku\AgentLoop\Workflow\FocusedTestPathPattern;
  * that names no pre-review list. It still executes nothing by itself: the copied list is shown on the approval card
  * and only runs once a human approves that revision. It is read from the committed file at the Contract base
  * (`committedPreReviewValidation()`), and an invalid entry refuses planning instead of being dropped.
+ *
+ * `interview` (`off` by default, or `required`) opts a project into the developer interview round: while it is
+ * `required`, a candidate Contract cannot be approved until the agent has recorded evidence-grounded questions and a
+ * named human has answered or waived each one (`workflow interview`). `interview_context` lists the files or
+ * directories whose Markdown the interview evidence pack searches for documented rules (default: MEMORY.md, AGENTS.md,
+ * docs/adr, docs/decisions). Both are read from the file as committed at the Contract base commit
+ * (`committedInterview()`), so an agent cannot switch the gate off for its own Contract.
  */
 final readonly class InitContractSettings
 {
@@ -205,6 +212,96 @@ final readonly class InitContractSettings
         }
 
         return array_values(array_unique($commands));
+    }
+
+    public const string INTERVIEW_OFF = 'off';
+    public const string INTERVIEW_REQUIRED = 'required';
+
+    /** @var list<string> */
+    public const array DEFAULT_INTERVIEW_CONTEXT = ['MEMORY.md', 'AGENTS.md', 'docs/adr', 'docs/decisions'];
+
+    /**
+     * The `contract.interview` policy and `contract.interview_context` paths declared in `.agent-loop/init.json` as
+     * committed at $commit. `off` when the commit is unknown or the file is not committed there. A value the reader
+     * cannot use fails closed: an unreadable file or an unknown `interview` value reads as `required`, with a warning,
+     * because guessing `off` would let a broken setting drop a gate the project asked for.
+     *
+     * @return array{mode: self::INTERVIEW_OFF|self::INTERVIEW_REQUIRED, context: list<string>, warnings: list<string>}
+     */
+    public function committedInterview(?string $commit): array
+    {
+        $off = ['mode' => self::INTERVIEW_OFF, 'context' => self::DEFAULT_INTERVIEW_CONTEXT, 'warnings' => []];
+        if ($commit === null) {
+            return $off;
+        }
+        $content = GitWorkTree::fileAt($this->rootPath, $commit, ProjectLayout::CONFIG_RELATIVE);
+        if ($content === null) {
+            return $off;
+        }
+        // An empty committed file is unreadable policy, not an absent one: it fails closed like invalid JSON.
+        $shape = json_decode($content);
+        if (!$shape instanceof stdClass) {
+            return ['mode' => self::INTERVIEW_REQUIRED, 'context' => self::DEFAULT_INTERVIEW_CONTEXT, 'warnings' => [
+                '[WARN] init config: invalid JSON; contract.interview cannot be read, so the interview round is required',
+            ]];
+        }
+        $contract = $shape->contract ?? null;
+        if (!$contract instanceof stdClass) {
+            return $off;
+        }
+        $warnings = [];
+        $mode = self::INTERVIEW_OFF;
+        if (property_exists($contract, 'interview')) {
+            $value = $contract->interview;
+            if ($value === self::INTERVIEW_OFF || $value === self::INTERVIEW_REQUIRED) {
+                $mode = $value;
+            } else {
+                $mode = self::INTERVIEW_REQUIRED;
+                $warnings[] = '[WARN] init config: contract.interview must be "off" or "required"; the interview round is required until it is fixed';
+            }
+        }
+        $context = self::DEFAULT_INTERVIEW_CONTEXT;
+        if (property_exists($contract, 'interview_context')) {
+            $paths = self::interviewContext($contract, $warnings);
+            $context = $paths ?? $context;
+        }
+
+        return ['mode' => $mode, 'context' => $context, 'warnings' => array_map(InitConfigLoader::oneLine(...), $warnings)];
+    }
+
+    /**
+     * @param list<string> $warnings
+     *
+     * @return list<string>|null null when the value is unusable and the default applies
+     */
+    private static function interviewContext(stdClass $contract, array &$warnings): ?array
+    {
+        $values = $contract->interview_context;
+        if (!is_array($values)) {
+            $warnings[] = '[WARN] init config: contract.interview_context must be a list of project-relative paths; the default applies';
+
+            return null;
+        }
+        $paths = [];
+        foreach ($values as $value) {
+            $raw = is_string($value) ? trim(str_replace('\\', '/', $value), ' ') : '';
+            // Checked before the boundary slashes are trimmed, so /docs/rules.md is refused, not read as docs/rules.md.
+            $path = trim($raw, '/');
+            if (
+                $path === ''
+                || preg_match('/[\x00-\x1F\x7F]/', $raw) === 1
+                || str_starts_with($raw, '/')
+                || preg_match('#\A[A-Za-z]:#', $raw) === 1
+                || preg_match('#(^|/)\.\.(/|$)#', $path) === 1
+            ) {
+                $warnings[] = '[WARN] init config: contract.interview_context entries must be relative paths inside the project, without a leading / or ..; one ignored';
+
+                continue;
+            }
+            $paths[] = $path;
+        }
+
+        return array_values(array_unique($paths));
     }
 
     /**

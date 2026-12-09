@@ -51,13 +51,22 @@ final readonly class WorkflowHumanDecisionService
             // #1482: while task validity blocks, the candidate is a throwaway step of giving the task up (#1478).
             // Approving it would revive the work the board dropped; only plain rejection, the printed give-up
             // step, stays legal. Whether an action is legal now is checked here, apart from who may act.
-            return new WorkflowHumanDecisionProjection(
-                $task->value,
-                $this->taskValidityRefusal($task->value) !== null
-                    ? [WorkflowHumanDecisionProjection::REJECT_CONTRACT]
-                    : [WorkflowHumanDecisionProjection::APPROVE_CONTRACT, WorkflowHumanDecisionProjection::REJECT_CONTRACT],
-                null,
-            );
+            if ($this->taskValidityRefusal($task->value) !== null) {
+                return new WorkflowHumanDecisionProjection($task->value, [WorkflowHumanDecisionProjection::REJECT_CONTRACT], null);
+            }
+            // The developer interview round (contract.interview): approval waits for its answers, while
+            // answering, a change request and rejection stay open.
+            $gate = new ContractInterviewGate($this->rootPath);
+            $interview = $gate->evaluate($contract);
+            $actions = $gate->refusal($contract, $interview) === null
+                ? [WorkflowHumanDecisionProjection::APPROVE_CONTRACT, WorkflowHumanDecisionProjection::REJECT_CONTRACT]
+                : [WorkflowHumanDecisionProjection::REJECT_CONTRACT];
+            // A developer may also withdraw (waive) a question they asked the agent.
+            if ($interview['open_question_ids'] !== [] || $interview['open_developer_question_ids'] !== []) {
+                $actions[] = WorkflowHumanDecisionProjection::ANSWER_INTERVIEW;
+            }
+
+            return new WorkflowHumanDecisionProjection($task->value, $actions, null);
         }
         if ($contract->isRetirableRejection()) {
             // TaskContractStore::retireRejected() still decides.
@@ -124,12 +133,71 @@ final readonly class WorkflowHumanDecisionService
             throw new RuntimeException(match ($current?->status) {
                 null => 'Contract approval is not a currently available human action.',
                 TaskContract::CANDIDATE => 'Contract approval is not a currently available human action: '
-                    . $this->taskValidityRefusalReason($task->value, $current->revision, 'reject it as printed, or restore or recreate the card and plan again.'),
+                    . ($this->taskValidityRefusal($task->value) === null
+                        ? ((new ContractInterviewGate($this->rootPath))->refusal($current) ?? 'the candidate cannot be approved now.')
+                        : $this->taskValidityRefusalReason($task->value, $current->revision, 'reject it as printed, or restore or recreate the card and plan again.')),
                 default => sprintf('Contract approval is not a currently available human action: revision %d is %s, not awaiting approval.', $current->revision, $current->status),
             });
         }
 
         return $contracts->approve($task->value, $approvedBy, $expectedRevision, $expectedHead, $recordedBy);
+    }
+
+    /**
+     * Record a named human's answer to an open question of the candidate's developer interview round. The answer
+     * is bound to the Contract; it approves nothing. `workflow interview --answer` is a thin adapter over this method.
+     */
+    public function answerInterviewQuestion(string $taskId, string $questionId, string $answer, string $answeredBy, ?string $recordedBy = null): ContractInterview
+    {
+        $task = new WorkflowTaskId($taskId);
+        $this->assertInterviewDecisionAvailable($task->value);
+
+        return (new ContractInterviewStore($this->rootPath))->answer($task->value, $questionId, $answer, $answeredBy, $recordedBy);
+    }
+
+    /**
+     * Record a named human's waiver, with its reason, of one open interview question, or of every open question
+     * (`all`); with no question asked, `all` waives the round. `workflow interview --waive` is a thin adapter.
+     */
+    public function waiveInterviewQuestion(string $taskId, string $questionId, string $reason, string $waivedBy, ?string $recordedBy = null): ContractInterview
+    {
+        $task = new WorkflowTaskId($taskId);
+        $contract = (new TaskContractStore($this->rootPath))->find($task->value);
+        $roundWaiver = $questionId === ContractInterviewStore::WAIVE_ALL
+            && $contract?->status === TaskContract::CANDIDATE
+            && $this->taskValidityRefusal($task->value) === null;
+        if (!$roundWaiver) {
+            $this->assertInterviewDecisionAvailable($task->value);
+        }
+
+        return (new ContractInterviewStore($this->rootPath))->waive($task->value, $questionId, $reason, $waivedBy, $recordedBy);
+    }
+
+    /**
+     * Record a question a named developer asks the agent on the candidate's interview round. Approval waits for the
+     * agent's evidence-backed response, or for the developer to withdraw the question with a waiver.
+     * `workflow interview --ask-agent` is a thin adapter over this method.
+     */
+    public function askAgentInterviewQuestion(string $taskId, string $question, string $askedBy, ?string $why = null): ContractInterview
+    {
+        $task = new WorkflowTaskId($taskId);
+        $refusal = $this->taskValidityRefusal($task->value);
+        if ($refusal !== null) {
+            throw new RuntimeException(sprintf('Asking the agent about %s is not a currently available human action: %s', $task->value, $refusal));
+        }
+
+        return (new ContractInterviewStore($this->rootPath))->askAgent($task->value, $question, $why, $askedBy);
+    }
+
+    private function assertInterviewDecisionAvailable(string $taskId): void
+    {
+        if (!$this->availableActions($taskId)->allows(WorkflowHumanDecisionProjection::ANSWER_INTERVIEW)) {
+            throw new RuntimeException(sprintf(
+                'Answering the developer interview of %s is not a currently available human action: it needs a candidate Contract with an open interview question%s.',
+                $taskId,
+                $this->taskValidityRefusal($taskId) === null ? '' : ' while the board still wants the task',
+            ));
+        }
     }
 
     public function rejectContract(string $taskId, string $rejectedBy, int $expectedRevision, string $reason, ?string $expectedHead = null, ?string $recordedBy = null): TaskContract
@@ -160,7 +228,9 @@ final readonly class WorkflowHumanDecisionService
                 ? 'A change request is not a currently available human action.'
                 : 'Contract rejection is not a currently available human action.');
         }
-        if ($kind === TaskContract::CHANGE_REQUEST && !$available->allows(WorkflowHumanDecisionProjection::APPROVE_CONTRACT)) {
+        // A change request asks for a revised candidate; only task validity (#1482) makes that pointless. The
+        // interview round does not: a developer may request changes before answering every question.
+        if ($kind === TaskContract::CHANGE_REQUEST && $this->taskValidityRefusal($task->value) !== null) {
             // The printed command names the candidate as it is now, not the revision the caller may have read earlier.
             $revision = (new TaskContractStore($this->rootPath))->load($task->value)->revision;
             throw new RuntimeException('A change request is not a currently available human action: ' . $this->taskValidityRefusalReason(

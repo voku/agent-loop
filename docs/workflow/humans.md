@@ -24,6 +24,37 @@ The agent that adds a focused test can say which acceptance criterion it claims 
 
 The approval card also compares the Contract's validation with the project's `contract.validation` guidance committed at the base commit, under `subject.validation_guidance`. It flags a declared check the Contract omits, an ignored executable such as `vendor/bin/phpunit` with no declared preparation before it, and an entry that is not a runnable command, such as a prose sentence. These are advisory findings for your decision. They approve, refuse and run nothing.
 
+### Developer interview before approval
+
+Business rules often live in people's heads, not in the code. A project can make the agent ask about them before you approve a Contract by committing `"contract": {"interview": "required"}` in `.agent-loop/init.json`. It is read as committed at the Contract base commit, like `focused_test_paths`, and is `off` by default. An unknown value counts as `required`.
+
+While it is required, the agent first reads the evidence pack from `agent-loop workflow interview <task> --format=json`:
+
+- the Contract's gaps;
+- passages of `MEMORY.md`, `AGENTS.md` and the ADRs under `docs/adr` and `docs/decisions` that mention the scope or the goal (`contract.interview_context` changes this list);
+- the bounded Map/Search leads.
+
+The agent records the questions this evidence leaves open, each naming the evidence it rests on. You then get one `contract_interview` card per open question. On each card you can:
+
+- answer: `workflow interview <task> --answer <id> --text <answer> --by <you>`;
+- waive the question with a reason: `--waive <id> --reason <reason>`;
+- request changes;
+- reject the Contract.
+
+`--waive all` waives every open question, or the whole round when the agent asked none. When the evidence already settles every business rule, the agent records no filler question. Instead it shows you the rules it verified and asks whether you waive the round; that decision stays yours.
+
+Answers you recorded earlier count as evidence: the agent does not ask them again. An interview record that exists but cannot be read blocks approval, whether or not the project requires the round.
+
+Approval waits until every question is answered or waived; a change request and a rejection do not wait. The approval card then lists each question with your answer under `subject.developer_interview`. The answers also appear in `workflow context`. An answer becomes binding acceptance only when the agent plans a revised revision whose `--acceptance` criteria state it and you approve that revision. The round only reports documentation gaps: it writes no Learning proposal and changes no document.
+
+The round runs both ways. You can ask the agent too, whatever the policy, for example before you answer one of its questions:
+
+- ask: `workflow interview <task> --ask-agent <question> [--why <why>] --by <you>`;
+- the agent responds with `--respond <id> --text <response> --evidence <ref> --by <agent>`, repeating `--evidence` for each `path:line`, `gap:<code>` or scope path it read, or naming `unknown` when nothing it read settles the question;
+- withdraw your question with `--waive <id> --reason <reason>`.
+
+Approval waits until the agent has responded to each of your open questions. A response is evidence, not authority: the record marks it `"authority": "none"`, and it decides nothing for you. Your questions do not replace the agent's own: while the policy is required, the agent still asks its questions.
+
 ## Agent-owned work inside approved authority
 
 Once current authority permits the work, the agent should normally handle model and implementation mechanics itself: repository navigation, filling model-owned command templates from current evidence, implementation choices inside scope, validation repair, and other delegated actions returned by the lifecycle.

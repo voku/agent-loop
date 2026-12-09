@@ -155,7 +155,7 @@ final class DecisionFirstPresentationTest extends TestCase
     public function testEveryCardTypeStatesItsQuestionAndBlockedWorkAndNoAdvice(): void
     {
         $factory = WorkflowDecisionCardFactory::forRoot($this->root);
-        $types = ['review_acknowledgement', 'learning_disposition', 'execution_attention', 'risk_acceptance', 'contract_rejection', 'contract_supersession', 'human_authority'];
+        $types = ['contract_interview', 'review_acknowledgement', 'learning_disposition', 'execution_attention', 'risk_acceptance', 'contract_rejection', 'contract_supersession', 'human_authority'];
         foreach ($types as $type) {
             $card = $factory->forDecision($type, 'DEMO-9', 'agent-loop finish DEMO-9', [])->toArray();
             self::assertIsString($card['question'], $type);
