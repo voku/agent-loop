@@ -99,7 +99,8 @@ final readonly class ContractInterviewEvidence
         }
         preg_match_all('/`([^`\s]{3,60})`|\b([A-Za-z][A-Za-z0-9_]*[a-z][A-Z][A-Za-z0-9_]*)\b|\b([A-Za-z][A-Za-z0-9_-]{5,40})\b/', $contract->goal, $matches, PREG_SET_ORDER);
         foreach ($matches as $match) {
-            $term = strtolower($match[1] !== '' ? $match[1] : ($match[2] ?? '') . ($match[3] ?? ''));
+            // One alternative matched; the groups of the others are empty or absent.
+            $term = strtolower(($match[1] ?? '') . ($match[2] ?? '') . ($match[3] ?? ''));
             if ($term !== '' && !in_array($term, self::STOP_WORDS, true)) {
                 $terms[] = $term;
             }
