@@ -15,6 +15,10 @@ use voku\AgentKanban\ExternalIssue\ExternalIssueProvider;
 use voku\AgentLearning\FindingCreator;
 use voku\AgentLearning\RunLearningDecisionStore;
 use voku\AgentLoop\Dispatcher;
+use voku\AgentLoop\Execution\ExecutionGateway;
+use voku\AgentLoop\Execution\StageArtifactObservation;
+use voku\AgentLoop\Execution\StageOutcome;
+use voku\AgentLoop\Execution\StageResult;
 use voku\AgentLoop\Run\GovernedRunStore;
 use voku\AgentLoop\Run\RunManifestProjector;
 use voku\AgentLoop\Run\RunVerificationReceiptStore;
@@ -651,6 +655,79 @@ final class TaskValidityTest extends TestCase
 
         [$statusExit] = $this->pipeline(['status', self::TASK, '--format=json']);
         self::assertSame(0, $statusExit, 'pipeline status stays a read-only view');
+    }
+
+    /**
+     * #1483: the pipeline command refuses before it calls the gateway, but an embedding host such as a runner calls
+     * the gateway directly. Its writing methods check the card themselves, before the plan or state is prepared.
+     */
+    public function testTheExecutionGatewayWritesNoStageStateWhileTheCardIsDropped(): void
+    {
+        // A profile with stages needs an exact Git base.
+        $git = fn (string $arguments): mixed => exec('git -C ' . escapeshellarg($this->root) . ' ' . $arguments . ' 2>&1');
+        $git('init -b main');
+        $git('config user.name "Test"');
+        $git('config user.email "test@example.com"');
+        $git('add src');
+        $git('commit -m "Initial commit"');
+        self::assertSame(0, $this->dispatch(['agent-loop', 'workflow', 'execution-profile', self::TASK, '--profile', 'surgical', '--by', 'lars']));
+        self::assertTrue($this->frontDoor('enter')[1]['mutation_ready']);
+        $this->writeImplementation('Hello ', '!');
+        $gateway = new ExecutionGateway($this->root);
+        $stageId = $gateway->projection(self::TASK)->currentStageId;
+        self::assertIsString($stageId);
+        $bundle = $gateway->prepareStage(self::TASK, $stageId);
+        $this->board(['archive', self::TASK, '--disposition=dropped']);
+        $before = $this->stateSnapshot();
+
+        $writers = [
+            'prepareStage' => static fn () => $gateway->prepareStage(self::TASK, $stageId),
+            'prepareStageForSubmission' => static fn () => $gateway->prepareStageForSubmission(self::TASK, $stageId),
+            'runDeterministicStage' => fn () => $gateway->runDeterministicStage(self::TASK, 'verify', $this->root),
+            'submitStageResult' => static fn () => $gateway->submitStageResult(new StageResult(
+                'submission:dropped-card',
+                $bundle->taskId,
+                $bundle->runId,
+                $bundle->contractRevision,
+                $bundle->executionPlanDigest,
+                $bundle->stageId,
+                $bundle->attempt,
+                StageOutcome::COMPLETED,
+                $bundle->candidateRevision,
+                [],
+                [],
+                'done',
+            )),
+            'recordObservedCandidate' => static fn () => $gateway->recordObservedCandidate($bundle, 'sha256:' . str_repeat('a', 64)),
+            'recordStageArtifact' => static fn () => $gateway->recordStageArtifact(new StageArtifactObservation(
+                $bundle->taskId,
+                $bundle->runId,
+                $bundle->contractRevision,
+                $bundle->executionPlanDigest,
+                $bundle->stageId,
+                $bundle->attempt,
+                $bundle->candidateRevision,
+                'workspace-file:src/Greeter.php',
+                'sha256:' . str_repeat('0', 64),
+            )),
+            'resolveAttention' => static fn () => $gateway->resolveAttention(self::TASK, 'attention-1'),
+        ];
+        foreach ($writers as $label => $write) {
+            $refused = null;
+            try {
+                $write();
+            } catch (RuntimeException $exception) {
+                $refused = $exception->getMessage();
+            }
+            self::assertIsString($refused, $label . ' must refuse while the board no longer wants the task');
+            self::assertStringContainsString('(' . TaskValidity::CARD_DROPPED . ')', $refused, $label);
+            self::assertSame($before, $this->stateSnapshot(), $label . ' wrote nothing');
+        }
+
+        // Read projections stay available to give the task up, and a restored card lets the stage be handed out again.
+        self::assertSame($stageId, $gateway->projection(self::TASK)->currentStageId);
+        $this->board(['restore', self::TASK]);
+        self::assertSame($stageId, $gateway->prepareStage(self::TASK, $stageId)->stageId);
     }
 
     public function testTheTextPipelineRefusalGoesToStderrLikeTheOtherPipelineFailures(): void

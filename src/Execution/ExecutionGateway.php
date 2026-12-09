@@ -19,6 +19,7 @@ use voku\AgentLoop\Workflow\ExecutionContractStore;
 use voku\AgentLoop\Workflow\FocusedTestCoverageClaims;
 use voku\AgentLoop\Workflow\TaskContract;
 use voku\AgentLoop\Workflow\TaskContractStore;
+use voku\AgentLoop\Workflow\TaskValidity;
 use voku\AgentLoop\Workflow\Transparency\ApprovedScope;
 use voku\AgentLoop\Workflow\WorkflowLearningRoot;
 use voku\AgentLearning\RunLearningDecisionStore;
@@ -490,7 +491,7 @@ final readonly class ExecutionGateway
 
     private function assertRepairStartHoldsCandidate(string $taskId, string $stageId, ?string $candidateWorkspace): void
     {
-        [, , $plan] = $this->current($taskId);
+        [, , $plan] = $this->currentForMutation($taskId);
         $state = (new ExecutionStateStore($this->rootPath))->find($taskId);
         if ($state === null || $state->history === [] || $state->attention !== null || $state->currentStageId !== $stageId) {
             return;
@@ -510,7 +511,7 @@ final readonly class ExecutionGateway
     /** @return non-empty-string */
     public function recordStageCandidate(StageCandidateObservation $observation): string
     {
-        [, , $plan] = $this->current($observation->taskId);
+        [, , $plan] = $this->currentForMutation($observation->taskId);
         $stage = $plan->stage($observation->stageId);
         if ($stage->kind !== ExecutionStageKind::AGENT || !$stage->mayMutate) {
             throw new RuntimeException('CANDIDATE_MISMATCH: external candidate observations are accepted only for mutating agent stages.');
@@ -538,7 +539,7 @@ final readonly class ExecutionGateway
     /** @return non-empty-string */
     public function recordStageArtifact(StageArtifactObservation $observation): string
     {
-        [, , $plan] = $this->current($observation->taskId);
+        [, , $plan] = $this->currentForMutation($observation->taskId);
         $stage = $plan->stage($observation->stageId);
         if ($stage->kind !== ExecutionStageKind::AGENT) {
             throw new RuntimeException('EVIDENCE_MISMATCH: external artifact observations are accepted only for agent stages.');
@@ -710,7 +711,7 @@ final readonly class ExecutionGateway
 
     public function submitStageResult(StageResult $result): ExecutionProjection
     {
-        [, , $plan] = $this->current($result->taskId);
+        [, , $plan] = $this->currentForMutation($result->taskId);
         if (ExecutionProfile::isCandidateValidationStage($result->stageId) && $plan->stage($result->stageId)->kind === ExecutionStageKind::DETERMINISTIC) {
             throw new RuntimeException('Deterministic candidate validation must be executed by the owner.');
         }
@@ -720,7 +721,7 @@ final readonly class ExecutionGateway
 
     public function resolveAttention(string $taskId, string $attentionId): ExecutionProjection
     {
-        [, , $plan] = $this->current($taskId);
+        [, , $plan] = $this->currentForMutation($taskId);
 
         return (new ExecutionStateStore($this->rootPath))->resolveAttention($plan, $attentionId);
     }
@@ -1476,7 +1477,7 @@ final readonly class ExecutionGateway
         string $stageId,
         ?ExecutionEnvironmentObservation $environment,
     ): StageExecutionBundle {
-        [$contract, $run, $plan] = $this->current($taskId);
+        [$contract, $run, $plan] = $this->currentForMutation($taskId);
         $projection = (new ExecutionStateStore($this->rootPath))->projection($plan);
         if ($projection->attention !== null) {
             throw new RuntimeException('Execution is waiting for Attention ' . $projection->attention->id . '.');
@@ -1859,6 +1860,21 @@ final readonly class ExecutionGateway
     private function planIsBoundTo(ExecutionPlan $plan, string $taskId, GovernedRun $run): bool
     {
         return $plan->taskId === $taskId && $plan->isBoundToRun($run);
+    }
+
+    /**
+     * current() for a path that writes execution state: the board must still want
+     * the task (#1483). Checked before current(), which itself prepares the plan and
+     * state, so a refused call writes nothing. Read projections and `pipeline
+     * recover` keep using current(): they stay available to repair or give up a task.
+     *
+     * @return array{TaskContract, GovernedRun, ExecutionPlan}
+     */
+    private function currentForMutation(string $taskId): array
+    {
+        TaskValidity::assertStillWanted($this->rootPath, (new TaskContractStore($this->rootPath))->load($taskId), 'Execution');
+
+        return $this->current($taskId);
     }
 
     /** @return array{TaskContract, GovernedRun, ExecutionPlan} */

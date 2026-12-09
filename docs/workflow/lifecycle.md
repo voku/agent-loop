@@ -94,7 +94,10 @@ The structured lifecycle result exposes the facts needed for routing:
   themselves: Run preparation, review acknowledgement, the Learning decision
   (`WorkflowLearningRecorder`, the one writer a PHPStan rule allows) and the
   verification receipt, including an accepted-risk close, refuse while the board
-  no longer wants the task, whichever command calls them (#1483). `enter` and `finish` derive their exit code from the same policy,
+  no longer wants the task, whichever command calls them (#1483). So do the
+  `ExecutionGateway` methods that hand out, run, accept or resolve a pipeline
+  stage, for a host that calls the gateway without the `pipeline` command; its
+  read projections and `pipeline recover` are not questioned. `enter` and `finish` derive their exit code from the same policy,
   in JSON and text: 2 whenever the next action is `decision_required` (a
   pending Attention, an unapproved or rejected Contract revision, a task-validity
   decision), with or without a Run, and for any other blocked state; 0 once the
