@@ -51,14 +51,20 @@ if [[ ! -f "$index_path" ]]; then
     exit 0
 fi
 
+# The syntax both readers below accept for map.phpstan_config, defined once so they cannot drift
+# apart (#1537): a non-empty plain project-relative path, without a backslash, a control character
+# or a `..` segment. `$ok` holds the verdict.
+declared_config_syntax='$c = json_decode((string) @file_get_contents(".agent-loop/init.json"));
+$v = $c->map->phpstan_config ?? null;
+$ok = is_string($v) && $v !== "" && $v[0] !== "/" && !str_contains($v, "\\") && !preg_match("/[\\x00-\\x1F\\x7F]/", $v)
+    && !in_array("..", explode("/", $v), true);
+'
+
 # map.phpstan_config is read where agent-map runs (the host or the project container), and
 # only a plain project-relative path to an existing file inside the checkout is accepted.
 # The value reaches agent-map as a shell variable, never as shell source.
-read_phpstan_config='$c = json_decode((string) @file_get_contents(".agent-loop/init.json"));
-$v = $c->map->phpstan_config ?? null;
-$r = is_string($v) ? realpath($v) : false;
-if (is_string($v) && $v !== "" && $v[0] !== "/" && !str_contains($v, "\\") && !preg_match("/[\\x00-\\x1F\\x7F]/", $v)
-    && !in_array("..", explode("/", $v), true) && $r !== false && is_file($r) && str_starts_with($r, getcwd() . "/")) {
+read_phpstan_config="$declared_config_syntax"'$r = $ok ? realpath($v) : false;
+if ($ok && $r !== false && is_file($r) && str_starts_with($r, getcwd() . "/")) {
     echo $v;
 }'
 printf -v q_read_phpstan_config '%q' "$read_phpstan_config"
@@ -67,10 +73,7 @@ printf -v q_read_phpstan_config '%q' "$read_phpstan_config"
 # checked for syntax only, so a configuration the commit deleted still counts as changed, and a
 # symlinked configuration also names its target inside the checkout, whose edits do not change
 # the link. Each path is printed on its own marked line.
-read_trigger_paths='$c = json_decode((string) @file_get_contents(".agent-loop/init.json"));
-$v = $c->map->phpstan_config ?? null;
-if (is_string($v) && $v !== "" && $v[0] !== "/" && !str_contains($v, "\\") && !preg_match("/[\\x00-\\x1F\\x7F]/", $v)
-    && !in_array("..", explode("/", $v), true) && !is_dir($v)) {
+read_trigger_paths="$declared_config_syntax"'if ($ok && !is_dir($v)) {
     echo "\nagent-loop-declared-config:", $v, "\n";
     $r = is_link($v) ? realpath($v) : false;
     $root = getcwd() . "/";
