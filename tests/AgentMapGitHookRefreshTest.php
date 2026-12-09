@@ -257,6 +257,69 @@ PHP);
         self::assertNotContains('--phpstan-config=tools/phpstan-link.cfg', $this->refreshArguments());
     }
 
+    /**
+     * #1537: a declared path that named a directory is no configuration while the directory exists. Once a commit
+     * deletes it, the trigger reader no longer sees a directory, and its path matches the deleted files as a
+     * pathspec prefix, so the commit triggers a refresh; agent-map still receives no configuration.
+     */
+    public function testDeletingADeclaredDirectoryTriggersARefreshWithoutAConfiguration(): void
+    {
+        mkdir($this->root . '/tools/phpstan', 0o775, true);
+        file_put_contents($this->root . '/tools/phpstan/phpstan.cfg', "parameters:\n  level: 5\n");
+        $this->declarePhpStanConfig('tools/phpstan');
+        $this->commit('declare a directory as the PHPStan configuration');
+
+        $old = $this->revision();
+        file_put_contents($this->root . '/tools/phpstan/phpstan.cfg', "parameters:\n  level: 6\n");
+        $this->commit('change a file inside the declared directory');
+        self::assertSame(0, $this->runHook($old, $this->revision()));
+        self::assertSame(0, $this->refreshCount(), 'an existing directory is no declared configuration');
+
+        $old = $this->revision();
+        unlink($this->root . '/tools/phpstan/phpstan.cfg');
+        rmdir($this->root . '/tools/phpstan');
+        $this->commit('delete the declared directory');
+        self::assertSame(0, $this->runHook($old, $this->revision()));
+        self::assertSame(1, $this->refreshCount(), 'the deleted directory matches its former files as a prefix');
+        self::assertSame([], array_values(array_filter($this->refreshArguments(), static fn (string $argument): bool => str_starts_with($argument, '--phpstan-config'))));
+    }
+
+    /**
+     * #1537: the strict reader (what agent-map receives) and the trigger reader (what counts as a change) share
+     * one syntax check. A value the strict reader passes on is always a trigger path, and a value rejected for its
+     * syntax reaches neither.
+     */
+    public function testTheStrictAndTriggerReadersAgreeOnTheDeclaredPathSyntax(): void
+    {
+        mkdir($this->root . '/config', 0o775, true);
+        file_put_contents($this->root . '/config/phpstan.cfg', "parameters:\n  level: 5\n");
+        $cases = [
+            ['config/phpstan.cfg', 'config/phpstan.cfg', ['config/phpstan.cfg']],
+            ['./config/phpstan.cfg', './config/phpstan.cfg', ['./config/phpstan.cfg']],
+            ['missing.cfg', '', ['missing.cfg']],
+            ['config', '', []],
+            ['config/../config/phpstan.cfg', '', []],
+            [$this->root . '/config/phpstan.cfg', '', []],
+            ['config\\phpstan.cfg', '', []],
+            ["config/phpstan.cfg\x01", '', []],
+            ['', '', []],
+            [['config/phpstan.cfg'], '', []],
+            [7, '', []],
+        ];
+
+        foreach ($cases as [$value, $strict, $triggers]) {
+            $label = json_encode($value, JSON_THROW_ON_ERROR);
+            $this->declarePhpStanConfig($value);
+            $readers = $this->declaredConfigReaders();
+
+            self::assertSame($strict, $readers['strict'], $label);
+            self::assertSame($triggers, $readers['trigger'], $label);
+            if ($readers['strict'] !== '') {
+                self::assertContains($readers['strict'], $readers['trigger'], $label . ': a configuration agent-map receives is also a trigger');
+            }
+        }
+    }
+
     public function testLoginShellOutputDoesNotHideTheDeclaredPhpStanConfig(): void
     {
         mkdir($this->root . '/tools', 0o775, true);
@@ -513,6 +576,33 @@ SH);
             $this->root . '/.agent-loop/init.json',
             json_encode(['map' => ['phpstan_config' => $configuration]], JSON_THROW_ON_ERROR),
         );
+    }
+
+    /**
+     * Run the hook's own two PHP readers of map.phpstan_config in the fixture, as the hook defines them.
+     *
+     * @return array{strict: string, trigger: list<string>}
+     */
+    private function declaredConfigReaders(): array
+    {
+        $script = 'eval "$(sed -n \'/^declared_config_syntax=/,/^printf -v q_read_trigger_paths/p\' .githooks/agent-map-refresh.sh)"' . "\n"
+            . '[ -n "${read_phpstan_config:-}" ] && [ -n "${read_trigger_paths:-}" ] || { echo "hook readers not found" >&2; exit 1; }' . "\n"
+            . 'printf "strict:%s\n" "$(php -r "$read_phpstan_config")"' . "\n"
+            . 'php -r "$read_trigger_paths"' . "\n";
+        $output = $this->command(['bash', '-c', $script])['stdout'];
+
+        $strict = null;
+        $trigger = [];
+        foreach (explode("\n", $output) as $line) {
+            if (str_starts_with($line, 'strict:')) {
+                $strict = substr($line, strlen('strict:'));
+            } elseif (str_starts_with($line, 'agent-loop-declared-config:')) {
+                $trigger[] = substr($line, strlen('agent-loop-declared-config:'));
+            }
+        }
+        self::assertIsString($strict, $output);
+
+        return ['strict' => $strict, 'trigger' => $trigger];
     }
 
     /** @return list<string> the arguments of the last agent-map call */
