@@ -14,4 +14,9 @@ enum ExecutionEvidenceKind: string
     case VALIDATION_IDENTITY = 'validation_identity';
     /** verify did not execute a command; its source names the validation_identity receipt it reused. */
     case REUSED_VALIDATION = 'reused_validation';
+    /**
+     * A declared command a remote CI run covered, as a named human attested (#1602). Its source is
+     * `remote:<attestation sha256>:<command>`; the attestation record binds the run to this candidate.
+     */
+    case REMOTE_VALIDATION = 'remote_validation';
 }

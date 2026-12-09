@@ -382,6 +382,51 @@ final readonly class CandidateWorkspaceIdentity
         return rtrim($this->git($workspace, $arguments, [], false), "\r\n");
     }
 
+    /**
+     * The `git-tree-v1:<base>:<tree>` candidate a commit holds on top of the governed base (#1602): the commit's whole
+     * tree with Loop's state root taken from the base, except the tracked repository configuration, as
+     * {@see self::observe()} builds it for a workspace without a scope. It equals an accepted candidate only when the
+     * commit changes nothing outside the candidate, so a remote run on that commit validated exactly that candidate.
+     */
+    public function observeCommit(string $repository, string $baseCommit, string $commit, ?string $excludedStatePath = null): string
+    {
+        if (preg_match('/^[0-9a-f]{40,64}$/', $baseCommit) !== 1 || preg_match('/^[0-9a-f]{40,64}$/', $commit) !== 1) {
+            throw new RuntimeException('STALE_CANDIDATE: observing a commit requires an exact governed base and an exact commit.');
+        }
+        try {
+            $this->git($repository, ['cat-file', '-e', $commit . '^{commit}']);
+        } catch (RuntimeException $missing) {
+            throw new RuntimeException(sprintf('REMOTE_VALIDATION_COMMIT_MISSING: commit %s is not in this repository; fetch it first (git fetch origin %s).', $commit, $commit), previous: $missing);
+        }
+        if (!hash_equals($baseCommit, $commit)) {
+            $this->assertDescendsFrom($repository, $commit, $baseCommit);
+        }
+
+        $index = tempnam(sys_get_temp_dir(), 'agent-loop-commit-index-');
+        if (!is_string($index) || !unlink($index)) {
+            throw new RuntimeException('Unable to prepare a private Git index for commit observation.');
+        }
+        $environment = ['GIT_INDEX_FILE' => $index];
+        try {
+            $this->git($repository, ['read-tree', $commit], $environment);
+            if ($excludedStatePath !== null) {
+                $this->git($repository, ['reset', '-q', $baseCommit, '--', $excludedStatePath], $environment);
+                foreach ($this->configurationWithin($excludedStatePath, []) as $path) {
+                    if ($this->git($repository, ['--literal-pathspecs', 'ls-tree', '--name-only', $baseCommit, '--', $path]) !== ''
+                        || $this->git($repository, ['--literal-pathspecs', 'ls-tree', '--name-only', $commit, '--', $path]) !== '') {
+                        $this->git($repository, ['--literal-pathspecs', 'reset', '-q', $commit, '--', $path], $environment);
+                    }
+                }
+            }
+
+            return 'git-tree-v1:' . $baseCommit . ':' . $this->git($repository, ['write-tree'], $environment);
+        } finally {
+            if (is_file($index)) {
+                unlink($index);
+            }
+        }
+    }
+
     /** @param list<string> $scopePaths */
     private function tree(string $workspace, string $baseCommit, ?string $excludedStatePath, array $scopePaths = []): string
     {
