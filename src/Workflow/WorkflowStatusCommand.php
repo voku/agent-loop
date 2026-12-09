@@ -32,6 +32,8 @@ final readonly class WorkflowStatusCommand
         try {
             $taskId = new WorkflowTaskId($args[0] ?? '');
             $options = $this->parseOptions(array_slice($args, 1));
+            // The board wins (#1406): a named human's archive ends the open Run before status reads it.
+            (new BoardArchiveSettlement($this->rootPath))->settle($taskId->value);
             $manifest = (new RunManifestProjector($this->rootPath))->project($taskId->value);
             $policy = (new RunPolicyEvaluator())->evaluateManifest($manifest);
             $storage = (new RunManifestStore($this->rootPath))->status($manifest);

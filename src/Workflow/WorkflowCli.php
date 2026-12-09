@@ -85,7 +85,7 @@ Usage:
   agent-loop workflow handoff <task-id> (--context <text> | --context-file <path>)
   agent-loop workflow learn <task-id> --by <actor> (--status no_durable_learning | --finding <id> [--finding <id> ...] | --follow-up <ref>) [--reason <text>]
   agent-loop workflow close <task-id> --status done [--accept-risk <reason> --accept-risk-by <name>]
-  agent-loop workflow retire <task-id> --status superseded|abandoned --reason <text> --by <actor> [--run <run-id>]
+  agent-loop workflow retire <task-id> --status superseded|abandoned|board_completed --reason <text> --by <actor> [--run <run-id>]
   agent-loop workflow retire <task-id> --revision <rejected-revision> --status abandoned --reason <text> --by <actor> [--recorded-by <actor>]
 
 Commands:
@@ -106,7 +106,7 @@ Commands:
   reflect            Emit a context-light future-work prompt; task scope requires ready_to_close or complete, project scope requires complete; never mutates workflow state.
   handoff            Compile a self-contained TODO/card handoff prompt from explicit bounded current-session notes plus the governed Session identity, durable Contract evidence, and current board-card projection when available. The acting agent still updates the existing task owner.
   learn              Record the durable Run Learning close-out through agent-learning.
-  retire             Give a governed Run up on the record (superseded or abandoned) when it can no longer pass its close gates; it is not a successful close and changes no Contract, code or board card. With --revision it instead retires that rejected (not change-requested) Contract revision as abandoned, with or without a Run, and retires a Run still open for an older revision too; the task then reports retired and cannot be re-planned.
+  retire             Give a governed Run up on the record (superseded or abandoned) when it can no longer pass its close gates, or close it as board_completed, unverified, when its card is archived as completed; it is not a successful close and changes no Contract, code or board card. With --revision it instead retires that rejected (not change-requested) Contract revision as abandoned, with or without a Run, and retires a Run still open for an older revision too; the task then reports retired and cannot be re-planned.
   close              Close the governed Run through safety gates and preserve durable close evidence.
 
 Built-in L1 control prompts:

@@ -6,6 +6,7 @@ namespace voku\AgentLoop\Workflow;
 
 use RuntimeException;
 use Throwable;
+use voku\AgentKanban\Domain\ArchiveDisposition;
 use voku\AgentLearning\RunLearningDecision;
 use voku\AgentLearning\RunLearningDecisionStore;
 use voku\AgentLoop\Execution\ExecutionGateway;
@@ -294,6 +295,9 @@ final readonly class WorkflowHumanDecisionService
                 $run->runId,
             ));
         }
+        if ($status === RunRetirementStore::BOARD_COMPLETED) {
+            $this->assertCardArchivedAsCompleted($task->value);
+        }
         $retirement = (new RunRetirementStore($this->rootPath))->record($run, $status, $reason, $retiredBy);
         try {
             (new RunManifestTransitionWriter($this->rootPath))->writeRecoveryProjection($task->value);
@@ -302,6 +306,22 @@ final readonly class WorkflowHumanDecisionService
         }
 
         return $retirement;
+    }
+
+    /**
+     * `board_completed` says the board closed the work (#1406), so it is refused unless the task's card is archived
+     * as completed; the human who confirms it is named by the retirement itself.
+     */
+    private function assertCardArchivedAsCompleted(string $taskId): void
+    {
+        $archive = BoardArchiveSettlement::archive($this->rootPath, $taskId);
+        if (($archive['disposition'] ?? null) !== ArchiveDisposition::COMPLETED) {
+            throw new RuntimeException(sprintf(
+                'A Run is retired as %s only when its board card is archived as completed; the card of %s is not. Nothing was retired.',
+                RunRetirementStore::BOARD_COMPLETED,
+                $taskId,
+            ));
+        }
     }
 
     public function pendingAttention(string $taskId): ?WorkflowAttentionProjection

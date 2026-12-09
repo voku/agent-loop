@@ -597,6 +597,47 @@ agent claims and works the card. The synchronisation never creates, changes or
 releases a claim, and it never moves or archives a card that someone else holds
 a live claim on; it names the claim instead.
 
+### The board wins
+
+A human can end a task on the board, whatever the Run says (#1406): the work is
+no longer wanted, the customer withdrew it, or it was finished outside the
+governed lifecycle. The human archives the card with a disposition and their
+name, `agent-loop board card archive <id> --disposition=completed|dropped
+--by=<name>` (agent-kanban records `Archived by`). Loop honours that archive
+while the task has an open governed Run of an approved Contract:
+
+- At the next `enter`, `finish`, `workflow status` or `pipeline` command for the
+  task, before that command reads anything else, Loop retires the Run in the
+  archiver's name (`BoardArchiveSettlement`). No decision card is shown.
+- `completed` ends the Run with the retirement status `board_completed`. The task
+  counts as done on the board's word, and the retirement reason records that
+  Loop verified nothing: no validation, review or Learning decision was needed,
+  and no verification receipt is written.
+- `dropped` ends the Run as `abandoned`.
+- Read-only projections (`workflow manifest`, a UI) write nothing. Until a
+  command settles the archive, they report the board as `archived_by_human`
+  with `board.task_card_archived_by_human` and name
+  `agent-loop finish <task-id> --format=json` as the next command.
+
+An archive that names no human, a `standing:` actor or no disposition is not
+settled while a Run is open. It is the human decision
+`board.task_card_archived_unattributed`, and the card offers these choices:
+
+- restore the card;
+- close the Run as completed on the board's word,
+  `workflow retire <task-id> --run <run-id> --status board_completed --reason
+  <reason> --by <human>`, which is refused unless the card is archived as
+  completed;
+- retire it as abandoned;
+- stop.
+
+An unnamed `dropped` archive keeps its `board.task_card_dropped` decision.
+Without an open Run nothing changes: a card archived as completed or without a
+disposition raises no question, and a dropped one stays a decision. If a named
+human archived the card before its Run existed, `enter` settles the archive as
+soon as it prepares the Run. A board that cannot be read settles nothing; the
+manifest reports it as unreadable.
+
 ## Validation Evidence
 
 Validation evidence is owned by Session and bound to the current Contract

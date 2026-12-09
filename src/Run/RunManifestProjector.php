@@ -514,18 +514,25 @@ final class RunManifestProjector
                 && !$context->repository->exists($cardId)
             ) {
                 // #1478: the board no longer holds the card an approved, unfinished Contract (or a step of giving
-                // it up) names. A dropped or vanished card is a human decision; completed or no disposition is not.
+                // it up) names. TaskValidity says which archive is a human decision, which one a named human already
+                // made (#1406), and which one raises no question.
                 $invalid = TaskValidity::unlistedCard($context, $cardId, $boardSelector, $askedWithOpenRun ? $run?->runId : null, $contract);
                 if ($invalid !== null) {
                     $disagreements[] = $invalid;
-                    $dropped = $invalid['code'] === TaskValidity::CARD_DROPPED;
+                    $archived = $invalid['code'] !== TaskValidity::CARD_MISSING;
 
                     return [
                         'owner' => 'agent-kanban',
-                        'state' => $dropped ? 'archived_dropped' : 'missing',
+                        'state' => match ($invalid['code']) {
+                            TaskValidity::CARD_DROPPED => 'archived_dropped',
+                            TaskValidity::CARD_ARCHIVED_BY_HUMAN => 'archived_by_human',
+                            TaskValidity::CARD_ARCHIVED_UNATTRIBUTED => 'archived_unattributed',
+                            default => 'missing',
+                        },
                         'observation_mode' => 'checked',
                         'card_id' => $taskId,
-                        'archive_disposition' => $dropped ? ArchiveDisposition::DROPPED->value : null,
+                        'archive_disposition' => $archived ? $context->repository->archivedDisposition($cardId)?->value : null,
+                        'archived_by' => $archived ? $context->repository->archivedBy($cardId) : null,
                         'configuration' => $configuration,
                     ];
                 }

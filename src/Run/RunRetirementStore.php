@@ -23,7 +23,13 @@ use voku\AgentLoop\Workflow\WorkflowActorAttribution;
  */
 final class RunRetirementStore
 {
-    public const STATUSES = ['superseded', 'abandoned'];
+    /**
+     * A named human archived the task's card as completed, and the Run ended on the board's word without any
+     * verification (#1406). Only a card archived as completed can give a Run this status.
+     */
+    public const BOARD_COMPLETED = 'board_completed';
+
+    public const STATUSES = ['superseded', 'abandoned', self::BOARD_COMPLETED];
 
     public function __construct(private readonly string $rootPath)
     {
@@ -32,7 +38,7 @@ final class RunRetirementStore
     public function record(GovernedRun $run, string $status, string $reason, string $by): RunRetirement
     {
         if (!in_array($status, self::STATUSES, true)) {
-            throw new RuntimeException('Retirement status must be superseded or abandoned.');
+            throw new RuntimeException('Retirement status must be superseded, abandoned or board_completed.');
         }
         if (trim($reason) === '') {
             throw new RuntimeException('A retirement needs a reason and the actor who decided it.');
