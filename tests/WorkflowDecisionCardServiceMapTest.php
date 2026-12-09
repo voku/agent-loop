@@ -61,6 +61,7 @@ final class WorkflowDecisionCardServiceMapTest extends TestCase
         // contract_interview (it also offers request_changes and reject)
         'answer_question' => [self::SERVICE, 'answerInterviewQuestion'],
         'waive_question' => [self::SERVICE, 'waiveInterviewQuestion'],
+        'ask_agent' => [self::SERVICE, 'askAgentInterviewQuestion'],
         // review_acknowledgement
         'acknowledge' => [self::SERVICE, 'acknowledgeReview'],
         'inspect' => [self::RECORDS_NOTHING],
@@ -108,6 +109,7 @@ final class WorkflowDecisionCardServiceMapTest extends TestCase
         'reject' => [['--revision' => 'expectedRevision', '--by' => 'rejectedBy', '--reason' => 'reason', '--head' => 'expectedHead', '--recorded-by' => 'recordedBy'], ['--head', '--recorded-by']],
         'answer_question' => [['--answer' => 'questionId', '--text' => 'answer', '--by' => 'answeredBy', '--recorded-by' => 'recordedBy'], ['--recorded-by']],
         'waive_question' => [['--waive' => 'questionId', '--reason' => 'reason', '--by' => 'waivedBy', '--recorded-by' => 'recordedBy'], ['--recorded-by']],
+        'ask_agent' => [['--ask-agent' => 'question', '--why' => 'why', '--by' => 'askedBy'], ['--why']],
         'acknowledge' => [['--reviewed-report-sha256' => 'reportSha256', '--by' => 'acknowledgedBy', '--recorded-by' => 'recordedBy'], ['--recorded-by']],
         'no_durable_learning' => [['--learning' => null, '--by' => 'decidedBy', '--learning-reason' => 'reason'], ['--learning-reason']],
         'findings_recorded' => [['--learning' => null, '--by' => 'decidedBy', '--finding' => 'findingIds', '--learning-reason' => 'reason'], ['--learning-reason']],

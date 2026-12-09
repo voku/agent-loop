@@ -18,6 +18,9 @@ use voku\AgentLoop\Run\CanonicalJson;
  * Questions, answers and waivers are recorded only while the task's Contract is a candidate, under the Contract
  * mutation lock that approval takes too, so an approval never passes a question asked in between. Recording an
  * answer or a waiver names a human actor; like every actor label it is attribution, not authentication.
+ *
+ * The round runs both ways: {@see self::askAgent()} records a question the developer asks the agent and
+ * {@see self::respond()} the agent's evidence-backed response to it.
  */
 final readonly class ContractInterviewStore
 {
@@ -99,6 +102,55 @@ final readonly class ContractInterviewStore
         });
     }
 
+    /**
+     * Record a question a named developer asks the agent; approval waits for the agent's response or the
+     * developer's withdrawal (a waiver), whatever the project's interview policy.
+     */
+    public function askAgent(string $taskId, string $question, ?string $why, string $askedBy): ContractInterview
+    {
+        $askedBy = WorkflowActorAttribution::normalize($askedBy, 'ask the agent an interview question');
+        $question = ContractInterviewQuestion::text($question, 'question', ContractInterviewQuestion::MAX_TEXT_BYTES);
+        $why = $why === null ? null : ContractInterviewQuestion::text($why, 'why', ContractInterviewQuestion::MAX_TEXT_BYTES);
+
+        return $this->mutate($taskId, static function (ContractInterview $interview, TaskContract $contract) use ($question, $why, $askedBy): ContractInterview {
+            if (count($interview->questions) >= ContractInterview::MAX_QUESTIONS) {
+                throw new RuntimeException(sprintf('An interview round holds at most %d questions.', ContractInterview::MAX_QUESTIONS));
+            }
+            $all = $interview->questions;
+            $all[] = new ContractInterviewQuestion(
+                $interview->nextQuestionId(),
+                $question,
+                $why,
+                [],
+                $askedBy,
+                self::now(),
+                $contract->revision,
+                askedByRole: ContractInterviewQuestion::ROLE_DEVELOPER,
+            );
+
+            return $interview->withQuestions($all);
+        });
+    }
+
+    /**
+     * Record the agent's response to a developer question, naming the evidence it rests on (or `unknown`).
+     *
+     * @param list<string> $evidence
+     */
+    public function respond(string $taskId, string $questionId, string $response, array $evidence, string $respondedBy): ContractInterview
+    {
+        $respondedBy = WorkflowActorAttribution::normalize($respondedBy, 'respond to an interview question');
+
+        return $this->mutate($taskId, function (ContractInterview $interview, TaskContract $contract) use ($questionId, $response, $evidence, $respondedBy): ContractInterview {
+            $question = $this->openQuestion($interview, $questionId, 'answer');
+            if (!$question->isAskedByDeveloper()) {
+                throw new RuntimeException(sprintf('Interview question %s of %s was asked by the agent; a named human answers it with --answer.', $questionId, $interview->taskId));
+            }
+
+            return $interview->withQuestions(self::replace($interview->questions, $question->withAgentResponse($response, $evidence, $respondedBy, self::now(), $contract->revision)));
+        });
+    }
+
     public function answer(string $taskId, string $questionId, string $answer, string $answeredBy, ?string $recordedBy = null): ContractInterview
     {
         $answeredBy = WorkflowActorAttribution::normalize($answeredBy, 'answer an interview question');
@@ -106,6 +158,9 @@ final readonly class ContractInterviewStore
 
         return $this->mutate($taskId, function (ContractInterview $interview, TaskContract $contract) use ($questionId, $answer, $answeredBy, $recordedBy): ContractInterview {
             $question = $this->openQuestion($interview, $questionId, 'answer');
+            if ($question->isAskedByDeveloper()) {
+                throw new RuntimeException(sprintf('Interview question %s of %s was asked by the developer; the agent responds to it with --respond.', $questionId, $interview->taskId));
+            }
             $answered = $question->withAnswer($answer, $answeredBy, self::now(), $contract->revision, $recordedBy);
 
             return $interview->withQuestions(self::replace($interview->questions, $answered));

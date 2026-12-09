@@ -417,8 +417,9 @@ final readonly class WorkflowPlanCommand
     }
 
     /**
-     * The project requires a developer interview round (contract.interview) that has not finished: approval waits,
-     * so the plan hands over to the interview step the run policy routes to instead of an approval card.
+     * The developer interview round has not finished (the project requires it through contract.interview, or the
+     * developer asked the agent a question): approval waits, so the plan hands over to the interview step the run
+     * policy routes to instead of an approval card.
      *
      * @param list<string> $warnings
      * @param list<string> $planNotes
@@ -462,7 +463,7 @@ final readonly class WorkflowPlanCommand
         foreach ($warnings as $warning) {
             echo '[WARN] workflow plan: ' . $warning . "\n";
         }
-        echo '[INFO] workflow plan: the project requires a developer interview round before approval (interview ' . $state . ');'
+        echo '[INFO] workflow plan: approval waits for the developer interview round (interview ' . $state . ');'
             . ' read the evidence with agent-loop workflow interview ' . $taskId . " --format=json\n";
         echo "Next:\n  " . $policy->nextAction . "\n";
 

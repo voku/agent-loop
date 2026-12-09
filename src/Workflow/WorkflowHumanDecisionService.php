@@ -61,7 +61,8 @@ final readonly class WorkflowHumanDecisionService
             $actions = $gate->refusal($contract, $interview) === null
                 ? [WorkflowHumanDecisionProjection::APPROVE_CONTRACT, WorkflowHumanDecisionProjection::REJECT_CONTRACT]
                 : [WorkflowHumanDecisionProjection::REJECT_CONTRACT];
-            if ($interview['open_question_ids'] !== []) {
+            // A developer may also withdraw (waive) a question they asked the agent.
+            if ($interview['open_question_ids'] !== [] || $interview['open_developer_question_ids'] !== []) {
                 $actions[] = WorkflowHumanDecisionProjection::ANSWER_INTERVIEW;
             }
 
@@ -170,6 +171,22 @@ final readonly class WorkflowHumanDecisionService
         }
 
         return (new ContractInterviewStore($this->rootPath))->waive($task->value, $questionId, $reason, $waivedBy, $recordedBy);
+    }
+
+    /**
+     * Record a question a named developer asks the agent on the candidate's interview round. Approval waits for the
+     * agent's evidence-backed response, or for the developer to withdraw the question with a waiver.
+     * `workflow interview --ask-agent` is a thin adapter over this method.
+     */
+    public function askAgentInterviewQuestion(string $taskId, string $question, string $askedBy, ?string $why = null): ContractInterview
+    {
+        $task = new WorkflowTaskId($taskId);
+        $refusal = $this->taskValidityRefusal($task->value);
+        if ($refusal !== null) {
+            throw new RuntimeException(sprintf('Asking the agent about %s is not a currently available human action: %s', $task->value, $refusal));
+        }
+
+        return (new ContractInterviewStore($this->rootPath))->askAgent($task->value, $question, $why, $askedBy);
     }
 
     private function assertInterviewDecisionAvailable(string $taskId): void

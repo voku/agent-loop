@@ -364,9 +364,16 @@ final readonly class WorkflowStatusCommand
     private function interviewDetail(array $reference): string
     {
         $open = is_array($reference['open_question_ids'] ?? null) ? count($reference['open_question_ids']) : 0;
+        $forAgent = is_array($reference['open_developer_question_ids'] ?? null) ? count($reference['open_developer_question_ids']) : 0;
         $total = is_array($reference['questions'] ?? null) ? count($reference['questions']) : 0;
 
-        return sprintf('%d question(s), %d open; policy %s', $total, $open, is_string($reference['policy'] ?? null) ? $reference['policy'] : 'unknown');
+        return sprintf(
+            '%d question(s), %d open for the developer, %d open for the agent; policy %s',
+            $total,
+            $open,
+            $forAgent,
+            is_string($reference['policy'] ?? null) ? $reference['policy'] : 'unknown',
+        );
     }
 
     /** @param array<string, mixed> $reference */

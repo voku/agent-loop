@@ -11,8 +11,9 @@ use RuntimeException;
  *
  * One record per task, across Contract revisions: each question names the revision it was asked on, each answer
  * or waiver the revision it was given on, so a re-planned revision that turns answers into acceptance criteria
- * keeps the interview that led to them. It is complete when at least one question was asked and every question is
- * answered or waived, or when a named human waived the whole round.
+ * keeps the interview that led to them. It is complete when the agent asked at least one question and every
+ * question is answered or waived, or when a named human waived the whole round. Questions the developer asks the
+ * agent ride in the same record; while one is open the agent still owes a response ({@see self::openDeveloperQuestions()}).
  */
 final readonly class ContractInterview
 {
@@ -38,13 +39,27 @@ final readonly class ContractInterview
             return true;
         }
 
-        return $this->questions !== [] && $this->openQuestions() === [];
+        $agentAsked = array_filter($this->questions, static fn (ContractInterviewQuestion $question): bool => !$question->isAskedByDeveloper());
+
+        return $agentAsked !== [] && $this->openQuestions() === [];
     }
 
     /** @return list<ContractInterviewQuestion> */
     public function openQuestions(): array
     {
         return array_values(array_filter($this->questions, static fn (ContractInterviewQuestion $question): bool => $question->isOpen()));
+    }
+
+    /** @return list<ContractInterviewQuestion> open questions the agent asked, which a named human answers */
+    public function openAgentQuestions(): array
+    {
+        return array_values(array_filter($this->openQuestions(), static fn (ContractInterviewQuestion $question): bool => !$question->isAskedByDeveloper()));
+    }
+
+    /** @return list<ContractInterviewQuestion> open questions the developer asked, which the agent responds to */
+    public function openDeveloperQuestions(): array
+    {
+        return array_values(array_filter($this->openQuestions(), static fn (ContractInterviewQuestion $question): bool => $question->isAskedByDeveloper()));
     }
 
     public function question(string $id): ?ContractInterviewQuestion

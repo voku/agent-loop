@@ -35,7 +35,7 @@ final readonly class WorkflowDecisionCardFactory
      */
     public const array CHOICE_IDS = [
         'contract_approval' => ['approve', 'request_changes', 'reject'],
-        'contract_interview' => ['answer_question', 'waive_question', 'request_changes', 'reject'],
+        'contract_interview' => ['answer_question', 'ask_agent', 'waive_question', 'request_changes', 'reject'],
         'review_acknowledgement' => ['acknowledge', 'inspect', 'gate_action'],
         'learning_disposition' => ['no_durable_learning', 'findings_recorded', 'follow_up_required', 'gate_action'],
         'execution_attention' => ['answer_then_resolve', 'resolve_to_rework', 'fix_then_resolve', 'authorize_repair', 'resolve', 'retire_run', 'inspect'],
@@ -527,6 +527,10 @@ final readonly class WorkflowDecisionCardFactory
                         'State the rule in your own words; the agent must not answer for you.',
                         'Die Regel in eigenen Worten festhalten; der Agent darf nicht für dich antworten.',
                     ), $action === '' ? null : $action),
+                    $this->choice('contract_interview', 'ask_agent', $this->t('Ask the agent first', 'Zuerst den Agenten fragen'), $this->t(
+                        'Ask the agent what you need to know before you answer; it responds with the evidence it read, or unknown. Approval also waits for that response.',
+                        'Den Agenten fragen, was du vor deiner Antwort wissen musst; er antwortet mit den gelesenen Belegen oder unknown. Auch die Freigabe wartet auf diese Antwort.',
+                    ), 'agent-loop workflow interview ' . $taskId . ' --ask-agent <question> --by <named-actor>'),
                     $this->choice('contract_interview', 'waive_question', $this->t('Waive', 'Verzichten'), $this->t(
                         'Record why this question needs no answer; the waiver and its reason stay on the record.',
                         'Festhalten, warum die Frage keine Antwort braucht; der Verzicht und sein Grund bleiben dokumentiert.',

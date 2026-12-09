@@ -23,6 +23,7 @@ use voku\AgentLoop\Workflow\WorkflowHumanDecisionService;
  * The developer interview round (`contract.interview` = `required`): before a candidate Contract can be approved,
  * the agent records evidence-grounded questions and a named human answers or waives each one. The answers are
  * bound to the Contract and shown on the approval card; the policy is read as committed at the Contract base.
+ * The round runs both ways: a developer may ask the agent, which responds with the evidence it read.
  */
 final class ContractInterviewTest extends TestCase
 {
@@ -67,7 +68,7 @@ final class ContractInterviewTest extends TestCase
     {
         [$exit, $output] = $this->commitAndPlan('required');
         self::assertSame(0, $exit, $output);
-        self::assertStringContainsString('requires a developer interview round', $output);
+        self::assertStringContainsString('approval waits for the developer interview round', $output);
         self::assertStringContainsString('agent-loop workflow interview T-1 --questions-file <questions-file> --by <actor>', $output);
 
         // Nothing asked yet: approval waits, the agent records questions first.
@@ -93,8 +94,9 @@ final class ContractInterviewTest extends TestCase
         self::assertSame('contract_interview', $decision['type']);
         self::assertSame('Do invoices round per line or on the total?', $decision['subject']['question']);
         self::assertSame(['q1', 'q2'], $decision['subject']['open_question_ids']);
-        self::assertSame(['answer_question', 'waive_question', 'request_changes', 'reject'], array_column($decision['card']['choices'], 'id'));
-        self::assertSame('agent-loop workflow interview T-1 --waive q1 --reason <reason> --by <named-actor>', $decision['card']['choices'][1]['command']);
+        self::assertSame(['answer_question', 'ask_agent', 'waive_question', 'request_changes', 'reject'], array_column($decision['card']['choices'], 'id'));
+        self::assertSame('agent-loop workflow interview T-1 --ask-agent <question> --by <named-actor>', $decision['card']['choices'][1]['command']);
+        self::assertSame('agent-loop workflow interview T-1 --waive q1 --reason <reason> --by <named-actor>', $decision['card']['choices'][2]['command']);
         self::assertStringContainsString('Do invoices round per line or on the total?', $decision['card']['question']);
         self::assertSame(
             [WorkflowHumanDecisionProjection::REJECT_CONTRACT, WorkflowHumanDecisionProjection::ANSWER_INTERVIEW],
@@ -131,6 +133,82 @@ final class ContractInterviewTest extends TestCase
 
         [$exit] = $this->cli(['interview', self::TASK, '--questions-file', $this->questionsFile([['question' => 'Late?', 'why' => 'late', 'evidence' => ['gap:x']]]), '--by', 'agent']);
         self::assertSame(1, $exit, 'the round is recorded only while the Contract awaits approval');
+    }
+
+    public function testTheDeveloperAsksTheAgentAndApprovalWaitsForItsResponse(): void
+    {
+        // Without the policy too: the developer asked because they want the response before they decide.
+        $this->commitAndPlan(null);
+
+        [$exit, $output] = $this->cli(['interview', self::TASK, '--ask-agent', 'Are credit notes rounded the same way?', '--why', 'Refunds went wrong last quarter.', '--by', 'lars']);
+        self::assertSame(0, $exit, $output);
+        self::assertStringContainsString('question q1 to the agent asked by lars', $output);
+
+        self::assertSame(
+            [WorkflowHumanDecisionProjection::REJECT_CONTRACT, WorkflowHumanDecisionProjection::ANSWER_INTERVIEW],
+            (new WorkflowHumanDecisionService($this->root))->availableActions(self::TASK)->actions,
+        );
+        self::assertSame(ContractInterviewGate::AWAITING_AGENT, $this->manifestReferences()['interview']['state']);
+        self::assertSame(['q1'], $this->manifestReferences()['interview']['open_developer_question_ids']);
+        self::assertSame([], $this->manifestReferences()['interview']['open_question_ids']);
+        $policy = $this->policy();
+        self::assertSame('agent-loop workflow interview T-1 --respond q1 --text <response> --evidence <evidence-ref> --by <actor>', $policy->nextAction);
+        self::assertSame(RunPolicyEvaluation::KIND_COMMAND_TEMPLATE, $policy->nextActionKind, 'responding is agent work, not a human decision');
+        [$exit] = $this->cli(['approve', self::TASK, '--revision', '1', '--by', 'lars']);
+        self::assertSame(1, $exit, 'approval waits for the agent response');
+
+        [$exit] = $this->cli(['interview', self::TASK, '--answer', 'q1', '--text', 'Yes.', '--by', 'lars']);
+        self::assertSame(1, $exit, 'the developer does not answer their own question to the agent');
+        [$exit] = $this->cli(['interview', self::TASK, '--respond', 'q1', '--text', 'Yes.', '--by', 'agent']);
+        self::assertSame(1, $exit, 'a response names its evidence');
+
+        [$exit, $output] = $this->cli([
+            'interview', self::TASK, '--respond', 'q1', '--text', 'Only invoices are documented; nothing I read covers credit notes.',
+            '--evidence', 'MEMORY.md:4', '--evidence', 'unknown', '--by', 'agent', '--format=json',
+        ]);
+        self::assertSame(0, $exit, $output);
+        $shown = json_decode($output, true, 512, JSON_THROW_ON_ERROR);
+        self::assertSame('developer', $shown['interview']['questions'][0]['asked_by_role']);
+        self::assertSame(['MEMORY.md:4', 'unknown'], $shown['interview']['questions'][0]['answer']['evidence']);
+        self::assertSame('none', $shown['interview']['questions'][0]['answer']['authority']);
+
+        self::assertStringStartsWith('agent-loop workflow approve T-1 --revision 1', $this->policy()->nextAction);
+        $approval = (new WorkflowHumanDecisionProjector($this->root))->projectManifest((new RunManifestProjector($this->root))->project(self::TASK));
+        self::assertIsArray($approval);
+        self::assertSame('contract_approval', $approval['type']);
+        self::assertSame('Only invoices are documented; nothing I read covers credit notes.', $approval['card']['subject']['developer_interview']['questions'][0]['answer']['text']);
+
+        [$exit, $output] = $this->cli(['context', self::TASK]);
+        self::assertSame(0, $exit, $output);
+        self::assertStringContainsString('q1 (lars asks the agent): Are credit notes rounded the same way?', $output);
+        self::assertStringContainsString('agent response by agent (evidence, not authority; MEMORY.md:4, unknown)', $output);
+
+        [$exit, $output] = $this->cli(['approve', self::TASK, '--revision', '1', '--by', 'lars']);
+        self::assertSame(0, $exit, $output);
+    }
+
+    public function testADeveloperQuestionDoesNotStandInForTheAgentQuestions(): void
+    {
+        $this->commitAndPlan('required');
+
+        [$exit, $output] = $this->cli(['interview', self::TASK, '--ask-agent', 'Which rounding mode does the code use today?', '--by', 'lars']);
+        self::assertSame(0, $exit, $output);
+        [$exit, $output] = $this->cli(['interview', self::TASK, '--respond', 'q1', '--text', 'Half-up.', '--evidence', 'src/Billing/InvoiceRounding.php', '--by', 'agent']);
+        self::assertSame(0, $exit, $output);
+        self::assertSame(ContractInterviewGate::QUESTIONS_PENDING, (new ContractInterviewGate($this->root))->evaluate($this->contract())['state'], 'the agent still owes its own questions');
+
+        [$exit, $output] = $this->cli(['interview', self::TASK, '--ask-agent', 'Never mind?', '--by', 'lars']);
+        self::assertSame(0, $exit, $output);
+        [$exit, $output] = $this->cli(['interview', self::TASK, '--waive', 'q2', '--reason', 'Found it myself.', '--by', 'lars']);
+        self::assertSame(0, $exit, $output . ' (the developer withdraws their own question)');
+        self::assertSame(ContractInterviewGate::QUESTIONS_PENDING, (new ContractInterviewGate($this->root))->evaluate($this->contract())['state']);
+
+        $this->ask([['question' => 'Per line or on the total?', 'why' => 'The goal says totals.', 'evidence' => ['MEMORY.md:4']]]);
+        [$exit] = $this->cli(['interview', self::TASK, '--respond', 'q3', '--text', 'Per line.', '--evidence', 'MEMORY.md:4', '--by', 'agent']);
+        self::assertSame(1, $exit, 'the agent does not answer its own question');
+        [$exit, $output] = $this->cli(['interview', self::TASK, '--answer', 'q3', '--text', 'Per line.', '--by', 'lars']);
+        self::assertSame(0, $exit, $output);
+        self::assertSame(ContractInterviewGate::COMPLETE, (new ContractInterviewGate($this->root))->evaluate($this->contract())['state']);
     }
 
     public function testAHumanMayWaiveTheWholeRoundAndAChangeRequestStaysOpen(): void

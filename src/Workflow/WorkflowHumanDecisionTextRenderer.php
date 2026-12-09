@@ -222,12 +222,22 @@ final readonly class WorkflowHumanDecisionTextRenderer
             if (!is_array($question)) {
                 continue;
             }
-            $lines[] = sprintf('  %s: %s', self::oneLineField($question, 'id'), self::oneLineField($question, 'question'));
+            $toAgent = ($question['asked_by_role'] ?? null) === ContractInterviewQuestion::ROLE_DEVELOPER;
+            $lines[] = $toAgent
+                ? sprintf($german ? '  %s (%s fragt den Agenten): %s' : '  %s (%s asks the agent): %s', self::oneLineField($question, 'id'), self::oneLineField($question, 'asked_by'), self::oneLineField($question, 'question'))
+                : sprintf('  %s: %s', self::oneLineField($question, 'id'), self::oneLineField($question, 'question'));
             $answer = $question['answer'] ?? null;
             $waived = $question['waiver'] ?? null;
             $lines[] = match (true) {
+                is_array($answer) && $toAgent => sprintf(
+                    $german ? '    Agent-Antwort von %s (Evidenz, keine Autorität; %s): %s' : '    agent response by %s (evidence, not authority; %s): %s',
+                    self::oneLineField($answer, 'by'),
+                    InitConfigLoader::oneLine(implode(', ', array_filter(is_array($answer['evidence'] ?? null) ? $answer['evidence'] : [], is_string(...)))),
+                    self::oneLineField($answer, 'text'),
+                ),
                 is_array($answer) => sprintf($german ? '    Antwort von %s: %s' : '    answer by %s: %s', self::oneLineField($answer, 'by'), self::oneLineField($answer, 'text')),
                 is_array($waived) => sprintf($german ? '    verzichtet von %s: %s' : '    waived by %s: %s', self::oneLineField($waived, 'by'), self::oneLineField($waived, 'reason')),
+                $toAgent => $german ? '    offen: der Agent hat noch nicht geantwortet' : '    open: the agent has not responded yet',
                 default => $german ? '    offen' : '    open',
             };
         }

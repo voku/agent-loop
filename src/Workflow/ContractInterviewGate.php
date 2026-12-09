@@ -14,12 +14,16 @@ use voku\AgentLoop\Init\InitContractSettings;
  * ({@see InitContractSettings::committedInterview()}), so an agent cannot switch it off for its own Contract. While
  * it is `required`, approval waits until the agent has asked at least one question and a named human has answered
  * or waived each one, or has waived the round. An interview record that cannot be read blocks approval.
+ *
+ * Whatever the policy, a question the developer asked the agent blocks approval until the agent has responded or
+ * the developer has withdrawn it: the developer asked because they want the response before they decide.
  */
 final readonly class ContractInterviewGate
 {
     public const string NOT_REQUIRED = 'not_required';
     public const string QUESTIONS_PENDING = 'questions_pending';
     public const string AWAITING_ANSWERS = 'awaiting_answers';
+    public const string AWAITING_AGENT = 'awaiting_agent';
     public const string COMPLETE = 'complete';
     public const string UNREADABLE = 'unreadable';
 
@@ -29,12 +33,13 @@ final readonly class ContractInterviewGate
 
     /**
      * @return array{
-     *     state: self::NOT_REQUIRED|self::QUESTIONS_PENDING|self::AWAITING_ANSWERS|self::COMPLETE|self::UNREADABLE,
+     *     state: self::NOT_REQUIRED|self::QUESTIONS_PENDING|self::AWAITING_ANSWERS|self::AWAITING_AGENT|self::COMPLETE|self::UNREADABLE,
      *     policy: string,
      *     policy_warnings: list<string>,
      *     context: list<string>,
      *     interview: ?ContractInterview,
      *     open_question_ids: list<string>,
+     *     open_developer_question_ids: list<string>,
      *     reason: ?string
      * }
      */
@@ -47,6 +52,7 @@ final readonly class ContractInterviewGate
             'context' => $policy['context'],
             'interview' => null,
             'open_question_ids' => [],
+            'open_developer_question_ids' => [],
             'reason' => null,
         ];
         try {
@@ -56,10 +62,12 @@ final readonly class ContractInterviewGate
             return ['state' => self::UNREADABLE, 'reason' => $exception->getMessage()] + $base;
         }
         $base['interview'] = $interview;
-        $base['open_question_ids'] = $interview === null ? [] : array_map(
-            static fn (ContractInterviewQuestion $question): string => $question->id,
-            $interview->openQuestions(),
-        );
+        $ids = static fn (ContractInterviewQuestion $question): string => $question->id;
+        $base['open_question_ids'] = $interview === null ? [] : array_map($ids, $interview->openAgentQuestions());
+        $base['open_developer_question_ids'] = $interview === null ? [] : array_map($ids, $interview->openDeveloperQuestions());
+        if ($base['open_developer_question_ids'] !== []) {
+            return ['state' => self::AWAITING_AGENT] + $base;
+        }
         if ($interview !== null && $interview->isComplete()) {
             return ['state' => self::COMPLETE] + $base;
         }
@@ -76,7 +84,7 @@ final readonly class ContractInterviewGate
     /**
      * Why approval must wait for the interview round, or null when it need not.
      *
-     * @param array{state: string, policy: string, open_question_ids: list<string>, reason: ?string}|null $evaluation
+     * @param array{state: string, policy: string, open_question_ids: list<string>, open_developer_question_ids: list<string>, reason: ?string}|null $evaluation
      *        this Contract's {@see self::evaluate()} result when the caller already holds it
      */
     public function refusal(TaskContract $contract, ?array $evaluation = null): ?string
@@ -99,6 +107,13 @@ final readonly class ContractInterviewGate
                 $contract->taskId,
                 count($evaluation['open_question_ids']),
                 implode(', ', $evaluation['open_question_ids']),
+                $contract->taskId,
+            ),
+            self::AWAITING_AGENT => sprintf(
+                'the developer asked the agent %d interview question(s) on %s (%s) that are not responded to yet; the agent responds with agent-loop workflow interview %s --respond <question-id> --text <response> --evidence <ref> --by <actor>, or the developer withdraws one with --waive <question-id>.',
+                count($evaluation['open_developer_question_ids']),
+                $contract->taskId,
+                implode(', ', $evaluation['open_developer_question_ids']),
                 $contract->taskId,
             ),
             self::UNREADABLE => sprintf('the developer interview record of %s cannot be read (%s); repair it before approval.', $contract->taskId, $evaluation['reason'] ?? 'unknown'),

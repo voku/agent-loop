@@ -7,26 +7,34 @@ namespace voku\AgentLoop\Workflow;
 use RuntimeException;
 
 /**
- * One question of the developer interview round (`workflow interview`).
+ * One question of the developer interview round (`workflow interview`); the round runs both ways.
  *
- * The agent asks it from the interview evidence pack and names the evidence it rests on; a named human answers it
- * or waives it with a reason. The answer is a human decision about business rules the code does not state: it is
- * bound to the Contract, never proof that the implementation follows it.
+ * An agent question ({@see self::ROLE_AGENT}) names the evidence it rests on; a named human answers it or waives it
+ * with a reason. That answer is a human decision about business rules the code does not state: it is bound to the
+ * Contract, never proof that the implementation follows it.
+ *
+ * A developer question ({@see self::ROLE_DEVELOPER}) is asked by a named human; the agent responds and names the
+ * evidence its response rests on, or `unknown` when nothing it read settles it. That response is evidence, not
+ * authority. The developer may withdraw their question by waiving it.
  */
 final readonly class ContractInterviewQuestion
 {
     public const int MAX_TEXT_BYTES = 1000;
     public const int MAX_ANSWER_BYTES = 4000;
     public const int MAX_EVIDENCE = 8;
+    public const string ROLE_AGENT = 'agent';
+    public const string ROLE_DEVELOPER = 'developer';
 
     /**
-     * @param list<string> $evidence references into the evidence pack (`MEMORY.md:12`, `gap:no_acceptance_criteria`,
-     *                               a scope path): what made the agent ask, not proof of an answer
+     * @param list<string> $evidence       references into the evidence pack (`MEMORY.md:12`, `gap:no_acceptance_criteria`,
+     *                                     a scope path): what made the agent ask, not proof of an answer; empty for a
+     *                                     developer question
+     * @param list<string> $answerEvidence what the agent's response to a developer question rests on
      */
     public function __construct(
         public string $id,
         public string $question,
-        public string $why,
+        public ?string $why,
         public array $evidence,
         public string $askedBy,
         public string $askedAt,
@@ -40,7 +48,14 @@ final readonly class ContractInterviewQuestion
         public ?string $waivedAt = null,
         public ?int $waivedOnRevision = null,
         public ?string $recordedBy = null,
+        public string $askedByRole = self::ROLE_AGENT,
+        public array $answerEvidence = [],
     ) {
+    }
+
+    public function isAskedByDeveloper(): bool
+    {
+        return $this->askedByRole === self::ROLE_DEVELOPER;
     }
 
     public function isAnswered(): bool
@@ -73,6 +88,31 @@ final readonly class ContractInterviewQuestion
             $at,
             $revision,
             recordedBy: $recordedBy,
+            askedByRole: $this->askedByRole,
+        );
+    }
+
+    /**
+     * The agent's response to a developer question, with the evidence it rests on.
+     *
+     * @param list<string> $evidence
+     */
+    public function withAgentResponse(string $answer, array $evidence, string $by, string $at, int $revision): self
+    {
+        return new self(
+            $this->id,
+            $this->question,
+            $this->why,
+            $this->evidence,
+            $this->askedBy,
+            $this->askedAt,
+            $this->askedOnRevision,
+            self::text($answer, 'response', self::MAX_ANSWER_BYTES),
+            $by,
+            $at,
+            $revision,
+            askedByRole: $this->askedByRole,
+            answerEvidence: self::references($evidence, 'Each agent response must name the evidence it rests on (a path:line, gap:<code> or scope path), or unknown when nothing read settles it.'),
         );
     }
 
@@ -91,6 +131,7 @@ final readonly class ContractInterviewQuestion
             waivedAt: $at,
             waivedOnRevision: $revision,
             recordedBy: $recordedBy,
+            askedByRole: $this->askedByRole,
         );
     }
 
@@ -103,6 +144,7 @@ final readonly class ContractInterviewQuestion
             'why' => $this->why,
             'evidence' => $this->evidence,
             'asked_by' => $this->askedBy,
+            'asked_by_role' => $this->askedByRole,
             'asked_at' => $this->askedAt,
             'asked_on_revision' => $this->askedOnRevision,
             'status' => $this->isAnswered() ? 'answered' : ($this->isWaived() ? 'waived' : 'open'),
@@ -111,7 +153,8 @@ final readonly class ContractInterviewQuestion
                 'by' => $this->answeredBy,
                 'at' => $this->answeredAt,
                 'on_revision' => $this->answeredOnRevision,
-            ] + WorkflowActorAttribution::recorderFields($this->recordedBy) : null,
+            ] + ($this->isAskedByDeveloper() ? ['evidence' => $this->answerEvidence, 'authority' => 'none'] : [])
+                + WorkflowActorAttribution::recorderFields($this->recordedBy) : null,
             'waiver' => $this->isWaived() ? [
                 'reason' => $this->waiverReason,
                 'by' => $this->waivedBy,
@@ -131,16 +174,25 @@ final readonly class ContractInterviewQuestion
         $askedBy = $data['asked_by'] ?? null;
         $askedAt = $data['asked_at'] ?? null;
         $revision = $data['asked_on_revision'] ?? null;
+        // Records written before the round ran both ways hold agent questions only.
+        $role = $data['asked_by_role'] ?? self::ROLE_AGENT;
         if (
             !is_string($id) || preg_match('/\Aq[1-9][0-9]*\z/', $id) !== 1
-            || !is_string($question) || !is_string($why) || !is_string($askedBy) || !is_string($askedAt)
-            || !is_int($revision) || !is_array($evidence) || !array_is_list($evidence)
-            || array_filter($evidence, static fn (mixed $ref): bool => !is_string($ref)) !== []
+            || !is_string($question) || !is_string($askedBy) || !is_string($askedAt)
+            || !in_array($role, [self::ROLE_AGENT, self::ROLE_DEVELOPER], true)
+            || ($why !== null && !is_string($why)) || ($role === self::ROLE_AGENT && $why === null)
+            || !is_int($revision) || !self::isStringList($evidence)
         ) {
             throw new RuntimeException('Invalid interview question in ' . $path . '.');
         }
         /** @var list<string> $evidence */
         $answer = self::decision($data['answer'] ?? null, 'text', $path);
+        $rawAnswer = $data['answer'] ?? null;
+        $answerEvidence = is_array($rawAnswer) ? ($rawAnswer['evidence'] ?? []) : [];
+        if (!self::isStringList($answerEvidence) || ($role === self::ROLE_DEVELOPER && $answer !== null && $answerEvidence === [])) {
+            throw new RuntimeException('Invalid interview response evidence in ' . $path . '.');
+        }
+        /** @var list<string> $answerEvidence */
         $waiver = self::decision($data['waiver'] ?? null, 'reason', $path);
         if ($answer !== null && $waiver !== null) {
             throw new RuntimeException('Interview question ' . $id . ' is both answered and waived in ' . $path . '.');
@@ -164,7 +216,15 @@ final readonly class ContractInterviewQuestion
             $waiver['at'] ?? null,
             $waiver['on_revision'] ?? null,
             $decision['recorded_by'] ?? null,
+            $role,
+            $answerEvidence,
         );
+    }
+
+    /** @phpstan-assert-if-true list<string> $value */
+    private static function isStringList(mixed $value): bool
+    {
+        return is_array($value) && array_is_list($value) && array_filter($value, static fn (mixed $ref): bool => !is_string($ref)) === [];
     }
 
     /**
@@ -176,6 +236,20 @@ final readonly class ContractInterviewQuestion
      */
     public static function asked(string $question, string $why, array $evidence): array
     {
+        return [
+            'question' => self::text($question, 'question', self::MAX_TEXT_BYTES),
+            'why' => self::text($why, 'why', self::MAX_TEXT_BYTES),
+            'evidence' => self::references($evidence, 'Each interview question must name the evidence it rests on (a path:line, gap:<code> or scope path).'),
+        ];
+    }
+
+    /**
+     * @param list<string> $evidence
+     *
+     * @return list<string>
+     */
+    private static function references(array $evidence, string $missing): array
+    {
         $refs = [];
         foreach ($evidence as $ref) {
             $ref = trim($ref);
@@ -186,17 +260,13 @@ final readonly class ContractInterviewQuestion
         }
         $refs = array_values(array_unique($refs));
         if ($refs === []) {
-            throw new RuntimeException('Each interview question must name the evidence it rests on (a path:line, gap:<code> or scope path).');
+            throw new RuntimeException($missing);
         }
         if (count($refs) > self::MAX_EVIDENCE) {
-            throw new RuntimeException(sprintf('An interview question names at most %d evidence references.', self::MAX_EVIDENCE));
+            throw new RuntimeException(sprintf('An interview question or response names at most %d evidence references.', self::MAX_EVIDENCE));
         }
 
-        return [
-            'question' => self::text($question, 'question', self::MAX_TEXT_BYTES),
-            'why' => self::text($why, 'why', self::MAX_TEXT_BYTES),
-            'evidence' => $refs,
-        ];
+        return $refs;
     }
 
     public static function text(string $value, string $label, int $maxBytes): string

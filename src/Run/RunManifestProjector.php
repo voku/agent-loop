@@ -888,6 +888,7 @@ final class RunManifestProjector
             'policy' => $gate['policy'],
             'policy_warnings' => $gate['policy_warnings'],
             'open_question_ids' => $gate['open_question_ids'],
+            'open_developer_question_ids' => $gate['open_developer_question_ids'],
             'questions' => $interview === null ? [] : array_map(
                 static fn (ContractInterviewQuestion $question): array => $question->toArray(),
                 $interview->questions,

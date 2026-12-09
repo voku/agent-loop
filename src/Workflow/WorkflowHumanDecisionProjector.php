@@ -306,7 +306,8 @@ final readonly class WorkflowHumanDecisionProjector
 
     /**
      * The open developer interview question the next action answers: its text, why the agent asked and the
-     * evidence it named, with the other open question ids. Null when the question is no longer open.
+     * evidence it named, with the other open question ids and the settled questions (agent responses to the
+     * developer's own questions included). Null when the question is no longer open.
      *
      * @return array<string, mixed>|null
      */
@@ -317,7 +318,7 @@ final readonly class WorkflowHumanDecisionProjector
         }
         $interview = (new ContractInterviewStore($this->rootPath))->find($taskId);
         $question = $interview?->question($match[1]);
-        if ($interview === null || $question === null || !$question->isOpen()) {
+        if ($interview === null || $question === null || !$question->isOpen() || $question->isAskedByDeveloper()) {
             return null;
         }
 
@@ -328,7 +329,7 @@ final readonly class WorkflowHumanDecisionProjector
             'evidence' => $question->evidence,
             'asked_by' => $question->askedBy,
             'asked_on_revision' => $question->askedOnRevision,
-            'open_question_ids' => array_map(static fn (ContractInterviewQuestion $open): string => $open->id, $interview->openQuestions()),
+            'open_question_ids' => array_map(static fn (ContractInterviewQuestion $open): string => $open->id, $interview->openAgentQuestions()),
             'answered' => array_values(array_map(
                 static fn (ContractInterviewQuestion $done): array => $done->toArray(),
                 array_filter($interview->questions, static fn (ContractInterviewQuestion $done): bool => !$done->isOpen()),

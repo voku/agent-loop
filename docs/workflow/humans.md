@@ -45,6 +45,14 @@ The agent records the questions this evidence leaves open, each naming the evide
 
 Approval waits until every question is answered or waived; a change request and a rejection do not wait. The approval card then lists each question with your answer under `subject.developer_interview`. The answers also appear in `workflow context`. An answer becomes binding acceptance only when the agent plans a revised revision whose `--acceptance` criteria state it and you approve that revision. The round only reports documentation gaps: it writes no Learning proposal and changes no document.
 
+The round runs both ways. You can ask the agent too, whatever the policy, for example before you answer one of its questions:
+
+- ask: `workflow interview <task> --ask-agent <question> [--why <why>] --by <you>`;
+- the agent responds with `--respond <id> --text <response> --evidence <ref> --by <agent>`, repeating `--evidence` for each `path:line`, `gap:<code>` or scope path it read, or naming `unknown` when nothing it read settles the question;
+- withdraw your question with `--waive <id> --reason <reason>`.
+
+Approval waits until the agent has responded to each of your open questions. A response is evidence, not authority: the record marks it `"authority": "none"`, and it decides nothing for you. Your questions do not replace the agent's own: while the policy is required, the agent still asks its questions.
+
 ## Agent-owned work inside approved authority
 
 Once current authority permits the work, the agent should normally handle model and implementation mechanics itself: repository navigation, filling model-owned command templates from current evidence, implementation choices inside scope, validation repair, and other delegated actions returned by the lifecycle.

@@ -457,10 +457,14 @@ final readonly class WorkflowContextCommand
             $budget->add('acceptance', '  round waived by ' . $interview->roundWaiver['by'] . ': ' . $interview->roundWaiver['reason']);
         }
         foreach ($interview->questions as $question) {
-            $budget->add('acceptance', '  ' . $question->id . ': ' . $question->question);
+            $toAgent = $question->isAskedByDeveloper();
+            $budget->add('acceptance', '  ' . $question->id . ($toAgent ? ' (' . $question->askedBy . ' asks the agent)' : '') . ': ' . $question->question);
             $budget->add('acceptance', match (true) {
+                $question->isAnswered() && $toAgent => '    agent response by ' . $question->answeredBy . ' (evidence, not authority; ' . implode(', ', $question->answerEvidence) . '): '
+                    . preg_replace('/\s+/', ' ', (string) $question->answer),
                 $question->isAnswered() => '    answer by ' . $question->answeredBy . ': ' . preg_replace('/\s+/', ' ', (string) $question->answer),
                 $question->isWaived() => '    waived by ' . $question->waivedBy . ': ' . $question->waiverReason,
+                $toAgent => '    open: the agent has not responded yet',
                 default => '    open: not answered yet',
             });
         }

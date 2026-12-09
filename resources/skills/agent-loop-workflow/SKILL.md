@@ -59,6 +59,8 @@ A project can opt in to a developer interview before every Contract approval by 
 
 The round reports documentation gaps but writes no Learning proposal and no document.
 
+The developer may ask you too, with or without the policy (`--ask-agent`). While one of their questions is open, the run policy routes to `agent-loop workflow interview <task-id> --respond <id> --text <response> --evidence <evidence-ref> --by <actor>`, and approval waits. Answer from what you actually read, and repeat `--evidence` once for each `path:line`, `gap:<code>` or scope path. When nothing you read settles the question, say so and name `unknown`. Never guess a business rule. Your response is evidence, not a decision.
+
 When host-native mutation is complete, reconcile deterministic close-out through:
 ```bash
 vendor/bin/agent-loop finish <task-id> --format=json

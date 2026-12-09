@@ -480,7 +480,8 @@ final readonly class RunPolicyEvaluator
 
     /**
      * The developer interview round before approval (contract.interview = required): the agent records its
-     * evidence-grounded questions first, then a named human answers or waives each open one.
+     * evidence-grounded questions first, then a named human answers or waives each open one. A question the
+     * developer asked the agent comes first, whatever the policy: the agent responds with the evidence it rests on.
      *
      * @param array<string, array<string, mixed>> $references
      * @return array{action: string, kind: string, invocation: ?RunCommandInvocation}|null
@@ -493,9 +494,16 @@ final readonly class RunPolicyEvaluator
         $interview = $references['interview'] ?? [];
         $open = is_array($interview['open_question_ids'] ?? null) ? $interview['open_question_ids'] : [];
         $firstOpen = $open[0] ?? null;
+        $forAgent = is_array($interview['open_developer_question_ids'] ?? null) ? $interview['open_developer_question_ids'] : [];
+        $firstForAgent = $forAgent[0] ?? null;
         $policyRequired = ($interview['policy'] ?? null) === 'required';
 
         return match ($interview['state'] ?? null) {
+            'awaiting_agent' => is_string($firstForAgent) ? $this->command(
+                'agent-loop',
+                ['workflow', 'interview', $taskId, '--respond', $firstForAgent, '--text', '<response>', '--evidence', '<evidence-ref>', '--by', '<actor>'],
+                true,
+            ) : null,
             'questions_pending' => $this->command(
                 'agent-loop',
                 ['workflow', 'interview', $taskId, '--questions-file', '<questions-file>', '--by', '<actor>'],
