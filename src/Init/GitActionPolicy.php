@@ -77,7 +77,7 @@ final readonly class GitActionPolicy
     public static function fromConfig(array $config): self
     {
         $warnings = $config['warnings'];
-        $sectionInvalid = in_array('[WARN] setup config: invalid JSON', $warnings, true)
+        $sectionInvalid = InitConfigLoader::isUnreadable($warnings)
             || in_array(self::SECTION_WARNING, $warnings, true);
         $publication = $config['host_policy']['publication'];
 

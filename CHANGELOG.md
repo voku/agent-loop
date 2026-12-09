@@ -1,5 +1,14 @@
 ## [Unreleased]
 
+### Fixed
+
+- A directory or dangling symlink at `.agent-loop/init.json` is no longer read as "no config": the loader reports `[WARN] setup config: the config path exists but is not a readable regular file`, and every reader treats it like invalid JSON: git actions read as `denied`, and interaction settings, host policy warnings and `workflow context` ignore its values (`init wizard` already refuses such a path). A genuinely absent file still keeps the defaults silently. The readers now share `InitConfigLoader::isUnreadable()` instead of matching the warning text.
+- `quick` on a task that already has a Contract now says how to continue it: `agent-loop enter <task-id>`, with a larger `--max-bytes` if its context did not fit. `quick` approves the Contract before it builds the context, so a run whose context failed leaves the task approved and prepared.
+
+### Changed
+
+- Decision guidance (the `agent-loop-workflow` skill, the managed `AGENTS.md` router and `docs/workflow/humans.md`) now says who runs a decision card's command: the developer answers in chat, and the agent runs the chosen command with `--by <developer>` and, where accepted, `--recorded-by <agent>`. Agents must not ask the developer to type, paste or `!`-prefix a command, which a remote or phone session cannot run. Card commands stay verbatim as the record of what will be done.
+
 ## [0.21.25] - 2026-12-09
 
 ### Added
