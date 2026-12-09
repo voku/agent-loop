@@ -12,7 +12,7 @@ Own the review workflow, not the engineering handbook.
 ## Contract
 
 1. Review the complete raw diff and task/brief evidence. Never review a summary instead.
-2. For a governed task, run `agent-loop review code <task-id>` first and use the generated task-artifact-backed prompt as the review framing. It carries Recall's first-draft falsification lens and evidence boundaries; do not replace it with remembered prose.
+2. For a governed task, run `agent-loop review code <task-id>` first and use the generated task-artifact-backed prompt as the review framing. It carries the first-draft falsification lens and evidence boundaries from Recall; do not replace it with remembered prose.
 3. If there is no governed task/artifact set and only a context-light adversarial pass is needed, use `agent-loop review first-draft` instead.
 4. Treat that generated first-draft framing as the guaranteed default correctness-review capability. A normal review must remain executable when no optional `code-review-*` engineering lens is installed.
 5. Use `agent-loop map changed --base=<ref>` and focused caller/context lookup when a claim depends on surrounding code. Verify against real source and make concrete falsification attempts against the task contract.
