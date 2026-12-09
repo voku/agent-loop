@@ -259,6 +259,7 @@ final readonly class WorkflowContextCommand
                     $budget->add('acceptance', '  ' . $criterion);
                 }
             }
+            $this->addDeveloperInterview($budget, $taskId);
         }
 
         $session = $this->session($taskId, $report['session']['id'] ?? null);
@@ -432,6 +433,37 @@ final readonly class WorkflowContextCommand
 
         return 'Future work: ' . $mode->value . '; ' . $behavior
             . '. Never widen the current Contract; follow-up execution requires separate Contract authority.' . $identity;
+    }
+
+    /**
+     * The developer's interview answers and waivers: human decisions about business rules, bound to the Contract.
+     * They guide implementation and review; they are not acceptance criteria until a revision states them.
+     */
+    private function addDeveloperInterview(WorkflowContextBudget $budget, string $taskId): void
+    {
+        try {
+            $interview = (new ContractInterviewStore($this->rootPath))->find($taskId);
+        } catch (RuntimeException $exception) {
+            $budget->section('Developer interview (human answers bound to the Contract, not proof)');
+            $budget->add('acceptance', '  unreadable: ' . $exception->getMessage());
+
+            return;
+        }
+        if ($interview === null || ($interview->questions === [] && $interview->roundWaiver === null)) {
+            return;
+        }
+        $budget->section('Developer interview (human answers bound to the Contract, not proof)');
+        if ($interview->roundWaiver !== null) {
+            $budget->add('acceptance', '  round waived by ' . $interview->roundWaiver['by'] . ': ' . $interview->roundWaiver['reason']);
+        }
+        foreach ($interview->questions as $question) {
+            $budget->add('acceptance', '  ' . $question->id . ': ' . $question->question);
+            $budget->add('acceptance', match (true) {
+                $question->isAnswered() => '    answer by ' . $question->answeredBy . ': ' . preg_replace('/\s+/', ' ', (string) $question->answer),
+                $question->isWaived() => '    waived by ' . $question->waivedBy . ': ' . $question->waiverReason,
+                default => '    open: not answered yet',
+            });
+        }
     }
 
     private function addLifecycleAuthority(WorkflowContextBudget $budget, string $taskId): void

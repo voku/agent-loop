@@ -48,6 +48,17 @@ When that specialist is useful:
 
 The specialist clarifies intent only. It must not claim or move the card, approve the Contract, mutate source, perform implementation, or invent lifecycle state. Selecting it is specialist routing, not a new lifecycle phase, and it does not replace deterministic repository evidence such as the bounded discovery work owned separately by `agent-map`.
 
+### Required developer interview (`contract.interview`)
+
+A project can opt in to a developer interview before every Contract approval by committing `"contract": {"interview": "required"}` in `.agent-loop/init.json`. The setting is read as committed at the Contract base commit, so changing the working tree does not switch it off. While it is required, `workflow plan` and `enter` route to the round instead of the approval:
+
+1. Read the evidence pack: `agent-loop workflow interview <task-id> --format=json`. It lists the Contract's gaps (`gap:<code>`), passages of the project's rule documents such as MEMORY.md, AGENTS.md and ADRs (`path:line`), itp-context rule ids on the scope's PHP sources (`rule:<id>`) and the Map/Search leads.
+2. Write the questions the evidence leaves open about business rules that the code does not state. Ask one decision per question, and give each question its `why` and the evidence it rests on. Do not ask what the evidence already settles. Record them with the returned `command_template`: `agent-loop workflow interview <task-id> --questions-file <file> --by <actor>`.
+3. The developer answers each question, or waives it with a reason, through the `decision_required` card. Present the card as for any human decision. Never answer or waive for the developer.
+4. Approval opens once every question is answered or waived. The answers are bound to the Contract, shown on the approval card and included in `workflow context`. To make an answer binding acceptance, plan a revised revision with `--acceptance` criteria derived from it. The developer then approves that revision.
+
+The round reports documentation gaps but writes no Learning proposal and no document.
+
 When host-native mutation is complete, reconcile deterministic close-out through:
 ```bash
 vendor/bin/agent-loop finish <task-id> --format=json

@@ -478,9 +478,52 @@ final readonly class RunPolicyEvaluator
         return new RunCommandInvocation($executable, $arguments, $template);
     }
 
+    /**
+     * The developer interview round before approval (contract.interview = required): the agent records its
+     * evidence-grounded questions first, then a named human answers or waives each open one.
+     *
+     * @param array<string, array<string, mixed>> $references
+     * @return array{action: string, kind: string, invocation: ?RunCommandInvocation}|null
+     */
+    private function interviewStep(string $taskId, array $references): ?array
+    {
+        if ($this->referenceState($references, 'contract') !== 'candidate') {
+            return null;
+        }
+        $interview = $references['interview'] ?? [];
+        $open = is_array($interview['open_question_ids'] ?? null) ? $interview['open_question_ids'] : [];
+        $firstOpen = $open[0] ?? null;
+        $policyRequired = ($interview['policy'] ?? null) === 'required';
+
+        return match ($interview['state'] ?? null) {
+            'questions_pending' => $this->command(
+                'agent-loop',
+                ['workflow', 'interview', $taskId, '--questions-file', '<questions-file>', '--by', '<actor>'],
+                true,
+            ),
+            'awaiting_answers' => is_string($firstOpen) ? $this->command(
+                'agent-loop',
+                ['workflow', 'interview', $taskId, '--answer', $firstOpen, '--text', '<answer>', '--by', '<named-actor>'],
+                true,
+                RunPolicyEvaluation::KIND_DECISION_REQUIRED,
+            ) : null,
+            'unreadable' => $policyRequired ? [
+                'action' => 'repair the unreadable developer interview record of ' . $taskId . ' ('
+                    . (is_string($interview['reason'] ?? null) ? $interview['reason'] : 'unknown') . ') before approval',
+                'kind' => RunPolicyEvaluation::KIND_HOST_WORK,
+                'invocation' => null,
+            ] : null,
+            default => null,
+        };
+    }
+
     private function isHumanDecisionAction(string $action): bool
     {
         if (str_starts_with($action, 'agent-loop workflow approve ')) {
+            return true;
+        }
+        // The developer interview answer is the human's, like the approval it precedes.
+        if (str_starts_with($action, 'agent-loop workflow interview ') && str_contains($action, ' --answer ')) {
             return true;
         }
 
@@ -548,6 +591,10 @@ final readonly class RunPolicyEvaluator
             $repair = $references['approval']['repair_action'] ?? null;
             if (is_string($repair) && $repair !== '') {
                 return $this->classifyAction($repair, $references['approval']['repair_invocation'] ?? null);
+            }
+            $interview = $this->interviewStep($taskId, $references);
+            if ($interview !== null) {
+                return $interview;
             }
 
             return $this->command(

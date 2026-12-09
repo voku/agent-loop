@@ -258,6 +258,13 @@ final readonly class WorkflowPlanCommand
         if ($contract->hasCarriedApproval()) {
             return $this->renderCarriedApproval($taskId->value, $contract, $action, $warnings, $options['format']);
         }
+        if (
+            $contract->status === TaskContract::CANDIDATE
+            && $this->taskValidityDecision($taskId->value, $contract) === null
+            && (new ContractInterviewGate($this->rootPath))->refusal($contract) !== null
+        ) {
+            return $this->renderInterviewRound($taskId->value, $contract, $action, $warnings, $planNotes, $options['format']);
+        }
         $learningPrecedentProjector = new WorkflowLearningPrecedentProjector($this->rootPath);
         $learningPrecedents = $learningPrecedentProjector->project($taskId->value);
         $nextAction = 'agent-loop workflow approve ' . $taskId->value . ' --revision ' . $contract->revision . ' --by <named-actor>';
@@ -405,6 +412,59 @@ final readonly class WorkflowPlanCommand
         }
 
         return (new GovernedRunStore($this->rootPath))->continuesInSession($carried, $session->id);
+    }
+
+    /**
+     * The project requires a developer interview round (contract.interview) that has not finished: approval waits,
+     * so the plan hands over to the interview step the run policy routes to instead of an approval card.
+     *
+     * @param list<string> $warnings
+     * @param list<string> $planNotes
+     */
+    private function renderInterviewRound(string $taskId, TaskContract $contract, string $action, array $warnings, array $planNotes, string $format): int
+    {
+        $manifest = (new RunManifestProjector($this->rootPath))->project($taskId);
+        $policy = (new RunPolicyEvaluator())->evaluateManifest($manifest);
+        $interview = $manifest->references['interview'] ?? [];
+        $state = is_string($interview['state'] ?? null) ? $interview['state'] : 'unknown';
+        if ($format === 'json') {
+            echo json_encode([
+                'schema_version' => '1.0',
+                'command' => 'workflow plan',
+                'task_id' => $taskId,
+                'action' => $action,
+                'revision' => $contract->revision,
+                'path' => PathResolver::relativeTo($this->rootPath, $contract->path),
+                'goal' => $contract->goal,
+                'scope' => $contract->scope,
+                'validation' => $contract->validation,
+                ...($contract->preReviewValidation === [] ? [] : ['pre_review_validation' => $contract->preReviewValidation]),
+                'warnings' => $warnings,
+                ...($planNotes === [] ? [] : ['notes' => $planNotes]),
+                'interview' => [
+                    'state' => $state,
+                    'evidence_command' => 'agent-loop workflow interview ' . $taskId . ' --format=json',
+                ],
+                'next_action' => $policy->nextAction,
+                'next_action_kind' => $policy->nextActionKind,
+                'human_decision' => (new WorkflowHumanDecisionProjector($this->rootPath))->projectManifest($manifest),
+            ], JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE | JSON_THROW_ON_ERROR) . "\n";
+
+            return 0;
+        }
+        echo "[OK] workflow plan: candidate Contract {$action} for {$taskId} revision {$contract->revision}\n";
+        echo "[OK] workflow plan: durable source {$contract->path}\n";
+        foreach ($planNotes as $note) {
+            echo '[NOTE] workflow plan: ' . $note . "\n";
+        }
+        foreach ($warnings as $warning) {
+            echo '[WARN] workflow plan: ' . $warning . "\n";
+        }
+        echo '[INFO] workflow plan: the project requires a developer interview round before approval (interview ' . $state . ');'
+            . ' read the evidence with agent-loop workflow interview ' . $taskId . " --format=json\n";
+        echo "Next:\n  " . $policy->nextAction . "\n";
+
+        return 0;
     }
 
     /**

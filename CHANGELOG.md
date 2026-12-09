@@ -2,6 +2,14 @@
 
 ### Added
 
+- Developer interview round before Contract approval, opt-in per project. Set `contract.interview` to `required` in `.agent-loop/init.json` (default `off`). It is read as committed at the Contract base commit, so a working-tree edit cannot switch it off; an unknown value fails closed to `required`. While it is required:
+  - `workflow plan` and `enter` route to `workflow interview` instead of the approval.
+  - The agent reads a deterministic evidence pack (`workflow interview <task> --format=json`). The pack contains the Contract's gaps (no acceptance criteria, no non-goals, an undocumented scope, no source rules), passages of the project's rule documents that mention the scope or goal, the itp-context rule ids on the scope's PHP sources and the bounded Map/Search leads. `contract.interview_context` sets the documents; the default is `MEMORY.md`, `AGENTS.md`, `docs/adr` and `docs/decisions`.
+  - The agent records evidence-grounded questions with `--questions-file`.
+  - A named human answers each question (`--answer <id> --text`) or waives it with a reason (`--waive <id|all> --reason`) through a new `contract_interview` decision card. `WorkflowHumanDecisionService` gains `answerInterviewQuestion()` and `waiveInterviewQuestion()`, so an embedding host can record both without the CLI.
+  - `workflow approve`, and `TaskContractStore::approve()` under the Contract lock, refuse the revision until every question is answered or waived, or the round itself is waived. A change request and a rejection stay available during the round.
+  - The answers are stored with the task's Contract (`contracts/<task>/interview.json`, each tagged with its revision). They appear on the approval card (`subject.developer_interview`), in `workflow context`, in the Run manifest (`references.interview`) and in `workflow status`. An agent turns an answer into acceptance criteria by planning a revised revision, which the human approves.
+  - The round reports documentation gaps but creates no Learning proposal and changes no document.
 - `TaskContractStore::reviseKeeping()` takes an optional `&$warnings` out-parameter that names what the new revision drops: acceptance observations whose criterion or validation command left it, and focused-test coverage claims, in the same wording as `workflow plan --supersede` (#1546). An embedding host such as agent-ui can show it; existing callers are unchanged.
 
 ### Fixed

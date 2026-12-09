@@ -25,6 +25,7 @@ final readonly class WorkflowCli
             'pipeline' => (new WorkflowPipelineCommand($this->rootPath))->run($rest),
             'plan' => self::isHelpRequest($rest) ? $this->printHelp() : (new WorkflowPlanCommand($this->rootPath))->run($rest),
             'approve' => (new WorkflowApproveCommand($this->rootPath))->run($rest),
+            'interview' => (new WorkflowInterviewCommand($this->rootPath))->run($rest),
             'interaction' => (new WorkflowInteractionCommand())->run($rest),
             'reject' => (new WorkflowRejectCommand($this->rootPath))->run($rest),
             'request-changes' => (new WorkflowRejectCommand($this->rootPath, TaskContract::CHANGE_REQUEST))->run($rest),
@@ -56,6 +57,10 @@ Usage:
   agent-loop workflow plan <task-id> --by <actor> --file <path> [--file <path> ...] --goal <text> [--scope <path> ...] [--non-goal <text> ...] [--acceptance <text> ...] [--acceptance-observation <json> ...] --validation <command> [--validation <command> ...] [--tag <label> ...] [--surface <kind> ... | --clear-surfaces] [--behavior-anchor <text> ...] [--operating-prompt-manifest <path> --operating-prompt <json> ...] [--base-commit <sha>] [--supersede] [--replan-rejected <rejected-revision>]
   agent-loop workflow plan <task-id> --by <actor> --supersede --add-scope <path> [--add-scope <path> ...] [--add-scope-covers <test-path>=<criterion number|sha256:digest> ...] [--replan-rejected <rejected-revision>] [--format=json]
   agent-loop workflow approve <task-id> --revision <current-revision> --by <actor> [--head <reviewed-commit>] [--recorded-by <actor>]
+  agent-loop workflow interview <task-id> [--format text|json]
+  agent-loop workflow interview <task-id> --questions-file <path> --by <actor> [--format text|json]
+  agent-loop workflow interview <task-id> --answer <question-id> --text <answer> --by <named-actor> [--recorded-by <actor>] [--format text|json]
+  agent-loop workflow interview <task-id> --waive <question-id|all> --reason <reason> --by <named-actor> [--recorded-by <actor>] [--format text|json]
   agent-loop workflow interaction <host-session-id> [<collaborative|autonomous> [task-id]] [--language=<BCP47>|--language=inherit] [--default-language=<BCP47>|--default-language=inherit]
   agent-loop workflow interaction --default-language=<BCP47>|--default-language=inherit
   agent-loop workflow reject <task-id> --revision <current-revision> --by <actor> --reason <text> [--head <reviewed-commit>] [--recorded-by <actor>]
@@ -84,6 +89,7 @@ Usage:
 Commands:
   plan               Create or revise a durable candidate Contract, including explicit required acceptance outcomes when supplied. PLAN creates no Session and no Run. After a rejection (not a change request) a revision needs --replan-rejected with that exact revision: a human's decision to re-plan.
   approve            Approve the exact Contract revision only; deterministic Run/Session/Recall preparation belongs to `agent-loop enter`.
+  interview          The developer interview round of a candidate Contract (opt-in: contract.interview = required). Shows the evidence pack (Contract gaps, rule-document passages, itp-context rule ids, Map/Search leads); --questions-file records the agent's evidence-grounded questions; --answer/--waive record a named human's answer or waiver. While required, approve waits until every question is answered or waived.
   execution-profile  Select an execution topology before Run creation; standard independent review is the default, manual is opt-in.
   attention          Resolve pending human-owned execution Attention through an explicit actor-owned workflow transition; runner-facing APIs cannot manufacture this authority.
   contract           Persist the project-specific L1 execution contract, or an explicit BLOCKED/REJECTED result.

@@ -830,6 +830,22 @@ final class TaskContractStore
         }
     }
 
+    /**
+     * Run $operation under the Contract mutation lock of $taskId, so a change to state bound to the Contract (the
+     * developer interview round) and a Contract transition (approval) never interleave.
+     *
+     * @param Closure(): ContractInterview $operation
+     */
+    public function withContractLock(string $taskId, Closure $operation): ContractInterview
+    {
+        $lock = $this->acquireMutationLock($taskId);
+        try {
+            return $operation();
+        } finally {
+            $this->releaseMutationLock($lock);
+        }
+    }
+
     public function approve(string $taskId, string $by, int $expectedRevision, ?string $expectedHead = null, ?string $recordedBy = null): TaskContract
     {
         $recordedBy = WorkflowActorAttribution::recorder($recordedBy);
@@ -871,6 +887,11 @@ final class TaskContractStore
                 throw new RuntimeException('Contract approval requires --by <actor>.');
             }
             $this->assertCandidateDoesNotGiveTheTaskUp($contract, 'Contract approval');
+            // Checked under the same lock that guards the interview round, so no question can open in between.
+            $interviewRefusal = (new ContractInterviewGate($this->rootPath))->refusal($contract);
+            if ($interviewRefusal !== null) {
+                throw new RuntimeException('Contract approval is not a currently available human action: ' . $interviewRefusal);
+            }
             $now = $this->now();
             $approved = new TaskContract(
                 $contract->taskId,

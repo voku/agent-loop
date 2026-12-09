@@ -82,6 +82,13 @@ final readonly class WorkflowHumanDecisionProjector
             );
         }
 
+        if (preg_match('/\bworkflow interview \S+ --answer /', $nextAction) === 1) {
+            $interview = $this->contractInterview($taskId, $nextAction);
+            if ($interview !== null) {
+                return $interview;
+            }
+        }
+
         $rejection = $this->contractRejection($taskId, $nextAction);
         if ($rejection !== null) {
             return $rejection;
@@ -295,6 +302,38 @@ final readonly class WorkflowHumanDecisionProjector
                 'blockers' => $blockers,
             ],
         );
+    }
+
+    /**
+     * The open developer interview question the next action answers: its text, why the agent asked and the
+     * evidence it named, with the other open question ids. Null when the question is no longer open.
+     *
+     * @return array<string, mixed>|null
+     */
+    private function contractInterview(string $taskId, string $nextAction): ?array
+    {
+        if (preg_match('/ --answer (q[1-9][0-9]*) /', $nextAction, $match) !== 1) {
+            return null;
+        }
+        $interview = (new ContractInterviewStore($this->rootPath))->find($taskId);
+        $question = $interview?->question($match[1]);
+        if ($interview === null || $question === null || !$question->isOpen()) {
+            return null;
+        }
+
+        return $this->decision('contract_interview', $taskId, $nextAction, [
+            'question_id' => $question->id,
+            'question' => $question->question,
+            'why' => $question->why,
+            'evidence' => $question->evidence,
+            'asked_by' => $question->askedBy,
+            'asked_on_revision' => $question->askedOnRevision,
+            'open_question_ids' => array_map(static fn (ContractInterviewQuestion $open): string => $open->id, $interview->openQuestions()),
+            'answered' => array_values(array_map(
+                static fn (ContractInterviewQuestion $done): array => $done->toArray(),
+                array_filter($interview->questions, static fn (ContractInterviewQuestion $done): bool => !$done->isOpen()),
+            )),
+        ]);
     }
 
     /**

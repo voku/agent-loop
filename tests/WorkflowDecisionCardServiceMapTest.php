@@ -58,6 +58,9 @@ final class WorkflowDecisionCardServiceMapTest extends TestCase
         'approve' => [self::SERVICE, 'approveContract'],
         'request_changes' => [self::SERVICE, 'requestContractChanges'],
         'reject' => [self::SERVICE, 'rejectContract'],
+        // contract_interview (it also offers request_changes and reject)
+        'answer_question' => [self::SERVICE, 'answerInterviewQuestion'],
+        'waive_question' => [self::SERVICE, 'waiveInterviewQuestion'],
         // review_acknowledgement
         'acknowledge' => [self::SERVICE, 'acknowledgeReview'],
         'inspect' => [self::RECORDS_NOTHING],
@@ -103,6 +106,8 @@ final class WorkflowDecisionCardServiceMapTest extends TestCase
         'approve' => [['--revision' => 'expectedRevision', '--by' => 'approvedBy', '--head' => 'expectedHead', '--recorded-by' => 'recordedBy'], ['--head', '--recorded-by']],
         'request_changes' => [['--revision' => 'expectedRevision', '--by' => 'requestedBy', '--reason' => 'reason', '--head' => 'expectedHead', '--recorded-by' => 'recordedBy'], ['--head', '--recorded-by']],
         'reject' => [['--revision' => 'expectedRevision', '--by' => 'rejectedBy', '--reason' => 'reason', '--head' => 'expectedHead', '--recorded-by' => 'recordedBy'], ['--head', '--recorded-by']],
+        'answer_question' => [['--answer' => 'questionId', '--text' => 'answer', '--by' => 'answeredBy', '--recorded-by' => 'recordedBy'], ['--recorded-by']],
+        'waive_question' => [['--waive' => 'questionId', '--reason' => 'reason', '--by' => 'waivedBy', '--recorded-by' => 'recordedBy'], ['--recorded-by']],
         'acknowledge' => [['--reviewed-report-sha256' => 'reportSha256', '--by' => 'acknowledgedBy', '--recorded-by' => 'recordedBy'], ['--recorded-by']],
         'no_durable_learning' => [['--learning' => null, '--by' => 'decidedBy', '--learning-reason' => 'reason'], ['--learning-reason']],
         'findings_recorded' => [['--learning' => null, '--by' => 'decidedBy', '--finding' => 'findingIds', '--learning-reason' => 'reason'], ['--learning-reason']],
@@ -408,6 +413,7 @@ final class WorkflowDecisionCardServiceMapTest extends TestCase
             'agent-loop workflow approve T-1 --revision 1 --by <named-actor>',
         ))]];
         foreach ([
+            ['contract_interview', 'agent-loop workflow interview T-1 --answer q1 --text <answer> --by <named-actor>', ['question_id' => 'q1', 'question' => 'Per line or on the total?', 'why' => 'Undocumented.', 'evidence' => ['gap:scope_not_documented'], 'open_question_ids' => ['q1']]],
             ['review_acknowledgement', $gate, ['review_sha256' => 'sha256:' . str_repeat('a', 64), 'report_status' => 'ok', 'findings' => []]],
             ['learning_disposition', $gate, ['allowed_dispositions' => self::LEARNING_DISPOSITIONS]],
             ['risk_acceptance', 'agent-loop workflow close T-1 --status done --accept-risk <reason> --accept-risk-by <actor>', []],
