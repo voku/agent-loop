@@ -138,7 +138,7 @@ final readonly class RepositoryManagedAssetInstaller
             $projectionSources[$entry] = $source;
         }
 
-        $cliPath = (new RepositoryActivation($this->rootPath))->cliPath();
+        $cliPath = (new RepositoryActivation($this->rootPath))->projectedCliPath();
         foreach ($operations as $operation) {
             $definition = $sources[$operation->entry]['definition'] ?? null;
             if (!$definition instanceof SubagentDefinition) {
@@ -401,8 +401,7 @@ final readonly class RepositoryManagedAssetInstaller
             new RecursiveDirectoryIterator($sourceDir, RecursiveDirectoryIterator::SKIP_DOTS),
             RecursiveIteratorIterator::SELF_FIRST,
         );
-        $cliPath = (new RepositoryActivation($this->rootPath))->cliPath();
-        $vendorRoot = dirname(dirname($cliPath));
+        $paths = ProjectedCliPaths::for($this->rootPath);
         foreach ($iterator as $item) {
             $relativePath = substr($item->getPathname(), strlen(rtrim($sourceDir, '/')) + 1);
             $destinationPath = $targetDir . '/' . $relativePath;
@@ -416,12 +415,7 @@ final readonly class RepositoryManagedAssetInstaller
             if (!is_string($content)) {
                 throw new InvalidArgumentException('Unable to read projected skill file: ' . $item->getPathname());
             }
-            $content = str_replace(
-                ['vendor/bin/agent-loop', 'vendor/bin/agent-recall-compiler', 'vendor/voku/agent-recall-compiler/'],
-                [$cliPath, $vendorRoot . '/bin/agent-recall-compiler', $vendorRoot . '/voku/agent-recall-compiler/'],
-                $content,
-            );
-            $this->writeFile($destinationPath, $content);
+            $this->writeFile($destinationPath, $paths->apply($content));
         }
     }
 

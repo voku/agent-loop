@@ -470,22 +470,7 @@ final readonly class InitSyncSkillsCommand
 
     private function projectContent(string $content): string
     {
-        $cliPath = (new RepositoryActivation($this->rootPath))->cliPath();
-        $vendorRoot = dirname(dirname($cliPath));
-
-        return str_replace(
-            [
-                'vendor/bin/agent-loop',
-                'vendor/bin/agent-recall-compiler',
-                'vendor/voku/agent-recall-compiler/',
-            ],
-            [
-                $cliPath,
-                $vendorRoot . '/bin/agent-recall-compiler',
-                $vendorRoot . '/voku/agent-recall-compiler/',
-            ],
-            $content,
-        );
+        return ProjectedCliPaths::for($this->rootPath)->apply($content);
     }
 
     private function reloadHint(string $agent): ?string
@@ -514,8 +499,7 @@ final readonly class InitSyncSkillsCommand
             new RecursiveDirectoryIterator($sourceDir, RecursiveDirectoryIterator::SKIP_DOTS),
             RecursiveIteratorIterator::SELF_FIRST,
         );
-        $cliPath = (new RepositoryActivation($this->rootPath))->cliPath();
-        $vendorRoot = dirname(dirname($cliPath));
+        $paths = ProjectedCliPaths::for($this->rootPath);
 
         foreach ($iterator as $item) {
             $relativePath = substr($item->getPathname(), strlen(rtrim($sourceDir, '/')) + 1);
@@ -536,19 +520,7 @@ final readonly class InitSyncSkillsCommand
 
             $content = file_get_contents($item->getPathname());
             if (is_string($content)) {
-                $projected = str_replace(
-                    [
-                        'vendor/bin/agent-loop',
-                        'vendor/bin/agent-recall-compiler',
-                        'vendor/voku/agent-recall-compiler/',
-                    ],
-                    [
-                        $cliPath,
-                        $vendorRoot . '/bin/agent-recall-compiler',
-                        $vendorRoot . '/voku/agent-recall-compiler/',
-                    ],
-                    $content,
-                );
+                $projected = $paths->apply($content);
                 if ($projected !== $content) {
                     if (file_put_contents($destinationPath, $projected) === false) {
                         throw new InvalidArgumentException('Unable to write projected skill file: ' . $item->getPathname());

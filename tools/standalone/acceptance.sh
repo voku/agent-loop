@@ -105,6 +105,25 @@ agent-loop setup install-assets --agent=claude --with-hooks --skip-git-config >"
 [[ -f .claude/hooks/context.php ]] || fail "Claude hooks were not installed from the PHAR"
 settings=$(cat .claude/settings.json)
 contains "$settings" "context.php" || fail "Claude hook registration is missing"
+skills=$(cat .claude/skills/*/SKILL.md)
+contains "$skills" "./bin/agent-recall-compiler" && fail "standalone skills point the Recall compiler at ./bin"
+contains "$skills" "./voku/agent-recall-compiler/" && fail "standalone skills point the Recall resources at ./voku"
+
+# A project that requires agent-loop through Composer gets the path its install provides, even when the standalone
+# binary projects before that install ran; a bare command would churn tracked assets on the next Composer sync.
+consumer="$work/consumer dir"
+mkdir -p "$consumer"
+cd "$consumer"
+git init -q
+printf '%s\n' '{"name":"acme/consumer","require-dev":{"voku/agent-loop":"*"}}' >composer.json
+git add -A
+git commit -qm "Initial consumer fixture"
+agent-loop setup install-assets --agent=claude --skip-git-config >"$work/consumer-assets.log" 2>&1 \
+    || { cat "$work/consumer-assets.log"; fail "setup install-assets failed in the Composer project"; }
+consumer_skill=$(cat .claude/skills/agent-loop-discipline/SKILL.md)
+contains "$consumer_skill" "vendor/bin/agent-loop" \
+    || fail "a Composer project's skills do not name vendor/bin/agent-loop before composer install"
+cd "$project"
 
 agent-loop setup scaffold --prefix=DEMO >"$work/scaffold.log" 2>&1 || { cat "$work/scaffold.log"; fail "setup scaffold failed"; }
 agent-loop setup sync-githooks >"$work/githooks.log" 2>&1 || { cat "$work/githooks.log"; fail "setup sync-githooks failed"; }

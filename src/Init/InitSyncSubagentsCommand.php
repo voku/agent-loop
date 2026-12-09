@@ -415,7 +415,7 @@ final readonly class InitSyncSubagentsCommand
     {
         return str_replace(
             'vendor/bin/agent-loop',
-            (new RepositoryActivation($this->rootPath))->cliPath(),
+            (new RepositoryActivation($this->rootPath))->projectedCliPath(),
             $definition->renderForClient($agent),
         ) . "\n";
     }

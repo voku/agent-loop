@@ -63,6 +63,23 @@ final readonly class RepositoryActivation
         return $this->isolatedToolCliPath() ?? $this->standaloneCommand ?? $expected;
     }
 
+    /**
+     * The CLI path written into tracked project assets (skills, subagents, the instruction router), as opposed to
+     * {@see cliPath()}, the command that runs here and now (#1562). A project whose composer.json declares
+     * voku/agent-loop gets the path its Composer install provides, even when that install has not run yet and the
+     * standalone binary does the projecting; otherwise a standalone run in a fresh clone would rewrite tracked
+     * assets to the bare command and the next Composer-side sync would rewrite them back.
+     */
+    public function projectedCliPath(): string
+    {
+        $cliPath = $this->cliPath();
+        if ($cliPath !== $this->standaloneCommand || !$this->declaresComposerDependency()) {
+            return $cliPath;
+        }
+
+        return $this->isRootPackage() ? 'bin/agent-loop' : 'vendor/bin/agent-loop';
+    }
+
     public function cliAvailable(): bool
     {
         $cliPath = $this->cliPath();
@@ -513,19 +530,42 @@ final readonly class RepositoryActivation
 
     private function isRootPackage(): bool
     {
+        return ($this->composerManifest()['name'] ?? null) === 'voku/agent-loop';
+    }
+
+    /** Whether composer.json is voku/agent-loop itself or requires it, in `require` or `require-dev`. */
+    private function declaresComposerDependency(): bool
+    {
+        $manifest = $this->composerManifest();
+        if (($manifest['name'] ?? null) === 'voku/agent-loop') {
+            return true;
+        }
+        foreach (['require', 'require-dev'] as $section) {
+            $requirements = $manifest[$section] ?? null;
+            if (is_array($requirements) && array_key_exists('voku/agent-loop', $requirements)) {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    /** @return array<mixed> the decoded composer.json, or an empty array when it is missing or unreadable */
+    private function composerManifest(): array
+    {
         $composerFile = $this->absolute('composer.json');
         if (!is_file($composerFile)) {
-            return false;
+            return [];
         }
 
         $content = file_get_contents($composerFile);
         if (!is_string($content)) {
-            return false;
+            return [];
         }
 
         $decoded = json_decode($content, true);
 
-        return is_array($decoded) && ($decoded['name'] ?? null) === 'voku/agent-loop';
+        return is_array($decoded) ? $decoded : [];
     }
 
     private function absolute(string $relativePath): string
