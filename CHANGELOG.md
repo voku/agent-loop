@@ -1,5 +1,7 @@
 ## [Unreleased]
 
+## [0.21.25] - 2026-12-09
+
 ### Added
 
 - The shipped `code-review-error-handling`, `code-review-simplicity` and `code-review-type-safety` lenses are selectable reviewers `error-handling`, `simplicity` and `type-safety` (#1632). Each compiles into one read-only, fresh-context stage like the other catalog reviewers, may be required, and submits `changes_required` only for a Contract defect. Defaults, preset chains and the review budget are unchanged.
