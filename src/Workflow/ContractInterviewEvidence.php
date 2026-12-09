@@ -4,10 +4,6 @@ declare(strict_types=1);
 
 namespace voku\AgentLoop\Workflow;
 
-use FilesystemIterator;
-use RecursiveDirectoryIterator;
-use RecursiveIteratorIterator;
-use SplFileInfo;
 use voku\AgentRecallCompiler\OperatingPromptCatalog;
 use voku\AgentRecallCompiler\OperatingPromptRequest;
 
@@ -168,6 +164,7 @@ final readonly class ContractInterviewEvidence
         }
         $missing = [];
         $files = [];
+        $unreadable = [];
         foreach ($contextPaths as $relative) {
             $path = realpath($root . '/' . $relative);
             // Only documents inside the project: a symlink out of it is not the project's own rule.
@@ -179,13 +176,7 @@ final readonly class ContractInterviewEvidence
                 $files[] = $path;
                 continue;
             }
-            $iterator = new RecursiveIteratorIterator(new RecursiveDirectoryIterator($path, FilesystemIterator::SKIP_DOTS));
-            /** @var SplFileInfo $entry */
-            foreach ($iterator as $entry) {
-                if ($entry->isFile() && !$entry->isLink() && strtolower($entry->getExtension()) === 'md') {
-                    $files[] = $entry->getPathname();
-                }
-            }
+            $this->collectDocuments($path, $files, $unreadable);
         }
         $files = array_values(array_unique($files));
         sort($files, SORT_STRING);
@@ -195,7 +186,10 @@ final readonly class ContractInterviewEvidence
         $passages = [];
         $matches = 0;
         $searched = [];
-        $skipped = [];
+        $skipped = array_map(
+            static fn (string $directory): array => ['path' => ltrim(substr($directory, strlen($root)), '/'), 'reason' => 'unreadable'],
+            $unreadable,
+        );
         foreach ($files as $file) {
             $relative = ltrim(substr($file, strlen($root)), '/');
             $size = filesize($file);
@@ -233,6 +227,37 @@ final readonly class ContractInterviewEvidence
             'omitted_passages' => $matches - count($passages),
             'omitted_documents' => $omittedDocuments,
         ];
+    }
+
+    /**
+     * The Markdown documents below `$directory`, without following links. A directory that cannot be listed is recorded
+     * in `$unreadable` instead of ending the pack: what it holds is unknown, not absent.
+     *
+     * @param list<string> $files
+     * @param list<string> $unreadable
+     */
+    private function collectDocuments(string $directory, array &$files, array &$unreadable): void
+    {
+        $names = is_readable($directory) ? scandir($directory) : false;
+        if ($names === false) {
+            $unreadable[] = $directory;
+
+            return;
+        }
+        foreach ($names as $name) {
+            if ($name === '.' || $name === '..') {
+                continue;
+            }
+            $path = $directory . '/' . $name;
+            if (is_link($path)) {
+                continue;
+            }
+            if (is_dir($path)) {
+                $this->collectDocuments($path, $files, $unreadable);
+            } elseif (is_file($path) && strtolower(pathinfo($name, PATHINFO_EXTENSION)) === 'md') {
+                $files[] = $path;
+            }
+        }
     }
 
     /**
@@ -303,7 +328,7 @@ final readonly class ContractInterviewEvidence
         $unread = count($documents['skipped']) + $documents['omitted_documents'];
         if ($unread > 0) {
             $gaps[] = ['code' => 'rule_documents_skipped', 'message' => sprintf(
-                '%d rule document(s) were not read (%s): what they state is unknown, not absent; read them before asking, or name them as open evidence.',
+                '%d rule document(s) or folder(s) were not read (%s): what they state is unknown, not absent; read them before asking, or name them as open evidence.',
                 $unread,
                 implode(', ', array_merge(
                     array_map(static fn (array $skip): string => $skip['path'] . ': ' . $skip['reason'], $documents['skipped']),

@@ -399,6 +399,28 @@ final class ContractInterviewTest extends TestCase
         self::assertNotContains('no_rule_documents', $gaps, 'the document exists; it was only not read');
     }
 
+    public function testAnUnreadableFolderIsSkippedWithoutAbortingThePack(): void
+    {
+        if (function_exists('posix_geteuid') && posix_geteuid() === 0) {
+            self::markTestSkipped('root lists every directory, so an unreadable one cannot be set up.');
+        }
+        mkdir($this->root . '/docs/adr/locked', 0777, true);
+        file_put_contents($this->root . '/docs/adr/0001-billing.md', "Billing: invoices round per line.\n");
+        file_put_contents($this->root . '/docs/adr/locked/0002-billing.md', "Billing: invoices round on the total.\n");
+        $this->commitAndPlan('required');
+        self::assertTrue(chmod($this->root . '/docs/adr/locked', 0000));
+
+        try {
+            $pack = (new ContractInterviewEvidence($this->root))->project($this->contract(), ['docs/adr']);
+        } finally {
+            chmod($this->root . '/docs/adr/locked', 0755);
+        }
+
+        self::assertSame(['docs/adr/0001-billing.md'], $pack['documented_rules']['searched'], 'readable documents are still searched');
+        self::assertSame([['path' => 'docs/adr/locked', 'reason' => 'unreadable']], $pack['documented_rules']['skipped']);
+        self::assertContains('rule_documents_skipped', array_column($pack['gaps'], 'code'));
+    }
+
     public function testPassagesAreBoundedWhileScanningAndKeepTheirRank(): void
     {
         $lines = ["Invoice rounding in billing: per line.\n"];
