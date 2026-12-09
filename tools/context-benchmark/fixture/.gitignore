@@ -1,0 +1,2 @@
+/.agent-loop/*
+!/.agent-loop/init.json

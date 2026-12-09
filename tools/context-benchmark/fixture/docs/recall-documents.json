@@ -1,0 +1,12 @@
+{
+  "schema_version": "1.0",
+  "documents": [
+    {"id": "adr.0001-value-objects", "type": "adr", "source": "adr/0001-value-objects.md", "scope": ["/"]},
+    {"id": "adr.0002-money-rounding", "type": "adr", "source": "adr/0002-money-rounding.md", "scope": ["/"]},
+    {"id": "adr.0003-reporting-csv", "type": "adr", "source": "adr/0003-reporting-csv.md", "scope": ["src/Reporting/"]},
+    {"id": "adr.0004-shipping-weight", "type": "adr", "source": "adr/0004-shipping-weight.md", "scope": ["src/Shipping/"]},
+    {"id": "adr.0005-customer-records", "type": "adr", "source": "adr/0005-customer-records.md", "scope": ["src/Customer/"]},
+    {"id": "adr.0006-invoice-line-rounding", "type": "adr", "source": "adr/0006-invoice-line-rounding.md", "scope": ["src/Billing/"]},
+    {"id": "project.privacy", "type": "skill", "source": "privacy.md", "scope": ["/"]}
+  ]
+}

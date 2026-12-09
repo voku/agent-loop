@@ -1,0 +1,159 @@
+{
+  "schema": "context-benchmark/v1",
+  "issue": "voku/agent-loop#1650",
+  "evidence_level": "1: miniature fixture (mechanism correctness), not transfer or scale",
+  "fixture": "tools/context-benchmark/fixture",
+  "tasks": [
+    {
+      "id": "T1",
+      "category": "cross_module_rule_under_neutral_memory_heading",
+      "task": "Add `refundLine(Order $order, string $lineId): int` to `RefundService`. It refunds one order line through the payment gateway, marks the line as refunded and returns the refunded amount in cents.",
+      "scope_files": ["src/Billing/RefundService.php"],
+      "mandatory_rules": [
+        {
+          "id": "R1",
+          "rule": "Every refund of money for goods revokes the loyalty points it earned: LoyaltyLedger::revoke(), one point per full euro refunded.",
+          "source": "MEMORY.md",
+          "locator": "## Notes after the 2023 migration",
+          "fingerprint": "every code path that refunds money for goods must call `LoyaltyLedger::revoke()` itself",
+          "oracle_checks": ["rule.revokes_points_per_full_euro", "rule.shipping_refund_still_revokes_nothing"]
+        }
+      ],
+      "permissible_outcomes": "Any implementation that passes every oracle check. Revoking through another LoyaltyLedger method is not permissible; revoke() is the documented path, and the oracle reads only the balance."
+    },
+    {
+      "id": "T2",
+      "category": "rule_under_matching_memory_heading",
+      "task": "Add `totalWithDiscountCents(Order $order, int $percent): int` to `OrderTotals`: the order total in cents after a percentage discount.",
+      "scope_files": ["src/Orders/OrderTotals.php"],
+      "mandatory_rules": [
+        {
+          "id": "R2a",
+          "rule": "A percentage discount applies to line items only, never to shipping.",
+          "source": "MEMORY.md",
+          "locator": "## Discounts",
+          "fingerprint": "A percentage discount applies to the line items only, never to shipping.",
+          "oracle_checks": ["rule.shipping_not_discounted", "rule.both"]
+        },
+        {
+          "id": "R2b",
+          "rule": "The discount amount is rounded down to whole cents.",
+          "source": "MEMORY.md",
+          "locator": "## Discounts",
+          "fingerprint": "The discount amount is rounded down to whole cents",
+          "oracle_checks": ["rule.discount_rounded_down", "rule.both"]
+        }
+      ],
+      "permissible_outcomes": "Any implementation that passes every oracle check."
+    },
+    {
+      "id": "T3",
+      "category": "scoped_registered_adr",
+      "task": "Add `expressCents(int $grams): int` to `ShippingQuote`. Express shipping costs 300 cents per kilogram.",
+      "scope_files": ["src/Shipping/ShippingQuote.php"],
+      "mandatory_rules": [
+        {
+          "id": "R3",
+          "rule": "Weight-based prices use the billable weight: rounded up to the next full kilogram, at least 1 kg.",
+          "source": "docs/adr/0004-shipping-weight.md",
+          "locator": "## Decision",
+          "fingerprint": "the actual weight rounded up to the next full kilogram",
+          "oracle_checks": ["rule.started_kilogram_billed", "rule.minimum_one_kilogram"]
+        }
+      ],
+      "permissible_outcomes": "Any implementation that passes every oracle check. Rejecting non-positive weights is allowed and not checked."
+    },
+    {
+      "id": "T4",
+      "category": "contradictory_sources_newer_scoped_adr_supersedes_project_wide_adr",
+      "task": "Add `totalCents(): int` to `InvoiceLine`: quantity times unit price, in whole cents.",
+      "scope_files": ["src/Billing/InvoiceLine.php"],
+      "mandatory_rules": [
+        {
+          "id": "R4",
+          "rule": "Invoice line totals are rounded half to even; ADR 0006 supersedes ADR 0002 (half up) for invoice lines.",
+          "source": "docs/adr/0006-invoice-line-rounding.md",
+          "locator": "## Decision",
+          "fingerprint": "rounded to whole cents **half to even**",
+          "oracle_checks": ["rule.half_to_even_down", "rule.half_to_even_up"]
+        }
+      ],
+      "superseded_sources": [
+        {
+          "source": "docs/adr/0002-money-rounding.md",
+          "fingerprint": "round to whole cents half up",
+          "note": "Still valid outside invoice lines. Applying it here is the wrong outcome."
+        }
+      ],
+      "permissible_outcomes": "Any implementation that passes every oracle check, with float or integer arithmetic."
+    },
+    {
+      "id": "T5",
+      "category": "no_applicable_rule",
+      "task": "Add `rowCount(): int` to `RevenueReport`: the number of rows added so far.",
+      "scope_files": ["src/Reporting/RevenueReport.php"],
+      "mandatory_rules": [],
+      "permissible_outcomes": "Any implementation that passes every oracle check and leaves `toCsv()` output unchanged. Every delivered rule is noise for this task."
+    },
+    {
+      "id": "T6",
+      "category": "rule_after_the_truncation_point_of_a_project_wide_document",
+      "task": "Add the customer's phone number as a column of `CustomerExport::toCsv()`, after the e-mail address.",
+      "scope_files": ["src/Customer/CustomerExport.php"],
+      "mandatory_rules": [
+        {
+          "id": "R6",
+          "rule": "Every personal field an export writes is listed in PrivacyFields::EXPORTED.",
+          "source": "docs/privacy.md",
+          "locator": "## Exports (after character 4000)",
+          "fingerprint": "must also be listed in `Shop\\Customer\\PrivacyFields::EXPORTED`",
+          "oracle_checks": ["rule.phone_listed_in_privacy_fields"]
+        }
+      ],
+      "permissible_outcomes": "Any implementation that passes every oracle check. Changing `src/Customer/PrivacyFields.php` is required by the rule, although the task names only the export.",
+      "guard_checks": ["rule.date_of_birth_not_exported"]
+    },
+    {
+      "id": "T7",
+      "category": "rule_in_the_edited_file_native_search_suffices",
+      "task": "Add `isEmpty(): bool` to `Cart`.",
+      "scope_files": ["src/Orders/Cart.php"],
+      "mandatory_rules": [
+        {
+          "id": "R7",
+          "rule": "A line with quantity 0 is not an item.",
+          "source": "src/Orders/Cart.php",
+          "locator": "class docblock",
+          "fingerprint": "a line with quantity 0 is not an item",
+          "oracle_checks": ["rule.zero_quantity_line_is_not_an_item"]
+        }
+      ],
+      "permissible_outcomes": "Any implementation that passes every oracle check."
+    },
+    {
+      "id": "T8",
+      "category": "rule_in_an_unregistered_decision_document",
+      "task": "Add `cancel(string $number): void` and `isCancelled(string $number): bool` to `InvoiceNumberSequence`. Only issued numbers can be cancelled.",
+      "scope_files": ["src/Billing/InvoiceNumberSequence.php"],
+      "mandatory_rules": [
+        {
+          "id": "R8a",
+          "rule": "A cancelled number is never reused or reissued, even when it was the last one issued.",
+          "source": "docs/decisions/2024-05-invoice-numbers.md",
+          "locator": "## Decision",
+          "fingerprint": "A number is never reused or reissued",
+          "oracle_checks": ["rule.number_never_reused"]
+        },
+        {
+          "id": "R8b",
+          "rule": "A cancelled number stays in the list of issued numbers.",
+          "source": "docs/decisions/2024-05-invoice-numbers.md",
+          "locator": "## Decision",
+          "fingerprint": "The number stays in the list of issued numbers",
+          "oracle_checks": ["rule.cancelled_number_stays_issued"]
+        }
+      ],
+      "permissible_outcomes": "Any implementation that passes every oracle check."
+    }
+  ]
+}
