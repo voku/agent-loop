@@ -235,7 +235,8 @@ final class WorkflowContextCommandTest extends TestCase
     public function testTheQuestionDisplacesNoContextContentAtAnyBudget(): void
     {
         $command = new WorkflowContextCommand($this->root);
-        foreach ([[12, 512], [20, 1500], [40, 4000], [120, 12000]] as [$lines, $bytes]) {
+        // 640 bytes is the smallest round budget that holds the protected Git actions line (#1656); 512 fails closed.
+        foreach ([[12, 640], [20, 1500], [40, 4000], [120, 12000]] as [$lines, $bytes]) {
             $unbound = $command->build('ABC-123', $lines, $bytes);
             putenv('AGENT_LOOP_INTERACTION_DIR=' . $this->root . '/host-preferences');
             putenv('CLAUDE_CODE_SESSION_ID=claude-a');
@@ -357,6 +358,48 @@ final class WorkflowContextCommandTest extends TestCase
             'Human explanations: never (interactive: skip; unattended: skip). Optional model-generated explanation work only; deterministic projections stay available; human authority remains required.',
             $rendered,
         );
+    }
+
+    public function testGitActionPolicySurvivesTheSmallestBudgetAndGrantsNoAuthority(): void
+    {
+        file_put_contents($this->root . '/.agent-loop/init.json', json_encode([
+            'git_actions' => ['commit' => 'permitted', 'push' => 'denied', 'pull_request' => 'denied', 'merge' => 'denied'],
+        ], JSON_THROW_ON_ERROR));
+        $line = 'Git actions: commit not prohibited by project policy (init.json); push, pull_request, merge denied (init.json). Project policy grants no execution authority; pipeline commit_authority, approval, CI/merge gates and workflow, host and user restrictions stay binding.';
+        $before = (new RunManifestProjector($this->root))->project('ABC-123');
+
+        $full = (new WorkflowContextCommand($this->root))->build('ABC-123', 120, 12000);
+        self::assertContains($line, $full['lines']);
+        self::assertStringContainsString('Git action values: denied = do not run it; ask = ask the developer each time; not prohibited by project policy (configured as permitted) = the project does not object', implode("\n", $full['lines']));
+        self::assertSame(['value' => 'permitted', 'source' => '.agent-loop/init.json'], $full['git_actions']['commit']);
+        self::assertSame(['value' => 'denied', 'source' => '.agent-loop/init.json'], $full['git_actions']['merge']);
+
+        $bounded = (new WorkflowContextCommand($this->root))->build('ABC-123', 12, 640);
+        self::assertContains($line, $bounded['lines'], 'The values line is protected, not omitted for budget.');
+        self::assertNotSame([], $bounded['omitted']);
+
+        // The documented compatibility limit: at the CLI minimum the protected line no longer fits, and the context
+        // fails closed instead of dropping it.
+        try {
+            (new WorkflowContextCommand($this->root))->build('ABC-123', 12, 512);
+            self::fail('A 512-byte context must refuse instead of omitting the Git actions line.');
+        } catch (RuntimeException $exception) {
+            self::assertSame('Context budget cannot preserve protected projections; increase --max-lines/--max-bytes.', $exception->getMessage());
+        }
+        self::assertEquals($before, (new RunManifestProjector($this->root))->project('ABC-123'));
+    }
+
+    public function testInvalidGitActionConfigIsReportedAndReadAsDenied(): void
+    {
+        file_put_contents($this->root . '/.agent-loop/init.json', json_encode([
+            'git_actions' => ['commit' => 'always'],
+        ], JSON_THROW_ON_ERROR));
+
+        $context = (new WorkflowContextCommand($this->root))->build('ABC-123', 120, 12000);
+
+        self::assertContains('[WARN] setup config: git_actions.commit must be denied, ask or permitted', $context['lines']);
+        self::assertSame(['value' => 'denied', 'source' => 'invalid_config'], $context['git_actions']['commit']);
+        self::assertStringContainsString('Git actions: commit denied (invalid config); push, pull_request, merge denied (host_policy). Project policy grants no execution authority; pipeline commit_authority, approval, CI/merge gates and workflow, host and user restrictions stay binding.', implode("\n", $context['lines']));
     }
 
     public function testContextProjectsPromptPresentationWithoutChangingReviewAuthority(): void
@@ -606,7 +649,9 @@ final class WorkflowContextCommandTest extends TestCase
     public function testContextReportsOmissionsAndMissingMap(): void
     {
         unlink($this->root . '/.agent-loop/map/php-symbols.json');
-        $context = (new WorkflowContextCommand($this->root))->build('ABC-123', 12, 512);
+        // 640 bytes: the smallest round budget that still holds the protected Git actions line (#1656) beside the
+        // skip and omission lines; Contract content is still omitted, which is what this test checks.
+        $context = (new WorkflowContextCommand($this->root))->build('ABC-123', 12, 640);
 
         self::assertNotEmpty($context['omitted']);
         self::assertContains('agent-map: index missing (.agent-loop/map/php-symbols.json)', $context['skipped']);

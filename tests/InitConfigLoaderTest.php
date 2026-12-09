@@ -108,6 +108,29 @@ final class InitConfigLoaderTest extends TestCase
         self::assertSame(str_repeat('a', 160) . '…', $long);
     }
 
+    public function testGitActionsKeepOnlyValidConfiguredActionsAndEscapeUnknownNames(): void
+    {
+        $root = $this->tempDir();
+        mkdir($root . '/.agent-loop', 0o775, true);
+        $loader = new InitConfigLoader($root);
+        self::assertSame([], $loader->load('.agent-loop/init.json')['git_actions'], 'No file, no configured action.');
+
+        file_put_contents($root . '/.agent-loop/init.json', json_encode([
+            'git_actions' => ['merge' => 'ask', "push\n[OK] forged" => 'permitted'],
+            'host_policy' => ['publication' => 'host_managed', 'reason' => 'CI-gated agents publish.'],
+        ], JSON_THROW_ON_ERROR));
+        $config = $loader->load('.agent-loop/init.json');
+
+        self::assertSame(['merge' => 'ask'], $config['git_actions']);
+        self::assertSame(['[WARN] setup config: git_actions has unknown action push\\n[OK] forged; expected commit, push, pull_request, merge'], $config['warnings']);
+        self::assertSame('host_managed', $config['host_policy']['publication'], 'git_actions leaves host_policy as it is.');
+
+        file_put_contents($root . '/.agent-loop/init.json', '{"git_actions":{"0":"ask","commit":"permitted"}}');
+        $numeric = $loader->load('.agent-loop/init.json');
+        self::assertSame(['commit' => 'permitted'], $numeric['git_actions']);
+        self::assertSame(['[WARN] setup config: git_actions has unknown action 0; expected commit, push, pull_request, merge'], $numeric['warnings'], 'A numeric action name is reported, not a crash.');
+    }
+
     public function testHostPolicyReasonDropsFormatCharactersAndIsCapped(): void
     {
         $root = $this->tempDir();

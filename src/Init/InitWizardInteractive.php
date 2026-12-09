@@ -94,9 +94,12 @@ final readonly class InitWizardInteractive
      */
     private function parse(string $line, array $question): array|string|int
     {
-        $actions = array_column($question['actions'], 'action');
         if ($line === '') {
-            $line = in_array('keep', $actions, true) ? 'k' : 'r';
+            $line = match (self::enterAction($question)) {
+                'keep' => 'k',
+                'skip' => 's',
+                default => 'r',
+            };
         }
 
         return match ($line) {
@@ -149,6 +152,25 @@ final readonly class InitWizardInteractive
     }
 
     /**
+     * What Enter answers: keep a current value; otherwise the recommendation, unless the question is optional and
+     * the recommendation would propose a change, which then needs an explicit answer, so Enter skips it (#1656).
+     *
+     * @param array<string, mixed> $question
+     */
+    private static function enterAction(array $question): string
+    {
+        $actions = array_column($question['actions'], 'effect', 'action');
+        if (isset($actions['keep'])) {
+            return 'keep';
+        }
+        if (isset($actions['skip'], $actions['recommended']) && $actions['recommended'] !== 'No change.') {
+            return 'skip';
+        }
+
+        return 'recommended';
+    }
+
+    /**
      * Only the actions this question allows, so a required question never offers skip.
      *
      * @param array<string, mixed> $question
@@ -157,15 +179,18 @@ final readonly class InitWizardInteractive
     {
         $actions = array_column($question['actions'], 'action');
         $parts = [];
-        if (in_array('keep', $actions, true)) {
+        $enter = self::enterAction($question);
+        if ($enter === 'keep') {
             $parts[] = 'Enter or k = keep';
+        } elseif ($enter === 'skip') {
+            $parts[] = 'Enter or s = skip';
         } elseif (in_array('recommended', $actions, true)) {
             $parts[] = 'Enter = recommended';
         }
         if (in_array('recommended', $actions, true)) {
             $parts[] = 'r = recommended';
         }
-        if (in_array('skip', $actions, true)) {
+        if (in_array('skip', $actions, true) && $enter !== 'skip') {
             $parts[] = 's = skip';
         }
         $list = match ($question['kind']) {

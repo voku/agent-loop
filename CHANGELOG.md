@@ -1,5 +1,14 @@
 ## [Unreleased]
 
+### Added
+
+- A project can state whether agents may commit, push, open pull requests and merge on their own: `git_actions.commit|push|pull_request|merge` in `.agent-loop/init.json`, each `denied`, `ask` or `permitted` (#1656). It is workflow guidance, never permission and not a security boundary.
+  - `GitActionPolicy` derives each effective value with its source. An action the project leaves out keeps the earlier behavior: commit states no preference (`unset`), and push, pull request and merge read as `denied` while `host_policy.publication` is `projected`, or `unset` when it is `host_managed`. A malformed value or section is a `[WARN] setup config: git_actions…` diagnostic and reads as `denied`, never as `permitted`; an unknown action name is reported and ignored.
+  - `workflow context` (and the context of `enter`) always carries one `Git actions:` line with the effective values and sources, and that project policy grants no execution authority: the pipeline's `commit_authority`, approval, CI and merge gates and workflow, host and user restrictions stay binding. A configured `permitted` is rendered as `not prohibited by project policy`, so the guidance never claims a permission nothing has determined. It is in the protected authority category, so a context budget never omits it and fails closed when it cannot hold it. An omittable legend line spells out each value and source. The JSON context adds `git_actions`.
+  - Setup wizard schema version 7 appends `git_actions.commit`, `git_actions.push`, `git_actions.pull_request` and `git_actions.merge` with the effective value, source, options, recommendation and a per-key `manual_review` fragment; answers files of versions 1–6 stay readable. In the interactive flow, Enter skips an optional question whose recommendation would propose a change when there is no current value to keep.
+  - `host_policy.publication`, the host deny rules it projects, `CommitAuthority` and the stage prompts are unchanged.
+  - Compatibility limitation: the protected line needs room. At the smallest budget `workflow context` and `enter` accept (`--max-lines=12 --max-bytes=512`), the context now fails closed with `Context budget cannot preserve protected projections; increase --max-lines/--max-bytes.` instead of rendering; before, it rendered with omissions. Raise the budget (640 bytes is enough for the fixtures in the test suite); the default budget (120 lines, 12000 bytes) is unaffected.
+
 ## [0.21.24] - 2026-12-09
 
 ### Changed

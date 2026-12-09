@@ -31,7 +31,8 @@ use voku\AgentLoop\PathResolver;
  *     },
  *     workflow: array{future_work: array{mode: 'focus'|'discover'|'invest', max_follow_up_slices: int}},
  *     runtime: array{container: array<'service'|'image'|'workdir'|'user', non-empty-string>},
- *     host_policy: array{publication: 'projected'|'host_managed', reason: non-empty-string|null}
+ *     host_policy: array{publication: 'projected'|'host_managed', reason: non-empty-string|null},
+ *     git_actions: array<'commit'|'push'|'pull_request'|'merge', 'denied'|'ask'|'permitted'>
  * }
  */
 final readonly class InitConfigLoader
@@ -160,6 +161,8 @@ final readonly class InitConfigLoader
             ],
             'runtime' => ['container' => []],
             'host_policy' => ['publication' => self::PUBLICATION_PROJECTED, 'reason' => null],
+            // Only explicitly configured, valid actions; GitActionPolicy derives every effective value (#1656).
+            'git_actions' => [],
         ];
 
         if ($configPath === null || trim($configPath) === '') {
@@ -461,6 +464,14 @@ final readonly class InitConfigLoader
             }
         }
 
+        if (property_exists($decodedShape, 'git_actions')) {
+            if ($decodedShape->git_actions instanceof stdClass) {
+                $result['git_actions'] = $this->gitActions($decodedShape->git_actions, $result['warnings']);
+            } else {
+                $result['warnings'][] = GitActionPolicy::SECTION_WARNING;
+            }
+        }
+
         $hasRuntime = property_exists($decodedShape, 'runtime');
         $runtimeShape = $hasRuntime ? $decodedShape->runtime : null;
         $runtime = $decoded['runtime'] ?? null;
@@ -514,6 +525,35 @@ final readonly class InitConfigLoader
         }
 
         return ['publication' => self::PUBLICATION_HOST_MANAGED, 'reason' => $reason];
+    }
+
+    /**
+     * The project's git action preferences (#1656). Only valid, explicitly configured actions are kept; a malformed
+     * one is diagnosed and GitActionPolicy reads it as denied, never as permitted.
+     *
+     * @param list<string> $warnings
+     *
+     * @return array<'commit'|'push'|'pull_request'|'merge', 'denied'|'ask'|'permitted'>
+     */
+    private function gitActions(stdClass $shape, array &$warnings): array
+    {
+        $actions = [];
+        // get_object_vars() turns a numeric name such as "0" into an int key.
+        foreach (get_object_vars($shape) as $action => $value) {
+            if (!in_array($action, GitActionPolicy::ACTIONS, true)) {
+                $warnings[] = GitActionPolicy::WARNING_PREFIX . ' has unknown action ' . self::untrustedValue(sprintf('%s', $action)) . '; expected ' . implode(', ', GitActionPolicy::ACTIONS);
+
+                continue;
+            }
+            if (!is_string($value) || !in_array($value, GitActionPolicy::VALUES, true)) {
+                $warnings[] = GitActionPolicy::WARNING_PREFIX . '.' . $action . ' must be ' . implode(', ', array_slice(GitActionPolicy::VALUES, 0, -1)) . ' or ' . GitActionPolicy::PERMITTED;
+
+                continue;
+            }
+            $actions[$action] = $value;
+        }
+
+        return $actions;
     }
 
     /**

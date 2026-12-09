@@ -38,11 +38,11 @@ use voku\AgentMap\IO\SourceLanguage;
 final readonly class InitWizardCommand
 {
     public const string SCHEMA = 'agent-loop.setup-wizard';
-    /** Version 6 appends the human interaction policy questions (#1632). */
-    public const int VERSION = 6;
+    /** Version 7 appends the git action policy questions (#1656). */
+    public const int VERSION = 7;
 
     /** Answers files of every version share one shape. */
-    private const array ANSWERS_VERSIONS = [1, 2, 3, 4, 5, 6];
+    private const array ANSWERS_VERSIONS = [1, 2, 3, 4, 5, 6, 7];
 
     /** What answering a question touches; nothing runs without confirmation. */
     private const array CONSEQUENCES = [
@@ -58,7 +58,13 @@ final readonly class InitWizardCommand
         'review.required_reviewers' => self::REVIEW_CONSEQUENCE,
         'interaction.human_explanations' => 'Proposes when agents generate decision explanations; approval authority is unchanged.',
         'interaction.decision_presentation' => 'Proposes the preferred decision presentation (CLI or HTML); approval authority is unchanged.',
+        'git_actions.commit' => self::GIT_ACTION_CONSEQUENCE,
+        'git_actions.push' => self::GIT_ACTION_CONSEQUENCE,
+        'git_actions.pull_request' => self::GIT_ACTION_CONSEQUENCE,
+        'git_actions.merge' => self::GIT_ACTION_CONSEQUENCE,
     ];
+
+    private const string GIT_ACTION_CONSEQUENCE = 'Proposes this git_actions key for .agent-loop/init.json (manual review); agents read it as guidance. It grants no permission: pipeline commit_authority, approval, CI and merge gates and host rules still win, and host_policy deny rules are unchanged.';
 
     private const string REVIEW_CONSEQUENCE = 'Proposes a replacement review section for .agent-loop/init.json (manual review). Plans read it only once it is committed at a Contract base commit; existing and recovered Runs keep their frozen plan.';
 
@@ -89,6 +95,10 @@ final readonly class InitWizardCommand
         'review.required_reviewers',
         'interaction.human_explanations',
         'interaction.decision_presentation',
+        'git_actions.commit',
+        'git_actions.push',
+        'git_actions.pull_request',
+        'git_actions.merge',
     ];
 
     /** How a skipped optional question is recorded in the normalized answers. */
@@ -211,10 +221,12 @@ final readonly class InitWizardCommand
         $reviewPolicy = $this->reviewPolicy();
         $interactionSettings = new InitInteractionSettings($this->rootPath);
         $interaction = $interactionSettings->inspect($config);
+        $gitActions = GitActionPolicy::fromConfig($config);
         $allQuestions = [
             ...$this->questions($evidence, $config, $configUnreadable, $preference, $defaultLanguage),
             ...$this->reviewQuestions($reviewPolicy['working_tree'], $reviewPolicy['committed']),
             ...$interaction['questions'],
+            ...$this->gitActionQuestions($gitActions, $config['warnings']),
         ];
         foreach ($allQuestions as $order => $question) {
             $question = ['order' => $order + 1, ...$question];
@@ -245,6 +257,7 @@ final readonly class InitWizardCommand
                 array_push($result['next_actions'], ...$review['next_actions']);
             }
             array_push($result['changes'], ...$interactionSettings->changes($normalized, $interaction));
+            array_push($result['changes'], ...$this->gitActionChanges($normalized, $gitActions));
         }
 
         return $result + [
@@ -456,6 +469,84 @@ final readonly class InitWizardCommand
             'evidence_source' => $source,
             'note' => 'Script names only; bodies are unverified and nothing is executed.',
         ]);
+    }
+
+    /**
+     * One optional question per git action (#1656). `current` is the effective value and `current_source` where it
+     * comes from; an action with no project preference (`unset`) has no current choice to keep. The recommendation
+     * keeps an effective value and is `ask` where there is none.
+     *
+     * @param list<string> $warnings
+     * @return list<array<string, mixed>>
+     */
+    private function gitActionQuestions(GitActionPolicy $policy, array $warnings): array
+    {
+        $questions = [];
+        foreach ($policy->actions as $action => $effective) {
+            $current = $effective['value'] === GitActionPolicy::UNSET || $effective['source'] === GitActionPolicy::SOURCE_INVALID ? null : $effective['value'];
+            $fields = [
+                'options' => GitActionPolicy::VALUES,
+                'default' => $current ?? GitActionPolicy::ASK,
+                'default_source' => $current === null ? 'agent-loop recommendation' : $effective['source'],
+                'current' => $current,
+                'current_source' => $effective['source'],
+                'effective' => $effective['value'],
+            ];
+            if ($effective['source'] === GitActionPolicy::SOURCE_INVALID) {
+                $diagnostics = GitActionPolicy::warningsFor($warnings, $action);
+                $fields['diagnostic'] = $policy->sectionInvalid || $diagnostics === []
+                    ? 'Repair the invalid init.json or git_actions section first; until then agents read this action as denied.'
+                    : implode('; ', $diagnostics) . '; until repaired agents read it as denied.';
+            }
+            $questions[] = $this->question('git_actions.' . $action, 'project', 'single_choice', false, 'May agents ' . match ($action) {
+                GitActionPolicy::COMMIT => 'commit',
+                GitActionPolicy::PUSH => 'push',
+                GitActionPolicy::PULL_REQUEST => 'open pull requests',
+                default => 'merge',
+            } . ' in this project on their own? (denied, ask, or permitted; guidance only, never permission)', $fields);
+        }
+
+        return $questions;
+    }
+
+    /**
+     * Per-key fragments for manual review; an answer equal to a valid stored or derived value proposes nothing.
+     *
+     * @param array<string, mixed> $answers normalized answers keyed by question ID
+     * @return list<array<string, mixed>>
+     */
+    private function gitActionChanges(array $answers, GitActionPolicy $policy): array
+    {
+        $changes = [];
+        foreach ($policy->actions as $action => $effective) {
+            $id = 'git_actions.' . $action;
+            $answer = $answers[$id] ?? self::SKIP;
+            $invalid = $effective['source'] === GitActionPolicy::SOURCE_INVALID;
+            if ($answer === self::SKIP || (!$invalid && $answer === $effective['value'])) {
+                continue;
+            }
+            $changes[] = [
+                'id' => $id,
+                'target' => ProjectLayout::CONFIG_RELATIVE,
+                'pointer' => '/git_actions/' . $action,
+                'before' => $effective['value'],
+                'before_source' => $effective['source'],
+                'after' => $answer,
+                'apply' => $policy->sectionInvalid
+                    ? [
+                        'status' => 'prerequisite_required',
+                        'prerequisite' => 'Repair the invalid init.json or git_actions section, then rerun the wizard.',
+                    ]
+                    : [
+                        'status' => 'manual_review',
+                        'fragment' => ['git_actions' => [$action => $answer]],
+                        'instruction' => 'Merge only this git_actions key; preserve every other setting.',
+                    ],
+                'requires_confirmation' => true,
+            ];
+        }
+
+        return $changes;
     }
 
     /**

@@ -10,6 +10,7 @@ use Throwable;
 use voku\AgentLoop\AgentGuidance\HostSessionBinding;
 use voku\AgentLoop\FutureWorkMode;
 use voku\AgentLoop\HumanExplanationPolicy;
+use voku\AgentLoop\Init\GitActionPolicy;
 use voku\AgentLoop\Init\InitConfigLoader;
 use voku\AgentLoop\Init\RepositoryActivation;
 use voku\AgentLoop\PathResolver;
@@ -180,6 +181,7 @@ final readonly class WorkflowContextCommand
      *         follow_up_authority: 'separate_contract_required',
      *         follow_up_task_identity?: array{source: 'card_owner', command: string, rule: string}
      *     },
+     *     git_actions: array<string, array{value: string, source: string}>,
      *     lines: list<string>,
      *     omitted: array<string, int>,
      *     skipped: list<string>
@@ -198,6 +200,8 @@ final readonly class WorkflowContextCommand
         $budget->add('header', 'Task: ' . $taskId);
         $budget->add('header', 'Run: ' . ($report['run_id'] ?? 'missing'));
         $budget->add('header', 'Session: ' . ($report['session']['id'] ?? 'missing'));
+        // Protected (authority) and ahead of every omittable line, so a bounded context never drops it (#1656).
+        $budget->add('authority', $repositoryPolicy['gitActions']->line($repositoryPolicy['publicationProjected']));
         foreach ($repositoryPolicy['warnings'] as $warning) {
             $budget->add('policy', $warning);
         }
@@ -217,6 +221,7 @@ final readonly class WorkflowContextCommand
                 default => '',
             }
             . '; preserve source text, technical identifiers, evidence citations, and required machine-readable status tokens.');
+        $budget->add('policy', GitActionPolicy::legend());
         $budget->add('policy', 'Blind-spot presentation: ' . $prompting['blindspots']['tone'] . ' tone. Focus on the task or concern supplied by the user; do not invent personal motives or evidence.');
 
         $hostSession = $this->hostSession($taskId);
@@ -309,6 +314,7 @@ final readonly class WorkflowContextCommand
                 'current_contract_scope_expansion' => 'forbidden',
                 'follow_up_authority' => 'separate_contract_required',
             ] + ($futureWorkMode === FutureWorkMode::INVEST ? ['follow_up_task_identity' => self::FOLLOW_UP_TASK_IDENTITY] : []),
+            'git_actions' => $repositoryPolicy['gitActions']->actions,
             'lines' => $budget->lines(),
             'omitted' => $budget->omitted(),
             'skipped' => $budget->skipped(),
@@ -395,6 +401,8 @@ final readonly class WorkflowContextCommand
      *     futureWorkMode: FutureWorkMode,
      *     maxFollowUpSlices: int,
      *     prompting: array{language: string, blindspots: array{tone: 'measured'|'direct'|'unflinching'}},
+     *     gitActions: GitActionPolicy,
+     *     publicationProjected: bool,
      *     warnings: list<string>
      * }
      */
@@ -407,7 +415,8 @@ final readonly class WorkflowContextCommand
             static fn (string $warning): bool => $warning === '[WARN] setup config: invalid JSON'
                 || str_starts_with($warning, '[WARN] setup config: interaction')
                 || str_starts_with($warning, '[WARN] setup config: prompting')
-                || str_starts_with($warning, '[WARN] setup config: workflow'),
+                || str_starts_with($warning, '[WARN] setup config: workflow')
+                || str_starts_with($warning, GitActionPolicy::WARNING_PREFIX),
         ));
 
         return [
@@ -415,6 +424,8 @@ final readonly class WorkflowContextCommand
             'futureWorkMode' => FutureWorkMode::from($config['workflow']['future_work']['mode']),
             'maxFollowUpSlices' => $config['workflow']['future_work']['max_follow_up_slices'],
             'prompting' => $config['prompting'],
+            'gitActions' => GitActionPolicy::fromConfig($config),
+            'publicationProjected' => $config['host_policy']['publication'] === InitConfigLoader::PUBLICATION_PROJECTED,
             'warnings' => $warnings,
         ];
     }

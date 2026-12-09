@@ -104,6 +104,20 @@ hash.
 This is **not** a generic arbitrary-field JSON patch API, a way to execute
 Composer scripts, or authority to change tool exclusions and approval limits.
 
+## Project git action policy
+
+`.agent-loop/init.json` may say, per action, whether agents should commit, push, open pull requests and merge on their own (#1656):
+
+```json
+{
+  "git_actions": {"commit": "permitted", "push": "denied", "pull_request": "denied", "merge": "denied"}
+}
+```
+
+Each of `commit`, `push`, `pull_request` and `merge` takes `denied`, `ask` or `permitted` and is independent of the others. A missing action keeps the earlier behavior: `commit` states no preference (`unset`); `push`, `pull_request` and `merge` read as `denied` while `host_policy.publication` is `projected` and as `unset` when it is `host_managed`. An invalid value, or a section that is not an object, is reported as `[WARN] setup config: git_actions…` and read as `denied`, never as `permitted`. An unknown action name is reported and ignored. `GitActionPolicy` is the one owner of these effective values and their sources; the [setup wizard](setup-wizard.md#git-actions) exposes them and proposes per-key fragments.
+
+The policy is guidance rendered into `workflow context`, not permission and not a security boundary; a configured `permitted` is rendered as `not prohibited by project policy`. Because that line is protected, a context at the minimum budget (`--max-lines=12 --max-bytes=512`) can now fail closed with `Context budget cannot preserve protected projections; increase --max-lines/--max-bytes.`; raise the budget. A `permitted` action is a project preference only: an active pipeline's `commit_authority` denial, Contract approval, CI and merge gates, and host, sandbox and user rules take precedence. It does not change `host_policy.publication`, the host deny rules that setting projects, `CommitAuthority` or the stage prompts, which still forbid commits, pushes and merges while the pipeline owns the candidate.
+
 ## Deliberate boundaries
 
 This command **never writes**, runs Composer, executes PHP-CS-Fixer configs, calls a model, changes host policy, alters the review Attention safeguard, or installs tooling. It can safely inspect a Finder configuration's *presence*, not its effective execution-dependent scope.
