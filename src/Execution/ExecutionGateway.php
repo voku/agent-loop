@@ -886,6 +886,142 @@ final readonly class ExecutionGateway
     }
 
     /**
+     * Accepts a passed remote CI run as the validation of the current deterministic stage (#1602), for a host that
+     * cannot run the approved checks itself. Only `verify` and the candidate-validation stages take one.
+     *
+     * Loop checks, fail-closed and before anything is written:
+     * - the board still wants the task and no Attention is pending;
+     * - `$candidateWorkspace` (default the owner checkout) holds the accepted candidate;
+     * - the run is completed and successful;
+     * - the run belongs to the repository the `origin` remote names;
+     * - the run's commit holds exactly the candidate tree on the governed base, nothing outside it.
+     *
+     * Which commands the run executed is not checked: `$attestedBy`, a named human, attests that it covers this
+     * stage's required commands, and the record says so. verify still runs its owner consistency check here. The
+     * import records only a pass; a run that did not pass is refused, not recorded as a failure.
+     */
+    public function acceptRemoteValidation(string $taskId, string $stageId, RemoteValidationRun $remote, string $attestedBy, ?string $candidateWorkspace = null): ExecutionProjection
+    {
+        $attestedBy = trim($attestedBy);
+        if ($attestedBy === '' || str_starts_with($attestedBy, 'standing:')) {
+            throw new RuntimeException('Remote validation must be attested by a named human; the standing: actor prefix is reserved.');
+        }
+        $bundle = $this->prepareStageForSubmission($taskId, $stageId);
+        if ($bundle->kind !== ExecutionStageKind::DETERMINISTIC || ($stageId !== 'verify' && !ExecutionProfile::isCandidateValidationStage($stageId))) {
+            throw new RuntimeException('Remote validation applies only to the deterministic verify or candidate-validation stage.');
+        }
+        if ($bundle->baseCommit === null || $bundle->requiredValidation === []) {
+            throw new RuntimeException('Remote validation requires a governed Git base and declared validation commands.');
+        }
+        $remote->assertPassed();
+        $this->assertRemoteRepository($remote);
+
+        $workspace = $this->verifyWorkspace($candidateWorkspace);
+        $identity = new CandidateWorkspaceIdentity();
+        $identity->assertSameRepository($this->rootPath, $workspace);
+        $statePath = $this->relativeStateRoot();
+        $identity->assertHolds($workspace, $bundle->baseCommit, $bundle->candidateRevision, $statePath, $this->scopeFor($bundle, $workspace));
+        $remoteCandidate = $identity->observeCommit($this->rootPath, $bundle->baseCommit, $remote->headSha, $statePath);
+        if (!hash_equals($bundle->candidateRevision, $remoteCandidate)) {
+            throw new RuntimeException(sprintf(
+                'REMOTE_VALIDATION_CANDIDATE_MISMATCH: %s ran on commit %s, which holds %s, not the accepted candidate %s. The run must validate exactly the candidate: a commit with other changes on top of the governed base, or on another base, does not count.',
+                $remote->url,
+                $remote->headSha,
+                $remoteCandidate,
+                $bundle->candidateRevision,
+            ));
+        }
+
+        $consistencyOutput = null;
+        if ($stageId === 'verify') {
+            ob_start();
+            try {
+                $exit = (new AgentLoopVerifier($this->rootPath))->run(['--task-id=' . $taskId]);
+            } finally {
+                $consistencyOutput = (string) ob_get_clean();
+            }
+            if ($exit !== 0) {
+                throw new RuntimeException('Remote validation refused: the owner consistency check (agent-loop verify --task-id=' . $taskId . ') failed: ' . trim($consistencyOutput));
+            }
+        }
+
+        $this->assertTaskStillWanted($taskId);
+        $consistency = $consistencyOutput === null
+            ? []
+            : [$this->recordVerifyEvidence($bundle, ExecutionEvidenceKind::CONSISTENCY, 'agent-loop verify --task-id=' . $taskId, 0, $consistencyOutput)];
+        $attestation = (new RemoteValidationAttestationStore($this->rootPath))->record(
+            $bundle,
+            $remote,
+            $bundle->requiredValidation,
+            $attestedBy,
+            (new \DateTimeImmutable())->format(\DateTimeInterface::ATOM),
+        );
+        $references = [];
+        foreach ($bundle->requiredValidation as $command) {
+            $source = 'remote:' . $attestation . ':' . $command;
+            $references[] = (new ExecutionEvidenceStore($this->rootPath))->record(new ExecutionEvidenceClaim(
+                $bundle->taskId,
+                $bundle->runId,
+                $bundle->contractRevision,
+                $bundle->executionPlanDigest,
+                $bundle->stageId,
+                $bundle->attempt,
+                $bundle->candidateRevision,
+                ExecutionEvidenceKind::REMOTE_VALIDATION,
+                $source,
+                'sha256:' . hash('sha256', $source),
+            ));
+        }
+
+        $result = new StageResult(
+            $this->deterministicSubmissionId($bundle),
+            $bundle->taskId,
+            $bundle->runId,
+            $bundle->contractRevision,
+            $bundle->executionPlanDigest,
+            $bundle->stageId,
+            $bundle->attempt,
+            StageOutcome::PASS,
+            $bundle->candidateRevision,
+            [],
+            $references,
+            sprintf(
+                "[REMOTE] %s (%s, attempt %d, commit %s) validated this exact candidate; %s attests that it covers: %s.\nagent-loop checked the run passed, its repository and its commit tree; it did not observe which commands ran.",
+                $remote->url,
+                $remote->workflowPath,
+                $remote->runAttempt,
+                $remote->headSha,
+                $attestedBy,
+                implode(', ', $bundle->requiredValidation),
+            ),
+            null,
+            $consistency,
+        );
+        [, , $plan] = $this->currentForMutation($taskId);
+
+        return (new ExecutionStateStore($this->rootPath))->accept($plan, $result);
+    }
+
+    /**
+     * The remote run must come from the repository the `origin` remote names. Only the last two path segments of that
+     * URL are compared (`owner/name`), so an HTTPS, SSH or proxied remote of the same GitHub repository all match.
+     */
+    private function assertRemoteRepository(RemoteValidationRun $remote): void
+    {
+        $origin = $this->gitOutput('git -C ' . escapeshellarg($this->rootPath) . ' remote get-url origin');
+        $expected = null;
+        if ($origin !== null && preg_match('#[/:]([A-Za-z0-9_.-]+)/([A-Za-z0-9_.-]+?)(?:\.git)?/?$#', $origin, $matches) === 1) {
+            $expected = $matches[1] . '/' . $matches[2];
+        }
+        if ($expected === null) {
+            throw new RuntimeException('REMOTE_VALIDATION_REPOSITORY: the origin remote names no owner/repository, so a remote run cannot be bound to this project.');
+        }
+        if (strcasecmp($expected, $remote->repository) !== 0) {
+            throw new RuntimeException(sprintf('REMOTE_VALIDATION_REPOSITORY: %s ran in %s, not in %s (the origin remote).', $remote->url, $remote->repository, $expected));
+        }
+    }
+
+    /**
      * The summary of a failed verify that stops at Attention: the failing evidence first (the failed command, its exit
      * code and its bounded output tail, or the failed consistency check), then the remaining lines, with command
      * output stripped of control characters and marked as untrusted data.
@@ -1113,7 +1249,7 @@ final readonly class ExecutionGateway
      * same pass is used instead (`git_independent: true`), and only while HEAD's tree is the candidate tree and the
      * index matches HEAD. The local Git configuration stays bound in both.
      *
-     * @return array{reference: non-empty-string, stage_id: string, attempt: int, git_independent: bool}|non-empty-string
+     * @return array{reference: non-empty-string, stage_id: string, attempt: int, git_independent: bool, remote?: array{url: string, attested_by: string}}|non-empty-string
      */
     public function finishReusableValidation(string $taskId, string $command): array|string
     {
@@ -1129,7 +1265,7 @@ final readonly class ExecutionGateway
     }
 
     /**
-     * @return array{reference: non-empty-string, stage_id: string, attempt: int, git_independent: bool}|non-empty-string
+     * @return array{reference: non-empty-string, stage_id: string, attempt: int, git_independent: bool, remote?: array{url: string, attested_by: string}}|non-empty-string
      */
     private function finishReuseReceipt(string $taskId, string $command): array|string
     {
@@ -1166,6 +1302,12 @@ final readonly class ExecutionGateway
         if ($reason !== null) {
             return $reason;
         }
+        // An attested remote run stood in for verify (#1602): the checkout holds exactly that candidate, so finish
+        // takes the same attestation instead of executing what this host could not run.
+        $remote = $this->remoteVerifyPass($plan, $verify, $command);
+        if ($remote !== null) {
+            return $remote;
+        }
 
         $reuseIdentity = new ValidationReuseIdentity($statePath);
         $receipt = fn (string $sourceReference, \Closure $digest): array|string => $this->reusableValidationFor(
@@ -1201,6 +1343,41 @@ final readonly class ExecutionGateway
         return is_array($gitIndependent)
             ? $gitIndependent + ['git_independent' => true]
             : $reused . '; Git-independent receipt: ' . $gitIndependent;
+    }
+
+    /**
+     * The remote validation evidence with which verify passed `$command`, or null when verify executed or reused it.
+     *
+     * @return array{reference: non-empty-string, stage_id: string, attempt: int, git_independent: false, remote: array{url: string, attested_by: string}}|null
+     */
+    private function remoteVerifyPass(ExecutionPlan $plan, StageResult $verify, string $command): ?array
+    {
+        $evidence = new ExecutionEvidenceStore($this->rootPath);
+        foreach ($verify->validationReferences as $reference) {
+            try {
+                $claim = $evidence->assertCurrent($reference, ExecutionEvidenceKind::REMOTE_VALIDATION, $plan, 'verify', $verify->attempt, $verify->candidateRevision);
+            } catch (RuntimeException) {
+                continue;
+            }
+            if (preg_match('/^remote:([a-f0-9]{64}):(.+)$/s', $claim->sourceReference, $matches) !== 1 || $matches[2] !== $command) {
+                continue;
+            }
+            $attestation = (new RemoteValidationAttestationStore($this->rootPath))->load($plan->taskId, $matches[1]);
+            $url = $attestation['remote_run']['url'] ?? null;
+            if (!in_array($command, $attestation['commands'], true) || !is_string($url)) {
+                continue;
+            }
+
+            return [
+                'reference' => $reference,
+                'stage_id' => 'verify',
+                'attempt' => $verify->attempt,
+                'git_independent' => false,
+                'remote' => ['url' => $url, 'attested_by' => $attestation['attested_by']],
+            ];
+        }
+
+        return null;
     }
 
     /**
