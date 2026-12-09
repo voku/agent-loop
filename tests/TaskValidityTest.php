@@ -19,11 +19,12 @@ use voku\AgentLoop\Run\GovernedRunStore;
 use voku\AgentLoop\Run\RunManifestProjector;
 use voku\AgentLoop\Run\RunVerificationReceiptStore;
 use voku\AgentLoop\Tests\Support\LifecycleCellFixture;
-use voku\AgentLoop\Tests\Support\ManualProfileLifecycleFixture;
 use voku\AgentLoop\Tests\Support\ListingOnlyExternalIssueProvider;
+use voku\AgentLoop\Tests\Support\ManualProfileLifecycleFixture;
 use voku\AgentLoop\Tests\Support\RecordingExternalIssueProvider;
 use voku\AgentLoop\Workflow\HostFinishFindingIdAdapter;
 use voku\AgentLoop\Workflow\HostFrontDoorApplication;
+use voku\AgentLoop\Workflow\ImplementationSnapshot;
 use voku\AgentLoop\Workflow\ReviewAcknowledgementStore;
 use voku\AgentLoop\Workflow\TaskContract;
 use voku\AgentLoop\Workflow\TaskContractStore;
@@ -32,7 +33,9 @@ use voku\AgentLoop\Workflow\WorkflowDecisionCardFactory;
 use voku\AgentLoop\Workflow\WorkflowHumanDecisionProjection;
 use voku\AgentLoop\Workflow\WorkflowHumanDecisionProjector;
 use voku\AgentLoop\Workflow\WorkflowHumanDecisionService;
+use voku\AgentLoop\Workflow\WorkflowLearningRecorder;
 use voku\AgentLoop\Workflow\WorkflowLearningRoot;
+use voku\AgentSession\SessionStore;
 
 /**
  * #1478 (task validity): an approved Contract whose linked board card was dropped or vanished, or whose issue an
@@ -469,6 +472,63 @@ final class TaskValidityTest extends TestCase
 
         self::assertSame('complete', $manifest->state);
         self::assertFalse(TaskValidity::blocks($manifest->disagreements));
+    }
+
+    /**
+     * #1483: task validity is enforced by every Loop-owned writer itself, not by the commands in front of it. Each
+     * writer is called directly, as a new entry point would call it, and so are the two CLI side entries that wrote
+     * while the card was dropped (`workflow learn`, `workflow close --accept-risk`). Each refuses and writes nothing.
+     */
+    public function testEveryLoopOwnedWriterRefusesWhileTheCardIsDroppedAndWritesNothing(): void
+    {
+        self::assertTrue($this->frontDoor('enter')[1]['mutation_ready']);
+        $this->writeImplementation('Hello ', '!');
+        $this->frontDoor('finish');
+        $reviewSha256 = $this->reviewSha256();
+        $this->frontDoor('finish', ['--reviewed-report-sha256', $reviewSha256, '--by', 'lars']);
+        self::assertNotNull((new ReviewAcknowledgementStore($this->root))->find(self::TASK), 'positive control: the acknowledgement is written while the card is wanted');
+        $this->board(['archive', self::TASK, '--disposition=dropped']);
+
+        $contract = (new TaskContractStore($this->root))->load(self::TASK);
+        $runs = new GovernedRunStore($this->root);
+        $run = $runs->find(self::TASK);
+        self::assertNotNull($run);
+        $session = (new SessionStore())->load($this->root . '/.agent-loop/sessions', $run->sessionId);
+        $implementation = ImplementationSnapshot::capture($this->root, $contract);
+        $before = $this->stateSnapshot();
+
+        $writers = [
+            'review acknowledgement' => fn () => (new ReviewAcknowledgementStore($this->root))->record($run, $contract, $implementation, $reviewSha256, 'lars'),
+            'Learning decision' => fn () => (new WorkflowLearningRecorder($this->root))->record($run, $contract, $session, 'no_durable_learning', 'lars', 'none'),
+            'verification receipt' => fn () => (new RunVerificationReceiptStore($this->root))->record($run, $contract, $session, $implementation->digest, 'accepted_risk', []),
+            'Run preparation check' => static fn () => $runs->assertMayPrepare($contract),
+            'Run preparation' => fn () => $runs->prepare($contract, $session, $this->root . '/.agent-loop/learning'),
+        ];
+        foreach ($writers as $label => $write) {
+            $refused = null;
+            try {
+                $write();
+            } catch (RuntimeException $exception) {
+                $refused = $exception->getMessage();
+            }
+            self::assertIsString($refused, $label . ' must refuse while the board no longer wants the task');
+            self::assertStringContainsString('(' . TaskValidity::CARD_DROPPED . ')', $refused, $label);
+            self::assertSame($before, $this->stateSnapshot(), $label . ' wrote nothing');
+        }
+
+        [$learnExit, $learnOutput] = LifecycleCellFixture::cliIn($this->root, ['workflow', 'learn', self::TASK, '--status', 'no_durable_learning', '--reason', 'none', '--by', 'lars']);
+        self::assertSame(1, $learnExit, $learnOutput);
+        self::assertSame($before, $this->stateSnapshot(), 'workflow learn wrote nothing');
+        self::assertNull((new RunLearningDecisionStore(WorkflowLearningRoot::forRun($this->root, $run)))->find($run->runId));
+
+        [$closeExit, $closeOutput] = LifecycleCellFixture::cliIn($this->root, ['workflow', 'close', self::TASK, '--status', 'done', '--accept-risk', 'Ship it anyway.', '--accept-risk-by', 'lars']);
+        self::assertNotSame(0, $closeExit, $closeOutput);
+        self::assertSame($before, $this->stateSnapshot(), 'an accepted-risk close wrote nothing');
+        self::assertNull((new RunVerificationReceiptStore($this->root))->find(self::TASK));
+
+        // Giving the task up stays legal, and a restored card lets the same writer record again.
+        $this->board(['restore', self::TASK]);
+        self::assertSame('lars', (new ReviewAcknowledgementStore($this->root))->record($run, $contract, $implementation, $reviewSha256, 'lars')->acknowledgedBy);
     }
 
     public function testADroppedCardOnASecondBoardIsRestoredWithItsBoardAsPrinted(): void
