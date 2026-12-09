@@ -201,7 +201,7 @@ final class ExecutionVerifyValidationReuseTest extends TestCase
         try {
             $counter = $this->counter();
             $fixture->reachPreReviewWith(self::VALID, [$this->countingCommand($counter)]);
-            mkdir($fixture->root . '/.agent-loop/todo/cards', 0o775, true);
+            $this->boardWithOwnCard($fixture);
             file_put_contents($fixture->root . '/.agent-loop/todo/cards/VER-2.md', "- **Validation:** php -l src/Foo.php\n");
             $fixture->git($fixture->root, 'add', '-f', '.agent-loop/todo/cards/VER-2.md');
             $gateway = new ExecutionGateway($fixture->root);
@@ -366,7 +366,7 @@ final class ExecutionVerifyValidationReuseTest extends TestCase
                 . ' file_put_contents(' . var_export($card, true) . ', "- **Validation:** changed " . microtime(true) . "\\n");',
             );
             $fixture->reachPreReviewWith(self::VALID, [$command]);
-            mkdir($fixture->root . '/.agent-loop/todo/cards', 0o775, true);
+            $this->boardWithOwnCard($fixture);
             file_put_contents($fixture->root . '/' . $card, "- **Validation:** php -l src/Foo.php\n");
             $fixture->git($fixture->root, 'add', '-f', $card);
             $gateway = new ExecutionGateway($fixture->root);
@@ -830,5 +830,19 @@ final class ExecutionVerifyValidationReuseTest extends TestCase
     private function executions(string $counter): int
     {
         return is_file($counter) ? strlen((string) file_get_contents($counter)) : 0;
+    }
+
+    /**
+     * Starts the board with VER-1's own active card: once a board exists, a task whose card is missing from it is
+     * no longer wanted, and the gateway refuses to run its stages (#1483).
+     */
+    private function boardWithOwnCard(VerifyStageRunFixture $fixture): void
+    {
+        mkdir($fixture->root . '/.agent-loop/todo/cards', 0o775, true);
+        file_put_contents(
+            $fixture->root . '/.agent-loop/todo/cards/VER-1.md',
+            "# VER-1: Reuse validation\n\n- **Ticket:** VER-1\n- **Lane:** DOING\n- **Status:** Selected\n",
+        );
+        $fixture->git($fixture->root, 'add', '-f', '.agent-loop/todo/cards/VER-1.md');
     }
 }

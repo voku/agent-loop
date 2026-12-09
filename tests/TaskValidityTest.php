@@ -15,6 +15,10 @@ use voku\AgentKanban\ExternalIssue\ExternalIssueProvider;
 use voku\AgentLearning\FindingCreator;
 use voku\AgentLearning\RunLearningDecisionStore;
 use voku\AgentLoop\Dispatcher;
+use voku\AgentLoop\Execution\ExecutionGateway;
+use voku\AgentLoop\Execution\StageArtifactObservation;
+use voku\AgentLoop\Execution\StageOutcome;
+use voku\AgentLoop\Execution\StageResult;
 use voku\AgentLoop\Run\GovernedRunStore;
 use voku\AgentLoop\Run\RunManifestProjector;
 use voku\AgentLoop\Run\RunVerificationReceiptStore;
@@ -653,6 +657,129 @@ final class TaskValidityTest extends TestCase
         self::assertSame(0, $statusExit, 'pipeline status stays a read-only view');
     }
 
+    /**
+     * #1483: the pipeline command refuses before it calls the gateway, but an embedding host such as a runner calls
+     * the gateway directly. Its writing methods check the card themselves, before the plan or state is prepared.
+     */
+    public function testTheExecutionGatewayWritesNoStageStateWhileTheCardIsDropped(): void
+    {
+        // A profile with stages needs an exact Git base.
+        $git = fn (string $arguments): mixed => exec('git -C ' . escapeshellarg($this->root) . ' ' . $arguments . ' 2>&1');
+        $git('init -b main');
+        $git('config user.name "Test"');
+        $git('config user.email "test@example.com"');
+        $git('add src');
+        $git('commit -m "Initial commit"');
+        self::assertSame(0, $this->dispatch(['agent-loop', 'workflow', 'execution-profile', self::TASK, '--profile', 'surgical', '--by', 'lars']));
+        self::assertTrue($this->frontDoor('enter')[1]['mutation_ready']);
+        $this->writeImplementation('Hello ', '!');
+        $gateway = new ExecutionGateway($this->root);
+        $stageId = $gateway->projection(self::TASK)->currentStageId;
+        self::assertIsString($stageId);
+        $bundle = $gateway->prepareStage(self::TASK, $stageId);
+        $this->board(['archive', self::TASK, '--disposition=dropped']);
+        $before = $this->stateSnapshot();
+
+        $writers = [
+            'prepareStage' => static fn () => $gateway->prepareStage(self::TASK, $stageId),
+            'prepareStageForSubmission' => static fn () => $gateway->prepareStageForSubmission(self::TASK, $stageId),
+            'runDeterministicStage' => fn () => $gateway->runDeterministicStage(self::TASK, 'verify', $this->root),
+            'submitStageResult' => static fn () => $gateway->submitStageResult(new StageResult(
+                'submission:dropped-card',
+                $bundle->taskId,
+                $bundle->runId,
+                $bundle->contractRevision,
+                $bundle->executionPlanDigest,
+                $bundle->stageId,
+                $bundle->attempt,
+                StageOutcome::COMPLETED,
+                $bundle->candidateRevision,
+                [],
+                [],
+                'done',
+            )),
+            'recordObservedCandidate' => static fn () => $gateway->recordObservedCandidate($bundle, 'sha256:' . str_repeat('a', 64)),
+            'recordStageArtifact' => static fn () => $gateway->recordStageArtifact(new StageArtifactObservation(
+                $bundle->taskId,
+                $bundle->runId,
+                $bundle->contractRevision,
+                $bundle->executionPlanDigest,
+                $bundle->stageId,
+                $bundle->attempt,
+                $bundle->candidateRevision,
+                'workspace-file:src/Greeter.php',
+                'sha256:' . str_repeat('0', 64),
+            )),
+            'resolveAttention' => static fn () => $gateway->resolveAttention(self::TASK, 'attention-1'),
+        ];
+        foreach ($writers as $label => $write) {
+            $refused = null;
+            try {
+                $write();
+            } catch (RuntimeException $exception) {
+                $refused = $exception->getMessage();
+            }
+            self::assertIsString($refused, $label . ' must refuse while the board no longer wants the task');
+            self::assertStringContainsString('(' . TaskValidity::CARD_DROPPED . ')', $refused, $label);
+            self::assertSame($before, $this->stateSnapshot(), $label . ' wrote nothing');
+        }
+
+        // Read projections stay available to give the task up, and a restored card lets the stage be handed out again.
+        self::assertSame($stageId, $gateway->projection(self::TASK)->currentStageId);
+        $this->board(['restore', self::TASK]);
+        self::assertSame($stageId, $gateway->prepareStage(self::TASK, $stageId)->stageId);
+    }
+
+    /**
+     * #1483: the entry check has passed once a declared validation command runs. A card dropped meanwhile records no
+     * validation evidence and no stage outcome; the stage stays where it was.
+     */
+    public function testACardDroppedWhileTheGatewayValidatesRecordsNoEvidenceAndNoOutcome(): void
+    {
+        $taskId = 'KAN-82';
+        file_put_contents($this->root . '/.agent-loop/todo/cards/' . $taskId . '.md', '# ' . $taskId . ": Validate\n\n- **Ticket:** " . $taskId
+            . "\n- **Lane:** READY\n- **Status:** Selected\n\n## Agent Task Brief\n\nFix the greeting.\n");
+        $this->dropCardScript($taskId);
+        $git = fn (string $arguments): mixed => exec('git -C ' . escapeshellarg($this->root) . ' ' . $arguments . ' 2>&1');
+        $git('init -b main');
+        $git('config user.name "Test"');
+        $git('config user.email "test@example.com"');
+        $git('add src drop-card.php');
+        $git('commit -m "Initial commit"');
+        foreach ([
+            ['workflow', 'plan', $taskId, '--by', 'lars', '--file', 'src/Greeter.php', '--goal', 'Fix the greeting.', '--validation', 'php drop-card.php'],
+            ['workflow', 'approve', $taskId, '--revision', '1', '--by', 'lars'],
+            ['workflow', 'execution-profile', $taskId, '--profile', 'surgical', '--by', 'lars'],
+        ] as $arguments) {
+            self::assertSame(0, $this->dispatch(['agent-loop', ...$arguments]), implode(' ', $arguments));
+        }
+        self::assertTrue($this->frontDoor('enter', [], null, $taskId)[1]['mutation_ready']);
+        $this->writeImplementation('Hello ', '!');
+        foreach (['investigate', 'build'] as $stage) {
+            [$exit, $payload] = $this->pipeline(['submit', $taskId, '--outcome', 'completed', '--summary', $stage . ' done', '--context-id', 'ctx:' . $stage, '--workspace', $this->root, '--format=json']);
+            self::assertSame(0, $exit, $stage . ': ' . json_encode($payload, JSON_THROW_ON_ERROR));
+        }
+        $gateway = new ExecutionGateway($this->root);
+        $before = $gateway->projection($taskId);
+        self::assertSame('pre-review-validation', $before->currentStageId);
+        $evidence = glob($this->root . '/.agent-loop/runs/' . $taskId . '/execution-evidence/*.json') ?: [];
+
+        $refused = null;
+        try {
+            $gateway->runDeterministicStage($taskId, 'pre-review-validation', $this->root);
+        } catch (RuntimeException $exception) {
+            $refused = $exception->getMessage();
+        }
+
+        self::assertFileExists($this->root . '/.agent-loop/todo/archive/' . $taskId . '.md', 'validation dropped the card');
+        self::assertIsString($refused, 'the stage must not be accepted once the card is dropped');
+        self::assertStringContainsString('(' . TaskValidity::CARD_DROPPED . ')', $refused);
+        self::assertSame($evidence, glob($this->root . '/.agent-loop/runs/' . $taskId . '/execution-evidence/*.json') ?: [], 'no validation evidence is recorded');
+        $after = $gateway->projection($taskId);
+        self::assertSame('pre-review-validation', $after->currentStageId);
+        self::assertSame($before->currentAttempt, $after->currentAttempt);
+    }
+
     public function testTheTextPipelineRefusalGoesToStderrLikeTheOtherPipelineFailures(): void
     {
         self::assertTrue($this->frontDoor('enter')[1]['mutation_ready']);
@@ -940,11 +1067,7 @@ final class TaskValidityTest extends TestCase
         $taskId = 'KAN-80';
         file_put_contents($this->root . '/.agent-loop/todo/cards/' . $taskId . '.md', '# ' . $taskId . ": Quick fix\n\n- **Ticket:** " . $taskId
             . "\n- **Lane:** READY\n- **Status:** Selected\n\n## Agent Task Brief\n\nFix the greeting.\n");
-        $dropScript = $this->root . '/drop-card.php';
-        file_put_contents($dropScript, "<?php\n\ndeclare(strict_types=1);\n\nrequire " . var_export(dirname(__DIR__) . '/vendor/autoload.php', true) . ";\n"
-            . 'chdir(' . var_export($this->root, true) . ");\nob_start();\n"
-            . '$exit = (new voku\\AgentLoop\\Dispatcher(' . var_export($this->root, true) . "))->run(['agent-loop', 'board', 'card', 'archive', "
-            . var_export($taskId, true) . ", '--disposition=dropped']);\nob_end_clean();\nexit(\$exit);\n");
+        $dropScript = $this->dropCardScript($taskId);
         $git = fn (string $arguments): mixed => exec('git -C ' . escapeshellarg($this->root) . ' ' . $arguments . ' 2>&1');
         $git('init -b main');
         $git('config user.name "Test"');
@@ -1554,6 +1677,18 @@ final class TaskValidityTest extends TestCase
     private function cardPath(): string
     {
         return $this->root . '/.agent-loop/todo/cards/' . self::TASK . '.md';
+    }
+
+    /** A validation command that drops the card stands for a human dropping it while validation runs. */
+    private function dropCardScript(string $taskId): string
+    {
+        $dropScript = $this->root . '/drop-card.php';
+        file_put_contents($dropScript, "<?php\n\ndeclare(strict_types=1);\n\nrequire " . var_export(dirname(__DIR__) . '/vendor/autoload.php', true) . ";\n"
+            . 'chdir(' . var_export($this->root, true) . ");\nob_start();\n"
+            . '$exit = (new voku\\AgentLoop\\Dispatcher(' . var_export($this->root, true) . "))->run(['agent-loop', 'board', 'card', 'archive', "
+            . var_export($taskId, true) . ", '--disposition=dropped']);\nob_end_clean();\nexit(\$exit);\n");
+
+        return $dropScript;
     }
 
     private function writeImplementation(string $greeting, string $suffix = ''): void
