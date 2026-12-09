@@ -49,8 +49,15 @@ default `~/.profile` on Debian and Ubuntu) and `/usr/local/bin` work. On macOS, 
 add `~/.local/bin`, so the managed pre-commit hook fails with `agent-loop: command not found`: link
 into `/usr/local/bin` instead (`sudo ln -sf ~/.local/share/agent-loop/agent-loop /usr/local/bin/agent-loop`),
 or add `~/.local/bin` to PATH in `~/.bash_profile`. In a repository without its own
-`vendor/bin/agent-loop`, the commands agent-loop prints, the assets it projects and the Git hooks it
-installs call `agent-loop`. A repository-local Composer install always wins over the standalone one.
+`vendor/bin/agent-loop`, the commands agent-loop prints and the Git hooks it installs call
+`agent-loop`. A repository-local Composer install always wins over the standalone one.
+
+Tracked assets (skills, subagents and the `AGENTS.md` router) name the CLI the project declares: a
+project whose `composer.json` requires `voku/agent-loop` (in `require` or `require-dev`) gets
+`vendor/bin/agent-loop`, also when the standalone binary projects them before `composer install` has
+run, so the next Composer-side sync does not rewrite them. Any other project gets `agent-loop`, and its
+`agent-recall-compiler` references stay as written, because a standalone install has no vendor
+directory.
 
 The directory can live anywhere, including a path with spaces, and the launcher may be reached
 through symlinks. To update, unpack the new archive over the old directory; to uninstall, delete

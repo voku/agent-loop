@@ -8,6 +8,7 @@ use PHPUnit\Framework\TestCase;
 use RecursiveDirectoryIterator;
 use RecursiveIteratorIterator;
 use voku\AgentLoop\Dogfood\ProcessRunner;
+use voku\AgentLoop\Init\ProjectedCliPaths;
 use voku\AgentLoop\Init\RepositoryActivation;
 use voku\AgentLoop\PackageResources;
 
@@ -51,6 +52,49 @@ final class RepositoryActivationTest extends TestCase
         self::assertSame('agent-loop', $activation->cliPath());
         self::assertTrue($activation->cliAvailable());
         self::assertSame('[OK] CLI: agent-loop', $activation->cliCheck()->render());
+    }
+
+    /** #1562: a standalone run before `composer install` projects the path that install will provide, not the bare command. */
+    public function testAStandaloneRunProjectsTheComposerPathOfAProjectThatRequiresAgentLoop(): void
+    {
+        foreach (['require', 'require-dev'] as $section) {
+            file_put_contents($this->root . '/composer.json', json_encode(['name' => 'acme/app', $section => ['voku/agent-loop' => '^0.21']], JSON_THROW_ON_ERROR));
+            $activation = new RepositoryActivation($this->root, 'agent-loop');
+
+            self::assertSame('agent-loop', $activation->cliPath(), 'the standalone binary still runs the commands');
+            self::assertSame('vendor/bin/agent-loop', $activation->projectedCliPath(), $section);
+            self::assertSame(
+                "vendor/bin/agent-loop enter\nvendor/bin/agent-recall-compiler compile\n",
+                ProjectedCliPaths::of($activation)->apply("vendor/bin/agent-loop enter\nvendor/bin/agent-recall-compiler compile\n"),
+            );
+        }
+    }
+
+    public function testAStandaloneOnlyProjectProjectsTheBareCommandAndLeavesRecallReferences(): void
+    {
+        $this->writeComposerName('acme/app');
+        $activation = new RepositoryActivation($this->root, 'agent-loop');
+
+        self::assertSame('agent-loop', $activation->projectedCliPath());
+        self::assertSame(
+            "agent-loop enter\nvendor/bin/agent-recall-compiler compile\nvendor/voku/agent-recall-compiler/resources\n",
+            ProjectedCliPaths::of($activation)->apply("vendor/bin/agent-loop enter\nvendor/bin/agent-recall-compiler compile\nvendor/voku/agent-recall-compiler/resources\n"),
+            'a standalone install has no vendor directory, so the Recall references are not rewritten to ./bin',
+        );
+    }
+
+    public function testThePackageCheckoutProjectsItsOwnBinaryAndTheVendorRecallCompiler(): void
+    {
+        $this->writeComposerName('voku/agent-loop');
+
+        foreach ([null, 'agent-loop'] as $standalone) {
+            $activation = new RepositoryActivation($this->root, $standalone);
+            self::assertSame('bin/agent-loop', $activation->projectedCliPath());
+            self::assertSame(
+                "bin/agent-loop enter\nvendor/bin/agent-recall-compiler compile\n",
+                ProjectedCliPaths::of($activation)->apply("vendor/bin/agent-loop enter\nvendor/bin/agent-recall-compiler compile\n"),
+            );
+        }
     }
 
     public function testRepositoryLocalCliWinsOverAStandaloneInstall(): void

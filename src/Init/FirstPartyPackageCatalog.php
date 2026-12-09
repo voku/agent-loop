@@ -431,7 +431,7 @@ final readonly class FirstPartyPackageCatalog
     }
 
     /**
-     * Resolve the configured Learning directory and executable CLI path for package instruction fragments.
+     * Resolve the configured Learning directory and the projected CLI path ({@see RepositoryActivation::projectedCliPath()}) for package instruction fragments.
      */
     public static function resolveProjectPlaceholders(string $text, string $projectRoot): string
     {
@@ -447,7 +447,7 @@ final readonly class FirstPartyPackageCatalog
 
         return str_replace(
             '{{agent_loop_cli}}',
-            (new RepositoryActivation($projectRoot))->cliPath(),
+            (new RepositoryActivation($projectRoot))->projectedCliPath(),
             $text,
         );
     }
