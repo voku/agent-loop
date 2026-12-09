@@ -295,7 +295,7 @@ PHP);
         file_put_contents($this->root . '/config/phpstan.cfg', "parameters:\n  level: 5\n");
         $cases = [
             ['config/phpstan.cfg', 'config/phpstan.cfg', ['config/phpstan.cfg']],
-            ['./config/phpstan.cfg', './config/phpstan.cfg', ['./config/phpstan.cfg']],
+            ['./config/phpstan.cfg', './config/phpstan.cfg', ['./config/phpstan.cfg', 'config/phpstan.cfg']],
             ['missing.cfg', '', ['missing.cfg']],
             ['config', '', []],
             ['config/../config/phpstan.cfg', '', []],
@@ -318,6 +318,53 @@ PHP);
                 self::assertContains($readers['strict'], $readers['trigger'], $label . ': a configuration agent-map receives is also a trigger');
             }
         }
+    }
+
+    /** #1537: retargeting an intermediate link of a symlink chain changes no other path, and still triggers a refresh. */
+    public function testRetargetingAnIntermediateLinkOfASymlinkedPhpStanConfigTriggersRefresh(): void
+    {
+        mkdir($this->root . '/tools', 0o775, true);
+        file_put_contents($this->root . '/tools/phpstan-a.cfg', "parameters:\n  level: 5\n");
+        file_put_contents($this->root . '/tools/phpstan-b.cfg', "parameters:\n  level: 6\n");
+        symlink('phpstan-a.cfg', $this->root . '/tools/phpstan-mid.cfg');
+        symlink('phpstan-mid.cfg', $this->root . '/tools/phpstan-link.cfg');
+        $this->declarePhpStanConfig('tools/phpstan-link.cfg');
+        $this->commit('declare a PHPStan configuration through a symlink chain');
+
+        $old = $this->revision();
+        unlink($this->root . '/tools/phpstan-mid.cfg');
+        symlink('phpstan-b.cfg', $this->root . '/tools/phpstan-mid.cfg');
+        $this->commit('retarget only the intermediate link');
+
+        self::assertSame(0, $this->runHook($old, $this->revision()));
+        self::assertSame(1, $this->refreshCount());
+        self::assertContains('--phpstan-config=tools/phpstan-link.cfg', $this->refreshArguments());
+    }
+
+    /** #1537: a configuration under a symlinked directory is refreshed when its file changes and when the link is retargeted. */
+    public function testAPhpStanConfigUnderASymlinkedDirectoryTriggersRefresh(): void
+    {
+        mkdir($this->root . '/config-a', 0o775, true);
+        mkdir($this->root . '/config-b', 0o775, true);
+        file_put_contents($this->root . '/config-a/phpstan.cfg', "parameters:\n  level: 5\n");
+        file_put_contents($this->root . '/config-b/phpstan.cfg', "parameters:\n  level: 6\n");
+        symlink('config-a', $this->root . '/config');
+        $this->declarePhpStanConfig('config/phpstan.cfg');
+        $this->commit('declare a PHPStan configuration under a symlinked directory');
+
+        $old = $this->revision();
+        file_put_contents($this->root . '/config-a/phpstan.cfg', "parameters:\n  level: 7\n");
+        $this->commit('change the configuration through its real directory');
+        self::assertSame(0, $this->runHook($old, $this->revision()));
+        self::assertSame(1, $this->refreshCount(), 'an edit of the resolved file');
+
+        $old = $this->revision();
+        unlink($this->root . '/config');
+        symlink('config-b', $this->root . '/config');
+        $this->commit('retarget only the symlinked directory');
+        self::assertSame(0, $this->runHook($old, $this->revision()));
+        self::assertSame(2, $this->refreshCount(), 'a retargeted parent directory link');
+        self::assertContains('--phpstan-config=config/phpstan.cfg', $this->refreshArguments());
     }
 
     public function testLoginShellOutputDoesNotHideTheDeclaredPhpStanConfig(): void

@@ -70,37 +70,61 @@ if ($ok && $r !== false && is_file($r) && str_starts_with($r, getcwd() . "/")) {
 printf -v q_read_phpstan_config '%q' "$read_phpstan_config"
 
 # Deciding whether to refresh needs less than the refresh itself (#1537): the declared path is
-# checked for syntax only, so a configuration the commit deleted still counts as changed, and a
-# symlinked configuration also names its target inside the checkout, whose edits do not change
-# the link. Each path is printed on its own marked line.
+# checked for syntax only, so a configuration the commit deleted still counts as changed. A
+# symlinked configuration also names every link of its chain, its symlinked parent directories and
+# the file it resolves to inside the checkout, whose changes do not change the declared path itself.
+# Each path is printed on its own marked line.
 read_trigger_paths="$declared_config_syntax"'if ($ok && !is_dir($v)) {
-    echo "\nagent-loop-declared-config:", $v, "\n";
-    $r = is_link($v) ? realpath($v) : false;
     $root = getcwd() . "/";
-    if ($r !== false && is_file($r) && str_starts_with($r, $root)) {
-        echo "\nagent-loop-declared-config:", substr($r, strlen($root)), "\n";
-    }
-    // The link'"'"'s own relative target, resolved lexically, so deleting the target (a dangling link) counts too.
-    $t = is_link($v) ? readlink($v) : false;
-    if (is_string($t) && $t !== "" && $t[0] !== "/") {
+    $paths = [$v];
+    // A path resolved lexically against the checkout root, or null when it leaves the checkout.
+    $lexical = static function (string $path): ?string {
         $parts = [];
-        foreach (explode("/", (dirname($v) === "." ? "" : dirname($v) . "/") . $t) as $p) {
+        foreach (explode("/", $path) as $p) {
             if ($p === "" || $p === ".") {
                 continue;
             }
             if ($p === "..") {
                 if ($parts === []) {
-                    $parts = null;
-                    break;
+                    return null;
                 }
                 array_pop($parts);
                 continue;
             }
             $parts[] = $p;
         }
-        if (is_array($parts) && $parts !== []) {
-            echo "\nagent-loop-declared-config:", implode("/", $parts), "\n";
+
+        return $parts === [] ? null : implode("/", $parts);
+    };
+    // Each symlinked parent directory: retargeting or deleting it changes no file below it.
+    $prefix = "";
+    foreach (array_slice(explode("/", $v), 0, -1) as $p) {
+        $prefix .= ($prefix === "" ? "" : "/") . $p;
+        if ($p !== "" && $p !== "." && is_link($prefix)) {
+            $paths[] = $prefix;
         }
+    }
+    // Every hop of a relative symlink chain, resolved lexically, so retargeting an intermediate link or
+    // deleting the final target (a dangling link) counts too.
+    $hop = $v;
+    for ($i = 0; $i < 8 && is_link($hop); $i++) {
+        $t = readlink($hop);
+        if (!is_string($t) || $t === "" || $t[0] === "/") {
+            break;
+        }
+        $next = $lexical((dirname($hop) === "." ? "" : dirname($hop) . "/") . $t);
+        if ($next === null) {
+            break;
+        }
+        $paths[] = $hop = $next;
+    }
+    // The file the path resolves to inside the checkout, whose edits change neither a link nor a linked directory.
+    $r = realpath($v);
+    if ($r !== false && is_file($r) && str_starts_with($r, $root)) {
+        $paths[] = substr($r, strlen($root));
+    }
+    foreach (array_unique($paths) as $path) {
+        echo "\nagent-loop-declared-config:", $path, "\n";
     }
 }'
 printf -v q_read_trigger_paths '%q' "$read_trigger_paths"
