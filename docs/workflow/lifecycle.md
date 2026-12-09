@@ -89,8 +89,17 @@ The structured lifecycle result exposes the facts needed for routing:
   even when another blocker leads as the next action (#1482). A validation
   failure that would first appear then is found only after the decision; a
   failure recorded before the Attention, and still current, outranks it.
-  Explicit `finish` options such as `--recall-outcome-draft` are not gated yet
-  (#1483). `enter` and `finish` derive their exit code from the same policy,
+  Explicit `finish` options such as `--recall-outcome-draft` are not gated by a
+  pending Attention yet (#1483). Task validity is enforced by the writers
+  themselves: Run preparation, review acknowledgement, the Learning decision
+  (`WorkflowLearningRecorder`, the one writer a PHPStan rule allows) and the
+  verification receipt, including an accepted-risk close, refuse while the board
+  no longer wants the task, whichever command calls them (#1483). So do the
+  `ExecutionGateway` methods that hand out, run, accept or resolve a pipeline
+  stage, for a host that calls the gateway without the `pipeline` command, and a
+  deterministic stage checks again after each declared command before it records
+  evidence or an outcome; its read projections and `pipeline recover` are not
+  questioned. `enter` and `finish` derive their exit code from the same policy,
   in JSON and text: 2 whenever the next action is `decision_required` (a
   pending Attention, an unapproved or rejected Contract revision, a task-validity
   decision), with or without a Run, and for any other blocked state; 0 once the

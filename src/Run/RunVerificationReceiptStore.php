@@ -10,6 +10,7 @@ use JsonException;
 use RuntimeException;
 use voku\AgentLoop\ProjectLayout;
 use voku\AgentLoop\Workflow\TaskContract;
+use voku\AgentLoop\Workflow\TaskValidity;
 use voku\AgentLoop\Workflow\WorkflowActorAttribution;
 use voku\AgentSession\Session;
 
@@ -51,6 +52,7 @@ final class RunVerificationReceiptStore
         if ((new RunRetirementStore($this->rootPath))->findForRun($run) !== null) {
             throw new RuntimeException('Verification receipt refused: governed Run is retired.');
         }
+        TaskValidity::assertStillWanted($this->rootPath, $contract, 'Verification receipt');
         if ($contract->revision !== $run->contractRevision) {
             throw new RuntimeException('Verification receipt Contract revision does not match governed Run.');
         }

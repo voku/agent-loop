@@ -1,7 +1,5 @@
 ## [Unreleased]
 
-## [0.21.25] - 2026-12-09
-
 ### Added
 
 - The shipped `code-review-error-handling`, `code-review-simplicity` and `code-review-type-safety` lenses are selectable reviewers `error-handling`, `simplicity` and `type-safety` (#1632). Each compiles into one read-only, fresh-context stage like the other catalog reviewers, may be required, and submits `changes_required` only for a Contract defect. Defaults, preset chains and the review budget are unchanged.
@@ -13,11 +11,17 @@
   - `host_policy.publication`, the host deny rules it projects, `CommitAuthority` and the stage prompts are unchanged.
   - Compatibility limitation: the protected line needs room. At the smallest budget `workflow context`, `enter` and `quick` accept (`--max-lines=12 --max-bytes=512`), the context now fails closed with `Context budget cannot preserve protected projections; increase --max-lines/--max-bytes.` instead of rendering; before, it rendered with omissions. Raise the budget (640 bytes is enough for the fixtures in the test suite); the default budget (120 lines, 12000 bytes) is unaffected.
 
+### Changed
+
+- `workflow learn` records the Learning decision through `WorkflowLearningRecorder`, the same writer as `finish` (#1483), so task validity and Finding lineage are checked in one place. Unlike `finish`, it still needs no review acknowledgement: it may decide from failed validation or review evidence, and only ok/warn reports can be acknowledged. A PHPStan rule (`OnlyLearningRecorderWritesLearningDecisionsRule`) reports any other production class that calls agent-learning's `RunLearningDecisionStore::record()`.
+
 ### Fixed
 
 - `quick` refuses `--max-lines` below 12 or `--max-bytes` below 512, as `enter` does, before it creates or approves a Contract; before, a tiny budget failed only after the Contract was approved and the Run prepared.
 - The interactive setup wizard shows a reviewer's focus up to its first sentence end without cutting at an abbreviation such as `e.g.` or a version number.
 - The interactive Enter rule of the setup wizard (keep; else skip an optional question whose recommendation would change something; else the recommendation) is documented in the key table and has a dedicated test.
+- Task validity is enforced by the writers themselves, not only by the commands in front of them (#1483). `GovernedRunStore::prepare()` and `assertMayPrepare()`, `ReviewAcknowledgementStore::record()`, `WorkflowLearningRecorder::record()` and `RunVerificationReceiptStore::record()` refuse, before they write anything, while the task's board card is archived as dropped or missing for an approved Contract (`TaskValidity::assertStillWanted()`, the same predicate approval already used). A card that cannot be read refuses too. Two side entries that wrote while the card was dropped are closed: `workflow learn` and `workflow close --accept-risk`, whose accepted-risk record and receipt were written. A closed or retired Run is not questioned, and `workflow retire` stays available. Remote issue validity remains a front-door check.
+- The `ExecutionGateway` writing methods check the same predicate themselves (#1483): `prepareStage()`, `prepareStageForEnvironment()`, `prepareStageForSubmission()`, `runDeterministicStage()`, `submitStageResult()`, `recordStageCandidate()`, `recordStageArtifact()` (and the bundle helpers that call them) and `resolveAttention()` refuse before the execution plan or state is prepared. Before, only the `pipeline` command refused, so a host calling the gateway directly, such as a runner, could hand out, run or accept a stage while the card was dropped. `runDeterministicStage()` checks again after each declared validation command, before it records evidence, and before it accepts the outcome, so a card dropped while a command runs leaves no validation evidence and no stage outcome. Read projections and `pipeline recover` are unchanged.
 
 ## [0.21.24] - 2026-12-09
 

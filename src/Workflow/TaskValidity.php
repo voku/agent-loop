@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace voku\AgentLoop\Workflow;
 
+use RuntimeException;
 use Throwable;
 use voku\AgentKanban\Domain\ArchiveDisposition;
 use voku\AgentKanban\Domain\CardId;
@@ -323,6 +324,37 @@ final readonly class TaskValidity
         }
 
         return $code;
+    }
+
+    /**
+     * The owner-side task-validity guard for every Loop-owned writer that prepares, records or closes work for an
+     * approved Contract (#1483): it refuses, before the writer writes anything, while {@see self::candidateGiveUpCode()}
+     * says the board no longer wants the task. A closed or retired Run stays unquestioned, and giving the task up
+     * (`workflow retire`) never passes through here. A board that cannot be read refuses too (fail closed, #1482).
+     * Writers call it themselves, so a new entry point cannot skip it; remote issue validity stays a front-door check.
+     */
+    public static function assertStillWanted(string $rootPath, TaskContract $contract, string $action): void
+    {
+        $code = self::candidateGiveUpCode($rootPath, $contract);
+        if ($code === null) {
+            return;
+        }
+        if (str_starts_with($code, self::BOARD_UNREADABLE)) {
+            throw new RuntimeException(sprintf(
+                '%s refused (%s): the board card of %s could not be read, so whether the board still wants the task is unknown; nothing was written. Repair the board and try again.',
+                $action,
+                $code,
+                $contract->taskId,
+            ));
+        }
+
+        throw new RuntimeException(sprintf(
+            '%s refused (%s): the board no longer wants %s (task validity); nothing was written. Restore or recreate the card, or give the task up as agent-loop workflow status %s names.',
+            $action,
+            $code,
+            $contract->taskId,
+            $contract->taskId,
+        ));
     }
 
     public static function restoreCommand(string $cardId, string $boardSelector): string
