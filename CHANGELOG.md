@@ -1,5 +1,20 @@
 ## [Unreleased]
 
+### Added
+
+- A host that cannot run the approved checks can accept a passed remote CI run instead of retiring the Run (#1602): `agent-loop pipeline remote-validation <task-id> --run <github-actions-run-url> --by <named-human>`, for `pre-review-validation` and `verify`. Before anything is written, the owner checks:
+  - the run is completed and successful;
+  - it belongs to the `origin` repository;
+  - the workspace holds the accepted candidate;
+  - the run's head commit holds exactly that candidate on the governed base. Any other change is refused with `REMOTE_VALIDATION_CANDIDATE_MISMATCH`, and a missing commit is refused until it is fetched.
+
+  The named human attests that the run covers the required commands; Loop does not observe which commands ran. An immutable attestation under the Run's `remote-validation/` directory records the run, the binding, the commands and the human, and each command gets `remote_validation` evidence. Further behaviour:
+  - `verify` still runs its consistency check locally.
+  - The import is pass-only.
+  - `finish` reuses a remote `verify` pass instead of executing the command.
+
+  The run is read through `gh api` (`GitHubActionsRunSource`); `RemoteValidationRunSource` lets an embedding host supply another reader.
+
 ## [0.21.25] - 2026-12-09
 
 ### Added

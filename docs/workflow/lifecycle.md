@@ -700,6 +700,51 @@ snapshot is checked again. After a commit only a declared command is reused.
 `verify` of a plan without a policy records no receipt, so `finish` reuses
 exactly what it did before.
 
+### Validation the host cannot run
+
+When the host cannot run the approved checks (no disk, too little CPU, a
+missing service), retiring the Run is not the delivery path (#1602). A passed
+remote CI run of exactly the candidate can stand in for the deterministic
+validation of the current stage:
+
+```bash
+agent-loop pipeline remote-validation <task-id> --run https://github.com/<owner>/<repo>/actions/runs/<run-id>[/attempts/<n>] --by <named-human>
+```
+
+It applies to `pre-review-validation` and `verify` (`--stage` names one; the
+default is the current stage) while no Attention is pending. After a failed
+`verify`, resolve its Attention as a retry first. The run is read with the
+GitHub CLI (`gh api`), so the host needs `gh` with access to the repository.
+
+Before it writes anything, the owner checks, and refuses otherwise:
+
+- the board still wants the task;
+- the run is `completed` with conclusion `success`;
+- the run belongs to the repository the `origin` remote names;
+- the workspace holds the accepted candidate;
+- the run's head commit holds exactly that candidate on the governed base.
+
+For the last check the commit's tree is compared after taking Loop's state root
+from the base, as the candidate is formed. A commit with any other change, or on
+another base, is refused with `REMOTE_VALIDATION_CANDIDATE_MISMATCH`. A commit
+that is not in the local repository is refused until it is fetched.
+
+What the owner cannot check is which commands the run executed. The named human
+(`--by`, never a `standing:` actor) attests that the run covers the stage's
+required commands. An immutable, content-addressed attestation below the Run's
+`remote-validation/` directory records the run (repository, id, attempt,
+workflow, head commit), the bound Run, plan, stage, attempt and candidate, the
+commands, the human and a statement that the commands were attested, not
+observed. Each command gets one `remote_validation` evidence entry naming that
+record, and the stage is accepted as a pass. `verify` still runs its owner
+consistency check on this host.
+
+The import is pass-only: a run that did not pass is refused, never recorded as a
+failure. `finish` takes a remote `verify` pass for each command it covers
+instead of executing it, while the checkout holds the candidate and nothing
+outside the scope. The session's validation note names the run and the human.
+An attestation whose content no longer matches its digest is not reused.
+
 ## Review And Learning
 
 Blind-spot/process review remains separate from ordinary engineering correctness
