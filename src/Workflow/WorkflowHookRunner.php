@@ -7,6 +7,7 @@ namespace voku\AgentLoop\Workflow;
 use Throwable;
 use voku\AgentLoop\GitHooks\HookConfigTrustStore;
 use voku\AgentLoop\GitHooks\HookProcessEnvironment;
+use voku\AgentLoop\Process\GitLocationEnvironment;
 use voku\AgentLoop\ProjectLayout;
 
 /**
@@ -96,6 +97,25 @@ final readonly class WorkflowHookRunner
     }
 
     /**
+     * In another worktree, an inherited GIT_DIR or GIT_INDEX_FILE of the owner checkout would make the hook's git
+     * act on the owner checkout again, so the repository location is dropped there (#1487). A hook in the owner
+     * checkout keeps it, as before.
+     *
+     * @return array<string, string>
+     */
+    private function inheritedEnvironment(string $workingDirectory): array
+    {
+        $environment = HookProcessEnvironment::inherited();
+        if (realpath($workingDirectory) !== realpath($this->rootPath)) {
+            foreach (GitLocationEnvironment::KEYS as $key) {
+                unset($environment[$key]);
+            }
+        }
+
+        return $environment;
+    }
+
+    /**
      * @param array<string, string> $env
      */
     private function executeDeclaredHookShell(string $command, array $env, string $workingDirectory): int
@@ -111,7 +131,7 @@ final readonly class WorkflowHookRunner
             $descriptors,
             $pipes,
             $workingDirectory,
-            array_merge(HookProcessEnvironment::inherited(), $env),
+            array_merge($this->inheritedEnvironment($workingDirectory), $env),
         );
 
         if (!is_resource($process)) {

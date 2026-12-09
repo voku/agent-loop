@@ -119,25 +119,29 @@ final class WorkflowHookRunnerTest extends TestCase
             'finish' => [
                 [
                     'name' => 'record-roots',
-                    'command' => 'printf "%s\n%s\n%s\n" "$(pwd -P)" "$AGENT_LOOP_PROJECT_ROOT" "$AGENT_LOOP_OBSERVED_ROOT" > "' . $markerFile . '"',
+                    'command' => 'printf "%s\n%s\n%s\n%s\n" "$(pwd -P)" "$AGENT_LOOP_PROJECT_ROOT" "$AGENT_LOOP_OBSERVED_ROOT" "${GIT_INDEX_FILE-unset}" > "' . $markerFile . '"',
                     'fail_closed' => true,
                 ],
             ],
         ], JSON_THROW_ON_ERROR));
         $this->trustConfig('.agent-loop/workflow-hooks.json');
         $runner = new WorkflowHookRunner($this->root, $this->trustStore);
+        // An owner-checkout index inherited from an outer Git hook must not follow the hook into another worktree.
+        $previousIndex = getenv('GIT_INDEX_FILE');
+        putenv('GIT_INDEX_FILE=' . $this->root . '/owner.index');
 
         try {
             self::assertSame(0, $runner->run('finish', 'TASK-1')[0]['exit_code']);
             $root = (string) realpath($this->root);
-            self::assertSame([$root, $this->root, $this->root], $this->markerLines($markerFile), 'without a binding both roots are the project root');
+            self::assertSame([$root, $this->root, $this->root, $this->root . '/owner.index'], $this->markerLines($markerFile), 'without a binding both roots are the project root and the index is kept');
 
             // The workspace has no hook configuration and no trust of its own: both are read at the root.
             $results = ObservedWorkspace::during($this->root, $workspace, static fn (): int => $runner->run('finish', 'TASK-1')[0]['exit_code']);
             self::assertSame(0, $results);
             $observed = (string) realpath($workspace);
-            self::assertSame([$observed, $this->root, $observed], $this->markerLines($markerFile));
+            self::assertSame([$observed, $this->root, $observed, 'unset'], $this->markerLines($markerFile));
         } finally {
+            putenv($previousIndex === false ? 'GIT_INDEX_FILE' : 'GIT_INDEX_FILE=' . $previousIndex);
             $this->removeDirectory($workspace);
         }
     }
