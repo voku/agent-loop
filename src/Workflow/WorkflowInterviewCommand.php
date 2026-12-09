@@ -295,6 +295,8 @@ final readonly class WorkflowInterviewCommand
                 $lines[] = '  ' . $passage['ref'] . ' ' . $passage['text'];
             }
             $lines[] = '  ' . $evidence['guidance'];
+            $lines[] = '  Clarification prompt: agent-recall-compiler recipe ' . ContractInterviewEvidence::CLARIFICATION_RECIPE
+                . ' (L2), rendered under evidence.clarification_prompt in --format=json.';
         }
         $lines[] = 'Next action: ' . $nextAction;
 

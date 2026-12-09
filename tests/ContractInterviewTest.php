@@ -296,6 +296,13 @@ final class ContractInterviewTest extends TestCase
         self::assertContains('no_non_goals', $gaps);
         self::assertNotContains('scope_not_documented', $gaps, 'MEMORY.md documents the billing scope');
         self::assertArrayNotHasKey('source_rule_hints', $pack, 'itp-context is a development dependency, not a run-time owner API');
+        // Recall owns the clarification recipe; Loop renders it through the typed catalog and wraps it in its envelope.
+        self::assertSame('agent-recall-compiler', $pack['clarification_prompt']['owner']);
+        self::assertSame('clarify-missing-inputs', $pack['clarification_prompt']['recipe']);
+        self::assertSame(2, $pack['clarification_prompt']['level']);
+        self::assertNull($pack['clarification_prompt']['error']);
+        self::assertStringContainsString('Ask at most 5 questions', (string) $pack['clarification_prompt']['content']);
+        self::assertStringContainsString('--ask-agent', $pack['clarification_prompt']['envelope']);
 
         [$exit, $output] = $this->cli(['interview', self::TASK, '--format=json']);
         self::assertSame(0, $exit, $output);

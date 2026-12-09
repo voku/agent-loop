@@ -8,6 +8,8 @@ use FilesystemIterator;
 use RecursiveDirectoryIterator;
 use RecursiveIteratorIterator;
 use SplFileInfo;
+use voku\AgentRecallCompiler\OperatingPromptCatalog;
+use voku\AgentRecallCompiler\OperatingPromptRequest;
 
 /**
  * The deterministic evidence pack the agent asks the developer interview questions from (`workflow interview`).
@@ -20,6 +22,9 @@ use SplFileInfo;
  */
 final readonly class ContractInterviewEvidence
 {
+    /** The Recall recipe that turns this pack into questions, and its bound on them. */
+    public const string CLARIFICATION_RECIPE = 'clarify-missing-inputs';
+    public const int CLARIFICATION_MAXIMUM_QUESTIONS = 5;
     private const int MAX_TERMS = 16;
     private const int MAX_DOCUMENTS = 60;
     private const int MAX_DOCUMENT_BYTES = 262144;
@@ -48,6 +53,7 @@ final readonly class ContractInterviewEvidence
      *     documented_rules: array{searched: list<string>, missing: list<string>, passages: list<array{ref: string, text: string, matched: list<string>}>, omitted_passages: int, omitted_documents: int},
      *     discovery: array<string, mixed>,
      *     gaps: list<array{code: string, message: string}>,
+     *     clarification_prompt: array<string, mixed>,
      *     guidance: string
      * }
      */
@@ -73,9 +79,39 @@ final readonly class ContractInterviewEvidence
             'documented_rules' => $documents,
             'discovery' => $discovery,
             'gaps' => $this->gaps($contract, $documents),
+            'clarification_prompt' => $this->clarificationPrompt($contract->taskId),
             'guidance' => 'Ask the developer about the business rules this work depends on that the code and these documents do not state, '
                 . 'one decision per question, each naming the evidence it rests on (a path:line, gap:<code> or scope path). '
                 . 'Do not answer a question yourself, and do not ask what the evidence already settles.',
+        ];
+    }
+
+    /**
+     * The L2 recipe Recall owns for this step, rendered through its typed catalog, inside Loop's workflow envelope.
+     * The recipe text stays Recall's; a request the catalog refuses is reported under `error` with no content.
+     *
+     * @return array<string, mixed>
+     */
+    private function clarificationPrompt(string $taskId): array
+    {
+        $prompt = [
+            'owner' => 'agent-recall-compiler',
+            'recipe' => self::CLARIFICATION_RECIPE,
+            'arguments' => ['maximum_questions' => self::CLARIFICATION_MAXIMUM_QUESTIONS],
+            'authority' => 'none',
+            'envelope' => 'Apply this Recall recipe to the evidence pack above. Record the questions it yields with agent-loop workflow interview '
+                . $taskId . ' --questions-file <file> --by <actor>, each naming the evidence it rests on. The developer asks back with --ask-agent;'
+                . ' respond to each of their questions with --respond <question-id> --text <response> --evidence <ref> (or --evidence unknown).'
+                . ' The prompt helps compose questions; it is not workflow authority.',
+        ];
+        // A bundled catalog that cannot load is a broken install; it fails the command like any other owner error.
+        $preview = OperatingPromptCatalog::bundled()->preview(new OperatingPromptRequest(self::CLARIFICATION_RECIPE, $prompt['arguments']));
+
+        return $prompt + [
+            'level' => $preview->level,
+            'content' => $preview->content,
+            'template_sha256' => $preview->templateSha256,
+            'error' => $preview->validation->valid ? null : implode('; ', $preview->validation->errors),
         ];
     }
 
