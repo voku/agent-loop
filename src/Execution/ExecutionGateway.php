@@ -828,6 +828,7 @@ final readonly class ExecutionGateway
 
             // The consistency check is a receipt of its own kind; only the Contract commands executed on the candidate
             // are candidate validation evidence.
+            $this->assertTaskStillWanted($taskId);
             $receipts = $stageId === 'verify' && $exit === 0
                 ? [$this->recordVerifyEvidence($bundle, ExecutionEvidenceKind::CONSISTENCY, 'agent-loop verify --task-id=' . $taskId, $exit, $output)]
                 : [];
@@ -877,7 +878,9 @@ final readonly class ExecutionGateway
             null,
             $receipts,
         );
-        [, , $plan] = $this->current($taskId);
+        // Outside the handler above, which turns a candidate-validation failure into a FAILED result: a card dropped
+        // while the commands ran refuses the stage instead of recording an outcome for it.
+        [, , $plan] = $this->currentForMutation($taskId);
 
         return (new ExecutionStateStore($this->rootPath))->accept($plan, $result);
     }
@@ -1004,6 +1007,7 @@ final readonly class ExecutionGateway
                     ), previous: $exception);
                 }
             }
+            $this->assertTaskStillWanted($bundle->taskId);
             $references[] = $this->recordVerifyEvidence($bundle, ExecutionEvidenceKind::VALIDATION, $command, $result['exitCode'], $result['output']);
             if ($result['exitCode'] !== 0) {
                 $output = mb_scrub($result['output'], 'UTF-8');
@@ -1872,9 +1876,18 @@ final readonly class ExecutionGateway
      */
     private function currentForMutation(string $taskId): array
     {
-        TaskValidity::assertStillWanted($this->rootPath, (new TaskContractStore($this->rootPath))->load($taskId), 'Execution');
+        $this->assertTaskStillWanted($taskId);
 
         return $this->current($taskId);
+    }
+
+    /**
+     * Rechecked after each declared validation command: the board may drop the card while a command runs, and the
+     * entry check has passed by then (#1483).
+     */
+    private function assertTaskStillWanted(string $taskId): void
+    {
+        TaskValidity::assertStillWanted($this->rootPath, (new TaskContractStore($this->rootPath))->load($taskId), 'Execution');
     }
 
     /** @return array{TaskContract, GovernedRun, ExecutionPlan} */
