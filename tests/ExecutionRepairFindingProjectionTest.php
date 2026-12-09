@@ -16,6 +16,7 @@ use voku\AgentLoop\Execution\ExecutionStage;
 use voku\AgentLoop\Execution\ExecutionState;
 use voku\AgentLoop\Execution\ExecutionStateStore;
 use voku\AgentLoop\Execution\ReviewTriageGuidance;
+use voku\AgentLoop\Execution\StageOutcome;
 use voku\AgentLoop\Execution\StageResult;
 use voku\AgentLoop\Tests\Support\VerifyStageRunFixture;
 use voku\AgentLoop\Workflow\HostFrontDoorCommand;
@@ -251,12 +252,13 @@ final class ExecutionRepairFindingProjectionTest extends TestCase
             'review_stage' => 'review',
             'review_attempt' => 1,
             'contract_revision' => 1,
-            'candidate_revision' => substr($first, 0, 12),
+            'candidate_revision' => $first,
             'summary_excerpt' => 'Add a cache bypass for renamed rows.',
             'excerpt_truncated' => true,
         ], $history[0], 'Only the first line, never rewritten.');
         self::assertSame(2, $history[1]['round']);
-        self::assertSame(substr($second, 0, 12), $history[1]['candidate_revision']);
+        self::assertSame($second, $history[1]['candidate_revision']);
+        self::assertNotSame($first, $second, 'Each round keeps its own candidate identity.');
         self::assertSame(ReviewTriageGuidance::HISTORY_EXCERPT_BYTES, strlen($history[1]['summary_excerpt']));
         self::assertTrue($history[1]['excerpt_truncated']);
         self::assertStringNotContainsString('Earlier rounds not shown', $prompt);
@@ -282,6 +284,25 @@ final class ExecutionRepairFindingProjectionTest extends TestCase
         self::assertCount(ReviewTriageGuidance::HISTORY_MAX_ROUNDS, $history);
         self::assertSame([3, 'Round 3.'], [$history[0]['round'], $history[0]['summary_excerpt']]);
         self::assertSame(ReviewTriageGuidance::HISTORY_MAX_ROUNDS + 2, $history[ReviewTriageGuidance::HISTORY_MAX_ROUNDS - 1]['round']);
+    }
+
+    public function testEveryReviewRoundOfTheRunCountsWhicheverRepairItRoutedTo(): void
+    {
+        // In the hardened profile correctness-review routes to build and independent-verification to hardening.
+        $this->setUpRun('hardened');
+        $this->build(1);
+        $this->ok(['--outcome', 'changes_required', '--artifact', 'src/Foo.php', '--summary', 'Correctness: Foo::$x must not be public.', '--context-id', 'ctx:correctness-1']);
+        $plan = (new ExecutionPlanStore($this->root))->load('SUB-1');
+        $state = $this->state();
+        $accepted = $this->lastAccepted($state);
+        $first = $accepted->result;
+        $verification = new StageResult($first->submissionId . '-verification', $first->taskId, $first->runId, $first->contractRevision, $first->executionPlanDigest, 'independent-verification', 1, StageOutcome::CHANGES_REQUIRED, $first->candidateRevision, $first->artifactReferences, $first->validationReferences, 'Verification: the cache still serves the old name.');
+        $state = new ExecutionState($state->taskId, $state->runId, $state->contractRevision, $state->executionPlanDigest, 'hardening', 1, $state->candidateRevision, $state->attention, [...$state->history, new AcceptedStageResult($verification, $accepted->handoff, $accepted->acceptedAt)], $state->recoveryHistory, $state->lastAttentionId, $state->routedReviewAttentionIds, $state->routedValidationAttentionIds);
+
+        $text = (string) (new ReflectionMethod(ExecutionGateway::class, 'reviewTriageContext'))->invoke(null, $plan, $state, $state->runId, 'finding');
+
+        self::assertStringContainsString(sprintf(ReviewTriageGuidance::PREMISE_CHECK_REPEATED_ROUND, 2), $text);
+        self::assertSame(['correctness-review', 'independent-verification'], array_column(self::reviewHistory($text), 'review_stage'));
     }
 
     public function testAHumanResolvedValidationAttentionAddsNoReviewFinding(): void

@@ -1611,7 +1611,7 @@ final readonly class ExecutionGateway
             $stage,
             array_values(array_filter([$stageAttentionResolution, ...$routedReviewAttentionResolutions])),
         );
-        $reviewFindingContext .= self::reviewTriageContext($plan, $state, $run->runId, $stage, $reviewFindingContext);
+        $reviewFindingContext .= self::reviewTriageContext($plan, $state, $run->runId, $reviewFindingContext);
 
         $safeRepairFeedback = null;
         $repairFeedbackTruncated = false;
@@ -2225,7 +2225,7 @@ final readonly class ExecutionGateway
      * deterministic projection of the owner's state. Each excerpt is the first line of the accepted summary, cut,
      * never rewritten; only the newest round is the finding the repair answers.
      */
-    private static function reviewTriageContext(ExecutionPlan $plan, ?ExecutionState $state, string $runId, ExecutionStage $stage, string $findingContext): string
+    private static function reviewTriageContext(ExecutionPlan $plan, ?ExecutionState $state, string $runId, string $findingContext): string
     {
         if ($findingContext === '' || $state === null) {
             return '';
@@ -2233,7 +2233,7 @@ final readonly class ExecutionGateway
         $rounds = [];
         foreach ($state->history as $accepted) {
             $result = $accepted->result;
-            if ($result->outcome === StageOutcome::CHANGES_REQUIRED && $result->runId === $runId && self::routesChangesTo($plan, $result->stageId, $stage->id)) {
+            if ($result->outcome === StageOutcome::CHANGES_REQUIRED && $result->runId === $runId && self::isReviewStage($plan, $result->stageId)) {
                 $rounds[] = $result;
             }
         }
@@ -2262,7 +2262,7 @@ final readonly class ExecutionGateway
                 'review_stage' => $round->stageId,
                 'review_attempt' => $round->attempt,
                 'contract_revision' => $round->contractRevision,
-                'candidate_revision' => substr($round->candidateRevision, 0, 12),
+                'candidate_revision' => $round->candidateRevision,
                 'summary_excerpt' => $excerpt,
                 'excerpt_truncated' => $excerpt !== trim(mb_scrub($round->summary, 'UTF-8')),
             ], self::FEEDBACK_JSON_FLAGS);
@@ -2276,13 +2276,15 @@ final readonly class ExecutionGateway
             . "<review-history-jsonl>\n" . implode("\n", $lines) . "\n</review-history-jsonl>\n";
     }
 
-    private static function routesChangesTo(ExecutionPlan $plan, string $reviewStageId, string $repairStageId): bool
+    /**
+     * Every review round of the Run counts, whichever repair stage it routed to: a profile may send one review's
+     * findings to build and another's to hardening, and both are rounds of the same trajectory.
+     */
+    private static function isReviewStage(ExecutionPlan $plan, string $stageId): bool
     {
         foreach ($plan->stages as $candidate) {
-            if ($candidate->id === $reviewStageId) {
-                return $candidate->kind === ExecutionStageKind::AGENT
-                    && !$candidate->mayMutate
-                    && $candidate->next(StageOutcome::CHANGES_REQUIRED) === $repairStageId;
+            if ($candidate->id === $stageId) {
+                return $candidate->kind === ExecutionStageKind::AGENT && !$candidate->mayMutate;
             }
         }
 
