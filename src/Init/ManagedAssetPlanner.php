@@ -38,8 +38,11 @@ final readonly class ManagedAssetPlanner
             }
 
             $desired = array_fill_keys($expectation->entries ?? [], true);
+            $ownership = $this->ownership($target);
             foreach ($projection->stale as $entry) {
-                if (isset($desired[$entry]) || $this->isClaudeLegacyHookOwnership($target, $entry)) {
+                // Outside the project a record this project does not want may be another project's (#1440): it is
+                // left untouched, as recordProjections() leaves it, instead of blocking the whole install.
+                if (isset($desired[$entry]) || $ownership !== null || $this->isClaudeLegacyHookOwnership($target, $entry)) {
                     continue;
                 }
                 $blocked[] = new ManagedAssetOperation(
@@ -52,15 +55,16 @@ final readonly class ManagedAssetPlanner
                 );
             }
 
-            $ownership = $this->ownership($target);
             foreach ($expectation->entries ?? [] as $entry) {
+                // Outside the project an entry that already holds exactly this project's projection is a no-op, even
+                // when it differs from the digest another install recorded for it (#1440).
+                if ($ownership !== null && $this->equalsDesired($target, $entry)) {
+                    continue;
+                }
                 $operation = $this->installOperationFor($projection, $entry);
                 if ($ownership !== null && $operation->operation === ManagedAssetOperationKind::UPDATE) {
-                    // "current" is judged against the recorded source, which may be another project's, so only
-                    // equality with this project's own projection makes the existing entry a no-op.
-                    if ($this->equalsDesired($target, $entry)) {
-                        continue;
-                    }
+                    // "current" is judged against the recorded source, which may be another project's; an entry equal
+                    // to this project's own projection was already skipped above.
                     $operation = new ManagedAssetOperation(
                         ManagedAssetOperationKind::BLOCKED,
                         $target->host,

@@ -377,7 +377,7 @@ final readonly class RepositoryManagedAssetInstaller
         if ($recorded === []) {
             return;
         }
-        $manifest->writeProjections(
+        $manifest->writeSharedProjections(
             $recorded,
             $capabilities,
             [],

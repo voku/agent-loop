@@ -296,6 +296,59 @@ final class PipelineCandidateDriftTest extends TestCase
         }
     }
 
+    /**
+     * #1487: a finish bound to a real registered worktree runs the declared command in that worktree and binds the
+     * evidence to the worktree's content, not to the owner checkout, which does not hold the candidate.
+     */
+    public function testFinishBoundToARealWorktreeRunsTheDeclaredValidationThere(): void
+    {
+        $fixture = new VerifyStageRunFixture();
+        $log = sys_get_temp_dir() . '/agent-loop-bound-cwd-' . bin2hex(random_bytes(5));
+        try {
+            $command = 'php -r ' . escapeshellarg('file_put_contents(' . var_export($log, true) . ', getcwd() . "\n", FILE_APPEND);');
+            $fixture->reachPreReviewWith("<?php\nfinal class Foo { public int \$x = 1; }\n", [$command]);
+            $gateway = new ExecutionGateway($fixture->root);
+            self::assertSame('review', $gateway->runDeterministicStage('VER-1', 'pre-review-validation', $fixture->workspace)->currentStageId);
+            $candidate = $gateway->projection('VER-1')->candidateRevision;
+            $fixture->submit($gateway, $gateway->prepareStage('VER-1', 'review'), StageOutcome::PASS, $candidate, 'ctx:review');
+            self::assertTrue($gateway->runDeterministicStage('VER-1', 'verify', $fixture->workspace)->complete());
+            $workspace = realpath($fixture->workspace);
+            self::assertIsString($workspace);
+            $before = file($log, FILE_IGNORE_NEW_LINES);
+            self::assertIsArray($before);
+
+            $contract = (new TaskContractStore($fixture->root))->load('VER-1');
+            $run = (new GovernedRunStore($fixture->root))->find('VER-1') ?? self::fail('No governed Run.');
+            $session = (new SessionStore())->load((new ProjectLayout($fixture->root))->sessionsRoot(), $run->sessionId);
+            $observed = null;
+            \voku\AgentLoop\Workflow\ObservedWorkspace::during(
+                $fixture->root,
+                $fixture->workspace,
+                static function () use ($fixture, $contract, $run, $session, &$observed): int {
+                    (new \voku\AgentLoop\Workflow\WorkflowValidationRunner($fixture->root))->run($contract, $run, $session);
+                    $observed = ImplementationSnapshot::capture($fixture->root, $contract)->digest;
+
+                    return 0;
+                },
+            );
+
+            $after = file($log, FILE_IGNORE_NEW_LINES);
+            self::assertIsArray($after);
+            self::assertCount(count($before) + 1, $after, 'the bound finish executed the declared command');
+            self::assertSame($workspace, realpath((string) end($after)), 'in the registered worktree, not in the owner checkout');
+            self::assertIsString($observed);
+            self::assertNotSame(ImplementationSnapshot::capture($fixture->root, $contract)->digest, $observed, 'the owner checkout does not hold the candidate');
+
+            $evidence = (new \voku\AgentSession\ValidationEvidenceStore())->select($session, $contract->revision, $observed, $contract->validation)->currentFor($command);
+            self::assertNotNull($evidence, 'the pass is bound to the worktree content');
+            self::assertSame(\voku\AgentSession\ValidationStatus::PASSED, $evidence->status);
+            self::assertFalse(\voku\AgentLoop\Workflow\WorkflowValidationRunner::isReused($evidence->recordedBy));
+        } finally {
+            $fixture->remove();
+            @unlink($log);
+        }
+    }
+
     /** #1487: finish --workspace refuses, before recording anything, a directory that cannot stand for the reviewed candidate. */
     public function testFinishWithAWorkspaceRefusesAnUnregisteredOrUnrelatedDirectory(): void
     {

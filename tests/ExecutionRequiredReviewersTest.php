@@ -13,6 +13,9 @@ use voku\AgentLoop\Execution\ExecutionPlanStore;
 use voku\AgentLoop\Execution\ExecutionProfile;
 use voku\AgentLoop\Execution\ExecutionProfileName;
 use voku\AgentLoop\Execution\ExecutionProfileSelectionStore;
+use voku\AgentLoop\ProjectLayout;
+use voku\AgentLoop\Run\GovernedRun;
+use voku\AgentLoop\Run\GovernedRunStore;
 use voku\AgentLoop\Run\RunManifestProjector;
 use voku\AgentLoop\Workflow\HostFrontDoorApplication;
 use voku\AgentLoop\Workflow\HostFrontDoorCommand;
@@ -22,6 +25,8 @@ use voku\AgentLoop\Workflow\TaskContract;
 use voku\AgentLoop\Workflow\TaskContractStore;
 use voku\AgentLoop\Workflow\WorkflowPipelineCommand;
 use voku\AgentLoop\Workflow\WorkflowPlanCommand;
+use voku\AgentSession\SessionStatus;
+use voku\AgentSession\SessionStore;
 
 /**
  * `review.required_reviewers` (#1511 slice 3): reviewers no profile choice, task override or malformed config can
@@ -374,20 +379,68 @@ final class ExecutionRequiredReviewersTest extends TestCase
 
     public function testAReviewerOverrideForACarriedRevisionRefusesTheContinuation(): void
     {
+        $this->carriedRevisionWithAReviewerOverride();
+
+        $output = $this->enterOutput();
+        self::assertStringContainsString('revision 2 would run the stages investigate -> build -> pre-review-validation -> correctness-review -> security-review -> verify', $output);
+        self::assertStringContainsString('correctness-review -> blindspot-review -> verify', $output);
+    }
+
+    /** #1531: the kept-plan stage check also guards a Run whose Session was closed as done, and leaves it done. */
+    public function testAReviewerOverrideForACarriedRevisionRefusesTheContinuationAfterTheSessionIsDone(): void
+    {
+        $before = $this->carriedRevisionWithAReviewerOverride();
+        $sessions = new SessionStore();
+        $sessions->setStatus($sessions->load($this->sessionsRoot(), $before->sessionId), SessionStatus::DONE);
+        $runBytes = file_get_contents((new GovernedRunStore($this->root))->path('DEMO-1'));
+
+        $output = $this->enterOutput();
+
+        self::assertStringContainsString('revision 2 would run the stages investigate -> build -> pre-review-validation -> correctness-review -> security-review -> verify', $output);
+        self::assertSame($runBytes, file_get_contents((new GovernedRunStore($this->root))->path('DEMO-1')), 'a refused continuation leaves run.json unchanged');
+        self::assertSame(SessionStatus::DONE, $sessions->load($this->sessionsRoot(), $before->sessionId)->status, 'a refused continuation does not reopen the Session');
+    }
+
+    /** #1531: a dropped Session replaces the Run, so the reviewer override compiles a new plan instead of being refused. */
+    public function testAReviewerOverrideForACarriedRevisionAfterADroppedSessionReplacesTheRun(): void
+    {
+        $before = $this->carriedRevisionWithAReviewerOverride();
+        $sessions = new SessionStore();
+        $sessions->setStatus($sessions->load($this->sessionsRoot(), $before->sessionId), SessionStatus::DROPPED);
+
+        $output = $this->enterOutput();
+        $entered = json_decode($output, true);
+        self::assertIsArray($entered, $output);
+        self::assertSame('replaced', $entered['run_transition'] ?? null, $output);
+
+        $after = (new GovernedRunStore($this->root))->find('DEMO-1') ?? self::fail('No governed Run after enter: ' . $output);
+        self::assertNotSame($before->runId, $after->runId);
+        $plan = (new ExecutionPlanStore($this->root))->find('DEMO-1') ?? self::fail('No execution plan: ' . $output);
+        self::assertSame($after->runId, $plan->runId);
+        self::assertSame(['investigate', 'build', 'pre-review-validation', 'correctness-review', 'security-review', 'verify'], $this->stageIds($plan));
+    }
+
+    /** Enter revision 1 under the default reviewers, carry a focused test into revision 2 and select other reviewers for it. */
+    private function carriedRevisionWithAReviewerOverride(): GovernedRun
+    {
         $this->commit('{"contract":{"focused_test_paths":["tests/**/*Test.php"]}}');
         $this->plan();
         ob_start();
         (new WorkflowApproveCommand($this->root))->run(['DEMO-1', '--revision', '1', '--by', 'lars']);
         ob_end_clean();
         $this->enter();
+        $run = (new GovernedRunStore($this->root))->find('DEMO-1') ?? self::fail('No governed Run after enter.');
 
         $this->supersede('--add-scope', 'tests/FooTest.php');
         self::assertSame(TaskContract::APPROVED, (new TaskContractStore($this->root))->load('DEMO-1')->status, 'A focused-test revision carries the approval.');
         $this->select(ExecutionProfileName::STANDARD, ['correctness', 'security']);
 
-        $output = $this->enterOutput();
-        self::assertStringContainsString('revision 2 would run the stages investigate -> build -> pre-review-validation -> correctness-review -> security-review -> verify', $output);
-        self::assertStringContainsString('correctness-review -> blindspot-review -> verify', $output);
+        return $run;
+    }
+
+    private function sessionsRoot(): string
+    {
+        return (new ProjectLayout($this->root))->sessionsRoot();
     }
 
     private function supersede(string ...$arguments): void
