@@ -42,10 +42,14 @@ final readonly class WorkflowHookRunner
         }
 
         $results = [];
+        // #1487: while finish --workspace observes a registered worktree, a hook runs where the reviewed content
+        // is; configuration, trust and AGENT_LOOP_PROJECT_ROOT stay at the authority root.
+        $observedRoot = ObservedWorkspace::contentRoot($this->rootPath);
         $env = [
             'AGENT_LOOP_EVENT' => $event,
             'AGENT_LOOP_TASK_ID' => $taskId,
             'AGENT_LOOP_PROJECT_ROOT' => $this->rootPath,
+            'AGENT_LOOP_OBSERVED_ROOT' => $observedRoot,
         ];
 
         foreach ($hooks as $hook) {
@@ -58,7 +62,7 @@ final readonly class WorkflowHookRunner
             $failClosed = is_array($hook) && ($hook['fail_closed'] ?? false) === true;
 
             try {
-                $exitCode = $this->executeDeclaredHookShell($command, $env);
+                $exitCode = $this->executeDeclaredHookShell($command, $env, $observedRoot);
                 $results[] = [
                     'hook' => (string) $name,
                     'command' => $command,
@@ -94,7 +98,7 @@ final readonly class WorkflowHookRunner
     /**
      * @param array<string, string> $env
      */
-    private function executeDeclaredHookShell(string $command, array $env): int
+    private function executeDeclaredHookShell(string $command, array $env, string $workingDirectory): int
     {
         $descriptors = [
             0 => ['pipe', 'r'],
@@ -106,7 +110,7 @@ final readonly class WorkflowHookRunner
             $command,
             $descriptors,
             $pipes,
-            $this->rootPath,
+            $workingDirectory,
             array_merge(HookProcessEnvironment::inherited(), $env),
         );
 
