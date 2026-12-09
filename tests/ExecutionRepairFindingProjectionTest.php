@@ -275,14 +275,14 @@ final class ExecutionRepairFindingProjectionTest extends TestCase
         $result = $this->lastAccepted($this->state())->result;
         $rounds = [];
         for ($round = 1; $round <= ReviewTriageGuidance::HISTORY_MAX_ROUNDS + 2; ++$round) {
-            $rounds[] = new StageResult($result->submissionId, $result->taskId, $result->runId, $result->contractRevision, $result->executionPlanDigest, $result->stageId, $round, $result->outcome, $result->candidateRevision, $result->artifactReferences, $result->validationReferences, 'Round ' . $round . '.');
+            $rounds[] = new StageResult($result->submissionId, $result->taskId, $result->runId, $result->contractRevision, $result->executionPlanDigest, $result->stageId, $round, $result->outcome, $result->candidateRevision, $result->artifactReferences, $result->validationReferences, 'Ångström round ' . $round . ".\nDetails.");
         }
 
         $text = (string) (new ReflectionMethod(ExecutionGateway::class, 'reviewHistory'))->invoke(null, $rounds);
         self::assertStringContainsString("Earlier rounds not shown: 2.\n", $text);
         $history = self::reviewHistory($text);
         self::assertCount(ReviewTriageGuidance::HISTORY_MAX_ROUNDS, $history);
-        self::assertSame([3, 'Round 3.'], [$history[0]['round'], $history[0]['summary_excerpt']]);
+        self::assertSame([3, 'Ångström round 3.'], [$history[0]['round'], $history[0]['summary_excerpt']], 'A multibyte first line stays intact.');
         self::assertSame(ReviewTriageGuidance::HISTORY_MAX_ROUNDS + 2, $history[ReviewTriageGuidance::HISTORY_MAX_ROUNDS - 1]['round']);
     }
 

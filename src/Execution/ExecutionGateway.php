@@ -2255,7 +2255,7 @@ final readonly class ExecutionGateway
         $shown = array_slice($rounds, -ReviewTriageGuidance::HISTORY_MAX_ROUNDS, preserve_keys: true);
         $lines = [];
         foreach ($shown as $index => $round) {
-            $firstLine = trim(preg_split('/\R/', trim(mb_scrub($round->summary, 'UTF-8')), 2)[0] ?? '');
+            $firstLine = trim(preg_split('/\R/u', trim(mb_scrub($round->summary, 'UTF-8')), 2)[0] ?? '');
             $excerpt = mb_strcut($firstLine, 0, ReviewTriageGuidance::HISTORY_EXCERPT_BYTES, 'UTF-8');
             $lines[] = json_encode([
                 'round' => $index + 1,
