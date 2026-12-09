@@ -436,15 +436,15 @@ final readonly class WorkflowContextCommand
     }
 
     /**
-     * The developer's interview answers and waivers: human decisions about business rules, bound to the Contract.
-     * They guide implementation and review; they are not acceptance criteria until a revision states them.
+     * The developer's interview answers and waivers: human decisions about business rules, recorded with the Contract.
+     * They bind only where the approved Contract states them; an answer it leaves out is context, not an instruction.
      */
     private function addDeveloperInterview(WorkflowContextBudget $budget, string $taskId): void
     {
         try {
             $interview = (new ContractInterviewStore($this->rootPath))->find($taskId);
         } catch (RuntimeException $exception) {
-            $budget->section('Developer interview (human answers bound to the Contract, not proof)');
+            $budget->section('Developer interview (recorded human answers: binding only where the approved Contract states them; not proof)');
             $budget->add('acceptance', '  unreadable: ' . $exception->getMessage());
 
             return;
@@ -452,7 +452,7 @@ final readonly class WorkflowContextCommand
         if ($interview === null || ($interview->questions === [] && $interview->roundWaiver === null)) {
             return;
         }
-        $budget->section('Developer interview (human answers bound to the Contract, not proof)');
+        $budget->section('Developer interview (recorded human answers: binding only where the approved Contract states them; not proof)');
         if ($interview->roundWaiver !== null) {
             $budget->add('acceptance', '  round waived by ' . $interview->roundWaiver['by'] . ': ' . $interview->roundWaiver['reason']);
         }
