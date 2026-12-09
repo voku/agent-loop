@@ -41,7 +41,9 @@ The agent records the questions this evidence leaves open, each naming the evide
 - request changes;
 - reject the Contract.
 
-`--waive all` waives every open question, or the whole round when the agent asked none.
+`--waive all` waives every open question, or the whole round when the agent asked none. When the evidence already settles every business rule, the agent records no filler question. Instead it shows you the rules it verified and asks whether you waive the round; that decision stays yours.
+
+Answers you recorded earlier count as evidence: the agent does not ask them again. An interview record that exists but cannot be read blocks approval, whether or not the project requires the round.
 
 Approval waits until every question is answered or waived; a change request and a rejection do not wait. The approval card then lists each question with your answer under `subject.developer_interview`. The answers also appear in `workflow context`. An answer becomes binding acceptance only when the agent plans a revised revision whose `--acceptance` criteria state it and you approve that revision. The round only reports documentation gaps: it writes no Learning proposal and changes no document.
 

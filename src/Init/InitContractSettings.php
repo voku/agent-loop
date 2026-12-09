@@ -235,9 +235,10 @@ final readonly class InitContractSettings
             return $off;
         }
         $content = GitWorkTree::fileAt($this->rootPath, $commit, ProjectLayout::CONFIG_RELATIVE);
-        if ($content === null || trim($content) === '') {
+        if ($content === null) {
             return $off;
         }
+        // An empty committed file is unreadable policy, not an absent one: it fails closed like invalid JSON.
         $shape = json_decode($content);
         if (!$shape instanceof stdClass) {
             return ['mode' => self::INTERVIEW_REQUIRED, 'context' => self::DEFAULT_INTERVIEW_CONTEXT, 'warnings' => [
@@ -283,14 +284,17 @@ final readonly class InitContractSettings
         }
         $paths = [];
         foreach ($values as $value) {
-            $path = is_string($value) ? trim(str_replace('\\', '/', $value), '/ ') : '';
+            $raw = is_string($value) ? trim(str_replace('\\', '/', $value), ' ') : '';
+            // Checked before the boundary slashes are trimmed, so /docs/rules.md is refused, not read as docs/rules.md.
+            $path = trim($raw, '/');
             if (
                 $path === ''
-                || preg_match('/[\x00-\x1F\x7F]/', $path) === 1
-                || str_starts_with($path, '/')
+                || preg_match('/[\x00-\x1F\x7F]/', $raw) === 1
+                || str_starts_with($raw, '/')
+                || preg_match('#\A[A-Za-z]:#', $raw) === 1
                 || preg_match('#(^|/)\.\.(/|$)#', $path) === 1
             ) {
-                $warnings[] = '[WARN] init config: contract.interview_context entries must be project-relative paths without ..; one ignored';
+                $warnings[] = '[WARN] init config: contract.interview_context entries must be relative paths inside the project, without a leading / or ..; one ignored';
 
                 continue;
             }

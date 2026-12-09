@@ -13,7 +13,8 @@ use voku\AgentLoop\Init\InitContractSettings;
  * The policy is `contract.interview` in `.agent-loop/init.json` as committed at the Contract base commit
  * ({@see InitContractSettings::committedInterview()}), so an agent cannot switch it off for its own Contract. While
  * it is `required`, approval waits until the agent has asked at least one question and a named human has answered
- * or waived each one, or has waived the round. An interview record that cannot be read blocks approval.
+ * or waived each one, or has waived the round. An interview record that exists but cannot be read blocks approval
+ * whatever the policy.
  *
  * Whatever the policy, a question the developer asked the agent blocks approval until the agent has responded or
  * the developer has withdrawn it: the developer asked because they want the response before they decide.
@@ -90,12 +91,10 @@ final readonly class ContractInterviewGate
     public function refusal(TaskContract $contract, ?array $evaluation = null): ?string
     {
         $evaluation ??= $this->evaluate($contract);
-        $state = $evaluation['state'];
-        if ($state === self::UNREADABLE && $evaluation['policy'] !== InitContractSettings::INTERVIEW_REQUIRED) {
-            return null;
-        }
 
-        return match ($state) {
+        // An unreadable record blocks under any policy: it may hold a developer question that approval must wait for.
+        // A missing record is not unreadable; without the policy it stays not_required.
+        return match ($evaluation['state']) {
             self::QUESTIONS_PENDING => sprintf(
                 'the project requires a developer interview round (contract.interview) and the agent has recorded no question for %s yet; record them with agent-loop workflow interview %s --questions-file <file> --by <actor>, or a named human waives the round with agent-loop workflow interview %s --waive all --reason <reason> --by <named-actor>.',
                 $contract->taskId,

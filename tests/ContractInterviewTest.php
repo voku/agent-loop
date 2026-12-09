@@ -6,6 +6,7 @@ namespace voku\AgentLoop\Tests;
 
 use PHPUnit\Framework\TestCase;
 use voku\AgentLoop\ProjectLayout;
+use voku\AgentLoop\Run\GovernedRunStore;
 use voku\AgentLoop\Run\RunManifestProjector;
 use voku\AgentLoop\Run\RunPolicyEvaluation;
 use voku\AgentLoop\Run\RunPolicyEvaluator;
@@ -298,10 +299,15 @@ final class ContractInterviewTest extends TestCase
         self::assertArrayNotHasKey('source_rule_hints', $pack, 'itp-context is a development dependency, not a run-time owner API');
         // Recall owns the clarification recipe; Loop renders it through the typed catalog and wraps it in its envelope.
         self::assertSame('agent-recall-compiler', $pack['clarification_prompt']['owner']);
-        self::assertSame('clarify-missing-inputs', $pack['clarification_prompt']['recipe']);
+        self::assertSame('developer-interview', $pack['clarification_prompt']['recipe']);
         self::assertSame(2, $pack['clarification_prompt']['level']);
         self::assertNull($pack['clarification_prompt']['error']);
-        self::assertStringContainsString('Ask at most 5 questions', (string) $pack['clarification_prompt']['content']);
+        // The real recipe from agent-recall-compiler 0.29.24, rendered through its typed catalog.
+        $content = (string) $pack['clarification_prompt']['content'];
+        self::assertStringContainsString('Ask at most 5 questions in one batch', $content);
+        self::assertStringContainsString('Then give the developer a turn to ask back', $content);
+        self::assertStringContainsString('ask no filler questions', $content);
+        self::assertStringContainsString('--waive all', $pack['clarification_prompt']['envelope']);
         self::assertStringContainsString('--ask-agent', $pack['clarification_prompt']['envelope']);
 
         [$exit, $output] = $this->cli(['interview', self::TASK, '--format=json']);
@@ -310,6 +316,123 @@ final class ContractInterviewTest extends TestCase
         self::assertSame('questions_pending', $shown['interview']['state']);
         self::assertSame('MEMORY.md:4', $shown['evidence']['documented_rules']['passages'][0]['ref']);
         self::assertSame('command_template', $shown['next_action_kind']);
+    }
+
+    public function testAnEmptyCommittedConfigFailsClosed(): void
+    {
+        file_put_contents($this->root . '/' . ProjectLayout::CONFIG_RELATIVE, "  \n");
+        $this->commitAndPlan(null);
+
+        $evaluation = (new ContractInterviewGate($this->root))->evaluate($this->contract());
+        self::assertSame('required', $evaluation['policy'], 'an empty committed init.json is unreadable policy, not an absent one');
+        self::assertSame(ContractInterviewGate::QUESTIONS_PENDING, $evaluation['state']);
+        self::assertStringContainsString('invalid JSON', implode("\n", $evaluation['policy_warnings']));
+    }
+
+    public function testAnAbsoluteContextPathIsRefusedNotReadAsRelative(): void
+    {
+        mkdir($this->root . '/docs');
+        file_put_contents($this->root . '/docs/rules.md', "Billing rule.\n");
+        file_put_contents($this->root . '/' . ProjectLayout::CONFIG_RELATIVE, json_encode(['contract' => ['interview' => 'required', 'interview_context' => ['/docs/rules.md', 'C:/rules.md', 'MEMORY.md']]], JSON_THROW_ON_ERROR));
+        $this->commitAndPlan(null);
+
+        $evaluation = (new ContractInterviewGate($this->root))->evaluate($this->contract());
+        self::assertSame(['MEMORY.md'], $evaluation['context']);
+        self::assertCount(2, array_filter($evaluation['policy_warnings'], static fn (string $warning): bool => str_contains($warning, 'without a leading /')));
+    }
+
+    public function testAnUnreadableRecordBlocksApprovalWithoutThePolicyToo(): void
+    {
+        $this->commitAndPlan(null);
+        [$exit, $output] = $this->cli(['interview', self::TASK, '--ask-agent', 'Is VAT included?', '--by', 'lars']);
+        self::assertSame(0, $exit, $output);
+        // The record now holds a developer question; corrupting it must not let approval pass that question.
+        file_put_contents((new ContractInterviewStore($this->root))->path(self::TASK), '{not json');
+
+        self::assertSame(ContractInterviewGate::UNREADABLE, (new ContractInterviewGate($this->root))->evaluate($this->contract())['state']);
+        self::assertSame([WorkflowHumanDecisionProjection::REJECT_CONTRACT], (new WorkflowHumanDecisionService($this->root))->availableActions(self::TASK)->actions);
+        self::assertSame(RunPolicyEvaluation::KIND_HOST_WORK, $this->policy()->nextActionKind);
+        [$exit] = $this->cli(['approve', self::TASK, '--revision', '1', '--by', 'lars']);
+        self::assertSame(1, $exit);
+        self::assertSame(TaskContract::CANDIDATE, $this->contract()->status);
+    }
+
+    public function testARecordedWriteSurvivesABrokenRunProjection(): void
+    {
+        $this->commitAndPlan('required');
+        $run = (new GovernedRunStore($this->root))->path(self::TASK);
+        mkdir(dirname($run), 0o775, true);
+        file_put_contents($run, '{broken');
+
+        [$exit, $output] = $this->cli(['interview', self::TASK, '--questions-file', $this->questionsFile([['question' => 'Per line?', 'why' => 'Open.', 'evidence' => ['gap:x']]]), '--by', 'agent', '--format=json']);
+
+        self::assertSame(0, $exit, $output);
+        $shown = json_decode($output, true, 512, JSON_THROW_ON_ERROR);
+        self::assertSame('recorded', $shown['status'], 'the write is reported as recorded, so nobody retries it');
+        self::assertSame('failed', $shown['run_projection']['status']);
+        self::assertSame(RunPolicyEvaluation::KIND_HOST_WORK, $shown['next_action_kind']);
+        self::assertStringContainsString('do not record it again', $shown['next_action']);
+        $interview = (new ContractInterviewStore($this->root))->find(self::TASK);
+        self::assertNotNull($interview);
+        self::assertCount(1, $interview->questions, 'the questions were written once');
+
+        [$exit, $output] = $this->cli(['interview', self::TASK, '--format=json']);
+        self::assertSame(0, $exit, $output);
+        self::assertArrayHasKey('evidence', json_decode($output, true, 512, JSON_THROW_ON_ERROR), 'the evidence pack stays readable');
+        [$exit] = $this->cli(['approve', self::TASK, '--revision', '1', '--by', 'lars']);
+        self::assertSame(1, $exit, 'a broken Run projection grants no approval');
+    }
+
+    public function testASkippedDocumentIsNeitherSearchedNorEvidenceOfMissingRules(): void
+    {
+        // Larger than the read limit, and the only document that mentions billing.
+        file_put_contents($this->root . '/MEMORY.md', "Billing: per line.\n" . str_repeat("filler line\n", 30000));
+        $this->commitAndPlan('required');
+
+        $pack = (new ContractInterviewEvidence($this->root))->project($this->contract(), ['MEMORY.md']);
+
+        self::assertSame([], $pack['documented_rules']['searched']);
+        self::assertSame([['path' => 'MEMORY.md', 'reason' => 'too_large']], $pack['documented_rules']['skipped']);
+        $gaps = array_column($pack['gaps'], 'code');
+        self::assertContains('rule_documents_skipped', $gaps);
+        self::assertNotContains('scope_not_documented', $gaps, 'an unread document may document the scope');
+        self::assertNotContains('no_rule_documents', $gaps, 'the document exists; it was only not read');
+    }
+
+    public function testPassagesAreBoundedWhileScanningAndKeepTheirRank(): void
+    {
+        $lines = ["Invoice rounding in billing: per line.\n"];
+        for ($i = 0; $i < 400; ++$i) {
+            $lines[] = "billing note {$i}\n";
+        }
+        file_put_contents($this->root . '/MEMORY.md', implode('', array_reverse($lines)));
+        $this->commitAndPlan('required');
+
+        $rules = (new ContractInterviewEvidence($this->root))->project($this->contract(), ['MEMORY.md'])['documented_rules'];
+
+        self::assertCount(12, $rules['passages']);
+        self::assertSame(401 - 12, $rules['omitted_passages']);
+        self::assertSame('MEMORY.md:401', $rules['passages'][0]['ref'], 'the passage naming most terms ranks first, even when it comes last');
+        self::assertSame('MEMORY.md:1', $rules['passages'][1]['ref'], 'equal passages keep document order');
+    }
+
+    public function testThePackCarriesRecordedAnswersAndNoFillerQuestionIsAccepted(): void
+    {
+        $this->commitAndPlan('required');
+        [$exit, $output] = $this->cli(['interview', self::TASK, '--questions-file', $this->questionsFile([]), '--by', 'agent', '--format=json']);
+        self::assertSame(1, $exit);
+        self::assertStringContainsString('--waive all --reason <reason> --by <named-actor>', $output, 'with nothing to ask, the round ends by a human waiver');
+
+        $this->ask([['question' => 'Per line or on the total?', 'why' => 'Open.', 'evidence' => ['MEMORY.md:4']]]);
+        [$exit, $output] = $this->cli(['interview', self::TASK, '--answer', 'q1', '--text', 'Per line.', '--by', 'lars']);
+        self::assertSame(0, $exit, $output);
+
+        $pack = (new ContractInterviewEvidence($this->root))->project($this->contract(), ['MEMORY.md'], (new ContractInterviewStore($this->root))->find(self::TASK));
+        self::assertSame('human_decision', $pack['recorded_interview'][0]['settled_as']);
+        self::assertSame('Per line.', $pack['recorded_interview'][0]['text']);
+        self::assertSame('lars', $pack['recorded_interview'][0]['by']);
+        self::assertStringContainsString('A recorded human answer settles its rule', $pack['guidance']);
+        self::assertStringContainsString('record no filler question', $pack['guidance']);
     }
 
     /** @return array{0: int, 1: string} */

@@ -67,7 +67,12 @@ final readonly class ContractInterviewStore
     {
         $askedBy = WorkflowActorAttribution::normalize($askedBy, 'ask interview questions');
         if ($questions === []) {
-            throw new RuntimeException('Record at least one interview question.');
+            // No filler questions: when the evidence settles every rule, the round ends by a human's waiver, not by the agent.
+            throw new RuntimeException(sprintf(
+                'Record at least one interview question. If the evidence settles every business rule %s depends on, record none: a named human decides whether to waive the round with agent-loop workflow interview %s --waive all --reason <reason> --by <named-actor>.',
+                $taskId,
+                $taskId,
+            ));
         }
         if (count($questions) > self::MAX_QUESTIONS_PER_ASK) {
             throw new RuntimeException(sprintf('Record at most %d interview questions at once.', self::MAX_QUESTIONS_PER_ASK));

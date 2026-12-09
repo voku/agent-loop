@@ -496,7 +496,6 @@ final readonly class RunPolicyEvaluator
         $firstOpen = $open[0] ?? null;
         $forAgent = is_array($interview['open_developer_question_ids'] ?? null) ? $interview['open_developer_question_ids'] : [];
         $firstForAgent = $forAgent[0] ?? null;
-        $policyRequired = ($interview['policy'] ?? null) === 'required';
 
         return match ($interview['state'] ?? null) {
             'awaiting_agent' => is_string($firstForAgent) ? $this->command(
@@ -515,12 +514,12 @@ final readonly class RunPolicyEvaluator
                 true,
                 RunPolicyEvaluation::KIND_DECISION_REQUIRED,
             ) : null,
-            'unreadable' => $policyRequired ? [
+            'unreadable' => [
                 'action' => 'repair the unreadable developer interview record of ' . $taskId . ' ('
                     . (is_string($interview['reason'] ?? null) ? $interview['reason'] : 'unknown') . ') before approval',
                 'kind' => RunPolicyEvaluation::KIND_HOST_WORK,
                 'invocation' => null,
-            ] : null,
+            ],
             default => null,
         };
     }

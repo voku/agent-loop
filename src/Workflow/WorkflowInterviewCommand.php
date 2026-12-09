@@ -10,6 +10,7 @@ use RuntimeException;
 use Throwable;
 use voku\AgentLoop\PathResolver;
 use voku\AgentLoop\Run\RunManifestProjector;
+use voku\AgentLoop\Run\RunPolicyEvaluation;
 use voku\AgentLoop\Run\RunPolicyEvaluator;
 
 /**
@@ -205,8 +206,23 @@ final readonly class WorkflowInterviewCommand
         $contract = (new TaskContractStore($this->rootPath))->load($taskId);
         $gate = (new ContractInterviewGate($this->rootPath))->evaluate($contract);
         $interview = $gate['interview'];
-        $policy = (new RunPolicyEvaluator())->evaluateManifest((new RunManifestProjector($this->rootPath))->project($taskId));
-        $evidence = $withEvidence ? (new ContractInterviewEvidence($this->rootPath))->project($contract, $gate['context']) : null;
+        $runProjection = null;
+        try {
+            $policy = (new RunPolicyEvaluator())->evaluateManifest((new RunManifestProjector($this->rootPath))->project($taskId));
+            $next = ['action' => $policy->nextAction, 'kind' => $policy->nextActionKind];
+        } catch (RuntimeException $exception) {
+            // The interview record is already written (or only read); a broken Run must not report that write as failed,
+            // which would invite a duplicate retry. Approval stays gated by the Contract store, not by this output.
+            $runProjection = ['status' => 'failed', 'error' => $exception->getMessage()];
+            $next = ['action' => sprintf(
+                'repair the Run state of %s (%s), then read the next action with agent-loop workflow interview %s --format=json; %s',
+                $taskId,
+                $exception->getMessage(),
+                $taskId,
+                $recorded === null ? 'nothing was recorded' : 'the interview change above is recorded, do not record it again',
+            ), 'kind' => RunPolicyEvaluation::KIND_HOST_WORK];
+        }
+        $evidence = $withEvidence ? (new ContractInterviewEvidence($this->rootPath))->project($contract, $gate['context'], $interview) : null;
 
         $payload = [
             'status' => $recorded === null ? 'shown' : 'recorded',
@@ -227,12 +243,16 @@ final readonly class WorkflowInterviewCommand
                 'reason' => $gate['reason'],
             ],
             'questions_file_format' => self::questionsFileFormat(),
-        ] + ($evidence === null ? [] : ['evidence' => $evidence]) + [
-            'next_action' => $policy->nextAction,
-            'next_action_kind' => $policy->nextActionKind,
+        ] + ($evidence === null ? [] : ['evidence' => $evidence]) + ($runProjection === null ? [] : ['run_projection' => $runProjection]) + [
+            'next_action' => $next['action'],
+            'next_action_kind' => $next['kind'],
         ];
+        $text = $this->text($taskId, $recorded, $contract, $gate, $evidence, $next['action']);
+        if ($runProjection !== null) {
+            $text = '[WARN] workflow interview: the Run projection failed: ' . $runProjection['error'] . "\n" . $text;
+        }
 
-        return ['json' => $payload, 'text' => $this->text($taskId, $recorded, $contract, $gate, $evidence, $policy->nextAction)];
+        return ['json' => $payload, 'text' => $text];
     }
 
     /**
