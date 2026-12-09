@@ -74,7 +74,7 @@ final readonly class ContractInterviewGate
         if ($policy['mode'] !== InitContractSettings::INTERVIEW_REQUIRED) {
             return ['state' => self::NOT_REQUIRED] + $base;
         }
-        if ($interview === null || $interview->questions === []) {
+        if ($interview === null || $interview->agentQuestions() === []) {
             return ['state' => self::QUESTIONS_PENDING] + $base;
         }
 
@@ -97,7 +97,7 @@ final readonly class ContractInterviewGate
 
         return match ($state) {
             self::QUESTIONS_PENDING => sprintf(
-                'the project requires a developer interview round (contract.interview) and no question was recorded for %s yet; record them with agent-loop workflow interview %s --questions-file <file> --by <actor>, or a named human waives the round with agent-loop workflow interview %s --waive all --reason <reason> --by <named-actor>.',
+                'the project requires a developer interview round (contract.interview) and the agent has recorded no question for %s yet; record them with agent-loop workflow interview %s --questions-file <file> --by <actor>, or a named human waives the round with agent-loop workflow interview %s --waive all --reason <reason> --by <named-actor>.',
                 $contract->taskId,
                 $contract->taskId,
                 $contract->taskId,

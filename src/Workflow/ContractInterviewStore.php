@@ -168,8 +168,8 @@ final readonly class ContractInterviewStore
     }
 
     /**
-     * Waive one open question, or with {@see self::WAIVE_ALL} every open question; when none was asked, waiving all
-     * waives the round itself, a human's explicit decision that this task needs no interview.
+     * Waive one open question, or with {@see self::WAIVE_ALL} every open question; when the agent asked none, waiving
+     * all waives the round itself, a human's explicit decision that this task needs no interview.
      */
     public function waive(string $taskId, string $questionId, string $reason, string $waivedBy, ?string $recordedBy = null): ContractInterview
     {
@@ -183,7 +183,8 @@ final readonly class ContractInterviewStore
 
                 return $interview->withQuestions(self::replace($interview->questions, $question->withWaiver($reason, $waivedBy, $now, $contract->revision, $recordedBy)));
             }
-            if ($interview->questions === []) {
+            // The developer's own questions to the agent do not make a round; they stay open until answered or withdrawn.
+            if ($interview->agentQuestions() === []) {
                 $validated = ContractInterviewQuestion::text($reason, 'waiver reason', ContractInterviewQuestion::MAX_TEXT_BYTES);
 
                 return $interview->withRoundWaiver(['reason' => $validated, 'by' => $waivedBy, 'at' => $now, 'on_revision' => $contract->revision, 'recorded_by' => $recordedBy]);

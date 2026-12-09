@@ -39,9 +39,13 @@ final readonly class ContractInterview
             return true;
         }
 
-        $agentAsked = array_filter($this->questions, static fn (ContractInterviewQuestion $question): bool => !$question->isAskedByDeveloper());
+        return $this->agentQuestions() !== [] && $this->openQuestions() === [];
+    }
 
-        return $agentAsked !== [] && $this->openQuestions() === [];
+    /** @return list<ContractInterviewQuestion> the questions the agent asked; the developer's own do not count for the round */
+    public function agentQuestions(): array
+    {
+        return array_values(array_filter($this->questions, static fn (ContractInterviewQuestion $question): bool => !$question->isAskedByDeveloper()));
     }
 
     /** @return list<ContractInterviewQuestion> */
