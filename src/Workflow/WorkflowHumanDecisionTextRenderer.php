@@ -167,8 +167,9 @@ final readonly class WorkflowHumanDecisionTextRenderer
 
     /**
      * The decision-first part of a card (#1185): title, task, revision, goal, the decision, what waits on it
-     * and each choice with its exact command. Every line comes from the owner card; a card from an older
-     * projection without the decision fields prints only the lines it holds.
+     * and each choice by its label and effect. The developer answers with a label and the agent runs the
+     * command, so commands stay under Details and in the JSON card, not in the lead. Every line comes from the
+     * owner card; a card from an older projection without the decision fields prints only the lines it holds.
      */
     public function renderDecision(WorkflowDecisionCard $card, ?bool $german = null): string
     {
@@ -194,7 +195,7 @@ final readonly class WorkflowHumanDecisionTextRenderer
         }
         $lines[] = $german ? 'Auswahl:' : 'Choices:';
         foreach ($card->choices as $choice) {
-            $lines[] = '  - ' . $choice['label'] . ': ' . ($choice['command'] ?? $choice['effect']);
+            $lines[] = '  - ' . $choice['label'] . ': ' . $choice['effect'];
         }
 
         return implode("\n", $lines) . "\n";

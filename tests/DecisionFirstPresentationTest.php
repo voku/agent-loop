@@ -19,7 +19,8 @@ use voku\AgentLoop\Workflow\WorkflowReviewReportReader;
 /**
  * #1185: a developer must be able to answer a consequential decision from the first phone screen.
  * A 390 px wide, 844 px tall phone with a 14 px monospace font shows about 44 columns and 35 lines, so
- * the decision, the goal, what waits and the first exact command must fit there once wrapped.
+ * the decision, the goal, what waits and every choice label must fit there once wrapped. The developer answers
+ * with a label and the agent runs the command, so the lead holds no command; commands stay under Details.
  *
  * @internal
  */
@@ -84,8 +85,11 @@ final class DecisionFirstPresentationTest extends TestCase
             'A developer can understand',
             'payload stay unchanged.',
             'Blocked: All work on DEMO-1',
-            'agent-loop workflow approve DEMO-1 --revision 1 --by <named-actor>',
+            "Choices:\n  - Approve: Work may begin",
+            '- Request changes: ',
+            '- Reject: ',
         ]);
+        $this->assertLeadHoldsNoCommand($english);
         // Nothing the card printed before is dropped: it follows under Details.
         self::assertStringContainsString("\nDetails:\n", $english);
         self::assertStringContainsString("  - src/Workflow/LongDecisionScopeFile14.php\nOut of scope:\n  - No new package.", $english);
@@ -98,8 +102,10 @@ final class DecisionFirstPresentationTest extends TestCase
             'Entscheidung: Contract DEMO-1 Revision 1 freigeben?',
             'A developer can understand',
             'Blockiert: Alle Arbeit an DEMO-1',
-            'agent-loop workflow approve DEMO-1 --revision 1 --by <named-actor>',
+            'Auswahl:',
         ]);
+        $this->assertLeadHoldsNoCommand($german);
+        self::assertStringContainsString('agent-loop workflow approve DEMO-1 --revision 1 --by <named-actor>', $german, 'the command stays under Details');
     }
 
     public function testAStoppedPipelineLeadsWithTheDecisionInEnglishAndGerman(): void
@@ -129,8 +135,9 @@ final class DecisionFirstPresentationTest extends TestCase
                 'Decision: How should the stopped verify stage',
                 "Goal:\n  Change Foo.",
                 'Blocked: The pipeline of VER-1',
-                (string) $status['next_action'],
+                'Choices:',
             ]);
+            $this->assertLeadHoldsNoCommand($english);
             // The status lines and the stage's own message follow the decision; none is dropped.
             self::assertLessThan(strpos($english, 'agent-loop pipeline status VER-1'), strpos($english, 'Decision: '));
             self::assertStringContainsString('[ATTENTION] ', $english);
@@ -145,7 +152,7 @@ final class DecisionFirstPresentationTest extends TestCase
             $this->assertOnFirstScreen($this->statusText($fixture->root), [
                 'Entscheidung: Wie soll die angehaltene Stage verify',
                 'Blockiert: Die Pipeline von VER-1',
-                (string) $status['next_action'],
+                'Auswahl:',
             ]);
         } finally {
             $fixture->remove();
@@ -187,6 +194,18 @@ final class DecisionFirstPresentationTest extends TestCase
         $withContract = $card(['reason' => 'card_dropped', 'card_id' => 'DEMO-9', 'contract_revision' => 1, 'contract_status' => 'candidate']);
         self::assertContains('reject', array_column($withContract['choices'], 'id'));
         self::assertSame('The board no longer wants DEMO-9: continue it or give it up?', $withContract['question']);
+    }
+
+    /** The decision lead, up to Details (or the status lines after it), names choices by label and effect only. */
+    private function assertLeadHoldsNoCommand(string $text): void
+    {
+        $start = strpos($text, "\nChoices:\n");
+        $start = $start === false ? strpos($text, "\nAuswahl:\n") : $start;
+        self::assertIsInt($start, $text);
+        $lead = substr($text, $start);
+        $end = strpos($lead, "\n\n");
+        $lead = $end === false ? $lead : substr($lead, 0, $end);
+        self::assertStringNotContainsString('agent-loop ', $lead, "A choice in the lead shows a command:\n" . $lead);
     }
 
     /** @param list<string> $needles */

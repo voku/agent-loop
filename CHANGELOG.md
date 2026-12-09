@@ -8,6 +8,7 @@
 ### Changed
 
 - Decision guidance (the `agent-loop-workflow` skill, the managed `AGENTS.md` router and `docs/workflow/humans.md`) now says who runs a decision card's command: the developer answers in chat, and the agent runs the chosen command with `--by <developer>` and, where accepted, `--recorded-by <agent>`. Agents must not ask the developer to type, paste or `!`-prefix a command, which a remote or phone session cannot run. Card commands stay verbatim as the record of what will be done.
+- Decision screens no longer show the developer commands. The decision-first lead the CLI prints (`enter`, `workflow plan`, `pipeline status` while a pipeline waits) lists each choice by its label and effect; each choice's exact command now appears only in the JSON card and, for `enter` and `workflow plan`, under `Details:`, both unchanged. Text-mode `pipeline status` prints no Details, so its other Attention choices' commands are in `--format=json` only. The workflow skill, the managed router and `docs/workflow/humans.md` tell agents to relay choices the same way and to show a command only when the developer asks.
 
 ## [0.21.25] - 2026-12-09
 
