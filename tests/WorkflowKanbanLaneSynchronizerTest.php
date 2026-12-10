@@ -784,6 +784,39 @@ CARD
         }
     }
 
+    /**
+     * #1406: the board wins over a judgement made a moment earlier. A named human who pauses the card between
+     * BoardRunSync's checks and the move keeps the pause: the move only acts on the revision that was judged.
+     */
+    public function testACardPausedAfterItWasJudgedIsNotMovedBack(): void
+    {
+        $file = $this->writeCard('ABC-30', 'READY');
+        $judged = $this->load('ABC-30')->revision;
+        // What `board card move ABC-30 --to=READY --actor=lars` leaves after the card was moved to work in between.
+        $paused = str_replace("- **Status:** Selected\n", "- **Status:** Selected\n- **Moved by:** lars\n- **Moved from:** DOING\n", (string) file_get_contents($file));
+        file_put_contents($file, $paused);
+        self::assertSame('lars', \voku\AgentLoop\Workflow\BoardRunSync::pausedBy($this->load('ABC-30')));
+
+        $result = (new KanbanLaneSynchronizer($this->root))->synchronizeWorkStart($this->contract('ABC-30'), judgedRevision: $judged);
+
+        self::assertNotNull($result);
+        self::assertFalse($result->mutated);
+        self::assertSame('READY', $result->currentLane);
+        self::assertSame($paused, file_get_contents($this->root . '/.agent-loop/todo/cards/ABC-30.md'), 'the pause stands, Moved by lars');
+    }
+
+    /** The judged revision is the card as it is: the waiting card is moved as before. */
+    public function testACardStillAsJudgedIsMoved(): void
+    {
+        $this->writeCard('ABC-31', 'READY');
+
+        $result = (new KanbanLaneSynchronizer($this->root))->synchronizeWorkStart($this->contract('ABC-31'), judgedRevision: $this->load('ABC-31')->revision);
+
+        self::assertNotNull($result);
+        self::assertTrue($result->mutated);
+        self::assertSame('DOING', $result->currentLane);
+    }
+
     private function contract(string $taskId): TaskContract
     {
         return new TaskContract(

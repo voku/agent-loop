@@ -12,6 +12,7 @@ use voku\AgentKanban\Domain\ArchiveDisposition;
 use voku\AgentKanban\Domain\Card;
 use voku\AgentKanban\Domain\CardCollection;
 use voku\AgentKanban\Domain\CardId;
+use voku\AgentKanban\Domain\CardRevision;
 use voku\AgentKanban\Domain\Lane;
 use voku\AgentKanban\Exception\AgentKanbanException;
 use voku\AgentKanban\Exception\ConflictException;
@@ -47,8 +48,11 @@ final readonly class KanbanLaneSynchronizer
      *
      * @param string|null $executingActor the agent executing the Run, when the caller knows it; its own
      *     live claim does not hold the card back. Any other live claim does.
+     * @param CardRevision|null $judgedRevision the revision of the card the caller judged safe to move
+     *     ({@see BoardRunSync}); a card that changed since, such as one a named human just paused, is left alone.
+     *     Every write after this read names the revision it read, so agent-kanban refuses a change after it too.
      */
-    public function synchronizeWorkStart(TaskContract $contract, ?string $executingActor = null): ?KanbanLaneSyncResult
+    public function synchronizeWorkStart(TaskContract $contract, ?string $executingActor = null, ?CardRevision $judgedRevision = null): ?KanbanLaneSyncResult
     {
         $cardId = CardId::tryFromString($contract->taskId);
         if ($cardId === null) {
@@ -62,6 +66,15 @@ final readonly class KanbanLaneSynchronizer
         $card = $context->repository->load($cardId);
         $currentLane = $card->lane;
         $currentRevision = $card->revision;
+        if ($judgedRevision !== null && !$currentRevision->equals($judgedRevision)) {
+            return new KanbanLaneSyncResult(
+                taskId: $contract->taskId,
+                previousLane: $currentLane->toString(),
+                currentLane: $currentLane->toString(),
+                mutated: false,
+                newRevision: $currentRevision->toString(),
+            );
+        }
 
         $activeLane = self::resolveActiveLane($context->config);
         if ($activeLane === null) {

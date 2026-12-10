@@ -60,9 +60,16 @@ final readonly class BoardRunSync
             static fn (array $disagreement): bool => in_array($disagreement['code'], self::DRIFT_CODES, true)
                 && isset($disagreement['repair_invocation']),
         );
-        if ($repairable !== []) {
-            (new KanbanLaneSynchronizer($this->rootPath))->synchronizeWorkStart($contract);
+        if ($repairable === []) {
+            return;
         }
+        // The card as it is now decides, and only that card is moved: a named human who paused it after the checks
+        // above wins, and so does any later write, which changes the revision the move names.
+        $listed = self::listedCard($this->rootPath, $taskId);
+        if ($listed === null || self::pausedBy($listed['card']) !== null) {
+            return;
+        }
+        (new KanbanLaneSynchronizer($this->rootPath))->synchronizeWorkStart($contract, judgedRevision: $listed['card']->revision);
     }
 
     /**
