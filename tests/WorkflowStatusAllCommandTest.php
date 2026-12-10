@@ -178,6 +178,31 @@ final class WorkflowStatusAllCommandTest extends TestCase
         self::assertSame((new WorkflowCoordinationProjector($this->root))->project($now), $view, 'The view is the one that asks git per approval.');
     }
 
+    public function testEachViewWalksTheBoardTreeAgainAndRefusesALink(): void
+    {
+        // voku/agent-ui#256: a view resolves the board root once for all its pending decisions, and only for itself.
+        // A link added between two views is refused by the second one, as before.
+        $this->card('KAN-1', 'READY', null);
+        $this->plan('KAN-1');
+        $now = new DateTimeImmutable('2026-12-10T12:00:00+00:00');
+        $first = (new WorkflowCoordinationProjector($this->root))->project($now);
+        self::assertSame(['KAN-1'], array_column($first['groups'][WorkflowCoordinationProjector::HUMAN_DECISION], 'task_id'));
+        self::assertSame([], $first['unreadable_sources']);
+
+        $outside = $this->root . '-outside.md';
+        file_put_contents($outside, "# Not a card\n");
+        try {
+            self::assertTrue(symlink($outside, $this->root . '/.agent-loop/todo/cards/KAN-2.md'));
+            $second = (new WorkflowCoordinationProjector($this->root))->project($now);
+        } finally {
+            unlink($outside);
+        }
+
+        self::assertSame([['source' => 'board', 'error' => 'Board tree must not contain symbolic links.']], $second['unreadable_sources']);
+        self::assertSame([], $second['groups'][WorkflowCoordinationProjector::HUMAN_DECISION], 'No decision is presented from a refused board.');
+        self::assertStringContainsString('symbolic links', (string) $second['groups'][WorkflowCoordinationProjector::UNKNOWN][0]['error']);
+    }
+
     public function testCardsOnEveryBoardAppearAndUnreadableSessionsOrNamesAreListedWithoutHidingThem(): void
     {
         mkdir($this->root . '/.agent-loop/todo/ops', 0o775, true);

@@ -9,7 +9,6 @@ use voku\AgentKanban\Domain\CardId;
 use voku\AgentKanban\Domain\CardMove;
 use voku\AgentKanban\Repository\BoardContext;
 use voku\AgentKanban\Repository\BoardContextResolver;
-use voku\AgentLoop\ProjectLayout;
 use voku\AgentLoop\Run\RunManifestProjector;
 
 /**
@@ -78,10 +77,10 @@ final readonly class BoardRunSync
      *
      * @return array{card: Card, context: BoardContext}|null
      */
-    public static function listedCard(string $rootPath, string $taskId): ?array
+    public static function listedCard(string $rootPath, string $taskId, ?BoardRootSnapshot $board = null): ?array
     {
         $cardId = CardId::tryFromString($taskId);
-        $boardRoot = (new ProjectLayout($rootPath))->boardRoot();
+        $boardRoot = BoardRootSnapshot::resolve($rootPath, $board);
         $resolver = new BoardContextResolver();
         if ($cardId === null || $resolver->resolveOptional($boardRoot) === null) {
             return null;

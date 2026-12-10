@@ -35,10 +35,14 @@ final readonly class WorkflowHumanDecisionProjector
      * @param (Closure(): ?string)|null $headCommitReader reads the checkout's HEAD for a Contract approval's subject.
      *        Without one, every approval asks git. A workspace-wide view passes one reader that asks git once for
      *        all its tasks (voku/agent-ui#256).
+     * @param BoardRootSnapshot|null $board the board root a workspace-wide view resolved once for all its tasks
+     *        (voku/agent-ui#256). Without one, every task-validity check resolves the board root itself. This
+     *        projector only reads, so the snapshot never reaches a writer.
      */
     public function __construct(
         private string $rootPath,
         private ?Closure $headCommitReader = null,
+        private ?BoardRootSnapshot $board = null,
     ) {
     }
 
@@ -117,7 +121,7 @@ final readonly class WorkflowHumanDecisionProjector
             ]);
         }
 
-        $available = (new WorkflowHumanDecisionService($this->rootPath))->availableActions($taskId);
+        $available = (new WorkflowHumanDecisionService($this->rootPath))->availableActions($taskId, $this->board);
         if ($available->allows(WorkflowHumanDecisionProjection::ACKNOWLEDGE_REVIEW)) {
             return $this->reviewAcknowledgement($taskId, $nextAction);
         }
@@ -142,7 +146,7 @@ final readonly class WorkflowHumanDecisionProjector
         if (
             $nextActionKind !== RunPolicyEvaluation::KIND_DECISION_REQUIRED
             || !(new WorkflowHumanDecisionService($this->rootPath))
-                ->availableActions($taskId)
+                ->availableActions($taskId, $this->board)
                 ->allows(WorkflowHumanDecisionProjection::APPROVE_CONTRACT)
         ) {
             return null;
