@@ -71,7 +71,8 @@ final class ExecutionAttentionDecisionCardTest extends TestCase
         self::assertSame('deterministic_stage_output', $decision['subject']['message_source']);
         self::assertSame('verify', $decision['subject']['resumes_stage_id']);
         $choices = array_column($card['choices'], 'command', 'id');
-        self::assertSame(['fix_then_resolve', 'retire_run', 'inspect'], array_keys($choices));
+        self::assertSame(['fix_then_resolve', 'retry_with_remote_ci', 'retire_run', 'inspect'], array_keys($choices));
+        self::assertSame($status['next_action'], $choices['retry_with_remote_ci'], 'the remote-CI route resolves as a retry (#1602)');
         self::assertSame($status['next_action'], $choices['fix_then_resolve']);
         self::assertStringNotContainsString('--learning', implode(' ', array_filter($choices)), 'Learning is not offered while the pipeline is stopped');
     }
@@ -140,9 +141,28 @@ final class ExecutionAttentionDecisionCardTest extends TestCase
             ['attention_kind' => 'runner_failed', 'stage_id' => 'verify', 'resumes_stage_id' => 'verify', 'message' => '', 'message_source' => 'untrusted_stage_output'],
         )->toArray();
 
-        self::assertSame(['fix_then_resolve', 'inspect'], array_column($card['choices'], 'id'));
+        self::assertSame(['fix_then_resolve', 'retry_with_remote_ci', 'inspect'], array_column($card['choices'], 'id'));
         self::assertStringContainsString('Which Run the Attention belongs to', implode("\n", $card['unknown']));
         self::assertStringNotContainsString('Retiring the Run', $card['authorizes'], 'no retirement is described when none is offered');
+    }
+
+    /** #1602: only a stopped validation stage can be replaced by exact-candidate CI; every other stage or kind is not. */
+    public function testOnlyAFailedValidationStagePointsToExactCandidateCi(): void
+    {
+        $factory = WorkflowDecisionCardFactory::forRoot($this->fixture->root);
+        $action = 'agent-loop workflow attention VER-1 --resolve attention:0000000000000000 --by <actor>';
+        $ids = static fn (string $kind, string $stage): array => array_column($factory->forDecision(
+            'execution_attention',
+            'VER-1',
+            $action,
+            ['attention_kind' => $kind, 'stage_id' => $stage, 'resumes_stage_id' => $stage, 'run_id' => 'run:VER-1:1', 'message' => '', 'message_source' => 'untrusted_stage_output'],
+        )->toArray()['choices'], 'command', 'id');
+
+        self::assertSame($action, $ids('runner_failed', 'pre-review-validation')['retry_with_remote_ci'] ?? null);
+        self::assertArrayNotHasKey('retry_with_remote_ci', $ids('runner_failed', 'build'));
+        self::assertArrayNotHasKey('retry_with_remote_ci', $ids('runner_failed', 'correctness-review'));
+        self::assertArrayNotHasKey('retry_with_remote_ci', $ids('validation_conflict', 'verify'));
+        self::assertArrayNotHasKey('retry_with_remote_ci', $ids('clarification_required', 'verify'));
     }
 
     public function testAClarificationFromAnAgentStageAsksForAnAnswerAndQuotesNoStageText(): void

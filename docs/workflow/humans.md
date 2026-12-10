@@ -175,9 +175,16 @@ Attention's Run, to end the Run instead of continuing it.
 
 A failed final `verify` of a plan with a frozen validation policy always stops
 for you (#1528): a failed validation establishes failure, not its cause. Its
-card offers three ways on. `fix_then_resolve` retries validation: after you fix
+card offers these ways on. `fix_then_resolve` retries validation: after you fix
 the environment, `verify` runs again on the unchanged candidate, which keeps its
-reviews. `authorize_repair` adds `--repair` to the same command and records that
+reviews. `retry_with_remote_ci` is for a host that cannot run the checks: it
+records the same retry, and its effect names the step after it, attaching a
+passed CI run of exactly the candidate with
+`agent-loop pipeline remote-validation <task-id> --run <exact-candidate-ci-run-url> --by <named-human>`
+(see "Validation the host cannot run" in `lifecycle.md`). That import is
+refused while the Attention is pending, so the card never offers it as a
+command; a failed `pre-review-validation` that stops with `runner_failed` offers
+the same choice. `authorize_repair` adds `--repair` to the same command and records that
 you authorize exactly one source-repair transition: the pipeline continues once
 at `build` with the failing command output, and the repaired candidate passes
 review again. `retire_run` ends the Run. Agent-loop refuses `--repair` before

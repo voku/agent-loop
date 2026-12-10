@@ -1,5 +1,9 @@
 ## [Unreleased]
 
+### Added
+
+- The decision card for a failed `verify` or `pre-review-validation` (`runner_failed`) offers `retry_with_remote_ci` (#1602). On a host that cannot run the checks, it records the same retry as `fix_then_resolve`, and its effect names the next step: attach a passed CI run of exactly the candidate with `agent-loop pipeline remote-validation <task-id> --run <exact-candidate-ci-run-url> --by <named-human>` (#1664). That import is refused while the Attention is pending, so the card never offers it as a command. No check or authority changes.
+
 ## [0.21.29] - 2026-12-10
 
 ### Changed

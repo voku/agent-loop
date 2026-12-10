@@ -355,9 +355,34 @@ final class ExecutionVerifyAttributionTest extends TestCase
         self::assertSame('build', $decision['subject']['repair_stage_id']);
         self::assertSame('verify', $decision['subject']['resumes_stage_id']);
         $choices = array_column($decision['card']['choices'], 'command', 'id');
-        self::assertSame(['fix_then_resolve', 'authorize_repair', 'retire_run', 'inspect'], array_keys($choices));
+        self::assertSame(['fix_then_resolve', 'retry_with_remote_ci', 'authorize_repair', 'retire_run', 'inspect'], array_keys($choices));
         self::assertSame($status['next_action'], $choices['fix_then_resolve']);
         self::assertSame($status['next_action'] . ' --repair', $choices['authorize_repair']);
+    }
+
+    /**
+     * #1602: a host that cannot run the checks is pointed to the exact-candidate CI route. The choice resolves the
+     * Attention as a retry; importing the CI run is the later step, never a command while the Attention is pending.
+     */
+    public function testCardPointsAFailedVerifyToExactCandidateCi(): void
+    {
+        $this->failPolicyVerify(['php -r "exit(1);"']);
+
+        ob_start();
+        $exit = (new WorkflowPipelineCommand($this->fixture->root))->run(['status', 'VER-1', '--format=json']);
+        $status = json_decode((string) ob_get_clean(), true, 512, JSON_THROW_ON_ERROR);
+        self::assertSame(0, $exit);
+        self::assertIsArray($status);
+
+        $choices = array_column($status['human_decision']['card']['choices'], null, 'id');
+        self::assertArrayHasKey('retry_with_remote_ci', $choices);
+        $remote = $choices['retry_with_remote_ci'];
+        self::assertSame($status['next_action'], $remote['command'], 'The choice only resolves the Attention as a retry.');
+        self::assertStringNotContainsString('--repair', $remote['command']);
+        self::assertStringContainsString('agent-loop pipeline remote-validation VER-1 --run <exact-candidate-ci-run-url> --by <named-human>', $remote['effect']);
+        foreach ($choices as $id => $choice) {
+            self::assertStringNotContainsString('remote-validation', (string) ($choice['command'] ?? ''), $id . ' must not import while the Attention is pending.');
+        }
     }
 
     public function testReviewPromptsDoNotPromiseAnAutomaticVerifyRepair(): void
