@@ -39,7 +39,7 @@ final readonly class WorkflowDecisionCardFactory
         'contract_interview' => ['answer_question', 'ask_agent', 'waive_question', 'request_changes', 'reject'],
         'review_acknowledgement' => ['acknowledge', 'inspect', 'gate_action'],
         'learning_disposition' => ['no_durable_learning', 'findings_recorded', 'follow_up_required', 'gate_action'],
-        'execution_attention' => ['answer_then_resolve', 'resolve_to_rework', 'fix_then_resolve', 'authorize_repair', 'resolve', 'retire_run', 'inspect'],
+        'execution_attention' => ['answer_then_resolve', 'resolve_to_rework', 'fix_then_resolve', 'retry_with_remote_ci', 'authorize_repair', 'resolve', 'retire_run', 'inspect'],
         'risk_acceptance' => ['accept_risk', 'fix_blocker'],
         'contract_rejection' => ['replan', 'keep_blocked', 'retire'],
         'contract_supersession' => ['supersede', 'stop'],
@@ -431,6 +431,7 @@ final readonly class WorkflowDecisionCardFactory
                     ? $subject['repair_stage_id']
                     : null;
                 $repairChoice = null;
+                $remoteChoice = null;
                 // The wording follows ExecutionStateStore::resolveAttention(): rework kinds return to
                 // the repair route, every other kind runs the stopped stage again.
                 switch ($kind) {
@@ -450,6 +451,15 @@ final readonly class WorkflowDecisionCardFactory
                         $choice = $this->choice('execution_attention', 'resolve_to_rework', $this->t('Resolve and rework', 'Auflösen und überarbeiten'), $this->t(sprintf('Record the resolution; the pipeline continues at %s.', $next), sprintf('Die Auflösung festhalten; die Pipeline macht bei %s weiter.', $next)), $action);
                         break;
                     case 'runner_failed':
+                        // #1602: when this host cannot run the checks, a passed CI run of exactly the candidate can
+                        // stand in for the stage. The import is refused while the Attention is pending, so the choice
+                        // only resolves it as a retry and names the import as the step after it.
+                        $remoteChoice = in_array($resumes, ['verify', 'pre-review-validation'], true)
+                            ? $this->choice('execution_attention', 'retry_with_remote_ci', $this->t('Retry with exact-candidate CI', 'Mit CI des exakten Kandidaten wiederholen'), $this->t(
+                                sprintf('For a host that cannot run the checks: record the resolution as a retry, without --repair, then, instead of running the commands of the %1$s stage here, attach a passed CI run of exactly this candidate: agent-loop pipeline remote-validation %2$s --run <exact-candidate-ci-run-url> --by <named-human>. The named human attests that the run covers the stage\'s commands; that step is refused while this Attention is pending.', $next, $taskId),
+                                sprintf('Für einen Host, der die Prüfungen nicht ausführen kann: die Auflösung als Wiederholung festhalten, ohne --repair, dann, statt die Befehle der Stage %1$s hier auszuführen, einen bestandenen CI-Lauf genau dieses Kandidaten anhängen: agent-loop pipeline remote-validation %2$s --run <exact-candidate-ci-run-url> --by <named-human>. Der benannte Mensch bestätigt, dass der Lauf die Befehle der Stage abdeckt; dieser Schritt wird verweigert, solange diese Attention offen ist.', $next, $taskId),
+                            ), $action)
+                            : null;
                         if ($repair !== null) {
                             // #1528: a failed verify establishes failure, not its cause; only a human authorizes source repair.
                             $summary = $this->t(
@@ -504,6 +514,7 @@ final readonly class WorkflowDecisionCardFactory
                 }
                 $choices = [
                     $choice,
+                    ...($remoteChoice === null ? [] : [$remoteChoice]),
                     ...($repairChoice === null ? [] : [$repairChoice]),
                     ...($runId === null ? [] : [$this->choice('execution_attention', 'retire_run', $this->t('End the Run', 'Den Run beenden'), $this->t(
                         'Retire this exact Run as abandoned instead of continuing; the code and the board stay as they are, and a later Run needs its own decision.',

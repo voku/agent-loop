@@ -1,5 +1,9 @@
 ## [Unreleased]
 
+### Added
+
+- The decision card for a failed `verify` or `pre-review-validation` (`runner_failed`) offers `retry_with_remote_ci` (#1602). On a host that cannot run the checks, it records the same retry as `fix_then_resolve`, and its effect names the next step: attach a passed CI run of exactly the candidate with `agent-loop pipeline remote-validation <task-id> --run <exact-candidate-ci-run-url> --by <named-human>` (#1664). That import is refused while the Attention is pending, so the card never offers it as a command. No check or authority changes.
+
 ### Changed
 
 - `workflow status --all` and the coordination view (`WorkflowCoordinationProjector`) take one HEAD snapshot per view instead of asking git once per pending Contract approval (voku/agent-ui#256). Every approval's subject names the checkout's HEAD, and all approvals in one view now name the same snapshot; another process can still move HEAD while the view is built, and the next view reads it again. Before this, each pending approval started its own `git rev-parse` subprocess. On a workspace with 500 active cards, 500 archived cards and 200 pending approvals, the view took about 1.7 s; it now takes about 1.2 s. The output is unchanged. `WorkflowHumanDecisionProjector` takes an optional HEAD reader for this; without one it asks git as before.

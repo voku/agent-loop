@@ -73,6 +73,7 @@ final class WorkflowDecisionCardServiceMapTest extends TestCase
         'answer_then_resolve' => [self::SERVICE, 'resolveAttention'],
         'resolve_to_rework' => [self::SERVICE, 'resolveAttention'],
         'fix_then_resolve' => [self::SERVICE, 'resolveAttention'],
+        'retry_with_remote_ci' => [self::SERVICE, 'resolveAttention'],
         'authorize_repair' => [self::SERVICE, 'resolveAttention'],
         'resolve' => [self::SERVICE, 'resolveAttention'],
         // risk_acceptance
@@ -119,6 +120,7 @@ final class WorkflowDecisionCardServiceMapTest extends TestCase
         'answer_then_resolve' => [self::ATTENTION, ['--response']],
         'resolve_to_rework' => [self::ATTENTION, ['--response']],
         'fix_then_resolve' => [self::ATTENTION, ['--response']],
+        'retry_with_remote_ci' => [self::ATTENTION, ['--response']],
         'authorize_repair' => [self::ATTENTION + ['--repair' => 'route'], ['--response']],
         'resolve' => [self::ATTENTION, ['--response']],
         'accept_risk' => [['--status' => null, '--accept-risk' => 'reason', '--accept-risk-by' => 'acceptedBy'], []],
