@@ -1,8 +1,15 @@
 ## [Unreleased]
 
+## [0.21.27] - 2026-12-10
+
 ### Fixed
 
 - `workflow close` of a closed Run whose card is still active no longer hides why the board blocks it (#1406). With an unreadable board (an invalid `kanban.config.json` or a card agent-kanban cannot parse), the refusal used to say only `Final Run projection is not complete after close: blocked`. Its text and JSON error now carry the projection's next step, the agent-kanban error under `board.unreadable` and what to repair, and say that the durable close evidence is unchanged. The exit code, the outcome and the receipt stay as they were; once the board is repaired, the same close reconciles the card.
+- `docs/workflow/lifecycle.md` no longer says that an `enter` which finds the Run already prepared leaves the board alone. Since #1668 it moves a card still waiting in a waiting lane back to the active lane, unless a named human paused the task there, someone else's live claim holds the card, or the board permits no move toward the active lane.
+
+### Dependencies
+
+- Require `voku/agent-kanban ^0.5.4` (locked 0.5.4). 0.5.4 writes `Archive disposition` and `Archived by` into the live card before the card moves into the archive, so a failed archive leaves a live card, not an archived card without the fields that the named board archive settles from (#1406, voku/agent-kanban#82).
 
 ## [0.21.26] - 2026-12-10
 
