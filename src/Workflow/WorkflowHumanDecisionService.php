@@ -297,6 +297,9 @@ final readonly class WorkflowHumanDecisionService
         }
         if ($status === RunRetirementStore::BOARD_COMPLETED) {
             $this->assertCardArchivedAsCompleted($task->value);
+            // The automatic settlement and a human's manual `workflow retire` record the same statement (#1406).
+            // A missing reason stays missing, so the store still refuses it.
+            $reason = trim($reason) === '' ? $reason : rtrim($reason) . ' ' . BoardArchiveSettlement::UNVERIFIED;
         }
         $retirement = (new RunRetirementStore($this->rootPath))->record($run, $status, $reason, $retiredBy);
         try {

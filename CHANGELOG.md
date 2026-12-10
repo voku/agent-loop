@@ -14,11 +14,11 @@
   - `finish` reuses a remote `verify` pass instead of executing the command.
 
   The run is read through `gh api` (`GitHubActionsRunSource`); `RemoteValidationRunSource` lets an embedding host supply another reader.
-- The board wins (#1406). A named human who archives a task's card ends its open governed Run at the next `enter`, `finish`, `workflow status` or `pipeline` command, without a decision card:
+- The board wins (#1406). A named human who archives a task's card ends its open governed Run at the next `enter`, `finish` or writing `pipeline` command, without a decision card:
   - `card archive <id> --disposition=completed --by=<name>` retires the Run as the new status `board_completed`. The task counts as done on the board's word, and the retirement records that Loop verified nothing: no validation, review or Learning decision was required.
   - `--disposition=dropped --by=<name>` retires the Run as `abandoned`.
 
-  The retirement names the archiver and the card. Read-only projections write nothing and name `finish` as the next command (`board.task_card_archived_by_human`). An archive without a name or without a disposition, while a Run is open, is the human decision `board.task_card_archived_unattributed`. Its card offers restoring the card, closing the Run as `board_completed` (`workflow retire --status board_completed`, refused unless the card is archived as completed), retiring it as abandoned, or stopping. Loop writers refuse while either code stands. This needs agent-kanban 0.5.2 (`Archived by`).
+  The retirement names the archiver and the card. `workflow status`, `pipeline status` and other read-only projections write nothing and name `finish` as the next command (`board.task_card_archived_by_human`). An archive without a name or without a disposition, while a Run is open, is the human decision `board.task_card_archived_unattributed`. Its card offers restoring the card, closing the Run as `board_completed` (`workflow retire --status board_completed`, offered and accepted only when the card is archived as completed; the retirement records that Loop verified nothing, next to the human's reason), retiring it as abandoned, or stopping. Loop writers refuse while either code stands. This needs agent-kanban 0.5.2 (`Archived by`).
 
 ### Fixed
 

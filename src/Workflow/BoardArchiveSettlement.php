@@ -6,6 +6,7 @@ namespace voku\AgentLoop\Workflow;
 
 use RuntimeException;
 use voku\AgentKanban\Domain\ArchiveDisposition;
+use voku\AgentKanban\Domain\Card;
 use voku\AgentKanban\Domain\CardId;
 use voku\AgentKanban\Repository\BoardContextResolver;
 use voku\AgentLoop\ProjectLayout;
@@ -30,6 +31,9 @@ use voku\AgentLoop\Run\RunRetirementStore;
  */
 final readonly class BoardArchiveSettlement
 {
+    /** What every `board_completed` retirement records next to its reason, whoever confirmed it. */
+    public const string UNVERIFIED = 'agent-loop ended this Run on the board\'s word and verified nothing: no validation, review or Learning decision was required.';
+
     public function __construct(private string $rootPath)
     {
     }
@@ -54,19 +58,31 @@ final readonly class BoardArchiveSettlement
             if ($context->config->projectPrefix !== $cardId->prefix) {
                 continue;
             }
-            if ($context->repository->exists($cardId) || $context->repository->findArchived($cardId) === null) {
-                return null;
-            }
-            $archivedBy = $context->repository->archivedBy($cardId);
+            $archived = $context->repository->exists($cardId) ? null : $context->repository->findArchived($cardId);
 
-            return [
-                'card_id' => $cardId->toString(),
-                'disposition' => $context->repository->archivedDisposition($cardId),
-                'archived_by' => $archivedBy === null || str_starts_with($archivedBy, 'standing:') ? null : $archivedBy,
-            ];
+            return $archived === null ? null : ['card_id' => $cardId->toString(), ...self::recordedBy($archived)];
         }
 
         return null;
+    }
+
+    /**
+     * The disposition and archiver one archived card records, both read from that one snapshot, so a card archived
+     * again between two reads can never pair one archive's human with another archive's disposition. They are the
+     * fields agent-kanban's `archivedDisposition()` and `archivedBy()` read; a reserved `standing:` archiver is no
+     * human and reads as null. A disposition agent-kanban does not know throws, so the caller fails closed.
+     *
+     * @return array{disposition: ArchiveDisposition|null, archived_by: string|null}
+     */
+    public static function recordedBy(Card $archived): array
+    {
+        $disposition = $archived->extensionFields[ArchiveDisposition::FIELD_LABEL] ?? null;
+        $archivedBy = trim($archived->extensionFields[ArchiveDisposition::ARCHIVED_BY_LABEL] ?? '');
+
+        return [
+            'disposition' => $disposition === null ? null : ArchiveDisposition::fromString($disposition),
+            'archived_by' => $archivedBy === '' || str_starts_with($archivedBy, 'standing:') ? null : $archivedBy,
+        ];
     }
 
     /**
@@ -92,8 +108,9 @@ final readonly class BoardArchiveSettlement
 
     /**
      * Retire the task's open Run when a named human archived its card, and return that retirement; null when there
-     * is nothing to settle. Enter, finish, workflow status and pipeline call it before they read the task, so the
-     * human's decision takes effect at the next Loop command. A board that cannot be read settles nothing here: the
+     * is nothing to settle. Enter, finish and the pipeline's writing subcommands call it before they read the task, so
+     * the human's decision takes effect at the next Loop command that writes; workflow status and pipeline status
+     * stay read-only and project the pending settlement. A board that cannot be read settles nothing here: the
      * manifest reports it as unreadable.
      */
     public function settle(string $taskId): ?RunRetirement
@@ -119,13 +136,9 @@ final readonly class BoardArchiveSettlement
 
     public static function reason(string $cardId, ArchiveDisposition $disposition, string $archivedBy): string
     {
+        // A board_completed retirement records UNVERIFIED itself ({@see WorkflowHumanDecisionService::retireRun()}).
         return $disposition === ArchiveDisposition::COMPLETED
-            ? sprintf(
-                'Board card %s was archived as completed by %s. agent-loop ended this Run on the board\'s word and verified nothing: '
-                . 'no validation, review or Learning decision was required.',
-                $cardId,
-                $archivedBy,
-            )
+            ? sprintf('Board card %s was archived as completed by %s.', $cardId, $archivedBy)
             : sprintf('Board card %s was archived as dropped by %s: the board no longer wants this work.', $cardId, $archivedBy);
     }
 }

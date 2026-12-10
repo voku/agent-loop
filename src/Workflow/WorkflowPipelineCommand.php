@@ -95,7 +95,9 @@ final readonly class WorkflowPipelineCommand
             if (!in_array($format, ["text", "json"], true)) {
                 throw new InvalidArgumentException("--format must be text or json.");
             }
-            $this->settleBoardArchive($taskId);
+            if ($subcommand !== "status") {
+                $this->settleBoardArchive($taskId);
+            }
 
             if ($subcommand !== "status" && $subcommand !== "recover") {
                 $refusal = $this->taskValidityRefusal($taskId, $subcommand, $format);
@@ -141,7 +143,10 @@ final readonly class WorkflowPipelineCommand
         }
     }
 
-    /** The board wins (#1406): a named human's archive ends the open Run before the pipeline reads it. */
+    /**
+     * The board wins (#1406): a named human's archive ends the open Run before a pipeline writer reads it.
+     * `pipeline status` is read-only and only projects the pending settlement.
+     */
     private function settleBoardArchive(string $taskIdString): void
     {
         // An invalid task id is refused by the subcommand itself, with its own message.

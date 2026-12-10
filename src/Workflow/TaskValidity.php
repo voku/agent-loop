@@ -60,7 +60,8 @@ final readonly class TaskValidity
     /**
      * A named human archived the linked card with a disposition while the task's governed Run is open (#1406). This
      * is no decision: the human already made it. {@see BoardArchiveSettlement} retires the Run at the next enter,
-     * finish, workflow status or pipeline command; until then the manifest names finish as the repair.
+     * finish or pipeline stage command; workflow status and pipeline status stay read-only, and until then the
+     * manifest names finish as the repair.
      */
     public const string CARD_ARCHIVED_BY_HUMAN = 'board.task_card_archived_by_human';
 
@@ -103,17 +104,19 @@ final readonly class TaskValidity
     public static function unlistedCard(BoardContext $context, CardId $cardId, string $boardSelector, ?string $openRunId, TaskContract $contract): ?array
     {
         $taskId = $contract->taskId;
-        $archived = $context->repository->findArchived($cardId) !== null;
-        $disposition = $archived ? $context->repository->archivedDisposition($cardId) : null;
-        $archivedBy = $archived ? $context->repository->archivedBy($cardId) : null;
-        $named = $archivedBy !== null && !str_starts_with($archivedBy, 'standing:');
-        if ($openRunId !== null && $named && $disposition !== null) {
+        $archivedCard = $context->repository->findArchived($cardId);
+        $archived = $archivedCard !== null;
+        // One snapshot: the disposition and the archiver always come from the same archive.
+        ['disposition' => $disposition, 'archived_by' => $archivedBy] = $archivedCard === null
+            ? ['disposition' => null, 'archived_by' => null]
+            : BoardArchiveSettlement::recordedBy($archivedCard);
+        if ($openRunId !== null && $archivedBy !== null && $disposition !== null) {
             return [
                 'code' => self::CARD_ARCHIVED_BY_HUMAN,
                 'owner' => 'agent-loop',
                 'message' => sprintf(
                     'Board card %s was archived as %s by %s while governed Run %s is open: the board ends the task. agent-loop '
-                    . 'retires the Run as %s at the next enter, finish, workflow status or pipeline command; no validation, '
+                    . 'retires the Run as %s at the next enter, finish or pipeline stage command; no validation, '
                     . 'review or Learning decision is required.',
                     $cardId->toString(),
                     $disposition->value,
@@ -140,13 +143,15 @@ final readonly class TaskValidity
             return self::disagreement(self::CARD_ARCHIVED_UNATTRIBUTED, sprintf(
                 'Board card %s is archived %s while governed Run %s is open. agent-loop ends a Run on the board\'s word only '
                 . 'when a named human archived the card with a disposition, so it prepares, continues and closes nothing '
-                . 'for the task until a human decides: restore the card to continue (%s), close the Run as completed on the '
-                . 'board\'s word (%s), or %s',
+                . 'for the task until a human decides: restore the card to continue (%s), %sor %s',
                 $cardId->toString(),
                 $disposition === null ? 'without a disposition' : 'as ' . $disposition->value . ' without the name of the human who archived it',
                 $openRunId,
                 self::restoreCommand($cardId->toString(), $boardSelector),
-                self::boardCompletedCommand($taskId, $openRunId),
+                // Only a completed archive can close the Run on the board's word; the retirement refuses any other.
+                $disposition === ArchiveDisposition::COMPLETED
+                    ? 'close the Run as completed on the board\'s word (' . self::boardCompletedCommand($taskId, $openRunId) . '), '
+                    : '',
                 self::giveUp($taskId, $openRunId, $contract->revision, $contract->status),
             ));
         }

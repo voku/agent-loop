@@ -768,8 +768,9 @@ final readonly class HostFrontDoorCommand
         if ($workspace === null) {
             return $this->finishTask($taskId, $tokens, $format, $options, $showDecisionPresentation);
         }
-        // A closed Run is final (#1237): a repeated finish reports it without observing any workspace.
-        if (ClosedRunRecord::find($this->rootPath, $taskId->value) !== null) {
+        // A closed Run is final (#1237), and so is a retired one (#1406: the board may just have ended it): finish
+        // reports it without observing any workspace.
+        if (ClosedRunRecord::find($this->rootPath, $taskId->value) !== null || $this->currentRunIsRetired($taskId->value)) {
             return $this->finishTask($taskId, $tokens, $format, $options, $showDecisionPresentation);
         }
         // #1487: finish observes the reviewed content in a registered worktree instead of the owner checkout,
@@ -781,6 +782,13 @@ final readonly class HostFrontDoorCommand
             $workspace,
             fn (): int => $this->finishTask($taskId, $tokens, $format, $options, $showDecisionPresentation),
         );
+    }
+
+    private function currentRunIsRetired(string $taskId): bool
+    {
+        $run = (new GovernedRunStore($this->rootPath))->find($taskId);
+
+        return $run !== null && (new RunRetirementStore($this->rootPath))->find($taskId)?->runId === $run->runId;
     }
 
     /**
