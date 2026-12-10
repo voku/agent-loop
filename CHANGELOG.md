@@ -29,6 +29,10 @@
 
 - Decision guidance (the `agent-loop-workflow` skill, the managed `AGENTS.md` router and `docs/workflow/humans.md`): an agent presents a decision's choices by label and effect and leaves their commands out of the message unless the developer asks. The developer answers in chat; the agent runs the chosen command itself with `--by <developer>` and, where accepted, `--recorded-by <agent>`, and never asks them to type, paste or `!`-prefix a command, which a remote or phone session cannot run. The answer binds only the decision it was given for: when the owner refuses because the decision changed or the actor lacks authority, the agent presents the current decision instead; human content a command needs (an answer text or a reason) is asked of the developer, never written for them, and only a mechanical invocation error on the unchanged decision is corrected without asking again. The interview-waiver step no longer forbids running a waiver the developer chose. The CLI text and the JSON card still carry every choice's command, unchanged.
 
+### Dependencies
+
+- Require `voku/agent-kanban ^0.5.2` (locked 0.5.2), for `Archived by` behind the named board archive (#1406). voku/agent-ui already allows `^0.4.9 || ^0.5.0`.
+
 ## [0.21.25] - 2026-12-09
 
 ### Added
