@@ -38,7 +38,7 @@
 
 ### Dependencies
 
-- Require `voku/agent-kanban ^0.5.2` (locked 0.5.2), for `Archived by` behind the named board archive (#1406). voku/agent-ui already allows `^0.4.9 || ^0.5.0`.
+- Require `voku/agent-kanban ^0.5.3` (locked 0.5.3), for `Archived by` behind the named board archive and `Moved by`/`Moved from` behind the board pause (#1406). voku/agent-ui already allows `^0.4.9 || ^0.5.0`.
 
 ## [0.21.25] - 2026-12-09
 
