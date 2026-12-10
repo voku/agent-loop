@@ -1,5 +1,14 @@
 ## [Unreleased]
 
+### Fixed
+
+- `workflow status <task-id> --format=json` and `workflow status --all --format=json` no longer crash on an argument that is not valid UTF-8 (#1406). The JSON error object echoes the refused argument, and `json_encode` threw on its invalid bytes, so the command ended in a PHP fatal error with exit 255 instead of `status: error` and exit 1. Invalid bytes now become U+FFFD in `task_id` and `error`. Text output was not affected.
+
+### Documentation
+
+- `docs/workflow/lifecycle.md` now describes the two closed-Run cases that name no close: an archive that already holds a card with the same id, and a board that refuses the way to the completed state (no permitted transition path, or a verifier refusal on the way) (#1406).
+- Correction to the 0.21.10 upgrade note on linked Kanban cards (#1406). It named only a closed task's card in `VERIFY` on a board with an archive. Since 0.21.10, a closed task's card still in `BACKLOG` or `READY` on a board with the default lanes and transitions is reported as `board.active_after_run_complete` as well, and `workflow status`/`finish` name the close that reconciles it. The released section is unchanged.
+
 ## [0.21.27] - 2026-12-10
 
 ### Fixed

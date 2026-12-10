@@ -18,6 +18,12 @@ use voku\AgentLoop\Run\RunPolicyEvaluator;
 /** Read-only lifecycle view built from package-owned artifacts. */
 final readonly class WorkflowStatusCommand
 {
+    /**
+     * The error object echoes the arguments it refuses, which need not be valid UTF-8: their invalid bytes become
+     * U+FFFD instead of an uncaught JsonException (exit 255, #1406).
+     */
+    private const int ERROR_JSON_FLAGS = JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE | JSON_INVALID_UTF8_SUBSTITUTE | JSON_THROW_ON_ERROR;
+
     public function __construct(private string $rootPath)
     {
     }
@@ -82,7 +88,7 @@ final readonly class WorkflowStatusCommand
                     'task_id' => $taskIdVal,
                     'status' => 'error',
                     'error' => $exception->getMessage(),
-                ], JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE | JSON_THROW_ON_ERROR) . "\n";
+                ], self::ERROR_JSON_FLAGS) . "\n";
 
                 return 1;
             }
@@ -125,7 +131,7 @@ final readonly class WorkflowStatusCommand
                     'scope' => 'project',
                     'status' => 'error',
                     'error' => $exception->getMessage(),
-                ], JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE | JSON_THROW_ON_ERROR) . "\n";
+                ], self::ERROR_JSON_FLAGS) . "\n";
 
                 return 1;
             }

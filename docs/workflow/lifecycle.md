@@ -599,6 +599,20 @@ authority: the card reflects progress, it neither proves it nor grants approval.
   `workflow close` as the repair only for a Run that close reconciles, one with
   a persisted close receipt and Learning decision, and a card nobody holds; for
   a held card it names the holder's release first.
+- Two closed-Run cases name no close, because close would fail the same way
+  every time:
+  - The board archives completed cards, has no `DONE` lane, and its archive
+    already holds a card with the same id. The card stays where it is, and a
+    human decides which card file is the real one. `workflow close` warns
+    without a repair command; `board.active_after_run_complete` says the same.
+    This holds whoever holds the card.
+  - For a card nobody holds, the board refuses the way to its completed state:
+    no permitted transition path leads there, or agent-kanban's verifier
+    refuses the card in a lane on the way, for a reason other than the task
+    brief close fills in (for example a field the lane requires).
+    `board.active_after_run_complete` names the refusal. Once the card or the
+    board no longer refuses, `workflow close` moves it on; otherwise a human
+    completes it through agent-kanban.
 
 Three identities stay apart. The Contract's approver authorises the work.
 `agent-loop` moves the card and is the actor of those moves. The executing

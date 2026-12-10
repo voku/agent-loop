@@ -243,6 +243,8 @@ final class WorkflowStatusAllCommandTest extends TestCase
     {
         yield 'expect' => [['--all', '--expect', 'complete', '--format=json'], 'cannot be combined with --all'];
         yield 'unknown option' => [['--all', '--workspace', '/tmp', '--format=json'], 'Unknown option: --workspace'];
+        // An argument that is not valid UTF-8 still gets the JSON error object, not an uncaught JsonException (#1406).
+        yield 'option that is not UTF-8' => [['--all', "--x\xff", '--format=json'], "Unknown option: --x\u{FFFD}"];
     }
 
     /** @param list<string> $args */
