@@ -12,6 +12,7 @@ use voku\AgentKanban\Domain\ArchiveDisposition;
 use voku\AgentKanban\Domain\Card;
 use voku\AgentKanban\Domain\CardCollection;
 use voku\AgentKanban\Domain\CardId;
+use voku\AgentKanban\Domain\CardRestore;
 use voku\AgentKanban\Domain\CardRevision;
 use voku\AgentKanban\Domain\Lane;
 use voku\AgentKanban\Exception\AgentKanbanException;
@@ -201,9 +202,13 @@ final readonly class KanbanLaneSynchronizer
      * in its completed lane, or archived, is left alone. Nothing here can change the closed Run; a
      * refusal names an executable repair command, or none when only a human can resolve it.
      *
+     * A card a named human restored from the archive after this close ({@see self::restoredAfterClose()}) is a human
+     * decision (#1406): it is left where it is, with a warning and no repair.
+     *
      * @param string|null $executingActor as for {@see self::synchronizeWorkStart()}
+     * @param string|null $closedAt the closed Run's close time, its receipt's `verified_at`
      */
-    public function synchronizeCompletion(TaskContract $contract, ?string $executingActor = null): ?KanbanLaneSyncResult
+    public function synchronizeCompletion(TaskContract $contract, ?string $executingActor = null, ?string $closedAt = null): ?KanbanLaneSyncResult
     {
         $cardId = CardId::tryFromString($contract->taskId);
         if ($cardId === null) {
@@ -216,6 +221,22 @@ final readonly class KanbanLaneSynchronizer
         }
 
         $card = $context->repository->load($cardId);
+        $restored = $closedAt === null ? null : self::restoredAfterClose($card, $closedAt);
+        if ($restored !== null) {
+            return new KanbanLaneSyncResult(
+                taskId: $contract->taskId,
+                previousLane: $card->lane->toString(),
+                currentLane: $card->lane->toString(),
+                mutated: false,
+                warning: sprintf(
+                    'Card %s was restored from the archive by %s at %s, after this Run closed; agent-loop leaves it where it is.',
+                    $cardId,
+                    $restored['by'],
+                    $restored['at'],
+                ),
+                newRevision: $card->revision->toString(),
+            );
+        }
         $start = $card;
         $currentLane = $card->lane;
         $retry = sprintf('agent-loop workflow close %s --status done', $contract->taskId);
@@ -456,6 +477,28 @@ final readonly class KanbanLaneSynchronizer
         $path = $active === null ? null : self::findTransitionPath(new TransitionPolicy($config), $card->lane, $active);
 
         return $path[0] ?? null;
+    }
+
+    /**
+     * Who restored the card from the archive, and when, if a named human did so after the closed Run's close
+     * (`$closedAt`, its receipt's `verified_at`) (#1406, decision (A)): agent-kanban's `Restored by` and
+     * `Restored at`. An unnamed restore, one by agent-loop's own or a reserved `standing:` actor (as
+     * {@see BoardRunSync::humanMover()} reads a move), one without a readable time, or one not later than the close
+     * (left over by a crash of that close) is no such decision. A later Run's archive removes both fields.
+     *
+     * @return array{by: string, at: string}|null
+     */
+    public static function restoredAfterClose(Card $card, string $closedAt): ?array
+    {
+        $by = CardRestore::restoredBy($card);
+        $at = CardRestore::restoredAt($card);
+        if ($by === null || $by === self::ACTOR || str_starts_with($by, 'standing:') || $at === null) {
+            return null;
+        }
+        // The receipt writes verified_at as DATE_ATOM; any other value names no close to compare with.
+        $closed = DateTimeImmutable::createFromFormat(DATE_ATOM, $closedAt);
+
+        return $closed !== false && $at > $closed ? ['by' => $by, 'at' => $at->format(DATE_ATOM)] : null;
     }
 
     /**

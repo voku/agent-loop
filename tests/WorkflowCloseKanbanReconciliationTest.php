@@ -491,6 +491,106 @@ final class WorkflowCloseKanbanReconciliationTest extends TestCase
         yield 'malformed card file' => ['card', 'Card is missing required field "Lane"'];
     }
 
+    /**
+     * Decision (A) and NG-8 (i) on #1406: a named human brought the archived card of a closed Run back after that
+     * close, for example to finish the other items of a multi-item card. The closed Run leaves it alone: status names
+     * no close, and neither workflow close nor finish archives it again. The receipt stays as it was.
+     */
+    public function testACardANamedHumanRestoredAfterTheCloseIsLeftAlone(): void
+    {
+        self::assertSame(0, $this->frontDoor('enter'), 'enter');
+        $this->finish();
+        $receipt = $this->receiptBytes();
+        sleep(1); // agent-kanban records the restore to the second; the close is a second older
+        $this->restore(['--by=maria']);
+
+        $manifest = $this->statusPayload()['manifest'];
+        self::assertSame('complete', $manifest['state']);
+        self::assertSame([], $manifest['disagreements'], 'a restore after the close is no drift');
+        self::assertSame('none', $manifest['next_action']);
+        self::assertSame('maria', $manifest['references']['board']['restored_by'] ?? null);
+        self::assertIsString($manifest['references']['board']['restored_at'] ?? null);
+
+        [$exit, $payload] = $this->closeJson();
+
+        self::assertSame(0, $exit, json_encode($payload, JSON_THROW_ON_ERROR));
+        self::assertSame('already_closed', $payload['status']);
+        self::assertFalse($payload['board']['archived']);
+        self::assertFalse($payload['board']['mutated']);
+        self::assertNull($payload['board']['repair_action']);
+        self::assertStringContainsString('maria', (string) $payload['board']['warning']);
+        self::assertSame('none', $payload['next_action']);
+        self::assertFileExists($this->cardPath());
+        self::assertFileDoesNotExist($this->archivePath());
+
+        $this->frontDoor('finish');
+        self::assertFileExists($this->cardPath(), 'finish on the closed Run closes nothing and leaves the card too');
+        self::assertFileDoesNotExist($this->archivePath());
+        self::assertSame($receipt, $this->receiptBytes(), 'the closed Run is not changed');
+    }
+
+    /**
+     * An unnamed restore, or a named one that is not later than the close (left over by a crash of that close), is
+     * no human decision Loop can see: the close is named and archives the card as before.
+     */
+    #[DataProvider('restoresThatAreNoDecision')]
+    public function testARestoreThatIsNoLaterNamedDecisionIsReconciledByTheClose(string $by, ?int $restoredSecondsAfterClose): void
+    {
+        self::assertSame(0, $this->frontDoor('enter'), 'enter');
+        $this->finish();
+        $this->restore($by === '' ? [] : ['--by=' . $by]);
+        if ($restoredSecondsAfterClose !== null) {
+            $this->rewriteRestoredAt($restoredSecondsAfterClose);
+        }
+
+        self::assertSame('agent-loop workflow close KAN-1406 --status done', $this->activeAfterRunComplete()['repair_action'] ?? null);
+        [$exit, $payload] = $this->closeJson();
+
+        self::assertSame(0, $exit, json_encode($payload, JSON_THROW_ON_ERROR));
+        self::assertTrue($payload['board']['archived']);
+        self::assertFileDoesNotExist($this->cardPath());
+        self::assertStringNotContainsString('Restored', (string) file_get_contents($this->archivePath()));
+    }
+
+    /** @return iterable<string, array{string, int|null}> */
+    public static function restoresThatAreNoDecision(): iterable
+    {
+        yield 'unnamed restore' => ['', null];
+        yield 'named, before the close' => ['maria', -60];
+        yield 'named, in the second of the close' => ['maria', 0];
+        yield "agent-loop's own restore, after the close" => ['agent-loop', 60];
+        yield 'a standing: restore, after the close' => ['standing:nightly', 60];
+    }
+
+    /**
+     * An old restore never blocks completion: a later Run on the same task, planned and approved anew, archives the
+     * card as usual when it closes, and that archive drops the restore fields.
+     */
+    public function testALaterRunArchivesACardANamedHumanRestored(): void
+    {
+        self::assertSame(0, $this->frontDoor('enter'), 'enter');
+        $this->finish();
+        sleep(1);
+        $this->restore(['--by=maria']);
+        self::assertSame([], $this->statusPayload()['manifest']['disagreements']);
+
+        self::assertSame(0, $this->dispatch([
+            'agent-loop', 'workflow', 'plan', self::TASK, '--by', 'lars', '--supersede',
+            '--file', 'src/Greeter.php',
+            '--goal', 'Finish the next item of the restored card.',
+            '--validation', 'php -l src/Greeter.php',
+        ]), 'plan the next item');
+        self::assertSame(0, $this->dispatch(['agent-loop', 'workflow', 'approve', self::TASK, '--revision', '2', '--by', 'lars']), 'approve');
+        self::assertSame(0, $this->frontDoor('enter'), 'enter the next Run');
+        $this->writeImplementation('Hi ');
+        $this->finish();
+
+        self::assertFileDoesNotExist($this->cardPath());
+        $archived = (string) file_get_contents($this->archivePath());
+        self::assertStringContainsString('completed', $archived);
+        self::assertStringNotContainsString('Restored', $archived);
+    }
+
     /** No Run closed, no archive: a refused close (nothing validated or reviewed yet) leaves the card alone. */
     public function testAnUnclosedRunNeverArchivesTheCard(): void
     {
@@ -528,6 +628,25 @@ final class WorkflowCloseKanbanReconciliationTest extends TestCase
     {
         $content = (string) file_get_contents($this->cardPath());
         file_put_contents($this->cardPath(), (string) preg_replace('/^- \*\*Lane:\*\* \S+$/m', '- **Lane:** ' . $lane, $content));
+    }
+
+    /** @param list<string> $options */
+    private function restore(array $options = []): void
+    {
+        self::assertSame(0, $this->dispatch(['agent-loop', 'board', 'card', 'restore', self::TASK, ...$options]), 'card restore');
+        self::assertFileExists($this->cardPath());
+    }
+
+    /** Sets the card's `Restored at` relative to the closed Run's `verified_at`. */
+    private function rewriteRestoredAt(int $secondsAfterClose): void
+    {
+        $receipt = (new RunVerificationReceiptStore($this->root))->find(self::TASK);
+        self::assertNotNull($receipt);
+        $at = (new \DateTimeImmutable($receipt->verifiedAt))->modify(sprintf('%+d seconds', $secondsAfterClose))->format(DATE_ATOM);
+        $content = (string) file_get_contents($this->cardPath());
+        $rewritten = (string) preg_replace('/^- \*\*Restored at:\*\* .+$/m', '- **Restored at:** ' . $at, $content, -1, $count);
+        self::assertSame(1, $count, 'the named restore recorded its time');
+        file_put_contents($this->cardPath(), $rewritten);
     }
 
     private function receiptBytes(): string

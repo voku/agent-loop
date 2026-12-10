@@ -251,11 +251,12 @@ final readonly class WorkflowCloseCommand
      */
     private function reconcileBoard(GovernedRun $run, TaskContract $contract): ?KanbanLaneSyncResult
     {
-        if (ClosedRunRecord::forRun($this->rootPath, $run, $contract, $this->sessionForRun($run)) === null) {
+        $closed = ClosedRunRecord::forRun($this->rootPath, $run, $contract, $this->sessionForRun($run));
+        if ($closed === null) {
             return null;
         }
         try {
-            return (new KanbanLaneSynchronizer($this->rootPath))->synchronizeCompletion($contract);
+            return (new KanbanLaneSynchronizer($this->rootPath))->synchronizeCompletion($contract, closedAt: $closed->receipt->verifiedAt);
         } catch (Throwable $exception) {
             return new KanbanLaneSyncResult(
                 taskId: $contract->taskId,
