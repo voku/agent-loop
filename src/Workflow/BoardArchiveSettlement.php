@@ -9,7 +9,6 @@ use voku\AgentKanban\Domain\ArchiveDisposition;
 use voku\AgentKanban\Domain\Card;
 use voku\AgentKanban\Domain\CardId;
 use voku\AgentKanban\Repository\BoardContextResolver;
-use voku\AgentLoop\ProjectLayout;
 use voku\AgentLoop\Run\GovernedRunStore;
 use voku\AgentLoop\Run\RunRetirement;
 use voku\AgentLoop\Run\RunRetirementStore;
@@ -46,10 +45,10 @@ final readonly class BoardArchiveSettlement
      *
      * @return array{card_id: string, disposition: ArchiveDisposition|null, archived_by: string|null}|null
      */
-    public static function archive(string $rootPath, string $taskId): ?array
+    public static function archive(string $rootPath, string $taskId, ?BoardRootSnapshot $board = null): ?array
     {
         $cardId = CardId::tryFromString($taskId);
-        $boardRoot = (new ProjectLayout($rootPath))->boardRoot();
+        $boardRoot = BoardRootSnapshot::resolve($rootPath, $board);
         $resolver = new BoardContextResolver();
         if ($cardId === null || $resolver->resolveOptional($boardRoot) === null) {
             return null;

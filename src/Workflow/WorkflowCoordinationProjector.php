@@ -92,7 +92,9 @@ final readonly class WorkflowCoordinationProjector
         sort($taskIds, SORT_STRING);
 
         $groups = array_fill_keys(self::GROUPS, []);
-        $decisions = new WorkflowHumanDecisionProjector($this->rootPath, $this->headCommitOnce());
+        // One board-tree walk for every pending decision of this view, not up to three per task (voku/agent-ui#256).
+        // The snapshot lives only for this call: the next view walks again, and no writer receives it.
+        $decisions = new WorkflowHumanDecisionProjector($this->rootPath, $this->headCommitOnce(), new BoardRootSnapshot($this->rootPath));
         foreach ($this->manifests($taskIds) as $taskId => $manifest) {
             // PHP turns a digits-only array key into an int; the task id is always a string (#1406).
             $taskId = (string) $taskId;

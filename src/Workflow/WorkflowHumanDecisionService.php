@@ -41,7 +41,11 @@ final readonly class WorkflowHumanDecisionService
     {
     }
 
-    public function availableActions(string $taskId): WorkflowHumanDecisionProjection
+    /**
+     * @param BoardRootSnapshot|null $board the board root a read-only projection resolved once for all its tasks
+     *        (voku/agent-ui#256); without one, the task-validity check resolves the board root itself
+     */
+    public function availableActions(string $taskId, ?BoardRootSnapshot $board = null): WorkflowHumanDecisionProjection
     {
         $task = new WorkflowTaskId($taskId);
         $contract = (new TaskContractStore($this->rootPath))->find($task->value);
@@ -52,7 +56,7 @@ final readonly class WorkflowHumanDecisionService
             // #1482: while task validity blocks, the candidate is a throwaway step of giving the task up (#1478).
             // Approving it would revive the work the board dropped; only plain rejection, the printed give-up
             // step, stays legal. Whether an action is legal now is checked here, apart from who may act.
-            if ($this->taskValidityRefusal($task->value) !== null) {
+            if ($this->taskValidityRefusal($task->value, $board) !== null) {
                 return new WorkflowHumanDecisionProjection($task->value, [WorkflowHumanDecisionProjection::REJECT_CONTRACT], null);
             }
             // The developer interview round (contract.interview): approval waits for its answers, while
@@ -573,10 +577,10 @@ final readonly class WorkflowHumanDecisionService
      * the projection cannot read. A card that cannot be read blocks with `board.unreadable: <read error>` while the
      * candidate follows an approved revision and no Run is open (fail closed, {@see TaskValidity::candidateGiveUpCode()}).
      */
-    private function taskValidityRefusal(string $taskId): ?string
+    private function taskValidityRefusal(string $taskId, ?BoardRootSnapshot $board = null): ?string
     {
         $contract = (new TaskContractStore($this->rootPath))->find($taskId);
-        $code = $contract === null ? null : TaskValidity::candidateGiveUpCode($this->rootPath, $contract);
+        $code = $contract === null ? null : TaskValidity::candidateGiveUpCode($this->rootPath, $contract, $board);
         if ($code === null || str_starts_with($code, TaskValidity::BOARD_UNREADABLE)) {
             return $code;
         }
