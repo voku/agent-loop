@@ -584,6 +584,12 @@ authority: the card reflects progress, it neither proves it nor grants approval.
   completed state at all, gets the warning only (for a held card it names the
   release and the close that follows): no command is invented that cannot work.
   A held card already in its completed lane is left alone without a warning.
+- A board that cannot be read when a closed Run's card is still active makes
+  the final projection blocked, so `workflow close` still refuses (exit 1),
+  but its error carries the projection's own next step, the agent-kanban
+  error under `board.unreadable` and what to repair, and says that the
+  durable close evidence is unchanged. Once the board reads again, the same
+  close answers `already_closed` and reconciles the card.
 - `workflow status` stays read-only: a completed Run whose default-board card is
   still short of its completed state (in `VERIFY` too where the board has an
   archive) is reported as `board.active_after_run_complete`. It names
