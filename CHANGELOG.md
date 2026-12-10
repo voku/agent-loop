@@ -3,6 +3,12 @@
 ### Fixed
 
 - `workflow close` of a closed Run whose card is still active no longer hides why the board blocks it (#1406). With an unreadable board (an invalid `kanban.config.json` or a card agent-kanban cannot parse), the refusal used to say only `Final Run projection is not complete after close: blocked`. Its text and JSON error now carry the projection's next step, the agent-kanban error under `board.unreadable` and what to repair, and say that the durable close evidence is unchanged. The exit code, the outcome and the receipt stay as they were; once the board is repaired, the same close reconciles the card.
+- `workflow status <task-id> --format=json` and `workflow status --all --format=json` no longer crash on an argument that is not valid UTF-8 (#1406). The JSON error object echoes the refused argument, and `json_encode` threw on its invalid bytes, so the command ended in a PHP fatal error with exit 255 instead of `status: error` and exit 1. Invalid bytes now become U+FFFD in `task_id` and `error`. Text output was not affected.
+
+### Documentation
+
+- `docs/workflow/lifecycle.md` no longer says that an `enter` on an already prepared Run leaves the board alone: since 0.21.26, `enter` and `finish` move a card that waits in `READY` or `BACKLOG` back to the active lane, unless a named human paused the task by moving the card there out of work. It now also describes the two closed-Run cases that name no close: an archive that already holds a card with the same id, and a board that refuses the way to the completed state (no permitted transition path, or a verifier refusal on the way) (#1406).
+- Correction to the 0.21.10 upgrade note on linked Kanban cards (#1406). It named only a closed task's card in `VERIFY` on a board with an archive. Since 0.21.10, a closed task's card still in `BACKLOG` or `READY` on a board with the default lanes and transitions is reported as `board.active_after_run_complete` as well, and `workflow status`/`finish` name the close that reconciles it. The released section is unchanged.
 
 ## [0.21.26] - 2026-12-10
 

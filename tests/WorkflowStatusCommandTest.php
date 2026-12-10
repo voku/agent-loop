@@ -94,6 +94,18 @@ final class WorkflowStatusCommandTest extends TestCase
         self::assertSame('ABC-123', $status['manifest']['task_id'] ?? null);
     }
 
+    public function testATaskIdThatIsNotUtf8GetsTheJsonErrorObject(): void
+    {
+        // Before #1406's fix the error path's json_encode threw, so the CLI ended in a PHP fatal with exit 255.
+        [$exit, $output] = $this->statusOf("ABC-\xff", ['--format=json']);
+        $status = json_decode($output, true, 512, JSON_THROW_ON_ERROR);
+
+        self::assertSame(1, $exit);
+        self::assertSame(['workflow status', 'error'], [$status['command'] ?? null, $status['status'] ?? null]);
+        self::assertSame("ABC-\u{FFFD}", $status['task_id'] ?? null);
+        self::assertStringContainsString('Invalid workflow task id', (string) ($status['error'] ?? ''));
+    }
+
     public function testExpectedStateMakesIncompleteHostDogfoodFailExecutable(): void
     {
         [$failedExit, $failedOutput] = $this->statusOf(
@@ -333,8 +345,11 @@ final class WorkflowStatusCommandTest extends TestCase
     private function statusOf(string $taskId, array $options = []): array
     {
         ob_start();
-        $exit = (new WorkflowStatusCommand($this->root))->run([$taskId, ...$options]);
-        $out = (string) ob_get_clean();
+        try {
+            $exit = (new WorkflowStatusCommand($this->root))->run([$taskId, ...$options]);
+        } finally {
+            $out = (string) ob_get_clean();
+        }
 
         return [$exit, $out];
     }
