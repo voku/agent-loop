@@ -314,8 +314,8 @@ final readonly class HostFrontDoorCommand
         }
 
         [$taskId, $tokens, $format, $maxLines, $maxBytes] = $this->enterArguments($args);
-        // The board wins (#1406): a named human's archive ends the open Run before anything else reads it.
-        (new BoardArchiveSettlement($this->rootPath))->settle($taskId->value);
+        // The board wins (#1406): the board and the open Run are brought in step before anything else reads them.
+        (new BoardRunSync($this->rootPath))->beforeCommand($taskId->value);
 
         $manifest = $this->withRemoteTaskValidity((new RunManifestProjector($this->rootPath))->project($taskId->value));
         $preparationFailure = null;
@@ -762,8 +762,8 @@ final readonly class HostFrontDoorCommand
         }
 
         [$taskId, $tokens, $format, $options] = $this->finishArguments($args);
-        // The board wins (#1406): a named human's archive ends the open Run before anything else reads it.
-        (new BoardArchiveSettlement($this->rootPath))->settle($taskId->value);
+        // The board wins (#1406): the board and the open Run are brought in step before anything else reads them.
+        (new BoardRunSync($this->rootPath))->beforeCommand($taskId->value);
         $workspace = OptionTokens::value($tokens, 'workspace');
         if ($workspace === null) {
             return $this->finishTask($taskId, $tokens, $format, $options, $showDecisionPresentation);

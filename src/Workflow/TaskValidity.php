@@ -6,8 +6,11 @@ namespace voku\AgentLoop\Workflow;
 
 use RuntimeException;
 use Throwable;
+use voku\AgentKanban\Config\BoardConfig;
 use voku\AgentKanban\Domain\ArchiveDisposition;
+use voku\AgentKanban\Domain\Card;
 use voku\AgentKanban\Domain\CardId;
+use voku\AgentKanban\Domain\CardMove;
 use voku\AgentKanban\ExternalIssue\CardIssueObserver;
 use voku\AgentKanban\ExternalIssue\ExternalIssueProvider;
 use voku\AgentKanban\ExternalIssue\ExternalIssueStatus;
@@ -65,8 +68,14 @@ final readonly class TaskValidity
      */
     public const string CARD_ARCHIVED_BY_HUMAN = 'board.task_card_archived_by_human';
 
+    /**
+     * A named human moved the linked card out of work back to a lane where work waits (READY, BACKLOG) while the
+     * task's governed Run is open (#1406): the board paused the task. Loop does not move it back; a human decides.
+     */
+    public const string CARD_PAUSED = 'board.task_card_paused';
+
     /** Every code that stops enter and finish at a human decision. */
-    public const array CODES = [self::CARD_DROPPED, self::CARD_MISSING, self::CARD_ARCHIVED_UNATTRIBUTED, self::ISSUE_INACTIVE_REMOTELY, self::ISSUE_PROVIDER_FAILED];
+    public const array CODES = [self::CARD_DROPPED, self::CARD_MISSING, self::CARD_ARCHIVED_UNATTRIBUTED, self::CARD_PAUSED, self::ISSUE_INACTIVE_REMOTELY, self::ISSUE_PROVIDER_FAILED];
 
     /**
      * @param ExternalIssueProvider $provider agent-kanban's CardIssueObserver asks a provider that implements
@@ -264,6 +273,42 @@ final readonly class TaskValidity
     }
 
     /**
+     * The decision for a card a named human paused (#1406): moved out of work back to a lane where work waits while
+     * the Run is open. Continuing moves the card on in the human's name; agent-loop then takes it to the active lane.
+     *
+     * @return array{code: string, owner: string, message: string}
+     */
+    public static function pausedCard(Card $card, BoardConfig $config, string $pausedBy, string $boardSelector, string $openRunId, TaskContract $contract): array
+    {
+        $resume = self::resumeCommand($card, $config, $boardSelector);
+
+        return self::disagreement(self::CARD_PAUSED, sprintf(
+            'Board card %s was moved from %s to %s by %s while governed Run %s is open: the board paused the task. '
+            . 'agent-loop moves the card back for nobody and prepares, continues and closes nothing for the task until '
+            . 'a human decides: %s, or %s',
+            $card->id->toString(),
+            CardMove::movedFrom($card)?->toString() ?? 'a lane of work',
+            $card->lane->toString(),
+            InitConfigLoader::untrustedValue($pausedBy),
+            $openRunId,
+            $resume === null
+                ? 'the board permits no move toward its active lane, so continuing needs the board changed first'
+                : 'move the card on to continue (' . $resume . ')',
+            self::giveUp($contract->taskId, $openRunId, $contract->revision, $contract->status),
+        ));
+    }
+
+    /** The move that continues a paused card, in a named human's name, or null when the board permits none. */
+    public static function resumeCommand(Card $card, BoardConfig $config, string $boardSelector): ?string
+    {
+        $lane = KanbanLaneSynchronizer::resumeLane($config, $card);
+
+        return $lane === null
+            ? null
+            : 'agent-loop board card move ' . $card->id->toString() . ' --to=' . $lane->toString() . ' --actor=<named-human>' . $boardSelector;
+    }
+
+    /**
      * The retirement that closes that exact Run as completed on the board's word (#1406); executable as printed once
      * its placeholders are filled, and refused unless the card is archived as completed.
      */
@@ -389,19 +434,26 @@ final readonly class TaskValidity
     public static function candidateGiveUpCode(string $rootPath, TaskContract $contract): ?string
     {
         $archive = null;
+        $pausedBy = null;
         try {
             $code = self::unlistedCardCode($rootPath, $contract->taskId);
             // Who archived the card, and how, decides the code while a Run is open (#1406).
             $archive = $code === self::CARD_MISSING ? null : BoardArchiveSettlement::archive($rootPath, $contract->taskId);
+            $listed = $code === null && $archive === null ? BoardRunSync::listedCard($rootPath, $contract->taskId) : null;
+            $pausedBy = $listed === null ? null : BoardRunSync::pausedBy($listed['card']);
         } catch (Throwable $exception) {
             $code = self::BOARD_UNREADABLE . ': ' . $exception->getMessage();
         }
-        if ($code === null && $archive === null) {
+        if ($code === null && $archive === null && $pausedBy === null) {
             return null;
         }
         $asked = self::askedWithOpenRun($rootPath, $contract, (new GovernedRunStore($rootPath))->find($contract->taskId));
         if ($asked === null) {
             return null;
+        }
+        if ($pausedBy !== null) {
+            // A card a named human moved out of work pauses only a Run that is open (#1406).
+            return $asked ? self::CARD_PAUSED : null;
         }
         if ($asked && $archive !== null && $archive['disposition'] !== null && $archive['archived_by'] !== null) {
             return self::CARD_ARCHIVED_BY_HUMAN;
@@ -436,6 +488,15 @@ final readonly class TaskValidity
             ));
         }
 
+        if ($code === self::CARD_PAUSED) {
+            throw new RuntimeException(sprintf(
+                '%s refused (%s): a named human moved the board card of %s out of work, which pauses the task; nothing was written. Move the card on to continue, or give the task up as agent-loop workflow status %s names.',
+                $action,
+                $code,
+                $contract->taskId,
+                $contract->taskId,
+            ));
+        }
         if ($code === self::CARD_ARCHIVED_BY_HUMAN) {
             throw new RuntimeException(sprintf(
                 '%s refused (%s): a named human archived the board card of %s, which ends the task; nothing was written. agent-loop finish %s retires the Run as the board decided.',

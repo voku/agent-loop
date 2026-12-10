@@ -289,7 +289,7 @@ final class LifecycleRunRevisionMatrixTest extends TestCase
             'prepares' => self::assertTrue($run === null && $after !== null, $label . ': a Run is prepared'),
             'keeps' => self::assertTrue($run !== null && $after === $run, $label . ': the Run is kept'),
             'replaces' => self::assertTrue($run !== null && $after !== null && $after !== $run && $current->contractRevision === $fixture->contract()->revision, $label . ': a Run for the current revision replaces the ended one'),
-            'unchanged' => self::assertSame($before, $this->withoutDerivedMap($fixture->snapshot()), $label . ': enter writes nothing'),
+            'unchanged' => $this->assertOnlyAWaitingCardMovedToWork($fixture, $before, $label . ': enter writes nothing'),
             default => self::fail('Unknown enter expectation ' . $enter[2]),
         };
         if ($enter[2] === 'keeps' && str_contains($cell, 'Session done')) {
@@ -328,7 +328,25 @@ final class LifecycleRunRevisionMatrixTest extends TestCase
             return;
         }
         // Finish on a complete Run reconciles discovery, which may rebuild the derived map index; nothing else changes.
-        self::assertSame($before, $this->withoutDerivedMap($fixture->snapshot()), $label . ': finish writes nothing');
+        $this->assertOnlyAWaitingCardMovedToWork($fixture, $before, $label . ': finish writes nothing');
+    }
+
+    /**
+     * Nothing changed, except that the card of an open Run that waited in READY moved to the active lane: every Loop
+     * command takes it there (#1406).
+     *
+     * @param array<string, string> $before
+     */
+    private function assertOnlyAWaitingCardMovedToWork(LifecycleCellFixture $fixture, array $before, string $label): void
+    {
+        $after = $this->withoutDerivedMap($fixture->snapshot());
+        $card = '.agent-loop/todo/cards/' . self::TASK . '.md';
+        if (($before[$card] ?? null) !== ($after[$card] ?? null)) {
+            self::assertNotNull(TaskValidity::openRunId($fixture->root, self::TASK), $label . ': only the card of an open Run moves');
+            self::assertStringContainsString('- **Lane:** DOING', (string) file_get_contents($fixture->root . '/' . $card), $label);
+            unset($before[$card], $after[$card]);
+        }
+        self::assertSame($before, $after, $label);
     }
 
     /**

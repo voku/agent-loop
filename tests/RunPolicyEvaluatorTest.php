@@ -492,6 +492,37 @@ final class RunPolicyEvaluatorTest extends TestCase
         self::assertSame([$digest], $blocked->blockers);
     }
 
+    /** A closed Run's board disagreement that names its repair routes to that command, not to prose (#1406). */
+    public function testAClosedRunsBoardRepairInvocationBecomesTheNextCommand(): void
+    {
+        $references = $this->references(
+            contract: 'approved',
+            approval: 'current',
+            session: 'done',
+            recall: 'compiled',
+            executionContract: 'not_required',
+            verification: 'passed',
+            review: 'ok',
+            learning: 'decided',
+        );
+        $references['closure'] = ['owner' => 'agent-loop', 'state' => 'closed'];
+        $repair = ['executable' => 'agent-loop', 'arguments' => ['workflow', 'close', 'ABC-123', '--status', 'done'], 'template' => false];
+        $board = [
+            'code' => 'board.active_after_run_complete',
+            'owner' => 'agent-kanban',
+            'message' => 'Card is still in DOING.',
+            'repair_action' => 'agent-loop workflow close ABC-123 --status done',
+            'repair_invocation' => $repair,
+        ];
+
+        $evaluation = (new RunPolicyEvaluator())->evaluate('ABC-123', 'governed', $references, [$board]);
+
+        self::assertSame('complete', $evaluation->state);
+        self::assertSame('command', $evaluation->nextActionKind);
+        self::assertSame('agent-loop workflow close ABC-123 --status done', $evaluation->nextAction);
+        self::assertSame($repair, $evaluation->nextActionInvocation?->toArray());
+    }
+
     public function testDisagreementFailsClosedWithTheSameObservableBlocker(): void
     {
         $disagreement = [

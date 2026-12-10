@@ -15,6 +15,12 @@ use voku\AgentLoop\Workflow\TaskValidity;
  */
 final readonly class RunPolicyEvaluator
 {
+    /**
+     * Board drift that never blocks the Run: the card lags behind it. Loop moves such a card itself at the next
+     * command where it can (#1406).
+     */
+    private const array BOARD_DRIFT_CODES = ['board.active_after_run_complete', 'board.backlog_with_governed_run', 'board.ready_with_governed_run'];
+
     public function evaluateManifest(RunManifest $manifest): RunPolicyEvaluation
     {
         return $this->evaluate(
@@ -71,7 +77,7 @@ final readonly class RunPolicyEvaluator
         }
         $blockingDisagreements = array_values(array_filter(
             $disagreements,
-            static fn (array $d): bool => !in_array($d['code'], ['board.active_after_run_complete', 'board.backlog_with_governed_run'], true),
+            static fn (array $d): bool => !in_array($d['code'], self::BOARD_DRIFT_CODES, true),
         ));
         if ($blockingDisagreements !== []) {
             return 'blocked';
@@ -132,7 +138,7 @@ final readonly class RunPolicyEvaluator
     {
         $blockingDisagreements = array_values(array_filter(
             $disagreements,
-            static fn (array $d): bool => !in_array($d['code'], ['board.active_after_run_complete', 'board.backlog_with_governed_run'], true),
+            static fn (array $d): bool => !in_array($d['code'], self::BOARD_DRIFT_CODES, true),
         ));
         if ($state !== 'incomplete' || $mode !== 'governed' || $blockingDisagreements !== []) {
             return false;
@@ -185,7 +191,7 @@ final readonly class RunPolicyEvaluator
             $disagreements,
             fn (array $disagreement): bool => !in_array(
                 $disagreement['code'],
-                ['board.active_after_run_complete', 'board.backlog_with_governed_run'],
+                self::BOARD_DRIFT_CODES,
                 true,
             )
                 && !$this->isPendingSupersession($disagreement, $references)
@@ -757,12 +763,18 @@ final readonly class RunPolicyEvaluator
 
     /**
      * @param list<array{code: string, owner: string, message: string, repair_action?: string, repair_invocation?: array{executable: non-empty-string, arguments: list<string>, template: bool}}> $disagreements
-     * @return array{action: string, kind: string, invocation: null}
+     * @return array{action: string, kind: string, invocation: ?RunCommandInvocation}
      */
     private function completedRunStep(array $disagreements): array
     {
         foreach ($disagreements as $disagreement) {
             if ($disagreement['code'] === 'board.active_after_run_complete') {
+                // The owner's own repair, where one exists, is an executable command (#1406).
+                $repair = $disagreement['repair_action'] ?? null;
+                if (is_string($repair) && $repair !== '') {
+                    return $this->classifyAction($repair, $disagreement['repair_invocation'] ?? null);
+                }
+
                 return [
                     'action' => 'reconcile the ' . $disagreement['owner'] . ' task card this completed Run depends on ('
                         . $disagreement['code'] . '): ' . $disagreement['message'],
@@ -848,7 +860,7 @@ final readonly class RunPolicyEvaluator
         }
         $blockingDisagreements = array_values(array_filter(
             $disagreements,
-            static fn (array $d): bool => !in_array($d['code'], ['board.active_after_run_complete', 'board.backlog_with_governed_run'], true),
+            static fn (array $d): bool => !in_array($d['code'], self::BOARD_DRIFT_CODES, true),
         ));
         if ($blockingDisagreements !== []) {
             return $blockingDisagreements;

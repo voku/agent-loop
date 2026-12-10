@@ -642,6 +642,38 @@ archive as soon as it prepares the Run. A card dropped before its Run existed
 prepares no Run: it stays the `board.task_card_dropped` decision. A board that cannot be read settles nothing; the
 manifest reports it as unreadable.
 
+### The board pauses and resumes work
+
+The board also keeps an open Run's card in the right lane (#1406). Loop knows
+who moved a card through agent-kanban: `agent-loop board card move <id>
+--to=<lane> --actor=<name>` records `Moved by` and `Moved from` (agent-kanban
+0.5.3); a move without `--actor` clears both. Loop's own moves name
+`agent-loop`. While the task has an open governed Run of an approved Contract,
+its card can wait in BACKLOG, READY, TODO or PLANNED:
+
+- A card a named human moved there out of work, from DOING, REVIEW or another
+  lane of work, pauses the task. No Loop command moves it back. `enter`,
+  `finish` and the writers stop at the human decision `board.task_card_paused`.
+  `workflow status` shows the board as `paused`, with `paused_by` and
+  `moved_from`. The card offers these choices:
+  - continue, with the printed `agent-loop board card move <id>
+    --to=<active-lane> --actor=<named-human>`;
+  - retire the Run as abandoned;
+  - stop.
+
+  Once the human moves the card on, the task continues its Run where it
+  stopped.
+- Any other waiting card goes back to the active lane at the next `enter` or
+  `finish`, as `enter` does when it prepares a Run. This covers a card moved
+  there without a name, by Loop, or out of BLOCKED or another waiting lane.
+  `workflow status` and `pipeline status` move no card. They report
+  `board.ready_with_governed_run` or `board.backlog_with_governed_run` with
+  `agent-loop enter <task-id>` as the repair. Loop moves nothing once the Run
+  is complete, while someone else's live claim holds the card, or where the
+  board permits no move toward the active lane.
+- A card a named human put in BLOCKED stays there, even when `enter` prepares
+  the Run. Loop moves a card in BLOCKED only when it got there without a name.
+
 ## Validation Evidence
 
 Validation evidence is owned by Session and bound to the current Contract

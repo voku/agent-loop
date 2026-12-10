@@ -11,6 +11,8 @@ use RecursiveDirectoryIterator;
 use RecursiveIteratorIterator;
 use RuntimeException;
 use voku\AgentKanban\Domain\ArchiveDisposition;
+use voku\AgentKanban\Domain\Card;
+use voku\AgentKanban\Domain\CardMove;
 use voku\AgentKanban\ExternalIssue\ExternalIssueProvider;
 use voku\AgentLearning\FindingCreator;
 use voku\AgentLearning\RunLearningDecisionStore;
@@ -28,9 +30,11 @@ use voku\AgentLoop\Tests\Support\ListingOnlyExternalIssueProvider;
 use voku\AgentLoop\Tests\Support\ManualProfileLifecycleFixture;
 use voku\AgentLoop\Tests\Support\RecordingExternalIssueProvider;
 use voku\AgentLoop\Workflow\BoardArchiveSettlement;
+use voku\AgentLoop\Workflow\BoardRunSync;
 use voku\AgentLoop\Workflow\HostFinishFindingIdAdapter;
 use voku\AgentLoop\Workflow\HostFrontDoorApplication;
 use voku\AgentLoop\Workflow\ImplementationSnapshot;
+use voku\AgentLoop\Workflow\KanbanLaneSynchronizer;
 use voku\AgentLoop\Workflow\ReviewAcknowledgementStore;
 use voku\AgentLoop\Workflow\TaskContract;
 use voku\AgentLoop\Workflow\TaskContractStore;
@@ -128,6 +132,7 @@ final class TaskValidityTest extends TestCase
             'governed_run_id' => null,
             'contract_revision' => 1,
             'contract_status' => 'approved',
+            'resume_command' => null,
         ], $decision['subject']['task_validity']);
         self::assertSame(['restore_card', 'supersede', 'stop'], array_column($decision['card']['choices'], 'id'));
         $giveUp = TaskValidity::giveUpCommands(self::TASK, null, 1, 'approved');
@@ -632,6 +637,89 @@ final class TaskValidityTest extends TestCase
         $this->board(['archive', self::TASK, '--disposition=dropped']);
         self::assertSame(1, $this->dispatch($retire), 'the card was dropped, not completed');
         self::assertNull((new RunRetirementStore($this->root))->find(self::TASK));
+    }
+
+    /**
+     * #1406 Run -> board: a card that waits while its Run is open, moved there by nobody in particular, is taken back
+     * to the active lane by enter and finish. workflow status stays read-only and names enter as the repair.
+     */
+    public function testAWaitingCardOfAnOpenRunIsMovedToWorkByEnterAndFinishButNotByStatus(): void
+    {
+        self::assertTrue($this->frontDoor('enter')[1]['mutation_ready']);
+        self::assertSame('DOING', $this->cardLane());
+        $this->board(['move', self::TASK, '--to=BLOCKED']);
+        $this->board(['move', self::TASK, '--to=READY']);
+
+        self::assertSame(0, $this->dispatch(['agent-loop', 'workflow', 'status', self::TASK, '--format=json']));
+        self::assertSame('READY', $this->cardLane(), 'workflow status moves no card');
+        $drift = array_values(array_filter(
+            (new RunManifestProjector($this->root))->project(self::TASK)->disagreements,
+            static fn (array $disagreement): bool => $disagreement['code'] === 'board.ready_with_governed_run',
+        ));
+        self::assertCount(1, $drift);
+        self::assertSame('agent-loop enter ' . self::TASK, $drift[0]['repair_action'] ?? null);
+
+        [, $payload] = $this->frontDoor('finish');
+
+        self::assertSame('DOING', $this->cardLane());
+        self::assertSame(KanbanLaneSynchronizer::ACTOR, CardMove::movedBy($this->card()));
+        self::assertNotContains(TaskValidity::CARD_PAUSED, array_column($payload['blockers'] ?? [], 'code'));
+    }
+
+    /**
+     * #1406: the human wins. A card a named human moved out of work while the Run is open pauses the task: no Loop
+     * command moves it back, each asks the human, and the printed resume command, run in their name, continues it.
+     */
+    public function testACardANamedHumanMovedOutOfWorkPausesTheTaskUntilTheyMoveItOn(): void
+    {
+        self::assertTrue($this->frontDoor('enter')[1]['mutation_ready']);
+        $runId = (new GovernedRunStore($this->root))->find(self::TASK)?->runId;
+        self::assertIsString($runId);
+        $this->allowDoingBackToReady();
+        $this->board(['move', self::TASK, '--to=READY', '--actor=lars']);
+
+        foreach (['finish', 'enter'] as $command) {
+            [$exit, $payload] = $this->frontDoor($command);
+
+            self::assertSame(2, $exit, $command);
+            self::assertSame('READY', $this->cardLane(), $command . ' moves the paused card nowhere');
+            self::assertSame('decision_required', $payload['next_action_kind'], $command);
+            self::assertSame([TaskValidity::CARD_PAUSED], array_column($payload['blockers'], 'code'), $command);
+        }
+        $board = (new RunManifestProjector($this->root))->project(self::TASK)->references['board'];
+        self::assertSame('paused', $board['state']);
+        self::assertSame('lars', $board['paused_by']);
+        self::assertSame('DOING', $board['moved_from']);
+        $resume = 'agent-loop board card move ' . self::TASK . ' --to=DOING --actor=<named-human>';
+        self::assertSame('card_paused', $payload['human_decision']['subject']['task_validity']['reason']);
+        self::assertSame($resume, $payload['human_decision']['subject']['task_validity']['resume_command']);
+        $choices = array_column($payload['human_decision']['card']['choices'], 'command', 'id');
+        self::assertSame(['restore_card', 'retire_run', 'stop'], array_keys($choices));
+        self::assertSame($resume, $choices['restore_card']);
+        self::assertSame(TaskValidity::retireRunCommand(self::TASK, $runId), $choices['retire_run']);
+        self::assertSame(TaskValidity::CARD_PAUSED, TaskValidity::candidateGiveUpCode($this->root, (new TaskContractStore($this->root))->load(self::TASK)), 'writers refuse');
+
+        self::assertSame(0, $this->dispatch(explode(' ', str_replace('<named-human>', 'lars', $resume))));
+        [, $payload] = $this->frontDoor('finish');
+
+        self::assertSame('DOING', $this->cardLane());
+        self::assertSame('lars', CardMove::movedBy($this->card()));
+        self::assertNotContains(TaskValidity::CARD_PAUSED, array_column($payload['blockers'] ?? [], 'code'));
+        self::assertSame($runId, (new GovernedRunStore($this->root))->find(self::TASK)?->runId, 'the task continues its Run');
+    }
+
+    /** A named move out of BLOCKED or out of a waiting lane takes work forward: it pauses nothing. */
+    public function testANamedMoveOutOfBlockedPausesNothing(): void
+    {
+        self::assertTrue($this->frontDoor('enter')[1]['mutation_ready']);
+        $this->board(['move', self::TASK, '--to=BLOCKED', '--actor=lars']);
+        $this->board(['move', self::TASK, '--to=READY', '--actor=lars']);
+        self::assertNull(BoardRunSync::pausedBy($this->card()));
+
+        [, $payload] = $this->frontDoor('finish');
+
+        self::assertSame('DOING', $this->cardLane());
+        self::assertNotContains(TaskValidity::CARD_PAUSED, array_column($payload['blockers'] ?? [], 'code'));
     }
 
     public function testAnActiveCardKeepsTodaysBehaviourAndAProviderIsOnlyAskedByEnterAndFinish(): void
@@ -1882,6 +1970,29 @@ final class TaskValidityTest extends TestCase
             return;
         }
         unlink($this->cardPath());
+    }
+
+    private function card(): Card
+    {
+        $listed = BoardRunSync::listedCard($this->root, self::TASK);
+        self::assertNotNull($listed, 'the card is on its board');
+
+        return $listed['card'];
+    }
+
+    private function cardLane(): string
+    {
+        return $this->card()->lane->toString();
+    }
+
+    /** The fixture board lets DOING go back to READY, so a human can take a card out of work in one move. */
+    private function allowDoingBackToReady(): void
+    {
+        $path = $this->root . '/.agent-loop/todo/kanban.config.json';
+        $config = json_decode((string) file_get_contents($path), true, 512, JSON_THROW_ON_ERROR);
+        self::assertIsArray($config);
+        $config['boards']['main']['transitions']['DOING'][] = 'READY';
+        file_put_contents($path, json_encode($config, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES | JSON_THROW_ON_ERROR) . "\n");
     }
 
     private function cardPath(): string

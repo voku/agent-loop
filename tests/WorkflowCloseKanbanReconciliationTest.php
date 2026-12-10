@@ -13,6 +13,7 @@ use voku\AgentLoop\Run\ClosedRunRecord;
 use voku\AgentLoop\Run\RunVerificationReceiptStore;
 use voku\AgentLoop\Tests\Support\ManualProfileLifecycleFixture;
 use voku\AgentLoop\Workflow\HostFrontDoorCommand;
+use voku\AgentLoop\Workflow\TaskValidity;
 
 /**
  * #1406: the linked card follows the governed lifecycle through the real front doors. enter moves a
@@ -344,6 +345,93 @@ final class WorkflowCloseKanbanReconciliationTest extends TestCase
         self::assertCount(1, $matches);
 
         return $matches[0];
+    }
+
+    /**
+     * A prepared Run whose card went back to READY without a name (another tool, a hand edit): status reports it,
+     * and the enter that report names moves it to DOING although enter prepares nothing (#1406, from GH-1406-lanes).
+     */
+    public function testAReadyCardOfAPreparedRunIsReportedAndStartedByTheNamedEnter(): void
+    {
+        self::assertSame(0, $this->frontDoor('enter'), 'enter');
+        $this->rewriteLane('READY');
+
+        $reported = $this->statusPayload()['manifest']['disagreements'][0] ?? [];
+        self::assertSame('board.ready_with_governed_run', $reported['code'] ?? null);
+        self::assertStringContainsString('KAN-1406 is in READY while', (string) ($reported['message'] ?? ''));
+        self::assertSame('agent-loop enter KAN-1406', $reported['repair_action'] ?? null);
+        self::assertStringContainsString('- **Lane:** READY', (string) file_get_contents($this->cardPath()), 'status moves nothing');
+
+        self::assertSame(0, $this->frontDoor('enter'), 'the named enter');
+
+        self::assertStringContainsString('- **Lane:** DOING', (string) file_get_contents($this->cardPath()));
+        self::assertSame([], $this->statusPayload()['manifest']['disagreements']);
+    }
+
+    /** The named-human counterpart: a card a human moved back to READY by name stays put, and the task pauses. */
+    public function testAReadyCardANamedHumanMovedBackStaysWhereTheyPutIt(): void
+    {
+        self::assertSame(0, $this->frontDoor('enter'), 'enter');
+        // The fixture board lets DOING go back to READY, so a human can take the card out of work in one move.
+        $config = $this->root . '/.agent-loop/todo/kanban.config.json';
+        file_put_contents($config, str_replace('"DOING": [', '"DOING": [' . "\n" . '                "READY",', (string) file_get_contents($config)));
+        self::assertSame(0, $this->dispatch(['agent-loop', 'board', 'card', 'move', self::TASK, '--to=READY', '--actor=lars']));
+        $card = (string) file_get_contents($this->cardPath());
+
+        self::assertSame(2, $this->frontDoor('enter'), 'enter stops at the human decision');
+
+        self::assertSame($card, file_get_contents($this->cardPath()), 'the card stays where the human put it');
+        self::assertSame([TaskValidity::CARD_PAUSED], array_column($this->statusPayload()['manifest']['disagreements'], 'code'));
+    }
+
+    /** enter on a prepared Run moves only a card that waits: a BLOCKED card stays where a human put it (GH-1406-lanes). */
+    public function testAnEnterThatPreparesNothingNeverMovesABlockedCard(): void
+    {
+        self::assertSame(0, $this->frontDoor('enter'), 'enter');
+        $this->rewriteLane('BLOCKED');
+        $card = (string) file_get_contents($this->cardPath());
+
+        self::assertSame(0, $this->frontDoor('enter'), 'enter again');
+
+        self::assertSame($card, file_get_contents($this->cardPath()));
+    }
+
+    /** The first preparation leaves a card a named human blocked in BLOCKED; an unnamed BLOCKED card still starts. */
+    public function testTheFirstPreparationLeavesACardANamedHumanBlocked(): void
+    {
+        self::assertSame(0, $this->dispatch(['agent-loop', 'board', 'card', 'move', self::TASK, '--to=BLOCKED', '--actor=lars']));
+
+        $this->frontDoor('enter');
+
+        self::assertStringContainsString('- **Lane:** BLOCKED', (string) file_get_contents($this->cardPath()));
+        self::assertStringContainsString('- **Moved by:** lars', (string) file_get_contents($this->cardPath()));
+    }
+
+    public function testTheFirstPreparationStartsAnUnnamedBlockedCard(): void
+    {
+        self::assertSame(0, $this->dispatch(['agent-loop', 'board', 'card', 'move', self::TASK, '--to=BLOCKED']));
+
+        self::assertSame(0, $this->frontDoor('enter'), 'enter');
+
+        self::assertStringContainsString('- **Lane:** DOING', (string) file_get_contents($this->cardPath()));
+    }
+
+    /** The next action of a closed Run whose card is still active is the close the board report names, as a command. */
+    public function testTheNextActionOfAClosedRunWithAnActiveCardIsTheNamedClose(): void
+    {
+        self::assertSame(0, $this->frontDoor('enter'), 'enter');
+        $this->finish();
+        rename($this->archivePath(), $this->cardPath());
+        $this->rewriteLane('DOING');
+
+        $manifest = $this->statusPayload()['manifest'];
+
+        self::assertSame('command', $manifest['next_action_kind']);
+        self::assertSame('agent-loop workflow close KAN-1406 --status done', $manifest['next_action']);
+        self::assertEquals(
+            ['executable' => 'agent-loop', 'arguments' => ['workflow', 'close', 'KAN-1406', '--status', 'done'], 'template' => false],
+            $manifest['next_action_invocation'],
+        );
     }
 
     /** No Run closed, no archive: a refused close (nothing validated or reviewed yet) leaves the card alone. */

@@ -439,6 +439,12 @@ final class WorkflowDecisionCardServiceMapTest extends TestCase
                 'board_selector' => '', 'governed_run' => true, 'governed_run_id' => 'run:T-1:0000000000000000',
                 'contract_revision' => 1, 'contract_status' => 'approved',
             ]]],
+            ['human_authority', $gate, ['task_validity' => [
+                'code' => 'board.task_card_paused', 'card_id' => 'T-1', 'reason' => 'card_paused', 'archive_disposition' => null,
+                'board_selector' => '', 'governed_run' => true, 'governed_run_id' => 'run:T-1:0000000000000000',
+                'contract_revision' => 1, 'contract_status' => 'approved',
+                'resume_command' => 'agent-loop board card move T-1 --to=DOING --actor=<named-human>',
+            ]]],
             ...array_map(
                 static fn (string $kind): array => ['execution_attention', $attention, ['attention_kind' => $kind, 'stage_id' => 'build', 'resumes_stage_id' => 'build', 'run_id' => 'run:T-1:0000000000000000']],
                 ['clarification_required', 'review_changes_required', 'runner_failed', 'validation_failed'],

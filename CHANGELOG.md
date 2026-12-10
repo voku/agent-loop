@@ -19,6 +19,14 @@
   - `--disposition=dropped --by=<name>` retires the Run as `abandoned`.
 
   The retirement names the archiver and the card. `workflow status`, `pipeline status` and other read-only projections write nothing and name `finish` as the next command (`board.task_card_archived_by_human`). An archive without a name or without a disposition, while a Run is open, is the human decision `board.task_card_archived_unattributed`. Its card offers restoring the card, closing the Run as `board_completed` (`workflow retire --status board_completed`, offered and accepted only when the card is archived as completed; the retirement records that Loop verified nothing, next to the human's reason), retiring it as abandoned, or stopping. Loop writers refuse while either code stands. This needs agent-kanban 0.5.2 (`Archived by`).
+- The board pauses and resumes an open Run (#1406). The human wins.
+  - A card a named human moves out of work back to a waiting lane (`board card move <id> --to=READY --actor=<name>`, from DOING, REVIEW or another lane of work) pauses the task. It is the human decision `board.task_card_paused`. Its card offers moving the card on in the human's name (the printed resume command), retiring the Run as abandoned, or stopping. No Loop command moves the card back, and Loop writers refuse while the code stands. `workflow status` shows the board as `paused` with `paused_by` and `moved_from`.
+  - Every other card that waits in BACKLOG, READY, TODO or PLANNED while the Run is open and not yet complete is moved to the active lane by the next `enter` or `finish`. This covers an unnamed move, Loop's own move, and a named move out of BLOCKED or another waiting lane. Before, only `enter` moved it, and only while it prepared a Run.
+  - `workflow status` and `pipeline status` move no card. They report the drift as `board.ready_with_governed_run` (new, any waiting lane but BACKLOG, any board topology) or `board.backlog_with_governed_run`, with `agent-loop enter <task-id>` as `repair_action` and `repair_invocation`. The repair is omitted while someone else's live claim holds the card, or where the board permits no move to the active lane.
+  - The next action of a completed Run whose card lags behind (`board.active_after_run_complete`) is the board's own repair command where it names one (`workflow close <task> --status done`), instead of a prose instruction.
+  - The first preparation no longer moves a card a named human put in BLOCKED (`Moved by`); it stays where the human put it. An unnamed BLOCKED card still starts with the Run.
+
+  This needs agent-kanban 0.5.3 (`Moved by`, `Moved from`).
 
 ### Fixed
 
@@ -31,7 +39,7 @@
 
 ### Dependencies
 
-- Require `voku/agent-kanban ^0.5.2` (locked 0.5.2), for `Archived by` behind the named board archive (#1406). voku/agent-ui already allows `^0.4.9 || ^0.5.0`.
+- Require `voku/agent-kanban ^0.5.3` (locked 0.5.3), for `Archived by` behind the named board archive and `Moved by`/`Moved from` behind the board pause (#1406). voku/agent-ui already allows `^0.4.9 || ^0.5.0`.
 
 ## [0.21.25] - 2026-12-09
 
