@@ -14,6 +14,11 @@
   - `finish` reuses a remote `verify` pass instead of executing the command.
 
   The run is read through `gh api` (`GitHubActionsRunSource`); `RemoteValidationRunSource` lets an embedding host supply another reader.
+- The board wins (#1406). A named human who archives a task's card ends its open governed Run at the next `enter`, `finish` or writing `pipeline` command, without a decision card:
+  - `card archive <id> --disposition=completed --by=<name>` retires the Run as the new status `board_completed`. The task counts as done on the board's word, and the retirement records that Loop verified nothing: no validation, review or Learning decision was required.
+  - `--disposition=dropped --by=<name>` retires the Run as `abandoned`.
+
+  The retirement names the archiver and the card. `workflow status`, `pipeline status` and other read-only projections write nothing and name `finish` as the next command (`board.task_card_archived_by_human`). An archive without a name or without a disposition, while a Run is open, is the human decision `board.task_card_archived_unattributed`. Its card offers restoring the card, closing the Run as `board_completed` (`workflow retire --status board_completed`, offered and accepted only when the card is archived as completed; the retirement records that Loop verified nothing, next to the human's reason), retiring it as abandoned, or stopping. Loop writers refuse while either code stands. This needs agent-kanban 0.5.2 (`Archived by`).
 
 ### Fixed
 
@@ -23,6 +28,10 @@
 ### Changed
 
 - Decision guidance (the `agent-loop-workflow` skill, the managed `AGENTS.md` router and `docs/workflow/humans.md`): an agent presents a decision's choices by label and effect and leaves their commands out of the message unless the developer asks. The developer answers in chat; the agent runs the chosen command itself with `--by <developer>` and, where accepted, `--recorded-by <agent>`, and never asks them to type, paste or `!`-prefix a command, which a remote or phone session cannot run. The answer binds only the decision it was given for: when the owner refuses because the decision changed or the actor lacks authority, the agent presents the current decision instead; human content a command needs (an answer text or a reason) is asked of the developer, never written for them, and only a mechanical invocation error on the unchanged decision is corrected without asking again. The interview-waiver step no longer forbids running a waiver the developer chose. The CLI text and the JSON card still carry every choice's command, unchanged.
+
+### Dependencies
+
+- Require `voku/agent-kanban ^0.5.2` (locked 0.5.2), for `Archived by` behind the named board archive (#1406). voku/agent-ui already allows `^0.4.9 || ^0.5.0`.
 
 ## [0.21.25] - 2026-12-09
 

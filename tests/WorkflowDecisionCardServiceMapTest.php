@@ -91,6 +91,8 @@ final class WorkflowDecisionCardServiceMapTest extends TestCase
         // human_authority when the board no longer wants the task (#1478); it also offers supersede, reject, retire and stop
         'restore_card' => [self::OTHER_OWNER],
         'retire_run' => [self::SERVICE, 'retireRun'],
+        // human_authority when a card was archived without a named human while its Run is open (#1406)
+        'close_board_completed' => [self::SERVICE, 'retireRun'],
         // human_authority without a typed subject, and a gate behind review/Learning cards
         'perform_action' => [self::OTHER_OWNER],
         'gate_action' => [self::OTHER_OWNER],
@@ -124,6 +126,7 @@ final class WorkflowDecisionCardServiceMapTest extends TestCase
         'retire' => [['--revision' => 'expectedRevision', '--status' => 'status', '--reason' => 'reason', '--by' => 'retiredBy', '--recorded-by' => 'recordedBy'], ['--recorded-by']],
         'supersede' => [self::PLAN, []],
         'retire_run' => [['--run' => 'expectedRunId', '--status' => 'status', '--reason' => 'reason', '--by' => 'retiredBy'], ['--run']],
+        'close_board_completed' => [['--run' => 'expectedRunId', '--status' => 'status', '--reason' => 'reason', '--by' => 'retiredBy'], ['--run']],
     ];
 
     private const array ATTENTION = ['--resolve' => 'attentionId', '--by' => 'actor', '--response' => 'response'];
@@ -431,6 +434,11 @@ final class WorkflowDecisionCardServiceMapTest extends TestCase
                 ]]],
                 [[true, 'approved'], [false, 'approved'], [false, 'candidate'], [false, 'rejected']],
             ),
+            ['human_authority', $gate, ['task_validity' => [
+                'code' => 'board.task_card_archived_unattributed', 'card_id' => 'T-1', 'reason' => 'card_archived_unattributed', 'archive_disposition' => 'completed',
+                'board_selector' => '', 'governed_run' => true, 'governed_run_id' => 'run:T-1:0000000000000000',
+                'contract_revision' => 1, 'contract_status' => 'approved',
+            ]]],
             ...array_map(
                 static fn (string $kind): array => ['execution_attention', $attention, ['attention_kind' => $kind, 'stage_id' => 'build', 'resumes_stage_id' => 'build', 'run_id' => 'run:T-1:0000000000000000']],
                 ['clarification_required', 'review_changes_required', 'runner_failed', 'validation_failed'],

@@ -94,7 +94,7 @@ final readonly class WorkflowRetireCommand
             }
         }
         if (!in_array($values['--status'], RunRetirementStore::STATUSES, true)) {
-            throw new InvalidArgumentException('--status must be superseded or abandoned.');
+            throw new InvalidArgumentException('--status must be superseded, abandoned or board_completed.');
         }
         $revision = null;
         if ($optional['--revision'] !== null) {

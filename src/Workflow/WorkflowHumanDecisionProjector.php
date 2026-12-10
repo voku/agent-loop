@@ -434,6 +434,7 @@ final readonly class WorkflowHumanDecisionProjector
             $reason = match ($blocker['code']) {
                 TaskValidity::CARD_DROPPED => 'card_dropped',
                 TaskValidity::CARD_MISSING => 'card_missing',
+                TaskValidity::CARD_ARCHIVED_UNATTRIBUTED => 'card_archived_unattributed',
                 TaskValidity::ISSUE_INACTIVE_REMOTELY => 'issue_inactive_remotely',
                 TaskValidity::ISSUE_PROVIDER_FAILED => 'issue_provider_failed',
                 default => null,
@@ -446,7 +447,11 @@ final readonly class WorkflowHumanDecisionProjector
                     // Only a task id that is a card id is checked, so it parses; the card id is in canonical case.
                     'card_id' => CardId::fromString($taskId)->toString(),
                     'reason' => $reason,
-                    'archive_disposition' => $reason === 'card_dropped' ? ArchiveDisposition::DROPPED->value : null,
+                    'archive_disposition' => match ($reason) {
+                        'card_dropped' => ArchiveDisposition::DROPPED->value,
+                        'card_archived_unattributed' => (BoardArchiveSettlement::archive($this->rootPath, $taskId)['disposition'] ?? null)?->value,
+                        default => null,
+                    },
                     'board_selector' => TaskValidity::boardSelector($this->rootPath, $taskId),
                     'governed_run' => ($openRunId = TaskValidity::openRunId($this->rootPath, $taskId)) !== null,
                     'governed_run_id' => $openRunId,

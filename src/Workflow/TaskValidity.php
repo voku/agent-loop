@@ -17,6 +17,7 @@ use voku\AgentLoop\Init\InitConfigLoader;
 use voku\AgentLoop\ProjectLayout;
 use voku\AgentLoop\Run\GovernedRun;
 use voku\AgentLoop\Run\GovernedRunStore;
+use voku\AgentLoop\Run\RunCommandInvocation;
 use voku\AgentLoop\Run\RunManifest;
 use voku\AgentLoop\Run\RunRetirementStore;
 use voku\AgentLoop\Run\RunVerificationReceiptStore;
@@ -25,10 +26,12 @@ use voku\AgentLoop\Run\RunVerificationReceiptStore;
  * Whether the board still wants the work an approved Contract names (#1478, "task validity").
  *
  * The linked card is the card whose id is the task id. Its state is read only through agent-kanban's typed
- * repository API (exists, findArchived, archivedDisposition) and, when an embedding host injects one, an
- * agent-kanban {@see ExternalIssueProvider} observed through {@see CardIssueObserver}. Loop configures no
+ * repository API (exists, findArchived, archivedDisposition, archivedBy) and, when an embedding host injects one,
+ * an agent-kanban {@see ExternalIssueProvider} observed through {@see CardIssueObserver}. Loop configures no
  * provider itself, so the CLI never reaches a network. Each outcome is a disagreement that routes to a human
- * decision; Loop restores, recreates and retires nothing on its own.
+ * decision, with one exception: a card a named human archived with a disposition is that human's decision already,
+ * which {@see BoardArchiveSettlement} carries out (#1406). Otherwise Loop restores, recreates and retires nothing
+ * on its own.
  */
 final readonly class TaskValidity
 {
@@ -47,8 +50,23 @@ final readonly class TaskValidity
     /** Prefix of {@see self::candidateGiveUpCode()} when the task's card cannot be read; not a decision code. */
     public const string BOARD_UNREADABLE = 'board.unreadable';
 
+    /**
+     * The linked card is archived as completed without the name of the human who archived it, or without any
+     * disposition, while the task's governed Run is open (#1406). Loop ends a Run on the board's word only when a
+     * named human archived the card, so a human decides.
+     */
+    public const string CARD_ARCHIVED_UNATTRIBUTED = 'board.task_card_archived_unattributed';
+
+    /**
+     * A named human archived the linked card with a disposition while the task's governed Run is open (#1406). This
+     * is no decision: the human already made it. {@see BoardArchiveSettlement} retires the Run at the next enter,
+     * finish or pipeline stage command; workflow status and pipeline status stay read-only, and until then the
+     * manifest names finish as the repair.
+     */
+    public const string CARD_ARCHIVED_BY_HUMAN = 'board.task_card_archived_by_human';
+
     /** Every code that stops enter and finish at a human decision. */
-    public const array CODES = [self::CARD_DROPPED, self::CARD_MISSING, self::ISSUE_INACTIVE_REMOTELY, self::ISSUE_PROVIDER_FAILED];
+    public const array CODES = [self::CARD_DROPPED, self::CARD_MISSING, self::CARD_ARCHIVED_UNATTRIBUTED, self::ISSUE_INACTIVE_REMOTELY, self::ISSUE_PROVIDER_FAILED];
 
     /**
      * @param ExternalIssueProvider $provider agent-kanban's CardIssueObserver asks a provider that implements
@@ -69,17 +87,48 @@ final readonly class TaskValidity
     }
 
     /**
-     * The disagreement for a linked card that is no longer on its board, or null when today's behaviour stands:
-     * a card archived as completed or without a disposition is not questioned. A disposition agent-kanban cannot
-     * read throws, so the caller reports the board as unreadable. Board commands name the card id, agent-loop
-     * commands the task id, which may differ from it in letter case.
+     * The disagreement for a linked card that is no longer on its board, or null when the board raises no question.
      *
-     * @return array{code: string, owner: string, message: string}|null
+     * - A named human archived the card with a disposition while the Run is open: CARD_ARCHIVED_BY_HUMAN, which
+     *   {@see BoardArchiveSettlement} settles at the next Loop command (#1406). Its repair is `finish`.
+     * - Archived as dropped (by nobody named, or without an open Run): CARD_DROPPED, a human decision.
+     * - Archived otherwise while the Run is open (completed without a name, or without a disposition):
+     *   CARD_ARCHIVED_UNATTRIBUTED, a human decision. Without an open Run such an archive is not questioned.
+     * - Neither on the board nor archived: CARD_MISSING, a human decision.
+     *
+     * A disposition agent-kanban cannot read throws, so the caller reports the board as unreadable. Board commands
+     * name the card id, agent-loop commands the task id, which may differ from it in letter case.
+     *
+     * @return array{code: string, owner: string, message: string, repair_action?: string, repair_invocation?: array{executable: non-empty-string, arguments: list<string>, template: bool}}|null
      */
     public static function unlistedCard(BoardContext $context, CardId $cardId, string $boardSelector, ?string $openRunId, TaskContract $contract): ?array
     {
         $taskId = $contract->taskId;
-        if ($context->repository->archivedDisposition($cardId) === ArchiveDisposition::DROPPED) {
+        $archivedCard = $context->repository->findArchived($cardId);
+        $archived = $archivedCard !== null;
+        // One snapshot: the disposition and the archiver always come from the same archive.
+        ['disposition' => $disposition, 'archived_by' => $archivedBy] = $archivedCard === null
+            ? ['disposition' => null, 'archived_by' => null]
+            : BoardArchiveSettlement::recordedBy($archivedCard);
+        if ($openRunId !== null && $archivedBy !== null && $disposition !== null) {
+            return [
+                'code' => self::CARD_ARCHIVED_BY_HUMAN,
+                'owner' => 'agent-loop',
+                'message' => sprintf(
+                    'Board card %s was archived as %s by %s while governed Run %s is open: the board ends the task. agent-loop '
+                    . 'retires the Run as %s at the next enter, finish or pipeline stage command; no validation, '
+                    . 'review or Learning decision is required.',
+                    $cardId->toString(),
+                    $disposition->value,
+                    InitConfigLoader::untrustedValue($archivedBy),
+                    $openRunId,
+                    BoardArchiveSettlement::retirementStatus($disposition),
+                ),
+                'repair_action' => 'agent-loop finish ' . $taskId . ' --format=json',
+                'repair_invocation' => (new RunCommandInvocation('agent-loop', ['finish', $taskId, '--format=json']))->toArray(),
+            ];
+        }
+        if ($disposition === ArchiveDisposition::DROPPED) {
             return self::disagreement(self::CARD_DROPPED, sprintf(
                 'Board card %s is archived with disposition `%s`: the work this task\'s Contract names was abandoned on '
                 . 'the board. agent-loop prepares, continues and closes nothing for it until a human decides: restore '
@@ -90,7 +139,23 @@ final readonly class TaskValidity
                 self::giveUp($taskId, $openRunId, $contract->revision, $contract->status),
             ));
         }
-        if ($context->repository->findArchived($cardId) !== null) {
+        if ($archived && $openRunId !== null) {
+            return self::disagreement(self::CARD_ARCHIVED_UNATTRIBUTED, sprintf(
+                'Board card %s is archived %s while governed Run %s is open. agent-loop ends a Run on the board\'s word only '
+                . 'when a named human archived the card with a disposition, so it prepares, continues and closes nothing '
+                . 'for the task until a human decides: restore the card to continue (%s), %sor %s',
+                $cardId->toString(),
+                $disposition === null ? 'without a disposition' : 'as ' . $disposition->value . ' without the name of the human who archived it',
+                $openRunId,
+                self::restoreCommand($cardId->toString(), $boardSelector),
+                // Only a completed archive can close the Run on the board's word; the retirement refuses any other.
+                $disposition === ArchiveDisposition::COMPLETED
+                    ? 'close the Run as completed on the board\'s word (' . self::boardCompletedCommand($taskId, $openRunId) . '), '
+                    : '',
+                self::giveUp($taskId, $openRunId, $contract->revision, $contract->status),
+            ));
+        }
+        if ($archived) {
             return null;
         }
 
@@ -196,6 +261,15 @@ final readonly class TaskValidity
             TaskContract::CANDIDATE => [$reject, $retire],
             default => [$retire],
         };
+    }
+
+    /**
+     * The retirement that closes that exact Run as completed on the board's word (#1406); executable as printed once
+     * its placeholders are filled, and refused unless the card is archived as completed.
+     */
+    public static function boardCompletedCommand(string $taskId, string $runId): string
+    {
+        return 'agent-loop workflow retire ' . $taskId . ' --run ' . $runId . ' --status ' . RunRetirementStore::BOARD_COMPLETED . ' --reason <reason> --by <named-human>';
     }
 
     /** The Run retirement bound to that exact Run (#1483), executable as printed once its placeholders are filled. */
@@ -314,16 +388,30 @@ final readonly class TaskValidity
      */
     public static function candidateGiveUpCode(string $rootPath, TaskContract $contract): ?string
     {
+        $archive = null;
         try {
             $code = self::unlistedCardCode($rootPath, $contract->taskId);
+            // Who archived the card, and how, decides the code while a Run is open (#1406).
+            $archive = $code === self::CARD_MISSING ? null : BoardArchiveSettlement::archive($rootPath, $contract->taskId);
         } catch (Throwable $exception) {
             $code = self::BOARD_UNREADABLE . ': ' . $exception->getMessage();
         }
-        if ($code === null || self::askedWithOpenRun($rootPath, $contract, (new GovernedRunStore($rootPath))->find($contract->taskId)) === null) {
+        if ($code === null && $archive === null) {
             return null;
         }
+        $asked = self::askedWithOpenRun($rootPath, $contract, (new GovernedRunStore($rootPath))->find($contract->taskId));
+        if ($asked === null) {
+            return null;
+        }
+        if ($asked && $archive !== null && $archive['disposition'] !== null && $archive['archived_by'] !== null) {
+            return self::CARD_ARCHIVED_BY_HUMAN;
+        }
+        if ($code !== null) {
+            return $code;
+        }
 
-        return $code;
+        // A card archived otherwise than as dropped raises no question without an open Run.
+        return $asked ? self::CARD_ARCHIVED_UNATTRIBUTED : null;
     }
 
     /**
@@ -344,6 +432,16 @@ final readonly class TaskValidity
                 '%s refused (%s): the board card of %s could not be read, so whether the board still wants the task is unknown; nothing was written. Repair the board and try again.',
                 $action,
                 $code,
+                $contract->taskId,
+            ));
+        }
+
+        if ($code === self::CARD_ARCHIVED_BY_HUMAN) {
+            throw new RuntimeException(sprintf(
+                '%s refused (%s): a named human archived the board card of %s, which ends the task; nothing was written. agent-loop finish %s retires the Run as the board decided.',
+                $action,
+                $code,
+                $contract->taskId,
                 $contract->taskId,
             ));
         }

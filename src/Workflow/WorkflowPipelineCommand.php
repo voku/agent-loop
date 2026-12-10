@@ -64,6 +64,7 @@ final readonly class WorkflowPipelineCommand
                 $taskId = $subcommand;
                 $tokens = $rest;
                 $format = OptionTokens::value($tokens, "format") ?? "text";
+                $this->settleBoardArchive($taskId);
 
                 return $this->taskValidityRefusal($taskId, "run", $format) ?? $this->pipelineRun($taskId, $tokens, $format);
             }
@@ -93,6 +94,9 @@ final readonly class WorkflowPipelineCommand
             $format = OptionTokens::value($tokens, "format") ?? "text";
             if (!in_array($format, ["text", "json"], true)) {
                 throw new InvalidArgumentException("--format must be text or json.");
+            }
+            if ($subcommand !== "status") {
+                $this->settleBoardArchive($taskId);
             }
 
             if ($subcommand !== "status" && $subcommand !== "recover") {
@@ -136,6 +140,18 @@ final readonly class WorkflowPipelineCommand
             }
 
             return 1;
+        }
+    }
+
+    /**
+     * The board wins (#1406): a named human's archive ends the open Run before a pipeline writer reads it.
+     * `pipeline status` is read-only and only projects the pending settlement.
+     */
+    private function settleBoardArchive(string $taskIdString): void
+    {
+        // An invalid task id is refused by the subcommand itself, with its own message.
+        if (WorkflowTaskId::isValid($taskIdString)) {
+            (new BoardArchiveSettlement($this->rootPath))->settle($taskIdString);
         }
     }
 

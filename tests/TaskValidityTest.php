@@ -21,11 +21,13 @@ use voku\AgentLoop\Execution\StageOutcome;
 use voku\AgentLoop\Execution\StageResult;
 use voku\AgentLoop\Run\GovernedRunStore;
 use voku\AgentLoop\Run\RunManifestProjector;
+use voku\AgentLoop\Run\RunRetirementStore;
 use voku\AgentLoop\Run\RunVerificationReceiptStore;
 use voku\AgentLoop\Tests\Support\LifecycleCellFixture;
 use voku\AgentLoop\Tests\Support\ListingOnlyExternalIssueProvider;
 use voku\AgentLoop\Tests\Support\ManualProfileLifecycleFixture;
 use voku\AgentLoop\Tests\Support\RecordingExternalIssueProvider;
+use voku\AgentLoop\Workflow\BoardArchiveSettlement;
 use voku\AgentLoop\Workflow\HostFinishFindingIdAdapter;
 use voku\AgentLoop\Workflow\HostFrontDoorApplication;
 use voku\AgentLoop\Workflow\ImplementationSnapshot;
@@ -405,7 +407,7 @@ final class TaskValidityTest extends TestCase
         }
     }
 
-    public function testCardsArchivedAsCompletedOrWithoutDispositionKeepTodaysBehaviour(): void
+    public function testWithoutARunCardsArchivedAsCompletedOrWithoutDispositionRaiseNoQuestion(): void
     {
         foreach ([['--disposition=completed'], []] as $options) {
             $this->board(['archive', self::TASK, ...$options]);
@@ -417,11 +419,219 @@ final class TaskValidityTest extends TestCase
             self::assertNotSame('decision_required', $manifest->nextActionKind);
             $this->board(['restore', self::TASK]);
         }
+    }
+
+    /**
+     * #1406: the board wins. A card a named human archived ends the open Run at the next Loop command, without any
+     * validation, review or Learning; read-only projections only name finish as the repair.
+     *
+     * @param list<string> $command the Loop command that settles, with the leading `agent-loop`
+     */
+    #[DataProvider('settlingCommands')]
+    public function testANamedCompletedArchiveEndsTheOpenRunAsBoardCompletedAtTheNextLoopCommand(array $command): void
+    {
+        self::assertTrue($this->frontDoor('enter')[1]['mutation_ready']);
+        $runId = (new GovernedRunStore($this->root))->find(self::TASK)?->runId;
+        self::assertIsString($runId);
+        $this->board(['archive', self::TASK, '--disposition=completed', '--by=lars']);
+
+        $manifest = (new RunManifestProjector($this->root))->project(self::TASK);
+        self::assertSame('archived_by_human', $manifest->references['board']['state']);
+        self::assertSame('completed', $manifest->references['board']['archive_disposition']);
+        self::assertSame('lars', $manifest->references['board']['archived_by']);
+        self::assertSame([TaskValidity::CARD_ARCHIVED_BY_HUMAN], array_column($manifest->disagreements, 'code'));
+        self::assertFalse(TaskValidity::blocks($manifest->disagreements), 'the named human already decided');
+        self::assertSame('command', $manifest->nextActionKind);
+        self::assertSame('agent-loop finish ' . self::TASK . ' --format=json', $manifest->nextAction);
+        self::assertArrayNotHasKey('retirement', (new RunManifestProjector($this->root))->project(self::TASK)->references, 'a projection writes nothing');
+
+        $this->dispatch($command);
+
+        $retirement = (new RunRetirementStore($this->root))->find(self::TASK);
+        self::assertNotNull($retirement);
+        self::assertSame($runId, $retirement->runId);
+        self::assertSame(RunRetirementStore::BOARD_COMPLETED, $retirement->status);
+        self::assertSame('lars', $retirement->retiredBy);
+        self::assertStringContainsString('archived as completed by lars', $retirement->reason);
+        self::assertStringContainsString('verified nothing', $retirement->reason);
+        self::assertNull((new RunVerificationReceiptStore($this->root))->find(self::TASK), 'nothing claims verification');
+        $manifest = (new RunManifestProjector($this->root))->project(self::TASK);
+        self::assertSame('retired', $manifest->state);
+        self::assertSame('none', $manifest->nextActionKind);
+        self::assertSame(RunRetirementStore::BOARD_COMPLETED, $manifest->references['retirement']['status']);
+    }
+
+    /** @return iterable<string, array{list<string>}> */
+    public static function settlingCommands(): iterable
+    {
+        yield 'enter' => [['agent-loop', 'enter', self::TASK, '--format=json']];
+        yield 'finish' => [['agent-loop', 'finish', self::TASK, '--format=json']];
+    }
+
+    /** #1406: workflow status and pipeline status stay read-only; they project the pending settlement. */
+    public function testStatusCommandsOnlyProjectANamedArchiveTheyDoNotSettle(): void
+    {
+        self::assertTrue($this->frontDoor('enter')[1]['mutation_ready']);
+        $this->board(['archive', self::TASK, '--disposition=completed', '--by=lars']);
+        $before = $this->stateSnapshot();
+
+        foreach ([['workflow', 'status'], ['pipeline', 'status']] as $command) {
+            [$exit, $stdout] = LifecycleCellFixture::cliIn($this->root, [...$command, self::TASK, '--format=json']);
+
+            self::assertSame($before, $this->stateSnapshot(), implode(' ', $command) . ' is read-only, exit ' . $exit);
+            if ($command[0] === 'workflow') {
+                self::assertStringContainsString(TaskValidity::CARD_ARCHIVED_BY_HUMAN, (string) $stdout, 'workflow status projects the pending settlement');
+            }
+        }
+        self::assertNull((new RunRetirementStore($this->root))->find(self::TASK), 'nothing settled the archive');
+        self::assertSame('agent-loop finish ' . self::TASK . ' --format=json', (new RunManifestProjector($this->root))->project(self::TASK)->nextAction);
+    }
+
+    /** A finish --workspace that settles the archive reports the retired Run; it compares no workspace. */
+    public function testFinishWithAWorkspaceReportsTheRunTheBoardJustEnded(): void
+    {
+        self::assertTrue($this->frontDoor('enter')[1]['mutation_ready']);
+        $this->board(['archive', self::TASK, '--disposition=completed', '--by=lars']);
+
+        [$exit, $payload] = $this->frontDoor('finish', ['--workspace', $this->root . '/no-such-worktree']);
+
+        self::assertSame(0, $exit, json_encode($payload, JSON_THROW_ON_ERROR));
+        self::assertSame('none', $payload['next_action_kind']);
+        self::assertSame(RunRetirementStore::BOARD_COMPLETED, (new RunRetirementStore($this->root))->find(self::TASK)?->status);
+    }
+
+    /** A finish --finding that settles the archive records no Learning for the Run the board ended. */
+    public function testFinishWithFindingIdsRecordsNoLearningForTheRunTheBoardJustEnded(): void
+    {
+        $findingId = $this->reviewedRunWithFinding();
+        $run = (new GovernedRunStore($this->root))->find(self::TASK);
+        self::assertNotNull($run);
+        $this->board(['archive', self::TASK, '--disposition=completed', '--by=lars']);
+
+        [$exit, $finish] = $this->frontDoor('finish', ['--finding', $findingId, '--by', 'lars']);
+
+        self::assertSame(0, $exit, json_encode($finish, JSON_THROW_ON_ERROR));
+        self::assertSame('none', $finish['next_action_kind']);
+        self::assertSame(RunRetirementStore::BOARD_COMPLETED, (new RunRetirementStore($this->root))->find(self::TASK)?->status);
+        self::assertNull((new RunLearningDecisionStore(WorkflowLearningRoot::forRun($this->root, $run)))->find($run->runId), 'no Learning decision');
+    }
+
+    /** The archiver and the disposition come from one archived card; a `standing:` archiver is nobody. */
+    public function testAnArchiveIsReadFromOneSnapshot(): void
+    {
+        foreach ([
+            [['--disposition=dropped', '--by=bob'], ['card_id' => self::TASK, 'disposition' => ArchiveDisposition::DROPPED, 'archived_by' => 'bob']],
+            [['--disposition=completed', '--by=standing:ci'], ['card_id' => self::TASK, 'disposition' => ArchiveDisposition::COMPLETED, 'archived_by' => null]],
+            [[], ['card_id' => self::TASK, 'disposition' => null, 'archived_by' => null]],
+        ] as [$options, $expected]) {
+            $this->board(['archive', self::TASK, ...$options]);
+
+            self::assertSame($expected, BoardArchiveSettlement::archive($this->root, self::TASK), implode(' ', $options));
+            $this->board(['restore', self::TASK]);
+        }
+    }
+
+    public function testANamedDroppedArchiveRetiresTheOpenRunAsAbandonedWithoutADecision(): void
+    {
+        self::assertTrue($this->frontDoor('enter')[1]['mutation_ready']);
+        $this->board(['archive', self::TASK, '--disposition=dropped', '--by=lars']);
+
+        [$exit, $payload] = $this->frontDoor('finish');
+
+        self::assertSame(0, $exit);
+        self::assertSame('none', $payload['next_action_kind']);
+        self::assertNull($payload['human_decision'] ?? null);
+        $retirement = (new RunRetirementStore($this->root))->find(self::TASK);
+        self::assertNotNull($retirement);
+        self::assertSame('abandoned', $retirement->status);
+        self::assertSame('lars', $retirement->retiredBy);
+        self::assertStringContainsString('archived as dropped by lars', $retirement->reason);
+    }
+
+    public function testANamedArchiveBeforeTheRunExistedEndsTheRunEnterOpens(): void
+    {
+        $this->board(['archive', self::TASK, '--disposition=completed', '--by=lars']);
+
+        [$exit, $payload] = $this->frontDoor('enter');
+
+        self::assertFalse($payload['mutation_ready'], (string) $exit);
+        self::assertSame('none', $payload['next_action_kind']);
+        self::assertSame(RunRetirementStore::BOARD_COMPLETED, (new RunRetirementStore($this->root))->find(self::TASK)?->status);
+    }
+
+    /**
+     * An archive that names no human (or no disposition) while the Run is open is a human decision: Loop ends a
+     * Run on the board's word only for a named archive. Every choice is executable as printed.
+     */
+    public function testAnUnnamedArchiveWithAnOpenRunAsksAHumanWhoCanCloseItAsBoardCompleted(): void
+    {
+        self::assertTrue($this->frontDoor('enter')[1]['mutation_ready']);
+        $runId = (new GovernedRunStore($this->root))->find(self::TASK)?->runId;
+        self::assertIsString($runId);
+        foreach ([['--disposition=completed'], ['--by=lars']] as $options) {
+            $this->board(['archive', self::TASK, ...$options]);
+
+            [$exit, $payload] = $this->frontDoor('finish');
+
+            self::assertSame(2, $exit, implode(' ', $options));
+            self::assertSame('decision_required', $payload['next_action_kind']);
+            self::assertSame([TaskValidity::CARD_ARCHIVED_UNATTRIBUTED], array_column($payload['blockers'], 'code'));
+            self::assertSame('archived_unattributed', $payload['manifest']['references']['board']['state']);
+            self::assertNull((new RunRetirementStore($this->root))->find(self::TASK), 'nothing is settled without a named archive');
+            $message = implode("\n", array_column($payload['blockers'], 'message'));
+            if ($options === ['--by=lars']) {
+                self::assertStringNotContainsString('--status board_completed', $message, 'no disposition, so no board_completed retirement');
+            } else {
+                self::assertStringContainsString('--status board_completed', $message);
+            }
+            $this->board(['restore', self::TASK]);
+        }
 
         $this->board(['archive', self::TASK, '--disposition=completed']);
-        [$exit, $payload] = $this->frontDoor('enter');
-        self::assertSame(0, $exit);
-        self::assertTrue($payload['mutation_ready']);
+        [, $payload] = $this->frontDoor('finish');
+        $choices = array_column($payload['human_decision']['card']['choices'], 'command', 'id');
+        self::assertSame(['restore_card', 'close_board_completed', 'retire_run', 'stop'], array_keys($choices));
+        self::assertSame('agent-loop board card restore ' . self::TASK, $choices['restore_card']);
+        self::assertSame(TaskValidity::boardCompletedCommand(self::TASK, $runId), $choices['close_board_completed']);
+        self::assertSame(TaskValidity::retireRunCommand(self::TASK, $runId), $choices['retire_run']);
+        self::assertSame('completed', $payload['human_decision']['subject']['task_validity']['archive_disposition']);
+
+        self::assertSame(0, $this->dispatch($this->filled((string) $choices['close_board_completed'])));
+        $retirement = (new RunRetirementStore($this->root))->find(self::TASK);
+        self::assertSame(RunRetirementStore::BOARD_COMPLETED, $retirement?->status);
+        self::assertSame('lars', $retirement->retiredBy);
+        self::assertStringStartsWith(self::FILLED['<reason>'], $retirement->reason, 'the human\'s reason is kept');
+        self::assertStringEndsWith(BoardArchiveSettlement::UNVERIFIED, $retirement->reason);
+        self::assertSame('retired', (new RunManifestProjector($this->root))->project(self::TASK)->state);
+    }
+
+    public function testWithAnOpenRunWritersRefuseWhileTheBoardHasEndedTheTask(): void
+    {
+        self::assertTrue($this->frontDoor('enter')[1]['mutation_ready']);
+        $contract = (new TaskContractStore($this->root))->load(self::TASK);
+        $this->board(['archive', self::TASK, '--disposition=completed', '--by=lars']);
+        self::assertSame(TaskValidity::CARD_ARCHIVED_BY_HUMAN, TaskValidity::candidateGiveUpCode($this->root, $contract));
+        $this->board(['restore', self::TASK]);
+        $this->board(['archive', self::TASK, '--disposition=completed']);
+        self::assertSame(TaskValidity::CARD_ARCHIVED_UNATTRIBUTED, TaskValidity::candidateGiveUpCode($this->root, $contract));
+        $this->board(['restore', self::TASK]);
+        $this->board(['archive', self::TASK, '--disposition=dropped', '--by=lars']);
+        self::assertSame(TaskValidity::CARD_ARCHIVED_BY_HUMAN, TaskValidity::candidateGiveUpCode($this->root, $contract));
+        $this->board(['restore', self::TASK]);
+        $this->board(['archive', self::TASK, '--disposition=dropped']);
+        self::assertSame(TaskValidity::CARD_DROPPED, TaskValidity::candidateGiveUpCode($this->root, $contract));
+    }
+
+    public function testBoardCompletedIsRefusedUnlessTheCardIsArchivedAsCompleted(): void
+    {
+        self::assertTrue($this->frontDoor('enter')[1]['mutation_ready']);
+        $runId = (string) (new GovernedRunStore($this->root))->find(self::TASK)?->runId;
+        $retire = $this->filled(TaskValidity::boardCompletedCommand(self::TASK, $runId));
+
+        self::assertSame(1, $this->dispatch($retire), 'the card is still on its board');
+        $this->board(['archive', self::TASK, '--disposition=dropped']);
+        self::assertSame(1, $this->dispatch($retire), 'the card was dropped, not completed');
+        self::assertNull((new RunRetirementStore($this->root))->find(self::TASK));
     }
 
     public function testAnActiveCardKeepsTodaysBehaviourAndAProviderIsOnlyAskedByEnterAndFinish(): void

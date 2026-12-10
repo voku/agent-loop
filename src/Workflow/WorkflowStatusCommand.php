@@ -32,6 +32,8 @@ final readonly class WorkflowStatusCommand
         try {
             $taskId = new WorkflowTaskId($args[0] ?? '');
             $options = $this->parseOptions(array_slice($args, 1));
+            // Read-only (#1406): a named human's board archive is projected as pending settlement
+            // (board.task_card_archived_by_human, repair `finish`); enter, finish and pipeline writers settle it.
             $manifest = (new RunManifestProjector($this->rootPath))->project($taskId->value);
             $policy = (new RunPolicyEvaluator())->evaluateManifest($manifest);
             $storage = (new RunManifestStore($this->rootPath))->status($manifest);
