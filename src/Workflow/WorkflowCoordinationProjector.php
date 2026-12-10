@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace voku\AgentLoop\Workflow;
 
+use Closure;
 use DateTimeImmutable;
 use DateTimeInterface;
 use JsonException;
@@ -11,6 +12,7 @@ use RuntimeException;
 use Throwable;
 use voku\AgentKanban\Domain\Card;
 use voku\AgentKanban\Repository\BoardContextResolver;
+use voku\AgentLoop\GitWorkTree;
 use voku\AgentLoop\ProjectLayout;
 use voku\AgentLoop\Run\GovernedRunStore;
 use voku\AgentLoop\Run\RunManifest;
@@ -40,8 +42,14 @@ final readonly class WorkflowCoordinationProjector
     /** @var list<string> */
     public const array GROUPS = [self::HUMAN_DECISION, self::RUNNABLE_OR_REPAIRABLE, self::BLOCKED, self::COMPLETED, self::UNKNOWN];
 
-    public function __construct(private string $rootPath)
-    {
+    /**
+     * @param (Closure(): ?string)|null $headCommitReader reads the checkout's HEAD; defaults to asking git. A test
+     *        passes its own to count the reads.
+     */
+    public function __construct(
+        private string $rootPath,
+        private ?Closure $headCommitReader = null,
+    ) {
     }
 
     /** @return array<string, mixed> */
@@ -84,6 +92,7 @@ final readonly class WorkflowCoordinationProjector
         sort($taskIds, SORT_STRING);
 
         $groups = array_fill_keys(self::GROUPS, []);
+        $decisions = new WorkflowHumanDecisionProjector($this->rootPath, $this->headCommitOnce());
         foreach ($this->manifests($taskIds) as $taskId => $manifest) {
             // PHP turns a digits-only array key into an int; the task id is always a string (#1406).
             $taskId = (string) $taskId;
@@ -123,7 +132,7 @@ final readonly class WorkflowCoordinationProjector
             if ($group === self::HUMAN_DECISION) {
                 try {
                     // The owner's whole decision, subject and card included: present it before asking, never a summary.
-                    $entry['human_decision'] = (new WorkflowHumanDecisionProjector($this->rootPath))->projectManifest($manifest);
+                    $entry['human_decision'] = $decisions->projectManifest($manifest);
                 } catch (Throwable $exception) {
                     // A decision that cannot be presented exactly is unknown, never a guessed subject.
                     $entry['error'] = 'The pending decision could not be read: ' . self::text($exception->getMessage());
@@ -146,6 +155,31 @@ final readonly class WorkflowCoordinationProjector
             'groups' => $groups,
             'unreadable_sources' => $unreadable,
         ];
+    }
+
+    /**
+     * One HEAD snapshot per view (voku/agent-ui#256). Every pending Contract approval names the checkout's HEAD.
+     * Asking git once per approval started one subprocess per task. On a workspace with hundreds of pending
+     * approvals, that was a sixth of the view's time. Another process can still move HEAD while the view is
+     * built: every approval in one view then names the HEAD read at its first approval, as the view is one
+     * snapshot, and the next view reads HEAD again.
+     *
+     * @return Closure(): ?string
+     */
+    private function headCommitOnce(): Closure
+    {
+        $reader = $this->headCommitReader ?? fn (): ?string => GitWorkTree::headCommit($this->rootPath);
+        $read = false;
+        $head = null;
+
+        return static function () use ($reader, &$read, &$head): ?string {
+            if (!$read) {
+                $head = $reader();
+                $read = true;
+            }
+
+            return $head;
+        };
     }
 
     /** The coordination group of a task, derived only from the policy that `workflow status <task-id>` reports. */
