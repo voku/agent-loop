@@ -35,10 +35,14 @@ final readonly class WorkflowHumanDecisionProjector
      * @param (Closure(): ?string)|null $headCommitReader reads the checkout's HEAD for a Contract approval's subject.
      *        Without one, every approval asks git. A workspace-wide view passes one reader that asks git once for
      *        all its tasks (voku/agent-ui#256).
+     * @param BoardRootSnapshot|null $board the board root a workspace-wide view resolved once for all its tasks
+     *        (voku/agent-ui#256). Without one, every task-validity check resolves the board root itself. This
+     *        projector only reads, so the snapshot never reaches a writer.
      */
     public function __construct(
         private string $rootPath,
         private ?Closure $headCommitReader = null,
+        private ?BoardRootSnapshot $board = null,
     ) {
     }
 
@@ -117,7 +121,7 @@ final readonly class WorkflowHumanDecisionProjector
             ]);
         }
 
-        $available = (new WorkflowHumanDecisionService($this->rootPath))->availableActions($taskId);
+        $available = (new WorkflowHumanDecisionService($this->rootPath))->availableActions($taskId, $this->board);
         if ($available->allows(WorkflowHumanDecisionProjection::ACKNOWLEDGE_REVIEW)) {
             return $this->reviewAcknowledgement($taskId, $nextAction);
         }
@@ -142,7 +146,7 @@ final readonly class WorkflowHumanDecisionProjector
         if (
             $nextActionKind !== RunPolicyEvaluation::KIND_DECISION_REQUIRED
             || !(new WorkflowHumanDecisionService($this->rootPath))
-                ->availableActions($taskId)
+                ->availableActions($taskId, $this->board)
                 ->allows(WorkflowHumanDecisionProjection::APPROVE_CONTRACT)
         ) {
             return null;
@@ -462,10 +466,10 @@ final readonly class WorkflowHumanDecisionProjector
                     'reason' => $reason,
                     'archive_disposition' => match ($reason) {
                         'card_dropped' => ArchiveDisposition::DROPPED->value,
-                        'card_archived_unattributed' => (BoardArchiveSettlement::archive($this->rootPath, $taskId)['disposition'] ?? null)?->value,
+                        'card_archived_unattributed' => (BoardArchiveSettlement::archive($this->rootPath, $taskId, $this->board)['disposition'] ?? null)?->value,
                         default => null,
                     },
-                    'board_selector' => TaskValidity::boardSelector($this->rootPath, $taskId),
+                    'board_selector' => TaskValidity::boardSelector($this->rootPath, $taskId, $this->board),
                     'governed_run' => ($openRunId = TaskValidity::openRunId($this->rootPath, $taskId)) !== null,
                     'governed_run_id' => $openRunId,
                     'contract_revision' => $contract?->revision,
@@ -481,11 +485,11 @@ final readonly class WorkflowHumanDecisionProjector
 
     private function resumeCommand(string $taskId): ?string
     {
-        $listed = BoardRunSync::listedCard($this->rootPath, $taskId);
+        $listed = BoardRunSync::listedCard($this->rootPath, $taskId, $this->board);
 
         return $listed === null
             ? null
-            : TaskValidity::resumeCommand($listed['card'], $listed['context']->config, TaskValidity::boardSelector($this->rootPath, $taskId));
+            : TaskValidity::resumeCommand($listed['card'], $listed['context']->config, TaskValidity::boardSelector($this->rootPath, $taskId, $this->board));
     }
 
     /**

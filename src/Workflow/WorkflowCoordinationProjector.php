@@ -45,10 +45,13 @@ final readonly class WorkflowCoordinationProjector
     /**
      * @param (Closure(): ?string)|null $headCommitReader reads the checkout's HEAD; defaults to asking git. A test
      *        passes its own to count the reads.
+     * @param (Closure(): string)|null $boardRootResolver walks the board tree and resolves its root; defaults to
+     *        {@see ProjectLayout::boardRoot()}. A test passes its own to count the walks of one view.
      */
     public function __construct(
         private string $rootPath,
         private ?Closure $headCommitReader = null,
+        private ?Closure $boardRootResolver = null,
     ) {
     }
 
@@ -57,6 +60,10 @@ final readonly class WorkflowCoordinationProjector
     {
         $unreadable = [];
         $layout = new ProjectLayout($this->rootPath);
+        // One board-tree walk for this whole view: its own board read and every pending decision's validity and
+        // presentation reads (voku/agent-ui#256). The snapshot lives only for this call: the next view walks again,
+        // and no writer receives it. A refused tree is not kept, so each later read refuses it again.
+        $board = new BoardRootSnapshot($this->rootPath, $this->boardRootResolver);
 
         $contractReader = function () use ($layout, &$unreadable): array {
             return $this->contractTaskIds($layout->contractsRoot(), $unreadable);
@@ -80,8 +87,8 @@ final readonly class WorkflowCoordinationProjector
         /** @var array<string, Card> $cards */
         $cards = [];
         // A plain closure: an arrow function would capture $unreadable by value and drop the card failures.
-        $boardReader = function () use ($layout, &$unreadable): array {
-            return $this->boardCards($layout->boardRoot(), $unreadable);
+        $boardReader = function () use ($board, &$unreadable): array {
+            return $this->boardCards($board->boardRoot(), $unreadable);
         };
         foreach ($this->read('board', $unreadable, $boardReader) as $card) {
             $cards[$card->id->toString()] = $card;
@@ -92,7 +99,7 @@ final readonly class WorkflowCoordinationProjector
         sort($taskIds, SORT_STRING);
 
         $groups = array_fill_keys(self::GROUPS, []);
-        $decisions = new WorkflowHumanDecisionProjector($this->rootPath, $this->headCommitOnce());
+        $decisions = new WorkflowHumanDecisionProjector($this->rootPath, $this->headCommitOnce(), $board);
         foreach ($this->manifests($taskIds) as $taskId => $manifest) {
             // PHP turns a digits-only array key into an int; the task id is always a string (#1406).
             $taskId = (string) $taskId;

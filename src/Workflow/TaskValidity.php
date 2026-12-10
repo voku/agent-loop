@@ -402,9 +402,9 @@ final readonly class TaskValidity
      * because the Contract it would approve would stop at this decision at once. A disposition agent-kanban cannot
      * read throws.
      */
-    public static function unlistedCardCode(string $rootPath, string $taskId): ?string
+    public static function unlistedCardCode(string $rootPath, string $taskId, ?BoardRootSnapshot $board = null): ?string
     {
-        $boardRoot = (new ProjectLayout($rootPath))->boardRoot();
+        $boardRoot = BoardRootSnapshot::resolve($rootPath, $board);
         $resolver = new BoardContextResolver();
         $cardId = CardId::tryFromString($taskId);
         if ($cardId === null || $resolver->resolveOptional($boardRoot) === null) {
@@ -431,15 +431,15 @@ final readonly class TaskValidity
      * `board.unreadable: <read error>`, so approval and a change request are refused until the board can be read.
      * The card is read first, so a task whose card is listed never reads its Run.
      */
-    public static function candidateGiveUpCode(string $rootPath, TaskContract $contract): ?string
+    public static function candidateGiveUpCode(string $rootPath, TaskContract $contract, ?BoardRootSnapshot $board = null): ?string
     {
         $archive = null;
         $pausedBy = null;
         try {
-            $code = self::unlistedCardCode($rootPath, $contract->taskId);
+            $code = self::unlistedCardCode($rootPath, $contract->taskId, $board);
             // Who archived the card, and how, decides the code while a Run is open (#1406).
-            $archive = $code === self::CARD_MISSING ? null : BoardArchiveSettlement::archive($rootPath, $contract->taskId);
-            $listed = $code === null && $archive === null ? BoardRunSync::listedCard($rootPath, $contract->taskId) : null;
+            $archive = $code === self::CARD_MISSING ? null : BoardArchiveSettlement::archive($rootPath, $contract->taskId, $board);
+            $listed = $code === null && $archive === null ? BoardRunSync::listedCard($rootPath, $contract->taskId, $board) : null;
             $pausedBy = $listed === null ? null : BoardRunSync::pausedBy($listed['card']);
         } catch (Throwable $exception) {
             $code = self::BOARD_UNREADABLE . ': ' . $exception->getMessage();
@@ -525,7 +525,7 @@ final readonly class TaskValidity
      * ` --board=<key>` when the task's card belongs to a board other than the one agent-kanban resolves by default,
      * else '' (also when the task id is no card id or no board resolves).
      */
-    public static function boardSelector(string $rootPath, string $taskId): string
+    public static function boardSelector(string $rootPath, string $taskId, ?BoardRootSnapshot $board = null): string
     {
         $cardId = CardId::tryFromString($taskId);
         if ($cardId === null) {
@@ -533,7 +533,7 @@ final readonly class TaskValidity
         }
 
         try {
-            $boardRoot = (new ProjectLayout($rootPath))->boardRoot();
+            $boardRoot = BoardRootSnapshot::resolve($rootPath, $board);
             $resolver = new BoardContextResolver();
             $default = $resolver->resolveOptional($boardRoot);
             if ($default === null || $default->config->projectPrefix === $cardId->prefix) {
