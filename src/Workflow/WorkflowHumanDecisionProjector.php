@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace voku\AgentLoop\Workflow;
 
+use Closure;
 use LogicException;
 use Throwable;
 use voku\AgentKanban\Domain\ArchiveDisposition;
@@ -30,8 +31,15 @@ use voku\AgentLoop\Run\RunPolicyEvaluator;
  */
 final readonly class WorkflowHumanDecisionProjector
 {
-    public function __construct(private string $rootPath)
-    {
+    /**
+     * @param (Closure(): ?string)|null $headCommitReader reads the checkout's HEAD for a Contract approval's subject.
+     *        Without one, every approval asks git. A workspace-wide view passes one reader that asks git once for
+     *        all its tasks (voku/agent-ui#256).
+     */
+    public function __construct(
+        private string $rootPath,
+        private ?Closure $headCommitReader = null,
+    ) {
     }
 
     /** @return array<string, mixed>|null */
@@ -155,7 +163,11 @@ final readonly class WorkflowHumanDecisionProjector
             }
         }
 
-        return new WorkflowContractApprovalPresentation($contract, $previous, $nextAction, \voku\AgentLoop\GitWorkTree::headCommit($this->rootPath));
+        $headCommit = $this->headCommitReader === null
+            ? \voku\AgentLoop\GitWorkTree::headCommit($this->rootPath)
+            : ($this->headCommitReader)();
+
+        return new WorkflowContractApprovalPresentation($contract, $previous, $nextAction, $headCommit);
     }
 
     /** @return array<string, mixed> */

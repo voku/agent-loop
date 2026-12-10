@@ -8,6 +8,8 @@ use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 use RecursiveDirectoryIterator;
 use RecursiveIteratorIterator;
+use DateTimeImmutable;
+use voku\AgentLoop\GitWorkTree;
 use voku\AgentLoop\Run\RunPolicyEvaluation;
 use voku\AgentLoop\Workflow\HostFrontDoorCommand;
 use voku\AgentLoop\Workflow\TaskContractStore;
@@ -146,6 +148,34 @@ final class WorkflowStatusAllCommandTest extends TestCase
         self::assertStringContainsString('Host runtime and workspace: unknown.', $text);
         self::assertStringContainsString('present the full card first: agent-loop enter KAN-1 --format=json', $text);
         self::assertStringNotContainsString('choice approve', $text, 'Choices are only shown with the full card.');
+    }
+
+    public function testTheViewAsksGitForHeadOnceForAllPendingApprovals(): void
+    {
+        // voku/agent-ui#256: every pending Contract approval names HEAD, and asking git once per approval made the view
+        // start one subprocess per task. The view now asks once; each approval still names the same HEAD.
+        foreach (['KAN-1', 'KAN-2', 'KAN-3'] as $taskId) {
+            $this->card($taskId, 'READY', null);
+            $this->plan($taskId);
+        }
+        $reads = 0;
+        $reader = function () use (&$reads): ?string {
+            ++$reads;
+
+            return GitWorkTree::headCommit($this->root);
+        };
+        $now = new DateTimeImmutable('2026-12-10T12:00:00+00:00');
+
+        $view = (new WorkflowCoordinationProjector($this->root, $reader))->project($now);
+
+        self::assertSame(1, $reads, 'One HEAD read for the whole view, not one per approval.');
+        $decisions = $view['groups'][WorkflowCoordinationProjector::HUMAN_DECISION];
+        self::assertSame(['KAN-1', 'KAN-2', 'KAN-3'], array_column($decisions, 'task_id'));
+        foreach ($decisions as $entry) {
+            self::assertSame('contract_approval', $entry['human_decision']['type'], $entry['task_id']);
+            self::assertSame($this->baseCommit, $entry['human_decision']['subject']['head_commit'], $entry['task_id']);
+        }
+        self::assertSame((new WorkflowCoordinationProjector($this->root))->project($now), $view, 'The view is the one that asks git per approval.');
     }
 
     public function testCardsOnEveryBoardAppearAndUnreadableSessionsOrNamesAreListedWithoutHidingThem(): void
