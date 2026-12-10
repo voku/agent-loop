@@ -1,5 +1,9 @@
 ## [Unreleased]
 
+### Fixed
+
+- `workflow close` of a closed Run whose card is still active no longer hides why the board blocks it (#1406). With an unreadable board (an invalid `kanban.config.json` or a card agent-kanban cannot parse), the refusal used to say only `Final Run projection is not complete after close: blocked`. Its text and JSON error now carry the projection's next step, the agent-kanban error under `board.unreadable` and what to repair, and say that the durable close evidence is unchanged. The exit code, the outcome and the receipt stay as they were; once the board is repaired, the same close reconciles the card.
+
 ## [0.21.26] - 2026-12-10
 
 ### Added
@@ -32,7 +36,6 @@
 
 ### Fixed
 
-- `workflow close` of a closed Run whose card is still active no longer hides why the board blocks it (#1406). With an unreadable board (an invalid `kanban.config.json` or a card agent-kanban cannot parse), the refusal used to say only `Final Run projection is not complete after close: blocked`. Its text and JSON error now carry the projection's next step, the agent-kanban error under `board.unreadable` and what to repair, and say that the durable close evidence is unchanged. The exit code, the outcome and the receipt stay as they were; once the board is repaired, the same close reconciles the card.
 - A named human's pause can no longer be lost to a race (#1406). `enter` and `finish` judged the card, then the board move read it afresh and did not ask again whether it was paused, so a pause made in between was moved back to work. The move now acts only on the card revision that was judged (`KanbanLaneSynchronizer::synchronizeWorkStart(judgedRevision:)`), after the pause check on that same read; a card that changed since is left alone, and every write still names the revision it read.
 - A directory or dangling symlink at `.agent-loop/init.json` is no longer read as "no config": the loader reports `[WARN] setup config: the config path exists but is not a readable regular file`, and every reader treats it like invalid JSON: git actions read as `denied`, and interaction settings, host policy warnings and `workflow context` ignore its values (`init wizard` already refuses such a path). A genuinely absent file still keeps the defaults silently. The readers now share `InitConfigLoader::isUnreadable()` instead of matching the warning text.
 - `quick` on a task that already has a Contract now says how to continue it: `agent-loop enter <task-id>`, with a larger `--max-bytes` if its context did not fit. `quick` approves the Contract before it builds the context, so a run whose context failed leaves the task approved and prepared.
