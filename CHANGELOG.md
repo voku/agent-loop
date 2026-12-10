@@ -1,5 +1,34 @@
 ## [Unreleased]
 
+## [0.21.28] - 2026-12-10
+
+### Fixed
+
+- A card a named human restores from the archive after its governed Run closed is no longer archived again (#1406, decision (A), NG-8 (i)). Since #1668 a closed Run with an active card offered `workflow close` as its executable next action, and that close archived the card, so an agent following `next_action` undid a human's restore, for example of a multi-item card with items left. Now, when agent-kanban's `Restored by` names someone and `Restored at` is later than the close receipt's `verified_at`, `workflow status` and `finish` report no `board.active_after_run_complete` and name no close (the manifest's board reference shows `restored_by` and `restored_at`), `workflow close` leaves the card where it is with a warning and no repair, and `finish`, which closes nothing on a closed Run, leaves it too. The receipt is unchanged. An unnamed restore, one by agent-loop's own or a reserved `standing:` actor, or one not later than the close (a crash leftover of that close), is reconciled as before, and a later Run of the task archives the card normally.
+- `workflow status <task-id> --format=json` and `workflow status --all --format=json` no longer crash on an argument that is not valid UTF-8 (#1406). The JSON error object echoes the refused argument, and `json_encode` threw on its invalid bytes, so the command ended in a PHP fatal error with exit 255 instead of `status: error` and exit 1. Invalid bytes now become U+FFFD in `task_id` and `error`. Text output was not affected.
+
+### Documentation
+
+- `docs/workflow/lifecycle.md` now describes the two closed-Run cases that name no close: an archive that already holds a card with the same id, and a board that refuses the way to the completed state (no permitted transition path, or a verifier refusal on the way) (#1406).
+- Correction to the 0.21.10 upgrade note on linked Kanban cards (#1406). It named only a closed task's card in `VERIFY` on a board with an archive. Since 0.21.10, a closed task's card still in `BACKLOG` or `READY` on a board with the default lanes and transitions is reported as `board.active_after_run_complete` as well, and `workflow status`/`finish` name the close that reconciles it. The released section is unchanged.
+
+### Dependencies
+
+- Require `voku/agent-kanban ^0.5.5` (locked 0.5.5): it records `Restored by` and `Restored at` for `card restore --by` and reads them through `CardRestore::restoredBy()` and `restoredAt()`.
+
+## [0.21.27] - 2026-12-10
+
+### Fixed
+
+- `workflow close` of a closed Run whose card is still active no longer hides why the board blocks it (#1406). With an unreadable board (an invalid `kanban.config.json` or a card agent-kanban cannot parse), the refusal used to say only `Final Run projection is not complete after close: blocked`. Its text and JSON error now carry the projection's next step, the agent-kanban error under `board.unreadable` and what to repair, and say that the durable close evidence is unchanged. The exit code, the outcome and the receipt stay as they were; once the board is repaired, the same close reconciles the card.
+- `docs/workflow/lifecycle.md` no longer says that an `enter` which finds the Run already prepared leaves the board alone. Since #1668 it moves a card still waiting in a waiting lane back to the active lane, unless a named human paused the task there, someone else's live claim holds the card, or the board permits no move toward the active lane.
+
+### Dependencies
+
+- Require `voku/agent-kanban ^0.5.4` (locked 0.5.4). 0.5.4 writes `Archive disposition` and `Archived by` into the live card before the card moves into the archive, so a failed archive leaves a live card, not an archived card without the fields that the named board archive settles from (#1406, voku/agent-kanban#82).
+
+## [0.21.26] - 2026-12-10
+
 ### Added
 
 - A host that cannot run the approved checks can accept a passed remote CI run instead of retiring the Run (#1602): `agent-loop pipeline remote-validation <task-id> --run <github-actions-run-url> --by <named-human>`, for `pre-review-validation` and `verify`. Before anything is written, the owner checks:
@@ -19,9 +48,18 @@
   - `--disposition=dropped --by=<name>` retires the Run as `abandoned`.
 
   The retirement names the archiver and the card. `workflow status`, `pipeline status` and other read-only projections write nothing and name `finish` as the next command (`board.task_card_archived_by_human`). An archive without a name or without a disposition, while a Run is open, is the human decision `board.task_card_archived_unattributed`. Its card offers restoring the card, closing the Run as `board_completed` (`workflow retire --status board_completed`, offered and accepted only when the card is archived as completed; the retirement records that Loop verified nothing, next to the human's reason), retiring it as abandoned, or stopping. Loop writers refuse while either code stands. This needs agent-kanban 0.5.2 (`Archived by`).
+- The board pauses and resumes an open Run (#1406). The human wins.
+  - A card a named human moves out of work back to a waiting lane (`board card move <id> --to=READY --actor=<name>`, from DOING, REVIEW or another lane of work) pauses the task. It is the human decision `board.task_card_paused`. Its card offers moving the card on in the human's name (the printed resume command), retiring the Run as abandoned, or stopping. No Loop command moves the card back, and Loop writers refuse while the code stands. `workflow status` shows the board as `paused` with `paused_by` and `moved_from`.
+  - Every other card that waits in BACKLOG, READY, TODO or PLANNED while the Run is open and not yet complete is moved to the active lane by the next `enter` or `finish`. This covers an unnamed move, Loop's own move, and a named move out of BLOCKED or another waiting lane. Before, only `enter` moved it, and only while it prepared a Run.
+  - `workflow status` and `pipeline status` move no card. They report the drift as `board.ready_with_governed_run` (new, any waiting lane but BACKLOG, any board topology) or `board.backlog_with_governed_run`, with `agent-loop enter <task-id>` as `repair_action` and `repair_invocation`. The repair is omitted while someone else's live claim holds the card, or where the board permits no move to the active lane.
+  - The next action of a completed Run whose card lags behind (`board.active_after_run_complete`) is the board's own repair command where it names one (`workflow close <task> --status done`), instead of a prose instruction.
+  - The first preparation no longer moves a card a named human put in BLOCKED (`Moved by`); it stays where the human put it. An unnamed BLOCKED card still starts with the Run.
+
+  This needs agent-kanban 0.5.3 (`Moved by`, `Moved from`).
 
 ### Fixed
 
+- A named human's pause can no longer be lost to a race (#1406). `enter` and `finish` judged the card, then the board move read it afresh and did not ask again whether it was paused, so a pause made in between was moved back to work. The move now acts only on the card revision that was judged (`KanbanLaneSynchronizer::synchronizeWorkStart(judgedRevision:)`), after the pause check on that same read; a card that changed since is left alone, and every write still names the revision it read.
 - A directory or dangling symlink at `.agent-loop/init.json` is no longer read as "no config": the loader reports `[WARN] setup config: the config path exists but is not a readable regular file`, and every reader treats it like invalid JSON: git actions read as `denied`, and interaction settings, host policy warnings and `workflow context` ignore its values (`init wizard` already refuses such a path). A genuinely absent file still keeps the defaults silently. The readers now share `InitConfigLoader::isUnreadable()` instead of matching the warning text.
 - `quick` on a task that already has a Contract now says how to continue it: `agent-loop enter <task-id>`, with a larger `--max-bytes` if its context did not fit. `quick` approves the Contract before it builds the context, so a run whose context failed leaves the task approved and prepared.
 
@@ -31,7 +69,7 @@
 
 ### Dependencies
 
-- Require `voku/agent-kanban ^0.5.2` (locked 0.5.2), for `Archived by` behind the named board archive (#1406). voku/agent-ui already allows `^0.4.9 || ^0.5.0`.
+- Require `voku/agent-kanban ^0.5.3` (locked 0.5.3), for `Archived by` behind the named board archive and `Moved by`/`Moved from` behind the board pause (#1406). voku/agent-ui already allows `^0.4.9 || ^0.5.0`.
 
 ## [0.21.25] - 2026-12-09
 

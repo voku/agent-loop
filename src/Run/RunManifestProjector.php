@@ -5,11 +5,13 @@ declare(strict_types=1);
 namespace voku\AgentLoop\Run;
 
 use Closure;
+use DateTimeImmutable;
 use RuntimeException;
 use Throwable;
 use voku\AgentKanban\Config\BoardConfig;
 use voku\AgentKanban\Domain\ArchiveDisposition;
 use voku\AgentKanban\Domain\CardId;
+use voku\AgentKanban\Domain\CardMove;
 use voku\AgentKanban\Domain\Lane;
 use voku\AgentKanban\Repository\BoardConfigurationMode;
 use voku\AgentKanban\Repository\BoardContextResolution;
@@ -24,6 +26,7 @@ use voku\AgentLoop\Execution\ExecutionStateStore;
 use voku\AgentLoop\PathResolver;
 use voku\AgentLoop\ProjectLayout;
 use voku\AgentLoop\RecallOutputRoot;
+use voku\AgentLoop\Workflow\BoardRunSync;
 use voku\AgentLoop\Workflow\ContractInterviewGate;
 use voku\AgentLoop\Workflow\ContractInterviewQuestion;
 use voku\AgentLoop\Workflow\ContractInterviewStore;
@@ -202,7 +205,7 @@ final class RunManifestProjector
         // reference and the verification alignment guard must agree.
         $reviewDetail = (new WorkflowReviewReportReader($this->rootPath))->detail($taskId);
         $references = [
-            'board' => $this->boardReference($taskId, $contract, $run, $session, $disagreements, $closedRun !== null),
+            'board' => $this->boardReference($taskId, $contract, $run, $session, $disagreements, $closedRun),
             'session' => $this->sessionReference($session, $run),
             'contract' => $this->contractReference($contract, $run),
             'approval' => $this->approvalReference($contract),
@@ -451,8 +454,9 @@ final class RunManifestProjector
         ?GovernedRun $run,
         ?Session $session,
         array &$disagreements,
-        bool $closedRun = false,
+        ?ClosedRunRecord $closedRecord = null,
     ): array {
+        $closedRun = $closedRecord !== null;
         $boardRoot = $this->layoutRoot('board');
         try {
             $resolver = new BoardContextResolver();
@@ -547,7 +551,28 @@ final class RunManifestProjector
                 ];
             }
             $card = $context->repository->load($cardId);
+            $pausedBy = $askedWithOpenRun === true && $run !== null ? BoardRunSync::pausedBy($card) : null;
+            if ($pausedBy !== null) {
+                // #1406: a named human moved the card out of work while the Run is open; the board wins.
+                $disagreements[] = TaskValidity::pausedCard($card, $context->config, $pausedBy, $boardSelector, $run->runId, $contract);
+
+                return [
+                    'owner' => 'agent-kanban',
+                    'state' => 'paused',
+                    'observation_mode' => 'checked',
+                    'card_id' => $taskId,
+                    'revision' => $card->revision->toString(),
+                    'lane' => $card->lane->toString(),
+                    'status' => $card->status->toString(),
+                    'paused_by' => $pausedBy,
+                    'moved_from' => CardMove::movedFrom($card)?->toString(),
+                    'source' => $this->artifact(rtrim($context->rootPath, '/') . '/' . $card->sourceFile),
+                    'configuration' => $configuration,
+                ];
+            }
             $usesDefaultTopology = $this->usesDefaultBoardTopology($context->config);
+            // A named human brought the card back after this Run closed (#1406, decision (A)): no drift to reconcile.
+            $restored = $closedRecord === null ? null : KanbanLaneSynchronizer::restoredAfterClose($card, $closedRecord->receipt->verifiedAt);
             if (
                 $contract === null
                 && $run === null
@@ -593,7 +618,8 @@ final class RunManifestProjector
                     ),
                 ];
             } elseif (
-                $usesDefaultTopology
+                $restored === null
+                && $usesDefaultTopology
                 // A completed Run's card belongs in VERIFY, and in the archive where the board has one
                 // (#1406). A READY card of a Run that ran from approval to close went unreported before.
                 && in_array($card->lane->toString(), $context->config->archiveDirectory === null
@@ -675,23 +701,35 @@ final class RunManifestProjector
                     ];
                 }
             } elseif (
-                $usesDefaultTopology
-                && $card->lane->toString() === 'BACKLOG'
+                BoardRunSync::waits($card)
                 && $contract !== null
                 && $contract->status === TaskContract::APPROVED
                 && $run !== null
                 && !$this->isRunComplete($taskId, $contract, $run, $session)
             ) {
+                // #1406: enter and finish move such a card to the active lane (BoardRunSync); a read-only
+                // projection only reports it. enter is named only where it would move the card.
+                $lane = $card->lane->toString();
+                $claim = $card->claim;
+                $held = $claim !== null && !$claim->isExpired(new DateTimeImmutable()) && $claim->actor !== KanbanLaneSynchronizer::ACTOR;
+                $movable = !$held && KanbanLaneSynchronizer::resumeLane($context->config, $card) !== null;
                 $disagreements[] = [
-                    'code' => 'board.backlog_with_governed_run',
+                    'code' => strtoupper($lane) === 'BACKLOG' ? 'board.backlog_with_governed_run' : 'board.ready_with_governed_run',
                     'owner' => 'agent-kanban',
                     'message' => sprintf(
-                        'Default Kanban card %s is in BACKLOG while an approved governed Run is in progress. '
-                        . 'Move the card to DOING or synchronize the board with agent-loop enter.',
+                        'Kanban card %s is in %s while an approved governed Run is in progress. %s',
                         $taskId,
+                        $lane,
+                        $movable
+                            ? 'The next agent-loop enter or finish moves it to the active lane.'
+                            : ($held
+                                ? sprintf('agent-loop does not move it while "%s" holds it; the holder moves it to the active lane.', $claim->actor)
+                                : 'The board permits no move to its active lane; a human moves it through agent-kanban.'),
                     ),
-                    'repair_action' => 'agent-loop enter ' . $taskId,
-                    'repair_invocation' => (new RunCommandInvocation('agent-loop', ['enter', $taskId]))->toArray(),
+                    ...($movable ? [
+                        'repair_action' => 'agent-loop enter ' . $taskId,
+                        'repair_invocation' => (new RunCommandInvocation('agent-loop', ['enter', $taskId]))->toArray(),
+                    ] : []),
                 ];
             }
 
@@ -703,6 +741,7 @@ final class RunManifestProjector
                 'revision' => $card->revision->toString(),
                 'lane' => $card->lane->toString(),
                 'status' => $card->status->toString(),
+                ...($restored === null ? [] : ['restored_by' => $restored['by'], 'restored_at' => $restored['at']]),
                 'source' => $this->artifact(rtrim($context->rootPath, '/') . '/' . $card->sourceFile),
                 'configuration' => $configuration,
             ];

@@ -426,7 +426,7 @@ final readonly class WorkflowHumanDecisionProjector
      * governed_run, contract_revision and contract_status select the give-up commands the card offers.
      *
      * @param list<array{code: string, owner: string, message: string}> $blockers
-     * @return array{code: string, card_id: string, reason: string, archive_disposition: string|null, board_selector: string, governed_run: bool, governed_run_id: string|null, contract_revision: int|null, contract_status: string|null}|null
+     * @return array{code: string, card_id: string, reason: string, archive_disposition: string|null, board_selector: string, governed_run: bool, governed_run_id: string|null, contract_revision: int|null, contract_status: string|null, resume_command: string|null}|null
      */
     private function taskValidity(string $taskId, array $blockers): ?array
     {
@@ -435,6 +435,7 @@ final readonly class WorkflowHumanDecisionProjector
                 TaskValidity::CARD_DROPPED => 'card_dropped',
                 TaskValidity::CARD_MISSING => 'card_missing',
                 TaskValidity::CARD_ARCHIVED_UNATTRIBUTED => 'card_archived_unattributed',
+                TaskValidity::CARD_PAUSED => 'card_paused',
                 TaskValidity::ISSUE_INACTIVE_REMOTELY => 'issue_inactive_remotely',
                 TaskValidity::ISSUE_PROVIDER_FAILED => 'issue_provider_failed',
                 default => null,
@@ -457,11 +458,22 @@ final readonly class WorkflowHumanDecisionProjector
                     'governed_run_id' => $openRunId,
                     'contract_revision' => $contract?->revision,
                     'contract_status' => $contract?->status,
+                    // #1406: the move that continues a card a named human paused, in a named human's name.
+                    'resume_command' => $reason === 'card_paused' ? $this->resumeCommand($taskId) : null,
                 ];
             }
         }
 
         return null;
+    }
+
+    private function resumeCommand(string $taskId): ?string
+    {
+        $listed = BoardRunSync::listedCard($this->rootPath, $taskId);
+
+        return $listed === null
+            ? null
+            : TaskValidity::resumeCommand($listed['card'], $listed['context']->config, TaskValidity::boardSelector($this->rootPath, $taskId));
     }
 
     /**

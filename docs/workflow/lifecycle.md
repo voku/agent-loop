@@ -560,7 +560,10 @@ authority: the card reflects progress, it neither proves it nor grants approval.
 - `enter` moves the card to the active lane (`DOING`), also from `READY`, along
   the board's permitted transitions only, when it prepares a Run: a new Run, a
   replacement, or one whose Session or compiled Recall it has to restore. An
-  `enter` that finds the Run already prepared does not touch the board.
+  `enter` that finds the Run already prepared moves a card still waiting in a
+  waiting lane back to the active lane, unless a named human paused the task
+  there, someone else's live claim holds the card, or the board permits no move
+  toward the active lane (see "The board pauses and resumes work" below).
 - After a successful close, once the Run's close receipt is persisted and binds
   the Run, `workflow close` (and `finish`, which closes through it) moves the
   card to the board's completed state: a `DONE` lane where the board has one,
@@ -584,12 +587,46 @@ authority: the card reflects progress, it neither proves it nor grants approval.
   completed state at all, gets the warning only (for a held card it names the
   release and the close that follows): no command is invented that cannot work.
   A held card already in its completed lane is left alone without a warning.
+- A board that cannot be read when a closed Run's card is still active makes
+  the final projection blocked, so `workflow close` still refuses (exit 1),
+  but its error carries the projection's own next step, the agent-kanban
+  error under `board.unreadable` and what to repair, and says that the
+  durable close evidence is unchanged. Once the board reads again, the same
+  close answers `already_closed` and reconciles the card.
 - `workflow status` stays read-only: a completed Run whose default-board card is
   still short of its completed state (in `VERIFY` too where the board has an
   archive) is reported as `board.active_after_run_complete`. It names
   `workflow close` as the repair only for a Run that close reconciles, one with
   a persisted close receipt and Learning decision, and a card nobody holds; for
   a held card it names the holder's release first.
+- A card a named human restored from the archive after the Run closed
+  (`agent-loop board card restore <id> --by=<name>`, agent-kanban 0.5.5) is a
+  human decision, for example to finish further items of the card. The closed
+  Run leaves it where it is: `workflow status` reports no
+  `board.active_after_run_complete` and names no close (`next_action: none`),
+  but shows `restored_by` and `restored_at` on the manifest's board reference,
+  as `finish` does. `workflow close` neither moves nor archives the card: it
+  warns that the card was left alone, with no repair. `finish` on the closed Run
+  closes nothing and leaves the card too. The receipt stays unchanged. This holds only when agent-kanban's `Restored at` is later
+  than the close receipt's `verified_at`. An unnamed restore, one by
+  agent-loop's own or a reserved `standing:` actor, or one not later than the
+  close (left over by a crash of that close), is reconciled by
+  `workflow close` as before. A later Run of the task archives the card as
+  usual when it closes, and that archive removes the restore fields.
+- Two closed-Run cases name no close, because close would fail the same way
+  every time:
+  - The board archives completed cards, has no `DONE` lane, and its archive
+    already holds a card with the same id. The card stays where it is, and a
+    human decides which card file is the real one. `workflow close` warns
+    without a repair command; `board.active_after_run_complete` says the same.
+    This holds whoever holds the card.
+  - For a card nobody holds, the board refuses the way to its completed state:
+    no permitted transition path leads there, or agent-kanban's verifier
+    refuses the card in a lane on the way, for a reason other than the task
+    brief close fills in (for example a field the lane requires).
+    `board.active_after_run_complete` names the refusal. Once the card or the
+    board no longer refuses, `workflow close` moves it on; otherwise a human
+    completes it through agent-kanban.
 
 Three identities stay apart. The Contract's approver authorises the work.
 `agent-loop` moves the card and is the actor of those moves. The executing
@@ -641,6 +678,38 @@ human archived the card as completed before its Run existed, `enter` settles the
 archive as soon as it prepares the Run. A card dropped before its Run existed
 prepares no Run: it stays the `board.task_card_dropped` decision. A board that cannot be read settles nothing; the
 manifest reports it as unreadable.
+
+### The board pauses and resumes work
+
+The board also keeps an open Run's card in the right lane (#1406). Loop knows
+who moved a card through agent-kanban: `agent-loop board card move <id>
+--to=<lane> --actor=<name>` records `Moved by` and `Moved from` (agent-kanban
+0.5.3); a move without `--actor` clears both. Loop's own moves name
+`agent-loop`. While the task has an open governed Run of an approved Contract,
+its card can wait in BACKLOG, READY, TODO or PLANNED:
+
+- A card a named human moved there out of work, from DOING, REVIEW or another
+  lane of work, pauses the task. No Loop command moves it back. `enter`,
+  `finish` and the writers stop at the human decision `board.task_card_paused`.
+  `workflow status` shows the board as `paused`, with `paused_by` and
+  `moved_from`. The card offers these choices:
+  - continue, with the printed `agent-loop board card move <id>
+    --to=<active-lane> --actor=<named-human>`;
+  - retire the Run as abandoned;
+  - stop.
+
+  Once the human moves the card on, the task continues its Run where it
+  stopped.
+- Any other waiting card goes back to the active lane at the next `enter` or
+  `finish`, as `enter` does when it prepares a Run. This covers a card moved
+  there without a name, by Loop, or out of BLOCKED or another waiting lane.
+  `workflow status` and `pipeline status` move no card. They report
+  `board.ready_with_governed_run` or `board.backlog_with_governed_run` with
+  `agent-loop enter <task-id>` as the repair. Loop moves nothing once the Run
+  is complete, while someone else's live claim holds the card, or where the
+  board permits no move toward the active lane.
+- A card a named human put in BLOCKED stays there, even when `enter` prepares
+  the Run. Loop moves a card in BLOCKED only when it got there without a name.
 
 ## Validation Evidence
 
