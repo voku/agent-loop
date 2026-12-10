@@ -17,7 +17,7 @@ final readonly class RunManifest
 
     /**
      * @param array<string, array<string, mixed>> $references
-     * @param list<array{code: string, owner: string, message: string}> $disagreements
+     * @param list<array{code: string, owner: string, message: string, repair_action?: string, repair_invocation?: array{executable: non-empty-string, arguments: list<string>, template: bool}}> $disagreements
      */
     public function __construct(
         public string $taskId,

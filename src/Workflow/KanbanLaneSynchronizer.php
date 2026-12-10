@@ -63,7 +63,7 @@ final readonly class KanbanLaneSynchronizer
         $currentLane = $card->lane;
         $currentRevision = $card->revision;
 
-        $activeLane = $this->resolveActiveLane($context->config);
+        $activeLane = self::resolveActiveLane($context->config);
         if ($activeLane === null) {
             return new KanbanLaneSyncResult(
                 taskId: $contract->taskId,
@@ -414,7 +414,7 @@ final readonly class KanbanLaneSynchronizer
         return null;
     }
 
-    private function resolveActiveLane(BoardConfig $config): ?Lane
+    private static function resolveActiveLane(BoardConfig $config): ?Lane
     {
         if ($config->supportsLane(Lane::fromString('DOING'))) {
             return Lane::fromString('DOING');
@@ -427,6 +427,18 @@ final readonly class KanbanLaneSynchronizer
         }
 
         return null;
+    }
+
+    /**
+     * The lane a human moves a card to so that it continues toward the board's active lane (#1406): the active lane
+     * when the card may go there directly, else the first step of the permitted path; null when there is none.
+     */
+    public static function resumeLane(BoardConfig $config, Card $card): ?Lane
+    {
+        $active = self::resolveActiveLane($config);
+        $path = $active === null ? null : self::findTransitionPath(new TransitionPolicy($config), $card->lane, $active);
+
+        return $path[0] ?? null;
     }
 
     /**

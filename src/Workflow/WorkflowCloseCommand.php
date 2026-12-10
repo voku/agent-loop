@@ -262,8 +262,14 @@ final readonly class WorkflowCloseCommand
                 previousLane: 'unknown',
                 currentLane: 'unknown',
                 mutated: false,
-                warning: sprintf('Kanban completion synchronization for %s could not read the board: %s', $contract->taskId, $exception->getMessage()),
-                repairAction: sprintf('agent-loop workflow close %s --status done', $contract->taskId),
+                // Closing again cannot repair a board agent-kanban cannot read (#1406): the board comes first.
+                warning: sprintf(
+                    'Kanban completion synchronization for %s could not read the board: %s. Repair the board (agent-loop board verify names what is wrong), then agent-loop workflow close %s --status done moves the card on.',
+                    $contract->taskId,
+                    $exception->getMessage(),
+                    $contract->taskId,
+                ),
+                repairAction: null,
             );
         }
     }

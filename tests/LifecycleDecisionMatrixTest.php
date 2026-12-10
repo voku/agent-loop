@@ -10,6 +10,7 @@ use PHPUnit\Framework\TestCase;
 use voku\AgentLoop\Tests\Support\LifecycleCellFixture;
 use voku\AgentLoop\Tests\Support\ManualProfileLifecycleFixture;
 use voku\AgentLoop\Workflow\HostFrontDoorApplication;
+use voku\AgentLoop\Workflow\TaskValidity;
 
 /**
  * #1482: Run state x Contract revision state, one row per reachable cell. Each row is built by LifecycleCellFixture
@@ -129,7 +130,15 @@ final class LifecycleDecisionMatrixTest extends TestCase
             return;
         }
         self::assertSame($runBefore, $runAfter, 'enter prepared no Run');
-        self::assertSame($before, $fixture->snapshot(), 'enter changed no durable state when it prepared nothing');
+        // #1406: enter takes the card of an open Run that still waits on the board to work, and changes nothing else.
+        $after = $fixture->snapshot();
+        $card = '.agent-loop/todo/cards/' . self::TASK . '.md';
+        if (($before[$card] ?? null) !== ($after[$card] ?? null)) {
+            self::assertNotNull(TaskValidity::openRunId($fixture->root, self::TASK), 'only the card of an open Run moves');
+            self::assertStringContainsString('- **Lane:** DOING', (string) file_get_contents($fixture->root . '/' . $card));
+            unset($before[$card], $after[$card]);
+        }
+        self::assertSame($before, $after, 'enter changed no other durable state when it prepared nothing');
         self::assertSame($status['kind'], $enterPayload['next_action_kind'], 'status and enter converge on one kind');
         self::assertSame($status['action'], $enterPayload['next_action'], 'status and enter converge on one decision');
     }
