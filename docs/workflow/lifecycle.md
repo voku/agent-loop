@@ -559,12 +559,11 @@ authority: the card reflects progress, it neither proves it nor grants approval.
 
 - `enter` moves the card to the active lane (`DOING`), also from `READY`, along
   the board's permitted transitions only, when it prepares a Run: a new Run, a
-  replacement, or one whose Session or compiled Recall it has to restore. On a
-  Run that is already prepared, `enter` and `finish` move a card that still
-  waits in a lane such as `READY` or `BACKLOG` back to the active lane. A card a
-  named human moved there out of work pauses the task instead, and Loop leaves
-  some cards alone; see [The board pauses and resumes
-  work](#the-board-pauses-and-resumes-work).
+  replacement, or one whose Session or compiled Recall it has to restore. An
+  `enter` that finds the Run already prepared moves a card still waiting in a
+  waiting lane back to the active lane, unless a named human paused the task
+  there, someone else's live claim holds the card, or the board permits no move
+  toward the active lane (see "The board pauses and resumes work" below).
 - After a successful close, once the Run's close receipt is persisted and binds
   the Run, `workflow close` (and `finish`, which closes through it) moves the
   card to the board's completed state: a `DONE` lane where the board has one,
