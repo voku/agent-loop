@@ -599,6 +599,20 @@ authority: the card reflects progress, it neither proves it nor grants approval.
   `workflow close` as the repair only for a Run that close reconciles, one with
   a persisted close receipt and Learning decision, and a card nobody holds; for
   a held card it names the holder's release first.
+- A card a named human restored from the archive after the Run closed
+  (`agent-loop board card restore <id> --by=<name>`, agent-kanban 0.5.5) is a
+  human decision, for example to finish further items of the card. The closed
+  Run leaves it where it is: `workflow status` reports no
+  `board.active_after_run_complete` and names no close (`next_action: none`),
+  but shows `restored_by` and `restored_at` on the manifest's board reference,
+  as `finish` does. `workflow close` neither moves nor archives the card: it
+  warns that the card was left alone, with no repair. `finish` on the closed Run
+  closes nothing and leaves the card too. The receipt stays unchanged. This holds only when agent-kanban's `Restored at` is later
+  than the close receipt's `verified_at`. An unnamed restore, one by
+  agent-loop's own or a reserved `standing:` actor, or one not later than the
+  close (left over by a crash of that close), is reconciled by
+  `workflow close` as before. A later Run of the task archives the card as
+  usual when it closes, and that archive removes the restore fields.
 - Two closed-Run cases name no close, because close would fail the same way
   every time:
   - The board archives completed cards, has no `DONE` lane, and its archive

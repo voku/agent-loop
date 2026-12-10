@@ -205,7 +205,7 @@ final class RunManifestProjector
         // reference and the verification alignment guard must agree.
         $reviewDetail = (new WorkflowReviewReportReader($this->rootPath))->detail($taskId);
         $references = [
-            'board' => $this->boardReference($taskId, $contract, $run, $session, $disagreements, $closedRun !== null),
+            'board' => $this->boardReference($taskId, $contract, $run, $session, $disagreements, $closedRun),
             'session' => $this->sessionReference($session, $run),
             'contract' => $this->contractReference($contract, $run),
             'approval' => $this->approvalReference($contract),
@@ -454,8 +454,9 @@ final class RunManifestProjector
         ?GovernedRun $run,
         ?Session $session,
         array &$disagreements,
-        bool $closedRun = false,
+        ?ClosedRunRecord $closedRecord = null,
     ): array {
+        $closedRun = $closedRecord !== null;
         $boardRoot = $this->layoutRoot('board');
         try {
             $resolver = new BoardContextResolver();
@@ -570,6 +571,8 @@ final class RunManifestProjector
                 ];
             }
             $usesDefaultTopology = $this->usesDefaultBoardTopology($context->config);
+            // A named human brought the card back after this Run closed (#1406, decision (A)): no drift to reconcile.
+            $restored = $closedRecord === null ? null : KanbanLaneSynchronizer::restoredAfterClose($card, $closedRecord->receipt->verifiedAt);
             if (
                 $contract === null
                 && $run === null
@@ -615,7 +618,8 @@ final class RunManifestProjector
                     ),
                 ];
             } elseif (
-                $usesDefaultTopology
+                $restored === null
+                && $usesDefaultTopology
                 // A completed Run's card belongs in VERIFY, and in the archive where the board has one
                 // (#1406). A READY card of a Run that ran from approval to close went unreported before.
                 && in_array($card->lane->toString(), $context->config->archiveDirectory === null
@@ -737,6 +741,7 @@ final class RunManifestProjector
                 'revision' => $card->revision->toString(),
                 'lane' => $card->lane->toString(),
                 'status' => $card->status->toString(),
+                ...($restored === null ? [] : ['restored_by' => $restored['by'], 'restored_at' => $restored['at']]),
                 'source' => $this->artifact(rtrim($context->rootPath, '/') . '/' . $card->sourceFile),
                 'configuration' => $configuration,
             ];
