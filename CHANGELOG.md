@@ -1,5 +1,7 @@
 ## [Unreleased]
 
+## [0.21.26] - 2026-12-10
+
 ### Added
 
 - A host that cannot run the approved checks can accept a passed remote CI run instead of retiring the Run (#1602): `agent-loop pipeline remote-validation <task-id> --run <github-actions-run-url> --by <named-human>`, for `pre-review-validation` and `verify`. Before anything is written, the owner checks:
