@@ -158,9 +158,11 @@ final readonly class WorkflowCoordinationProjector
     }
 
     /**
-     * One HEAD read for the whole view (voku/agent-ui#256). Every pending Contract approval names the checkout's HEAD.
+     * One HEAD snapshot per view (voku/agent-ui#256). Every pending Contract approval names the checkout's HEAD.
      * Asking git once per approval started one subprocess per task. On a workspace with hundreds of pending
-     * approvals, that was a sixth of the view's time, and the answer cannot differ within one view.
+     * approvals, that was a sixth of the view's time. Another process can still move HEAD while the view is
+     * built: every approval in one view then names the HEAD read at its first approval, as the view is one
+     * snapshot, and the next view reads HEAD again.
      *
      * @return Closure(): ?string
      */
