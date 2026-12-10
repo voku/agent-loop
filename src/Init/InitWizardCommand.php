@@ -216,8 +216,8 @@ final readonly class InitWizardCommand
 
         $questions = [];
         $skipped = [];
-        // An init.json that is not valid JSON is ignored by every reader; its values are defaults, not configuration.
-        $configUnreadable = in_array('[WARN] setup config: invalid JSON', $config['warnings'], true);
+        // An init.json that is not valid JSON, or not a readable file, is ignored by every reader; its values are defaults, not configuration.
+        $configUnreadable = InitConfigLoader::isUnreadable($config['warnings']);
         $reviewPolicy = $this->reviewPolicy();
         $interactionSettings = new InitInteractionSettings($this->rootPath);
         $interaction = $interactionSettings->inspect($config);

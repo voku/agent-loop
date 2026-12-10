@@ -5,9 +5,11 @@ declare(strict_types=1);
 namespace voku\AgentLoop\Tests;
 
 use PHPUnit\Framework\TestCase;
+use RuntimeException;
 use voku\AgentLoop\Execution\CommitAuthority;
 use voku\AgentLoop\Init\GitActionPolicy;
 use voku\AgentLoop\Init\InitConfigLoader;
+use voku\AgentLoop\Init\InitWizardCommand;
 
 /**
  * The project git action policy (#1656): effective values with provenance, the legacy defaults, invalid input read
@@ -105,6 +107,41 @@ final class GitActionPolicyTest extends TestCase
         foreach (GitActionPolicy::fromConfig($unreadable)->actions as $action => $effective) {
             self::assertSame('denied', $effective['value'], $action . ' of an unreadable config');
         }
+    }
+
+    public function testAConfigPathThatIsNotARegularFileIsUnreadableNotAbsent(): void
+    {
+        $path = $this->root . '/.agent-loop/init.json';
+        self::assertTrue(mkdir($path));
+        try {
+            $directory = (new InitConfigLoader($this->root))->load('.agent-loop/init.json');
+            try {
+                (new InitWizardCommand($this->root))->inspect();
+                $wizardRefusal = null;
+            } catch (RuntimeException $exception) {
+                $wizardRefusal = $exception->getMessage();
+            }
+        } finally {
+            rmdir($path);
+        }
+        self::assertSame('Config must be a readable repository file: .agent-loop/init.json', $wizardRefusal, 'The wizard refuses the path before it reads any section, so no question reads it as not configured.');
+        self::assertSame([InitConfigLoader::NOT_A_FILE_WARNING], $directory['warnings']);
+        self::assertTrue(InitConfigLoader::isUnreadable($directory['warnings']));
+        foreach (GitActionPolicy::fromConfig($directory)->actions as $action => $effective) {
+            self::assertSame(['value' => 'denied', 'source' => 'invalid_config'], $effective, $action . ' of a directory at the config path');
+        }
+
+        self::assertTrue(symlink($this->root . '/missing.json', $path));
+        try {
+            $dangling = (new InitConfigLoader($this->root))->load('.agent-loop/init.json');
+        } finally {
+            unlink($path);
+        }
+        self::assertSame([InitConfigLoader::NOT_A_FILE_WARNING], $dangling['warnings'], 'A dangling symlink is not an absent config.');
+        foreach (GitActionPolicy::fromConfig($dangling)->actions as $action => $effective) {
+            self::assertSame(['value' => 'denied', 'source' => 'invalid_config'], $effective, $action . ' of a dangling symlink at the config path');
+        }
+        self::assertSame([], $this->load(null)['warnings'], 'A genuinely absent config keeps the defaults silently.');
     }
 
     public function testAnActivePipelineDenialReplacesTheProjectCommitPreference(): void

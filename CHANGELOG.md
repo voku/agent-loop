@@ -15,6 +15,15 @@
 
   The run is read through `gh api` (`GitHubActionsRunSource`); `RemoteValidationRunSource` lets an embedding host supply another reader.
 
+### Fixed
+
+- A directory or dangling symlink at `.agent-loop/init.json` is no longer read as "no config": the loader reports `[WARN] setup config: the config path exists but is not a readable regular file`, and every reader treats it like invalid JSON: git actions read as `denied`, and interaction settings, host policy warnings and `workflow context` ignore its values (`init wizard` already refuses such a path). A genuinely absent file still keeps the defaults silently. The readers now share `InitConfigLoader::isUnreadable()` instead of matching the warning text.
+- `quick` on a task that already has a Contract now says how to continue it: `agent-loop enter <task-id>`, with a larger `--max-bytes` if its context did not fit. `quick` approves the Contract before it builds the context, so a run whose context failed leaves the task approved and prepared.
+
+### Changed
+
+- Decision guidance (the `agent-loop-workflow` skill, the managed `AGENTS.md` router and `docs/workflow/humans.md`): an agent presents a decision's choices by label and effect and leaves their commands out of the message unless the developer asks. The developer answers in chat; the agent runs the chosen command itself with `--by <developer>` and, where accepted, `--recorded-by <agent>`, and never asks them to type, paste or `!`-prefix a command, which a remote or phone session cannot run. The answer binds only the decision it was given for: when the owner refuses because the decision changed or the actor lacks authority, the agent presents the current decision instead; human content a command needs (an answer text or a reason) is asked of the developer, never written for them, and only a mechanical invocation error on the unchanged decision is corrected without asking again. The interview-waiver step no longer forbids running a waiver the developer chose. The CLI text and the JSON card still carry every choice's command, unchanged.
+
 ## [0.21.25] - 2026-12-09
 
 ### Added

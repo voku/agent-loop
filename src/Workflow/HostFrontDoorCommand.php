@@ -2043,7 +2043,9 @@ final readonly class HostFrontDoorCommand
 
         $contractStore = new TaskContractStore($this->rootPath);
         if ($contractStore->find($taskId->value) !== null) {
-            throw new InvalidArgumentException('Task ' . $taskId->value . ' already has a Contract.');
+            // quick approves the Contract before it builds the context, so a context that did not fit leaves the task
+            // approved and prepared: continue it with enter rather than running quick again.
+            throw new InvalidArgumentException('Task ' . $taskId->value . ' already has a Contract. Continue it with `agent-loop enter ' . $taskId->value . '` (with a larger --max-bytes if its context did not fit); quick only starts a new task.');
         }
 
         // Checked before the Contract exists, so a refusal leaves nothing behind to block a retry.

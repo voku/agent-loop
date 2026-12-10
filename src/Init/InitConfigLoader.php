@@ -43,6 +43,22 @@ final readonly class InitConfigLoader
     /** The longest untrusted value echoed into a message; longer values are cut with a marker. */
     private const int MAX_UNTRUSTED_VALUE_LENGTH = 160;
 
+    /** Whether this warning says the whole config was unreadable, so every reader must ignore its values. */
+    public static function isUnreadableWarning(string $warning): bool
+    {
+        return $warning === self::INVALID_JSON_WARNING || $warning === self::NOT_A_FILE_WARNING;
+    }
+
+    /**
+     * Whether the warnings say the whole config was unreadable.
+     *
+     * @param list<string> $warnings
+     */
+    public static function isUnreadable(array $warnings): bool
+    {
+        return array_filter($warnings, self::isUnreadableWarning(...)) !== [];
+    }
+
     /**
      * An untrusted configuration value as it may appear inside a one-line message: control, line-separator and
      * format characters are escaped visibly (`\n`, `\u202e`), invalid UTF-8 is replaced, and the value is capped,
@@ -94,6 +110,12 @@ final readonly class InitConfigLoader
 
     public const array DECISION_PRESENTATIONS = ['cli', 'html'];
     public const string DEFAULT_DECISION_PRESENTATION = 'cli';
+
+    /** The config file exists but is not valid JSON, or could not be read. */
+    public const string INVALID_JSON_WARNING = '[WARN] setup config: invalid JSON';
+
+    /** Something exists at the config path but is not a readable regular file (a directory, a dangling symlink). */
+    public const string NOT_A_FILE_WARNING = '[WARN] setup config: the config path exists but is not a readable regular file';
 
     public const string PUBLICATION_PROJECTED = 'projected';
     public const string PUBLICATION_HOST_MANAGED = 'host_managed';
@@ -171,12 +193,17 @@ final readonly class InitConfigLoader
 
         $absoluteConfigPath = $this->resolvePath($configPath);
         if ($contentOverride === null && !is_file($absoluteConfigPath)) {
+            // Absent is no config; anything else at that path is an unreadable one, never silently absent.
+            if (file_exists($absoluteConfigPath) || is_link($absoluteConfigPath)) {
+                $result['warnings'][] = self::NOT_A_FILE_WARNING;
+            }
+
             return $result;
         }
 
         $content = $contentOverride ?? file_get_contents($absoluteConfigPath);
         if (!is_string($content)) {
-            $result['warnings'][] = '[WARN] setup config: invalid JSON';
+            $result['warnings'][] = self::INVALID_JSON_WARNING;
 
             return $result;
         }
@@ -186,7 +213,7 @@ final readonly class InitConfigLoader
         $decoded = json_decode($content, true);
         $decodedShape = json_decode($content);
         if (!is_array($decoded) || !$decodedShape instanceof stdClass) {
-            $result['warnings'][] = '[WARN] setup config: invalid JSON';
+            $result['warnings'][] = self::INVALID_JSON_WARNING;
 
             return $result;
         }
