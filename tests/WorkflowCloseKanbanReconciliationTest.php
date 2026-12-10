@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace voku\AgentLoop\Tests;
 
+use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\Group;
 use PHPUnit\Framework\TestCase;
 use RecursiveDirectoryIterator;
@@ -434,6 +435,62 @@ final class WorkflowCloseKanbanReconciliationTest extends TestCase
         );
     }
 
+    /**
+     * A closed Run whose card is still active, with a board agent-kanban cannot read (#1406): close refuses as
+     * before, but its text and JSON carry the projection's own diagnosis instead of a bare "blocked", and the
+     * receipt stays byte-identical. Once the board is repaired, the same close reconciles the card.
+     */
+    #[DataProvider('unreadableBoards')]
+    public function testAnUnreadableBoardAfterCloseKeepsItsDiagnosisAndRecoversOnceRepaired(string $break, string $agentKanbanError): void
+    {
+        self::assertSame(0, $this->frontDoor('enter'), 'enter');
+        $this->finish();
+        rename($this->archivePath(), $this->cardPath());
+        $this->rewriteLane('DOING');
+        $receipt = $this->receiptBytes();
+        $config = $this->root . '/.agent-loop/todo/kanban.config.json';
+        $intact = ['config' => (string) file_get_contents($config), 'card' => (string) file_get_contents($this->cardPath())];
+        if ($break === 'config') {
+            file_put_contents($config, "{not json\n");
+        } else {
+            file_put_contents($this->cardPath(), "no card here\n");
+        }
+
+        [$exit, $payload] = $this->closeJson();
+
+        self::assertSame(1, $exit);
+        self::assertSame('error', $payload['status']);
+        $error = (string) $payload['error'];
+        self::assertStringContainsString('Final Run projection is not complete after close: blocked', $error);
+        self::assertStringContainsString('repair the agent-kanban artifact this task depends on (board.unreadable)', $error);
+        self::assertStringContainsString($agentKanbanError, $error);
+        self::assertStringContainsString('The durable close evidence already recorded is unchanged', $error);
+        self::assertSame($receipt, $this->receiptBytes());
+
+        [$textExit, $text] = $this->closeTextProcess();
+        self::assertSame(1, $textExit);
+        self::assertStringContainsString('[FAIL] workflow close: Final Run projection is not complete after close: blocked', $text);
+        self::assertStringContainsString($agentKanbanError, $text);
+        self::assertSame($receipt, $this->receiptBytes());
+
+        file_put_contents($config, $intact['config']);
+        file_put_contents($this->cardPath(), $intact['card']);
+        [$exit, $payload] = $this->closeJson();
+
+        self::assertSame(0, $exit, json_encode($payload, JSON_THROW_ON_ERROR));
+        self::assertSame('already_closed', $payload['status']);
+        self::assertTrue($payload['board']['archived']);
+        self::assertFileDoesNotExist($this->cardPath());
+        self::assertSame($receipt, $this->receiptBytes(), 'the closed Run is not reopened');
+    }
+
+    /** @return iterable<string, array{string, string}> */
+    public static function unreadableBoards(): iterable
+    {
+        yield 'invalid board configuration' => ['config', 'Invalid JSON in config file'];
+        yield 'malformed card file' => ['card', 'Card is missing required field "Lane"'];
+    }
+
     /** No Run closed, no archive: a refused close (nothing validated or reviewed yet) leaves the card alone. */
     public function testAnUnclosedRunNeverArchivesTheCard(): void
     {
@@ -479,6 +536,30 @@ final class WorkflowCloseKanbanReconciliationTest extends TestCase
         self::assertNotNull($receipt);
 
         return (string) file_get_contents($receipt->path);
+    }
+
+    /**
+     * The text close in its own process: its refusal goes to STDERR.
+     *
+     * @return array{0: int, 1: string}
+     */
+    private function closeTextProcess(): array
+    {
+        $stderr = $this->root . '/close-stderr.txt';
+        $process = proc_open(
+            [PHP_BINARY, dirname(__DIR__) . '/bin/agent-loop', 'workflow', 'close', self::TASK, '--status', 'done'],
+            [0 => ['file', '/dev/null', 'r'], 1 => ['pipe', 'w'], 2 => ['file', $stderr, 'w']],
+            $pipes,
+            $this->root,
+        );
+        self::assertIsResource($process);
+        $output = (string) stream_get_contents($pipes[1]);
+        fclose($pipes[1]);
+        $exit = proc_close($process);
+        $output .= (string) file_get_contents($stderr);
+        unlink($stderr);
+
+        return [$exit, $output];
     }
 
     /** @return array{0: int, 1: array<string, mixed>} */
