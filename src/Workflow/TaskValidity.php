@@ -525,7 +525,7 @@ final readonly class TaskValidity
      * ` --board=<key>` when the task's card belongs to a board other than the one agent-kanban resolves by default,
      * else '' (also when the task id is no card id or no board resolves).
      */
-    public static function boardSelector(string $rootPath, string $taskId): string
+    public static function boardSelector(string $rootPath, string $taskId, ?BoardRootSnapshot $board = null): string
     {
         $cardId = CardId::tryFromString($taskId);
         if ($cardId === null) {
@@ -533,7 +533,7 @@ final readonly class TaskValidity
         }
 
         try {
-            $boardRoot = (new ProjectLayout($rootPath))->boardRoot();
+            $boardRoot = BoardRootSnapshot::resolve($rootPath, $board);
             $resolver = new BoardContextResolver();
             $default = $resolver->resolveOptional($boardRoot);
             if ($default === null || $default->config->projectPrefix === $cardId->prefix) {

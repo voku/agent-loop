@@ -466,10 +466,10 @@ final readonly class WorkflowHumanDecisionProjector
                     'reason' => $reason,
                     'archive_disposition' => match ($reason) {
                         'card_dropped' => ArchiveDisposition::DROPPED->value,
-                        'card_archived_unattributed' => (BoardArchiveSettlement::archive($this->rootPath, $taskId)['disposition'] ?? null)?->value,
+                        'card_archived_unattributed' => (BoardArchiveSettlement::archive($this->rootPath, $taskId, $this->board)['disposition'] ?? null)?->value,
                         default => null,
                     },
-                    'board_selector' => TaskValidity::boardSelector($this->rootPath, $taskId),
+                    'board_selector' => TaskValidity::boardSelector($this->rootPath, $taskId, $this->board),
                     'governed_run' => ($openRunId = TaskValidity::openRunId($this->rootPath, $taskId)) !== null,
                     'governed_run_id' => $openRunId,
                     'contract_revision' => $contract?->revision,
@@ -485,11 +485,11 @@ final readonly class WorkflowHumanDecisionProjector
 
     private function resumeCommand(string $taskId): ?string
     {
-        $listed = BoardRunSync::listedCard($this->rootPath, $taskId);
+        $listed = BoardRunSync::listedCard($this->rootPath, $taskId, $this->board);
 
         return $listed === null
             ? null
-            : TaskValidity::resumeCommand($listed['card'], $listed['context']->config, TaskValidity::boardSelector($this->rootPath, $taskId));
+            : TaskValidity::resumeCommand($listed['card'], $listed['context']->config, TaskValidity::boardSelector($this->rootPath, $taskId, $this->board));
     }
 
     /**

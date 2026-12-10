@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace voku\AgentLoop\Workflow;
 
+use Closure;
 use voku\AgentLoop\ProjectLayout;
 
 /**
@@ -22,8 +23,14 @@ final class BoardRootSnapshot
 {
     private ?string $boardRoot = null;
 
-    public function __construct(private readonly string $rootPath)
-    {
+    /**
+     * @param (Closure(): string)|null $resolver resolves the board root; defaults to {@see ProjectLayout::boardRoot()}.
+     *        A test passes its own to count the walks.
+     */
+    public function __construct(
+        private readonly string $rootPath,
+        private readonly ?Closure $resolver = null,
+    ) {
     }
 
     /** The board root of this projection, or of a fresh resolution when there is no snapshot. */
@@ -34,6 +41,8 @@ final class BoardRootSnapshot
 
     public function boardRoot(): string
     {
-        return $this->boardRoot ??= (new ProjectLayout($this->rootPath))->boardRoot();
+        return $this->boardRoot ??= $this->resolver === null
+            ? (new ProjectLayout($this->rootPath))->boardRoot()
+            : ($this->resolver)();
     }
 }

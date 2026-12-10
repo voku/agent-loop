@@ -10,6 +10,7 @@ use RecursiveDirectoryIterator;
 use RecursiveIteratorIterator;
 use DateTimeImmutable;
 use voku\AgentLoop\GitWorkTree;
+use voku\AgentLoop\ProjectLayout;
 use voku\AgentLoop\Run\RunPolicyEvaluation;
 use voku\AgentLoop\Workflow\HostFrontDoorCommand;
 use voku\AgentLoop\Workflow\TaskContractStore;
@@ -176,6 +177,33 @@ final class WorkflowStatusAllCommandTest extends TestCase
             self::assertSame($this->baseCommit, $entry['human_decision']['subject']['head_commit'], $entry['task_id']);
         }
         self::assertSame((new WorkflowCoordinationProjector($this->root))->project($now), $view, 'The view is the one that asks git per approval.');
+    }
+
+    public function testOneViewWalksTheBoardTreeOnceForItsBoardAndEveryPendingDecision(): void
+    {
+        // voku/agent-ui#256: the view's own board read and the task-validity reads behind every pending decision walked
+        // the board tree up to three times per task. One view now walks once, and the next view walks again.
+        foreach (['KAN-1', 'KAN-2', 'KAN-3'] as $taskId) {
+            $this->card($taskId, 'READY', null);
+            $this->plan($taskId);
+        }
+        $walks = 0;
+        $resolver = function () use (&$walks): string {
+            ++$walks;
+
+            return (new ProjectLayout($this->root))->boardRoot();
+        };
+        $now = new DateTimeImmutable('2026-12-10T12:00:00+00:00');
+        $projector = new WorkflowCoordinationProjector($this->root, null, $resolver);
+
+        $view = $projector->project($now);
+
+        self::assertSame(1, $walks, 'One walk for the board and three pending decisions.');
+        self::assertSame(['KAN-1', 'KAN-2', 'KAN-3'], array_column($view['groups'][WorkflowCoordinationProjector::HUMAN_DECISION], 'task_id'));
+        self::assertSame((new WorkflowCoordinationProjector($this->root))->project($now), $view, 'The view is the one without a counting resolver.');
+
+        $projector->project($now);
+        self::assertSame(2, $walks, 'The next view walks again.');
     }
 
     public function testEachViewWalksTheBoardTreeAgainAndRefusesALink(): void
