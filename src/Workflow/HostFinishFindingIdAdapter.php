@@ -83,7 +83,9 @@ final readonly class HostFinishFindingIdAdapter
             }
             $manifest = (new RunManifestProjector($this->rootPath))->project($taskId->value);
             if (
-                TaskValidity::blocks($manifest->disagreements)
+                // A retired Run is terminal (#1406: the preparing finish may just have settled a board archive).
+                $manifest->state === 'retired'
+                || TaskValidity::blocks($manifest->disagreements)
                 || ($provider !== null && (new TaskValidity($this->rootPath, $provider, $this->externalIssueQuery))->remote($manifest) !== null)
             ) {
                 // The preparing finish already stopped at the task-validity decision; no Learning is recorded for it.

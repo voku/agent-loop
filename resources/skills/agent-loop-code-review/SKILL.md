@@ -12,7 +12,7 @@ Own the review workflow, not the engineering handbook.
 ## Contract
 
 1. Review the complete raw diff and task/brief evidence. Never review a summary instead.
-2. For a governed task, run `agent-loop review code <task-id>` first and use the generated task-artifact-backed prompt as the review framing. It carries Recall's first-draft falsification lens and evidence boundaries; do not replace it with remembered prose.
+2. For a governed task, run `agent-loop review code <task-id>` first and use the generated task-artifact-backed prompt as the review framing. It carries the first-draft falsification lens and evidence boundaries from Recall; do not replace it with remembered prose.
 3. If there is no governed task/artifact set and only a context-light adversarial pass is needed, use `agent-loop review first-draft` instead.
 4. Treat that generated first-draft framing as the guaranteed default correctness-review capability. A normal review must remain executable when no optional `code-review-*` engineering lens is installed.
 5. Use `agent-loop map changed --base=<ref>` and focused caller/context lookup when a claim depends on surrounding code. Verify against real source and make concrete falsification attempts against the task contract.
@@ -45,6 +45,18 @@ match `added` against `resolved` by rule, path and line content first.
 
 The tool is an optional input. It does not replace the default first-draft review,
 does not add a second mandatory lens, and its absence does not block a review.
+
+## Triage Before Blocking
+
+The same rule governs a governed review stage (`ReviewTriageGuidance`); keep these lines verbatim.
+
+- A finding is not an implementation order. Triage each finding against the approved Contract before you decide whether it blocks.
+- A finding blocks only when the candidate misses an approved goal or acceptance criterion, breaks a binding project or security rule, or when this diff introduces or worsens the defect. Name which one, with path:line evidence. A risk that existed before this diff still blocks when it breaks a binding requirement or security rule.
+- Every other finding is a non-blocking observation: for example a pre-existing risk, one outside the approved goal, or one no change here can fully remove (a form already open in a browser, a change made outside the system). Say what is known about how often it occurs and its impact, whether a change here can remove it, and the simplest local alternative.
+- Missing evidence is unknown, not a pass. When a fact that decides whether a finding blocks (how often it occurs, its business impact, the intended behaviour) is missing and the Contract does not settle it, ask the developer that one question instead of guessing.
+- Your analysis may cross module boundaries; a change you ask for must fit the approved change scope.
+
+Here a blocking finding is `STATUS: findings`, a non-blocking observation is an `OBSERVATION:` line under `STATUS: clean`, and a question for the developer is `STATUS: blocked` with that question as `UNKNOWN:`. In a governed pipeline the question is `needs_clarification`.
 
 Review results are:
 

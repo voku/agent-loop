@@ -210,7 +210,7 @@ final readonly class WorkflowHumanDecisionTextRenderer
         if (!is_array($interview)) {
             return;
         }
-        $lines[] = $german ? 'Entwickler-Interview (Antworten sind an den Contract gebunden):' : 'Developer interview (answers are bound to the Contract):';
+        $lines[] = $german ? 'Entwickler-Interview (Antworten binden nur, soweit der Contract sie festhält):' : 'Developer interview (answers bind only where the Contract states them):';
         if (is_string($interview['unreadable'] ?? null)) {
             $lines[] = ($german ? '  nicht lesbar: ' : '  unreadable: ') . InitConfigLoader::oneLine($interview['unreadable']);
         }

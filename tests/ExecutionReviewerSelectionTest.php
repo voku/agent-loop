@@ -265,6 +265,63 @@ final class ExecutionReviewerSelectionTest extends TestCase
         }
     }
 
+    public function testASelectedEngineeringLensCompilesOneReadOnlyStageWhosePromptNamesItsFocusAndSkill(): void
+    {
+        $this->bootstrap('{"review":{"reviewers":["type-safety"]}}', 'surgical');
+        self::assertSame([0, 0, 0, 0], $this->enterExits, $this->enterOutput);
+
+        $plan = (new ExecutionPlanStore($this->root))->load('SUB-1');
+        self::assertSame(['type-safety'], $plan->reviewers);
+        $stages = array_values(array_filter($plan->stages, static fn (ExecutionStage $stage): bool => $stage->id === 'type-safety-review'));
+        self::assertCount(1, $stages);
+        self::assertFalse($stages[0]->mayMutate);
+        self::assertSame(ExecutionContextPolicy::FRESH_REQUIRED, $stages[0]->contextPolicy);
+
+        $this->submit(['--outcome', 'completed']);
+        file_put_contents($this->workspace . '/src/Foo.php', "<?php\nfinal class Foo { public int \$x = 1; }\n");
+        $this->submit(['--outcome', 'completed', '--context-id', 'ctx:build', '--auto-verify']);
+        self::assertSame('type-safety-review', $this->projection()->currentStageId);
+
+        $prompt = (new ExecutionGateway($this->root))->prepareStage('SUB-1', 'type-safety-review')->prompt;
+        self::assertStringContainsString('Reviewer: type-safety. ' . ReviewerCatalog::focus('type-safety'), $prompt);
+        self::assertStringContainsString('Use the `code-review-type-safety` skill for this lens', $prompt);
+    }
+
+    public function testATaskOverrideCanSelectAnEngineeringLens(): void
+    {
+        $this->bootstrap(null, 'standard', ['--reviewers', 'correctness,simplicity']);
+        self::assertSame([0, 0, 0, 0], $this->enterExits, $this->enterOutput);
+
+        $plan = (new ExecutionPlanStore($this->root))->load('SUB-1');
+        self::assertSame(['correctness', 'simplicity'], $plan->reviewers);
+        $stages = array_values(array_filter($plan->stages, static fn (ExecutionStage $stage): bool => $stage->id === 'simplicity-review'));
+        self::assertCount(1, $stages);
+        self::assertFalse($stages[0]->mayMutate);
+        self::assertSame(ExecutionContextPolicy::FRESH_REQUIRED, $stages[0]->contextPolicy);
+    }
+
+    /** @return iterable<string, array{string, string}> */
+    public static function engineeringLenses(): iterable
+    {
+        yield 'error-handling' => ['error-handling', 'code-review-error-handling'];
+        yield 'simplicity' => ['simplicity', 'code-review-simplicity'];
+        yield 'type-safety' => ['type-safety', 'code-review-type-safety'];
+    }
+
+    #[DataProvider('engineeringLenses')]
+    public function testShippedEngineeringLensesAreSelectableRequirableReadOnlyReviewers(string $id, string $skill): void
+    {
+        self::assertContains($id, ReviewerCatalog::availableIds());
+        self::assertTrue(ReviewerCatalog::isRequirable($id));
+        self::assertSame($skill, ReviewerCatalog::skill($id));
+        $role = ReviewerCatalog::role($id);
+        self::assertSame($id . '-review', $role->id);
+        self::assertFalse($role->mayMutate);
+        self::assertSame(['inspect', 'review'], $role->requiredCapabilities);
+        self::assertSame($id, ReviewerCatalog::idForRole($id . '-review'));
+        self::assertStringContainsString('changes_required only for a Contract defect', ReviewerCatalog::focus($id), 'A lens never turns a preference into a blocker.');
+    }
+
     public function testAHardenedPlanCannotCarryAReviewerSelection(): void
     {
         $this->bootstrap('{"review":{"attention_every_changes_required":4}}', 'hardened');
@@ -293,7 +350,8 @@ final class ExecutionReviewerSelectionTest extends TestCase
         self::assertSame([], ReviewerCatalog::promptLines('builder'));
     }
 
-    private function bootstrap(?string $initJson, string $profile): void
+    /** @param list<string> $profileOptions */
+    private function bootstrap(?string $initJson, string $profile, array $profileOptions = []): void
     {
         $suffix = bin2hex(random_bytes(5));
         $this->root = sys_get_temp_dir() . '/agent-loop-reviewers-' . $suffix;
@@ -321,7 +379,7 @@ final class ExecutionReviewerSelectionTest extends TestCase
                     '--validation', 'php -l src/Foo.php', '--base-commit', $base,
                 ]),
                 (new WorkflowApproveCommand($this->root))->run(['SUB-1', '--revision', '1', '--by', 'approver']),
-                (new WorkflowExecutionProfileCommand($this->root))->run(['SUB-1', '--profile', $profile, '--by', 'approver']),
+                (new WorkflowExecutionProfileCommand($this->root))->run(['SUB-1', '--profile', $profile, ...$profileOptions, '--by', 'approver']),
                 (new HostFrontDoorCommand($this->root))->run('enter', ['SUB-1', '--format=json']),
             ];
         } finally {

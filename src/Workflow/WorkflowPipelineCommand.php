@@ -16,6 +16,8 @@ use voku\AgentLoop\Execution\ExecutionProfileSelectionStore;
 use voku\AgentLoop\Execution\ExecutionProjection;
 use voku\AgentLoop\Execution\ExecutionStageKind;
 use voku\AgentLoop\Execution\ExecutionStateStore;
+use voku\AgentLoop\Execution\GitHubActionsRunSource;
+use voku\AgentLoop\Execution\RemoteValidationRunSource;
 use voku\AgentLoop\Execution\StageExecutionBundle;
 use voku\AgentLoop\Execution\StageOutcome;
 use voku\AgentLoop\Execution\StageResult;
@@ -36,7 +38,7 @@ use voku\AgentLoop\Run\RunPolicyEvaluator;
  */
 final readonly class WorkflowPipelineCommand
 {
-    public function __construct(private string $rootPath)
+    public function __construct(private string $rootPath, private ?RemoteValidationRunSource $remoteRuns = null)
     {
     }
 
@@ -56,12 +58,13 @@ final readonly class WorkflowPipelineCommand
             $subcommand = $args[0];
             $rest = array_slice($args, 1);
 
-            $knownSubcommands = ["status", "stage", "bundle", "run", "submit", "recover"];
+            $knownSubcommands = ["status", "stage", "bundle", "run", "submit", "recover", "remote-validation"];
             if (!in_array($subcommand, $knownSubcommands, true)) {
                 // If first arg looks like a task-id, default to "run"
                 $taskId = $subcommand;
                 $tokens = $rest;
                 $format = OptionTokens::value($tokens, "format") ?? "text";
+                $this->settleBoardArchive($taskId);
 
                 return $this->taskValidityRefusal($taskId, "run", $format) ?? $this->pipelineRun($taskId, $tokens, $format);
             }
@@ -92,6 +95,9 @@ final readonly class WorkflowPipelineCommand
             if (!in_array($format, ["text", "json"], true)) {
                 throw new InvalidArgumentException("--format must be text or json.");
             }
+            if ($subcommand !== "status") {
+                $this->settleBoardArchive($taskId);
+            }
 
             if ($subcommand !== "status" && $subcommand !== "recover") {
                 $refusal = $this->taskValidityRefusal($taskId, $subcommand, $format);
@@ -105,6 +111,7 @@ final readonly class WorkflowPipelineCommand
                 "stage", "bundle" => $this->stage($taskId, $tokens, $format),
                 "run" => $this->pipelineRun($taskId, $tokens, $format),
                 "recover" => $this->recover($taskId, $tokens, $format),
+                "remote-validation" => $this->remoteValidation($taskId, $tokens, $format),
                 default => $this->submit($taskId, $tokens, $format),
             };
         } catch (InvalidArgumentException $exception) {
@@ -133,6 +140,18 @@ final readonly class WorkflowPipelineCommand
             }
 
             return 1;
+        }
+    }
+
+    /**
+     * The board wins (#1406): a named human's archive ends the open Run before a pipeline writer reads it.
+     * `pipeline status` is read-only and only projects the pending settlement.
+     */
+    private function settleBoardArchive(string $taskIdString): void
+    {
+        // An invalid task id is refused by the subcommand itself, with its own message.
+        if (WorkflowTaskId::isValid($taskIdString)) {
+            (new BoardArchiveSettlement($this->rootPath))->settle($taskIdString);
         }
     }
 
@@ -1100,6 +1119,33 @@ final readonly class WorkflowPipelineCommand
     }
 
     /**
+     * Accepts a passed remote CI run as the validation of the current deterministic stage (#1602): for a host that
+     * cannot run the approved checks. A named human attests that the run covers them; Loop binds the run to the exact
+     * candidate (see {@see ExecutionGateway::acceptRemoteValidation()}).
+     *
+     * @param list<string> $tokens
+     */
+    private function remoteValidation(string $taskIdString, array $tokens, string $format): int
+    {
+        $taskId = (new WorkflowTaskId($taskIdString))->value;
+        $runUrl = OptionTokens::value($tokens, "run");
+        $attestedBy = OptionTokens::value($tokens, "by");
+        if ($runUrl === null || $attestedBy === null) {
+            throw new InvalidArgumentException("pipeline remote-validation requires --run <github-actions-run-url> and --by <named-human>.");
+        }
+        $gateway = new ExecutionGateway($this->rootPath);
+        $stageId = OptionTokens::value($tokens, "stage") ?? $gateway->projection($taskId)->currentStageId;
+        if ($stageId === null) {
+            throw new RuntimeException("The execution pipeline of " . $taskId . " is already complete.");
+        }
+        $remote = ($this->remoteRuns ?? new GitHubActionsRunSource())->find($runUrl);
+        $workspace = OptionTokens::value($tokens, "workspace");
+        $projection = $gateway->acceptRemoteValidation($taskId, $stageId, $remote, $attestedBy, $workspace);
+
+        return $this->renderTransition($taskId, $projection, $format, candidateWorkspace: $workspace);
+    }
+
+    /**
      * @param list<string> $tokens
      */
     private function pipelineRun(string $taskIdString, array $tokens, string $format): int
@@ -1414,6 +1460,7 @@ Usage:
   agent-loop pipeline run <task-id> [--profile surgical|standard|hardened] [--by <actor>] [--workspace <path>] [--auto-verify] [--format text|json]
   agent-loop pipeline submit <task-id> --outcome <completed|pass|changes_required|blocked|needs_clarification|failed> [--summary "<text>"] [--candidate <rev>] [--context-id <opaque-id>] [--artifact <path|deleted-file:path>] [--artifacts-file <path>] [--exclude-artifact <path>=<reason>] [--observation "<non-blocking review finding>" ...] [--auto-verify] [--workspace <path>] [--format text|json]
   agent-loop pipeline recover <task-id> --candidate <content-addressed-revision> [--workspace <path>] [--format text|json]
+  agent-loop pipeline remote-validation <task-id> --run <github-actions-run-url> --by <named-human> [--stage <verify|pre-review-validation>] [--workspace <path>] [--format text|json]
 
 Automated multi-stage execution runner for governed task profiles.
 TXT;

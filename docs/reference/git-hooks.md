@@ -260,6 +260,14 @@ digest, a bare, empty or repeated `--expect-sha256`, a bare, empty or repeated `
 (such as a misspelled option) are refused and record nothing. A commit is only a pointer for the
 review: trust always binds to the file's bytes, never to a commit or branch.
 
+Trust is also recorded per checkout: the trust store keys it by the canonical
+root of the checkout the hook runs in (#1615). A linked worktree
+(`git worktree add`) is a checkout of its own, so it needs its own
+`githooks trust` even when its `.agent-loop/githooks.json` has exactly the bytes
+already trusted in the main checkout. Trust is never inherited between
+checkouts; review the bytes in the worktree and trust them there with the same
+`--expect-sha256`.
+
 ## Limits
 
 - The hook runs only where `core.hooksPath` points at the generated hooks

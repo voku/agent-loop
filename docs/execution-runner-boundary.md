@@ -463,8 +463,8 @@ and changes-required route all match.
 A project may also select and order the reviewers of surgical and standard
 plans with `review.reviewers` in `.agent-loop/init.json`: an ordered,
 non-empty list of `ReviewerCatalog` ids (`correctness`, `blindspot`,
-`architecture`, `security`, `performance`, `independent-verification`,
-`simulated-user`). It is
+`architecture`, `security`, `performance`, `error-handling`, `simplicity`,
+`type-safety`, `independent-verification`, `simulated-user`). It is
 read from the config committed at the Contract base commit and compiled into
 the plan's stages: after pre-review validation, one read-only,
 `fresh_required` review stage per reviewer in the listed order, each returning
@@ -475,6 +475,13 @@ an empty list, unknown or duplicate reviewers refuse plan preparation with
 `REVIEW_POLICY_INVALID`.
 Hardened keeps its fixed chain; manual neither freezes nor is refused for an invalid budget or reviewer list, but reads the section's shape and `review.required_reviewers` (below). A selected
 reviewer's stage prompt names its lens and the skill that carries it.
+
+`error-handling`, `simplicity` and `type-safety` use the shipped
+`code-review-error-handling`, `code-review-simplicity` and
+`code-review-type-safety` lenses. Their focus line only activates the
+perspective; the skill carries the guidance. Each may be required, and each
+submits `changes_required` only for a Contract defect, recording style or
+preference points as observations.
 
 `simulated-user` runs only when `review.reviewers` names it; installing its
 `simulated-user-testing` skill (a default voku/agent-skills export) does not

@@ -212,6 +212,8 @@ final readonly class WorkflowCloseCommand
             if ($acceptRiskBy === null) {
                 return ['outcome' => 'accept_risk_by_missing'];
             }
+            // Accepted risk waives gate failures, never task validity (#1483): refused before the risk record.
+            TaskValidity::assertStillWanted($this->rootPath, $contract, 'Accepted-risk close');
             $path = (new AcceptedRiskWriter($this->rootPath))->write($taskId, $acceptRisk, $acceptRiskBy, $readiness->gateFailures);
             $report("[WARN] workflow close: accepted risk recorded at {$path}");
         } else {
@@ -249,11 +251,12 @@ final readonly class WorkflowCloseCommand
      */
     private function reconcileBoard(GovernedRun $run, TaskContract $contract): ?KanbanLaneSyncResult
     {
-        if (ClosedRunRecord::forRun($this->rootPath, $run, $contract, $this->sessionForRun($run)) === null) {
+        $closed = ClosedRunRecord::forRun($this->rootPath, $run, $contract, $this->sessionForRun($run));
+        if ($closed === null) {
             return null;
         }
         try {
-            return (new KanbanLaneSynchronizer($this->rootPath))->synchronizeCompletion($contract);
+            return (new KanbanLaneSynchronizer($this->rootPath))->synchronizeCompletion($contract, closedAt: $closed->receipt->verifiedAt);
         } catch (Throwable $exception) {
             return new KanbanLaneSyncResult(
                 taskId: $contract->taskId,
@@ -423,8 +426,12 @@ final readonly class WorkflowCloseCommand
         $path = (new RunManifestTransitionWriter($this->rootPath))->writeRecoveryProjection($taskId);
         $manifest = (new RunManifestProjector($this->rootPath))->project($taskId);
         if ($manifest->state !== 'complete') {
+            // The projection names why and what to repair, for example an unreadable board (#1406): the refusal
+            // carries it, and the receipt this close (or an earlier one) persisted stays as it is.
             throw new RuntimeException(
-                'Final Run projection is not complete after close: ' . $manifest->state . '. Refusing successful close.',
+                'Final Run projection is not complete after close: ' . $manifest->state
+                . ($manifest->nextAction === 'none' ? '' : '; next: ' . rtrim($manifest->nextAction, '.'))
+                . '. The durable close evidence already recorded is unchanged. Refusing successful close.',
             );
         }
 

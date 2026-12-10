@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace voku\AgentLoop\Tests;
 
+use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\Group;
 use PHPUnit\Framework\TestCase;
 use RecursiveDirectoryIterator;
@@ -13,6 +14,7 @@ use voku\AgentLoop\Run\ClosedRunRecord;
 use voku\AgentLoop\Run\RunVerificationReceiptStore;
 use voku\AgentLoop\Tests\Support\ManualProfileLifecycleFixture;
 use voku\AgentLoop\Workflow\HostFrontDoorCommand;
+use voku\AgentLoop\Workflow\TaskValidity;
 
 /**
  * #1406: the linked card follows the governed lifecycle through the real front doors. enter moves a
@@ -346,6 +348,249 @@ final class WorkflowCloseKanbanReconciliationTest extends TestCase
         return $matches[0];
     }
 
+    /**
+     * A prepared Run whose card went back to READY without a name (another tool, a hand edit): status reports it,
+     * and the enter that report names moves it to DOING although enter prepares nothing (#1406, from GH-1406-lanes).
+     */
+    public function testAReadyCardOfAPreparedRunIsReportedAndStartedByTheNamedEnter(): void
+    {
+        self::assertSame(0, $this->frontDoor('enter'), 'enter');
+        $this->rewriteLane('READY');
+
+        $reported = $this->statusPayload()['manifest']['disagreements'][0] ?? [];
+        self::assertSame('board.ready_with_governed_run', $reported['code'] ?? null);
+        self::assertStringContainsString('KAN-1406 is in READY while', (string) ($reported['message'] ?? ''));
+        self::assertSame('agent-loop enter KAN-1406', $reported['repair_action'] ?? null);
+        self::assertStringContainsString('- **Lane:** READY', (string) file_get_contents($this->cardPath()), 'status moves nothing');
+
+        self::assertSame(0, $this->frontDoor('enter'), 'the named enter');
+
+        self::assertStringContainsString('- **Lane:** DOING', (string) file_get_contents($this->cardPath()));
+        self::assertSame([], $this->statusPayload()['manifest']['disagreements']);
+    }
+
+    /** The named-human counterpart: a card a human moved back to READY by name stays put, and the task pauses. */
+    public function testAReadyCardANamedHumanMovedBackStaysWhereTheyPutIt(): void
+    {
+        self::assertSame(0, $this->frontDoor('enter'), 'enter');
+        // The fixture board lets DOING go back to READY, so a human can take the card out of work in one move.
+        $config = $this->root . '/.agent-loop/todo/kanban.config.json';
+        file_put_contents($config, str_replace('"DOING": [', '"DOING": [' . "\n" . '                "READY",', (string) file_get_contents($config)));
+        self::assertSame(0, $this->dispatch(['agent-loop', 'board', 'card', 'move', self::TASK, '--to=READY', '--actor=lars']));
+        $card = (string) file_get_contents($this->cardPath());
+
+        self::assertSame(2, $this->frontDoor('enter'), 'enter stops at the human decision');
+
+        self::assertSame($card, file_get_contents($this->cardPath()), 'the card stays where the human put it');
+        self::assertSame([TaskValidity::CARD_PAUSED], array_column($this->statusPayload()['manifest']['disagreements'], 'code'));
+    }
+
+    /** enter on a prepared Run moves only a card that waits: a BLOCKED card stays where a human put it (GH-1406-lanes). */
+    public function testAnEnterThatPreparesNothingNeverMovesABlockedCard(): void
+    {
+        self::assertSame(0, $this->frontDoor('enter'), 'enter');
+        $this->rewriteLane('BLOCKED');
+        $card = (string) file_get_contents($this->cardPath());
+
+        self::assertSame(0, $this->frontDoor('enter'), 'enter again');
+
+        self::assertSame($card, file_get_contents($this->cardPath()));
+    }
+
+    /** The first preparation leaves a card a named human blocked in BLOCKED; an unnamed BLOCKED card still starts. */
+    public function testTheFirstPreparationLeavesACardANamedHumanBlocked(): void
+    {
+        self::assertSame(0, $this->dispatch(['agent-loop', 'board', 'card', 'move', self::TASK, '--to=BLOCKED', '--actor=lars']));
+
+        $this->frontDoor('enter');
+
+        self::assertStringContainsString('- **Lane:** BLOCKED', (string) file_get_contents($this->cardPath()));
+        self::assertStringContainsString('- **Moved by:** lars', (string) file_get_contents($this->cardPath()));
+    }
+
+    public function testTheFirstPreparationStartsAnUnnamedBlockedCard(): void
+    {
+        self::assertSame(0, $this->dispatch(['agent-loop', 'board', 'card', 'move', self::TASK, '--to=BLOCKED']));
+
+        self::assertSame(0, $this->frontDoor('enter'), 'enter');
+
+        self::assertStringContainsString('- **Lane:** DOING', (string) file_get_contents($this->cardPath()));
+    }
+
+    /** The next action of a closed Run whose card is still active is the close the board report names, as a command. */
+    public function testTheNextActionOfAClosedRunWithAnActiveCardIsTheNamedClose(): void
+    {
+        self::assertSame(0, $this->frontDoor('enter'), 'enter');
+        $this->finish();
+        rename($this->archivePath(), $this->cardPath());
+        $this->rewriteLane('DOING');
+
+        $manifest = $this->statusPayload()['manifest'];
+
+        self::assertSame('command', $manifest['next_action_kind']);
+        self::assertSame('agent-loop workflow close KAN-1406 --status done', $manifest['next_action']);
+        self::assertEquals(
+            ['executable' => 'agent-loop', 'arguments' => ['workflow', 'close', 'KAN-1406', '--status', 'done'], 'template' => false],
+            $manifest['next_action_invocation'],
+        );
+    }
+
+    /**
+     * A closed Run whose card is still active, with a board agent-kanban cannot read (#1406): close refuses as
+     * before, but its text and JSON carry the projection's own diagnosis instead of a bare "blocked", and the
+     * receipt stays byte-identical. Once the board is repaired, the same close reconciles the card.
+     */
+    #[DataProvider('unreadableBoards')]
+    public function testAnUnreadableBoardAfterCloseKeepsItsDiagnosisAndRecoversOnceRepaired(string $break, string $agentKanbanError): void
+    {
+        self::assertSame(0, $this->frontDoor('enter'), 'enter');
+        $this->finish();
+        rename($this->archivePath(), $this->cardPath());
+        $this->rewriteLane('DOING');
+        $receipt = $this->receiptBytes();
+        $config = $this->root . '/.agent-loop/todo/kanban.config.json';
+        $intact = ['config' => (string) file_get_contents($config), 'card' => (string) file_get_contents($this->cardPath())];
+        if ($break === 'config') {
+            file_put_contents($config, "{not json\n");
+        } else {
+            file_put_contents($this->cardPath(), "no card here\n");
+        }
+
+        [$exit, $payload] = $this->closeJson();
+
+        self::assertSame(1, $exit);
+        self::assertSame('error', $payload['status']);
+        $error = (string) $payload['error'];
+        self::assertStringContainsString('Final Run projection is not complete after close: blocked', $error);
+        self::assertStringContainsString('repair the agent-kanban artifact this task depends on (board.unreadable)', $error);
+        self::assertStringContainsString($agentKanbanError, $error);
+        self::assertStringContainsString('The durable close evidence already recorded is unchanged', $error);
+        self::assertSame($receipt, $this->receiptBytes());
+
+        [$textExit, $text] = $this->closeTextProcess();
+        self::assertSame(1, $textExit);
+        self::assertStringContainsString('[FAIL] workflow close: Final Run projection is not complete after close: blocked', $text);
+        self::assertStringContainsString($agentKanbanError, $text);
+        self::assertSame($receipt, $this->receiptBytes());
+
+        file_put_contents($config, $intact['config']);
+        file_put_contents($this->cardPath(), $intact['card']);
+        [$exit, $payload] = $this->closeJson();
+
+        self::assertSame(0, $exit, json_encode($payload, JSON_THROW_ON_ERROR));
+        self::assertSame('already_closed', $payload['status']);
+        self::assertTrue($payload['board']['archived']);
+        self::assertFileDoesNotExist($this->cardPath());
+        self::assertSame($receipt, $this->receiptBytes(), 'the closed Run is not reopened');
+    }
+
+    /** @return iterable<string, array{string, string}> */
+    public static function unreadableBoards(): iterable
+    {
+        yield 'invalid board configuration' => ['config', 'Invalid JSON in config file'];
+        yield 'malformed card file' => ['card', 'Card is missing required field "Lane"'];
+    }
+
+    /**
+     * Decision (A) and NG-8 (i) on #1406: a named human brought the archived card of a closed Run back after that
+     * close, for example to finish the other items of a multi-item card. The closed Run leaves it alone: status names
+     * no close, and neither workflow close nor finish archives it again. The receipt stays as it was.
+     */
+    public function testACardANamedHumanRestoredAfterTheCloseIsLeftAlone(): void
+    {
+        self::assertSame(0, $this->frontDoor('enter'), 'enter');
+        $this->finish();
+        $receipt = $this->receiptBytes();
+        sleep(1); // agent-kanban records the restore to the second; the close is a second older
+        $this->restore(['--by=maria']);
+
+        $manifest = $this->statusPayload()['manifest'];
+        self::assertSame('complete', $manifest['state']);
+        self::assertSame([], $manifest['disagreements'], 'a restore after the close is no drift');
+        self::assertSame('none', $manifest['next_action']);
+        self::assertSame('maria', $manifest['references']['board']['restored_by'] ?? null);
+        self::assertIsString($manifest['references']['board']['restored_at'] ?? null);
+
+        [$exit, $payload] = $this->closeJson();
+
+        self::assertSame(0, $exit, json_encode($payload, JSON_THROW_ON_ERROR));
+        self::assertSame('already_closed', $payload['status']);
+        self::assertFalse($payload['board']['archived']);
+        self::assertFalse($payload['board']['mutated']);
+        self::assertNull($payload['board']['repair_action']);
+        self::assertStringContainsString('maria', (string) $payload['board']['warning']);
+        self::assertSame('none', $payload['next_action']);
+        self::assertFileExists($this->cardPath());
+        self::assertFileDoesNotExist($this->archivePath());
+
+        $this->frontDoor('finish');
+        self::assertFileExists($this->cardPath(), 'finish on the closed Run closes nothing and leaves the card too');
+        self::assertFileDoesNotExist($this->archivePath());
+        self::assertSame($receipt, $this->receiptBytes(), 'the closed Run is not changed');
+    }
+
+    /**
+     * An unnamed restore, or a named one that is not later than the close (left over by a crash of that close), is
+     * no human decision Loop can see: the close is named and archives the card as before.
+     */
+    #[DataProvider('restoresThatAreNoDecision')]
+    public function testARestoreThatIsNoLaterNamedDecisionIsReconciledByTheClose(string $by, ?int $restoredSecondsAfterClose): void
+    {
+        self::assertSame(0, $this->frontDoor('enter'), 'enter');
+        $this->finish();
+        $this->restore($by === '' ? [] : ['--by=' . $by]);
+        if ($restoredSecondsAfterClose !== null) {
+            $this->rewriteRestoredAt($restoredSecondsAfterClose);
+        }
+
+        self::assertSame('agent-loop workflow close KAN-1406 --status done', $this->activeAfterRunComplete()['repair_action'] ?? null);
+        [$exit, $payload] = $this->closeJson();
+
+        self::assertSame(0, $exit, json_encode($payload, JSON_THROW_ON_ERROR));
+        self::assertTrue($payload['board']['archived']);
+        self::assertFileDoesNotExist($this->cardPath());
+        self::assertStringNotContainsString('Restored', (string) file_get_contents($this->archivePath()));
+    }
+
+    /** @return iterable<string, array{string, int|null}> */
+    public static function restoresThatAreNoDecision(): iterable
+    {
+        yield 'unnamed restore' => ['', null];
+        yield 'named, before the close' => ['maria', -60];
+        yield 'named, in the second of the close' => ['maria', 0];
+        yield "agent-loop's own restore, after the close" => ['agent-loop', 60];
+        yield 'a standing: restore, after the close' => ['standing:nightly', 60];
+    }
+
+    /**
+     * An old restore never blocks completion: a later Run on the same task, planned and approved anew, archives the
+     * card as usual when it closes, and that archive drops the restore fields.
+     */
+    public function testALaterRunArchivesACardANamedHumanRestored(): void
+    {
+        self::assertSame(0, $this->frontDoor('enter'), 'enter');
+        $this->finish();
+        sleep(1);
+        $this->restore(['--by=maria']);
+        self::assertSame([], $this->statusPayload()['manifest']['disagreements']);
+
+        self::assertSame(0, $this->dispatch([
+            'agent-loop', 'workflow', 'plan', self::TASK, '--by', 'lars', '--supersede',
+            '--file', 'src/Greeter.php',
+            '--goal', 'Finish the next item of the restored card.',
+            '--validation', 'php -l src/Greeter.php',
+        ]), 'plan the next item');
+        self::assertSame(0, $this->dispatch(['agent-loop', 'workflow', 'approve', self::TASK, '--revision', '2', '--by', 'lars']), 'approve');
+        self::assertSame(0, $this->frontDoor('enter'), 'enter the next Run');
+        $this->writeImplementation('Hi ');
+        $this->finish();
+
+        self::assertFileDoesNotExist($this->cardPath());
+        $archived = (string) file_get_contents($this->archivePath());
+        self::assertStringContainsString('completed', $archived);
+        self::assertStringNotContainsString('Restored', $archived);
+    }
+
     /** No Run closed, no archive: a refused close (nothing validated or reviewed yet) leaves the card alone. */
     public function testAnUnclosedRunNeverArchivesTheCard(): void
     {
@@ -385,12 +630,55 @@ final class WorkflowCloseKanbanReconciliationTest extends TestCase
         file_put_contents($this->cardPath(), (string) preg_replace('/^- \*\*Lane:\*\* \S+$/m', '- **Lane:** ' . $lane, $content));
     }
 
+    /** @param list<string> $options */
+    private function restore(array $options = []): void
+    {
+        self::assertSame(0, $this->dispatch(['agent-loop', 'board', 'card', 'restore', self::TASK, ...$options]), 'card restore');
+        self::assertFileExists($this->cardPath());
+    }
+
+    /** Sets the card's `Restored at` relative to the closed Run's `verified_at`. */
+    private function rewriteRestoredAt(int $secondsAfterClose): void
+    {
+        $receipt = (new RunVerificationReceiptStore($this->root))->find(self::TASK);
+        self::assertNotNull($receipt);
+        $at = (new \DateTimeImmutable($receipt->verifiedAt))->modify(sprintf('%+d seconds', $secondsAfterClose))->format(DATE_ATOM);
+        $content = (string) file_get_contents($this->cardPath());
+        $rewritten = (string) preg_replace('/^- \*\*Restored at:\*\* .+$/m', '- **Restored at:** ' . $at, $content, -1, $count);
+        self::assertSame(1, $count, 'the named restore recorded its time');
+        file_put_contents($this->cardPath(), $rewritten);
+    }
+
     private function receiptBytes(): string
     {
         $receipt = (new RunVerificationReceiptStore($this->root))->find(self::TASK);
         self::assertNotNull($receipt);
 
         return (string) file_get_contents($receipt->path);
+    }
+
+    /**
+     * The text close in its own process: its refusal goes to STDERR.
+     *
+     * @return array{0: int, 1: string}
+     */
+    private function closeTextProcess(): array
+    {
+        $stderr = $this->root . '/close-stderr.txt';
+        $process = proc_open(
+            [PHP_BINARY, dirname(__DIR__) . '/bin/agent-loop', 'workflow', 'close', self::TASK, '--status', 'done'],
+            [0 => ['file', '/dev/null', 'r'], 1 => ['pipe', 'w'], 2 => ['file', $stderr, 'w']],
+            $pipes,
+            $this->root,
+        );
+        self::assertIsResource($process);
+        $output = (string) stream_get_contents($pipes[1]);
+        fclose($pipes[1]);
+        $exit = proc_close($process);
+        $output .= (string) file_get_contents($stderr);
+        unlink($stderr);
+
+        return [$exit, $output];
     }
 
     /** @return array{0: int, 1: array<string, mixed>} */

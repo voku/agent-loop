@@ -89,8 +89,17 @@ The structured lifecycle result exposes the facts needed for routing:
   even when another blocker leads as the next action (#1482). A validation
   failure that would first appear then is found only after the decision; a
   failure recorded before the Attention, and still current, outranks it.
-  Explicit `finish` options such as `--recall-outcome-draft` are not gated yet
-  (#1483). `enter` and `finish` derive their exit code from the same policy,
+  Explicit `finish` options such as `--recall-outcome-draft` are not gated by a
+  pending Attention yet (#1483). Task validity is enforced by the writers
+  themselves: Run preparation, review acknowledgement, the Learning decision
+  (`WorkflowLearningRecorder`, the one writer a PHPStan rule allows) and the
+  verification receipt, including an accepted-risk close, refuse while the board
+  no longer wants the task, whichever command calls them (#1483). So do the
+  `ExecutionGateway` methods that hand out, run, accept or resolve a pipeline
+  stage, for a host that calls the gateway without the `pipeline` command, and a
+  deterministic stage checks again after each declared command before it records
+  evidence or an outcome; its read projections and `pipeline recover` are not
+  questioned. `enter` and `finish` derive their exit code from the same policy,
   in JSON and text: 2 whenever the next action is `decision_required` (a
   pending Attention, an unapproved or rejected Contract revision, a task-validity
   decision), with or without a Run, and for any other blocked state; 0 once the
@@ -551,7 +560,10 @@ authority: the card reflects progress, it neither proves it nor grants approval.
 - `enter` moves the card to the active lane (`DOING`), also from `READY`, along
   the board's permitted transitions only, when it prepares a Run: a new Run, a
   replacement, or one whose Session or compiled Recall it has to restore. An
-  `enter` that finds the Run already prepared does not touch the board.
+  `enter` that finds the Run already prepared moves a card still waiting in a
+  waiting lane back to the active lane, unless a named human paused the task
+  there, someone else's live claim holds the card, or the board permits no move
+  toward the active lane (see "The board pauses and resumes work" below).
 - After a successful close, once the Run's close receipt is persisted and binds
   the Run, `workflow close` (and `finish`, which closes through it) moves the
   card to the board's completed state: a `DONE` lane where the board has one,
@@ -575,18 +587,129 @@ authority: the card reflects progress, it neither proves it nor grants approval.
   completed state at all, gets the warning only (for a held card it names the
   release and the close that follows): no command is invented that cannot work.
   A held card already in its completed lane is left alone without a warning.
+- A board that cannot be read when a closed Run's card is still active makes
+  the final projection blocked, so `workflow close` still refuses (exit 1),
+  but its error carries the projection's own next step, the agent-kanban
+  error under `board.unreadable` and what to repair, and says that the
+  durable close evidence is unchanged. Once the board reads again, the same
+  close answers `already_closed` and reconciles the card.
 - `workflow status` stays read-only: a completed Run whose default-board card is
   still short of its completed state (in `VERIFY` too where the board has an
   archive) is reported as `board.active_after_run_complete`. It names
   `workflow close` as the repair only for a Run that close reconciles, one with
   a persisted close receipt and Learning decision, and a card nobody holds; for
   a held card it names the holder's release first.
+- A card a named human restored from the archive after the Run closed
+  (`agent-loop board card restore <id> --by=<name>`, agent-kanban 0.5.5) is a
+  human decision, for example to finish further items of the card. The closed
+  Run leaves it where it is: `workflow status` reports no
+  `board.active_after_run_complete` and names no close (`next_action: none`),
+  but shows `restored_by` and `restored_at` on the manifest's board reference,
+  as `finish` does. `workflow close` neither moves nor archives the card: it
+  warns that the card was left alone, with no repair. `finish` on the closed Run
+  closes nothing and leaves the card too. The receipt stays unchanged. This holds only when agent-kanban's `Restored at` is later
+  than the close receipt's `verified_at`. An unnamed restore, one by
+  agent-loop's own or a reserved `standing:` actor, or one not later than the
+  close (left over by a crash of that close), is reconciled by
+  `workflow close` as before. A later Run of the task archives the card as
+  usual when it closes, and that archive removes the restore fields.
+- Two closed-Run cases name no close, because close would fail the same way
+  every time:
+  - The board archives completed cards, has no `DONE` lane, and its archive
+    already holds a card with the same id. The card stays where it is, and a
+    human decides which card file is the real one. `workflow close` warns
+    without a repair command; `board.active_after_run_complete` says the same.
+    This holds whoever holds the card.
+  - For a card nobody holds, the board refuses the way to its completed state:
+    no permitted transition path leads there, or agent-kanban's verifier
+    refuses the card in a lane on the way, for a reason other than the task
+    brief close fills in (for example a field the lane requires).
+    `board.active_after_run_complete` names the refusal. Once the card or the
+    board no longer refuses, `workflow close` moves it on; otherwise a human
+    completes it through agent-kanban.
 
 Three identities stay apart. The Contract's approver authorises the work.
 `agent-loop` moves the card and is the actor of those moves. The executing
 agent claims and works the card. The synchronisation never creates, changes or
 releases a claim, and it never moves or archives a card that someone else holds
 a live claim on; it names the claim instead.
+
+### The board wins
+
+A human can end a task on the board, whatever the Run says (#1406): the work is
+no longer wanted, the customer withdrew it, or it was finished outside the
+governed lifecycle. The human archives the card with a disposition and their
+name, `agent-loop board card archive <id> --disposition=completed|dropped
+--by=<name>` (agent-kanban records `Archived by`). Loop honours that archive
+while the task has an open governed Run of an approved Contract:
+
+- At the next `enter`, `finish` or writing `pipeline` command for the task
+  (`run`, `stage`, `submit`, `recover`, `remote-validation`), before that command
+  reads anything else, Loop retires the Run in the archiver's name
+  (`BoardArchiveSettlement`). No decision card is shown.
+- `completed` ends the Run with the retirement status `board_completed`. The task
+  counts as done on the board's word, and the retirement reason records that
+  Loop verified nothing: no validation, review or Learning decision was needed,
+  and no verification receipt is written.
+- `dropped` ends the Run as `abandoned`.
+- `workflow status`, `pipeline status` and other read-only projections
+  (`workflow manifest`, a UI) write nothing. Until a command settles the
+  archive, they report the board as `archived_by_human`
+  with `board.task_card_archived_by_human` and name
+  `agent-loop finish <task-id> --format=json` as the next command.
+
+An archive that names no human, a `standing:` actor or no disposition is not
+settled while a Run is open. It is the human decision
+`board.task_card_archived_unattributed`, and the card offers these choices:
+
+- restore the card;
+- close the Run as completed on the board's word,
+  `workflow retire <task-id> --run <run-id> --status board_completed --reason
+  <reason> --by <human>`, offered only when the card is archived as completed
+  and refused otherwise. The retirement records that Loop verified nothing, next
+  to the human's reason;
+- retire it as abandoned;
+- stop.
+
+An unnamed `dropped` archive keeps its `board.task_card_dropped` decision.
+Without an open Run nothing changes: a card archived as completed or without a
+disposition raises no question, and a dropped one stays a decision. If a named
+human archived the card as completed before its Run existed, `enter` settles the
+archive as soon as it prepares the Run. A card dropped before its Run existed
+prepares no Run: it stays the `board.task_card_dropped` decision. A board that cannot be read settles nothing; the
+manifest reports it as unreadable.
+
+### The board pauses and resumes work
+
+The board also keeps an open Run's card in the right lane (#1406). Loop knows
+who moved a card through agent-kanban: `agent-loop board card move <id>
+--to=<lane> --actor=<name>` records `Moved by` and `Moved from` (agent-kanban
+0.5.3); a move without `--actor` clears both. Loop's own moves name
+`agent-loop`. While the task has an open governed Run of an approved Contract,
+its card can wait in BACKLOG, READY, TODO or PLANNED:
+
+- A card a named human moved there out of work, from DOING, REVIEW or another
+  lane of work, pauses the task. No Loop command moves it back. `enter`,
+  `finish` and the writers stop at the human decision `board.task_card_paused`.
+  `workflow status` shows the board as `paused`, with `paused_by` and
+  `moved_from`. The card offers these choices:
+  - continue, with the printed `agent-loop board card move <id>
+    --to=<active-lane> --actor=<named-human>`;
+  - retire the Run as abandoned;
+  - stop.
+
+  Once the human moves the card on, the task continues its Run where it
+  stopped.
+- Any other waiting card goes back to the active lane at the next `enter` or
+  `finish`, as `enter` does when it prepares a Run. This covers a card moved
+  there without a name, by Loop, or out of BLOCKED or another waiting lane.
+  `workflow status` and `pipeline status` move no card. They report
+  `board.ready_with_governed_run` or `board.backlog_with_governed_run` with
+  `agent-loop enter <task-id>` as the repair. Loop moves nothing once the Run
+  is complete, while someone else's live claim holds the card, or where the
+  board permits no move toward the active lane.
+- A card a named human put in BLOCKED stays there, even when `enter` prepares
+  the Run. Loop moves a card in BLOCKED only when it got there without a name.
 
 ## Validation Evidence
 
@@ -690,6 +813,51 @@ reuse rule is unchanged: a command after one that executed executes too, a
 snapshot is checked again. After a commit only a declared command is reused.
 `verify` of a plan without a policy records no receipt, so `finish` reuses
 exactly what it did before.
+
+### Validation the host cannot run
+
+When the host cannot run the approved checks (no disk, too little CPU, a
+missing service), retiring the Run is not the delivery path (#1602). A passed
+remote CI run of exactly the candidate can stand in for the deterministic
+validation of the current stage:
+
+```bash
+agent-loop pipeline remote-validation <task-id> --run https://github.com/<owner>/<repo>/actions/runs/<run-id>[/attempts/<n>] --by <named-human>
+```
+
+It applies to `pre-review-validation` and `verify` (`--stage` names one; the
+default is the current stage) while no Attention is pending. After a failed
+`verify`, resolve its Attention as a retry first. The run is read with the
+GitHub CLI (`gh api`), so the host needs `gh` with access to the repository.
+
+Before it writes anything, the owner checks, and refuses otherwise:
+
+- the board still wants the task;
+- the run is `completed` with conclusion `success`;
+- the run belongs to the repository the `origin` remote names;
+- the workspace holds the accepted candidate;
+- the run's head commit holds exactly that candidate on the governed base.
+
+For the last check the commit's tree is compared after taking Loop's state root
+from the base, as the candidate is formed. A commit with any other change, or on
+another base, is refused with `REMOTE_VALIDATION_CANDIDATE_MISMATCH`. A commit
+that is not in the local repository is refused until it is fetched.
+
+What the owner cannot check is which commands the run executed. The named human
+(`--by`, never a `standing:` actor) attests that the run covers the stage's
+required commands. An immutable, content-addressed attestation below the Run's
+`remote-validation/` directory records the run (repository, id, attempt,
+workflow, head commit), the bound Run, plan, stage, attempt and candidate, the
+commands, the human and a statement that the commands were attested, not
+observed. Each command gets one `remote_validation` evidence entry naming that
+record, and the stage is accepted as a pass. `verify` still runs its owner
+consistency check on this host.
+
+The import is pass-only: a run that did not pass is refused, never recorded as a
+failure. `finish` takes a remote `verify` pass for each command it covers
+instead of executing it, while the checkout holds the candidate and nothing
+outside the scope. The session's validation note names the run and the human.
+An attestation whose content no longer matches its digest is not reused.
 
 ## Review And Learning
 

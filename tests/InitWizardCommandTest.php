@@ -9,6 +9,7 @@ use PHPUnit\Framework\TestCase;
 use RecursiveDirectoryIterator;
 use RecursiveIteratorIterator;
 use voku\AgentLoop\Dispatcher;
+use voku\AgentLoop\Execution\ReviewerCatalog;
 use voku\AgentLoop\Init\InitPlanCommand;
 use voku\AgentLoop\Init\InitWizardCommand;
 use voku\AgentLoop\Workflow\WorkflowPresentationLanguage;
@@ -20,6 +21,7 @@ final class InitWizardCommandTest extends TestCase
 
     private const array REVIEW_IDS = ['review.attention_every_changes_required', 'review.reviewers', 'review.required_reviewers'];
     private const array INTERACTION_IDS = ['interaction.human_explanations', 'interaction.decision_presentation'];
+    private const array GIT_ACTION_IDS = ['git_actions.commit', 'git_actions.push', 'git_actions.pull_request', 'git_actions.merge'];
 
     private string $root;
 
@@ -63,7 +65,7 @@ final class InitWizardCommandTest extends TestCase
         self::assertSame($first, $second);
         $payload = json_decode($first, true, 512, JSON_THROW_ON_ERROR);
         self::assertSame(InitWizardCommand::SCHEMA, $payload['schema']);
-        self::assertSame(6, $payload['version']);
+        self::assertSame(7, $payload['version']);
         $order = array_merge(array_column($payload['questions'], 'order', 'id'), array_column($payload['skipped'], 'order', 'id'));
         asort($order);
         self::assertSame(InitWizardCommand::QUESTION_IDS, array_keys($order), 'Asked and skipped questions keep their fixed positions.');
@@ -76,7 +78,7 @@ final class InitWizardCommandTest extends TestCase
 
         $wizard = (new InitWizardCommand($this->root))->inspect();
 
-        self::assertSame(['map.languages', 'map.paths', 'checks.composer_scripts', 'prompting.language', 'personal.language', 'agent_skills.optional', ...self::REVIEW_IDS, ...self::INTERACTION_IDS], array_column($wizard['questions'], 'id'));
+        self::assertSame(['map.languages', 'map.paths', 'checks.composer_scripts', 'prompting.language', 'personal.language', 'agent_skills.optional', ...self::REVIEW_IDS, ...self::INTERACTION_IDS, ...self::GIT_ACTION_IDS], array_column($wizard['questions'], 'id'));
         self::assertSame([['id' => 'checks.package_scripts', 'order' => 4, 'reason' => 'no package.json']], $wizard['skipped']);
         $questions = array_column($wizard['questions'], null, 'id');
         self::assertSame(['php'], $questions['map.languages']['default']);
@@ -121,7 +123,7 @@ final class InitWizardCommandTest extends TestCase
     {
         $wizard = (new InitWizardCommand($this->root))->inspect();
 
-        self::assertSame(['map.languages', 'map.paths', 'prompting.language', 'personal.language', 'agent_skills.optional', ...self::REVIEW_IDS, ...self::INTERACTION_IDS], array_column($wizard['questions'], 'id'));
+        self::assertSame(['map.languages', 'map.paths', 'prompting.language', 'personal.language', 'agent_skills.optional', ...self::REVIEW_IDS, ...self::INTERACTION_IDS, ...self::GIT_ACTION_IDS], array_column($wizard['questions'], 'id'));
         self::assertSame(['no composer.json', 'no package.json'], array_column($wizard['skipped'], 'reason'));
         $questions = array_column($wizard['questions'], null, 'id');
         self::assertSame([], $questions['map.paths']['default']);
@@ -561,6 +563,14 @@ final class InitWizardCommandTest extends TestCase
         $required = $questions['review.required_reviewers'];
         self::assertSame([[], false], [$required['default'], $required['required']]);
         self::assertNotContains('simulated-user', $required['options'], 'An advisory reviewer is never offered as required.');
+        self::assertSame($reviewers['options'], array_keys($reviewers['option_details']), 'Every offered reviewer is described, in option order.');
+        self::assertSame($required['options'], array_keys($required['option_details']));
+        self::assertSame(['focus' => ReviewerCatalog::focus('simplicity'), 'requirable' => true, 'skill' => 'code-review-simplicity'], $reviewers['option_details']['simplicity']);
+        self::assertFalse($reviewers['option_details']['simulated-user']['requirable']);
+        self::assertNull($reviewers['option_details']['independent-verification']['skill']);
+        foreach (['error-handling', 'simplicity', 'type-safety'] as $lens) {
+            self::assertContains($lens, $required['options'], 'A shipped engineering lens may be required.');
+        }
 
         $recommended = $wizard->inspect(array_fill_keys(self::REVIEW_IDS, ['action' => 'recommended']));
         self::assertSame([], $recommended['changes'], 'The default budget and the presets are what an unconfigured project already runs.');
@@ -998,10 +1008,107 @@ final class InitWizardCommandTest extends TestCase
         $wizard->inspect([$questionId => $value]);
     }
 
+    public function testGitActionQuestionsShowEffectiveValuesSourcesAndLegacyDefaults(): void
+    {
+        $this->writePhpProject();
+        $wizard = new InitWizardCommand($this->root);
+        $questions = array_column($wizard->inspect()['questions'], null, 'id');
+
+        self::assertSame([13, 14, 15, 16], array_map(static fn (string $id): int => $questions[$id]['order'], self::GIT_ACTION_IDS));
+        self::assertSame(['denied', 'ask', 'permitted'], $questions['git_actions.commit']['options']);
+        self::assertSame([null, 'agent-loop default', 'unset'], [$questions['git_actions.commit']['current'], $questions['git_actions.commit']['current_source'], $questions['git_actions.commit']['effective']]);
+        self::assertSame(['recommended', 'change', 'skip'], $questions['git_actions.commit']['allowed_actions'], 'No preference: nothing to keep.');
+        self::assertSame(['ask', 'agent-loop recommendation'], [$questions['git_actions.commit']['default'], $questions['git_actions.commit']['default_source']]);
+        foreach (['git_actions.push', 'git_actions.pull_request', 'git_actions.merge'] as $id) {
+            self::assertSame(['denied', 'host_policy.publication=projected', 'denied'], [$questions[$id]['current'], $questions[$id]['current_source'], $questions[$id]['default']], $id);
+        }
+
+        // Unanswered, kept or skipped: the legacy behavior proposes nothing.
+        $publication = array_slice(self::GIT_ACTION_IDS, 1);
+        self::assertSame([], $wizard->inspect(array_fill_keys($publication, ['action' => 'keep']))['changes']);
+        self::assertSame([], $wizard->inspect(array_fill_keys($publication, ['action' => 'recommended']))['changes']);
+        self::assertSame([], $wizard->inspect(array_fill_keys(self::GIT_ACTION_IDS, ['action' => 'skip']))['changes']);
+
+        $this->writeConfig(['host_policy' => ['publication' => 'host_managed', 'reason' => 'Agents publish after green CI.']]);
+        $managed = array_column($wizard->inspect()['questions'], null, 'id');
+        self::assertSame([null, 'host_policy.publication=host_managed', 'unset'], [$managed['git_actions.merge']['current'], $managed['git_actions.merge']['current_source'], $managed['git_actions.merge']['effective']]);
+    }
+
+    public function testGitActionChangesArePerKeyAndPreserveSiblings(): void
+    {
+        $this->writePhpProject();
+        $before = $this->writeConfig([
+            'git_actions' => ['merge' => 'denied'],
+            'host_policy' => ['publication' => 'host_managed', 'reason' => 'Agents publish after green CI.'],
+        ]);
+        $wizard = new InitWizardCommand($this->root);
+
+        $result = $wizard->inspect([
+            'git_actions.commit' => 'permitted',
+            'git_actions.push' => 'denied',
+            'git_actions.pull_request' => 'denied',
+            'git_actions.merge' => ['action' => 'keep'],
+        ]);
+        $changes = array_column($result['changes'], null, 'id');
+
+        self::assertSame(['git_actions.commit', 'git_actions.push', 'git_actions.pull_request'], array_keys($changes), 'A kept merge proposes nothing.');
+        self::assertSame(['unset', 'agent-loop default', 'permitted'], [$changes['git_actions.commit']['before'], $changes['git_actions.commit']['before_source'], $changes['git_actions.commit']['after']]);
+        self::assertSame('/git_actions/push', $changes['git_actions.push']['pointer']);
+        self::assertSame(['unset', 'host_policy.publication=host_managed'], [$changes['git_actions.push']['before'], $changes['git_actions.push']['before_source']]);
+        self::assertSame(['status' => 'manual_review', 'fragment' => ['git_actions' => ['push' => 'denied']], 'instruction' => 'Merge only this git_actions key; preserve every other setting.'], $changes['git_actions.push']['apply']);
+        self::assertTrue($changes['git_actions.commit']['requires_confirmation']);
+        self::assertSame('not_authorized', $result['execution']);
+        self::assertSame($before, file_get_contents($this->root . '/.agent-loop/init.json'), 'The wizard writes nothing.');
+    }
+
+    public function testInvalidGitActionsAreDiagnosedAsDeniedAndRepairedOnlyThroughReview(): void
+    {
+        $this->writePhpProject();
+        $this->writeConfig(['git_actions' => ['commit' => 'always', 'push' => 'permitted']]);
+        $wizard = new InitWizardCommand($this->root);
+        $questions = array_column($wizard->inspect()['questions'], null, 'id');
+
+        self::assertSame([null, 'invalid_config', 'denied'], [$questions['git_actions.commit']['current'], $questions['git_actions.commit']['current_source'], $questions['git_actions.commit']['effective']]);
+        self::assertSame('[WARN] setup config: git_actions.commit must be denied, ask or permitted; until repaired agents read it as denied.', $questions['git_actions.commit']['diagnostic']);
+        self::assertSame(['permitted', '.agent-loop/init.json'], [$questions['git_actions.push']['current'], $questions['git_actions.push']['current_source']], 'A valid sibling stays readable.');
+
+        $repair = $wizard->inspect(['git_actions.commit' => 'denied'])['changes'];
+        self::assertSame([['denied', 'invalid_config', 'denied', 'manual_review']], array_map(static fn (array $change): array => [$change['before'], $change['before_source'], $change['after'], $change['apply']['status']], $repair), 'Repairing to denied is still proposed.');
+
+        $this->writeConfig(['git_actions' => 'permitted']);
+        $broken = $wizard->inspect(['git_actions.merge' => 'ask']);
+        self::assertSame('invalid_config', array_column($broken['questions'], null, 'id')['git_actions.merge']['current_source']);
+        self::assertSame('prerequisite_required', $broken['changes'][0]['apply']['status']);
+    }
+
+    /** @return iterable<string, array{string, string|bool|list<string>}> */
+    public static function invalidGitActionAnswers(): iterable
+    {
+        yield 'unknown value' => ['git_actions.commit', 'always'];
+        yield 'unset is not a choice' => ['git_actions.push', 'unset'];
+        yield 'boolean' => ['git_actions.merge', true];
+        yield 'list' => ['git_actions.pull_request', ['ask']];
+    }
+
+    /** @param string|bool|list<string> $value */
+    #[DataProvider('invalidGitActionAnswers')]
+    public function testInvalidGitActionAnswersAreRefusedInEveryMode(string $questionId, string|bool|array $value): void
+    {
+        $this->writePhpProject();
+
+        [$exit, $stdout, $stderr] = $this->runWizard(['--next', '--answers=' . $this->answersFile([$questionId => $value])]);
+        self::assertSame([1, ''], [$exit, $stdout]);
+        self::assertStringContainsString($questionId . ' accepts only: denied, ask, permitted.', $stderr);
+
+        $this->expectException(\InvalidArgumentException::class);
+        $this->expectExceptionMessage($questionId . ' accepts only: denied, ask, permitted.');
+        (new InitWizardCommand($this->root))->inspect([$questionId => $value]);
+    }
+
     /** @return iterable<string, array{int}> */
     public static function legacyAnswerVersions(): iterable
     {
-        foreach ([1, 2, 3, 4, 5] as $version) {
+        foreach ([1, 2, 3, 4, 5, 6] as $version) {
             yield 'version ' . $version => [$version];
         }
     }
@@ -1015,7 +1122,7 @@ final class InitWizardCommandTest extends TestCase
 
         self::assertSame(0, $exit, $stderr);
         $payload = json_decode($stdout, true, 512, JSON_THROW_ON_ERROR);
-        self::assertSame([6, ['prompting.language']], [$payload['version'], array_column($payload['changes'], 'id')]);
+        self::assertSame([7, ['prompting.language']], [$payload['version'], array_column($payload['changes'], 'id')]);
     }
 
     /**

@@ -22,9 +22,46 @@ final class QuickDefaultValidationTest extends TestCase
         file_put_contents($this->root . '/src/Foo.php', "<?php\n");
     }
 
+    /** @return array<string, string> */
+    private function snapshot(string $dir): array
+    {
+        $files = [];
+        foreach (new \RecursiveIteratorIterator(new \RecursiveDirectoryIterator($dir, \FilesystemIterator::SKIP_DOTS)) as $file) {
+            if ($file instanceof \SplFileInfo && $file->isFile()) {
+                $files[$file->getPathname()] = (string) hash_file('sha256', $file->getPathname());
+            }
+        }
+        ksort($files);
+
+        return $files;
+    }
+
     protected function tearDown(): void
     {
         exec('rm -rf ' . escapeshellarg($this->root));
+    }
+
+    public function testABudgetBelowTheEnterFloorIsRefusedBeforeAnyContractIsWritten(): void
+    {
+        $this->commit('{}');
+
+        $refusal = $this->quick('QUICK-BUDGET', 'src/Foo.php', ['--max-bytes=100']);
+        self::assertStringContainsString('Context budgets require at least --max-lines=12 and --max-bytes=512.', json_encode($refusal, JSON_THROW_ON_ERROR | JSON_UNESCAPED_SLASHES));
+        self::assertDirectoryDoesNotExist($this->root . '/.agent-loop/contracts/QUICK-BUDGET', 'Nothing is created or approved first.');
+    }
+
+    public function testARetryAfterAnApprovedQuickTaskNamesEnterAsTheWayToContinue(): void
+    {
+        $this->commit('{}');
+        $this->quick('QUICK-AGAIN', 'src/Foo.php');
+        $contractDir = $this->root . '/.agent-loop/contracts/QUICK-AGAIN';
+        self::assertDirectoryExists($contractDir, 'The first quick creates the Contract.');
+        $before = $this->snapshot($contractDir);
+
+        $retry = $this->quick('QUICK-AGAIN', 'src/Foo.php', ['--max-bytes=20000']);
+
+        self::assertStringContainsString('Task QUICK-AGAIN already has a Contract. Continue it with `agent-loop enter QUICK-AGAIN` (with a larger --max-bytes if its context did not fit)', json_encode($retry, JSON_THROW_ON_ERROR | JSON_UNESCAPED_SLASHES));
+        self::assertSame($before, $this->snapshot($contractDir), 'The refused retry writes nothing to the Contract.');
     }
 
     public function testANonPhpFileGetsADiffCheckThatFailsOnAConflictMarker(): void

@@ -20,6 +20,7 @@ use voku\AgentLoop\PathResolver;
 use voku\AgentLoop\ProjectLayout;
 use voku\AgentLoop\Workflow\FocusedTestPathPattern;
 use voku\AgentLoop\Workflow\TaskContract;
+use voku\AgentLoop\Workflow\TaskValidity;
 use voku\AgentLoop\Workflow\TaskContractStore;
 use voku\AgentLoop\Workflow\WorkflowLearningRoot;
 use voku\AgentSession\Session;
@@ -44,6 +45,7 @@ final class GovernedRunStore
         if ($session->taskId !== $contract->taskId) {
             throw new RuntimeException('Session task does not match approved Contract task.');
         }
+        TaskValidity::assertStillWanted($this->rootPath, $contract, 'Governed Run preparation');
         $learningRootReference = $this->portableLearningRoot($learningRoot);
 
         $contractSource = $this->contractSource($contract);
@@ -119,6 +121,7 @@ final class GovernedRunStore
      */
     public function assertMayPrepare(TaskContract $contract): void
     {
+        TaskValidity::assertStillWanted($this->rootPath, $contract, 'Governed Run preparation');
         $existing = $this->find($contract->taskId);
         if ($existing !== null
             && $contract->revision > $existing->contractRevision

@@ -63,6 +63,30 @@ final class ReviewerCatalog
             'available' => true,
             'focus' => 'Review work, query and resource growth with input size; prefer measured operation counts over guesses.',
         ],
+        'error-handling' => [
+            'role' => 'error-handling-review',
+            'capabilities' => ['inspect', 'review'],
+            'skill' => 'code-review-error-handling',
+            'available' => true,
+            'focus' => 'Review failure paths: propagation, timeouts, retries and idempotency, partial failure and cleanup. '
+                . 'changes_required only for a Contract defect; record other points as observations.',
+        ],
+        'simplicity' => [
+            'role' => 'simplicity-review',
+            'capabilities' => ['inspect', 'review'],
+            'skill' => 'code-review-simplicity',
+            'available' => true,
+            'focus' => 'Review YAGNI, needless indirection, dead or duplicated logic. '
+                . 'changes_required only for a Contract defect; record preference points as observations.',
+        ],
+        'type-safety' => [
+            'role' => 'type-safety-review',
+            'capabilities' => ['inspect', 'review'],
+            'skill' => 'code-review-type-safety',
+            'available' => true,
+            'focus' => 'Review type and shape contracts: unsafe coercion, nullability, unvalidated input shapes. '
+                . 'changes_required only for a Contract defect; record other points as observations.',
+        ],
         'independent-verification' => [
             'role' => 'independent-verification-review',
             'capabilities' => ['inspect', 'review', 'verify'],
@@ -132,6 +156,12 @@ final class ReviewerCatalog
     public static function roleId(string $id): string
     {
         return self::reviewer($id)['role'];
+    }
+
+    /** The one-line lens a reviewer brings; a short trigger, not a restatement of the skill. */
+    public static function focus(string $id): string
+    {
+        return self::reviewer($id)['focus'];
     }
 
     public static function skill(string $id): ?string

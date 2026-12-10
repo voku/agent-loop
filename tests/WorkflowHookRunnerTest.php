@@ -9,6 +9,7 @@ use RecursiveDirectoryIterator;
 use RecursiveIteratorIterator;
 use RuntimeException;
 use voku\AgentLoop\GitHooks\HookConfigTrustStore;
+use voku\AgentLoop\Workflow\ObservedWorkspace;
 use voku\AgentLoop\Workflow\WorkflowHookRunner;
 
 final class WorkflowHookRunnerTest extends TestCase
@@ -103,6 +104,52 @@ final class WorkflowHookRunnerTest extends TestCase
         self::assertNull($results[0]['error']);
         self::assertFileExists($markerFile);
         self::assertSame("TASK-123\n", file_get_contents($markerFile));
+    }
+
+    /**
+     * #1487: while finish --workspace binds a worktree, a hook runs there and sees it as AGENT_LOOP_OBSERVED_ROOT;
+     * its configuration and trust are read at the authority root, which stays AGENT_LOOP_PROJECT_ROOT.
+     */
+    public function testHookRunsInTheObservedWorkspaceWhileConfigAndTrustStayAtTheRoot(): void
+    {
+        $workspace = $this->root . '-workspace';
+        mkdir($workspace, 0o775, true);
+        $markerFile = $this->root . '/finish.marker';
+        file_put_contents($this->root . '/.agent-loop/workflow-hooks.json', json_encode([
+            'finish' => [
+                [
+                    'name' => 'record-roots',
+                    'command' => 'printf "%s\n%s\n%s\n%s\n" "$(pwd -P)" "$AGENT_LOOP_PROJECT_ROOT" "$AGENT_LOOP_OBSERVED_ROOT" "${GIT_INDEX_FILE-unset}" > "' . $markerFile . '"',
+                    'fail_closed' => true,
+                ],
+            ],
+        ], JSON_THROW_ON_ERROR));
+        $this->trustConfig('.agent-loop/workflow-hooks.json');
+        $runner = new WorkflowHookRunner($this->root, $this->trustStore);
+        // An owner-checkout index inherited from an outer Git hook must not follow the hook into another worktree.
+        $previousIndex = getenv('GIT_INDEX_FILE');
+        putenv('GIT_INDEX_FILE=' . $this->root . '/owner.index');
+
+        try {
+            self::assertSame(0, $runner->run('finish', 'TASK-1')[0]['exit_code']);
+            $root = (string) realpath($this->root);
+            self::assertSame([$root, $this->root, $this->root, $this->root . '/owner.index'], $this->markerLines($markerFile), 'without a binding both roots are the project root and the index is kept');
+
+            // The workspace has no hook configuration and no trust of its own: both are read at the root.
+            $results = ObservedWorkspace::during($this->root, $workspace, static fn (): int => $runner->run('finish', 'TASK-1')[0]['exit_code']);
+            self::assertSame(0, $results);
+            $observed = (string) realpath($workspace);
+            self::assertSame([$observed, $this->root, $observed, 'unset'], $this->markerLines($markerFile));
+        } finally {
+            putenv($previousIndex === false ? 'GIT_INDEX_FILE' : 'GIT_INDEX_FILE=' . $previousIndex);
+            $this->removeDirectory($workspace);
+        }
+    }
+
+    /** @return list<string> */
+    private function markerLines(string $markerFile): array
+    {
+        return explode("\n", rtrim((string) file_get_contents($markerFile), "\n"));
     }
 
     public function testFailClosedThrowsExceptionWhenCommandFails(): void

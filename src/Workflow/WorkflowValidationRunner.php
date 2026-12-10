@@ -92,15 +92,24 @@ final readonly class WorkflowValidationRunner
                     0,
                     null,
                     self::RECORDED_BY_REUSED,
-                    sprintf(
-                        'reused, not executed: %s attempt %d passed it on the accepted candidate and the identity is unchanged%s (%s)',
-                        $reused['stage_id'],
-                        $reused['attempt'],
-                        $reused['git_independent']
-                            ? ' apart from HEAD, the index and the refs, because ' . InitValidationReuseSettings::KEY . ' in .agent-loop/init.json as committed at the Contract base commit declares this command Git-metadata-independent'
-                            : '',
-                        $reused['reference'],
-                    ),
+                    isset($reused['remote'])
+                        ? sprintf(
+                            'not executed on this host: %s attempt %d accepted the remote run %s on exactly this candidate, attested by %s to cover this command (%s)',
+                            $reused['stage_id'],
+                            $reused['attempt'],
+                            $reused['remote']['url'],
+                            $reused['remote']['attested_by'],
+                            $reused['reference'],
+                        )
+                        : sprintf(
+                            'reused, not executed: %s attempt %d passed it on the accepted candidate and the identity is unchanged%s (%s)',
+                            $reused['stage_id'],
+                            $reused['attempt'],
+                            $reused['git_independent']
+                                ? ' apart from HEAD, the index and the refs, because ' . InitValidationReuseSettings::KEY . ' in .agent-loop/init.json as committed at the Contract base commit declares this command Git-metadata-independent'
+                                : '',
+                            $reused['reference'],
+                        ),
                     implementationSnapshot: $snapshot->digest,
                 );
                 $currentPasses[$command] = true;

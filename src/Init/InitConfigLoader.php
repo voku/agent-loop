@@ -31,7 +31,8 @@ use voku\AgentLoop\PathResolver;
  *     },
  *     workflow: array{future_work: array{mode: 'focus'|'discover'|'invest', max_follow_up_slices: int}},
  *     runtime: array{container: array<'service'|'image'|'workdir'|'user', non-empty-string>},
- *     host_policy: array{publication: 'projected'|'host_managed', reason: non-empty-string|null}
+ *     host_policy: array{publication: 'projected'|'host_managed', reason: non-empty-string|null},
+ *     git_actions: array<'commit'|'push'|'pull_request'|'merge', 'denied'|'ask'|'permitted'>
  * }
  */
 final readonly class InitConfigLoader
@@ -41,6 +42,22 @@ final readonly class InitConfigLoader
 
     /** The longest untrusted value echoed into a message; longer values are cut with a marker. */
     private const int MAX_UNTRUSTED_VALUE_LENGTH = 160;
+
+    /** Whether this warning says the whole config was unreadable, so every reader must ignore its values. */
+    public static function isUnreadableWarning(string $warning): bool
+    {
+        return $warning === self::INVALID_JSON_WARNING || $warning === self::NOT_A_FILE_WARNING;
+    }
+
+    /**
+     * Whether the warnings say the whole config was unreadable.
+     *
+     * @param list<string> $warnings
+     */
+    public static function isUnreadable(array $warnings): bool
+    {
+        return array_filter($warnings, self::isUnreadableWarning(...)) !== [];
+    }
 
     /**
      * An untrusted configuration value as it may appear inside a one-line message: control, line-separator and
@@ -93,6 +110,12 @@ final readonly class InitConfigLoader
 
     public const array DECISION_PRESENTATIONS = ['cli', 'html'];
     public const string DEFAULT_DECISION_PRESENTATION = 'cli';
+
+    /** The config file exists but is not valid JSON, or could not be read. */
+    public const string INVALID_JSON_WARNING = '[WARN] setup config: invalid JSON';
+
+    /** Something exists at the config path but is not a readable regular file (a directory, a dangling symlink). */
+    public const string NOT_A_FILE_WARNING = '[WARN] setup config: the config path exists but is not a readable regular file';
 
     public const string PUBLICATION_PROJECTED = 'projected';
     public const string PUBLICATION_HOST_MANAGED = 'host_managed';
@@ -160,6 +183,8 @@ final readonly class InitConfigLoader
             ],
             'runtime' => ['container' => []],
             'host_policy' => ['publication' => self::PUBLICATION_PROJECTED, 'reason' => null],
+            // Only explicitly configured, valid actions; GitActionPolicy derives every effective value (#1656).
+            'git_actions' => [],
         ];
 
         if ($configPath === null || trim($configPath) === '') {
@@ -168,12 +193,17 @@ final readonly class InitConfigLoader
 
         $absoluteConfigPath = $this->resolvePath($configPath);
         if ($contentOverride === null && !is_file($absoluteConfigPath)) {
+            // Absent is no config; anything else at that path is an unreadable one, never silently absent.
+            if (file_exists($absoluteConfigPath) || is_link($absoluteConfigPath)) {
+                $result['warnings'][] = self::NOT_A_FILE_WARNING;
+            }
+
             return $result;
         }
 
         $content = $contentOverride ?? file_get_contents($absoluteConfigPath);
         if (!is_string($content)) {
-            $result['warnings'][] = '[WARN] setup config: invalid JSON';
+            $result['warnings'][] = self::INVALID_JSON_WARNING;
 
             return $result;
         }
@@ -183,7 +213,7 @@ final readonly class InitConfigLoader
         $decoded = json_decode($content, true);
         $decodedShape = json_decode($content);
         if (!is_array($decoded) || !$decodedShape instanceof stdClass) {
-            $result['warnings'][] = '[WARN] setup config: invalid JSON';
+            $result['warnings'][] = self::INVALID_JSON_WARNING;
 
             return $result;
         }
@@ -461,6 +491,14 @@ final readonly class InitConfigLoader
             }
         }
 
+        if (property_exists($decodedShape, 'git_actions')) {
+            if ($decodedShape->git_actions instanceof stdClass) {
+                $result['git_actions'] = $this->gitActions($decodedShape->git_actions, $result['warnings']);
+            } else {
+                $result['warnings'][] = GitActionPolicy::SECTION_WARNING;
+            }
+        }
+
         $hasRuntime = property_exists($decodedShape, 'runtime');
         $runtimeShape = $hasRuntime ? $decodedShape->runtime : null;
         $runtime = $decoded['runtime'] ?? null;
@@ -514,6 +552,35 @@ final readonly class InitConfigLoader
         }
 
         return ['publication' => self::PUBLICATION_HOST_MANAGED, 'reason' => $reason];
+    }
+
+    /**
+     * The project's git action preferences (#1656). Only valid, explicitly configured actions are kept; a malformed
+     * one is diagnosed and GitActionPolicy reads it as denied, never as permitted.
+     *
+     * @param list<string> $warnings
+     *
+     * @return array<'commit'|'push'|'pull_request'|'merge', 'denied'|'ask'|'permitted'>
+     */
+    private function gitActions(stdClass $shape, array &$warnings): array
+    {
+        $actions = [];
+        // get_object_vars() turns a numeric name such as "0" into an int key.
+        foreach (get_object_vars($shape) as $action => $value) {
+            if (!in_array($action, GitActionPolicy::ACTIONS, true)) {
+                $warnings[] = GitActionPolicy::WARNING_PREFIX . ' has unknown action ' . self::untrustedValue(sprintf('%s', $action)) . '; expected ' . implode(', ', GitActionPolicy::ACTIONS);
+
+                continue;
+            }
+            if (!is_string($value) || !in_array($value, GitActionPolicy::VALUES, true)) {
+                $warnings[] = GitActionPolicy::WARNING_PREFIX . '.' . $action . ' must be ' . implode(', ', array_slice(GitActionPolicy::VALUES, 0, -1)) . ' or ' . GitActionPolicy::PERMITTED;
+
+                continue;
+            }
+            $actions[$action] = $value;
+        }
+
+        return $actions;
     }
 
     /**

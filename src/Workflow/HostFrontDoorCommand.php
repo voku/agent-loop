@@ -314,6 +314,8 @@ final readonly class HostFrontDoorCommand
         }
 
         [$taskId, $tokens, $format, $maxLines, $maxBytes] = $this->enterArguments($args);
+        // The board wins (#1406): the board and the open Run are brought in step before anything else reads them.
+        (new BoardRunSync($this->rootPath))->beforeCommand($taskId->value);
 
         $manifest = $this->withRemoteTaskValidity((new RunManifestProjector($this->rootPath))->project($taskId->value));
         $preparationFailure = null;
@@ -326,6 +328,10 @@ final readonly class HostFrontDoorCommand
                     throw $exception;
                 }
                 $preparationFailure = $exception;
+            }
+            // A card a named human archived before the Run existed ends the Run this preparation just opened.
+            if ($preparationFailure === null) {
+                (new BoardArchiveSettlement($this->rootPath))->settle($taskId->value);
             }
             $manifest = (new RunManifestProjector($this->rootPath))->project($taskId->value);
         }
@@ -756,12 +762,15 @@ final readonly class HostFrontDoorCommand
         }
 
         [$taskId, $tokens, $format, $options] = $this->finishArguments($args);
+        // The board wins (#1406): the board and the open Run are brought in step before anything else reads them.
+        (new BoardRunSync($this->rootPath))->beforeCommand($taskId->value);
         $workspace = OptionTokens::value($tokens, 'workspace');
         if ($workspace === null) {
             return $this->finishTask($taskId, $tokens, $format, $options, $showDecisionPresentation);
         }
-        // A closed Run is final (#1237): a repeated finish reports it without observing any workspace.
-        if (ClosedRunRecord::find($this->rootPath, $taskId->value) !== null) {
+        // A closed Run is final (#1237), and so is a retired one (#1406: the board may just have ended it): finish
+        // reports it without observing any workspace.
+        if (ClosedRunRecord::find($this->rootPath, $taskId->value) !== null || $this->currentRunIsRetired($taskId->value)) {
             return $this->finishTask($taskId, $tokens, $format, $options, $showDecisionPresentation);
         }
         // #1487: finish observes the reviewed content in a registered worktree instead of the owner checkout,
@@ -773,6 +782,13 @@ final readonly class HostFrontDoorCommand
             $workspace,
             fn (): int => $this->finishTask($taskId, $tokens, $format, $options, $showDecisionPresentation),
         );
+    }
+
+    private function currentRunIsRetired(string $taskId): bool
+    {
+        $run = (new GovernedRunStore($this->rootPath))->find($taskId);
+
+        return $run !== null && (new RunRetirementStore($this->rootPath))->find($taskId)?->runId === $run->runId;
     }
 
     /**
@@ -2029,6 +2045,10 @@ final readonly class HostFrontDoorCommand
         $format = $this->format($tokens);
         $maxLines = $this->positiveOption($tokens, 'max-lines', 120);
         $maxBytes = $this->positiveOption($tokens, 'max-bytes', 12000);
+        // The same floor as enter, checked before any Contract is created or approved.
+        if ($maxLines < 12 || $maxBytes < 512) {
+            throw new InvalidArgumentException('Context budgets require at least --max-lines=12 and --max-bytes=512.');
+        }
         $actor = OptionTokens::value($tokens, 'actor') ?? OptionTokens::value($tokens, 'by') ?? 'fast-path-preapproval';
         $recordedBy = WorkflowActorAttribution::recorder(OptionTokens::value($tokens, 'recorded-by'));
 
@@ -2039,7 +2059,9 @@ final readonly class HostFrontDoorCommand
 
         $contractStore = new TaskContractStore($this->rootPath);
         if ($contractStore->find($taskId->value) !== null) {
-            throw new InvalidArgumentException('Task ' . $taskId->value . ' already has a Contract.');
+            // quick approves the Contract before it builds the context, so a context that did not fit leaves the task
+            // approved and prepared: continue it with enter rather than running quick again.
+            throw new InvalidArgumentException('Task ' . $taskId->value . ' already has a Contract. Continue it with `agent-loop enter ' . $taskId->value . '` (with a larger --max-bytes if its context did not fit); quick only starts a new task.');
         }
 
         // Checked before the Contract exists, so a refusal leaves nothing behind to block a retry.

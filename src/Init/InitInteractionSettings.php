@@ -41,7 +41,7 @@ final readonly class InitInteractionSettings
     public function inspect(array $config): array
     {
         $storedSection = $this->readStoredInteractionSection();
-        $sectionInvalid = in_array('[WARN] setup config: invalid JSON', $config['warnings'], true)
+        $sectionInvalid = InitConfigLoader::isUnreadable($config['warnings'])
             || in_array('[WARN] setup config: interaction must be an object', $config['warnings'], true);
 
         $questions = [];

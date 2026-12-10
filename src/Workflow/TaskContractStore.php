@@ -233,9 +233,11 @@ final class TaskContractStore
      *
      * Where it differs from the CLI: an acceptance observation is kept only while its criterion and all
      * of its validation commands are still part of the revision, and any other one is dropped silently.
-     * `workflow plan --supersede` instead keeps every observation while the acceptance criteria are not
-     * restated, and refuses the revision when one names a removed validation command; when the criteria
-     * are restated without --acceptance-observation, it drops all observations, still-valid ones too.
+     * `workflow plan --supersede` instead keeps every observation while neither --acceptance nor
+     * --acceptance-observation is given, and refuses the revision when one names a removed validation
+     * command; when the criteria are restated without --acceptance-observation, it drops all observations,
+     * still-valid ones too; and --acceptance-observation without --acceptance replaces all observations
+     * with the given ones while keeping the criteria.
      * Focused-test coverage claims are dropped, because only a carried focused-test revision records them.
      * Each drop is named in $warnings, the same out-parameter the carry methods use, so an embedding host
      * can show what the CLI prints (GH-1546).

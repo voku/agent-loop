@@ -61,11 +61,12 @@ final readonly class ExecutionStageResultAuthority
                 );
                 $validationCommands[] = $claim->sourceReference;
             } catch (RuntimeException $notValidation) {
-                // Only deterministic verify may name a reused command; anything else stays refused as before.
-                if ($stage->id !== 'verify' || $stage->kind !== ExecutionStageKind::DETERMINISTIC) {
+                // Only the deterministic validation stages may name an attested remote run (#1602) and only verify a
+                // reused command; anything else stays refused as before.
+                if ($stage->kind !== ExecutionStageKind::DETERMINISTIC || ($stage->id !== 'verify' && !ExecutionProfile::isCandidateValidationStage($stage->id))) {
                     throw $notValidation;
                 }
-                $validationCommands[] = $this->reusedValidationCommand($evidence, $plan, $state, $result, $reference, $notValidation);
+                $validationCommands[] = $this->remoteValidationCommand($evidence, $plan, $state, $result, $reference, $notValidation);
             }
         }
 
@@ -131,6 +132,58 @@ final readonly class ExecutionStageResultAuthority
                 || $validationCommands !== array_slice($acceptance, 0, count($validationCommands)))) {
             throw new StageResultRejected('MISSING_EVIDENCE: a failed verification needs a passing consistency receipt and the frozen acceptance commands it ran in order.');
         }
+    }
+
+    /**
+     * The command an attested remote run covers (#1602). The attestation record must still hash to the digest its
+     * evidence names and bind this exact Run, plan, stage, attempt and candidate, and a remote run only ever stands for
+     * a pass. A reference that is no remote validation evidence of this attempt is, for verify, looked up as a reused
+     * command; for any other stage it is refused with the ordinary validation refusal.
+     */
+    private function remoteValidationCommand(
+        ExecutionEvidenceStore $evidence,
+        ExecutionPlan $plan,
+        ExecutionState $state,
+        StageResult $result,
+        string $reference,
+        RuntimeException $notValidation,
+    ): string {
+        try {
+            $claim = $evidence->assertCurrent(
+                $reference,
+                ExecutionEvidenceKind::REMOTE_VALIDATION,
+                $plan,
+                $result->stageId,
+                $result->attempt,
+                $result->candidateRevision,
+            );
+        } catch (RuntimeException) {
+            if ($result->stageId !== 'verify') {
+                throw $notValidation;
+            }
+
+            return $this->reusedValidationCommand($evidence, $plan, $state, $result, $reference, $notValidation);
+        }
+        if (preg_match('/^remote:([a-f0-9]{64}):(.+)$/s', $claim->sourceReference, $matches) !== 1
+            || !hash_equals('sha256:' . hash('sha256', $claim->sourceReference), $claim->sourceDigest)) {
+            throw new StageResultRejected('EVIDENCE_MISMATCH: remote validation evidence does not name its attestation.');
+        }
+        if ($result->outcome !== StageOutcome::PASS) {
+            throw new StageResultRejected('EVIDENCE_MISMATCH: remote validation evidence stands only for a pass.');
+        }
+        $attestation = (new RemoteValidationAttestationStore($this->rootPath))->load($plan->taskId, $matches[1]);
+        if ($attestation['task_id'] !== $plan->taskId
+            || $attestation['run_id'] !== $plan->runId
+            || $attestation['contract_revision'] !== $plan->contractRevision
+            || !hash_equals($attestation['execution_plan_digest'], $plan->digest())
+            || $attestation['stage_id'] !== $result->stageId
+            || $attestation['attempt'] !== $result->attempt
+            || $attestation['candidate_revision'] !== $result->candidateRevision
+            || !in_array($matches[2], $attestation['commands'], true)) {
+            throw new StageResultRejected('STALE_EVIDENCE: the remote validation attestation does not bind this stage result.');
+        }
+
+        return $matches[2];
     }
 
     /**
