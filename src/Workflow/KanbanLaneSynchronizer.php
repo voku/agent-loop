@@ -85,8 +85,12 @@ final readonly class KanbanLaneSynchronizer
             );
         }
 
-        // READY is where approved work waits: it starts now (#1406). Later lanes are not moved back.
-        if (in_array(strtoupper($currentLane->toString()), ['VERIFY', 'DONE', 'CLOSED', 'ARCHIVED'], true)) {
+        // READY is where approved work waits: it starts now (#1406). Later lanes are not moved back, and a card a
+        // named human blocked stays where they put it: the human wins (#1406).
+        if (
+            in_array(strtoupper($currentLane->toString()), ['VERIFY', 'DONE', 'CLOSED', 'ARCHIVED'], true)
+            || (strtoupper($currentLane->toString()) === 'BLOCKED' && BoardRunSync::humanMover($card) !== null)
+        ) {
             return new KanbanLaneSyncResult(
                 taskId: $contract->taskId,
                 previousLane: $currentLane->toString(),

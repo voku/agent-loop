@@ -95,13 +95,11 @@ final readonly class BoardRunSync
      */
     public static function pausedBy(Card $card): ?string
     {
-        $movedBy = CardMove::movedBy($card);
+        $movedBy = self::humanMover($card);
         $movedFrom = CardMove::movedFrom($card);
         if (
             $movedBy === null
             || $movedFrom === null
-            || $movedBy === KanbanLaneSynchronizer::ACTOR
-            || str_starts_with($movedBy, 'standing:')
             || !self::waits($card)
             || in_array(strtoupper($movedFrom->toString()), [...self::WAITING_LANES, 'BLOCKED'], true)
         ) {
@@ -109,6 +107,16 @@ final readonly class BoardRunSync
         }
 
         return $movedBy;
+    }
+
+    /** The named human whose move put the card in its lane; null for agent-loop's own, a `standing:` or an unnamed move. */
+    public static function humanMover(Card $card): ?string
+    {
+        $movedBy = CardMove::movedBy($card);
+
+        return $movedBy === null || $movedBy === KanbanLaneSynchronizer::ACTOR || str_starts_with($movedBy, 'standing:')
+            ? null
+            : $movedBy;
     }
 
     public static function waits(Card $card): bool

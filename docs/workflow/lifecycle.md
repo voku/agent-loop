@@ -666,11 +666,13 @@ its card can wait in BACKLOG, READY, TODO or PLANNED:
 - Any other waiting card goes back to the active lane at the next `enter` or
   `finish`, as `enter` does when it prepares a Run. This covers a card moved
   there without a name, by Loop, or out of BLOCKED or another waiting lane.
-  `workflow status` and `pipeline` move no card. They report
+  `workflow status` and `pipeline status` move no card. They report
   `board.ready_with_governed_run` or `board.backlog_with_governed_run` with
   `agent-loop enter <task-id>` as the repair. Loop moves nothing once the Run
   is complete, while someone else's live claim holds the card, or where the
   board permits no move toward the active lane.
+- A card a named human put in BLOCKED stays there, even when `enter` prepares
+  the Run. Loop moves a card in BLOCKED only when it got there without a name.
 
 ## Validation Evidence
 
