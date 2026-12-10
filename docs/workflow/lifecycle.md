@@ -562,7 +562,8 @@ authority: the card reflects progress, it neither proves it nor grants approval.
   replacement, or one whose Session or compiled Recall it has to restore. An
   `enter` that finds the Run already prepared moves a card still waiting in a
   waiting lane back to the active lane, unless a named human paused the task
-  there (see "The board pauses and resumes work" below).
+  there, someone else's live claim holds the card, or the board permits no move
+  toward the active lane (see "The board pauses and resumes work" below).
 - After a successful close, once the Run's close receipt is persisted and binds
   the Run, `workflow close` (and `finish`, which closes through it) moves the
   card to the board's completed state: a `DONE` lane where the board has one,
