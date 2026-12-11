@@ -4,6 +4,9 @@ declare(strict_types=1);
 
 namespace voku\AgentLoop\Tests;
 
+use voku\AgentLoop\Run\RunProgressStep;
+use voku\AgentLoop\Run\RunProgressProjector;
+use voku\AgentLoop\Run\RunManifestProjector;
 use PHPUnit\Framework\TestCase;
 use voku\AgentLoop\Execution\ExecutionGateway;
 use voku\AgentLoop\Execution\ExecutionPlanStore;
@@ -555,6 +558,31 @@ final class ExecutionPreReviewValidationTest extends TestCase
             self::assertSame('build', $failed->currentStageId);
             self::assertStringContainsString('changed the governed candidate', $gateway->prepareStage('VER-1', 'build')->prompt);
             self::assertNotSame($source, file_get_contents($fixture->workspace . '/src/Foo.php'));
+        } finally {
+            $fixture->remove();
+        }
+    }
+
+    public function testAFailedValidationIsTheReasonTheRunShowsWhileTheCandidateIsRepaired(): void
+    {
+        $fixture = new VerifyStageRunFixture();
+        try {
+            $fixture->reachPreReviewWith("<?php\nfinal class Foo {}\n", ['php -r "fwrite(STDERR, \'tool: not found\'); exit(127);"']);
+            $failed = (new ExecutionGateway($fixture->root))->runDeterministicStage('VER-1', 'pre-review-validation', $fixture->workspace);
+            self::assertSame('build', $failed->currentStageId);
+
+            $manifest = (new RunManifestProjector($fixture->root))->project('VER-1');
+            $reason = $manifest->references['verification']['reason'] ?? '';
+            self::assertStringStartsWith('independent review pipeline is incomplete at stage build; the last validation failed: ', $reason);
+            self::assertStringContainsString('exit 127', $reason);
+            self::assertStringNotContainsString("\n", $reason, 'The reason stays one line for cards and pages.');
+
+            $implementation = array_values(array_filter(
+                (new RunProgressProjector())->projectManifest($manifest)->steps,
+                static fn (RunProgressStep $step): bool => $step->id === 'implementation',
+            ))[0];
+            self::assertSame(RunProgressStep::STATUS_CURRENT, $implementation->status);
+            self::assertSame($reason, $implementation->reason, 'A developer sees why the candidate went back to build.');
         } finally {
             $fixture->remove();
         }
