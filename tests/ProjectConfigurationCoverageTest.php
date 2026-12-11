@@ -203,7 +203,9 @@ final class ProjectConfigurationCoverageTest extends TestCase
         foreach ([['init', '-q'], ['add', '-A'], ['-c', 'user.name=t', '-c', 'user.email=t@example.invalid', 'commit', '-q', '-m', 'config'], ['rev-parse', 'HEAD']] as $arguments) {
             $process = proc_open(['git', ...$arguments], [1 => ['pipe', 'w'], 2 => ['pipe', 'w']], $pipes, $root);
             self::assertIsResource($process);
-            $commit = trim((string) stream_get_contents($pipes[1]));
+            $output = stream_get_contents($pipes[1]);
+            self::assertIsString($output);
+            $commit = trim($output);
             stream_get_contents($pipes[2]);
             self::assertSame(0, proc_close($process), 'git ' . implode(' ', $arguments));
         }
@@ -242,8 +244,10 @@ final class ProjectConfigurationCoverageTest extends TestCase
         unset($expected['agent_skills']);
         // Normalized by the reader, not echoed.
         $expected['map']['phpstan_config'] = $loaded['map']['phpstan_config'];
-        self::assertStringEndsWith('phpstan.custom.neon', (string) $loaded['map']['phpstan_config']);
-        self::assertEquals(self::sorted($expected), self::sorted($read));
+        self::assertIsString($loaded['map']['phpstan_config']);
+        self::assertStringEndsWith('phpstan.custom.neon', $loaded['map']['phpstan_config']);
+        // assertEquals: the order of object keys does not matter, the order of lists does.
+        self::assertEquals($expected, $read);
     }
 
     public function testTheDocumentClassifiesEveryLeafAsTheTestDoes(): void
@@ -294,18 +298,6 @@ final class ProjectConfigurationCoverageTest extends TestCase
         }
 
         return $paths;
-    }
-
-    private static function sorted(mixed $value): mixed
-    {
-        if (!is_array($value)) {
-            return $value;
-        }
-        if (!array_is_list($value)) {
-            ksort($value);
-        }
-
-        return array_map(self::sorted(...), $value);
     }
 
     private function tempDir(): string
