@@ -152,12 +152,20 @@ final readonly class KanbanLaneSynchronizer
 
         $claimWarning = $this->foreignClaim($card, $executingActor);
         if ($claimWarning !== null) {
+            // Only the holder can release it, so no repair command (#1686): a legacy approver claim, which agent-loop
+            // itself left before 0.21.10, holds the card until a human releases it.
             return new KanbanLaneSyncResult(
                 taskId: $contract->taskId,
                 previousLane: $currentLane->toString(),
                 currentLane: $currentLane->toString(),
                 mutated: false,
-                warning: $claimWarning . sprintf(' Retaining source lane %s.', $currentLane),
+                warning: $claimWarning . sprintf(
+                    ' Retaining source lane %s until the claim is released (agent-loop board card release %s%s --by=<holder>); then agent-loop enter %s moves it on.',
+                    $currentLane,
+                    $cardId,
+                    $this->boardSelector($cardId),
+                    $contract->taskId,
+                ),
                 newRevision: $currentRevision->toString(),
             );
         }

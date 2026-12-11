@@ -7,6 +7,7 @@
 ### Fixed
 
 - The decision-card service map for embedding hosts (GH-1355) now names `WorkflowHumanDecisionService::acceptRiskAndCloseWithBoard()` for the `accept_risk` choice instead of `acceptRiskAndClose()` (#1688). The receipt-only method drops what the board did on that close, so a host following the map could not show a refused archive or its repair, which `workflow close` prints. Both methods are unchanged; the receipt-only method's docblock now says what it drops.
+- When someone else's live claim holds a linked card as `enter` prepares a Run, its warning now names the holder's release, `agent-loop board card release <card-id>[ --board=<id>] --by=<holder>`, and `agent-loop enter <task-id>` as the step that moves the card on (#1686). Before, it named only the holder, while the close warning already named the release. A claim with no expiry never expires, so one the synchronisation left in the approver's name before 0.21.10 held the card with no hint how to free it. agent-loop still never releases or ignores a claim, and names no repair command, because only the holder can release it. `KanbanLaneSynchronizer`'s signatures are unchanged; no caller passes `executingActor` yet.
 
 ## [0.21.29] - 2026-12-10
 

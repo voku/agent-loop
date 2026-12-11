@@ -274,6 +274,58 @@ CARD
         self::assertStringContainsString('is already claimed by "other-agent"', $result->warning);
     }
 
+    /**
+     * #1686: before 0.21.10 the synchronisation claimed the card in the approver's name, with no expiry, so a later
+     * executing agent is held back for good. agent-loop leaves the claim alone and names the holder's release and the
+     * enter that moves the card on; only the holder can release it, so no repair command is set.
+     */
+    public function testALegacyApproverClaimAtWorkStartNamesTheReleaseAndTheEnterThatMovesTheCardOn(): void
+    {
+        $cardFile = $this->root . '/.agent-loop/todo/cards/ABC-14.md';
+        file_put_contents($cardFile, <<<'CARD'
+# ABC-14: Claimed by the approver
+
+- **Ticket:** ABC-14
+- **Lane:** READY
+- **Status:** Selected
+- **Claim:** test-approver|claimed=2026-11-11T12:00:00+00:00|expires=-|rev=0000000000000000000000000000000000000000000000000000000000000000
+
+## Agent Task Brief
+
+Brief here.
+CARD
+            . "\n");
+
+        $contract = new TaskContract(
+            taskId: 'ABC-14',
+            goal: 'Legacy approver claim',
+            scope: [],
+            nonGoals: [],
+            validation: [],
+            status: TaskContract::APPROVED,
+            revision: 1,
+            createdAt: '2026-11-11T12:00:00Z',
+            updatedAt: '2026-11-11T12:00:00Z',
+            path: '.agent-loop/contracts/ABC-14/contract-1.json',
+            plannedBy: 'test-planner',
+            approvedBy: 'test-approver',
+            approvedAt: '2026-11-11T12:05:00Z',
+        );
+        $before = (string) file_get_contents($cardFile);
+
+        $result = (new KanbanLaneSynchronizer($this->root))->synchronizeWorkStart($contract, executingActor: 'executing-agent');
+
+        self::assertNotNull($result);
+        self::assertFalse($result->mutated);
+        self::assertSame('READY', $result->currentLane);
+        self::assertNull($result->repairAction);
+        self::assertNotNull($result->warning);
+        self::assertStringContainsString('is already claimed by "test-approver"', $result->warning);
+        self::assertStringContainsString('agent-loop board card release ABC-14 --by=<holder>', $result->warning);
+        self::assertStringContainsString('agent-loop enter ABC-14', $result->warning);
+        self::assertSame($before, (string) file_get_contents($cardFile), 'the claim and the card stay exactly as they were');
+    }
+
     public function testUnpermittedTransitionRetainsSourceLaneWithWarning(): void
     {
         // Custom board where BACKLOG has no transition to READY or DOING
