@@ -632,7 +632,13 @@ Three identities stay apart. The Contract's approver authorises the work.
 `agent-loop` moves the card and is the actor of those moves. The executing
 agent claims and works the card. The synchronisation never creates, changes or
 releases a claim, and it never moves or archives a card that someone else holds
-a live claim on; it names the claim instead.
+a live claim on; it names the claim instead. When `enter` prepares a Run, its
+warning also names the holder's release,
+`agent-loop board card release <card-id> --by=<holder>`, and `agent-loop enter
+<task-id>` as the step that moves the card on (#1686). Only the holder can
+release a claim, so neither is a repair command. A claim with no expiry never
+expires: one the synchronisation itself left in the approver's name before
+0.21.10 holds the card until a human releases it.
 
 ### The board wins
 
