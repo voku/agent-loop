@@ -514,6 +514,10 @@ final readonly class WorkflowHumanDecisionService
      * and nothing is written. For a Run that is already closed this returns its existing receipt
      * without recording a risk, as the CLI answers `already_closed` with exit 0; the receipt's
      * verdict says whether a risk was accepted when it closed.
+     *
+     * This returns only the receipt and drops what the board did on that close, such as a refused
+     * archive and its repair (#1688). A host that records the decision card's `accept_risk` choice
+     * presents the close to a human, so it uses {@see acceptRiskAndCloseWithBoard()}.
      */
     public function acceptRiskAndClose(string $taskId, string $reason, string $acceptedBy): RunVerificationReceipt
     {

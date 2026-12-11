@@ -95,7 +95,7 @@ final readonly class WorkflowCloseCommand
      * Close the governed Run of a task, printing nothing.
      *
      * This is everything `workflow close --status done` decides after parsing its arguments, shared
-     * with {@see WorkflowHumanDecisionService::acceptRiskAndClose()}. A refusal the CLI reports as an
+     * with {@see WorkflowHumanDecisionService::acceptRiskAndCloseWithBoard()}. A refusal the CLI reports as an
      * outcome is returned; any other failure is thrown. `$report` receives the progress lines the
      * text CLI prints, in order and when they happen, so a later failure still follows them.
      * A reporter must not change the workspace.
