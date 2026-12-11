@@ -36,10 +36,10 @@
     "content": {
         "title": "An owner constraint bump also changes the declared release-set block",
         "context": "agent-loop restates its voku/agent-* owner constraints in the \"Current declared boundary\" block of docs/architecture/supported-release-set.md. tests/Ci/SupportedReleaseSetDocTest.php (current) fails composer ci when that block and composer.json disagree. Map history coupling indexes only PHP files, so it shows no co-change pair for composer.json and this doc.",
-        "guidance": "When a Contract changes a voku/agent-* owner constraint in composer.json, plan composer.lock and docs/architecture/supported-release-set.md in the same scope, and update the \"Current declared boundary\" block to the new constraint.",
-        "why_it_works": "SupportedReleaseSetDocTest compares the doc block with composer.json on every composer ci, so planning both files together avoids a pre-review failure and the extra Contract revision and approval it forces.",
-        "when_to_apply": "Any task that adds, removes or changes a voku/agent-* requirement or the branch alias in agent-loop's composer.json.",
-        "when_not_to_apply": "Lock-only updates that keep every composer.json constraint, and changes to third-party (non voku/agent-*) requirements, which the declared block does not list. The exercised-release tables below the block are historical evidence and stay as recorded.",
+        "guidance": "When a Contract changes a voku/agent-* constraint in the \"require\" map of agent-loop's composer.json, plan composer.lock and docs/architecture/supported-release-set.md in the same scope and update the \"Current declared boundary\" block to the new constraint. When it changes extra.branch-alias.dev-main, plan the same doc and update the alias in the block's heading (\"`agent-loop` `dev-main` (`<alias>`) declares:\").",
+        "why_it_works": "SupportedReleaseSetDocTest compares the doc block with the voku/agent-* entries of composer.json's \"require\" map and the heading with extra.branch-alias.dev-main on every composer ci, so planning both files together avoids a pre-review failure and the extra Contract revision and approval it forces.",
+        "when_to_apply": "Any task that adds, removes or changes a voku/agent-* entry in the \"require\" map of agent-loop's composer.json, or changes extra.branch-alias.dev-main.",
+        "when_not_to_apply": "Lock-only updates that keep every composer.json constraint; voku/agent-* packages in \"require-dev\" only, which the declared block must not list (the test reads only \"require\"); third-party requirements. The exercised-release tables below the block are historical evidence and stay as recorded.",
         "verification": "Run vendor/bin/phpunit tests/Ci/SupportedReleaseSetDocTest.php after the composer.json change; it must pass before review. git log -- docs/architecture/supported-release-set.md shows 9 of its 10 commits also changing composer.json (as of 5422f435).",
         "symptoms": "Historical (GH-1710-verify-unchanged-projections, base e1f14ce8): Contract revision 2 planned composer.json and composer.lock for voku/agent-edit ^0.8.4. Pre-review validation then failed with SupportedReleaseSetDocTest reporting that the doc declares ^0.8.3, and a revision 3 plus a third human approval were needed for a one-line doc change.",
         "failed_approaches": [],
@@ -47,6 +47,6 @@
         "examples": []
     },
     "created_at": "2026-12-11T23:28:02+00:00",
-    "updated_at": "2026-12-11T23:28:02+00:00",
+    "updated_at": "2026-12-11T23:34:18+00:00",
     "retired_reason": null
 }
