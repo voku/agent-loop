@@ -41,7 +41,10 @@ final readonly class RefactorVerifyDispatchCommand
     {
         return <<<'TXT'
 Usage:
-  agent-loop edit refactor verify --bundle=.agent-loop/edit/TASK [--map-index PATH] [--map-root PATH] [--accept-residue=REASON]
+  agent-loop edit refactor verify --bundle=PATH [--map-index PATH] [--map-root PATH] [--accept-residue=REASON]
+
+--bundle is the path `agent-loop edit refactor` printed as "Refactor execution bundle prepared: PATH".
+Run `agent-loop map refresh` first so the Map reflects the applied change.
 
 Read-only verification of one applied refactor bundle, executed by voku/agent-edit from the persisted
 receipt (`execution.json`). It requires independently observed changed-file evidence, binds the plan

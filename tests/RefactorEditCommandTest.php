@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace voku\AgentLoop\Tests;
 
 use Closure;
+use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 use RecursiveDirectoryIterator;
 use RecursiveIteratorIterator;
@@ -13,6 +14,7 @@ use voku\AgentEdit\EditEngine;
 use voku\AgentLoop\Edit\EditCommand;
 use voku\AgentLoop\Edit\EditMutationLock;
 use voku\AgentLoop\Edit\Refactor\RefactorEditCommand;
+use voku\AgentLoop\Edit\Refactor\RefactorVerifyDispatchCommand;
 use voku\AgentLoop\Workflow\TaskContractStore;
 use voku\AgentMap\Index\AgentMapIndex;
 use voku\AgentMap\Index\IndexWriter;
@@ -192,6 +194,81 @@ PHP);
         self::assertStringContainsString('function newName()', (string) file_get_contents($this->root . '/src/Service.php'));
         self::assertSame('runner_succeeded', $this->execution('local-rename')['status']);
         self::assertDirectoryDoesNotExist($this->root . '/.agent-loop/contracts');
+    }
+
+    /** @return iterable<string, array{0: ?string, 1: list<string>, 2: string}> */
+    public static function bundleLocations(): iterable
+    {
+        yield 'default state root' => [null, [], '.agent-loop/edit/local-rename'];
+        yield 'configured paths.state_root' => ['var/agent-state', [], 'var/agent-state/edit/local-rename'];
+        yield 'explicit --output-dir' => ['var/agent-state', ['--output-dir=build/rename-evidence'], 'build/rename-evidence'];
+    }
+
+    /**
+     * Verify must consume the bundle path apply reported, never one rebuilt from the task id (#1710).
+     *
+     * @param list<string> $extra
+     */
+    #[DataProvider('bundleLocations')]
+    public function testVerifyConsumesTheBundlePathApplyReported(?string $stateRoot, array $extra, string $expectedBundle): void
+    {
+        if ($stateRoot !== null) {
+            mkdir($this->root . '/.agent-loop', 0o775, true);
+            file_put_contents(
+                $this->root . '/.agent-loop/init.json',
+                json_encode(['version' => 1, 'paths' => ['state_root' => $stateRoot]], JSON_THROW_ON_ERROR),
+            );
+        }
+
+        ob_start();
+        $exit = (new RefactorEditCommand($this->root))->run([
+            $this->planPath,
+            '--task=local-rename',
+            '--map-index=' . $this->mapPath,
+            ...$extra,
+        ]);
+        $output = (string) ob_get_clean();
+
+        self::assertSame(0, $exit, $output);
+        $bundle = preg_match('/^Refactor execution bundle prepared: (.+)$/m', $output, $match) === 1 ? $match[1] : null;
+        self::assertIsString($bundle, $output);
+        self::assertSame(realpath($this->root . '/' . $expectedBundle), realpath($bundle));
+        self::assertFileExists($bundle . '/execution.json');
+        if ($expectedBundle !== '.agent-loop/edit/local-rename') {
+            self::assertDirectoryDoesNotExist($this->root . '/.agent-loop/edit');
+        }
+
+        (new IndexWriter())->write(CachedAgentMapBuilder::build($this->root, ['src'], []), $this->mapPath);
+        ob_start();
+        $verifyExit = (new RefactorVerifyDispatchCommand($this->root))->run([
+            '--bundle=' . $bundle,
+            '--map-index=' . $this->mapPath,
+        ]);
+        $verifyOutput = (string) ob_get_clean();
+
+        self::assertContains($verifyExit, [0, 3], $verifyOutput);
+        self::assertFileExists($bundle . '/verification-result.json');
+    }
+
+    public function testRefactorHelpDescribesLocalLabelsAndTheReportedBundlePath(): void
+    {
+        ob_start();
+        $exit = (new RefactorEditCommand($this->root))->run(['--help']);
+        $apply = (string) ob_get_clean();
+        ob_start();
+        $verifyExit = (new RefactorVerifyDispatchCommand($this->root))->run(['--help']);
+        $verify = (string) ob_get_clean();
+
+        self::assertSame(0, $exit);
+        self::assertSame(0, $verifyExit);
+        self::assertStringNotContainsString('Required governed task ID.', $apply);
+        self::assertStringContainsString('The governed task ID, or a short local label', $apply);
+        self::assertStringContainsString("A governed task's execution contract must be ready before mutation", $apply);
+        self::assertStringContainsString('edit/<task-id> under the configured state root', $apply);
+        self::assertStringContainsString('agent-loop edit refactor verify --bundle=PATH', $apply);
+        self::assertStringContainsString('verify --bundle=PATH', $verify);
+        self::assertStringContainsString('"Refactor execution bundle prepared: PATH"', $verify);
+        self::assertStringNotContainsString('.agent-loop/edit/', $apply . $verify);
     }
 
     public function testDryRunIsNotGatedByTheExecutionContract(): void
