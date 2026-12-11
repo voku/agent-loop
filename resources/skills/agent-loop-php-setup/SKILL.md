@@ -25,7 +25,7 @@ vendor/bin/agent-loop setup wizard --next --answers=<answers.json> --format=json
 ```
 
 - Make the first call without `--answers`. Then create the answers file as `{"version": <the result's version>, "answers": {}}`; the wizard refuses a missing or unversioned file.
-- Relay `step` one question at a time, with its `actions` and `consequence`. You may explain it and add advice labelled as yours, but the developer answers. Add the answer to the file, then call `--next` with `--answers` again.
+- Relay `step` one question at a time, with its `actions` and `consequence`. You may explain it and add advice labelled as yours, but the developer answers. Add the answer to the file, then call `--next` with `--answers` again. Write `{"action": "keep"}` or `{"action": "recommended"}` when the developer picks that action, not the value it resolves to: a value is stored even when it equals the default.
 - Number the questions as `progress.position` of `progress.total`. Do not use `step.order`: it also counts skipped questions.
 - The wizard is finished only when `step` is `null`. A result with a non-empty `unanswered` list is not finished.
 - Then show `changes`, and apply each one through its `apply` route only after the developer confirms it. The wizard itself writes nothing.

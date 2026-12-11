@@ -46,9 +46,11 @@ final readonly class InitWizardInteractive
     {
         $answers = [];
         while (true) {
+            // Kept as given: keep and recommended follow a default, a typed value pins it (#1632), so the
+            // answers document records the action rather than the value it resolved to.
             $step = $this->wizard->next($answers);
             if ($step['step'] === null) {
-                echo InitWizardCommand::encode([...$step, 'answers_document' => ['version' => InitWizardCommand::VERSION, 'answers' => $step['answers']]]) . "\n";
+                echo InitWizardCommand::encode([...$step, 'answers_document' => ['version' => InitWizardCommand::VERSION, 'answers' => $answers === [] ? new \stdClass() : $answers]]) . "\n";
 
                 return 0;
             }

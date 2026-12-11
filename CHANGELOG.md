@@ -1,5 +1,9 @@
 ## [Unreleased]
 
+### Changed
+
+- The setup wizard now proposes an explicit answer even when it equals the default in force, so the choice is stored in `.agent-loop/init.json` and survives a later default change (#1632). This applies to `map.languages`, `prompting.language`, the interaction questions and the projected `git_actions` defaults. `keep` and `recommended` on a default still propose nothing, and a value already stored proposes nothing when given again. `prompting.language` now reports `current_source: agent-loop default` when `init.json` exists but sets no language, and the interactive `answers_document` records `keep` and `recommended` as actions.
+
 ### Fixed
 
 - The PHP setup skill now tells the host to make the first setup-wizard call without `--answers` and to create a versioned answers file, which the wizard requires. It also says to re-run the wizard between applied changes, because an earlier `apply` route can carry stale evidence such as the current map paths.
