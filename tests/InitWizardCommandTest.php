@@ -72,6 +72,34 @@ final class InitWizardCommandTest extends TestCase
         self::assertDirectoryDoesNotExist($this->root . '/.agent-loop', 'The wizard writes nothing.');
     }
 
+    public function testAnAnswersRunListsTheAskedQuestionsItLeavesOpen(): void
+    {
+        $this->writePhpProject();
+        $wizard = new InitWizardCommand($this->root);
+        $asked = array_column($wizard->inspect()['questions'], 'id');
+
+        // Walk the step protocol to its end, as a host does: every asked question gets an answer.
+        $answers = [];
+        for ($step = $wizard->next($answers); $step['step'] !== null; $step = $wizard->next($answers)) {
+            $allowed = $step['step']['allowed_actions'];
+            $answers[$step['step']['id']] = ['action' => in_array('skip', $allowed, true) ? 'skip' : (in_array('recommended', $allowed, true) ? 'recommended' : 'keep')];
+        }
+        self::assertSame($asked, array_keys($answers));
+        self::assertSame([], $step['unanswered']);
+        self::assertSame([], $wizard->inspect($answers)['unanswered']);
+
+        // A host that leaves the step protocol one question early gets a result that names the open one.
+        $last = array_key_last($answers);
+        unset($answers[$last]);
+        self::assertSame([$last], $wizard->inspect($answers)['unanswered']);
+
+        // Open questions are listed in contract order; an empty answers file leaves every asked question open.
+        self::assertSame(array_values(array_diff($asked, ['map.paths'])), $wizard->inspect(['map.paths' => ['src']])['unanswered']);
+        [$exit, $output] = $this->runWizard(['--answers=' . $this->answersFile([])]);
+        self::assertSame(0, $exit);
+        self::assertSame($asked, json_decode($output, true, 512, JSON_THROW_ON_ERROR)['unanswered']);
+    }
+
     public function testPhpOnlyProjectAsksComposerChecksAndSkipsPackageChecks(): void
     {
         $this->writePhpProject();
