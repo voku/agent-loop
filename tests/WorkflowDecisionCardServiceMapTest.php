@@ -15,6 +15,7 @@ use voku\AgentLoop\Workflow\WorkflowContractApprovalPresentation;
 use voku\AgentLoop\Workflow\WorkflowDecisionCardFactory;
 use voku\AgentLoop\Workflow\WorkflowHumanDecisionProjector;
 use voku\AgentLoop\Workflow\WorkflowHumanDecisionService;
+use voku\AgentLoop\Workflow\WorkflowRiskAcceptanceResult;
 
 /**
  * GH-1355: an embedding host such as agent-ui records a human decision through
@@ -77,7 +78,8 @@ final class WorkflowDecisionCardServiceMapTest extends TestCase
         'authorize_repair' => [self::SERVICE, 'resolveAttention'],
         'resolve' => [self::SERVICE, 'resolveAttention'],
         // risk_acceptance
-        'accept_risk' => [self::SERVICE, 'acceptRiskAndClose'],
+        // #1688: the variant that also returns what the board did, as `workflow close` prints it.
+        'accept_risk' => [self::SERVICE, 'acceptRiskAndCloseWithBoard'],
         'fix_blocker' => [self::RECORDS_NOTHING],
         // contract_rejection
         'replan' => [self::OWNER_STORE, 'revise'],
@@ -223,6 +225,19 @@ final class WorkflowDecisionCardServiceMapTest extends TestCase
                 );
             }
         }
+    }
+
+    /**
+     * #1688: both accept-risk methods take the same options, so the option check above cannot tell them apart. A host
+     * that records the choice presents the close, so the mapped method must return what the board did on it.
+     */
+    public function testTheAcceptRiskChoiceReturnsTheBoardResultOfTheClose(): void
+    {
+        self::assertSame([self::SERVICE, 'acceptRiskAndCloseWithBoard'], self::CHOICES['accept_risk']);
+        self::assertSame(
+            WorkflowRiskAcceptanceResult::class,
+            (string) (new ReflectionMethod(WorkflowHumanDecisionService::class, self::CHOICES['accept_risk'][1]))->getReturnType(),
+        );
     }
 
     public function testEveryRenderedChoiceOptionIsMappedAndEveryChoiceIsRendered(): void
