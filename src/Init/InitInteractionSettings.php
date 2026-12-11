@@ -103,9 +103,10 @@ final readonly class InitInteractionSettings
      *         stored: string|null
      *     }>
      * } $state
+     * @param array<string, true> $explicit question IDs answered with a value rather than keep or recommended (#1632)
      * @return list<array<string, mixed>>
      */
-    public function changes(array $answers, array $state): array
+    public function changes(array $answers, array $state, array $explicit = []): array
     {
         $changes = [];
         foreach ($state['items'] as $questionId => $item) {
@@ -113,7 +114,9 @@ final readonly class InitInteractionSettings
             if ($answer === InitWizardCommand::SKIP) {
                 continue;
             }
-            if (!$item['invalid'] && $answer === $item['current']) {
+            // An explicit answer equal to the default is still proposed, so the choice is stored (#1632).
+            $pins = isset($explicit[$questionId]) && $item['current_source'] === self::DEFAULT_SOURCE;
+            if (!$item['invalid'] && !$pins && $answer === $item['current']) {
                 continue;
             }
 

@@ -187,18 +187,43 @@ final class InitWizardCommandTest extends TestCase
         self::assertSame([], $proposal['file_changes']);
     }
 
-    public function testAnswersEqualToCurrentValuesProduceNoChanges(): void
+    public function testAnExplicitAnswerEqualToTheDefaultIsPinnedWhileKeepAndRecommendedFollowIt(): void
     {
         $this->writePhpProject();
-
-        $wizard = (new InitWizardCommand($this->root))->inspect([
-            'prompting.language' => 'en',
-            'personal.language' => 'inherit',
+        $wizard = new InitWizardCommand($this->root);
+        $defaults = [
             'map.languages' => ['php'],
-        ]);
+            'prompting.language' => 'en',
+            'interaction.human_explanations' => 'ask',
+            'git_actions.push' => 'denied',
+        ];
 
-        self::assertSame([], $wizard['changes']);
-        self::assertSame([], $wizard['file_changes']);
+        // Default: each value equals what is in force, but only a default supplies it, so the choice is stored (#1632).
+        $pinned = $wizard->inspect([...$defaults, 'personal.language' => 'inherit']);
+        self::assertSame(['map.languages', 'prompting.language', 'interaction.human_explanations', 'git_actions.push'], array_column($pinned['changes'], 'id'));
+        foreach ($pinned['changes'] as $change) {
+            self::assertSame($defaults[$change['id']], $change['after'], $change['id']);
+        }
+        self::assertSame(['not_configured', 'agent-loop default', 'agent-loop default', 'host_policy.publication=projected'], array_column($pinned['changes'], 'before_source'));
+        self::assertSame(['status' => 'manual_review', 'fragment' => ['prompting' => ['language' => 'en']]], $pinned['changes'][1]['apply'], 'setup apply would store nothing for a language equal to the default.');
+
+        // keep and recommended on a default keep following it: nothing is proposed.
+        $following = $wizard->inspect([
+            'map.languages' => ['action' => 'recommended'],
+            'prompting.language' => ['action' => 'keep'],
+            'interaction.human_explanations' => ['action' => 'keep'],
+            'git_actions.push' => ['action' => 'recommended'],
+        ]);
+        self::assertSame([], $following['changes']);
+        self::assertSame([], $following['file_changes']);
+
+        // Unchanged: the same values already stored propose nothing.
+        $this->writeConfig(['map' => ['languages' => ['php']], 'prompting' => ['language' => 'en'], 'interaction' => ['human_explanations' => 'ask'], 'git_actions' => ['push' => 'denied']]);
+        $stored = (new InitWizardCommand($this->root))->inspect($defaults);
+        self::assertSame([], $stored['changes']);
+
+        // Changed: a different value is proposed, as before.
+        self::assertSame(['git_actions.push'], array_column((new InitWizardCommand($this->root))->inspect(['git_actions.push' => 'ask'])['changes'], 'id'));
     }
 
     public function testProjectLanguageChangeRoutesToTheEvidenceGuardedApplyCommand(): void

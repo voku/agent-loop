@@ -249,7 +249,8 @@ final readonly class InitWizardCommand
         if ($answers !== null) {
             $configWarnings = array_values(array_filter($evidence['warnings'], static fn (string $warning): bool => str_contains($warning, 'setup config:')));
             $normalized = $this->validate($answers, $questions, $skipped);
-            $result += $this->evaluate($normalized, $questions, $session, $store !== null && $hasSharedDefault, $configWarnings, $this->storedLanguages($config));
+            $explicit = self::explicitAnswers($answers);
+            $result += $this->evaluate($normalized, $questions, $session, $store !== null && $hasSharedDefault, $configWarnings, $this->storedLanguages($config), $explicit);
             // Asked questions these answers leave out propose nothing. Listing them keeps a host that stops
             // before `--next` returns `step: null` from presenting an incomplete run as finished.
             $result['unanswered'] = array_values(array_diff(array_column($questions, 'id'), array_keys($normalized)));
@@ -259,8 +260,8 @@ final readonly class InitWizardCommand
                 array_push($result['changes'], ...$review['changes']);
                 array_push($result['next_actions'], ...$review['next_actions']);
             }
-            array_push($result['changes'], ...$interactionSettings->changes($normalized, $interaction));
-            array_push($result['changes'], ...$this->gitActionChanges($normalized, $gitActions));
+            array_push($result['changes'], ...$interactionSettings->changes($normalized, $interaction, $explicit));
+            array_push($result['changes'], ...$this->gitActionChanges($normalized, $gitActions, $explicit));
         }
 
         return $result + [
@@ -307,8 +308,13 @@ final readonly class InitWizardCommand
                 'default' => $evidence['prompting']['language'],
                 'default_source' => $evidence['prompting']['source'],
                 'current' => $evidence['prompting']['language'],
-                // The value then is the built-in default, not what init.json says.
-                'current_source' => $configUnreadable || $languageWarning ? 'invalid_config' : $evidence['prompting']['source'],
+                // The value then is the built-in default, not what init.json says. An init.json without
+                // prompting.language still leaves the default in force (#1632).
+                'current_source' => match (true) {
+                    $configUnreadable || $languageWarning => 'invalid_config',
+                    $this->storedPromptingLanguage() === null => 'agent-loop default',
+                    default => $evidence['prompting']['source'],
+                },
             ]),
             $this->question('personal.language', 'personal', 'bcp47_or_inherit', false, 'Which language do you personally want decision cards in, in every host session? (inherit follows the project)', [
                 'default' => 'inherit',
@@ -397,11 +403,44 @@ final readonly class InitWizardCommand
 
         return array_map(static fn (string $action): array => match ($action) {
             // An invalid stored value reads as the built-in default; keeping that default repairs the file.
-            'keep' => ['action' => 'keep', 'value' => $question['current'], 'effect' => $question['current_source'] === 'invalid_config' ? $consequence : 'No change.'],
+            'keep' => ['action' => 'keep', 'value' => $question['current'], 'effect' => match (true) {
+                $question['current_source'] === 'invalid_config' => $consequence,
+                self::defaultSourced($question) => 'No change; nothing is written, so the value keeps following the default. Give the value itself to pin it.',
+                default => 'No change.',
+            }],
             'recommended' => ['action' => 'recommended', 'value' => $question['default'], 'effect' => $recommendedProposes ? self::removalNotice($question) . $consequence : 'No change.'],
             'change' => ['action' => 'change', 'effect' => $consequence],
             default => ['action' => 'skip', 'effect' => 'Not answered; nothing is proposed for this question.'],
         }, self::allowedActions($question));
+    }
+
+    /**
+     * The questions answered with a value or `change` rather than `keep` or `recommended` (#1632). Such an answer is
+     * the developer's own choice: it is proposed even when it equals the default in force, so it survives a later
+     * default change. `keep` and `recommended` on a default keep following it and propose nothing.
+     *
+     * @param array<string, mixed> $answers as read, before normalization
+     * @return array<string, true>
+     */
+    private static function explicitAnswers(array $answers): array
+    {
+        return array_map(
+            static fn (): bool => true,
+            array_filter($answers, static fn (mixed $answer): bool => !is_array($answer) || array_is_list($answer) || !in_array($answer['action'] ?? null, ['keep', 'recommended', 'skip'], true)),
+        );
+    }
+
+    /**
+     * Whether a question's current value only comes from a default rather than from a stored setting (#1632): keeping
+     * it writes nothing, and an explicit answer equal to it is still proposed so the choice survives a later default.
+     *
+     * @param array<string, mixed> $question
+     */
+    private static function defaultSourced(array $question): bool
+    {
+        return $question['current'] !== null
+            // personal.language follows the project language when unset; inherit is not a value to pin.
+            && !in_array($question['current_source'], [ProjectLayout::CONFIG_RELATIVE, 'invalid_config', 'user_default', 'project_language'], true);
     }
 
     /**
@@ -516,16 +555,19 @@ final readonly class InitWizardCommand
      * Per-key fragments for manual review; an answer equal to a valid stored or derived value proposes nothing.
      *
      * @param array<string, mixed> $answers normalized answers keyed by question ID
+     * @param array<string, true> $explicit question IDs answered with a value rather than keep or recommended (#1632)
      * @return list<array<string, mixed>>
      */
-    private function gitActionChanges(array $answers, GitActionPolicy $policy): array
+    private function gitActionChanges(array $answers, GitActionPolicy $policy, array $explicit): array
     {
         $changes = [];
         foreach ($policy->actions as $action => $effective) {
             $id = 'git_actions.' . $action;
             $answer = $answers[$id] ?? self::SKIP;
             $invalid = $effective['source'] === GitActionPolicy::SOURCE_INVALID;
-            if ($answer === self::SKIP || (!$invalid && $answer === $effective['value'])) {
+            // An explicit answer equal to a projected default is still proposed, so the choice is stored (#1632).
+            $pins = isset($explicit[$id]) && $effective['source'] !== ProjectLayout::CONFIG_RELATIVE;
+            if ($answer === self::SKIP || (!$invalid && !$pins && $answer === $effective['value'])) {
                 continue;
             }
             $changes[] = [
@@ -942,9 +984,10 @@ final readonly class InitWizardCommand
      * @param list<array<string, mixed>> $questions
      * @param list<string> $configWarnings
      * @param array{value: mixed}|null $storedLanguages an invalid map.languages declaration, as stored
+     * @param array<string, true> $explicit question IDs answered with a value rather than keep or recommended (#1632)
      * @return array{answers: array<string, mixed>|stdClass, changes: list<array<string, mixed>>, validation_candidates: list<array<string, string>>, next_actions: list<array<string, mixed>>}
      */
-    private function evaluate(array $answers, array $questions, HostSessionBinding $session, bool $hasSharedDefault, array $configWarnings, ?array $storedLanguages): array
+    private function evaluate(array $answers, array $questions, HostSessionBinding $session, bool $hasSharedDefault, array $configWarnings, ?array $storedLanguages, array $explicit): array
     {
         $byId = array_column($questions, null, 'id');
         $changes = [];
@@ -956,7 +999,8 @@ final readonly class InitWizardCommand
 
         // What map build resolves without --languages: the declaration, php when none, nothing when it is invalid.
         $resolvedLanguages = $storedLanguages === null ? $byId['map.languages']['current'] ?? [SourceLanguage::PHP] : null;
-        if (isset($answers['map.languages']) && $answers['map.languages'] !== $resolvedLanguages) {
+        // An unconfigured declaration is pinned even when the answer equals what map build resolves today (#1632).
+        if (isset($answers['map.languages']) && ($answers['map.languages'] !== $resolvedLanguages || (isset($explicit['map.languages']) && $byId['map.languages']['current_source'] === 'not_configured'))) {
             $changes[] = [
                 'id' => 'map.languages',
                 'target' => '.agent-loop/init.json',
@@ -1008,7 +1052,7 @@ final readonly class InitWizardCommand
         // An invalid stored tag is replaced by the built-in default, so even an answer equal to
         // that default is a repair of init.json, as for an invalid map.languages declaration.
         $languageInvalid = $byId['prompting.language']['current_source'] === 'invalid_config';
-        if (isset($answers['prompting.language']) && ($languageInvalid || $answers['prompting.language'] !== $byId['prompting.language']['current'])) {
+        if (isset($answers['prompting.language']) && ($languageInvalid || $answers['prompting.language'] !== $byId['prompting.language']['current'] || (isset($explicit['prompting.language']) && self::defaultSourced($byId['prompting.language'])))) {
             $changes[] = [
                 'id' => 'prompting.language',
                 'target' => '.agent-loop/init.json',
@@ -1017,8 +1061,9 @@ final readonly class InitWizardCommand
                 'before_source' => $byId['prompting.language']['current_source'],
                 'after' => $answers['prompting.language'],
                 // setup apply refuses a language change while init.json has warnings, and the
-                // invalid tag is one of them: the host edits the file after review instead.
-                'apply' => $languageInvalid
+                // invalid tag is one of them: the host edits the file after review instead. Pinning the
+                // default is also manual: setup apply sees no difference and would store nothing (#1632).
+                'apply' => $languageInvalid || $answers['prompting.language'] === $byId['prompting.language']['current']
                     ? ['status' => 'manual_review', 'fragment' => ['prompting' => ['language' => $answers['prompting.language']]]]
                     : $this->projectLanguageApply($answers['prompting.language'], $configWarnings),
             ];
