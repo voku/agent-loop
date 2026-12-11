@@ -64,7 +64,9 @@ final class InitSyncInstructionsCommandTest extends TestCase
         self::assertStringContainsString('In a governed task, `<id>` is its task id and its Contract gates the edit', $agents);
         self::assertStringContainsString('`<id>` is a short local label and needs no card or Contract', $agents);
         self::assertStringContainsString("Never move a governed task's work to a local label.", $agents);
-        self::assertStringContainsString('run `map refresh`, then `edit refactor verify --bundle=.agent-loop/edit/<id>`', $agents);
+        self::assertStringContainsString('run `map refresh`, then `edit refactor verify --bundle=<path>` with the bundle path apply printed.', $agents);
+        // The bundle lives under the configured state root, so the router never rebuilds it from the task id (#1710).
+        self::assertStringNotContainsString('.agent-loop/edit/', $agents);
         self::assertStringContainsString('never override a `blocked` or `review_required` plan', $agents);
         self::assertStringContainsString('vendor/bin/agent-loop init status', $agents);
         self::assertStringContainsString('init sync-instructions', $agents);

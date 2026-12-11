@@ -16,7 +16,7 @@ use voku\AgentLoop\Workflow\ExecutionContractStore;
 /**
  * Governance facade for `agent-loop edit refactor PLAN`.
  *
- * Loop owns only the task id, the `.agent-loop/edit/<task>` bundle and map-index defaults, the execution-contract
+ * Loop owns only the task id, the `<state root>/edit/<task>` bundle and map-index defaults, the execution-contract
  * gate and the shared project mutation lock. Plan decoding, preflight, the transactional apply, receipt writing
  * and the stdout contract are owned by `voku/agent-edit`.
  */
@@ -128,14 +128,19 @@ validation, the transactional apply and the receipt are executed by voku/agent-e
 rejected, as are arbitrary edit plans and Rector execution).
 
 Options:
-  --task ID            Required governed task ID.
+  --task ID            Required. The governed task ID, or a short local label for a refactor outside
+                       any governed task.
   --map-index PATH     Current agent-map JSON/TOON. Default: the agent-map project index.
   --map-root PATH      Runtime source root for hash/currentness checks. Default: project root.
-  --output-dir PATH    Evidence bundle. Default: .agent-loop/edit/<task-id>
+  --output-dir PATH    Evidence bundle. Default: edit/<task-id> under the configured state root
+                       (.agent-loop unless paths.state_root says otherwise).
   --dry-run            Validate the complete plan and current source without mutation.
 
-Mutation requires the task's current execution contract to be ready and runs under the shared project
-mutation lock. Every source hash, inclusive byte range, expected token and plan provenance is
+The bundle path is printed as "Refactor execution bundle prepared: PATH"; pass exactly that path to
+`agent-loop edit refactor verify --bundle=PATH`.
+
+A governed task's execution contract must be ready before mutation; a local label has no contract.
+Mutation runs under the shared project mutation lock. Every source hash, inclusive byte range, expected token and plan provenance is
 revalidated before publication; all rewritten PHP is staged and syntax-checked, and every source is
 restored on any publication failure.
 
