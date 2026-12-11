@@ -1,5 +1,9 @@
 ## [Unreleased]
 
+### Fixed
+
+- `workflow status` and `workflow manifest` no longer report a finished (closed or retired) Run's manifest as `stale` only because the map or search-index reference moved after close, for example after the post-commit map refresh. Such a manifest is `current` and the additive `storage.reference_drift` names the moved references; any other difference, and any difference on an unfinished Run, still reports `stale` (#1703).
+
 ## [0.21.31] - 2026-12-11
 
 ### Added
