@@ -59,6 +59,13 @@ final class InitSyncInstructionsCommandTest extends TestCase
         self::assertStringContainsString('Do not pre-build Map/Search', $agents);
         self::assertStringContainsString('map plan-capabilities', $agents);
         self::assertStringContainsString('edit refactor <plan>', $agents);
+        // A refactor the developer asked for directly runs through the same
+        // facade under a local label; only governed work carries the gate (#1709).
+        self::assertStringContainsString('In a governed task, `<id>` is its task id and its Contract gates the edit', $agents);
+        self::assertStringContainsString('`<id>` is a short local label and needs no card or Contract', $agents);
+        self::assertStringContainsString("Never move a governed task's work to a local label.", $agents);
+        self::assertStringContainsString('run `map refresh`, then `edit refactor verify --bundle=.agent-loop/edit/<id>`', $agents);
+        self::assertStringContainsString('never override a `blocked` or `review_required` plan', $agents);
         self::assertStringContainsString('vendor/bin/agent-loop init status', $agents);
         self::assertStringContainsString('init sync-instructions', $agents);
         self::assertStringContainsString('voku/agent-learning', $agents);

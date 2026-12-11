@@ -158,6 +158,42 @@ PHP);
         self::assertFileDoesNotExist($this->root . '/.agent-loop/edit/REFACTOR-GATE/execution.json');
     }
 
+    public function testMutationIsRefusedBeforeAnySourceChangeWhileTheContractIsUnapproved(): void
+    {
+        (new TaskContractStore($this->root))->create('REFACTOR-PLANNED', 'Rename the service method.', ['src/Service.php'], [], ['composer ci'], 'lars');
+        $before = (string) file_get_contents($this->root . '/src/Service.php');
+
+        ob_start();
+        $exit = (new RefactorEditCommand($this->root))->run([
+            $this->planPath,
+            '--task=REFACTOR-PLANNED',
+            '--map-index=' . $this->mapPath,
+        ]);
+        $output = (string) ob_get_clean();
+
+        self::assertSame(1, $exit, $output);
+        self::assertSame($before, file_get_contents($this->root . '/src/Service.php'));
+        self::assertFileDoesNotExist($this->root . '/.agent-loop/edit/REFACTOR-PLANNED/execution.json');
+    }
+
+    public function testALocalLabelWithoutAnyContractAppliesTheRefactor(): void
+    {
+        // A refactor the developer asked for directly, outside any governed task,
+        // needs no card or Contract: the label only names the evidence bundle (#1709).
+        ob_start();
+        $exit = (new RefactorEditCommand($this->root))->run([
+            $this->planPath,
+            '--task=local-rename',
+            '--map-index=' . $this->mapPath,
+        ]);
+        $output = (string) ob_get_clean();
+
+        self::assertSame(0, $exit, $output);
+        self::assertStringContainsString('function newName()', (string) file_get_contents($this->root . '/src/Service.php'));
+        self::assertSame('runner_succeeded', $this->execution('local-rename')['status']);
+        self::assertDirectoryDoesNotExist($this->root . '/.agent-loop/contracts');
+    }
+
     public function testDryRunIsNotGatedByTheExecutionContract(): void
     {
         $this->bindUnreadyL2Task('REFACTOR-GATE-DRY');
