@@ -1,0 +1,319 @@
+<?php
+
+declare(strict_types=1);
+
+namespace voku\AgentLoop\Tests;
+
+use PHPUnit\Framework\Attributes\After;
+use PHPUnit\Framework\TestCase;
+use voku\AgentLoop\Init\GitActionPolicy;
+use voku\AgentLoop\Init\InitConfigLoader;
+use voku\AgentLoop\Init\InitContractSettings;
+use voku\AgentLoop\Init\InitReviewPolicySettings;
+use voku\AgentLoop\Init\InitValidationReuseSettings;
+use voku\AgentLoop\Init\InitWizardCommand;
+use voku\AgentLoop\Init\InitWorkflowPaths;
+
+/**
+ * Every `.agent-loop/init.json` leaf a reader accepts is classified, and the classification matches
+ * docs/reference/configuration-coverage.md (#1632). A new option fails here until it is classified there.
+ */
+final class ProjectConfigurationCoverageTest extends TestCase
+{
+    private const string WIZARD = 'wizard';
+    private const string MISSING_USEFUL = 'missing_useful';
+    private const string DIRECT_EDIT = 'direct_edit';
+
+    private const string DOC = __DIR__ . '/../docs/reference/configuration-coverage.md';
+
+    /** Every init.json leaf => its class. The reasons are in the document. */
+    private const array LEAVES = [
+        'paths.skills_root' => self::DIRECT_EDIT,
+        'paths.subagents_root' => self::DIRECT_EDIT,
+        'paths.codex_hooks_root' => self::DIRECT_EDIT,
+        'paths.claude_hooks_root' => self::DIRECT_EDIT,
+        'paths.tools_root' => self::DIRECT_EDIT,
+        'paths.state_root' => self::DIRECT_EDIT,
+        'paths.board_root' => self::DIRECT_EDIT,
+        'paths.sessions_root' => self::DIRECT_EDIT,
+        'paths.learning_root' => self::DIRECT_EDIT,
+        'paths.recall_root' => self::DIRECT_EDIT,
+        'paths.map_root' => self::DIRECT_EDIT,
+        'agents.<agent>.status' => self::DIRECT_EDIT,
+        'agents.<agent>.maps_to' => self::DIRECT_EDIT,
+        'package_skills' => self::DIRECT_EDIT,
+        'package_subagents' => self::DIRECT_EDIT,
+        'extra_skills_roots' => self::DIRECT_EDIT,
+        'agent_skills' => self::WIZARD,
+        'recall.document_manifests' => self::DIRECT_EDIT,
+        'map.languages' => self::WIZARD,
+        'map.paths' => self::WIZARD,
+        'map.phpstan_config' => self::DIRECT_EDIT,
+        'contract.focused_test_paths' => self::DIRECT_EDIT,
+        'contract.validation.prepare' => self::DIRECT_EDIT,
+        'contract.validation.checks' => self::DIRECT_EDIT,
+        'contract.validation.pre_review' => self::DIRECT_EDIT,
+        'contract.interview' => self::MISSING_USEFUL,
+        'contract.interview_context' => self::DIRECT_EDIT,
+        'prompting.language' => self::WIZARD,
+        'prompting.blindspots.tone' => self::MISSING_USEFUL,
+        'interaction.human_explanations' => self::WIZARD,
+        'interaction.decision_presentation' => self::WIZARD,
+        'interaction.control_plane.enabled' => self::DIRECT_EDIT,
+        'interaction.control_plane.host' => self::DIRECT_EDIT,
+        'interaction.control_plane.port' => self::DIRECT_EDIT,
+        'workflow.future_work.mode' => self::MISSING_USEFUL,
+        'workflow.future_work.max_follow_up_slices' => self::DIRECT_EDIT,
+        'runtime.container.service' => self::DIRECT_EDIT,
+        'runtime.container.image' => self::DIRECT_EDIT,
+        'runtime.container.workdir' => self::DIRECT_EDIT,
+        'runtime.container.user' => self::DIRECT_EDIT,
+        'host_policy.publication' => self::DIRECT_EDIT,
+        'host_policy.reason' => self::DIRECT_EDIT,
+        'git_actions.commit' => self::WIZARD,
+        'git_actions.push' => self::WIZARD,
+        'git_actions.pull_request' => self::WIZARD,
+        'git_actions.merge' => self::WIZARD,
+        'review.attention_every_changes_required' => self::WIZARD,
+        'review.reviewers' => self::WIZARD,
+        'review.required_reviewers' => self::WIZARD,
+        'validation.reuse.git_independent_commands' => self::DIRECT_EDIT,
+    ];
+
+    /** Wizard question => the init.json leaf it proposes, or null when it proposes none. */
+    private const array QUESTION_TARGETS = [
+        'map.languages' => 'map.languages',
+        'map.paths' => 'map.paths',
+        // Lists scripts as validation candidates; it never proposes contract.validation.
+        'checks.composer_scripts' => null,
+        'checks.package_scripts' => null,
+        'prompting.language' => 'prompting.language',
+        // Your own default in the user state directory, not project config.
+        'personal.language' => null,
+        'agent_skills.optional' => 'agent_skills',
+        'review.attention_every_changes_required' => 'review.attention_every_changes_required',
+        'review.reviewers' => 'review.reviewers',
+        'review.required_reviewers' => 'review.required_reviewers',
+        'interaction.human_explanations' => 'interaction.human_explanations',
+        'interaction.decision_presentation' => 'interaction.decision_presentation',
+        'git_actions.commit' => 'git_actions.commit',
+        'git_actions.push' => 'git_actions.push',
+        'git_actions.pull_request' => 'git_actions.pull_request',
+        'git_actions.merge' => 'git_actions.merge',
+    ];
+
+    /** Loader output that reports on the config instead of carrying a setting. */
+    private const array DIAGNOSTICS = ['warnings', 'agent_skills_ignored', 'agent_skills_missing', 'map.languages_error', 'map.paths_error'];
+
+    /** @var list<string> */
+    private array $tempDirs = [];
+
+    public function testEveryWizardQuestionNamesAClassifiedLeafAndEveryWizardLeafHasAQuestion(): void
+    {
+        self::assertSame(InitWizardCommand::QUESTION_IDS, array_keys(self::QUESTION_TARGETS));
+
+        $targets = array_values(array_filter(self::QUESTION_TARGETS, static fn (?string $leaf): bool => $leaf !== null));
+        sort($targets);
+        $wizardLeaves = array_keys(array_filter(self::LEAVES, static fn (string $class): bool => $class === self::WIZARD));
+        sort($wizardLeaves);
+        // A leaf a question proposes is classified wizard, and a leaf classified wizard has a question.
+        self::assertSame($wizardLeaves, $targets);
+    }
+
+    public function testTheClassifiedLeavesAreExactlyTheLeavesTheOwnersRead(): void
+    {
+        $defaults = (new InitConfigLoader($this->tempDir()))->load(null);
+        $owned = [];
+        foreach (self::flatten($defaults) as $path) {
+            if (in_array($path, self::DIAGNOSTICS, true)) {
+                continue;
+            }
+            // A map whose default is empty: its owner names the keys.
+            $keys = match ($path) {
+                'paths' => InitWorkflowPaths::KEYS,
+                'agents' => ['<agent>.status', '<agent>.maps_to'],
+                'runtime.container' => InitConfigLoader::RUNTIME_CONTAINER_KEYS,
+                'git_actions' => GitActionPolicy::ACTIONS,
+                default => null,
+            };
+            if ($keys === null) {
+                $owned[] = $path;
+
+                continue;
+            }
+            foreach ($keys as $key) {
+                $owned[] = $path . '.' . $key;
+            }
+        }
+        // Read at a Contract's base commit by their own owners, not by the loader.
+        foreach (InitReviewPolicySettings::REVIEW_KEYS as $key) {
+            $owned[] = 'review.' . $key;
+        }
+        foreach (InitContractSettings::VALIDATION_KEYS as $key) {
+            $owned[] = 'contract.validation.' . $key;
+        }
+        $owned[] = 'contract.interview';
+        $owned[] = 'contract.interview_context';
+        $owned[] = InitValidationReuseSettings::KEY;
+
+        $owned = array_values(array_unique($owned));
+        sort($owned);
+        $classified = array_keys(self::LEAVES);
+        sort($classified);
+        self::assertSame($classified, $owned, 'classify every leaf in docs/reference/configuration-coverage.md and in this test');
+    }
+
+    public function testEveryClassifiedLeafIsReadByItsOwner(): void
+    {
+        $root = $this->tempDir();
+        mkdir($root . '/.agent-loop', 0o775, true);
+        mkdir($root . '/src', 0o775, true);
+        mkdir($root . '/docs', 0o775, true);
+        file_put_contents($root . '/phpstan.custom.neon', "parameters:\n");
+        file_put_contents($root . '/docs/manifest.json', '{}');
+        $config = [
+            'paths' => array_combine(InitWorkflowPaths::KEYS, array_map(static fn (string $key): string => 'custom/' . $key, InitWorkflowPaths::KEYS)),
+            'agents' => ['codex' => ['status' => 'supported', 'maps_to' => 'codex']],
+            'package_skills' => false,
+            'package_subagents' => false,
+            'extra_skills_roots' => ['skills'],
+            'agent_skills' => ['not-an-installed-skill'],
+            'recall' => ['document_manifests' => ['docs/manifest.json']],
+            'map' => ['languages' => ['typescript'], 'paths' => ['src'], 'phpstan_config' => 'phpstan.custom.neon'],
+            'contract' => [
+                'focused_test_paths' => ['tests/*Test.php'],
+                'validation' => ['prepare' => ['make deps'], 'checks' => ['make test'], 'pre_review' => ['make lint']],
+                'interview' => 'required',
+                'interview_context' => ['docs'],
+            ],
+            'prompting' => ['language' => 'de', 'blindspots' => ['tone' => 'direct']],
+            'interaction' => [
+                'human_explanations' => 'always',
+                'decision_presentation' => 'html',
+                'control_plane' => ['enabled' => true, 'host' => 'localhost', 'port' => 9099],
+            ],
+            'workflow' => ['future_work' => ['mode' => 'discover', 'max_follow_up_slices' => 3]],
+            'runtime' => ['container' => ['service' => 'php', 'image' => 'php:8.4', 'workdir' => '/app', 'user' => 'www-data']],
+            'host_policy' => ['publication' => 'host_managed', 'reason' => 'CI publishes'],
+            'git_actions' => ['commit' => 'permitted', 'push' => 'ask', 'pull_request' => 'ask', 'merge' => 'denied'],
+            'review' => ['attention_every_changes_required' => 2, 'reviewers' => ['correctness', 'security'], 'required_reviewers' => ['security']],
+            'validation' => ['reuse' => ['git_independent_commands' => ['make lint']]],
+        ];
+        file_put_contents($root . '/.agent-loop/init.json', json_encode($config, JSON_THROW_ON_ERROR | JSON_PRETTY_PRINT));
+        foreach ([['init', '-q'], ['add', '-A'], ['-c', 'user.name=t', '-c', 'user.email=t@example.invalid', 'commit', '-q', '-m', 'config'], ['rev-parse', 'HEAD']] as $arguments) {
+            $process = proc_open(['git', ...$arguments], [1 => ['pipe', 'w'], 2 => ['pipe', 'w']], $pipes, $root);
+            self::assertIsResource($process);
+            $commit = trim((string) stream_get_contents($pipes[1]));
+            stream_get_contents($pipes[2]);
+            self::assertSame(0, proc_close($process), 'git ' . implode(' ', $arguments));
+        }
+
+        $loaded = (new InitConfigLoader($root))->load('.agent-loop/init.json');
+        self::assertSame([], $loaded['warnings']);
+        // Read and refused as not installed: still a leaf the loader reads.
+        self::assertStringContainsString('not-an-installed-skill', implode("\n", $loaded['agent_skills_ignored']));
+
+        $read = [
+            'paths' => $loaded['paths'],
+            'agents' => $loaded['agents'],
+            'package_skills' => $loaded['package_skills'],
+            'package_subagents' => $loaded['package_subagents'],
+            'extra_skills_roots' => $loaded['extra_skills_roots'],
+            'recall' => $loaded['recall'],
+            'map' => ['languages' => $loaded['map']['languages'], 'paths' => $loaded['map']['paths'], 'phpstan_config' => $loaded['map']['phpstan_config']],
+            'contract' => [
+                'focused_test_paths' => $loaded['contract']['focused_test_paths'],
+                'validation' => $loaded['contract']['validation'] + ['pre_review' => (new InitContractSettings($root))->committedPreReviewValidation($commit)],
+            ],
+            'prompting' => $loaded['prompting'],
+            'interaction' => $loaded['interaction'],
+            'workflow' => $loaded['workflow'],
+            'runtime' => $loaded['runtime'],
+            'host_policy' => $loaded['host_policy'],
+            'git_actions' => $loaded['git_actions'],
+            'review' => array_intersect_key((new InitReviewPolicySettings($root))->committedPolicy($commit), $config['review']),
+            'validation' => ['reuse' => ['git_independent_commands' => (new InitValidationReuseSettings($root))->committedGitIndependentCommands($commit)['commands']]],
+        ];
+        $interview = (new InitContractSettings($root))->committedInterview($commit);
+        $read['contract']['interview'] = $interview['mode'];
+        $read['contract']['interview_context'] = $interview['context'];
+
+        $expected = $config;
+        unset($expected['agent_skills']);
+        // Normalized by the reader, not echoed.
+        $expected['map']['phpstan_config'] = $loaded['map']['phpstan_config'];
+        self::assertStringEndsWith('phpstan.custom.neon', (string) $loaded['map']['phpstan_config']);
+        self::assertEquals(self::sorted($expected), self::sorted($read));
+    }
+
+    public function testTheDocumentClassifiesEveryLeafAsTheTestDoes(): void
+    {
+        $document = file_get_contents(self::DOC);
+        self::assertIsString($document);
+        preg_match_all('/^\| `([^`]+)` \|[^|]*\|[^|]*\| `(wizard|missing_useful|direct_edit)` \|/m', $document, $rows, PREG_SET_ORDER);
+        $documented = [];
+        foreach ($rows as $row) {
+            self::assertArrayNotHasKey($row[1], $documented, $row[1] . ' is documented twice');
+            $documented[$row[1]] = $row[2];
+        }
+        ksort($documented);
+        $leaves = self::LEAVES;
+        ksort($leaves);
+        self::assertSame($leaves, $documented);
+    }
+
+    #[After]
+    public function removeTempDirs(): void
+    {
+        foreach ($this->tempDirs as $dir) {
+            $items = new \RecursiveIteratorIterator(new \RecursiveDirectoryIterator($dir, \FilesystemIterator::SKIP_DOTS), \RecursiveIteratorIterator::CHILD_FIRST);
+            foreach ($items as $item) {
+                $item->isDir() && !$item->isLink() ? rmdir($item->getPathname()) : unlink($item->getPathname());
+            }
+            rmdir($dir);
+        }
+        $this->tempDirs = [];
+    }
+
+    /**
+     * @param array<array-key, mixed> $values
+     *
+     * @return list<string>
+     */
+    private static function flatten(array $values, string $prefix = ''): array
+    {
+        $paths = [];
+        foreach ($values as $key => $value) {
+            $path = $prefix . $key;
+            if (is_array($value) && $value !== [] && !array_is_list($value)) {
+                array_push($paths, ...self::flatten($value, $path . '.'));
+
+                continue;
+            }
+            $paths[] = $path;
+        }
+
+        return $paths;
+    }
+
+    private static function sorted(mixed $value): mixed
+    {
+        if (!is_array($value)) {
+            return $value;
+        }
+        if (!array_is_list($value)) {
+            ksort($value);
+        }
+
+        return array_map(self::sorted(...), $value);
+    }
+
+    private function tempDir(): string
+    {
+        $dir = sys_get_temp_dir() . '/agent-loop-config-coverage-' . bin2hex(random_bytes(6));
+        mkdir($dir, 0o775, true);
+        $this->tempDirs[] = $dir;
+
+        return $dir;
+    }
+}

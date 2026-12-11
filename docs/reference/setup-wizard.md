@@ -149,6 +149,8 @@ The wizard is optional. It only proposes changes, so you can make the same chang
 - **Your personal default language** is not in the repository. Set it with `vendor/bin/agent-loop workflow interaction --default-language=<BCP47>`, which stores it in your user state directory.
 - **Validation checks** are not stored by the wizard at all. They are the `--validation` commands of each Contract (`workflow plan`).
 
+[Project configuration coverage](configuration-coverage.md) lists every `init.json` setting, whether the wizard asks about it, and why some are left to a hand edit.
+
 After a manual edit, run `vendor/bin/agent-loop setup status`. It loads `init.json` through the same loader as the other setup commands and prints any problem as a warning. To compare your edit with what the wizard would propose, run it with your answers (`setup wizard --answers=<answers.json> --format=json`, or `--interactive`); without answers it prints only the questions. An empty `changes` list means no answered project or personal setting differs from its current value; skipped questions, and an unconfigured `map.languages` answered with the default `php`, never produce a change.
 
 ## Project defaults and personal languages

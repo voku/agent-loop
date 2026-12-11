@@ -115,8 +115,8 @@ final readonly class InitContractSettings
             return $empty;
         }
         foreach (array_keys(get_object_vars($shape)) as $key) {
-            if (!in_array($key, ['prepare', 'checks', 'pre_review'], true)) {
-                $warnings[] = '[WARN] init config: contract.validation.' . InitConfigLoader::untrustedValue(sprintf('%s', $key)) . ' is not supported (prepare, checks, pre_review)';
+            if (!in_array($key, self::VALIDATION_KEYS, true)) {
+                $warnings[] = '[WARN] init config: contract.validation.' . InitConfigLoader::untrustedValue(sprintf('%s', $key)) . ' is not supported (' . implode(', ', self::VALIDATION_KEYS) . ')';
             }
         }
 
@@ -213,6 +213,9 @@ final readonly class InitContractSettings
 
         return array_values(array_unique($commands));
     }
+
+    /** The keys contract.validation accepts; any other key is diagnosed. */
+    public const array VALIDATION_KEYS = ['prepare', 'checks', 'pre_review'];
 
     public const string INTERVIEW_OFF = 'off';
     public const string INTERVIEW_REQUIRED = 'required';
