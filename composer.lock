@@ -4,7 +4,7 @@
         "Read more about it at https://getcomposer.org/doc/01-basic-usage.md#installing-dependencies",
         "This file is @generated automatically"
     ],
-    "content-hash": "37a050a43a9c8ef0a4b29b4e3c8f3b5a",
+    "content-hash": "5b50e3dc9b309b7e17052e574b34b151",
     "packages": [
         {
             "name": "doctrine/deprecations",
@@ -921,16 +921,16 @@
         },
         {
             "name": "voku/agent-edit",
-            "version": "0.8.3",
+            "version": "0.8.4",
             "source": {
                 "type": "git",
                 "url": "https://github.com/voku/agent-edit.git",
-                "reference": "b89438494437b0e3c3f4ff7d1f6e09c2d3849ad6"
+                "reference": "b80116ef5174cb53ed4ad371e3ea6751817a9ac7"
             },
             "dist": {
                 "type": "zip",
-                "url": "https://api.github.com/repos/voku/agent-edit/zipball/b89438494437b0e3c3f4ff7d1f6e09c2d3849ad6",
-                "reference": "b89438494437b0e3c3f4ff7d1f6e09c2d3849ad6",
+                "url": "https://api.github.com/repos/voku/agent-edit/zipball/b80116ef5174cb53ed4ad371e3ea6751817a9ac7",
+                "reference": "b80116ef5174cb53ed4ad371e3ea6751817a9ac7",
                 "shasum": ""
             },
             "require": {
@@ -981,7 +981,7 @@
                 "issues": "https://github.com/voku/agent-edit/issues",
                 "source": "https://github.com/voku/agent-edit"
             },
-            "time": "2026-12-01T10:08:23+00:00"
+            "time": "2026-12-11T16:45:18+00:00"
         },
         {
             "name": "voku/agent-graph",

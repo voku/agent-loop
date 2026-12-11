@@ -6,6 +6,14 @@
 
 - The router and the `edit refactor` help no longer rebuild the refactor bundle path from the task id (#1710). `edit refactor verify --bundle` now takes the path `edit refactor` printed ("Refactor execution bundle prepared: PATH"). The old hardcoded `.agent-loop/edit/<id>` was wrong when `paths.state_root` moves the state folder or `--output-dir` is given (review finding on #1713). `edit refactor --help` describes `--task` as the governed task id, or a short local label outside any governed task, instead of "Required governed task ID"; a governed task's Contract still gates mutation. Tests apply and verify with the default state root, a configured `paths.state_root` and an explicit `--output-dir`. No option, configuration or gate changes.
 
+- `edit refactor verify` no longer reports residue for old-symbol mentions inside installed host copies that the setup manifest proves are unchanged copies of a first-party package (#1710, #1709). A consumer's class rename of `Cart` stayed `incomplete` only because the installed `code-review-architecture` skill shows `Cart $cart` in an example; editing that copy would only make it diverge from voku/agent-skills. A copy is excluded only when all of these hold:
+  - the drift check reports it `current`;
+  - its manifest owner is a first-party package and this repository is not that package's own repository;
+  - its source lies outside it;
+  - it resolves inside the project without a symlink.
+
+  Project- and local-owned skills (even managed and unchanged), locally edited copies, unmanaged files and project docs are scanned as before, and a host target whose manifest cannot be read excludes nothing. When the configured asset sources conflict (for example two skill roots defining the same skill), verify warns and excludes nothing instead of failing. Excluded mentions are counted in `residue.excluded`, with the copies listed in `residue.unchanged_projections`. Requires `voku/agent-edit` ^0.8.4. No option or configuration is added.
+
 ## [0.21.32] - 2026-12-11
 
 ### Changed
