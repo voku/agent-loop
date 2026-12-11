@@ -3,6 +3,7 @@
 ### Fixed
 
 - The blind-spot report of a governed Run no longer warns `missing_review_checkpoint` after the pipeline's independent review passed (#1706). When every review stage of the execution plan has a pass on the accepted candidate as its latest result, `finish` passes that review to Recall as a `ReviewCheckpoint` (requires `voku/agent-recall-compiler` ^0.29.28), and the report names the stages and their context ids instead. Hosts had turned the warning into an extra developer decision on every task. Without such a pass (no plan, a review not yet run, or `changes_required`), the report is unchanged.
+- The PHP setup skill now tells the host to make the first setup-wizard call without `--answers` and to create a versioned answers file, which the wizard requires. It also says to re-run the wizard between applied changes, because an earlier `apply` route can carry stale evidence such as the current map paths.
 - `workflow status` and `workflow manifest` no longer report a finished (closed or retired) Run's manifest as `stale` only because the map or search-index reference moved after close, for example after the post-commit map refresh. Such a manifest is `current` and the additive `storage.reference_drift` names the moved references; any other difference, and any difference on an unfinished Run, still reports `stale` (#1703).
 
 ## [0.21.31] - 2026-12-11
