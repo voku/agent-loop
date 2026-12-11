@@ -1,5 +1,7 @@
 ## [Unreleased]
 
+## [0.21.32] - 2026-12-11
+
 ### Changed
 
 - The setup wizard now proposes an explicit answer even when it equals the default in force, so the choice is stored in `.agent-loop/init.json` and survives a later default change (#1632). This applies to `map.languages`, `prompting.language`, the interaction questions and the projected `git_actions` defaults. `keep` and `recommended` on a default still propose nothing, and a value already stored proposes nothing when given again. `prompting.language` now reports `current_source: agent-loop default` when `init.json` exists but sets no language, and the interactive `answers_document` records `keep` and `recommended` as actions.
