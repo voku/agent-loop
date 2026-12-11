@@ -1,0 +1,31 @@
+{
+    "id": "finding.2026-12-11.d5ad95",
+    "task_id": "GH-1710-verify-unchanged-projections",
+    "session": "2026-12-11-gh-1710-verify-unchanged-projections-r3-30af9bdd",
+    "created_at": "2026-12-11T19:51:44+00:00",
+    "created_by": "claude",
+    "scope": [
+        "composer.json",
+        "composer.lock",
+        "docs/architecture/supported-release-set.md",
+        "tests/Ci/SupportedReleaseSetDocTest.php"
+    ],
+    "observation": "In GH-1710-verify-unchanged-projections, Contract revision 2 planned the voku/agent-edit ^0.8.4 bump in composer.json and composer.lock but not docs/architecture/supported-release-set.md. SupportedReleaseSetDocTest::testTheDevMainBlockMatchesComposerJson failed in pre-review validation, so revision 3 had to add the one-line doc change and needed a third human approval. 8 of the 9 commits touching the doc also changed composer.json; map history coupling only analyses map-indexed PHP files and shows no pair for them.",
+    "evidence": [
+        {
+            "type": "test_result",
+            "command": "composer ci:pre-review-static",
+            "summary": "Revision 2 pre-review validation failed: SupportedReleaseSetDocTest reported voku/agent-edit doc declares ^0.8.3, composer.json requires ^0.8.4."
+        },
+        {
+            "type": "manual_verification",
+            "summary": "git log -- docs/architecture/supported-release-set.md: 8 of 9 commits also change composer.json; map history coupling returned no pair for composer.json or the doc."
+        }
+    ],
+    "hypothesis": "Owner constraint bumps couple composer.json to the declared release-set block in docs/architecture/supported-release-set.md (enforced by SupportedReleaseSetDocTest), but no planning-time signal surfaces that coupling, so the agent must remember it and a miss costs a Contract revision and an extra approval.",
+    "validated_conclusion": "When a Contract changes an owner constraint in composer.json, include composer.lock and docs/architecture/supported-release-set.md in the planned scope; SupportedReleaseSetDocTest fails pre-review validation otherwise.",
+    "confidence": "high",
+    "validation_status": "validated",
+    "status": "validated",
+    "sensitivity": "internal"
+}
