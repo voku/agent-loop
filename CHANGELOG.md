@@ -1,5 +1,7 @@
 ## [Unreleased]
 
+## [0.21.33] - 2026-12-11
+
 ### Changed
 
 - The generated router's "Symbol refactors" line no longer sends every PHP rename, move or removal into a governed task (#1709). In a governed task, `edit refactor <plan> --task <id>` still takes the task id, and its Contract gates the edit. A refactor the developer asked for directly, outside any governed task, uses a short local label and needs no card or Contract; the facade already allowed this, but the router named only `<task-id>`, so a host created a ticket for a plain rename. The line also names `map refresh` before `edit refactor verify`, because verify refuses the stale map after the edit, and it forbids moving a governed task's work to a local label. It names only `agent-loop` commands, so it holds for the standalone download, which ships no `agent-edit` binary. The mutation gate is unchanged; a new test shows that an unapproved Contract still refuses the edit before any source change.
