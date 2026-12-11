@@ -1,5 +1,9 @@
 ## [Unreleased]
 
+### Fixed
+
+- The PHP setup skill now tells the host to make the first setup-wizard call without `--answers` and to create a versioned answers file, which the wizard requires. It also says to re-run the wizard between applied changes, because an earlier `apply` route can carry stale evidence such as the current map paths.
+
 ## [0.21.31] - 2026-12-11
 
 ### Added

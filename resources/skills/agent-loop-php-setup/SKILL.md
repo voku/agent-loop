@@ -20,13 +20,16 @@ The goal is a runnable, project-specific Agent Loop installation that **preserve
 The project-settings questions belong to Agent Loop's setup wizard: map scope, project and personal language, optional skills, review policy, interaction, and Git action guidance. When the developer asks to configure or reconfigure these settings, or to be asked about them, use the wizard instead of writing your own list of questions:
 
 ```bash
+vendor/bin/agent-loop setup wizard --next --format=json
 vendor/bin/agent-loop setup wizard --next --answers=<answers.json> --format=json
 ```
 
-- Relay `step` one question at a time, with its `actions` and `consequence`. You may explain it and add advice labelled as yours, but the developer answers. Add the answer to the file, then call `--next` again.
+- Make the first call without `--answers`. Then create the answers file as `{"version": <the result's version>, "answers": {}}`; the wizard refuses a missing or unversioned file.
+- Relay `step` one question at a time, with its `actions` and `consequence`. You may explain it and add advice labelled as yours, but the developer answers. Add the answer to the file, then call `--next` with `--answers` again.
 - Number the questions as `progress.position` of `progress.total`. Do not use `step.order`: it also counts skipped questions.
 - The wizard is finished only when `step` is `null`. A result with a non-empty `unanswered` list is not finished.
 - Then show `changes`, and apply each one through its `apply` route only after the developer confirms it. The wizard itself writes nothing.
+- Apply one change at a time. After each, call the wizard again with the same answers and take the next change's `apply` route from that new result: an earlier route can carry evidence, such as the current map paths, that the change you just applied made stale.
 
 ## 1. Inspect (read-only)
 
