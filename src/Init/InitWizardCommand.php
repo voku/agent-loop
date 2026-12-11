@@ -250,6 +250,9 @@ final readonly class InitWizardCommand
             $configWarnings = array_values(array_filter($evidence['warnings'], static fn (string $warning): bool => str_contains($warning, 'setup config:')));
             $normalized = $this->validate($answers, $questions, $skipped);
             $result += $this->evaluate($normalized, $questions, $session, $store !== null && $hasSharedDefault, $configWarnings, $this->storedLanguages($config));
+            // Asked questions these answers leave out propose nothing. Listing them keeps a host that stops
+            // before `--next` returns `step: null` from presenting an incomplete run as finished.
+            $result['unanswered'] = array_values(array_diff(array_column($questions, 'id'), array_keys($normalized)));
             $review = $this->reviewProposal($normalized, $reviewPolicy['working_tree']);
             if ($review !== null) {
                 $result['review_policy']['proposed'] = $review['proposed'];

@@ -1,5 +1,9 @@
 ## [Unreleased]
 
+### Added
+
+- `setup wizard --answers` (and the final `--next` result) lists `unanswered`: the asked questions the answers leave out, in contract order (#1632). A real Claude Code host, driving the wizard step by step in a dogfood run, switched to `--answers` one question early. The result looked complete and silently dropped the optional `git_actions.merge`. The list is empty once `--next` reaches `step: null`. Answers, changes and the schema version are unchanged. The `agent-loop-php-setup` skill now routes a request to configure project settings to `setup wizard --next`, which the host had only found through `--help` after a nudge. It also tells the host to number questions as `progress.position` of `progress.total`; `step.order` also counts skipped questions, and that mismatch had made the host announce the last question early.
+
 ### Documentation
 
 - `docs/reference/configuration-coverage.md` lists every `.agent-loop/init.json` setting a reader accepts, which wizard question proposes it, and why the others are left to a reviewed hand edit or are candidates for a later question (#1632). `ProjectConfigurationCoverageTest` fails when a setting is added to the loader's defaults or to an owner's key list, or a wizard question is added, without being classified there. For that test, `InitConfigLoader::RUNTIME_CONTAINER_KEYS`, `InitContractSettings::VALIDATION_KEYS` and `InitReviewPolicySettings::REVIEW_KEYS` are now public constants. The readers use them unchanged, and the warning texts are identical. No setting, default or wizard question changes.

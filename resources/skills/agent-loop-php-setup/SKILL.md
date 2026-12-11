@@ -15,6 +15,19 @@ The coding host is already the LLM. **Do not** install a second LLM client, infe
 
 The goal is a runnable, project-specific Agent Loop installation that **preserves existing PHP workflows**.
 
+## Project settings: let the setup wizard ask
+
+The project-settings questions belong to Agent Loop's setup wizard: map scope, project and personal language, optional skills, review policy, interaction, and Git action guidance. When the developer asks to configure or reconfigure these settings, or to be asked about them, use the wizard instead of writing your own list of questions:
+
+```bash
+vendor/bin/agent-loop setup wizard --next --answers=<answers.json> --format=json
+```
+
+- Relay `step` one question at a time, with its `actions` and `consequence`. You may explain it and add advice labelled as yours, but the developer answers. Add the answer to the file, then call `--next` again.
+- Number the questions as `progress.position` of `progress.total`. Do not use `step.order`: it also counts skipped questions.
+- The wizard is finished only when `step` is `null`. A result with a non-empty `unanswered` list is not finished.
+- Then show `changes`, and apply each one through its `apply` route only after the developer confirms it. The wizard itself writes nothing.
+
 ## 1. Inspect (read-only)
 
 Run from the PHP project root after Composer has made the CLI available:
