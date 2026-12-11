@@ -439,7 +439,8 @@ final readonly class InitWizardCommand
     private static function defaultSourced(array $question): bool
     {
         return $question['current'] !== null
-            && !in_array($question['current_source'], [ProjectLayout::CONFIG_RELATIVE, 'invalid_config', 'user_default'], true);
+            // personal.language follows the project language when unset; inherit is not a value to pin.
+            && !in_array($question['current_source'], [ProjectLayout::CONFIG_RELATIVE, 'invalid_config', 'user_default', 'project_language'], true);
     }
 
     /**
@@ -1060,8 +1061,9 @@ final readonly class InitWizardCommand
                 'before_source' => $byId['prompting.language']['current_source'],
                 'after' => $answers['prompting.language'],
                 // setup apply refuses a language change while init.json has warnings, and the
-                // invalid tag is one of them: the host edits the file after review instead.
-                'apply' => $languageInvalid
+                // invalid tag is one of them: the host edits the file after review instead. Pinning the
+                // default is also manual: setup apply sees no difference and would store nothing (#1632).
+                'apply' => $languageInvalid || $answers['prompting.language'] === $byId['prompting.language']['current']
                     ? ['status' => 'manual_review', 'fragment' => ['prompting' => ['language' => $answers['prompting.language']]]]
                     : $this->projectLanguageApply($answers['prompting.language'], $configWarnings),
             ];

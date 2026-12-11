@@ -205,6 +205,7 @@ final class InitWizardCommandTest extends TestCase
             self::assertSame($defaults[$change['id']], $change['after'], $change['id']);
         }
         self::assertSame(['not_configured', 'agent-loop default', 'agent-loop default', 'host_policy.publication=projected'], array_column($pinned['changes'], 'before_source'));
+        self::assertSame(['status' => 'manual_review', 'fragment' => ['prompting' => ['language' => 'en']]], $pinned['changes'][1]['apply'], 'setup apply would store nothing for a language equal to the default.');
 
         // keep and recommended on a default keep following it: nothing is proposed.
         $following = $wizard->inspect([
