@@ -3,6 +3,7 @@
 ### Fixed
 
 - The PHP setup skill now tells the host to make the first setup-wizard call without `--answers` and to create a versioned answers file, which the wizard requires. It also says to re-run the wizard between applied changes, because an earlier `apply` route can carry stale evidence such as the current map paths.
+- `workflow status` and `workflow manifest` no longer report a finished (closed or retired) Run's manifest as `stale` only because the map or search-index reference moved after close, for example after the post-commit map refresh. Such a manifest is `current` and the additive `storage.reference_drift` names the moved references; any other difference, and any difference on an unfinished Run, still reports `stale` (#1703).
 
 ## [0.21.31] - 2026-12-11
 

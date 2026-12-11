@@ -229,7 +229,7 @@ final readonly class WorkflowStatusCommand
     }
 
     /**
-     * @param array{state: 'missing'|'current'|'stale', path: string, current_sha256: string, stored_sha256: string|null} $storage
+     * @param array{state: 'missing'|'current'|'stale', path: string, current_sha256: string, stored_sha256: string|null, reason?: string, reference_drift?: non-empty-list<string>} $storage
      */
     private function renderText(RunManifest $manifest, RunPolicyEvaluation $policy, array $storage): void
     {
@@ -237,6 +237,9 @@ final readonly class WorkflowStatusCommand
         printf("  %-19s %-22s %s\n", 'Run:', $manifest->runId, $manifest->mode);
         printf("  %-19s %-22s %s\n", 'Overall:', $policy->state, 'lifecycle policy result');
         printf("  %-19s %-22s %s\n", 'Manifest:', $storage['state'], $storage['path']);
+        if (isset($storage['reference_drift'])) {
+            printf("  %-19s %s\n", '', 'moved after close: ' . implode(', ', $storage['reference_drift']));
+        }
 
         $this->renderContractSubject($manifest);
 

@@ -11,6 +11,12 @@ use voku\AgentLoop\ProjectLayout;
 
 final readonly class RunManifestStore
 {
+    /**
+     * Owner references that keep moving after a Run has finished: a later map refresh or search-index
+     * build changes them without changing what the Run proved (#1703).
+     */
+    private const array POST_CLOSE_DRIFTING_REFERENCES = ['map', 'search_index'];
+
     public function __construct(private string $rootPath)
     {
     }
@@ -73,7 +79,8 @@ final readonly class RunManifestStore
      *     path: string,
      *     current_sha256: string,
      *     stored_sha256: string|null,
-     *     reason?: string
+     *     reason?: string,
+     *     reference_drift?: non-empty-list<string>
      * }
      */
     public function status(RunManifest $manifest): array
@@ -105,12 +112,47 @@ final readonly class RunManifestStore
 
         $storedJson = CanonicalJson::pretty($stored);
         $storedSha = hash('sha256', $storedJson);
-
-        return [
+        $status = [
             'state' => hash_equals($storedSha, $currentSha) ? 'current' : 'stale',
             'path' => $relativePath,
             'current_sha256' => 'sha256:' . $currentSha,
             'stored_sha256' => 'sha256:' . $storedSha,
         ];
+
+        $drift = $status['state'] === 'stale' ? $this->postCloseReferenceDrift($stored, $manifest) : [];
+        if ($drift !== []) {
+            $status['state'] = 'current';
+            $status['reference_drift'] = $drift;
+        }
+
+        return $status;
+    }
+
+    /**
+     * For a finished Run (closed or retired), the references that moved since the manifest was stored,
+     * when nothing else differs; empty when the Run is unfinished or anything else changed.
+     *
+     * @param array<string, mixed> $stored
+     *
+     * @return list<string>
+     */
+    private function postCloseReferenceDrift(array $stored, RunManifest $manifest): array
+    {
+        if (!isset($manifest->references['closure']) && !isset($manifest->references['retirement'])) {
+            return [];
+        }
+
+        $live = $manifest->toArray();
+        $storedReferences = is_array($stored['references'] ?? null) ? $stored['references'] : [];
+        $drift = [];
+        foreach (self::POST_CLOSE_DRIFTING_REFERENCES as $name) {
+            if (CanonicalJson::pretty([$storedReferences[$name] ?? null]) !== CanonicalJson::pretty([$manifest->references[$name] ?? null])) {
+                $drift[] = $name;
+            }
+            unset($storedReferences[$name], $live['references'][$name]);
+        }
+        $stored['references'] = $storedReferences;
+
+        return CanonicalJson::pretty($stored) === CanonicalJson::pretty($live) ? $drift : [];
     }
 }
