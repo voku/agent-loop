@@ -57,6 +57,8 @@ final readonly class WorkflowReviewPreparer
             promptOptions: new ReviewPromptOptions($prompting['language'], $prompting['blindspots']['tone']),
             // Unverified implementing-agent claims for the review prompt; Recall keeps them out of the report.
             coverageClaims: FocusedTestCoverageClaims::forContract($contract),
+            // The pipeline's passed review, so the audit names it instead of warning missing_review_checkpoint (#1706).
+            reviewCheckpoint: (new PipelineReviewCheckpoint($this->rootPath))->forTask($contract->taskId),
         );
 
         $prepared = $reader->read($contract->taskId);
