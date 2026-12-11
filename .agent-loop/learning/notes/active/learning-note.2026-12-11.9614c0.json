@@ -1,0 +1,52 @@
+{
+    "schema_version": "1.0",
+    "id": "learning-note.2026-12-11.9614c0",
+    "pattern_key": "deps.owner-constraint.release-set-doc-coupled",
+    "status": "active",
+    "scope": [
+        "composer.json",
+        "composer.lock",
+        "docs/architecture/supported-release-set.md",
+        "tests/Ci/SupportedReleaseSetDocTest.php"
+    ],
+    "tags": [
+        "contract-planning",
+        "dependencies",
+        "release-set"
+    ],
+    "source_findings": [
+        "finding.2026-12-11.d5ad95"
+    ],
+    "source_proposals": [],
+    "validation_case": {
+        "given": "A Contract plans an owner constraint change for a voku/agent-* package in composer.json",
+        "when": "the planned scope is chosen before approval",
+        "then": "the scope also lists composer.lock and docs/architecture/supported-release-set.md, so SupportedReleaseSetDocTest passes pre-review validation without a new Contract revision"
+    },
+    "repository_evidence": [
+        {
+            "source_ref": "docs/architecture/supported-release-set.md",
+            "sha256": "938e529906de3f9fdbdbeeb13e7f8b5e00d6ee21c8100048d3326c9a8d315b44"
+        },
+        {
+            "source_ref": "tests/Ci/SupportedReleaseSetDocTest.php",
+            "sha256": "1245c23f823b4fc2f746c387e7c41b4b2d011519fbf9f1ce11246f6b4fd41498"
+        }
+    ],
+    "content": {
+        "title": "An owner constraint bump also changes the declared release-set block",
+        "context": "agent-loop restates its voku/agent-* owner constraints in the \"Current declared boundary\" block of docs/architecture/supported-release-set.md. tests/Ci/SupportedReleaseSetDocTest.php (current) fails composer ci when that block and composer.json disagree. Map history coupling indexes only PHP files, so it shows no co-change pair for composer.json and this doc.",
+        "guidance": "When a Contract changes a voku/agent-* constraint in the \"require\" map of agent-loop's composer.json, plan composer.lock and docs/architecture/supported-release-set.md in the same scope and update the \"Current declared boundary\" block to the new constraint. When it changes extra.branch-alias.dev-main, plan the same doc and update the alias in the block's heading (\"`agent-loop` `dev-main` (`<alias>`) declares:\").",
+        "why_it_works": "SupportedReleaseSetDocTest compares the doc block with the voku/agent-* entries of composer.json's \"require\" map and the heading with extra.branch-alias.dev-main on every composer ci, so planning both files together avoids a pre-review failure and the extra Contract revision and approval it forces.",
+        "when_to_apply": "Any task that adds, removes or changes a voku/agent-* entry in the \"require\" map of agent-loop's composer.json, or changes extra.branch-alias.dev-main.",
+        "when_not_to_apply": "Lock-only updates that keep every composer.json constraint; voku/agent-* packages in \"require-dev\" only, which the declared block must not list (the test reads only \"require\"); third-party requirements. The exercised-release tables below the block are historical evidence and stay as recorded.",
+        "verification": "Run vendor/bin/phpunit tests/Ci/SupportedReleaseSetDocTest.php after the composer.json change; it must pass before review. git log -- docs/architecture/supported-release-set.md shows 9 of its 10 commits also changing composer.json (as of 5422f435).",
+        "symptoms": "Historical (GH-1710-verify-unchanged-projections, base e1f14ce8): Contract revision 2 planned composer.json and composer.lock for voku/agent-edit ^0.8.4. Pre-review validation then failed with SupportedReleaseSetDocTest reporting that the doc declares ^0.8.3, and a revision 3 plus a third human approval were needed for a one-line doc change.",
+        "failed_approaches": [],
+        "root_cause": "The coupling lives in a test that reads both files, not in anything shown at planning time; the planning agent had to remember it.",
+        "examples": []
+    },
+    "created_at": "2026-12-11T23:28:02+00:00",
+    "updated_at": "2026-12-11T23:34:18+00:00",
+    "retired_reason": null
+}

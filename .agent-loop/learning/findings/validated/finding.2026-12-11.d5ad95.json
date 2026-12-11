@@ -27,5 +27,12 @@
     "confidence": "high",
     "validation_status": "validated",
     "status": "validated",
-    "sensitivity": "internal"
+    "sensitivity": "internal",
+    "classification": "ADD_LEARNING_NOTE",
+    "pattern_key": "deps.owner-constraint.release-set-doc-coupled",
+    "validation_case": {
+        "given": "A Contract plans an owner constraint change for a voku/agent-* package in composer.json",
+        "when": "the planned scope is chosen before approval",
+        "then": "the scope also lists composer.lock and docs/architecture/supported-release-set.md, so SupportedReleaseSetDocTest passes pre-review validation without a new Contract revision"
+    }
 }
