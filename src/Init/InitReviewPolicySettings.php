@@ -63,7 +63,7 @@ final readonly class InitReviewPolicySettings
     public const array REVIEWERS_APPLY_TO_PROFILES = ['surgical', 'standard'];
 
     /** @var list<string> */
-    private const array REVIEW_KEYS = ['attention_every_changes_required', 'reviewers', 'required_reviewers'];
+    public const array REVIEW_KEYS = ['attention_every_changes_required', 'reviewers', 'required_reviewers'];
 
     /** Where an invalid policy was read, for its diagnostic. */
     private const string COMMITTED = 'committed';

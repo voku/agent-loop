@@ -117,6 +117,9 @@ final readonly class InitConfigLoader
     /** Something exists at the config path but is not a readable regular file (a directory, a dangling symlink). */
     public const string NOT_A_FILE_WARNING = '[WARN] setup config: the config path exists but is not a readable regular file';
 
+    /** The keys runtime.container accepts; any other key is diagnosed. */
+    public const array RUNTIME_CONTAINER_KEYS = ['service', 'image', 'workdir', 'user'];
+
     public const string PUBLICATION_PROJECTED = 'projected';
     public const string PUBLICATION_HOST_MANAGED = 'host_managed';
 
@@ -602,8 +605,8 @@ final readonly class InitConfigLoader
 
         $result = [];
         foreach ($container as $key => $value) {
-            if (!in_array($key, ['service', 'image', 'workdir', 'user'], true)) {
-                $warnings[] = '[WARN] setup config: runtime.container.' . self::untrustedValue(sprintf('%s', $key)) . ' is not supported (service, image, workdir, user)';
+            if (!in_array($key, self::RUNTIME_CONTAINER_KEYS, true)) {
+                $warnings[] = '[WARN] setup config: runtime.container.' . self::untrustedValue(sprintf('%s', $key)) . ' is not supported (' . implode(', ', self::RUNTIME_CONTAINER_KEYS) . ')';
 
                 continue;
             }

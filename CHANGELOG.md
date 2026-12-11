@@ -1,5 +1,9 @@
 ## [Unreleased]
 
+### Documentation
+
+- `docs/reference/configuration-coverage.md` lists every `.agent-loop/init.json` setting a reader accepts, which wizard question proposes it, and why the others are left to a reviewed hand edit or are candidates for a later question (#1632). `ProjectConfigurationCoverageTest` fails when a setting is added to the loader's defaults or to an owner's key list, or a wizard question is added, without being classified there. For that test, `InitConfigLoader::RUNTIME_CONTAINER_KEYS`, `InitContractSettings::VALIDATION_KEYS` and `InitReviewPolicySettings::REVIEW_KEYS` are now public constants. The readers use them unchanged, and the warning texts are identical. No setting, default or wizard question changes.
+
 ## [0.21.30] - 2026-12-11
 
 ### Added
