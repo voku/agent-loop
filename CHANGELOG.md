@@ -1,5 +1,7 @@
 ## [Unreleased]
 
+## [0.21.31] - 2026-12-11
+
 ### Added
 
 - `setup wizard --answers` (and the final `--next` result) lists `unanswered`: the asked questions the answers leave out, in contract order (#1632). A real Claude Code host, driving the wizard step by step in a dogfood run, switched to `--answers` one question early. The result looked complete and silently dropped the optional `git_actions.merge`. The list is empty once `--next` reaches `step: null`. Answers, changes and the schema version are unchanged. The `agent-loop-php-setup` skill now routes a request to configure project settings to `setup wizard --next`, which the host had only found through `--help` after a nudge. It also tells the host to number questions as `progress.position` of `progress.total`; `step.order` also counts skipped questions, and that mismatch had made the host announce the last question early.
