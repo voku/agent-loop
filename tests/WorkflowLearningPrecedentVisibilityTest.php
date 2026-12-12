@@ -60,7 +60,7 @@ final class WorkflowLearningPrecedentVisibilityTest extends TestCase
         self::assertStringContainsString('Learning precedent (candidate contract):', $text);
         self::assertStringContainsString('Enumerate every per-plan bundle of the task.', $text);
         self::assertStringContainsString('Root cause in the earlier case: The gate inspects one bundle.', $text);
-        self::assertStringNotContainsString('The earlier case also covered', $text, 'a note whose scope the task matches wholly has no historical rest');
+        self::assertStringNotContainsString("The earlier case's scope also named", $text, 'a note whose scope the task matches wholly has no historical rest');
 
         $this->agentLoop(['workflow', 'approve', 'GATE-1', '--revision', '1', '--by', 'tester']);
         $approved = $this->json($this->agentLoop(['enter', 'GATE-1', '--format=json']));
@@ -77,7 +77,7 @@ final class WorkflowLearningPrecedentVisibilityTest extends TestCase
         self::assertSame(['src/CloseGate.php'], $plan['scope'], 'the note scope must not expand the Contract');
 
         $text = $this->agentLoop(['enter', 'GATE-6'], expectSuccess: false);
-        self::assertStringContainsString('  The earlier case also covered (historical evidence, not required changes): src/Unrelated.php' . "\n", $text);
+        self::assertStringContainsString("  The earlier case's scope also named (historical evidence, not by themselves required changes): src/Unrelated.php\n", $text);
 
         $this->agentLoop(['workflow', 'approve', 'GATE-6', '--revision', '1', '--by', 'tester']);
         $approved = $this->json($this->agentLoop(['enter', 'GATE-6', '--format=json']));
@@ -137,7 +137,7 @@ final class WorkflowLearningPrecedentVisibilityTest extends TestCase
                     'guidance' => "\r\n",
                     'root_cause' => "Cause.\n",
                     'matching_task_files' => ['src/A.php'],
-                    'note_scope' => ['src/A.php', "src/B\n.php", 'src/C.php'],
+                    'note_scope' => ['src/A.php', "src/B\n.php", 'src/C.php', 'src/C.php'],
                 ],
             ],
         ]);
@@ -150,7 +150,7 @@ final class WorkflowLearningPrecedentVisibilityTest extends TestCase
             . "  Second line.\n"
             . "- Two lines [learning-note.c]\n"
             . "  Root cause in the earlier case: Cause.\n"
-            . "  The earlier case also covered (historical evidence, not required changes): src/B .php, src/C.php\n",
+            . "  The earlier case's scope also named (historical evidence, not by themselves required changes): src/B .php, src/C.php\n",
             $text,
         );
     }
