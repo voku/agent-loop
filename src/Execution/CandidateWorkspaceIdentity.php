@@ -348,6 +348,30 @@ final readonly class CandidateWorkspaceIdentity
     }
 
     /**
+     * The paths `git status` reports in $workspace, untracked files included and ignored files left out (#1724): what
+     * a change there would add to the candidate.
+     *
+     * @return list<string>
+     */
+    public function changedPaths(string $workspace): array
+    {
+        $records = explode("\0", $this->git($workspace, ['status', '--porcelain=v1', '-z', '--untracked-files=all'], [], false));
+        $paths = [];
+        for ($index = 0, $count = count($records); $index < $count; ++$index) {
+            $record = $records[$index];
+            if (strlen($record) < 4) {
+                continue;
+            }
+            $paths[] = substr($record, 3);
+            if (in_array($record[0], ['R', 'C'], true) || in_array($record[1], ['R', 'C'], true)) {
+                ++$index; // the rename or copy source follows as its own record
+            }
+        }
+
+        return $paths;
+    }
+
+    /**
      * Whether another live, registered checkout shares the owner's Git repository.
      *
      * Registration alone is not evidence of task ownership. Do not read the other worktree or

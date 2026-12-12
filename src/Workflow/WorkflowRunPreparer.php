@@ -311,6 +311,16 @@ final readonly class WorkflowRunPreparer
                 ));
             }
         }
+        // Prepare output Git does not ignore would join the candidate, which compares the whole worktree, so it is
+        // refused before the Run records the worktree as prepared.
+        $residue = $identity->changedPaths($workspace['path']);
+        if ($residue !== []) {
+            throw new RuntimeException(sprintf(
+                'WORKSPACE_PREPARE_DIRTY: the prepare commands left changes in the Run worktree %s that Git does not ignore: %s; ignore or remove them (or fix the prepare command), then run enter again, which reuses the worktree and retries prepare.',
+                $workspace['path'],
+                implode(', ', array_slice($residue, 0, 20)) . (count($residue) > 20 ? sprintf(' and %d more', count($residue) - 20) : ''),
+            ));
+        }
         if (file_put_contents($prepared, $plan->digest() . "\n") === false) {
             throw new RuntimeException('Unable to record the prepared Run worktree: ' . $prepared);
         }

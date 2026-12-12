@@ -1,0 +1,30 @@
+{
+    "id": "finding.2026-12-12.ec96df",
+    "task_id": "GH-1724-workspace-followups",
+    "session": "2026-12-12-gh-1724-workspace-followups-r1-bc27abd9",
+    "created_at": "2026-12-12T21:04:33+00:00",
+    "created_by": "claude",
+    "scope": [
+        "src/Workflow/HostFrontDoorCommand.php",
+        "src/Workflow/WorkflowRunPreparer.php",
+        "docs/reference/project-aware-init.md"
+    ],
+    "observation": "The isolated-workspace follow-ups shipped: enter fails with WORKSPACE_PREPARE_DIRTY when prepare leaves changes Git does not ignore (and keeps failing on retry until they are ignored); a completed finish of an isolated Run reports isolated_workspace.path and .host_work (text: a 'Result:' line) while next_action_kind stays none; a retired Run no longer claims its worktree. Correctness review 1 showed that subtracting paths dirty before prepare let residue slip through on the retry, so the check now counts every changed path. Blindspot review 2 noted that host_work is advisory beside next_action none and that the agent-loop-workflow skill and the router do not mention it yet.",
+    "evidence": [
+        {
+            "type": "issue_reference",
+            "issue": "voku/agent-loop#1724"
+        },
+        {
+            "type": "test_result",
+            "command": "vendor/bin/phpunit tests/ExecutionIsolatedWorkspaceTest.php",
+            "summary": "8 tests, 240 assertions pass, incl. dirty-prepare retry, retired-Run unbinding and isolated_workspace on a completed finish; a mutation check showed the retry assertion fails with the earlier subtraction logic."
+        }
+    ],
+    "hypothesis": "A host that follows only next_action_kind/next_action stops at 'none' and can leave the reviewed change uncommitted in the detached Run worktree, because integrating it is host work that the lifecycle never routes.",
+    "validated_conclusion": "For isolated Runs the integrate-then-remove step lives only in isolated_workspace.host_work and the finish text. Until the workflow skill or router names that field, hosts must read it explicitly after a completed finish; a later guidance change (skill/router) is the place to close that gap, not more lifecycle state.",
+    "confidence": "high",
+    "validation_status": "validated",
+    "status": "validated",
+    "sensitivity": "public"
+}

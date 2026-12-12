@@ -151,6 +151,20 @@ final class ExecutionIsolatedWorkspaceTest extends TestCase
         [$exit, $refused] = $this->capture(fn (): int => (new HostFrontDoorCommand($this->root))->run('finish', ['ISO-1', '--format=json', '--workspace=' . $this->root]));
         self::assertSame(1, $exit);
         self::assertStringContainsString('WORKSPACE_BOUND', $refused);
+
+        // Following the chain to the end closes the Run, and finish then says where the uncommitted result lives.
+        if (preg_match('/--reviewed-report-sha256 (sha256:[0-9a-f]{64})/', $next, $sha) !== 1) {
+            self::fail($next);
+        }
+        $reviewedSha = $sha[1];
+        $this->capture(fn (): int => (new HostFrontDoorCommand($this->root))->run('finish', ['ISO-1', '--format=json', '--reviewed-report-sha256', $reviewedSha, '--by', 'dev', '--workspace=' . $workspace]));
+        [$exit, $closed] = $this->capture(fn (): int => (new HostFrontDoorCommand($this->root))->run('finish', ['ISO-1', '--format=json', '--learning', 'no_durable_learning', '--learning-reason', 'nothing reusable', '--by', 'dev', '--workspace=' . $workspace]));
+        $payload = json_decode($closed, true, 512, JSON_THROW_ON_ERROR);
+        self::assertIsArray($payload);
+        $hostWork = 'the Run worktree ' . $workspace . ' holds the reviewed change, which agent-loop never commits; integrate it, then remove the worktree (git worktree remove ' . escapeshellarg($workspace) . ').';
+        self::assertSame([true, ['path' => $workspace, 'host_work' => $hostWork]], [$payload['complete'] ?? null, $payload['isolated_workspace'] ?? null], $closed);
+        [, $text] = $this->capture(fn (): int => (new HostFrontDoorCommand($this->root))->run('finish', ['ISO-1']));
+        self::assertStringContainsString('Result: ' . $hostWork . "\n", $text);
     }
 
     public function testResumeFailsClosedWhenTheBoundWorktreeIsGoneAndEnterNeverOverwritesADirectory(): void
@@ -194,6 +208,46 @@ final class ExecutionIsolatedWorkspaceTest extends TestCase
         $again = json_encode($this->enter()['blockers'] ?? [], JSON_THROW_ON_ERROR);
         self::assertStringContainsString('WORKSPACE_PREPARE_FAILED', $again, 'enter retries prepare');
         self::assertSame("<?php\n// kept\n", file_get_contents($workspace . '/src/Foo.php'), 'in the same worktree, edits kept');
+    }
+
+    public function testPrepareOutputGitDoesNotIgnoreFailsEnterUntilItIsIgnored(): void
+    {
+        $this->commitProject(['workspace' => 'isolated', 'validation' => ['prepare' => ['php -r "file_put_contents(\'generated.lock\', \'x\');"']]]);
+        $this->plan();
+        $blockers = json_encode($this->enter()['blockers'] ?? [], JSON_THROW_ON_ERROR);
+        self::assertStringContainsString('WORKSPACE_PREPARE_DIRTY', $blockers);
+        self::assertStringContainsString('generated.lock', $blockers);
+        $workspace = (new ExecutionPlanStore($this->root))->boundWorkspace('ISO-1');
+        self::assertIsString($workspace);
+        self::assertFileDoesNotExist((new \voku\AgentLoop\ProjectLayout($this->root))->runChildFile('ISO-1', 'isolated-workspace-prepared'));
+        $retried = json_encode($this->enter()['blockers'] ?? [], JSON_THROW_ON_ERROR);
+        self::assertStringContainsString('WORKSPACE_PREPARE_DIRTY', $retried, 'a retry with the residue still there fails again');
+        self::assertStringContainsString('generated.lock', $retried);
+
+        file_put_contents($this->fixture->git($workspace, 'rev-parse', '--path-format=absolute', '--git-path', 'info/exclude'), "generated.lock\n", FILE_APPEND);
+        $enter = $this->enter();
+        self::assertArrayNotHasKey('blockers', $enter, json_encode($enter, JSON_THROW_ON_ERROR));
+        self::assertSame($workspace, $enter['workspace'] ?? null, 'enter retried prepare in the same worktree');
+    }
+
+    public function testTheTextNamesWhereToWorkAndARetiredRunNoLongerClaimsItsWorktree(): void
+    {
+        $this->commitProject(['workspace' => 'isolated']);
+        $this->plan();
+        $workspace = $this->enter()['workspace'] ?? null;
+        self::assertIsString($workspace);
+        $where = "(this Run's own worktree: make every edit and run the project's commands there; run agent-loop itself from this checkout)";
+        self::assertStringContainsString('Workspace: ' . $workspace . ' ' . $where, $this->capture(fn (): int => (new HostFrontDoorCommand($this->root))->run('enter', ['ISO-1']))[1]);
+        self::assertStringContainsString('Workspace: ' . $workspace . ' ' . $where, $this->capture(fn (): int => (new WorkflowPipelineCommand($this->root))->run(['stage', 'ISO-1']))[1]);
+        $this->capture(fn (): int => (new \voku\AgentLoop\Workflow\WorkflowRetireCommand($this->root))->run(['ISO-1', '--status', 'abandoned', '--reason', 'not needed', '--by', 'approver']));
+        $this->fixture->git($this->root, 'worktree', 'remove', '--force', $workspace);
+
+        self::assertNull((new ExecutionPlanStore($this->root))->boundWorkspace('ISO-1'));
+        [, $status] = $this->pipeline(['status', 'ISO-1']);
+        self::assertStringNotContainsString('STALE_CANDIDATE', json_encode($status, JSON_THROW_ON_ERROR));
+        $enter = $this->enter();
+        self::assertArrayNotHasKey('workspace', $enter, 'enter names no deleted worktree');
+        self::assertDirectoryDoesNotExist($workspace, 'and does not create it again for the retired Run');
     }
 
     public function testAProjectRootThatIsALinkedWorktreeGetsNoNestedWorktree(): void
