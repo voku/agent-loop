@@ -72,7 +72,7 @@ When host-native mutation is complete, reconcile deterministic close-out through
 vendor/bin/agent-loop finish <task-id> --format=json
 ```
 
-Then obey the returned `next_action_kind` / `next_action` until `none` / complete.
+Then obey the returned `next_action_kind` / `next_action` until `none` / complete. When a complete `finish` reports `isolated_workspace`, its reviewed change is still uncommitted in that Run worktree: perform its `host_work` (integrate the change, then remove the worktree).
 
 ## Commit preparation
 
