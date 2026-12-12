@@ -71,33 +71,38 @@ final readonly class DecisionExplanationStore
     }
 
     /** Publish only complete snapshots. Optional provenance must never block a decision. */
-    public function archive(string $taskId, DecisionExplanation $document): ?string
+    public function archive(string $taskId, DecisionExplanation $document): ExplanationReference
     {
         try {
-            self::assertForTask($document, $taskId);
-            $digest = $document->digest();
-            $path = (new ProjectLayout($this->rootPath))->explanationArchivePath($taskId, $digest);
-            if (!is_file($path)) {
-                $directory = dirname($path);
-                if (!is_dir($directory) && !@mkdir($directory, 0o700, true) && !is_dir($directory)) {
+            return ExplanationReference::archived($this->publish($taskId, $document));
+        } catch (\Throwable) {
+            return ExplanationReference::unavailable();
+        }
+    }
+
+    private function publish(string $taskId, DecisionExplanation $document): ?string
+    {
+        self::assertForTask($document, $taskId);
+        $digest = $document->digest();
+        $path = (new ProjectLayout($this->rootPath))->explanationArchivePath($taskId, $digest);
+        if (!is_file($path)) {
+            $directory = dirname($path);
+            if (!is_dir($directory) && !@mkdir($directory, 0o700, true) && !is_dir($directory)) {
+                return null;
+            }
+            $temp = $path . '.' . bin2hex(random_bytes(8));
+            $json = json_encode($document->toArray(), JSON_THROW_ON_ERROR | JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
+            try {
+                if (@file_put_contents($temp, $json) !== strlen($json)) {
                     return null;
                 }
-                $temp = $path . '.' . bin2hex(random_bytes(8));
-                $json = json_encode($document->toArray(), JSON_THROW_ON_ERROR | JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
-                try {
-                    if (@file_put_contents($temp, $json) !== strlen($json)) {
-                        return null;
-                    }
-                    @link($temp, $path);
-                } finally {
-                    @unlink($temp);
-                }
+                @link($temp, $path);
+            } finally {
+                @unlink($temp);
             }
-
-            return $this->version($taskId, $digest)?->digest();
-        } catch (\Throwable) {
-            return null;
         }
+
+        return $this->version($taskId, $digest)?->digest();
     }
 
     public function version(string $taskId, string $digest): ?DecisionExplanation

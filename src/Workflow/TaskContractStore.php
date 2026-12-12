@@ -919,7 +919,7 @@ final class TaskContractStore
                 recordedBy: $recordedBy,
                 preReviewValidation: $contract->preReviewValidation,
                 surfaces: $contract->surfaces,
-                explanationDigest: $this->verifiedExplanation($taskId, $explanation),
+                explanationDigest: $this->verifiedExplanation($taskId, $explanation)->digest,
             );
             $this->write($approved);
 
@@ -928,19 +928,19 @@ final class TaskContractStore
     }
 
     /** Optional context only. A stale, missing or unreadable version grants no authority. */
-    private function verifiedExplanation(string $taskId, ?string $digest): ?string
+    private function verifiedExplanation(string $taskId, ?string $digest): Explanation\ExplanationReference
     {
         if ($digest === null) {
-            return null;
+            return Explanation\ExplanationReference::unverified();
         }
         try {
             $surface = Explanation\DecisionExplanationSurface::forTask($this->rootPath, $taskId, $digest);
-
-            return $surface?->binding->isCurrent() === true && ($surface->binding->declared['type'] ?? null) === 'contract_approval'
-                ? $digest : null;
         } catch (\Throwable) {
-            return null;
+            return Explanation\ExplanationReference::unavailable();
         }
+
+        return $surface?->binding->isCurrent() === true && ($surface->binding->declared['type'] ?? null) === 'contract_approval'
+            ? Explanation\ExplanationReference::archived($digest) : Explanation\ExplanationReference::unverified();
     }
 
     public function reject(
@@ -1002,7 +1002,7 @@ final class TaskContractStore
                 $recordedBy,
                 preReviewValidation: $contract->preReviewValidation,
                 surfaces: $contract->surfaces,
-                explanationDigest: $this->verifiedExplanation($taskId, $explanation),
+                explanationDigest: $this->verifiedExplanation($taskId, $explanation)->digest,
             );
             $this->write($rejected);
 

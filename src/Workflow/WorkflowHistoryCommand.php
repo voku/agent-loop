@@ -93,7 +93,7 @@ final readonly class WorkflowHistoryCommand
         $title = 'Decision history · ' . $task;
         $output = $html ? '<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">'
             . '<meta http-equiv="Content-Security-Policy" content="default-src &#39;none&#39;; style-src &#39;unsafe-inline&#39;; base-uri &#39;none&#39;">'
-            . '<title>' . self::escape($title) . '</title><style>body{font:16px/1.6 system-ui;max-width:52rem;margin:auto;padding:2rem;color:#15233d;background:#f4f7fc;overflow-wrap:anywhere}article{background:white;border-left:4px solid #335bd4;padding:1rem 1.5rem;margin:1.6rem 0;border-radius:6px}summary{cursor:pointer;color:#2047b6}pre{white-space:pre-wrap;background:#f4f7fc;padding:1rem}small{color:#485674}</style><h1>' . self::escape($title) . '</h1>'
+            . '<title>' . self::escape($title) . '</title><style>body{font:16px/1.6 system-ui;max-width:52rem;margin:auto;padding:2rem;color:#15233d;background:#f4f7fc;overflow-wrap:anywhere}article{background:white;border-left:4px solid #335bd4;padding:1rem 1.5rem;margin:1.6rem 0;border-radius:6px}summary{cursor:pointer;color:#2047b6}pre{white-space:pre-wrap;background:#f4f7fc;padding:1rem}small{color:#485674}</style><main><h1>' . self::escape($title) . '</h1>'
             : $title . "\n";
         $output .= "Historical evidence only. Association does not prove reading or agreement.\n";
         foreach ($rows as $row) {
@@ -132,7 +132,7 @@ final readonly class WorkflowHistoryCommand
             $output .= $html ? '</article>' : '';
         }
 
-        return $output . ($html ? '</html>' : '');
+        return $output . ($html ? '</main></html>' : '');
     }
 
     private static function display(mixed $value): string

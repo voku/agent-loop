@@ -54,8 +54,13 @@ final readonly class WorkflowExplainCommand
             }
             DecisionExplanationStore::assertForTask($explanation, $taskId);
             $binding = DecisionBinding::resolve($explanation->decision, DecisionBinding::pendingDecision($this->rootPath, $taskId));
+            $reference = ExplanationReference::unverified();
             if ($binding->isCurrent()) {
-                $binding = $binding->withReference((new DecisionExplanationStore($this->rootPath))->archive($taskId, $explanation));
+                $reference = (new DecisionExplanationStore($this->rootPath))->archive($taskId, $explanation);
+                $binding = $binding->withReference($reference->digest);
+                if ($reference->digest === null && $options['format'] !== 'json') {
+                    echo "[WARN] Explanation archive unavailable. The decision remains available.\n";
+                }
             }
             $saved = null;
             if ($options['save']) {
@@ -67,7 +72,7 @@ final readonly class WorkflowExplainCommand
 
             return match ($options['format']) {
                 'text' => $this->text($taskId, $explanation, $binding, $options),
-                'json' => $this->json($taskId, $explanation, $binding, $saved),
+                'json' => $this->json($taskId, $explanation, $binding, $saved, $reference),
                 default => $this->html($taskId, $explanation, $binding),
             };
         } catch (Throwable $exception) {
@@ -156,7 +161,7 @@ final readonly class WorkflowExplainCommand
         return 0;
     }
 
-    private function json(string $taskId, DecisionExplanation $explanation, DecisionBinding $binding, ?string $saved): int
+    private function json(string $taskId, DecisionExplanation $explanation, DecisionBinding $binding, ?string $saved, ExplanationReference $reference): int
     {
         // "block" indexes explanation.blocks as emitted below, which leaves out a withheld preference.
         $diagrams = [];
@@ -181,6 +186,7 @@ final readonly class WorkflowExplainCommand
             'warning' => strtoupper($binding->status) . ': do not decide based on this explanation. ' . $binding->reason . ' Its preference is withheld; run "agent-loop enter ' . $taskId . '" for the current decision.',
         ]) + [
             'explanation_digest' => $explanation->digest(),
+            'reference_status' => $reference->status,
             'choices' => $binding->pending['card']['choices'] ?? [],
             'explanation' => $explanation->toArray($binding->isCurrent()),
             'preference_withheld' => !$binding->isCurrent() && $explanation->preference() !== null,
