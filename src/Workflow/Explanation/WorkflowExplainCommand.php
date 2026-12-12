@@ -54,6 +54,9 @@ final readonly class WorkflowExplainCommand
             }
             DecisionExplanationStore::assertForTask($explanation, $taskId);
             $binding = DecisionBinding::resolve($explanation->decision, DecisionBinding::pendingDecision($this->rootPath, $taskId));
+            if ($binding->isCurrent()) {
+                $binding = $binding->withReference((new DecisionExplanationStore($this->rootPath))->archive($taskId, $explanation));
+            }
             $saved = null;
             if ($options['save']) {
                 $saved = RecallOutputRoot::relativeTo($this->rootPath, (new DecisionExplanationStore($this->rootPath))->save($taskId, $source));
@@ -178,6 +181,7 @@ final readonly class WorkflowExplainCommand
             'warning' => strtoupper($binding->status) . ': do not decide based on this explanation. ' . $binding->reason . ' Its preference is withheld; run "agent-loop enter ' . $taskId . '" for the current decision.',
         ]) + [
             'explanation_digest' => $explanation->digest(),
+            'choices' => $binding->pending['card']['choices'] ?? [],
             'explanation' => $explanation->toArray($binding->isCurrent()),
             'preference_withheld' => !$binding->isCurrent() && $explanation->preference() !== null,
             'diagrams' => $diagrams,

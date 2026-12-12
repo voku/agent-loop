@@ -66,7 +66,7 @@ Changing the language of the card does not make an explanation stale. Any change
 
 ## Saved explanations for hosts
 
-`--save` validates the document exactly like a plain run, refuses one bound to another task, and then stores it byte for byte at `<state_root>/explanations/<task-id>/current.json` (`.agent-loop/` by default), next to the HTML pages, replacing the earlier one. An invalid document stores nothing and keeps the earlier one. Saving records nothing else: no approval, no gate, no lifecycle change.
+`--save` validates the document exactly like a plain run, refuses one bound to another task, and then stores it byte for byte at `<state_root>/explanations/<task-id>/current.json` (`.agent-loop/` by default), next to the HTML pages, replacing the earlier one. An invalid document stores nothing and keeps the earlier one. Saving grants no approval and adds no lifecycle gate.
 
 An embedding host reads it through `voku\AgentLoop\Workflow\Explanation\DecisionExplanationSurface`, not through the file:
 
@@ -79,7 +79,7 @@ if ($surface !== null) {
 }
 ```
 
-`forTask()` throws a `RuntimeException` when the saved document cannot be read, is invalid or names another task; the host decides how much that matters. The binding is resolved when `forTask()` is called, so a host that shows the page later calls it again. Serve `html()` as it is: it already marks a stale or unlinked explanation and withholds its preference. The decision itself still comes from `human_decision`, never from the explanation.
+`forTask()` throws a `RuntimeException` when the saved document cannot be read, is invalid or names another task; the host decides how much that matters. The binding is resolved when `forTask()` is called, so a host showing a previous card should pass the original digest as the third argument. Never substitute the newest document for a missing version. Serve `html()` as it is: it already marks a stale or unlinked explanation and withholds its preference. The decision itself still comes from `human_decision`, never from the explanation.
 
 ## Document
 
@@ -145,3 +145,28 @@ Every string in an explanation is untrusted. HTML output escapes it; terminal ou
 ## Examples
 
 `examples/decision-explanations/` holds an English and a German explanation of the shared asset root decision (#1440), a minimal one, and one with diagrams the renderer refuses.
+
+## Contract decision history
+
+Rendering a current explanation or saving a document now also tries to keep a local, normalized snapshot under `<state_root>/explanations/<task-id>/history/`, keyed by the owner's SHA-256 digest. This includes text and JSON rendering without `--save`. Identical documents share one file. Files contain agent-written material and evidence references. Keep them private, apply local retention policy and review any output before sharing. There is no automatic upload or expiry. Removing an archived document makes that association unavailable.
+
+The generated approval, rejection and change-request commands carry the displayed version in `--explanation`. Use the selected command from that presentation. Do not fetch a newer document when recording a reply. The store checks the exact task, subject and content before writing an optional digest into the existing Contract outcome. The association cannot establish delivery, reading, human motivation or agreement with an advisory option. A missing, damaged or stale reference never grants authority or blocks a valid decision. Older commands remain valid.
+
+```sh
+agent-loop workflow history TASK-1
+agent-loop workflow history TASK-1 --format html > history.html
+agent-loop workflow history TASK-1 --format json
+agent-loop workflow history --file src/Example.php
+agent-loop workflow history --symbol 'Example::run'
+agent-loop workflow history --commit 0123456
+agent-loop workflow history TASK-1 --format bundle > history.json
+agent-loop workflow history --verify history.json
+```
+
+The revision comparison covers goal, scope, non-goals, acceptance criteria and validation commands. A missing predecessor prevents comparison. The execution summary shows retained evidence for the current Run only. Recorded stage outcomes are historical observations. A Learning disposition does not demonstrate future effectiveness.
+
+File and method searches identify related scopes, including proposals. Use an up-to-date agent-map index for methods. Commit lookup compares the Git tree with recorded candidate trees. Several commits can share a tree. None of these matches establishes the origin or purpose of a line of code.
+
+The minimal bundle omits explanation contents, actors, reasons and prompts. It includes local task and Run identifiers and selected evidence references. Verification checks the payload checksum and basic structure up to 8 MiB. It does not authenticate the producer, verify external evidence, replay a Run or import authority. Keep a trusted reference separately.
+
+Use `agent-loop workflow process-review TASK-1 [--format json]` to count recorded Contract decisions, scope additions, available explanation links and repeated validation stages for the same candidate. Carried approvals are excluded from the decision count. Missing execution history yields unknown counts. Repeated checks may be necessary. The command performs no validation, changes no state and invokes no model.

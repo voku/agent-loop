@@ -144,6 +144,9 @@ final class HostHumanDecisionProjectionTest extends TestCase
         $after = $this->json($this->runBinary(['enter', 'VISUAL-1', '--format=json'])['stdout']);
         self::assertSame('decision_required', $after['next_action_kind']);
         self::assertSame($before['human_decision']['subject'], $after['human_decision']['subject']);
+        $digest = $after['human_decision']['explanation_digest'];
+        self::assertIsString($digest);
+        self::assertStringContainsString('--explanation ' . $digest, $after['human_decision']['card']['choices'][0]['command']);
     }
 
     public function testEnterTextShowsOptionsAndConfiguredGermanDecisionLabels(): void
