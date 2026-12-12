@@ -248,7 +248,7 @@ final readonly class WorkflowContextCommand
             );
             $budget->section('Goal');
             $budget->add('contract', '  ' . $contract['goal']);
-            $budget->section('Approved scope');
+            $budget->section($contract['status'] === TaskContract::APPROVED ? 'Approved scope' : 'Unapproved scope');
             foreach ($contract['scope'] as $scope) {
                 $budget->add('scope', '  ' . $scope);
             }
@@ -294,6 +294,10 @@ final readonly class WorkflowContextCommand
             throw new RuntimeException(
                 'Governed execution contract exceeds the current context budget. Increase --max-lines/--max-bytes; refusing to present a partial L1.',
             );
+        }
+
+        if ($contract['status'] === TaskContract::APPROVED && is_int($contract['revision'])) {
+            $budget->appendAdvice(ContractRevisionContext::lines($this->rootPath, $taskId, $contract['revision']));
         }
 
         return [

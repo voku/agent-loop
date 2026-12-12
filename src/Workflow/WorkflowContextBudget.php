@@ -63,6 +63,17 @@ final class WorkflowContextBudget
         }
     }
 
+    /** @param list<string> $advice Append a complete hint only if it fits after finish(). */
+    public function appendAdvice(array $advice): void
+    {
+        $size = count($advice) + array_sum(array_map('strlen', $advice));
+        if (count($this->lines) + count($advice) <= $this->maxLines && $this->bytes + $size <= $this->maxBytes) {
+            foreach ($advice as $line) {
+                $this->add('advice', $line);
+            }
+        }
+    }
+
     public function finish(): void
     {
         do {
