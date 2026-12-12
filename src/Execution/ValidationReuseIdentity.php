@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace voku\AgentLoop\Execution;
 
+use voku\AgentLoop\Process\GitLocationEnvironment;
+
 /**
  * The identity under which `verify` may reuse a command that a candidate-validation stage of the same Run already
  * passed in place, instead of executing it again.
@@ -38,7 +40,8 @@ final readonly class ValidationReuseIdentity
     /**
      * @param string|null $stateRoot the workspace-relative state root, for example `.agent-loop`; null when it lies
      *                               outside the workspace, which leaves the identity unknown
-     * @param null|\Closure(string): ?string $probe runs a shell probe and returns its trimmed output, or null when it fails
+     * @param null|\Closure(string): ?string $probe replaces running a probe: receives its description (`cd <workspace> && <argv>`)
+     *                                            and returns its trimmed output, or null when it fails
      */
     public function __construct(private ?string $stateRoot, private ?\Closure $probe = null)
     {
@@ -125,7 +128,7 @@ final readonly class ValidationReuseIdentity
         if ($root === '') {
             return null;
         }
-        $listing = $this->probe('git -C ' . escapeshellarg($workspace) . ' ls-files -z -- ' . escapeshellarg($root));
+        $listing = $this->probe($workspace, ['git', 'ls-files', '-z', '--', $root]);
         if ($listing === null) {
             return null;
         }
@@ -160,14 +163,13 @@ final readonly class ValidationReuseIdentity
      */
     private function gitMetadata(string $workspace): ?array
     {
-        $git = 'git -C ' . escapeshellarg($workspace) . ' ';
-        $index = $this->probe($git . 'ls-files -s -z');
-        $refs = $this->probe($git . "for-each-ref --format='%(refname) %(objectname)'");
+        $index = $this->probe($workspace, ['git', 'ls-files', '-s', '-z']);
+        $refs = $this->probe($workspace, ['git', 'for-each-ref', '--format=%(refname) %(objectname)']);
         $config = $this->gitConfig($workspace);
         if ($index === null || $refs === null || $config === null) {
             return null;
         }
-        $head = $this->probe($git . 'rev-parse --verify -q HEAD');
+        $head = $this->probe($workspace, ['git', 'rev-parse', '--verify', '-q', 'HEAD'], silentFailureIsAbsence: true);
 
         return [
             'head' => $head === null || $head === '' ? 'absent' : $head,
@@ -180,7 +182,7 @@ final readonly class ValidationReuseIdentity
     /** The digest of the local Git configuration, or null when it cannot be read. */
     private function gitConfig(string $workspace): ?string
     {
-        $config = $this->probe('git -C ' . escapeshellarg($workspace) . ' config --local --list -z');
+        $config = $this->probe($workspace, ['git', 'config', '--local', '--list', '-z']);
 
         return $config === null ? null : 'sha256:' . hash('sha256', $config);
     }
@@ -197,8 +199,8 @@ final readonly class ValidationReuseIdentity
             $dependencies[$relative] = $digest;
         }
 
-        $php = $this->resolvedRuntime($workspace, 'php', "-r 'echo PHP_VERSION, \"|\"; \$e = get_loaded_extensions(); sort(\$e); echo implode(\",\", \$e);'");
-        $node = $this->resolvedRuntime($workspace, 'node', '--version');
+        $php = $this->resolvedRuntime($workspace, 'php', ['-r', 'echo PHP_VERSION, "|"; $e = get_loaded_extensions(); sort($e); echo implode(",", $e);']);
+        $node = $this->resolvedRuntime($workspace, 'node', ['--version']);
         if ($php === null || $node === null) {
             return null;
         }
@@ -218,14 +220,18 @@ final readonly class ValidationReuseIdentity
         return ['dependencies' => $dependencies, 'php' => $php, 'node' => $node, 'tools' => $tools];
     }
 
-    /** The resolved path and probe output of a runtime on PATH, `absent` when it is not installed, or null when unknown. */
-    private function resolvedRuntime(string $workspace, string $name, string $versionArguments): ?string
+    /**
+     * The resolved path and probe output of a runtime on PATH, `absent` when it is not installed, or null when unknown.
+     *
+     * @param list<string> $versionArguments
+     */
+    private function resolvedRuntime(string $workspace, string $name, array $versionArguments): ?string
     {
         $resolved = $this->resolve($workspace, $name);
         if ($resolved === null || $resolved === 'absent') {
             return $resolved;
         }
-        $version = $this->probe($this->inWorkspace($workspace) . escapeshellarg($resolved) . ' ' . $versionArguments);
+        $version = $this->probe($workspace, [$resolved, ...$versionArguments]);
 
         return $version === null || $version === '' ? null : $resolved . ' ' . $version;
     }
@@ -236,7 +242,7 @@ final readonly class ValidationReuseIdentity
      */
     private function resolve(string $workspace, string $name): ?string
     {
-        $path = $this->probe($this->inWorkspace($workspace) . 'command -v ' . escapeshellarg($name));
+        $path = $this->probe($workspace, ['sh', '-c', 'command -v "$1"', 'sh', $name], silentFailureIsAbsence: true);
         if ($path === null) {
             return null;
         }
@@ -259,25 +265,33 @@ final readonly class ValidationReuseIdentity
         return $digest === false ? null : 'sha256:' . $digest;
     }
 
-    private function inWorkspace(string $workspace): string
-    {
-        return 'cd ' . escapeshellarg($workspace) . ' && ';
-    }
-
-    private function probe(string $command): ?string
+    /**
+     * Runs a probe in the workspace and returns its trimmed output, or null when it fails. It runs
+     * without the Git location variables a Git hook or an outer tool may have set (GIT_DIR, GIT_INDEX_FILE, ...), as
+     * declared validation runs (DeclaredValidationShell), so it observes the repository and index the command it
+     * stands for does.
+     *
+     * @param non-empty-list<string> $argv
+     * @param bool                   $silentFailureIsAbsence a non-zero exit without output is an observed absence
+     *                                                       (`command -v`, `rev-parse --verify -q HEAD`): ''
+     */
+    private function probe(string $workspace, array $argv, bool $silentFailureIsAbsence = false): ?string
     {
         if ($this->probe !== null) {
-            return ($this->probe)($command);
+            return ($this->probe)('cd ' . escapeshellarg($workspace) . ' && ' . implode(' ', $argv));
         }
 
-        $output = [];
-        $exit = 0;
-        exec($command . ' 2>/dev/null', $output, $exit);
-        if ($exit !== 0) {
-            // `command -v` exits non-zero when the tool is absent; that is an observed absence, not an unknown.
-            return (str_contains($command, 'command -v ') || str_contains($command, ' rev-parse --verify -q HEAD')) && $output === [] ? '' : null;
+        $pipes = [];
+        $process = proc_open($argv, [0 => ['file', '/dev/null', 'r'], 1 => ['pipe', 'w'], 2 => ['file', '/dev/null', 'w']], $pipes, $workspace, GitLocationEnvironment::withoutRepositoryLocation());
+        if (!is_resource($process)) {
+            return null;
+        }
+        $output = trim((string) stream_get_contents($pipes[1]), "\n");
+        fclose($pipes[1]);
+        if (proc_close($process) !== 0) {
+            return $silentFailureIsAbsence && $output === '' ? '' : null;
         }
 
-        return implode("\n", $output) === '' ? '' : trim(implode("\n", $output), "\n");
+        return $output;
     }
 }
