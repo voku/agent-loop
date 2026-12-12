@@ -56,6 +56,9 @@ final class InitSyncInstructionsCommandTest extends TestCase
         }
         self::assertStringContainsString('genuine human-authority decision', $agents);
         self::assertStringContainsString('exact current decision subject', $agents);
+        // An open decision closes every message, so the developer (and a host's reply suggestion) sees what an
+        // answer would decide even when the message reports other work.
+        self::assertStringContainsString("While a decision stays open, end each message to the developer with its card's `question` in a paragraph of its own", $agents);
         self::assertStringContainsString('Do not pre-build Map/Search', $agents);
         self::assertStringContainsString('map plan-capabilities', $agents);
         self::assertStringContainsString('edit refactor <plan>', $agents);
