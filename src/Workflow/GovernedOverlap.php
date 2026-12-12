@@ -5,6 +5,8 @@ declare(strict_types=1);
 namespace voku\AgentLoop\Workflow;
 
 use RuntimeException;
+use voku\AgentEdit\EditEngine;
+use voku\AgentEdit\Receipt\EditReceipt;
 use voku\AgentLoop\Execution\CandidateWorkspaceIdentity;
 
 /**
@@ -63,16 +65,18 @@ final readonly class GovernedOverlap
     }
 
     /**
-     * Records the overlap of one apply in its bundle and returns it. Paths come from the agent-edit receipt: the
-     * observed `changed_files` of an apply, or the `planned_changes` of a dry run. Nothing is written when nothing
-     * overlaps or the bundle holds no receipt.
+     * Records the overlap of one apply in its bundle and returns it. Paths come from the agent-edit receipt
+     * ({@see EditReceipt::repositoryPaths()}): the observed changed files of an apply, or the planned changes of a dry
+     * run, repository-relative. Nothing is written when nothing overlaps or the bundle holds no receipt; a receipt
+     * agent-edit cannot read throws.
      *
      * @return list<array{task_id: string, contract_status: string, contract_revision: int|null, paths: list<string>}>
      */
     public function record(string $label, string $bundle): array
     {
-        $paths = self::receiptPaths($bundle . '/execution.json');
-        $overlaps = $paths === null ? [] : $this->find($label, $paths);
+        $overlaps = is_file($bundle . '/' . EditEngine::RECEIPT_FILE)
+            ? $this->find($label, EditReceipt::fromBundle($bundle)->repositoryPaths())
+            : [];
         if ($overlaps === []) {
             return [];
         }
@@ -126,37 +130,6 @@ final readonly class GovernedOverlap
         }
 
         return implode('; ', $parts);
-    }
-
-    /**
-     * The documented agent-edit receipt fields (`docs/receipts.md`, schema 1.0) that name the touched files.
-     *
-     * @return list<string>|null
-     */
-    private static function receiptPaths(string $receipt): ?array
-    {
-        if (!is_file($receipt)) {
-            return null;
-        }
-        $receiptFields = json_decode((string) file_get_contents($receipt), true);
-        if (!is_array($receiptFields)) {
-            return null;
-        }
-        $paths = [];
-        foreach (is_array($receiptFields['changed_files'] ?? null) ? $receiptFields['changed_files'] : [] as $path) {
-            if (is_string($path)) {
-                $paths[] = $path;
-            }
-        }
-        foreach (is_array($receiptFields['planned_changes'] ?? null) ? $receiptFields['planned_changes'] : [] as $change) {
-            foreach (['path', 'final_path'] as $key) {
-                if (is_array($change) && is_string($change[$key] ?? null)) {
-                    $paths[] = $change[$key];
-                }
-            }
-        }
-
-        return array_values(array_unique($paths));
     }
 
     /** @param list<string> $scope */
