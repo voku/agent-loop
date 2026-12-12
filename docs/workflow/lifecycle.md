@@ -972,6 +972,14 @@ locally as before.
 
 ## Review And Learning
 
+Run `agent-loop workflow review <task-id>` to see the scoped changes against
+the Contract base. For example, `Scoped lines: +2 -1 [++-]` means two lines
+added and one removed. The bar scales to 24 marks. Counts cover text hunks
+only, so binary changes and renames without edits contribute no lines.
+Open the printed local file URL on the machine that ran the command to
+inspect highlighted additions and deletions. In agent-ui, open the task's
+review page. The summary and page grant no approval.
+
 Blind-spot/process review remains separate from ordinary engineering correctness
 review. Review artifacts are evidence, not approval merely because files exist.
 

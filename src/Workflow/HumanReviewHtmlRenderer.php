@@ -135,7 +135,7 @@ final readonly class HumanReviewHtmlRenderer
         $contractHtml = $this->contract($acceptanceCriteria, $behaviorAnchors, $contractScope, $nonGoals);
         $uncertaintyHtml = $this->uncertainty($reviewStatus, $diff);
         $diffHtml = $diff->available
-            ? '<pre class="diff" data-searchable>' . self::escape($diff->patch === '' ? '[No scoped Git diff.]' : $diff->patch) . '</pre>'
+            ? self::patchHtml($diff)
             : '<div class="section-body"><p class="callout">' . self::escape($diff->unavailableReason ?? 'Git diff unavailable.') . '</p></div>';
 
         $findingCount = count($findings);
@@ -393,6 +393,26 @@ final readonly class HumanReviewHtmlRenderer
         $normalized = strtolower(trim($status));
 
         return preg_match('/^[a-z][a-z0-9_-]*$/', $normalized) === 1 ? $normalized : 'unknown';
+    }
+
+    private static function patchHtml(HumanReviewDiff $diff): string
+    {
+        $html = '<div class="section-body"><strong>' . self::escape($diff->summary()) . '</strong></div>';
+        if ($diff->patch === '') {
+            return $html;
+        }
+
+        $html .= '<pre class="diff" data-searchable>';
+        foreach ($diff->lines() as [$line, $kind]) {
+            $escaped = self::escape($line);
+            $html .= match ($kind) {
+                'add' => '<ins>' . $escaped . '</ins>',
+                'remove' => '<del>' . $escaped . '</del>',
+                default => $escaped,
+            };
+        }
+
+        return $html . '</pre>';
     }
 
     private static function escape(string $value): string

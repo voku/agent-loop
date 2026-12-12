@@ -329,3 +329,13 @@ footer {
         grid-template-columns: 1fr;
     }
 }
+
+pre.diff ins, pre.diff del {
+    text-decoration: none;
+    color: var(--ok);
+    background-color: color-mix(in srgb, currentColor 12%, transparent);
+}
+
+pre.diff del {
+    color: var(--fail);
+}
