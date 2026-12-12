@@ -63,6 +63,8 @@
     "ci:pre-review-static": [
       "@composer validate --strict",
       "@cs",
+      "@review:slop:install",
+      "@review:slop",
       "@phpstan"
     ],
     "cs": "php-cs-fixer check --config=.php-cs-fixer.dist.php --diff --show-progress=none",
