@@ -1,0 +1,33 @@
+{
+    "id": "finding.2026-12-12.3c1459",
+    "task_id": "GH-1724-workspace-policy",
+    "session": "2026-12-12-gh-1724-workspace-policy-r1-90af152c",
+    "created_at": "2026-12-12T18:26:33+00:00",
+    "created_by": "claude",
+    "scope": [
+        "composer.json",
+        ".agent-loop/init.json"
+    ],
+    "observation": "Verify of GH-1724-workspace-policy failed in composer ci on review:slop (3 new slop-scan findings) although every pre-review validation had passed. The Contract base 167c6232 predates d54cb2a0 (build(ci): run slop-scan in the pre-review static gate, #1724). Pre-review runs 'composer ci:pre-review-static' from the candidate worktree, whose composer.json is the base's, which does not yet include @review:slop.",
+    "evidence": [
+        {
+            "type": "commit",
+            "commit": "d54cb2a0"
+        },
+        {
+            "type": "issue_reference",
+            "issue": "voku/agent-loop#1724"
+        },
+        {
+            "type": "test_result",
+            "command": "composer ci",
+            "summary": "Verify attempt 1 failed only in review:slop (type-escape hotspots in ExecutionPlan.php and WorkflowHumanDecisionTextRenderer.php, clone-cluster in the new test); after one authorized repair slop-scan reported 0 new findings and verify passed."
+        }
+    ],
+    "hypothesis": "Pre-review gate contents are frozen at the Contract base: a command added to ci:pre-review-static after the base only applies to Contracts planned on a later base.",
+    "validated_conclusion": "This was expected behaviour for a Contract that predates the gate change, not an integration bug: base composer.json lacks @review:slop, origin/main 124ec525 contains it. A Run whose Contract base predates a pre-review gate change should run the newer gate (here: php tools/slop-scan/slop-scan.php scan . --config-file slop-scan.config.json --lint) before submitting a build, or the failure surfaces only at verify and costs a source repair and a full review cycle.",
+    "confidence": "high",
+    "validation_status": "validated",
+    "status": "validated",
+    "sensitivity": "public"
+}
