@@ -7,6 +7,7 @@ namespace voku\AgentLoop\Tests;
 use PHPUnit\Framework\Attributes\After;
 use PHPUnit\Framework\TestCase;
 use voku\AgentLoop\RecallOutputRoot;
+use voku\AgentLoop\Workflow\HumanReviewDiff;
 use voku\AgentLoop\Workflow\ImplementationSnapshot;
 use voku\AgentLoop\Workflow\ReviewAcknowledgementStore;
 use voku\AgentLoop\Workflow\TaskContractStore;
@@ -28,6 +29,17 @@ final class WorkflowHumanReviewCommandTest extends TestCase
             $this->removeDirectory($dir);
         }
         $this->tempDirs = [];
+    }
+
+    public function testSummaryCountsOnlyHunkLinesAcrossFiles(): void
+    {
+        $patch = "--- a/a\n+++ b/a\n@@ -1 +1 @@\n--- deleted\n+++ inserted\ndiff --git a/b b/b\n--- a/b\n+++ b/b\n@@ -0,0 +1 @@\n+new";
+        $diff = new HumanReviewDiff(true, null, [], [], $patch);
+        self::assertSame('Scoped lines: +2 -1 [++-]', $diff->summary());
+        self::assertSame($patch, implode('', array_column(iterator_to_array($diff->lines()), 0)));
+        self::assertSame('No scoped Git diff.', (new HumanReviewDiff(true, null, [], [], ''))->summary());
+        self::assertSame('Missing base', HumanReviewDiff::unavailable(null, 'Missing base')->summary());
+        self::assertSame('Patch contains no added or removed text lines.', (new HumanReviewDiff(true, null, [], [], 'Binary files differ'))->summary());
     }
 
     public function testWritesDeterministicHtmlWithoutCreatingAcknowledgement(): void
@@ -94,6 +106,12 @@ final class WorkflowHumanReviewCommandTest extends TestCase
         $firstHtml = file_get_contents($path);
         self::assertIsString($firstHtml);
         self::assertSame($rendered, $firstHtml);
+        self::assertStringContainsString('Scoped lines: +1 -1 [+-]', $firstOutput);
+        self::assertStringContainsString('Open: file:///', $firstOutput);
+        self::assertStringContainsString('Scoped lines: +1 -1 [+-]', $firstHtml);
+        self::assertStringContainsString('<del>-return ', $firstHtml);
+        self::assertStringContainsString('<ins>+return ', $firstHtml);
+        self::assertStringNotContainsString('<changed>', $firstHtml);
         self::assertStringContainsString('review.boundary', $firstHtml);
         self::assertStringContainsString('&lt;changed&gt;', $firstHtml);
         self::assertStringContainsString('unacknowledged', $firstHtml);

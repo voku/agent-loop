@@ -29,7 +29,7 @@ final readonly class WorkflowHumanReviewCommand
                 throw new RuntimeException('workflow review accepts exactly one task id and no options.');
             }
 
-            $html = $this->render($taskId->value);
+            [$html, $diff] = $this->projection($taskId->value);
 
             $path = $this->path($taskId->value);
             $directory = dirname($path);
@@ -42,6 +42,15 @@ final readonly class WorkflowHumanReviewCommand
 
             echo '[OK] workflow review: wrote non-authoritative human review projection to '
                 . RecallOutputRoot::relativeTo($this->rootPath, $path) . "\n";
+            echo $diff->summary() . "\n";
+            $absolute = realpath($path);
+            if ($absolute !== false) {
+                $urlPath = implode('/', array_map('rawurlencode', explode(DIRECTORY_SEPARATOR, $absolute)));
+                if (DIRECTORY_SEPARATOR === '\\') {
+                    $urlPath = '/' . str_replace('%3A', ':', $urlPath);
+                }
+                echo 'Open: file://' . $urlPath . "\n";
+            }
             echo '[OK] workflow review: authority remains Contract revision + implementation snapshot + review SHA-256.' . "\n";
 
             return 0;
@@ -54,6 +63,12 @@ final readonly class WorkflowHumanReviewCommand
 
     /** Render a disposable human view; the returned HTML is not decision authority. */
     public function render(string $taskId): string
+    {
+        return $this->projection($taskId)[0];
+    }
+
+    /** @return array{string, HumanReviewDiff} */
+    private function projection(string $taskId): array
     {
         $task = new WorkflowTaskId($taskId);
         $contract = (new TaskContractStore($this->rootPath))->find($task->value);
@@ -68,7 +83,7 @@ final readonly class WorkflowHumanReviewCommand
         $html = HumanReviewHtmlRenderer::fromPackageResources()->render($report, $findings, $diff);
         $this->assertReviewIdentityUnchanged($task->value, $review);
 
-        return $html;
+        return [$html, $diff];
     }
 
     /**
