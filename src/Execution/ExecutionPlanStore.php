@@ -7,6 +7,7 @@ namespace voku\AgentLoop\Execution;
 use JsonException;
 use RuntimeException;
 use voku\AgentLoop\GitWorkTree;
+use voku\AgentLoop\Init\InitContractSettings;
 use voku\AgentLoop\Init\InitReviewPolicySettings;
 use voku\AgentLoop\ProjectLayout;
 use voku\AgentLoop\Run\CanonicalJson;
@@ -15,6 +16,7 @@ use voku\AgentLoop\Run\GovernedRunStore;
 use voku\AgentLoop\Workflow\TaskContract;
 use voku\AgentLoop\Workflow\TaskContractStore;
 
+/** @phpstan-import-type ValidationPolicy from ExecutionPlan */
 final readonly class ExecutionPlanStore
 {
     public function __construct(private string $rootPath)
@@ -61,7 +63,9 @@ final readonly class ExecutionPlanStore
             return;
         }
 
-        $this->effectiveBaseCommit($contract, EffectiveReviewPolicy::resolve($this->rootPath, $contract)->profile->name);
+        $baseCommit = $this->effectiveBaseCommit($contract, EffectiveReviewPolicy::resolve($this->rootPath, $contract)->profile->name);
+        // An invalid contract.validation.remote_acceptance at the base refuses here too, before a Run is written.
+        $this->validationPolicy($contract, $baseCommit);
     }
 
     /**
@@ -94,18 +98,19 @@ final readonly class ExecutionPlanStore
         // Preset, then the policy committed at the Contract base commit, then the authorized task override: frozen here.
         // An invalid or unsatisfiable policy refuses preparation before any plan is written.
         $policy = EffectiveReviewPolicy::resolve($this->rootPath, $contract);
+        $baseCommit = $this->effectiveBaseCommit($contract, $policy->profile->name);
         $plan = ExecutionPlan::resolve(
             $policy->profile,
             $run->taskId,
             $run->runId,
             $run->contractRevision,
             $this->contractSource($run),
-            $this->effectiveBaseCommit($contract, $policy->profile->name),
+            $baseCommit,
             $run->preparedAt,
             $policy->reviewAttentionInterval,
             $policy->reviewers,
             $policy->requiredReviewers,
-            $this->validationPolicy($contract),
+            $this->validationPolicy($contract, $baseCommit),
         );
         $this->write($plan);
 
@@ -115,10 +120,12 @@ final readonly class ExecutionPlanStore
     /**
      * Frozen only for a Contract with a pre-review list (#1518), so a later Contract edit cannot change what the plan
      * runs or requires. Without one the plan reads the Contract's validation as before and its payload is unchanged.
+     * Such a policy also freezes `contract.validation.remote_acceptance` as committed at `$baseCommit` (#1724), when the
+     * project declares it; an invalid declaration refuses the plan.
      *
-     * @return array{pre_review: non-empty-list<string>, acceptance: non-empty-list<string>}|null
+     * @return ValidationPolicy|null
      */
-    private function validationPolicy(TaskContract $contract): ?array
+    private function validationPolicy(TaskContract $contract, ?string $baseCommit): ?array
     {
         $preReview = $contract->preReviewValidation;
         if ($preReview === []) {
@@ -129,7 +136,9 @@ final readonly class ExecutionPlanStore
             throw new RuntimeException('A Contract with pre-review validation requires acceptance validation commands; no execution plan was written.');
         }
 
-        return ['pre_review' => $preReview, 'acceptance' => $acceptance];
+        $remote = (new InitContractSettings($this->rootPath))->committedRemoteAcceptance($baseCommit, $acceptance);
+
+        return ['pre_review' => $preReview, 'acceptance' => $acceptance] + ($remote === null ? [] : ['remote_acceptance' => $remote]);
     }
 
     private function existingFor(ExecutionPlan $existing, GovernedRun $run): ExecutionPlan
@@ -296,11 +305,12 @@ final readonly class ExecutionPlanStore
 
     /**
      * A plan without `validation_policy` was prepared for a Contract without a pre-review list (or before #1518); one
-     * with it holds exactly the two frozen, non-empty command lists.
+     * with it holds exactly the two frozen, non-empty command lists, and the remote acceptance coverage when the project
+     * declared one (#1724).
      *
      * @param array<mixed> $data
      *
-     * @return array{pre_review: non-empty-list<string>, acceptance: non-empty-list<string>}|null
+     * @return ValidationPolicy|null
      */
     private function decodeValidationPolicy(array $data, string $path): ?array
     {
@@ -308,20 +318,30 @@ final readonly class ExecutionPlanStore
             return null;
         }
         $policy = $data['validation_policy'];
-        $invalid = new RuntimeException('Execution plan validation_policy must be {"pre_review": <non-empty list of commands>, "acceptance": <non-empty list of commands>} in ' . $path . '.');
+        $invalid = new RuntimeException('Execution plan validation_policy must be {"pre_review": <non-empty list of commands>, "acceptance": <non-empty list of commands>, "remote_acceptance"?: <coverage>} in ' . $path . '.');
         if (!is_array($policy)) {
             throw $invalid;
         }
         $keys = array_keys($policy);
         sort($keys);
-        if ($keys !== ['acceptance', 'pre_review']) {
+        if ($keys !== ['acceptance', 'pre_review'] && $keys !== ['acceptance', 'pre_review', 'remote_acceptance']) {
             throw $invalid;
         }
-
-        return [
+        $acceptance = $this->frozenCommands($policy, 'acceptance', $invalid);
+        $decoded = [
             'pre_review' => $this->frozenCommands($policy, 'pre_review', $invalid),
-            'acceptance' => $this->frozenCommands($policy, 'acceptance', $invalid),
+            'acceptance' => $acceptance,
         ];
+        if (!array_key_exists('remote_acceptance', $policy)) {
+            return $decoded;
+        }
+        try {
+            $decoded['remote_acceptance'] = ExecutionPlan::remoteAcceptance($policy['remote_acceptance'], $acceptance);
+        } catch (\InvalidArgumentException $malformed) {
+            throw new RuntimeException('Execution plan validation_policy.remote_acceptance ' . $malformed->getMessage() . ' in ' . $path . '.', 0, $malformed);
+        }
+
+        return $decoded;
     }
 
     /**

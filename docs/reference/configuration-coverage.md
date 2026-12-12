@@ -37,6 +37,7 @@ The classes:
 | `contract.validation.prepare` | `InitContractSettings` | `[]` | `direct_edit` | Commands an agent runs. The wizard lists scripts only as candidates (`checks.*`), because a script must be inspected before it becomes validation. |
 | `contract.validation.checks` | `InitContractSettings` | `[]` | `direct_edit` | Same as `contract.validation.prepare`. |
 | `contract.validation.pre_review` | `InitContractSettings` | none | `direct_edit` | Commands that run before review; `init recommend` never proposes them either (#1518). |
+| `contract.validation.remote_acceptance` | `InitContractSettings` | none | `direct_edit` | Which trusted CI workflow, events, jobs and steps run each acceptance command (#1724). It decides which evidence replaces local verify, so a maintainer writes it after reading the workflow; the Contract approval card shows it. |
 | `contract.interview` | `InitContractSettings` | `off` | `missing_useful` | `off` or `required`, with a safe default; an unknown value fails closed to `required`. |
 | `contract.interview_context` | `InitContractSettings` | `MEMORY.md`, `AGENTS.md`, `docs/adr`, `docs/decisions` | `direct_edit` | A path list only a project knows; the default covers the common places. |
 | `prompting.language` | `InitConfigLoader` | `en` | `wizard` | Question `prompting.language`. |
@@ -77,6 +78,7 @@ These limits stay as they are; they protect a workflow invariant rather than exp
 - `git_actions` grants no authority: pipeline `commit_authority`, approval, CI and merge gates, and host rules still win.
 - An unreadable `contract.interview` makes the interview round required, and an unreadable `contract.validation.pre_review` refuses the plan; neither falls back to "none".
 - An unknown key under `review` is refused, so a misspelled review policy is never silently ignored.
+- An invalid `contract.validation.remote_acceptance`, including `covers` keys that differ from the Contract's acceptance list, refuses the plan (`REMOTE_ACCEPTANCE_CONFIG`). Without it, verify runs the acceptance list locally, as before.
 
 The audit found no hard-coded default with a concrete, reported project need for a new setting. A candidate needs that evidence before it is added.
 

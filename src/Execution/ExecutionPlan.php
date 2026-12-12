@@ -10,8 +10,15 @@ use voku\AgentLoop\Init\InitReviewPolicySettings;
 use voku\AgentLoop\Run\CanonicalJson;
 use voku\AgentLoop\Run\GovernedRun;
 
+/**
+ * @phpstan-type RemoteAcceptance array{provider: string, workflow: string, events: non-empty-list<string>, covers: non-empty-array<string, non-empty-array<string, non-empty-list<string>>>}
+ * @phpstan-type ValidationPolicy array{pre_review: non-empty-list<string>, acceptance: non-empty-list<string>, remote_acceptance?: RemoteAcceptance}
+ */
 final readonly class ExecutionPlan
 {
+    /** The only CI provider remote acceptance reads (#1724). */
+    public const string REMOTE_ACCEPTANCE_PROVIDER = 'github_actions';
+
     /**
      * @param array{path: non-empty-string, sha256: non-empty-string} $contractSource
      * @param list<ExecutionRole> $roles
@@ -23,10 +30,11 @@ final readonly class ExecutionPlan
      *                                               null when the profile's own reviewers apply (payload unchanged)
      * @param non-empty-list<string>|null $requiredReviewers the project's mandatory reviewers; each must review the final
      *                                                       candidate in this plan; null when none (payload unchanged)
-     * @param array{pre_review: non-empty-list<string>, acceptance: non-empty-list<string>}|null $validationPolicy the
-     *        Contract's pre-review and acceptance command lists frozen when the plan was prepared (#1518); null when the
-     *        Contract declared no pre-review list (and for every plan written before #1518): candidate validation and
-     *        verify then run the current Contract's `validation` and the payload stays unchanged
+     * @param ValidationPolicy|null $validationPolicy the Contract's pre-review and acceptance command lists frozen when
+     *        the plan was prepared (#1518); null when the Contract declared no pre-review list (and for every plan written
+     *        before #1518): candidate validation and verify then run the current Contract's `validation` and the payload
+     *        stays unchanged. `remote_acceptance` is the project's CI coverage of the acceptance list, frozen from
+     *        `.agent-loop/init.json` at the base commit (#1724); a plan without it verifies locally as before.
      */
     public function __construct(
         public string $taskId,
@@ -111,7 +119,7 @@ final readonly class ExecutionPlan
      * @param array{path: non-empty-string, sha256: non-empty-string} $contractSource
      * @param non-empty-list<string>|null $reviewers the selection $profile was compiled with, if any
      * @param non-empty-list<string>|null $requiredReviewers the mandatory reviewers $profile was completed with, if any
-     * @param array{pre_review: non-empty-list<string>, acceptance: non-empty-list<string>}|null $validationPolicy the lists
+     * @param ValidationPolicy|null $validationPolicy the lists
      *        to freeze; when given, verify also declares its FAILED route back to build (ExecutionProfile::withVerifyRepair()), which only a
      *        human-authorized repair takes (#1528)
      */
@@ -166,6 +174,17 @@ final readonly class ExecutionPlan
         return ExecutionProfile::isCandidateValidationStage($stageId)
             ? $this->validationPolicy['pre_review']
             : $this->validationPolicy['acceptance'];
+    }
+
+    /**
+     * The CI coverage of the acceptance list this plan froze (#1724), or null: verify then runs the acceptance list
+     * locally, as before.
+     *
+     * @return RemoteAcceptance|null
+     */
+    public function frozenRemoteAcceptance(): ?array
+    {
+        return $this->validationPolicy['remote_acceptance'] ?? null;
     }
 
     /** Every this-many-th `changes_required` of the Run opens human Attention; never unbounded. */
@@ -325,6 +344,95 @@ final readonly class ExecutionPlan
         if ($this->stages !== [] && $verifyRepair !== 'build') {
             throw new InvalidArgumentException('An execution plan with a frozen validation policy must route a failed verify to build.');
         }
+        if (array_key_exists('remote_acceptance', $this->validationPolicy)) {
+            self::remoteAcceptance($this->validationPolicy['remote_acceptance'], $this->validationPolicy['acceptance']);
+        }
+    }
+
+    /**
+     * The remote acceptance coverage `$value` declares for `$acceptance` (#1724), or an InvalidArgumentException naming
+     * what is wrong: provider `github_actions`, the trusted workflow file under `.github/workflows/`, a non-empty list
+     * of distinct events, and `covers`, which maps each acceptance command, and only those, to the CI jobs and the
+     * names of the steps in them that run it. Lists keep their order; covers follows the acceptance order.
+     *
+     * @param list<string> $acceptance
+     *
+     * @return RemoteAcceptance
+     */
+    public static function remoteAcceptance(mixed $value, array $acceptance): array
+    {
+        if (!is_array($value) || array_is_list($value)) {
+            throw new InvalidArgumentException('must be an object with provider, workflow, events and covers');
+        }
+        $keys = array_map(strval(...), array_keys($value));
+        sort($keys);
+        if ($keys !== ['covers', 'events', 'provider', 'workflow']) {
+            throw new InvalidArgumentException('must hold exactly provider, workflow, events and covers');
+        }
+        if ($value['provider'] !== self::REMOTE_ACCEPTANCE_PROVIDER) {
+            throw new InvalidArgumentException('provider must be ' . self::REMOTE_ACCEPTANCE_PROVIDER);
+        }
+        $workflow = $value['workflow'];
+        if (!is_string($workflow) || preg_match('#^\.github/workflows/[A-Za-z0-9_.-]+\.ya?ml$#D', $workflow) !== 1) {
+            throw new InvalidArgumentException('workflow must name a file .github/workflows/<name>.yml or .yaml');
+        }
+        $events = self::distinctNames($value['events'], 'events');
+        foreach ($events as $event) {
+            if (preg_match('/^[a-z_]+$/D', $event) !== 1) {
+                throw new InvalidArgumentException('events must be GitHub event names such as pull_request or push');
+            }
+        }
+        $covers = $value['covers'];
+        if (!is_array($covers) || array_is_list($covers)) {
+            throw new InvalidArgumentException('covers must be an object keyed by the acceptance commands');
+        }
+        $declared = array_map(strval(...), array_keys($covers));
+        $expected = $acceptance;
+        sort($declared);
+        sort($expected);
+        if ($declared !== $expected) {
+            throw new InvalidArgumentException(sprintf(
+                'covers must name exactly the acceptance commands (%s), not %s',
+                implode(', ', $acceptance),
+                implode(', ', $declared),
+            ));
+        }
+        $normalized = [];
+        foreach ($acceptance as $command) {
+            $jobs = $covers[$command];
+            if (!is_array($jobs) || $jobs === [] || array_is_list($jobs)) {
+                throw new InvalidArgumentException('covers.' . $command . ' must map each CI job name to the step names that run the command');
+            }
+            $normalized[$command] = [];
+            foreach (array_map(strval(...), array_keys($jobs)) as $job) {
+                if (trim($job) === '' || trim($job) !== $job || preg_match('/[\x00-\x1F\x7F]/', $job) === 1) {
+                    throw new InvalidArgumentException('covers.' . $command . ' must name its jobs as non-empty one-line names');
+                }
+                $normalized[$command][$job] = self::distinctNames($jobs[$job], 'covers.' . $command . '.' . $job);
+            }
+        }
+        if ($normalized === []) {
+            throw new InvalidArgumentException('covers must name the acceptance commands');
+        }
+
+        return ['provider' => self::REMOTE_ACCEPTANCE_PROVIDER, 'workflow' => $workflow, 'events' => $events, 'covers' => $normalized];
+    }
+
+    /** @return non-empty-list<string> */
+    private static function distinctNames(mixed $value, string $key): array
+    {
+        if (!is_array($value) || $value === [] || !array_is_list($value)) {
+            throw new InvalidArgumentException($key . ' must be a non-empty list of names');
+        }
+        $names = [];
+        foreach ($value as $name) {
+            if (!is_string($name) || trim($name) === '' || trim($name) !== $name || preg_match('/[\x00-\x1F\x7F]/', $name) === 1 || in_array($name, $names, true)) {
+                throw new InvalidArgumentException($key . ' must list distinct, non-empty one-line names');
+            }
+            $names[] = $name;
+        }
+
+        return $names;
     }
 
     /** @return array{attention_every_changes_required?: int, reviewers?: non-empty-list<string>, required_reviewers?: non-empty-list<string>} */

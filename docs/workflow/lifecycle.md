@@ -430,12 +430,24 @@ Today a bound `finish` reuses verify's pass only in this order:
 3. only then is the candidate staged, committed or pushed.
 
 This order is a current technical limitation, not the intended long-term
-workflow. The identity also binds HEAD, the index and the refs, and every
-worktree of a repository shares the refs. So between verify and `finish`, a
-`git add` or a commit in this worktree, or a commit, push or fetch in any
-worktree of the repository (another task's included) that moves a branch or
-remote-tracking ref, changes the identity. `finish` then executes the declared
-commands again: it costs time, never a false pass.
+workflow. The identity also binds HEAD, the index, the refs and the local Git
+configuration, and every worktree of a repository shares the refs and that
+configuration. So between verify and `finish`, any of these changes the
+identity, including:
+
+- a `git add` or a commit in this worktree;
+- a commit, push or fetch in any worktree of the repository (another task's
+  included) that moves a branch or remote-tracking ref;
+- creating a branch, a tag or a stash, or deleting or pruning a branch, in any
+  worktree;
+- `git push -u` (or `--set-upstream`), which also writes the upstream into the
+  shared local Git configuration.
+
+`finish` then executes the declared commands again: it costs time, never a
+false pass. A remote `verify` pass (#1602, #1724) is the exception: it is bound
+to the candidate tree, not to a path or to Git metadata, so `finish
+--workspace` reuses it for every command it covers while the worktree holds
+exactly that candidate.
 
 A pass `finish` itself already recorded on the same implementation snapshot
 stays current, as it does without `--workspace`: that snapshot is the reviewed content, wherever it was observed.
@@ -884,8 +896,79 @@ consistency check on this host.
 The import is pass-only: a run that did not pass is refused, never recorded as a
 failure. `finish` takes a remote `verify` pass for each command it covers
 instead of executing it, while the checkout holds the candidate and nothing
-outside the scope. The session's validation note names the run and the human.
-An attestation whose content no longer matches its digest is not reused.
+outside the scope, and also under `finish --workspace` while that worktree
+holds the same candidate (#1724). The session's validation note names the run
+and the human. An attestation whose content no longer matches its digest is not
+reused.
+
+### Remote acceptance
+
+A project can run its acceptance suite once, in its trusted CI on the exact
+reviewed candidate, instead of in `verify` on the host and again in `finish`
+(#1724). It opts in with `contract.validation.remote_acceptance` in
+`.agent-loop/init.json` (see
+[project-aware init](../reference/project-aware-init.md#remote-acceptance)):
+the trusted workflow file, the events that may trigger it, and for each
+acceptance command the CI jobs and step names that run it. Without it nothing
+changes.
+
+The execution plan of a Contract with a pre-review list freezes that
+declaration from the file as committed at the plan's base commit into
+`validation_policy.remote_acceptance`. Its `covers` must name exactly the
+Contract's acceptance commands; an invalid declaration refuses the plan with
+`REMOTE_ACCEPTANCE_CONFIG`. The Contract approval card shows it (and a
+declaration the plan would refuse), so the approval is the human authority for
+the coverage. A plan without it keeps its bytes and digest.
+
+The flow is: build, the focused local pre-review checks, the reviews, then:
+
+1. `pipeline run` and `pipeline submit --auto-verify` stop at `verify` instead
+   of running the acceptance list. The next action is `host_work`: commit
+   exactly the candidate tree with the base as its only parent, push that
+   commit fast-forward, without force, to the branch the host is authorized to
+   push, wait until the trusted workflow completes on it, then attach the run.
+   While the Run waits there with no pending Attention and the workspace holds
+   the candidate, `commit_authority` (in `pipeline status <task-id>` and
+   `pipeline status --all`) is `publish_candidate_only` with reason
+   `remote_acceptance_publication`, naming the base and the candidate. It allows
+   exactly that commit and that fast-forward push. It grants no other commit,
+   push, pull request, merge, approval or repair; every other state keeps its
+   value.
+2. `agent-loop pipeline remote-validation <task-id> --run <github-actions-run-url>`
+   attaches the run without `--by`.
+3. `finish` reuses the attested pass for each covered command, in the owner
+   checkout and under `finish --workspace` for the same candidate. The close
+   gate is unchanged.
+
+Without `--by`, the owner accepts the run only for `verify` of such a plan, and
+only when all of these hold, checked before anything is written:
+
+- the run belongs to the repository the `origin` remote names;
+- its status is `completed`;
+- its workflow path and event equal the frozen ones;
+- the workspace holds the accepted candidate;
+- the run's head commit descends from the base and holds exactly the candidate
+  tree;
+- the trusted workflow file is byte-identical in the base and that commit, so a
+  candidate cannot change the CI that vouches for it;
+- every covered job is in that run attempt (read with
+  `gh api repos/<owner>/<repo>/actions/runs/<id>/attempts/<n>/jobs`), ran on
+  the run's head commit and concluded `success`, and so did every named step.
+
+It records an attestation with coverage `declared`, the observed jobs and
+steps, the `.agent-loop/init.json` blob at the base the coverage came from, and
+no `attested_by`, then accepts `verify` as a pass after the owner consistency
+check. A run that is in progress, queued or cancelled, a covered job or step
+that is missing or skipped, or `gh` failing (CI unavailable) writes nothing and
+keeps the same next action. A trusted run of the exact candidate that completed
+with a failed (or timed-out) covered job or step is recorded as a failed
+`verify` that names the job and step, and stops at Attention like a failed
+local `verify`: retry, one authorized repair, or retire. With `--by`, a named
+human can still attest a run as before; without the opt-in `--by` stays
+mandatory and `standing:` actors stay refused.
+
+When CI is unavailable, `pipeline run <task-id> --local-verify` runs `verify`
+locally as before.
 
 ## Review And Learning
 

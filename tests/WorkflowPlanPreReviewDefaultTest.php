@@ -271,6 +271,30 @@ final class WorkflowPlanPreReviewDefaultTest extends TestCase
         self::assertStringContainsString('php -l src/Foo.php', $text);
     }
 
+    /** #1724: the card shows the remote acceptance coverage the plan will freeze, so approving it authorizes that coverage. */
+    public function testTheCardShowsTheRemoteAcceptanceCoverageThePlanWillFreeze(): void
+    {
+        $remote = ['provider' => 'github_actions', 'workflow' => '.github/workflows/ci.yml', 'events' => ['pull_request'], 'covers' => ['composer ci' => ['tests' => ['Run CI']]]];
+        $this->commitConfig(['contract' => ['validation' => ['pre_review' => self::DEFAULT, 'remote_acceptance' => $remote]]]);
+        self::assertSame(0, $this->plan([])[0]);
+        $card = $this->card();
+
+        self::assertSame(['pre_review' => self::DEFAULT, 'acceptance' => ['composer ci'], 'remote_acceptance' => $remote], $card->subject['validation_policy'] ?? null);
+        self::assertArrayNotHasKey('remote_acceptance_error', $card->subject);
+    }
+
+    /** #1724: a declaration the plan would refuse is shown on the card instead of being dropped. */
+    public function testTheCardShowsARemoteAcceptanceDeclarationThePlanWouldRefuse(): void
+    {
+        $remote = ['provider' => 'github_actions', 'workflow' => '.github/workflows/ci.yml', 'events' => ['pull_request'], 'covers' => ['composer test' => ['tests' => ['Run CI']]]];
+        $this->commitConfig(['contract' => ['validation' => ['pre_review' => self::DEFAULT, 'remote_acceptance' => $remote]]]);
+        self::assertSame(0, $this->plan([])[0]);
+        $card = $this->card();
+
+        self::assertSame(['pre_review' => self::DEFAULT, 'acceptance' => ['composer ci']], $card->subject['validation_policy'] ?? null);
+        self::assertStringStartsWith('REMOTE_ACCEPTANCE_CONFIG: ', (string) ($card->subject['remote_acceptance_error'] ?? ''));
+    }
+
     public function testTheCardSaysWhenTheListDiffersFromTheProjectDefault(): void
     {
         $this->commitDefault(self::DEFAULT);
