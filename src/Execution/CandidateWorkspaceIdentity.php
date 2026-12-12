@@ -329,6 +329,24 @@ final readonly class CandidateWorkspaceIdentity
         throw new RuntimeException('STALE_CANDIDATE: candidate workspace is not a registered linked worktree of the owner repository.');
     }
 
+    /** Whether $workspace is a linked worktree, not the repository's main checkout. */
+    public function isLinkedWorktree(string $workspace): bool
+    {
+        $gitDir = realpath($this->gitPath($workspace, ['rev-parse', '--path-format=absolute', '--git-dir']));
+        $commonDir = realpath($this->gitPath($workspace, ['rev-parse', '--path-format=absolute', '--git-common-dir']));
+
+        return is_string($gitDir) && is_string($commonDir) && !hash_equals($commonDir, $gitDir);
+    }
+
+    /**
+     * Register a new linked worktree of the owner's repository at $path, detached at $baseCommit (#1724). Git refuses
+     * an existing non-empty $path, so nothing already there is overwritten.
+     */
+    public function addDetachedWorktree(string $ownerWorkspace, string $path, string $baseCommit): void
+    {
+        $this->git($ownerWorkspace, ['worktree', 'add', '--detach', '--quiet', $path, $baseCommit . '^{commit}']);
+    }
+
     /**
      * Whether another live, registered checkout shares the owner's Git repository.
      *

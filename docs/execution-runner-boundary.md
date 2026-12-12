@@ -611,6 +611,11 @@ accepted execution state live under the current governed Run.
 
 Runner-private process state, logs, worktrees and provider configuration do not
 belong in `agent-loop` and must stay in the runner package/project namespace.
+The one worktree Loop itself creates is the isolated Run's own worktree
+(`contract.workspace: "isolated"`, #1724): `enter` registers it at the Contract
+base next to the owner checkout and the execution plan binds its path. When Loop
+runs in a linked worktree that a Runner or host already created, it creates no
+nested or competing one.
 Environment observations are transient dispatch evidence and do not move those
 runner-owned details into Loop persistence.
 
@@ -619,7 +624,9 @@ runner-owned details into Loop persistence.
 This boundary does not add process launching, provider/model selection, tmux,
 parallel mutation, Git push/merge, a dashboard, another Session store, another
 Kanban, transcript-derived workflow state, a general-purpose DAG engine, or an
-environment snapshot store to `agent-loop`.
+environment snapshot store to `agent-loop`. The isolated Run worktree is no such
+store: it is a plain registered worktree whose path the execution plan binds, and
+removing it stays host work.
 
 The guiding invariant is simple: an external runner may execute work and report
 bounded current host facts, but only `agent-loop` can compile those facts into

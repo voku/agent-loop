@@ -56,6 +56,7 @@ final class ProjectConfigurationCoverageTest extends TestCase
         'contract.validation.remote_acceptance' => self::DIRECT_EDIT,
         'contract.interview' => self::MISSING_USEFUL,
         'contract.interview_context' => self::DIRECT_EDIT,
+        'contract.workspace' => self::MISSING_USEFUL,
         'prompting.language' => self::WIZARD,
         'prompting.blindspots.tone' => self::MISSING_USEFUL,
         'interaction.human_explanations' => self::WIZARD,
@@ -155,6 +156,7 @@ final class ProjectConfigurationCoverageTest extends TestCase
         }
         $owned[] = 'contract.interview';
         $owned[] = 'contract.interview_context';
+        $owned[] = 'contract.workspace';
         $owned[] = InitValidationReuseSettings::KEY;
 
         $owned = array_values(array_unique($owned));
@@ -191,6 +193,7 @@ final class ProjectConfigurationCoverageTest extends TestCase
                 ],
                 'interview' => 'required',
                 'interview_context' => ['docs'],
+                'workspace' => 'isolated',
             ],
             'prompting' => ['language' => 'de', 'blindspots' => ['tone' => 'direct']],
             'interaction' => [
@@ -249,6 +252,7 @@ final class ProjectConfigurationCoverageTest extends TestCase
         $interview = (new InitContractSettings($root))->committedInterview($commit);
         $read['contract']['interview'] = $interview['mode'];
         $read['contract']['interview_context'] = $interview['context'];
+        $read['contract']['workspace'] = (new InitContractSettings($root))->committedWorkspace($commit);
 
         $expected = $config;
         unset($expected['agent_skills']);

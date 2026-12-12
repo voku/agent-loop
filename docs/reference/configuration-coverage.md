@@ -40,6 +40,7 @@ The classes:
 | `contract.validation.remote_acceptance` | `InitContractSettings` | none | `direct_edit` | Which trusted CI workflow, events, jobs and steps run each acceptance command (#1724). It decides which evidence replaces local verify, so a maintainer writes it after reading the workflow; the Contract approval card shows it. |
 | `contract.interview` | `InitContractSettings` | `off` | `missing_useful` | `off` or `required`, with a safe default; an unknown value fails closed to `required`. |
 | `contract.interview_context` | `InitContractSettings` | `MEMORY.md`, `AGENTS.md`, `docs/adr`, `docs/decisions` | `direct_edit` | A path list only a project knows; the default covers the common places. |
+| `contract.workspace` | `InitContractSettings` | `shared` | `missing_useful` | `shared` or `isolated` (#1724), with a safe default; an unknown value keeps the Run in the owner checkout and is shown on the approval card. The wizard question follows once isolated Runs are proven in use. |
 | `prompting.language` | `InitConfigLoader` | `en` | `wizard` | Question `prompting.language`. |
 | `prompting.blindspots.tone` | `InitConfigLoader` | `measured` | `missing_useful` | `measured`, `direct` or `unflinching`, with a safe default ([prompting preferences](../prompting-preferences.md)). |
 | `interaction.human_explanations` | `InitConfigLoader` | `ask` | `wizard` | Question `interaction.human_explanations`. |
@@ -78,6 +79,7 @@ These limits stay as they are; they protect a workflow invariant rather than exp
 - `git_actions` grants no authority: pipeline `commit_authority`, approval, CI and merge gates, and host rules still win.
 - An unreadable `contract.interview` makes the interview round required, and an unreadable `contract.validation.pre_review` refuses the plan; neither falls back to "none".
 - An unknown key under `review` is refused, so a misspelled review policy is never silently ignored.
+- An unreadable `contract.workspace` keeps the Run in the owner checkout (`workspace_error` on the approval card); it never creates a worktree nobody approved.
 - An invalid `contract.validation.remote_acceptance`, including `covers` keys that differ from the Contract's acceptance list, refuses the plan (`REMOTE_ACCEPTANCE_CONFIG`). Without it, verify runs the acceptance list locally, as before.
 
 The audit found no hard-coded default with a concrete, reported project need for a new setting. A candidate needs that evidence before it is added.
@@ -88,6 +90,7 @@ These are proposals, each to be approved on its own:
 
 1. **Keep an explicit value that equals the default.** A `git_actions` answer equal to the effective value proposes nothing ([setup wizard](setup-wizard.md)), so a project cannot pin today's default. An explicit setting and an inherited default differ once the default changes (raised in the #1656 review).
 2. **Ask `contract.interview`.** One `single_choice` question (`off`, `required`), default `off`, in a new wizard schema version.
-3. **Ask `workflow.future_work.mode` and `prompting.blindspots.tone`.** Two `single_choice` questions with their current defaults. Lower priority: nothing reports that people miss them.
-4. **Agent-driven wizard check.** Run the existing `--next --answers` protocol through a coding host from a natural-language "configure Agent Loop" request, one question at a time, and record what the host actually did.
-5. **Model preference for delegated stages.** Research only. First re-check the `REJECT` in [the upstream capability matrix](../architecture/upstream-capability-matrix.md), then probe real hosts.
+3. **Ask `contract.workspace`.** One `single_choice` question (`shared`, `isolated`), default `shared`, once isolated Runs are proven in real use.
+4. **Ask `workflow.future_work.mode` and `prompting.blindspots.tone`.** Two `single_choice` questions with their current defaults. Lower priority: nothing reports that people miss them.
+5. **Agent-driven wizard check.** Run the existing `--next --answers` protocol through a coding host from a natural-language "configure Agent Loop" request, one question at a time, and record what the host actually did.
+6. **Model preference for delegated stages.** Research only. First re-check the `REJECT` in [the upstream capability matrix](../architecture/upstream-capability-matrix.md), then probe real hosts.

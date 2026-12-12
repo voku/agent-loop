@@ -6,6 +6,7 @@ namespace voku\AgentLoop\Workflow;
 
 use Closure;
 use RuntimeException;
+use voku\AgentLoop\Execution\CandidateWorkspaceIdentity;
 use voku\AgentLoop\Execution\ExecutionPlanStore;
 use voku\AgentLoop\Map\ProjectMapBuilder;
 use voku\AgentLoop\PathResolver;
@@ -206,6 +207,8 @@ final readonly class WorkflowRunPreparer
 
         $recallInput = $this->writeGovernedRecallInput($run, $contract);
         $preparedManifestPath = (new RunManifestTransitionWriter($this->rootPath))->write($contract->taskId);
+        // The manifest write prepared the execution plan; an isolated Run gets its worktree before any work starts.
+        $this->prepareIsolatedWorkspace($contract->taskId);
 
         $operatingPromptManifest = $this->operatingPromptManifest($contract);
         /** @var list<non-empty-string> $operatingPromptManifests */
@@ -262,6 +265,55 @@ final readonly class WorkflowRunPreparer
             $kanbanWarning,
             $transition,
         );
+    }
+
+    /**
+     * Create the isolated Run's worktree the execution plan froze (#1724), detached at the Contract base, and run the
+     * plan's prepare commands there once. An existing worktree is reused, never recreated: it must still be a
+     * registered worktree of this repository, and its edits are left as they are. A failing prepare command fails
+     * enter; running enter again reuses the worktree and retries prepare. enter also calls it for a Run it does not
+     * prepare again, so a worktree removed meanwhile is created again at the base instead of leaving the Run without one.
+     */
+    public function prepareIsolatedWorkspace(string $taskId): void
+    {
+        $plans = new ExecutionPlanStore($this->rootPath);
+        // Only the worktree bound to the task's current, unclosed Run: a closed Run's removed worktree stays removed.
+        if ($plans->boundWorkspace($taskId) === null) {
+            return;
+        }
+        $plan = $plans->load($taskId);
+        $workspace = $plan->workspace;
+        if ($workspace === null || $plan->baseCommit === null) {
+            return;
+        }
+        $identity = new CandidateWorkspaceIdentity();
+        $prepared = (new ProjectLayout($this->rootPath))->runChildFile($taskId, 'isolated-workspace-prepared');
+        if (!file_exists($workspace['path'])) {
+            $identity->addDetachedWorktree($this->rootPath, $workspace['path'], $plan->baseCommit);
+            if (is_file($prepared)) {
+                unlink($prepared);
+            }
+        }
+        $identity->assertSameRepository($this->rootPath, $workspace['path']);
+        if (is_file($prepared) && trim((string) file_get_contents($prepared)) === $plan->digest()) {
+            return;
+        }
+        $shell = new DeclaredValidationShell();
+        foreach ($workspace['prepare'] as $command) {
+            $result = $shell->executeDeclaredValidationShell($command, $workspace['path']);
+            if ($result['exitCode'] !== 0) {
+                throw new RuntimeException(sprintf(
+                    'WORKSPACE_PREPARE_FAILED: `%s` exited %d in the Run worktree %s; fix the cause and run enter again, which reuses the worktree and retries prepare. Output tail: %s',
+                    $command,
+                    $result['exitCode'],
+                    $workspace['path'],
+                    trim(mb_substr(mb_scrub($result['output'], 'UTF-8'), -2000)),
+                ));
+            }
+        }
+        if (file_put_contents($prepared, $plan->digest() . "\n") === false) {
+            throw new RuntimeException('Unable to record the prepared Run worktree: ' . $prepared);
+        }
     }
 
     private function assertDiscoveryReady(TaskContract $contract, MapReadiness $readiness): void

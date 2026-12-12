@@ -8,6 +8,7 @@ use LogicException;
 use RuntimeException;
 use Throwable;
 use voku\AgentKanban\Domain\ArchiveDisposition;
+use voku\AgentLoop\Execution\CandidateWorkspaceIdentity;
 use voku\AgentLoop\Init\InitContractSettings;
 use voku\AgentLoop\Init\InitReviewPolicySettings;
 use voku\AgentLoop\PathResolver;
@@ -144,7 +145,7 @@ final readonly class WorkflowDecisionCardFactory
                 'focused_test_paths' => $this->focusedTestPaths($presentation),
                 'validation_guidance' => (new ContractValidationGuidance($this->rootPath))->evaluate($contract->validation, $contract->baseCommit),
                 'review_budget' => $reviewPolicy,
-            ] + $this->validationPolicy($contract) + ($contract->surfaces === [] ? [] : ['surfaces' => $contract->surfaces]) + $developerInterview,
+            ] + $this->validationPolicy($contract) + $this->workspacePolicy($contract) + ($contract->surfaces === [] ? [] : ['surfaces' => $contract->surfaces]) + $developerInterview,
             $whyNow,
             $contract->scope,
             $contract->nonGoals,
@@ -1044,6 +1045,37 @@ final readonly class WorkflowDecisionCardFactory
     private function t(string $english, string $german): string
     {
         return $this->language->isGerman() ? $german : $english;
+    }
+
+    /**
+     * Where the Run will work when the project's committed `contract.workspace` is `isolated` (#1724): its own worktree
+     * next to this checkout and the `contract.validation.prepare` commands `enter` runs there, so approving the Contract
+     * approves running them. A value that cannot be read is shown as `workspace_error` (the Run then stays in this
+     * checkout); a shared or unconfigured project adds nothing, so its card keeps its bytes.
+     *
+     * @return array{}|array{workspace: array{mode: string, location: string, prepare: list<string>}}|array{workspace_error: string}
+     */
+    private function workspacePolicy(TaskContract $contract): array
+    {
+        $settings = new InitContractSettings($this->rootPath);
+        $warnings = [];
+        $mode = $settings->committedWorkspace($contract->baseCommit, $warnings);
+        if ($warnings !== []) {
+            return ['workspace_error' => implode(' ', $warnings)];
+        }
+        if ($mode !== InitContractSettings::WORKSPACE_ISOLATED) {
+            return [];
+        }
+        $root = realpath($this->rootPath);
+        $location = !is_string($root) || (new CandidateWorkspaceIdentity())->isLinkedWorktree($root)
+            ? $this->t('this checkout: it is already a linked worktree, so no nested worktree is created', 'dieser Checkout: er ist bereits ein verknüpfter Worktree, daher wird kein verschachtelter Worktree angelegt')
+            : dirname($root) . '/' . basename($root) . '.agent-loop-runs/' . preg_replace('/[^A-Za-z0-9._-]/', '-', $contract->taskId) . '-<run>';
+
+        return ['workspace' => [
+            'mode' => $mode,
+            'location' => $location,
+            'prepare' => $settings->committedValidation($contract->baseCommit)['prepare'],
+        ]];
     }
 
     /**

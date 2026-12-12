@@ -271,8 +271,8 @@ Without a task id, `pipeline status --all [--format text|json]` lists every
 task that has a Contract, sorted by task id, with the Run that the manifest
 selects (the current Run; historical Runs are never listed), its
 `pipeline_state` and its `commit_authority`. It only reads: it never prepares a
-plan. agent-loop does not record which checkout a pipeline uses, so the payload
-says `"workspace_attribution": "unknown"`, and it never combines the entries
+plan. agent-loop records no checkout for a pipeline, except the own worktree of
+an isolated Run (`contract.workspace`), so the payload says `"workspace_attribution": "unknown"`, and it never combines the entries
 into one project verdict. Both views use one policy, in this order:
 
 | `pipeline_state` | `commit_authority` |
@@ -409,7 +409,9 @@ owner checkout: Contract, Run, Session, review report, receipt and Learning
 decision. `finish --workspace` refuses, before recording anything, a directory
 that is not a registered worktree of the repository and a worktree that does not
 hold exactly the reviewed candidate; on a Run that is already closed it reports
-the closed Run, as plain `finish` does. Nothing stores the workspace. A fresh
+the closed Run, as plain `finish` does. Nothing stores that workspace, except for an
+isolated Run (`contract.workspace: "isolated"`, #1724), whose plan binds the worktree
+`enter` created: there `finish` observes it without `--workspace`. A fresh
 worktree has no installed dependencies, so validation that runs there needs them
 installed first. Remove the worktree only after the last `finish` step: until
 then every step observes the content there.
