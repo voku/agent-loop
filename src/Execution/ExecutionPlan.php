@@ -12,6 +12,7 @@ use voku\AgentLoop\Run\GovernedRun;
 
 /**
  * @phpstan-type RemoteAcceptance array{provider: string, workflow: string, events: non-empty-list<string>, covers: non-empty-array<string, non-empty-array<string, non-empty-list<string>>>}
+ * @phpstan-type Workspace array{path: non-empty-string, prepare: list<non-empty-string>}
  * @phpstan-type ValidationPolicy array{pre_review: non-empty-list<string>, acceptance: non-empty-list<string>, remote_acceptance?: RemoteAcceptance}
  */
 final readonly class ExecutionPlan
@@ -35,6 +36,9 @@ final readonly class ExecutionPlan
      *        before #1518): candidate validation and verify then run the current Contract's `validation` and the payload
      *        stays unchanged. `remote_acceptance` is the project's CI coverage of the acceptance list, frozen from
      *        `.agent-loop/init.json` at the base commit (#1724); a plan without it verifies locally as before.
+     * @param Workspace|null $workspace the Run's own worktree and the prepare commands `enter` runs there, frozen when
+     *        the project's committed `contract.workspace` is `isolated` (#1724); null for a Run in the owner checkout,
+     *        which keeps the payload unchanged
      */
     public function __construct(
         public string $taskId,
@@ -50,7 +54,11 @@ final readonly class ExecutionPlan
         public ?array $reviewers = null,
         public ?array $requiredReviewers = null,
         public ?array $validationPolicy = null,
+        public ?array $workspace = null,
     ) {
+        if ($this->workspace !== null) {
+            self::workspace($this->workspace);
+        }
         if ($this->reviewAttentionInterval !== null
             && ($this->reviewAttentionInterval < InitReviewPolicySettings::MIN || $this->reviewAttentionInterval > InitReviewPolicySettings::MAX)) {
             throw new InvalidArgumentException(sprintf(
@@ -122,6 +130,7 @@ final readonly class ExecutionPlan
      * @param ValidationPolicy|null $validationPolicy the lists
      *        to freeze; when given, verify also declares its FAILED route back to build (ExecutionProfile::withVerifyRepair()), which only a
      *        human-authorized repair takes (#1528)
+     * @param Workspace|null $workspace the isolated Run's worktree and prepare commands to freeze, if any (#1724)
      */
     public static function resolve(
         ExecutionProfile $profile,
@@ -135,6 +144,7 @@ final readonly class ExecutionPlan
         ?array $reviewers = null,
         ?array $requiredReviewers = null,
         ?array $validationPolicy = null,
+        ?array $workspace = null,
     ): self {
         if ($validationPolicy !== null) {
             $profile = $profile->withVerifyRepair();
@@ -154,7 +164,43 @@ final readonly class ExecutionPlan
             $reviewers,
             $requiredReviewers,
             $validationPolicy,
+            $workspace,
         );
+    }
+
+    /** The Run's own worktree when the plan froze an isolated workspace, or null for a Run in the owner checkout. */
+    public function boundWorkspace(): ?string
+    {
+        return $this->workspace['path'] ?? null;
+    }
+
+    /**
+     * A frozen workspace: an absolute worktree path and the one-line prepare commands `enter` runs there once.
+     *
+     * @param array<array-key, mixed> $value
+     * @return Workspace
+     */
+    public static function workspace(array $value): array
+    {
+        $invalid = new InvalidArgumentException('Execution plan workspace must be {"path": <absolute path>, "prepare": <list of one-line commands>}.');
+        if (array_keys($value) !== ['path', 'prepare']) {
+            throw $invalid;
+        }
+        $path = $value['path'];
+        $prepare = $value['prepare'];
+        if (!is_string($path) || !str_starts_with($path, '/') || preg_match('/[\x00-\x1F\x7F]/', $path) === 1
+            || !is_array($prepare) || !array_is_list($prepare)) {
+            throw $invalid;
+        }
+        $commands = [];
+        foreach ($prepare as $command) {
+            if (!is_string($command) || trim($command) === '' || preg_match('/[\x00-\x1F\x7F]/', $command) === 1) {
+                throw $invalid;
+            }
+            $commands[] = $command;
+        }
+
+        return ['path' => $path, 'prepare' => $commands];
     }
 
     /**
@@ -308,6 +354,9 @@ final readonly class ExecutionPlan
         ]) + ($this->validationPolicy === null ? [] : [
             // Written only for a Contract with a pre-review list, so every other plan keeps its pre-#1518 bytes and digest.
             'validation_policy' => $this->validationPolicy,
+        ]) + ($this->workspace === null ? [] : [
+            // Written only for an isolated Run (#1724), so every other plan keeps its bytes and digest.
+            'workspace' => $this->workspace,
         ]);
     }
 

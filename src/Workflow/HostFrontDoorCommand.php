@@ -11,7 +11,9 @@ use RuntimeException;
 use Throwable;
 use voku\AgentKanban\ExternalIssue\ExternalIssueProvider;
 use voku\AgentLoop\AgentLoopVerifier;
+use voku\AgentLoop\Execution\CandidateWorkspaceIdentity;
 use voku\AgentLoop\Execution\ExecutionGateway;
+use voku\AgentLoop\Execution\ExecutionPlanStore;
 use voku\AgentLoop\Execution\ExecutionProfileName;
 use voku\AgentLoop\Execution\ExecutionProfileSelectionStore;
 use voku\AgentLearning\RunLearningDecisionStore;
@@ -131,8 +133,11 @@ final readonly class HostFrontDoorCommand
     {
         try {
             $taskId = new WorkflowTaskId($args[0] ?? '');
-            $workspace = OptionTokens::value(array_slice($args, 1), 'workspace');
+            $workspace = $this->finishWorkspace($taskId->value, array_slice($args, 1));
             if ($workspace === null || ClosedRunRecord::find($this->rootPath, $taskId->value) !== null) {
+                return null;
+            }
+            if ($this->boundRunAcceptedNoCandidate($taskId->value, $workspace)) {
                 return null;
             }
             $this->assertFinishWorkspaceHoldsReviewedCandidate($taskId->value, $workspace);
@@ -334,6 +339,16 @@ final readonly class HostFrontDoorCommand
                 (new BoardArchiveSettlement($this->rootPath))->settle($taskId->value);
             }
             $manifest = (new RunManifestProjector($this->rootPath))->project($taskId->value);
+        } elseif ($this->ownsPreparedRun($manifest)) {
+            // A Run prepared earlier keeps its isolated worktree (#1724): one removed meanwhile is created again.
+            try {
+                (new WorkflowRunPreparer($this->rootPath, $this->recallCompiler))->prepareIsolatedWorkspace($taskId->value);
+            } catch (Throwable $exception) {
+                if ($format !== 'json') {
+                    throw $exception;
+                }
+                $preparationFailure = $exception;
+            }
         }
 
         if ($preparationFailure !== null) {
@@ -405,6 +420,11 @@ final readonly class HostFrontDoorCommand
         if ($preparationResult !== null) {
             $payload['run_transition'] = $preparationResult->transition;
         }
+        // An isolated Run (#1724): every edit and command of this Run belongs in its own worktree.
+        $boundWorkspace = (new ExecutionPlanStore($this->rootPath))->boundWorkspace($taskId->value);
+        if ($boundWorkspace !== null) {
+            $payload['workspace'] = $boundWorkspace;
+        }
         if ($context['interaction']['question'] !== null) {
             $payload['session_question'] = $context['interaction']['question'];
         }
@@ -440,6 +460,9 @@ final readonly class HostFrontDoorCommand
             echo 'Mode: ' . $manifest->mode . "\n";
             echo 'State: ' . $policy->state . "\n";
             echo 'Mutation: ' . ($policy->mutationAllowed ? 'ready' : 'not_ready') . "\n";
+            if ($boundWorkspace !== null) {
+                echo 'Workspace: ' . $boundWorkspace . " (this Run's own worktree: make every edit and run every command for this Run there)\n";
+            }
             $continuation = $preparationResult?->transition === WorkflowRunPreparationResult::CONTINUED
                 ? $preparationResult->run->currentContinuation()
                 : null;
@@ -756,7 +779,7 @@ final readonly class HostFrontDoorCommand
             echo "Reconcile deterministic validation/review evidence, bind explicit judgments, create Learning Findings through their owner, and close when canonical policy permits.\n";
             echo "Finding input or --finding implies findings_recorded and --follow-up-ref implies follow_up_required; --learning-reason is optional context, except that no_durable_learning needs it when the reviews recorded observations.\n";
             echo "--revalidate re-runs the Contract's declared validation for the current implementation after a failure whose cause was not the code (environment, missing tool); without it a failed result is not re-run.\n";
-            echo "--workspace observes the reviewed content in a registered worktree (snapshot, declared validation, close-gate drift) while every record stays in this checkout, so a squash-merged checkout is never switched; it is refused unless that worktree holds exactly the reviewed candidate.\n";
+            echo "--workspace observes the reviewed content in a registered worktree (snapshot, declared validation, close-gate drift) while every record stays in this checkout, so a squash-merged checkout is never switched; it is refused unless that worktree holds exactly the reviewed candidate. An isolated Run (contract.workspace) observes its own worktree when --workspace is omitted.\n";
 
             return 0;
         }
@@ -764,7 +787,7 @@ final readonly class HostFrontDoorCommand
         [$taskId, $tokens, $format, $options] = $this->finishArguments($args);
         // The board wins (#1406): the board and the open Run are brought in step before anything else reads them.
         (new BoardRunSync($this->rootPath))->beforeCommand($taskId->value);
-        $workspace = OptionTokens::value($tokens, 'workspace');
+        $workspace = $this->finishWorkspace($taskId->value, $tokens);
         if ($workspace === null) {
             return $this->finishTask($taskId, $tokens, $format, $options, $showDecisionPresentation);
         }
@@ -775,13 +798,57 @@ final readonly class HostFrontDoorCommand
         }
         // #1487: finish observes the reviewed content in a registered worktree instead of the owner checkout,
         // which keeps its HEAD; every store stays at the owner checkout.
-        $this->assertFinishWorkspaceHoldsReviewedCandidate($taskId->value, $workspace);
+        if (!$this->boundRunAcceptedNoCandidate($taskId->value, $workspace)) {
+            $this->assertFinishWorkspaceHoldsReviewedCandidate($taskId->value, $workspace);
+        }
 
         return ObservedWorkspace::during(
             $this->rootPath,
             $workspace,
             fn (): int => $this->finishTask($taskId, $tokens, $format, $options, $showDecisionPresentation),
         );
+    }
+
+    /**
+     * True when finish observes an isolated Run's own worktree (#1724) for a Run that has accepted no candidate:
+     * a manual profile, or a pipeline before its first submit. There is no reviewed candidate to hold, but the
+     * declared validation and the implementation snapshot still belong to that worktree, never the owner checkout.
+     * finishWorkspace() has already refused a --workspace other than the bound one, so finish's own follow-up
+     * actions, which name the bound worktree, take this path too.
+     */
+    private function boundRunAcceptedNoCandidate(string $taskId, string $workspace): bool
+    {
+        if ((new ExecutionPlanStore($this->rootPath))->boundWorkspace($taskId) === null
+            || (new ExecutionGateway($this->rootPath))->observeCandidateDrift($taskId, $workspace)[0] !== 'none') {
+            return false;
+        }
+        (new CandidateWorkspaceIdentity())->assertSameRepository($this->rootPath, $workspace);
+
+        return true;
+    }
+
+    /**
+     * The workspace finish observes: `--workspace`, or else the worktree an isolated Run is bound to (#1724), which
+     * also refuses any other --workspace so finish sees what the Run built, reviewed and verified.
+     *
+     * @param list<string> $tokens
+     */
+    private function finishWorkspace(string $taskId, array $tokens): ?string
+    {
+        $named = OptionTokens::value($tokens, 'workspace');
+        $bound = (new ExecutionPlanStore($this->rootPath))->boundWorkspace($taskId);
+        if ($bound === null || $named === null) {
+            return $named ?? $bound;
+        }
+        if (realpath($named) === false || realpath($named) !== realpath($bound)) {
+            throw new InvalidArgumentException(sprintf(
+                'WORKSPACE_BOUND: the isolated Run of %s works in %s; omit --workspace or name that worktree.',
+                $taskId,
+                $bound,
+            ));
+        }
+
+        return $named;
     }
 
     private function currentRunIsRetired(string $taskId): bool
@@ -809,6 +876,14 @@ final readonly class HostFrontDoorCommand
             throw new RuntimeException(sprintf(
                 'STALE_CANDIDATE: finish --workspace %s has no reviewed candidate to observe: this Run has accepted no candidate (no execution has started, or its plan has no mutating agent stage); finish without --workspace.',
                 $workspace,
+            ));
+        }
+        if ($kind !== 'unchanged' && (new ExecutionPlanStore($this->rootPath))->boundWorkspace($taskId) !== null) {
+            throw new RuntimeException(sprintf(
+                'STALE_CANDIDATE: the Run worktree %s no longer holds the last accepted candidate (%s); submit the current stage first (agent-loop pipeline stage %s), then finish.',
+                $workspace,
+                $kind,
+                $taskId,
             ));
         }
         if ($kind !== 'unchanged') {
@@ -1278,6 +1353,12 @@ final readonly class HostFrontDoorCommand
         }
 
         return false;
+    }
+
+    /** An open governed Run that enter prepared earlier and that still builds, reviews or validates its candidate. */
+    private function ownsPreparedRun(RunManifest $manifest): bool
+    {
+        return $manifest->mode === 'governed' && !in_array($manifest->state, ['ready_to_close', 'complete', 'retired'], true);
     }
 
     private function needsPreparation(RunManifest $manifest): bool

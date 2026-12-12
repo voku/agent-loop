@@ -305,6 +305,9 @@ final readonly class ExecutionGateway
      */
     public function observeCandidateDrift(string $taskId, ?string $candidateWorkspace = null): array
     {
+        // An isolated Run's candidate lives in its bound worktree (#1724): every reader that names no workspace (close
+        // readiness, `enter`, `pipeline status --all`, repair) compares that worktree, never the untouched owner checkout.
+        $candidateWorkspace ??= (new ExecutionPlanStore($this->rootPath))->boundWorkspace($taskId);
         [$contract, $run, $plan] = $this->current($taskId);
         if (ClosedRunRecord::find($this->rootPath, $taskId)?->run->runId === $run->runId) {
             // A closed Run is frozen (#1237): a later workspace change is neither
@@ -474,11 +477,13 @@ final readonly class ExecutionGateway
     /**
      * Refuses, before anything is recorded, a source repair whose workspace no longer holds the candidate whose verify
      * stopped (#1528): `--repair` authorizes one repair of that exact candidate, not of edits made while the Attention
-     * was pending. `$candidateWorkspace` defaults to the owner checkout; a Run whose candidate lives in a separate
-     * worktree names it.
+     * was pending. `$candidateWorkspace` defaults to an isolated Run's bound worktree, else the owner checkout; a Run
+     * whose candidate lives in another worktree names it.
      */
     public function assertRepairCandidateHolds(string $taskId, ?string $candidateWorkspace = null): void
     {
+        // An isolated Run's candidate lives in its bound worktree (#1724), so `workflow attention --repair` checks it there.
+        $candidateWorkspace ??= (new ExecutionPlanStore($this->rootPath))->boundWorkspace($taskId);
         [$kind, $observed] = $this->observeCandidateDrift($taskId, $candidateWorkspace);
         if ($kind !== 'unchanged') {
             throw new RuntimeException(sprintf(

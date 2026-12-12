@@ -49,6 +49,11 @@ use voku\AgentLoop\Workflow\FocusedTestPathPattern;
  * (`committedRemoteAcceptance()`), so the Contract approval is the human authority for that coverage; verify then takes
  * a trusted CI run of the exact candidate instead of running the acceptance list locally.
  *
+ * `workspace` (`shared` by default, or `isolated`) chooses where a Run works (#1724): `isolated` makes `enter` create one
+ * registered worktree for the Run at the Contract base, outside the owner checkout, and prepare it with
+ * `validation.prepare`. The execution plan freezes it from the file as committed at the base commit
+ * (`committedWorkspace()`), so the Contract approval covers those prepare commands.
+ *
  * @phpstan-import-type RemoteAcceptance from ExecutionPlan
  */
 final readonly class InitContractSettings
@@ -277,6 +282,45 @@ final readonly class InitContractSettings
 
     /** The keys contract.validation accepts; any other key is diagnosed. */
     public const array VALIDATION_KEYS = ['prepare', 'checks', 'pre_review', 'remote_acceptance'];
+
+    public const string WORKSPACE_SHARED = 'shared';
+    public const string WORKSPACE_ISOLATED = 'isolated';
+
+    /**
+     * The `contract.workspace` policy declared in `.agent-loop/init.json` as committed at $commit (#1724): `isolated`
+     * gives each Run its own registered worktree, created by `enter` at the Contract base; `shared` (and an absent key,
+     * an unknown commit or an uncommitted file) keeps the Run in the owner checkout as before. A value that cannot be
+     * read also keeps the Run shared, never guessing isolation nobody approved, and says why in `$warnings`.
+     *
+     * @param list<string> $warnings
+     *
+     * @param-out list<string> $warnings
+     *
+     * @return self::WORKSPACE_SHARED|self::WORKSPACE_ISOLATED
+     */
+    public function committedWorkspace(?string $commit, array &$warnings = []): string
+    {
+        $commit = $commit === null ? null : (GitWorkTree::resolveCommit($this->rootPath, $commit) ?? $commit);
+        $content = $commit === null ? null : GitWorkTree::fileAt($this->rootPath, $commit, ProjectLayout::CONFIG_RELATIVE);
+        if ($content === null) {
+            return self::WORKSPACE_SHARED;
+        }
+        $committedInit = json_decode($content, true);
+        $contract = is_array($committedInit) ? ($committedInit['contract'] ?? []) : [];
+        // A file that is not JSON at all is reported by the readers of the whole file; it declares no isolation.
+        $value = is_array($contract) ? ($contract['workspace'] ?? self::WORKSPACE_SHARED) : null;
+        if ($value === self::WORKSPACE_SHARED || $value === self::WORKSPACE_ISOLATED) {
+            return $value;
+        }
+        $warnings[] = sprintf(
+            '%s in %s at %s must be "shared" or "isolated", so the Run stays in the owner checkout; fix it at the base commit to isolate the Run.',
+            is_array($contract) ? 'contract.workspace' : 'contract (an object holding workspace)',
+            ProjectLayout::CONFIG_RELATIVE,
+            $commit,
+        );
+
+        return self::WORKSPACE_SHARED;
+    }
 
     public const string INTERVIEW_OFF = 'off';
     public const string INTERVIEW_REQUIRED = 'required';

@@ -142,6 +142,9 @@ final readonly class WorkflowHumanDecisionTextRenderer
             if (is_string($remoteError) && trim($remoteError) !== '') {
                 $lines[] = ($german ? 'Remote-Abnahme: ' : 'Remote acceptance: ') . InitConfigLoader::oneLine($remoteError);
             }
+            $workspace = $card->subject['workspace'] ?? null;
+            $workspaceError = $card->subject['workspace_error'] ?? null;
+            $this->appendWorkspace($lines, is_array($workspace) ? $workspace : null, is_string($workspaceError) ? $workspaceError : null, $german);
         }
         $lines[] = $german ? 'Nachweis:' : 'Proof:';
         $validation = $card->proof['validation'];
@@ -383,6 +386,28 @@ final readonly class WorkflowHumanDecisionTextRenderer
         }
         if (array_key_exists('remote_acceptance', $policy)) {
             $this->appendRemoteAcceptance($lines, $policy, $commands('acceptance'), $german);
+        }
+    }
+
+    /**
+     * The isolated Run's worktree and the prepare commands `enter` runs there (#1724), or why the Run stays shared.
+     *
+     * @param list<string> $lines
+     * @param array<array-key, mixed>|null $workspace the card's `workspace`
+     */
+    private function appendWorkspace(array &$lines, ?array $workspace, ?string $error, bool $german): void
+    {
+        if ($error !== null && trim($error) !== '') {
+            $lines[] = ($german ? 'Arbeitsbereich: ' : 'Workspace: ') . InitConfigLoader::oneLine($error);
+        }
+        if ($workspace === null || !is_string($workspace['location'] ?? null)) {
+            return;
+        }
+        $lines[] = ($german ? 'Arbeitsbereich: eigener Worktree des Runs: ' : "Workspace: the Run's own worktree: ") . InitConfigLoader::oneLine($workspace['location']);
+        $prepare = is_array($workspace['prepare'] ?? null) ? array_filter($workspace['prepare'], is_string(...)) : [];
+        $lines[] = '  ' . ($german ? 'enter führt dort einmal aus:' : 'enter runs there once:') . ($prepare === [] ? ($german ? ' nichts' : ' nothing') : '');
+        foreach ($prepare as $command) {
+            $lines[] = '    - ' . InitConfigLoader::oneLine($command);
         }
     }
 
