@@ -1,5 +1,9 @@
 ## [Unreleased]
 
+### Changed
+
+- `agent-loop edit refactor --help` states the limit of its Contract gate: the gate reads only `--task` and does not check whether the files a local label changes belong to a governed task. A probe reproduced that an unapproved governed task's rename is refused under its task id and applied under a local label (see `docs/dogfood/2026-12-12-standalone-consumer-handover-v2.md`). Behaviour is unchanged; whether the facade should check scope overlap is an open owner decision (#1483, #1699).
+
 ## [0.21.34] - 2026-12-12
 
 ### Changed
