@@ -16,6 +16,12 @@ The project setting `interaction.human_explanations` in `.agent-loop/init.json` 
 
 `--template` prints the current value under `_policy`.
 
+For `ask`, offer the explanation when a human decision is pending in an interactive session; an unattended session skips it. `always` requests one in both cases. `never` skips it unless the developer explicitly requests one. The agent must create the explanation and invoke `workflow explain`: the setting itself does not generate a document or page.
+
+`interaction.decision_presentation` is a separate preference for the agent-ui Contract approval view. Setting it to `html` does not generate this standalone explanation. The standalone page requires neither agent-ui nor a server.
+
+After upgrading an existing installation, run `agent-loop init install-assets --agent=codex` (substitute your host for `codex`) to refresh the workflow skill and managed instructions. Check that the managed section of `AGENTS.md` directs the agent to `agent-loop-workflow` before presenting a decision. Start a fresh session so the host loads the updated instructions.
+
 ## Steps
 
 ```bash
@@ -33,7 +39,9 @@ agent-loop workflow explain <task-id> --from explanation.json --format json     
 agent-loop workflow explain <task-id> --from explanation.json --save
 ```
 
-HTML is written to `.agent-loop/explanations/<task-id>/<hash>.html`; the command prints the path and a `file://` URL. The page needs no network and no server. Options:
+HTML is written to `.agent-loop/explanations/<task-id>/<hash>.html`; the command prints the path and a `file://` URL. The page needs no network and no server.
+
+The file URL names a file on the machine that ran the command. In a remote environment, use the host's supported file or preview mechanism to give the developer a usable link; if that is unavailable, state the path and present the terminal view and authoritative decision card. Do not claim a link works without checking the host's delivery mechanism.
 
 - `--from -` reads the document from standard input.
 - `--save` keeps the document as the task's current explanation (see [Saved explanations](#saved-explanations-for-hosts)). It still presents the document in the chosen format; HTML and text print `[OK] workflow explain: saved <path> ...` first, JSON adds `"saved": "<path>"`.

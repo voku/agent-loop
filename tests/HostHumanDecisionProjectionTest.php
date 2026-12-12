@@ -102,6 +102,50 @@ final class HostHumanDecisionProjectionTest extends TestCase
         self::assertStringContainsString('blind-spot-analysis {"mode":"before-implementation"}', $text['stdout']);
     }
 
+    public function testDecisionExplanationCanBeRenderedFromTheHostFrontDoorWithoutApproving(): void
+    {
+        $this->writeConfig(['interaction' => ['human_explanations' => 'always']]);
+        (new TaskContractStore($this->root))->create(
+            taskId: 'VISUAL-1',
+            goal: 'Choose a bounded change.',
+            scope: ['src/Workflow'],
+            nonGoals: [],
+            validation: ['composer ci'],
+            plannedBy: 'codex',
+        );
+
+        $before = $this->json($this->runBinary(['enter', 'VISUAL-1', '--format=json'])['stdout']);
+        self::assertSame('decision_required', $before['next_action_kind']);
+        self::assertSame('always', $before['context']['interaction']['human_explanations']);
+        $template = $this->json($this->runBinary(['workflow', 'explain', 'VISUAL-1', '--template'])['stdout']);
+        self::assertSame('always', $template['_policy']['human_explanations']);
+        self::assertSame('contract_approval', $template['decision']['type']);
+
+        $template['title'] = 'Proposed change';
+        $template['blocks'] = [[
+            'kind' => 'diagram',
+            'title' => 'Decision',
+            'mermaid' => "flowchart LR\n  a[Proposed] --> b[Review]",
+            'evidence' => ['contract revision 1'],
+        ]];
+        $file = $this->root . '/explanation.json';
+        file_put_contents($file, json_encode($template, JSON_THROW_ON_ERROR));
+
+        $html = $this->runBinary(['workflow', 'explain', 'VISUAL-1', '--from', $file, '--save']);
+        self::assertSame(0, $html['exit'], $html['stderr']);
+        self::assertStringContainsString('workflow explain: current', $html['stdout']);
+        self::assertMatchesRegularExpression('#open: file://.*\.html#', $html['stdout']);
+        self::assertFileExists($this->root . '/.agent-loop/explanations/VISUAL-1/current.json');
+
+        $text = $this->runBinary(['workflow', 'explain', 'VISUAL-1', '--from', $file, '--format', 'text', '--diagrams', 'text']);
+        self::assertSame(0, $text['exit'], $text['stderr']);
+        self::assertStringContainsString('Proposed', $text['stdout']);
+        self::assertStringContainsString('Review', $text['stdout']);
+        $after = $this->json($this->runBinary(['enter', 'VISUAL-1', '--format=json'])['stdout']);
+        self::assertSame('decision_required', $after['next_action_kind']);
+        self::assertSame($before['human_decision']['subject'], $after['human_decision']['subject']);
+    }
+
     public function testEnterTextShowsOptionsAndConfiguredGermanDecisionLabels(): void
     {
         if (!mkdir($this->root . '/.agent-loop', 0o775, true) && !is_dir($this->root . '/.agent-loop')) {

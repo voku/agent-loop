@@ -95,6 +95,9 @@ final class InitSyncInstructionsCommandTest extends TestCase
         self::assertStringContainsString('agent-loop workflow router', $router);
         self::assertStringContainsString('agent-loop enter <task-id>', $router);
         self::assertStringContainsString('agent-loop finish <task-id>', $router);
+        self::assertStringContainsString('Before presenting a `decision_required` choice', $router);
+        self::assertStringContainsString('read the installed `agent-loop-workflow` skill', $router);
+        self::assertStringContainsString('interaction.human_explanations', $router);
         self::assertStringContainsString('[OK] sync instructions: updated AGENTS.md.', $output);
     }
 
