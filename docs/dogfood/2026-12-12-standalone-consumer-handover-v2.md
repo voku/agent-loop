@@ -4,7 +4,8 @@ Refs #1699, #1709, #1483, #1484, voku/agent-edit#91, voku/agent-edit#94, voku/ag
 
 **What this is.** Executed evidence for the seven tasks of the "Standalone Consumer Handover v2", not a plan. The handover itself was a source inspection; everything below was run. Raw material that is not in a repository is named with its digest or reproduced inline.
 
-**Setup common to all runs**
+## Setup common to all runs
+
 - Published packages from Packagist: agent-edit 0.8.4 (`b80116ef5174`), agent-map 0.26.5 (`0ecccf59122f`), agent-graph 0.3.3; PHP 8.3.6; PHPStan 2.4.0.
 - One cloud container. Its proxy refuses PHPStan's dist archive, so PHPStan was installed from a clone of its 2.4.0 tag through a Composer path repository. The packages under test were not affected.
 - Host runs used headless Claude Code 2.1.346 (`claude -p`, model `claude-fable-5-2`), tools `Bash Read Edit Write Glob Grep`, no web access. The Bash sandbox of `tools/learning-effect/run-arm.sh` (bwrap) was not available, so these runs had network access from Bash; no run used it.
@@ -41,6 +42,7 @@ Refs #1699, #1709, #1483, #1484, voku/agent-edit#91, voku/agent-edit#94, voku/ag
 The same script passes against the branch head installed as a package (`--candidate=.`); CI now runs that.
 
 **Gaps a fresh reader hit, fixed in agent-edit:**
+
 1. The text output of a real Map-plan `apply` named no next step (JSON had `next_action`). It now prints `- next: refresh the Map, then verify --bundle=<bundle>`. The first line is unchanged because Loop parses it.
 2. `agent-edit instructions` never said that `--task` is only a receipt label. Rule 3 now says no ticket, task or workflow state is needed.
 
@@ -79,6 +81,7 @@ vendor/bin/agent-map build --root=. --paths=src/Edit --phpstan-config=phpstan.ne
 | Structural negative control | every `callers`/`callees` query: no relations, `call_edges: false`, reason `structural_only` |
 
 **Defects, both fixed on agent-map branch `ccr-2fb1d582-cp18zh`** (full suite 830 tests green, PHPStan clean):
+
 - **D-1** `callers 'X::__construct'` answered "No matches" for a constructor with three real `new` sites, because `new` is stored as `instantiates -> class`. It now lists instantiations of the class and of subclasses that inherit the constructor.
 - **D-2** With a project config, NEON merges the project's own `paths` into the analysis, and the map kept facts from files it does not index. The `src/Edit` map held 104,739 such relations (even the `src,tests` build held 1,041 from `tools/` and `phpstan/`). Those files have no source hash, so `stale` could not report them. They are now dropped; types from them still resolve. `src/Edit`: 106,051 → 1,312 relations.
 
@@ -124,7 +127,8 @@ Probe: `build/evidence/v2-04/probes/relabel-probe.php` (ignored by Git), agent-l
 
 After the relabelled apply, GOV-1 is still `pending_approval`, no bundle exists under its id, and the only trace is `.agent-loop/edit/local-relabel/execution.json` (`task_id: local-relabel`).
 
-**What enforces what**
+### What enforces what
+
 - *Technical plan validation* (agent-edit): source hashes, byte ranges, blockers, staleness. Enforced on every route, including standalone. It says nothing about who may change the file.
 - *Contract gate* (`ExecutionContractStore::assertReadyForMutation`, injected by `RefactorEditCommand`): enforced only when the supplied `--task` names a task that has a Contract. Any other label returns `not_applicable` and passes. It does not look at the files.
 - *Mutation lock*: applies to every `edit refactor` run, governed or local. Unchanged.
@@ -134,10 +138,12 @@ After the relabelled apply, GOV-1 is still `pending_approval`, no bundle exists 
 So the facade is not a mutation boundary; it is a gate on one entry point, keyed on a caller-supplied string. That is the same shape as #1483.
 
 **Changes made (agent-loop branch `ccr-2fb1d582-cp18zh`)**
+
 - `edit refactor --help` now states that the gate reads only `--task` and does not check file ownership.
 - New regression test: an unrelated pending governed task does not block a local label (the #1709 behaviour that a future fix must keep).
 
 **Owner decision needed (not implemented).** Whether the facade should refuse a local label whose plan touches files inside the declared scope of a Contract that is not ready:
+
 - *Keep as is.* Cost: the reproduced relabelling stays possible; the rule stays agent-facing text.
 - *Refuse on scope overlap with a not-ready Contract.* Closes the relabel through the facade only. Cost: a pending Contract with a broad scope (`src/`) blocks direct local refactors again, the friction #1709 removed; standalone agent-edit and native edits stay outside it.
 - *Record, do not block.* The local receipt names overlapping governed tasks so `finish`/review can show it. Cost: a new evidence field and a reader for it.
@@ -184,6 +190,7 @@ Full record: `evals/code-review-security/standalone-consumption-funnel.md` in ag
 ## V2-07: targeted effectiveness experiments
 
 Not run. It needs the maintainer decision recorded under D10 (#1484) and agent-map#242. What this round adds for that decision:
+
 - The semantic prerequisite now holds in one real consumer, with the scope leak fixed.
 - Two more native-ceiling results (a 247-edit interface rename, a 9-defect security review). Task families at this difficulty should not be repeated.
 - The cheapest informative next run is the #242 design on agent-loop itself: frozen caller sets for interface dispatch and inherited constructors, native vs Map-assisted, with the 24 s cold build reported separately.
