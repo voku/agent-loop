@@ -14,6 +14,7 @@ use voku\AgentLoop\Run\CanonicalJson;
 use voku\AgentLoop\Run\ClosedRunRecord;
 use voku\AgentLoop\Run\GovernedRun;
 use voku\AgentLoop\Run\GovernedRunStore;
+use voku\AgentLoop\Run\RunRetirementStore;
 use voku\AgentLoop\Workflow\TaskContract;
 use voku\AgentLoop\Workflow\TaskContractStore;
 
@@ -208,8 +209,12 @@ final readonly class ExecutionPlanStore
             return null;
         }
         $run = (new GovernedRunStore($this->rootPath))->find($taskId);
+        // A retired Run is terminal like a closed one: it no longer claims its worktree.
+        if ($run === null || !$plan->isBoundToRun($run) || (new RunRetirementStore($this->rootPath))->findForRun($run) !== null) {
+            return null;
+        }
 
-        return $run !== null && $plan->isBoundToRun($run) ? $bound : null;
+        return $bound;
     }
 
     public function load(string $taskId): ExecutionPlan

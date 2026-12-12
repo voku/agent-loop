@@ -9,6 +9,7 @@ use PHPUnit\Framework\TestCase;
 use RecursiveDirectoryIterator;
 use RecursiveIteratorIterator;
 use voku\AgentLoop\Workflow\TaskContractStore;
+use voku\AgentLoop\Workflow\WorkflowContextCommand;
 use voku\AgentLoop\Workflow\WorkflowPromptEnvelope;
 use voku\AgentLoop\Workflow\WorkflowPromptService;
 use voku\AgentSession\SessionStore;
@@ -128,6 +129,53 @@ final class WorkflowPromptServiceTest extends TestCase
         self::assertNotSame($first->digest, $second->digest);
         self::assertSame($second->continuityAnchor, $second->toArray()['continuity_anchor']);
         self::assertSame($second->goal, $second->toArray()['goal']);
+    }
+
+    public function testResumeComparesToNamedApprovalWithoutReplayingOldCommands(): void
+    {
+        $store = new TaskContractStore($this->root);
+        $service = new WorkflowPromptService($this->root);
+        $context = new WorkflowContextCommand($this->root);
+        $store->create('ABC-123', 'Initial goal', ['src'], [], ['obsolete-check'], 'planner');
+        $store->approve('ABC-123', 'developer', 1);
+        self::assertStringNotContainsString('Contract r1', $service->continueTask('ABC-123')->content);
+        $store->revise('ABC-123', 'Draft', ['src', 'tests'], [], ['new-check'], 'planner');
+        $draft = $service->continueTask('ABC-123');
+        self::assertNull($draft->goal);
+        self::assertStringNotContainsString('approved r2', $draft->content);
+        self::assertStringContainsString('Unapproved scope', implode("\n", $context->build('ABC-123', 200, 20000)['lines']));
+
+        $store->revise('ABC-123', 'Final goal', ['src', 'tests'], [], ['new-check'], 'planner');
+        $store->approve('ABC-123', 'developer', 3);
+        $resume = $service->continueTask('ABC-123');
+        $summary = 'Contract r1 (last named approval) -> approved r3. Changed: goal, scope (+1 -0), validation (+1 -1).';
+        self::assertStringContainsString($summary, $resume->content);
+        self::assertStringNotContainsString('obsolete-check', $resume->content);
+        self::assertSame('Final goal', $resume->goal);
+        self::assertSame($resume->digest, $service->continueTask('ABC-123')->digest);
+        $full = $context->build('ABC-123', 200, 20000);
+        self::assertContains($summary, $full['lines']);
+        $tight = $context->build('ABC-123', count($full['lines']) - 1, 20000);
+        self::assertSame(array_slice($full['lines'], 0, -2), $tight['lines']);
+        self::assertSame($full['omitted'], $tight['omitted']);
+    }
+
+    public function testMissingHistoryDoesNotChangeTheCanonicalAction(): void
+    {
+        $store = new TaskContractStore($this->root);
+        $service = new WorkflowPromptService($this->root);
+        $store->create('ABC-123', 'Initial draft', ['src'], [], ['php -v'], 'planner');
+        $store->revise('ABC-123', 'Ready', ['src'], [], ['php -v'], 'planner');
+        $store->approve('ABC-123', 'developer', 2);
+        $before = $service->continueTask('ABC-123');
+        self::assertStringContainsString('r1 (unapproved draft) -> approved r2', $before->content);
+        $archive = $store->supersededRevisions('ABC-123');
+        self::assertTrue(unlink($archive[0]->path));
+        $after = $service->continueTask('ABC-123');
+        self::assertStringContainsString('Contract comparison unavailable', $after->content);
+        self::assertSame($before->nextAction, $after->nextAction);
+        self::assertSame($before->mutationAllowed, $after->mutationAllowed);
+        self::assertSame($before->goal, $after->goal);
     }
 
     public function testEnvelopePublishesTypedContractAndRecallLineage(): void

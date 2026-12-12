@@ -411,7 +411,9 @@ that is not a registered worktree of the repository and a worktree that does not
 hold exactly the reviewed candidate; on a Run that is already closed it reports
 the closed Run, as plain `finish` does. Nothing stores that workspace, except for an
 isolated Run (`contract.workspace: "isolated"`, #1724), whose plan binds the worktree
-`enter` created: there `finish` observes it without `--workspace`. A fresh
+`enter` created: there `finish` observes it without `--workspace`, and once the
+Run is closed it names that worktree as the place of the reviewed change
+(`isolated_workspace`). A fresh
 worktree has no installed dependencies, so validation that runs there needs them
 installed first. Remove the worktree only after the last `finish` step: until
 then every step observes the content there.
