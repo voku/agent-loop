@@ -24,6 +24,9 @@
     "validated_conclusion": "In current agent-loop, LearningNote precedents are not shown before Contract approval; the #1716 acceptance (the coupled file shown before approval, traced to a Learning signal) is not met by delivery timing alone, independent of note content. This run cannot measure causal benefit because the planner was contaminated.",
     "confidence": "high",
     "validation_status": "validated",
-    "status": "validated",
-    "sensitivity": "internal"
+    "status": "superseded",
+    "sensitivity": "internal",
+    "status_reason": "Wrong conclusion: workflow plan JSON does list the note in learning_precedents before approval; only the approval card omits it. Superseded by finding.2026-12-12.a6fb7f.",
+    "status_changed_by": "claude",
+    "status_changed_at": "2026-12-12T20:32:11+00:00"
 }
