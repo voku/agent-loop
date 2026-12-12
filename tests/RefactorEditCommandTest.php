@@ -216,6 +216,50 @@ PHP);
         self::assertSame(TaskContract::CANDIDATE, (new TaskContractStore($this->root))->load('GOVERNED-ELSEWHERE')->status, 'the governed task is untouched');
     }
 
+    public function testALocalLabelTouchingAnUnapprovedGovernedTaskAppliesAndRecordsTheOverlap(): void
+    {
+        // #1483 decision: Loop records the overlap and does not block; the label still only names the bundle.
+        (new TaskContractStore($this->root))->create('GOV-1', 'Rename the service method.', ['src'], [], ['composer ci'], 'lars');
+
+        ob_start();
+        $dry = (new RefactorEditCommand($this->root))->run([$this->planPath, '--task=local-relabel', '--map-index=' . $this->mapPath, '--dry-run']);
+        $dryOutput = (string) ob_get_clean();
+        self::assertSame(0, $dry, $dryOutput);
+        self::assertStringContainsString('- governed overlap (would touch): GOV-1 (contract candidate): src/Service.php', $dryOutput);
+
+        ob_start();
+        $exit = (new RefactorEditCommand($this->root))->run([$this->planPath, '--task=local-relabel', '--map-index=' . $this->mapPath]);
+        $output = (string) ob_get_clean();
+
+        self::assertSame(0, $exit, $output);
+        self::assertStringStartsWith('Refactor execution bundle prepared: ', $output, 'hosts parse the first line');
+        self::assertStringContainsString('function newName()', (string) file_get_contents($this->root . '/src/Service.php'));
+        self::assertStringContainsString('- governed overlap: GOV-1 (contract candidate): src/Service.php', $output);
+        $recorded = json_decode((string) file_get_contents($this->root . '/.agent-loop/edit/local-relabel/governed-overlap.json'), true, flags: JSON_THROW_ON_ERROR);
+        self::assertSame('local-relabel', $recorded['label']);
+        self::assertFalse($recorded['enforced']);
+        self::assertSame([['task_id' => 'GOV-1', 'contract_status' => 'candidate', 'contract_revision' => 1, 'paths' => ['src/Service.php']]], $recorded['overlaps']);
+
+        (new IndexWriter())->write(CachedAgentMapBuilder::build($this->root, ['src'], []), $this->mapPath);
+        ob_start();
+        (new RefactorVerifyDispatchCommand($this->root))->run(['--bundle=.agent-loop/edit/local-relabel', '--map-index=' . $this->mapPath]);
+        $verify = (string) ob_get_clean();
+        self::assertStringContainsString('- governed overlap recorded at apply: GOV-1 (contract candidate): src/Service.php (not enforced)', $verify);
+    }
+
+    public function testAGovernedTaskWhoseScopeTheRefactorDoesNotTouchIsNotRecorded(): void
+    {
+        (new TaskContractStore($this->root))->create('GOV-2', 'Harden the docs.', ['docs', 'src/Other.php'], [], ['composer ci'], 'lars');
+
+        ob_start();
+        $exit = (new RefactorEditCommand($this->root))->run([$this->planPath, '--task=local-rename', '--map-index=' . $this->mapPath]);
+        $output = (string) ob_get_clean();
+
+        self::assertSame(0, $exit, $output);
+        self::assertStringNotContainsString('governed overlap', $output);
+        self::assertFileDoesNotExist($this->root . '/.agent-loop/edit/local-rename/governed-overlap.json');
+    }
+
     /** @return iterable<string, array{0: ?string, 1: list<string>, 2: string}> */
     public static function bundleLocations(): iterable
     {

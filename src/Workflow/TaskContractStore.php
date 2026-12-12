@@ -1142,6 +1142,24 @@ final class TaskContractStore
         return $this->decode($contents, $path, $taskId);
     }
 
+    /**
+     * The ids of every task that has a current Contract, sorted. Callers that need the Contracts themselves read each
+     * with find(), so a damaged artifact surfaces as that call's error instead of being skipped here.
+     *
+     * @return list<string>
+     */
+    public function taskIds(): array
+    {
+        $paths = glob((new ProjectLayout($this->rootPath))->contractsRoot() . '/*/contract.json');
+        if ($paths === false) {
+            return [];
+        }
+        $ids = array_map(static fn (string $path): string => basename(dirname($path)), $paths);
+        sort($ids);
+
+        return $ids;
+    }
+
     public function load(string $taskId): TaskContract
     {
         return $this->find($taskId) ?? throw new RuntimeException('No Contract exists for task ' . $taskId . '.');
