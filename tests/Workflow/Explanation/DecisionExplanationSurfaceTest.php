@@ -9,6 +9,11 @@ use RecursiveDirectoryIterator;
 use RecursiveIteratorIterator;
 use RuntimeException;
 use voku\AgentLoop\ProjectLayout;
+use voku\AgentLoop\Workflow\DecisionHistory;
+use voku\AgentLoop\Workflow\DecisionTrace;
+use voku\AgentLoop\Workflow\ProcessReviewCommand;
+use voku\AgentLoop\Workflow\TaskContract;
+use voku\AgentLoop\Workflow\WorkflowHistoryCommand;
 use voku\AgentLoop\Workflow\Explanation\DecisionBinding;
 use voku\AgentLoop\Workflow\Explanation\DecisionExplanationSurface;
 use voku\AgentLoop\Workflow\Explanation\WorkflowExplainCommand;
@@ -39,6 +44,92 @@ final class DecisionExplanationSurfaceTest extends TestCase
             $item->isDir() ? rmdir($item->getPathname()) : unlink($item->getPathname());
         }
         rmdir($this->root);
+    }
+
+    public function testDisplayedVersionSurvivesReplacementAndApprovalReplay(): void
+    {
+        $file = $this->explanation($this->boundDecision());
+        [, $out] = $this->explain(['EXPLAIN-1', '--from', $file, '--save', '--format', 'text']);
+        $surface = DecisionExplanationSurface::forTask($this->root, 'EXPLAIN-1');
+        self::assertNotNull($surface);
+        $a = $surface->explanation->digest();
+        self::assertStringContainsString('--explanation ' . $a, $out);
+        file_put_contents($file, str_replace('Copy or share?', 'Replacement', (string) file_get_contents($file)));
+        $this->explain(['EXPLAIN-1', '--from', $file, '--save']);
+        $current = DecisionExplanationSurface::forTask($this->root, 'EXPLAIN-1');
+        self::assertNotNull($current);
+        self::assertSame('Replacement', $current->explanation->title);
+        self::assertSame('Copy or share?', DecisionExplanationSurface::forTask($this->root, 'EXPLAIN-1', $a)?->explanation->title);
+        $service = new \voku\AgentLoop\Workflow\WorkflowHumanDecisionService($this->root);
+        $service->approveContract('EXPLAIN-1', 'developer', 1, explanation: $a);
+        $service->approveContract('EXPLAIN-1', 'developer', 1, explanation: $current->explanation->digest());
+        self::assertSame($a, (new TaskContractStore($this->root))->load('EXPLAIN-1')->explanationDigest);
+    }
+
+    public function testHistorySurvivesCorruptEvidenceAndShowsRevisions(): void
+    {
+        $file = $this->explanation($this->boundDecision());
+        $this->explain(['EXPLAIN-1', '--from', $file, '--save']);
+        $surface = DecisionExplanationSurface::forTask($this->root, 'EXPLAIN-1');
+        self::assertNotNull($surface);
+        $digest = $surface->explanation->digest();
+        $store = new TaskContractStore($this->root);
+        $store->reject('EXPLAIN-1', 'developer', 1, 'Change <scope>', kind: TaskContract::CHANGE_REQUEST, explanation: $digest);
+        $store->revise('EXPLAIN-1', 'Revised <goal>', ['src/Init', 'tests'], [], ['composer test'], 'planner');
+        $store->approve('EXPLAIN-1', 'developer', 2, explanation: $digest);
+        $history = new DecisionHistory($this->root);
+        $rows = $history->revisions('EXPLAIN-1');
+        self::assertSame(['associated', 'unverified'], array_column($rows, 'association'));
+        self::assertSame(['change_request', 'approved'], array_column($rows, 'outcome'));
+        self::assertSame(['tests'], $rows[1]['delta']['scope']['added']);
+        self::assertNull($rows[1]['reason']);
+        $command = new WorkflowHistoryCommand($this->root);
+        ob_start();
+        $exit = $command->run(['EXPLAIN-1', '--format', 'html']);
+        $html = (string) ob_get_clean();
+        self::assertSame(0, $exit);
+        self::assertStringContainsString('Change &lt;scope&gt;', $html);
+        self::assertStringNotContainsString('<goal>', $html);
+        ob_start();
+        $command->run(['EXPLAIN-1', '--format', 'bundle']);
+        $bundle = (string) ob_get_clean();
+        self::assertStringNotContainsString('developer', $bundle);
+        self::assertStringNotContainsString('Change <scope>', $bundle);
+        file_put_contents($file, $bundle);
+        ob_start();
+        $result = $command->run(['--verify', $file]);
+        ob_end_clean();
+        self::assertSame(0, $result);
+        file_put_contents($file, str_replace('approved', 'other', $bundle));
+        self::assertSame(1, $command->run(['--verify', $file]));
+        $path = (new ProjectLayout($this->root))->explanationArchivePath('EXPLAIN-1', $digest);
+        file_put_contents($path, '{');
+        self::assertSame('unavailable', $history->revisions('EXPLAIN-1')[0]['association']);
+        self::assertSame('approved', $store->load('EXPLAIN-1')->status);
+    }
+
+    public function testMissingReferenceDoesNotBlockLegacyOutcome(): void
+    {
+        $store = new TaskContractStore($this->root);
+        $approved = $store->approve('EXPLAIN-1', 'developer', 1, explanation: '../../invalid');
+        self::assertNull($approved->explanationDigest);
+        self::assertSame(TaskContract::APPROVED, $approved->status);
+        self::assertStringContainsString('EXPLAIN-1 r1', (new DecisionTrace($this->root))->lookup('--file', 'src/Init/Test.php'));
+    }
+
+    public function testProcessReviewCountsOnlyExactStageRepeatsAndExcludesCarriedApprovals(): void
+    {
+        $stage = ['stage' => 'verify', 'outcome' => 'pass', 'candidate' => 'a'];
+        $counts = ProcessReviewCommand::summarize([
+            ['outcome' => 'approved', 'association' => 'unverified', 'delta' => null, 'execution' => null],
+            ['outcome' => 'carried', 'delta' => ['scope' => ['added' => ['tests']]], 'execution' => [
+                'stages' => [$stage, $stage, ['candidate' => 'b'] + $stage, ['stage' => 'pre-review-validation'] + $stage],
+            ]],
+        ]);
+        self::assertSame(1, $counts['revisions_adding_scope_entries']);
+        self::assertSame(1, $counts['recorded_contract_decisions']);
+        self::assertSame(0, $counts['decisions_with_available_explanation']);
+        self::assertSame(1, $counts['current_run_same_stage_candidate_validation_repeats']);
     }
 
     public function testNothingSavedMeansNoSurface(): void

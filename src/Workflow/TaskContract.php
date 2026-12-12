@@ -104,6 +104,7 @@ final readonly class TaskContract
          * @var list<string>
          */
         public array $surfaces = [],
+        public ?string $explanationDigest = null,
     ) {
     }
 
@@ -278,6 +279,7 @@ final readonly class TaskContract
             'updated_at' => $this->updatedAt,
         ] + ($this->rejectionKind === null ? [] : ['rejection_kind' => $this->rejectionKind])
             + WorkflowActorAttribution::recorderFields($this->recordedBy)
+            + ($this->explanationDigest === null ? [] : ['explanation_digest' => $this->explanationDigest])
             + ($this->approvalCarriedFromRevision === null ? [] : [
                 'approval_carried_from_revision' => $this->approvalCarriedFromRevision,
                 'scope_extension' => $this->scopeExtension,

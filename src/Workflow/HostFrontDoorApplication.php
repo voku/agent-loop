@@ -205,6 +205,20 @@ final readonly class HostFrontDoorApplication
                 $blockers,
             );
             if ($decision !== null) {
+                if (($decision['type'] ?? null) === 'contract_approval') {
+                    try {
+                        $document = (new Explanation\DecisionExplanationStore($this->rootPath))->find($taskId);
+                        if ($document !== null) {
+                            $binding = Explanation\DecisionBinding::resolve($document->decision, $decision);
+                            if ($binding->isCurrent()) {
+                                $decision = $binding->withReference($document->digest())->pending ?? $decision;
+                                $decision['explanation_digest'] = $document->digest();
+                            }
+                        }
+                    } catch (\Throwable) {
+                        // An optional explanation never gates the decision.
+                    }
+                }
                 $payload['human_decision'] = $decision;
             }
         }

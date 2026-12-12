@@ -41,7 +41,7 @@ final readonly class WorkflowApproveCommand
             $profileChoice = null;
             $wasAlreadyApproved = $contract->status === TaskContract::APPROVED;
             $contract = (new WorkflowHumanDecisionService($this->rootPath))
-                ->approveContract($taskId->value, $options['by'], $options['revision'], $options['head'], $options['recordedBy']);
+                ->approveContract($taskId->value, $options['by'], $options['revision'], $options['head'], $options['recordedBy'], $options['explanation']);
             if (!$wasAlreadyApproved) {
                 // Approval records authority and nothing else. Map discovery is
                 // deterministic preparation, so `enter` reconciles it rather
@@ -183,7 +183,7 @@ final readonly class WorkflowApproveCommand
 
     /**
      * @param list<string> $tokens
-     * @return array{by: string, format: string, revision: int, head: ?string, recordedBy: ?string}
+     * @return array{by: string, format: string, revision: int, head: ?string, recordedBy: ?string, explanation: ?string}
      */
     private function parse(array $tokens): array
     {
@@ -191,6 +191,7 @@ final readonly class WorkflowApproveCommand
         $revision = null;
         $head = null;
         $recordedBy = null;
+        $explanation = null;
         $format = 'text';
         for ($index = 0, $count = count($tokens); $index < $count; ++$index) {
             $token = $tokens[$index];
@@ -227,6 +228,10 @@ final readonly class WorkflowApproveCommand
                 $head = $tokens[++$index];
                 continue;
             }
+            if ($token === '--explanation' && isset($tokens[$index + 1]) && !str_starts_with($tokens[$index + 1], '--')) {
+                $explanation = $tokens[++$index];
+                continue;
+            }
             if ($token !== '--by' && $token !== '--recorded-by') {
                 throw new InvalidArgumentException('Unknown option: ' . $token);
             }
@@ -250,6 +255,6 @@ final readonly class WorkflowApproveCommand
             throw new InvalidArgumentException('--revision is required; re-read the current Contract revision before approving.');
         }
 
-        return ['by' => $by, 'format' => $format, 'revision' => $revision, 'head' => $head, 'recordedBy' => $recordedBy];
+        return ['by' => $by, 'format' => $format, 'revision' => $revision, 'head' => $head, 'recordedBy' => $recordedBy, 'explanation' => $explanation];
     }
 }

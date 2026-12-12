@@ -126,7 +126,7 @@ final readonly class WorkflowHumanDecisionService
      * revision or HEAD and a different recorder. `workflow approve` is a thin
      * adapter over this method.
      */
-    public function approveContract(string $taskId, string $approvedBy, int $expectedRevision, ?string $expectedHead = null, ?string $recordedBy = null): TaskContract
+    public function approveContract(string $taskId, string $approvedBy, int $expectedRevision, ?string $expectedHead = null, ?string $recordedBy = null, ?string $explanation = null): TaskContract
     {
         $task = new WorkflowTaskId($taskId);
         $contracts = new TaskContractStore($this->rootPath);
@@ -145,7 +145,7 @@ final readonly class WorkflowHumanDecisionService
             });
         }
 
-        return $contracts->approve($task->value, $approvedBy, $expectedRevision, $expectedHead, $recordedBy);
+        return $contracts->approve($task->value, $approvedBy, $expectedRevision, $expectedHead, $recordedBy, $explanation);
     }
 
     /**
@@ -205,9 +205,9 @@ final readonly class WorkflowHumanDecisionService
         }
     }
 
-    public function rejectContract(string $taskId, string $rejectedBy, int $expectedRevision, string $reason, ?string $expectedHead = null, ?string $recordedBy = null): TaskContract
+    public function rejectContract(string $taskId, string $rejectedBy, int $expectedRevision, string $reason, ?string $expectedHead = null, ?string $recordedBy = null, ?string $explanation = null): TaskContract
     {
-        return $this->endCandidateRevision(TaskContract::REJECTION, $taskId, $rejectedBy, $expectedRevision, $reason, $expectedHead, $recordedBy);
+        return $this->endCandidateRevision(TaskContract::REJECTION, $taskId, $rejectedBy, $expectedRevision, $reason, $expectedHead, $recordedBy, $explanation);
     }
 
     /**
@@ -219,12 +219,12 @@ final readonly class WorkflowHumanDecisionService
      * to approve, so it also needs {@see WorkflowHumanDecisionProjection::APPROVE_CONTRACT}: while task
      * validity blocks (#1482) only plain rejection, the printed give-up step, is legal.
      */
-    public function requestContractChanges(string $taskId, string $requestedBy, int $expectedRevision, string $reason, ?string $expectedHead = null, ?string $recordedBy = null): TaskContract
+    public function requestContractChanges(string $taskId, string $requestedBy, int $expectedRevision, string $reason, ?string $expectedHead = null, ?string $recordedBy = null, ?string $explanation = null): TaskContract
     {
-        return $this->endCandidateRevision(TaskContract::CHANGE_REQUEST, $taskId, $requestedBy, $expectedRevision, $reason, $expectedHead, $recordedBy);
+        return $this->endCandidateRevision(TaskContract::CHANGE_REQUEST, $taskId, $requestedBy, $expectedRevision, $reason, $expectedHead, $recordedBy, $explanation);
     }
 
-    private function endCandidateRevision(string $kind, string $taskId, string $actor, int $expectedRevision, string $reason, ?string $expectedHead, ?string $recordedBy): TaskContract
+    private function endCandidateRevision(string $kind, string $taskId, string $actor, int $expectedRevision, string $reason, ?string $expectedHead, ?string $recordedBy, ?string $explanation = null): TaskContract
     {
         $task = new WorkflowTaskId($taskId);
         $available = $this->availableActions($task->value);
@@ -246,7 +246,7 @@ final readonly class WorkflowHumanDecisionService
             ));
         }
 
-        return (new TaskContractStore($this->rootPath))->reject($task->value, $actor, $expectedRevision, $reason, $expectedHead, $kind, $recordedBy);
+        return (new TaskContractStore($this->rootPath))->reject($task->value, $actor, $expectedRevision, $reason, $expectedHead, $kind, $recordedBy, $explanation);
     }
 
     /**
