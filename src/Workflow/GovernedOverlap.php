@@ -101,8 +101,8 @@ final readonly class GovernedOverlap
         if (!is_file($path)) {
             return null;
         }
-        $data = json_decode((string) file_get_contents($path), true);
-        $overlaps = is_array($data) ? ($data['overlaps'] ?? null) : null;
+        $overlapRecord = json_decode((string) file_get_contents($path), true);
+        $overlaps = is_array($overlapRecord) ? ($overlapRecord['overlaps'] ?? null) : null;
         if (!is_array($overlaps) || !array_is_list($overlaps)) {
             throw new RuntimeException('Recorded governed overlap is unreadable: ' . $path);
         }
@@ -138,17 +138,17 @@ final readonly class GovernedOverlap
         if (!is_file($receipt)) {
             return null;
         }
-        $data = json_decode((string) file_get_contents($receipt), true);
-        if (!is_array($data)) {
+        $receiptFields = json_decode((string) file_get_contents($receipt), true);
+        if (!is_array($receiptFields)) {
             return null;
         }
         $paths = [];
-        foreach (is_array($data['changed_files'] ?? null) ? $data['changed_files'] : [] as $path) {
+        foreach (is_array($receiptFields['changed_files'] ?? null) ? $receiptFields['changed_files'] : [] as $path) {
             if (is_string($path)) {
                 $paths[] = $path;
             }
         }
-        foreach (is_array($data['planned_changes'] ?? null) ? $data['planned_changes'] : [] as $change) {
+        foreach (is_array($receiptFields['planned_changes'] ?? null) ? $receiptFields['planned_changes'] : [] as $change) {
             foreach (['path', 'final_path'] as $key) {
                 if (is_array($change) && is_string($change[$key] ?? null)) {
                     $paths[] = $change[$key];

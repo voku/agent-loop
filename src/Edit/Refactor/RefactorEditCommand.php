@@ -81,12 +81,12 @@ final readonly class RefactorEditCommand
      */
     private function recordOverlap(string $task, string $bundle, bool $dryRun): int
     {
+        $overlaps = [];
         try {
             $overlaps = (new GovernedOverlap($this->projectRoot))->record($task, $bundle);
         } catch (\JsonException|\RuntimeException $exception) {
+            // Recording is evidence, not a gate: the applied refactor stays a success and the warning says why.
             fwrite(STDERR, '[WARN] edit refactor: the governed-task overlap could not be recorded: ' . $exception->getMessage() . "\n");
-
-            return 0;
         }
         if ($overlaps !== []) {
             echo '- governed overlap' . ($dryRun ? ' (would touch)' : '') . ': ' . GovernedOverlap::describe($overlaps)
