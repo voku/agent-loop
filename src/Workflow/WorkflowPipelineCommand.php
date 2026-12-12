@@ -650,7 +650,7 @@ final readonly class WorkflowPipelineCommand
             echo "Allowed scope: " . implode(", ", $bundle->allowedScope) . "\n";
             echo "Accepted outcomes: " . implode(", ", $acceptedOutcomes) . "\n";
             if ($boundWorkspace !== null) {
-                echo "Workspace: " . $boundWorkspace . " (this Run's worktree; work and run every command for this Run there)\n";
+                echo "Workspace: " . $boundWorkspace . " (this Run's own worktree: make every edit and run the project's commands there; run agent-loop itself from this checkout)\n";
             }
             if ($bundle->priorHandoff !== null) {
                 echo "\n--- Prior Handoff from " . $bundle->priorHandoff->fromStage . " ---\n";

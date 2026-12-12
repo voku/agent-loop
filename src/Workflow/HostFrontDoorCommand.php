@@ -461,7 +461,7 @@ final readonly class HostFrontDoorCommand
             echo 'State: ' . $policy->state . "\n";
             echo 'Mutation: ' . ($policy->mutationAllowed ? 'ready' : 'not_ready') . "\n";
             if ($boundWorkspace !== null) {
-                echo 'Workspace: ' . $boundWorkspace . " (this Run's own worktree: make every edit and run every command for this Run there)\n";
+                echo 'Workspace: ' . $boundWorkspace . " (this Run's own worktree: make every edit and run the project's commands there; run agent-loop itself from this checkout)\n";
             }
             $continuation = $preparationResult?->transition === WorkflowRunPreparationResult::CONTINUED
                 ? $preparationResult->run->currentContinuation()
@@ -851,6 +851,23 @@ final readonly class HostFrontDoorCommand
         return $named;
     }
 
+    /**
+     * The worktree that holds a closed isolated Run's result (#1724), while it still exists: agent-loop never commits
+     * or removes it, so the host is told where the reviewed change is; whether the host already integrated it is
+     * not agent-loop's to know. Null for a Run in the owner checkout.
+     */
+    private function isolatedRunResult(string $taskId): ?string
+    {
+        $path = (new ExecutionPlanStore($this->rootPath))->find($taskId)?->boundWorkspace();
+
+        return $path !== null && is_dir($path) ? $path : null;
+    }
+
+    private function isolatedResultHostWork(string $worktree): string
+    {
+        return 'the Run worktree ' . $worktree . ' holds the reviewed change, which agent-loop never commits; integrate it, then remove the worktree (git worktree remove ' . escapeshellarg($worktree) . ').';
+    }
+
     private function currentRunIsRetired(string $taskId): bool
     {
         $run = (new GovernedRunStore($this->rootPath))->find($taskId);
@@ -1192,6 +1209,10 @@ final readonly class HostFrontDoorCommand
         if ($hookResults !== []) {
             $payload['hooks'] = $hookResults;
         }
+        $isolatedResult = $complete ? $this->isolatedRunResult($taskId->value) : null;
+        if ($isolatedResult !== null) {
+            $payload['isolated_workspace'] = ['path' => $isolatedResult, 'host_work' => $this->isolatedResultHostWork($isolatedResult)];
+        }
         // Advisory only (#1492): read after every routing field above is final and never fed back into them.
         $developerHints = $complete ? $this->developerHints($taskId->value) : [];
         if ($developerHints !== []) {
@@ -1247,6 +1268,9 @@ final readonly class HostFrontDoorCommand
             } else {
                 echo ($policy->nextActionKind === RunPolicyEvaluation::KIND_HOST_WORK ? 'Next (your change): ' : 'Next: ')
                     . $policy->nextAction . "\n";
+            }
+            if ($isolatedResult !== null) {
+                echo 'Result: ' . $this->isolatedResultHostWork($isolatedResult) . "\n";
             }
             foreach ($hookResults as $hookResult) {
                 echo '[HOOK] ' . $hookResult['hook'] . ': exit ' . $hookResult['exit_code'] . "\n";
