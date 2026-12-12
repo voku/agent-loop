@@ -414,11 +414,31 @@ worktree has no installed dependencies, so validation that runs there needs them
 installed first. Remove the worktree only after the last `finish` step: until
 then every step observes the content there.
 
-Under `--workspace`, `finish` never reuses verify's passes. Reuse is checked
-against the owner checkout, which holds the merged content, so a command without
-a current pass executes in the worktree. A pass `finish` itself already recorded
-on the same implementation snapshot stays current, as it does without
-`--workspace`: that snapshot is the reviewed content, wherever it was observed.
+Under `--workspace`, `finish` reuses only a pass that `verify` recorded in that
+same worktree: the accepted `verify` attempt ran there and left a
+`validation_identity` receipt for the command, and the identity observed in the
+worktree now (its path, content, dependencies, tracked state files, Git
+metadata and toolchain) still equals it. Otherwise, including a `verify` that
+ran in the owner checkout or another worktree, the command executes in the
+worktree; see [Reusing a pre-review pass in verify](../execution-runner-boundary.md#reusing-a-pre-review-pass-in-verify).
+
+Today a bound `finish` reuses verify's pass only in this order:
+
+1. `pipeline run <task-id> --workspace <dir>` runs verify in the worktree;
+2. right after it, every `finish` step (validation, review acknowledgement,
+   Learning) runs with the same `--workspace <dir>`;
+3. only then is the candidate staged, committed or pushed.
+
+This order is a current technical limitation, not the intended long-term
+workflow. The identity also binds HEAD, the index and the refs, and every
+worktree of a repository shares the refs. So between verify and `finish`, a
+`git add` or a commit in this worktree, or a commit, push or fetch in any
+worktree of the repository (another task's included) that moves a branch or
+remote-tracking ref, changes the identity. `finish` then executes the declared
+commands again: it costs time, never a false pass.
+
+A pass `finish` itself already recorded on the same implementation snapshot
+stays current, as it does without `--workspace`: that snapshot is the reviewed content, wherever it was observed.
 That pass may itself be one an earlier plain `finish` reused from verify.
 Declared validation (in `finish`, verify and the `pre-review-validation` and
 `pre-independent-validation` stages) and the review diff do not follow the
@@ -430,7 +450,9 @@ such as `GIT_CONFIG_*`, are passed through.
 A merge that removes or rewrites a reviewed line is still a changed candidate.
 The canonical order avoids this case altogether. Once verify and the exact-head
 CI of the pull request pass, run `finish` (review acknowledgement and Learning)
-at the reviewed head, then merge.
+at the reviewed head, then merge. In this order the candidate is committed and
+pushed before `finish`, so `finish --workspace` executes the declared commands
+again (see the reuse order and its limitation above).
 
 Loop does not recover on its own; the owner supplies the content-addressed
 candidate to:

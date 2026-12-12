@@ -126,6 +126,9 @@ before otherwise:
 - the identity receipt that the pass recorded for this command (owner evidence of
   kind `validation_identity`) equals the identity observed now. It binds:
   - the command and the whole-tree observation of the checkout;
+  - the canonical real path of the checkout or worktree the command runs in, so
+    a receipt never stands for another directory with the same content (a
+    `Makefile` or a script may depend on where it runs);
   - every tracked file under the state root except `runs/` (board cards,
     Learning records), which the whole-tree observation resets to the base;
   - `vendor/composer/installed.json` and `node_modules/.package-lock.json`, each
@@ -143,7 +146,8 @@ before otherwise:
   editing a tracked board card, records nothing and `verify` executes.
 
   A part that cannot be observed makes the identity unknown, and an unknown
-  identity is never reused;
+  identity is never reused. Receipts written before the path was bound use an
+  older identity schema, so they never match and the command executes;
 - every earlier command of this `verify` run was reused too. Once one command
   executes, the rest execute.
 
@@ -170,6 +174,18 @@ interrupted `finish`, disables reuse for the commands after it. When `finish` al
 pass on the current snapshot, such as a failure before `finish --revalidate`,
 nothing is reused in that run: the commands execute again and their real
 results are recorded.
+
+`verify` that runs in a registered candidate worktree without an export also
+records `validation_identity` receipts for its commands, when the plan has a
+frozen validation policy; they bind that worktree's path. `finish --workspace`
+bound to the same worktree may then reuse a command, by the rules above, but
+only from the accepted `verify` attempt's receipt: never from a pre-review pass,
+the Git-independent declaration or a remote attestation. Any difference executes
+the command, including another worktree or the owner checkout with the same
+content, changed dependencies or tracked state-root files, a Git change, a
+missing or older receipt, or a plan without a validation policy. Pre-review in a
+worktree records no receipts, and reuse between pipeline stages stays in place
+only.
 
 A reused `finish` pass is recorded with `recorded_by: agent-loop.finish.reused`
 and no duration. `workflow report` (text and the `reused` field of each JSON
