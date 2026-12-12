@@ -8,6 +8,7 @@ use InvalidArgumentException;
 use RuntimeException;
 use Throwable;
 use voku\AgentLoop\Cli\OptionTokens;
+use voku\AgentLoop\Execution\CandidateWorkspaceIdentity;
 use voku\AgentLoop\Execution\CommitAuthority;
 use voku\AgentLoop\Execution\ExecutionGateway;
 use voku\AgentLoop\Execution\ExecutionPlan;
@@ -67,7 +68,7 @@ final readonly class WorkflowPipelineCommand
                 $format = OptionTokens::value($tokens, "format") ?? "text";
                 $this->settleBoardArchive($taskId);
 
-                return $this->taskValidityRefusal($taskId, "run", $format) ?? $this->pipelineRun($taskId, $tokens, $format);
+                return $this->taskValidityRefusal($taskId, "run", $format) ?? $this->pipelineRun($taskId, $this->withBoundWorkspace($taskId, $tokens), $format);
             }
 
             if ($rest === [] || in_array($rest[0], ["help", "--help", "-h"], true)) {
@@ -106,6 +107,8 @@ final readonly class WorkflowPipelineCommand
                     return $refusal;
                 }
             }
+
+            $tokens = $this->withBoundWorkspace($taskId, $tokens);
 
             return match ($subcommand) {
                 "status" => $this->status($taskId, $tokens, $format),
@@ -215,7 +218,7 @@ final readonly class WorkflowPipelineCommand
                 "commit_authority" => CommitAuthority::forPipelineState($pipelineState, $runEnded, $publication)->toArray($taskId, $runId),
             ];
         }
-        $note = "agent-loop does not record which checkout a pipeline uses; each entry applies to its task and Run, not to a checkout. unknown is never permission.";
+        $note = "agent-loop records no checkout for a pipeline, except the own worktree of an isolated Run; each entry applies to its task and Run, not to a checkout. unknown is never permission.";
 
         if ($format === "json") {
             echo json_encode([
@@ -432,8 +435,10 @@ final readonly class WorkflowPipelineCommand
         } elseif ($publication !== null) {
             $nextAction = $this->publicationHostWork($taskId, $publication, OptionTokens::value($tokens, 'workspace'));
         } elseif ($currentStageKind === ExecutionStageKind::DETERMINISTIC->value) {
-            $nextActionKind = RunPolicyEvaluation::KIND_COMMAND_TEMPLATE;
-            $nextAction = "agent-loop pipeline run " . $taskId . ' --workspace "<workspace-with-candidate>"';
+            // An isolated Run's deterministic stage runs in its bound worktree (#1724): nothing is left to fill in.
+            $bound = (new ExecutionPlanStore($this->rootPath))->boundWorkspace($taskId);
+            $nextActionKind = $bound === null ? RunPolicyEvaluation::KIND_COMMAND_TEMPLATE : RunPolicyEvaluation::KIND_COMMAND;
+            $nextAction = "agent-loop pipeline run " . $taskId . ($bound === null ? ' --workspace "<workspace-with-candidate>"' : '');
         } else {
             $nextAction = $this->stageCommand($gateway, $taskId, OptionTokens::value($tokens, 'workspace'));
         }
@@ -589,20 +594,23 @@ final readonly class WorkflowPipelineCommand
             }
         }
 
+        $plans = new ExecutionPlanStore($this->rootPath);
         $publication = $bundle->kind === ExecutionStageKind::DETERMINISTIC
-            ? $gateway->remoteAcceptancePublication((new ExecutionPlanStore($this->rootPath))->load($taskId), $projection, $candidateWorkspace)
+            ? $gateway->remoteAcceptancePublication($plans->load($taskId), $projection, $candidateWorkspace)
             : null;
+        // An isolated Run's commands take its bound worktree when --workspace is omitted (#1724).
+        $boundWorkspace = $plans->boundWorkspace($taskId);
         $nextAction = $bundle->kind === ExecutionStageKind::DETERMINISTIC
-            ? ($publication !== null ? $this->publicationHostWork($taskId, $publication, $candidateWorkspace) : 'agent-loop pipeline run ' . $taskId . ' --workspace "<workspace-with-candidate>"')
+            ? ($publication !== null ? $this->publicationHostWork($taskId, $publication, $candidateWorkspace) : 'agent-loop pipeline run ' . $taskId . ($boundWorkspace === null ? ' --workspace "<workspace-with-candidate>"' : ''))
             : sprintf(
                 "agent-loop pipeline submit %s --outcome %s --summary \"<summary>\"%s%s%s",
                 $taskId,
                 $outcomeArgument,
                 $bundle->contextIdRequired ? ' --context-id "<host-context-id>"' : '',
-                $bundle->mayMutate ? ' --workspace "<workspace-with-edits>"' : '',
+                $bundle->mayMutate && $boundWorkspace === null ? ' --workspace "<workspace-with-edits>"' : '',
                 // A review submit ignores the workspace for the candidate; it carries it so the
                 // next review stage it names compares the same workspace again (#1407).
-                $artifactArguments . ($namedReviewWorkspace === null ? '' : ' --workspace ' . escapeshellarg($namedReviewWorkspace)),
+                $artifactArguments . ($namedReviewWorkspace === null || $boundWorkspace !== null ? '' : ' --workspace ' . escapeshellarg($namedReviewWorkspace)),
             );
 
         $payload = [
@@ -624,9 +632,10 @@ final readonly class WorkflowPipelineCommand
             "completion_marker" => $bundle->completionMarker,
             "prompt" => $bundle->prompt,
             "workspace_hint" => $workspaceHint,
+        ] + ($boundWorkspace === null ? [] : ["workspace" => $boundWorkspace]) + [
             "next_action" => $nextAction,
             "next_action_kind" => $bundle->kind === ExecutionStageKind::DETERMINISTIC && $publication === null
-                ? RunPolicyEvaluation::KIND_COMMAND_TEMPLATE
+                ? ($boundWorkspace === null ? RunPolicyEvaluation::KIND_COMMAND_TEMPLATE : RunPolicyEvaluation::KIND_COMMAND)
                 : RunPolicyEvaluation::KIND_HOST_WORK,
         ];
 
@@ -640,6 +649,9 @@ final readonly class WorkflowPipelineCommand
             echo "Context identity required: " . ($bundle->contextIdRequired ? "yes" : "no") . "\n";
             echo "Allowed scope: " . implode(", ", $bundle->allowedScope) . "\n";
             echo "Accepted outcomes: " . implode(", ", $acceptedOutcomes) . "\n";
+            if ($boundWorkspace !== null) {
+                echo "Workspace: " . $boundWorkspace . " (this Run's worktree; work and run every command for this Run there)\n";
+            }
             if ($bundle->priorHandoff !== null) {
                 echo "\n--- Prior Handoff from " . $bundle->priorHandoff->fromStage . " ---\n";
                 echo "Candidate: " . $bundle->priorHandoff->candidateRevision . "\n";
@@ -653,6 +665,43 @@ final readonly class WorkflowPipelineCommand
         }
 
         return 0;
+    }
+
+    /**
+     * An isolated Run works in its bound worktree throughout (#1724): an omitted `--workspace` means that worktree, and
+     * a different one is refused, so no stage, repair, verify or publication of the Run observes another checkout.
+     *
+     * @param list<string> $tokens
+     *
+     * @return list<string>
+     */
+    private function withBoundWorkspace(string $taskId, array $tokens): array
+    {
+        $bound = (new ExecutionPlanStore($this->rootPath))->boundWorkspace($taskId);
+        if ($bound === null) {
+            return $tokens;
+        }
+        $named = OptionTokens::value($tokens, 'workspace');
+        if ($named === null) {
+            // A missing or foreign worktree fails closed before any stage of the Run reads another checkout.
+            (new CandidateWorkspaceIdentity())->assertSameRepository($this->rootPath, is_dir($bound) ? $bound : throw new RuntimeException(sprintf(
+                'STALE_CANDIDATE: the isolated Run worktree %s of %s is missing; run agent-loop enter %s to create it again at the Contract base, or restore it.',
+                $bound,
+                $taskId,
+                $taskId,
+            )));
+
+            return [...$tokens, '--workspace=' . $bound];
+        }
+        if (realpath($named) === false || realpath($named) !== realpath($bound)) {
+            throw new InvalidArgumentException(sprintf(
+                'WORKSPACE_BOUND: the isolated Run of %s works in %s; omit --workspace or name that worktree.',
+                $taskId,
+                $bound,
+            ));
+        }
+
+        return $tokens;
     }
 
     /**

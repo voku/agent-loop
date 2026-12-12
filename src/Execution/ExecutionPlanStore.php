@@ -11,12 +11,16 @@ use voku\AgentLoop\Init\InitContractSettings;
 use voku\AgentLoop\Init\InitReviewPolicySettings;
 use voku\AgentLoop\ProjectLayout;
 use voku\AgentLoop\Run\CanonicalJson;
+use voku\AgentLoop\Run\ClosedRunRecord;
 use voku\AgentLoop\Run\GovernedRun;
 use voku\AgentLoop\Run\GovernedRunStore;
 use voku\AgentLoop\Workflow\TaskContract;
 use voku\AgentLoop\Workflow\TaskContractStore;
 
-/** @phpstan-import-type ValidationPolicy from ExecutionPlan */
+/**
+ * @phpstan-import-type ValidationPolicy from ExecutionPlan
+ * @phpstan-import-type Workspace from ExecutionPlan
+ */
 final readonly class ExecutionPlanStore
 {
     public function __construct(private string $rootPath)
@@ -111,6 +115,7 @@ final readonly class ExecutionPlanStore
             $policy->reviewers,
             $policy->requiredReviewers,
             $this->validationPolicy($contract, $baseCommit),
+            $this->workspace($run, $baseCommit),
         );
         $this->write($plan);
 
@@ -141,6 +146,31 @@ final readonly class ExecutionPlanStore
         return ['pre_review' => $preReview, 'acceptance' => $acceptance] + ($remote === null ? [] : ['remote_acceptance' => $remote]);
     }
 
+    /**
+     * The Run's own worktree when the project's `contract.workspace`, as committed at `$baseCommit`, is `isolated`
+     * (#1724): a fixed path next to the owner checkout, never inside it, plus the committed `contract.validation.prepare`
+     * commands `enter` runs there once. Null keeps the Run in the owner checkout: a shared or unreadable policy, no Git
+     * base, or a project root that is itself a linked worktree, which a host or Runner already isolated, so no nested
+     * or competing worktree is created.
+     *
+     * @return Workspace|null
+     */
+    private function workspace(GovernedRun $run, ?string $baseCommit): ?array
+    {
+        $settings = new InitContractSettings($this->rootPath);
+        if ($baseCommit === null || $settings->committedWorkspace($baseCommit) !== InitContractSettings::WORKSPACE_ISOLATED) {
+            return null;
+        }
+        $root = realpath($this->rootPath);
+        if (!is_string($root) || (new CandidateWorkspaceIdentity())->isLinkedWorktree($root)) {
+            return null;
+        }
+        $path = dirname($root) . '/' . basename($root) . '.agent-loop-runs/'
+            . preg_replace('/[^A-Za-z0-9._-]/', '-', $run->taskId) . '-' . substr(hash('sha256', $run->runId), 0, 12);
+
+        return ExecutionPlan::workspace(['path' => $path, 'prepare' => $settings->committedValidation($baseCommit)['prepare']]);
+    }
+
     private function existingFor(ExecutionPlan $existing, GovernedRun $run): ExecutionPlan
     {
         if (!$existing->isBoundToRun($run)) {
@@ -162,6 +192,24 @@ final readonly class ExecutionPlanStore
         }
 
         return $this->decode($contents, $path, $taskId);
+    }
+
+    /**
+     * The worktree an isolated Run works in (#1724): the path the plan bound to the task's current, unclosed Run, or
+     * null for a Run in the owner checkout. The front doors use it whenever `--workspace` is omitted, so every stage,
+     * repair, verify and finish of that Run sees the same workspace.
+     */
+    public function boundWorkspace(string $taskId): ?string
+    {
+        // A plan without a bound worktree (every unconfigured or shared project) reads nothing else.
+        $plan = $this->find($taskId);
+        $bound = $plan?->boundWorkspace();
+        if ($plan === null || $bound === null || ClosedRunRecord::find($this->rootPath, $taskId) !== null) {
+            return null;
+        }
+        $run = (new GovernedRunStore($this->rootPath))->find($taskId);
+
+        return $run !== null && $plan->isBoundToRun($run) ? $bound : null;
     }
 
     public function load(string $taskId): ExecutionPlan
@@ -241,6 +289,7 @@ final readonly class ExecutionPlanStore
             $this->requiredString($data, 'prepared_at', $path),
             ...$this->decodeReviewPolicy($data, $path),
             validationPolicy: $this->decodeValidationPolicy($data, $path),
+            workspace: $this->decodeWorkspace($data, $path),
         );
         $digest = $this->requiredString($data, 'digest', $path);
         if (!hash_equals($plan->digest(), $digest)) {
@@ -301,6 +350,29 @@ final readonly class ExecutionPlanStore
         }
 
         return ['reviewAttentionInterval' => $interval, 'reviewers' => $lists['reviewers'], 'requiredReviewers' => $lists['required_reviewers']];
+    }
+
+    /**
+     * A plan without `workspace` keeps its Run in the owner checkout; one with it names the isolated Run's worktree.
+     *
+     * @param array<mixed> $data
+     *
+     * @return Workspace|null
+     */
+    private function decodeWorkspace(array $data, string $path): ?array
+    {
+        if (!array_key_exists('workspace', $data)) {
+            return null;
+        }
+        try {
+            if (!is_array($data['workspace'])) {
+                throw new \InvalidArgumentException('Execution plan workspace must be {"path": <absolute path>, "prepare": <list of one-line commands>}.');
+            }
+
+            return ExecutionPlan::workspace($data['workspace']);
+        } catch (\InvalidArgumentException $malformed) {
+            throw new RuntimeException($malformed->getMessage() . ' in ' . $path, 0, $malformed);
+        }
     }
 
     /**
