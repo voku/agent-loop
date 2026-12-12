@@ -26,7 +26,7 @@
     "repository_evidence": [
         {
             "source_ref": "docs/architecture/supported-release-set.md",
-            "sha256": "938e529906de3f9fdbdbeeb13e7f8b5e00d6ee21c8100048d3326c9a8d315b44"
+            "sha256": "d3b9f78cacadb48636e60c78e07bb5438f8d74c75079f5bb709ba69709558bad"
         },
         {
             "source_ref": "tests/Ci/SupportedReleaseSetDocTest.php",
@@ -40,13 +40,15 @@
         "why_it_works": "SupportedReleaseSetDocTest compares the doc block with the voku/agent-* entries of composer.json's \"require\" map and the heading with extra.branch-alias.dev-main on every composer ci, so planning both files together avoids a pre-review failure and the extra Contract revision and approval it forces.",
         "when_to_apply": "Any task that adds, removes or changes a voku/agent-* entry in the \"require\" map of agent-loop's composer.json, or changes extra.branch-alias.dev-main.",
         "when_not_to_apply": "Lock-only updates that keep every composer.json constraint; voku/agent-* packages in \"require-dev\" only, which the declared block must not list (the test reads only \"require\"); third-party requirements. The exercised-release tables below the block are historical evidence and stay as recorded.",
-        "verification": "Run vendor/bin/phpunit tests/Ci/SupportedReleaseSetDocTest.php after the composer.json change; it must pass before review. git log -- docs/architecture/supported-release-set.md shows 9 of its 10 commits also changing composer.json (as of 5422f435).",
+        "verification": "Run vendor/bin/phpunit tests/Ci/SupportedReleaseSetDocTest.php after the composer.json change; it must pass before review. As of f47ba5c9, 8 of the 10 non-merge commits that touch docs/architecture/supported-release-set.md also change composer.json; one of the other two, 43ade7d, updates the doc in the same pull request (#1731) as the composer.json bump aaa6f3a.",
         "symptoms": "Historical (GH-1710-verify-unchanged-projections, base e1f14ce8): Contract revision 2 planned composer.json and composer.lock for voku/agent-edit ^0.8.4. Pre-review validation then failed with SupportedReleaseSetDocTest reporting that the doc declares ^0.8.3, and a revision 3 plus a third human approval were needed for a one-line doc change.",
         "failed_approaches": [],
         "root_cause": "The coupling lives in a test that reads both files, not in anything shown at planning time; the planning agent had to remember it.",
-        "examples": []
+        "examples": [
+            "Ungoverned, not an observation of this note: agent-loop#1731 (voku/agent-edit ^0.8.4 to ^0.8.6, 2026-12-12) failed SupportedReleaseSetDocTest locally until the doc block was updated; the doc change then made this note's recorded evidence hash stale."
+        ]
     },
     "created_at": "2026-12-11T23:28:02+00:00",
-    "updated_at": "2026-12-11T23:34:18+00:00",
+    "updated_at": "2026-12-12T11:40:25+00:00",
     "retired_reason": null
 }
