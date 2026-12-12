@@ -163,7 +163,9 @@ agent-loop workflow history TASK-1 --format bundle > history.json
 agent-loop workflow history --verify history.json
 ```
 
-The revision comparison covers goal, scope, non-goals, acceptance criteria and validation commands. A missing predecessor prevents comparison. The execution summary shows retained evidence for the current Run only. Recorded stage outcomes are historical observations. A Learning disposition does not demonstrate future effectiveness.
+On resuming an approved Contract from revision 2 onward, the continuation prompt and `workflow context` compare it with the last named approval, skipping intermediate drafts and carried approvals. If no such approval exists, the latest prior draft serves as a labelled comparison. The hint names changed fields and counts list additions and removals. It also flags changes to operating prompts, their manifest and acceptance observations without repeating their contents. Check the current Contract before reusing earlier evidence. Incomplete history yields a warning. A tight context budget drops the entire hint first. Neither changes the next action or requires confirmation.
+
+`workflow history` compares adjacent revisions for goal, scope, non-goals, acceptance criteria, validation and pre-review commands, behavior anchors, base commit, surfaces and tags. A missing predecessor prevents comparison. The execution summary shows retained evidence for the current Run only. Recorded stage outcomes are historical observations. A Learning disposition does not demonstrate future effectiveness.
 
 File and method searches identify related scopes, including proposals. Use an up-to-date agent-map index for methods. Commit lookup compares the Git tree with recorded candidate trees. Several commits can share a tree. None of these matches establishes the origin or purpose of a line of code.
 

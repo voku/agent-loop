@@ -66,7 +66,12 @@ final readonly class WorkflowPromptService
         $recallCompilationId = $manifest->references['recall']['compilation_id'] ?? null;
         $recallBundleSha256 = $manifest->references['recall']['bundle_sha256'] ?? null;
         $sessionId = $manifest->references['session']['session_id'] ?? null;
-        $goal = $this->approvedGoal($task->value);
+        $reference = $manifest->references['contract'] ?? [];
+        $approved = ($reference['state'] ?? null) === TaskContract::APPROVED;
+        $goal = $approved && is_string($reference['goal'] ?? null) ? $reference['goal'] : null;
+        $changes = $approved && is_int($contractRevision)
+            ? ContractRevisionContext::lines($this->rootPath, $task->value, $contractRevision)
+            : [];
         $continuityAnchor = $this->continuityAnchor($task->value, is_string($sessionId) ? $sessionId : null);
         $content = implode("\n", [
             "Use this repository's agent-loop workflow.",
@@ -74,6 +79,7 @@ final readonly class WorkflowPromptService
             'Continue task ' . $task->value . ' from the current owner-projected governed state.',
             'Treat agent-loop lifecycle state and the canonical next action below as workflow authority; generated prompt text is not approval, verification, review, Learning, accepted risk, or another human decision.',
             'Approved goal: ' . ($goal ?? 'unavailable'),
+            ...$changes,
             'Latest durable checkpoint: ' . ($continuityAnchor === null
                 ? 'none available'
                 : $continuityAnchor['id'] . ' ' . $continuityAnchor['title']),
@@ -109,18 +115,6 @@ final readonly class WorkflowPromptService
         $layout = new ProjectLayout($this->rootPath);
 
         return (new InitConfigLoader($this->rootPath))->load($layout->configPath())['prompting']['language'];
-    }
-
-    private function approvedGoal(string $taskId): ?string
-    {
-        $contract = null;
-        try {
-            $contract = (new TaskContractStore($this->rootPath))->find($taskId);
-        } catch (Throwable) {
-            // The manifest already owns the fail-closed disagreement. Orientation stays optional.
-        }
-
-        return $contract !== null && $contract->status === TaskContract::APPROVED ? $contract->goal : null;
     }
 
     /** @return array{kind: 'checkpoint', id: string, title: string}|null */

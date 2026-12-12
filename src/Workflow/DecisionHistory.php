@@ -119,19 +119,6 @@ final readonly class DecisionHistory
         if ($previous === null || $previous->revision + 1 !== $current->revision) {
             return null;
         }
-        $delta = [];
-        foreach (['goal', 'scope', 'nonGoals', 'acceptanceCriteria', 'validation', 'preReviewValidation'] as $field) {
-            $before = (array) $previous->$field;
-            $after = (array) $current->$field;
-            if ($before !== $after) {
-                $delta[$field] = [
-                    'added' => array_values(array_diff($after, $before)),
-                    'removed' => array_values(array_diff($before, $after)),
-                    'current' => $after,
-                ];
-            }
-        }
-
-        return $delta;
+        return ContractRevisionContext::changes($previous, $current);
     }
 }
