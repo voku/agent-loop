@@ -60,7 +60,7 @@ PHP);
             RecursiveIteratorIterator::CHILD_FIRST,
         );
         foreach ($iterator as $item) {
-            $item->isDir() ? rmdir($item->getPathname()) : unlink($item->getPathname());
+            $item->isDir() && !$item->isLink() ? rmdir($item->getPathname()) : unlink($item->getPathname());
         }
         rmdir($this->root);
     }
@@ -156,6 +156,48 @@ PHP);
         foreach (['.claude/skills/cart-notes', '.claude/skills/local-cart', self::PACKAGE_COPY] as $copy) {
             self::assertNotContains($copy, $excluded);
         }
+    }
+
+    public function testAPackageCopyInsideItsOwnRepositoryStillBlocks(): void
+    {
+        // In voku/agent-skills itself the installed copy is the repository's own work, not a package copy. Today the
+        // drift inspector already stops reporting it current; the owner check in the facade is the second guard.
+        $this->installClaudeAssets();
+        file_put_contents($this->root . '/composer.json', json_encode(['name' => 'voku/agent-skills'], JSON_THROW_ON_ERROR));
+        $bundle = $this->prepareAppliedClassRename(class: 'Cart', renamed: 'ShoppingCart');
+
+        ob_start();
+        $exit = (new RefactorVerifyDispatchCommand($this->root))->run(['--bundle=.agent-loop/edit/RENAME-1']);
+        $output = (string) ob_get_clean();
+
+        self::assertSame(3, $exit, $output);
+        $residue = $this->json($bundle . '/verification-result.json')['residue'] ?? [];
+        self::assertIsArray($residue);
+        self::assertContains(self::PACKAGE_MENTION, array_column($residue['references'] ?? [], 'path'));
+        self::assertNotContains(self::PACKAGE_COPY, $residue['unchanged_projections'] ?? []);
+    }
+
+    public function testASymlinkedPackageCopyStillBlocks(): void
+    {
+        // The copy's content is unchanged, but it resolves through a symlink, so it is not proven to be the project
+        // file the scan reports. Today the drift inspector already stops reporting it current; the facade's
+        // realpath check is the second guard.
+        $this->installClaudeAssets();
+        mkdir($this->root . '/linked', 0o775, true);
+        rename($this->root . '/' . self::PACKAGE_COPY, $this->root . '/linked/code-review-architecture');
+        symlink($this->root . '/linked/code-review-architecture', $this->root . '/' . self::PACKAGE_COPY);
+        $bundle = $this->prepareAppliedClassRename(class: 'Cart', renamed: 'ShoppingCart');
+
+        ob_start();
+        $exit = (new RefactorVerifyDispatchCommand($this->root))->run(['--bundle=.agent-loop/edit/RENAME-1']);
+        $output = (string) ob_get_clean();
+
+        self::assertSame(3, $exit, $output);
+        $residue = $this->json($bundle . '/verification-result.json')['residue'] ?? [];
+        self::assertIsArray($residue);
+        // The scan reports the mention under the symlink's real target, which is a plain project directory.
+        self::assertContains('linked/code-review-architecture/rules/arch-unidirectional-data-flow.md', array_column($residue['references'] ?? [], 'path'));
+        self::assertNotContains(self::PACKAGE_COPY, $residue['unchanged_projections'] ?? []);
     }
 
     public function testWithoutAnySetupManifestNothingIsExcluded(): void

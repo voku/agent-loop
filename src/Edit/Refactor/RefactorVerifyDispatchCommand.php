@@ -15,6 +15,7 @@ use voku\AgentLoop\Init\InitConfigLoader;
 use voku\AgentLoop\Init\InitSyncManifest;
 use voku\AgentLoop\Init\ManagedAssetDriftProjector;
 use voku\AgentLoop\Init\ManagedAssetSource;
+use voku\AgentLoop\Init\ManagedAssetTarget;
 use voku\AgentLoop\Init\ManagedAssetTargetCatalog;
 use voku\AgentLoop\ProjectLayout;
 
@@ -61,8 +62,34 @@ final readonly class RefactorVerifyDispatchCommand
      */
     private function unchangedPackageProjections(): array
     {
-        // The config loader reports problems as warnings. Building the desired asset set throws when configured
-        // sources conflict (for example two skill roots defining the same skill); then nothing is excluded.
+        $targets = $this->managedTargets();
+        $lexicalRoot = self::slashes($this->projectRoot);
+        $realRoot = self::realPath($this->projectRoot);
+        if ($realRoot === null) {
+            return [];
+        }
+        $projections = [];
+        foreach ($targets as $target) {
+            $targetRoot = self::slashes($target->targetRoot);
+            foreach ($this->foreignFirstPartyEntries($target) as [$entry, $source]) {
+                $relative = self::projectRelativeWithoutSymlink($targetRoot . '/' . $entry, $lexicalRoot, $realRoot);
+                if ($relative !== null && self::sourceOutside($source, $realRoot . '/' . $relative)) {
+                    $projections[] = $relative;
+                }
+            }
+        }
+
+        return $projections;
+    }
+
+    /**
+     * The config loader reports problems as warnings. Building the desired asset set throws when configured sources
+     * conflict (for example two skill roots defining the same skill); then nothing is excluded.
+     *
+     * @return list<ManagedAssetTarget>
+     */
+    private function managedTargets(): array
+    {
         $layout = new ProjectLayout($this->projectRoot);
         $configPath = $layout->configPath();
         $config = (new InitConfigLoader($this->projectRoot))->load(is_file($configPath) ? $layout->display($configPath) : null);
@@ -73,47 +100,62 @@ final readonly class RefactorVerifyDispatchCommand
             $targets = [];
         }
 
-        $lexicalRoot = self::slashes($this->projectRoot);
-        $realRoot = self::realPath($this->projectRoot);
-        if ($realRoot === null) {
+        return $targets;
+    }
+
+    /**
+     * Drift-current entries of one target whose source a first-party package other than this repository owns, each
+     * with its resolved source path. A target whose drift or manifest cannot be read yields nothing.
+     *
+     * @return list<array{string, string|null}>
+     */
+    private function foreignFirstPartyEntries(ManagedAssetTarget $target): array
+    {
+        try {
+            $current = (new ManagedAssetDriftProjector())->projectTarget($target)->current;
+            $manifest = $current === [] ? null : InitSyncManifest::load($target->targetRoot, $target->kind->value, $target->host);
+        } catch (Throwable) {
+            $manifest = null;
+        }
+        if ($manifest === null) {
             return [];
         }
-        $projections = [];
-        foreach ($targets as $target) {
-            try {
-                $current = (new ManagedAssetDriftProjector())->projectTarget($target)->current;
-                if ($current === []) {
-                    continue;
-                }
-                $manifest = InitSyncManifest::load($target->targetRoot, $target->kind->value, $target->host);
-            } catch (Throwable) {
-                continue;
-            }
-            foreach ($current as $entry) {
-                $metadata = $manifest->entry($entry);
-                $owner = $metadata['semantic_owner'] ?? null;
-                if ($metadata === null || $owner === null
-                    || !FirstPartyPackageCatalog::isFirstPartyOwner($owner)
-                    || FirstPartyPackageCatalog::isOwnerRepository($this->projectRoot, $owner)
-                ) {
-                    continue;
-                }
 
-                $path = self::slashes($target->targetRoot) . '/' . $entry;
-                $relative = str_starts_with($path, $lexicalRoot . '/') ? substr($path, strlen($lexicalRoot) + 1) : null;
-                $real = self::realPath($path);
-                $source = ManagedAssetSource::resolvePersistedPath($owner, $metadata['source_reference'], $metadata['source_path']);
-                $realSource = $source === null ? null : self::realPath($source);
-                if ($relative === null || $real === null || $real !== $realRoot . '/' . $relative
-                    || $realSource === null || $realSource === $real || str_starts_with($realSource, $real . '/')
-                ) {
-                    continue;
-                }
-                $projections[] = $relative;
+        $entries = [];
+        foreach ($current as $entry) {
+            $metadata = $manifest->entry($entry);
+            $owner = $metadata['semantic_owner'] ?? null;
+            if ($metadata !== null && $owner !== null && $this->isForeignFirstPartyOwner($owner)) {
+                $entries[] = [$entry, ManagedAssetSource::resolvePersistedPath($owner, $metadata['source_reference'], $metadata['source_path'])];
             }
         }
 
-        return $projections;
+        return $entries;
+    }
+
+    private function isForeignFirstPartyOwner(string $owner): bool
+    {
+        return FirstPartyPackageCatalog::isFirstPartyOwner($owner)
+            && !FirstPartyPackageCatalog::isOwnerRepository($this->projectRoot, $owner);
+    }
+
+    /** The projection's repository-relative path, when it lies inside the project and resolves there without a symlink. */
+    private static function projectRelativeWithoutSymlink(string $path, string $lexicalRoot, string $realRoot): ?string
+    {
+        if (!str_starts_with($path, $lexicalRoot . '/')) {
+            return null;
+        }
+        $relative = substr($path, strlen($lexicalRoot) + 1);
+
+        return self::realPath($path) === $realRoot . '/' . $relative ? $relative : null;
+    }
+
+    /** Whether the owner's source exists and lies outside the (real) projection path. */
+    private static function sourceOutside(?string $source, string $realProjection): bool
+    {
+        $realSource = $source === null ? null : self::realPath($source);
+
+        return $realSource !== null && $realSource !== $realProjection && !str_starts_with($realSource, $realProjection . '/');
     }
 
     private static function slashes(string $path): string
