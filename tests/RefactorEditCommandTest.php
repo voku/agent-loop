@@ -15,6 +15,7 @@ use voku\AgentLoop\Edit\EditCommand;
 use voku\AgentLoop\Edit\EditMutationLock;
 use voku\AgentLoop\Edit\Refactor\RefactorEditCommand;
 use voku\AgentLoop\Edit\Refactor\RefactorVerifyDispatchCommand;
+use voku\AgentLoop\Workflow\TaskContract;
 use voku\AgentLoop\Workflow\TaskContractStore;
 use voku\AgentMap\Index\AgentMapIndex;
 use voku\AgentMap\Index\IndexWriter;
@@ -194,6 +195,25 @@ PHP);
         self::assertStringContainsString('function newName()', (string) file_get_contents($this->root . '/src/Service.php'));
         self::assertSame('runner_succeeded', $this->execution('local-rename')['status']);
         self::assertDirectoryDoesNotExist($this->root . '/.agent-loop/contracts');
+    }
+
+    public function testAnUnrelatedUnapprovedGovernedTaskDoesNotBlockALocalLabel(): void
+    {
+        // The Contract gate is keyed on the supplied task id. A pending governed task elsewhere in the project must
+        // not stop a refactor the developer asked for directly (#1709, #1699).
+        (new TaskContractStore($this->root))->create('GOVERNED-ELSEWHERE', 'Harden the importer.', ['src/Importer.php'], [], ['composer ci'], 'lars');
+
+        ob_start();
+        $exit = (new RefactorEditCommand($this->root))->run([
+            $this->planPath,
+            '--task=local-rename',
+            '--map-index=' . $this->mapPath,
+        ]);
+        $output = (string) ob_get_clean();
+
+        self::assertSame(0, $exit, $output);
+        self::assertStringContainsString('function newName()', (string) file_get_contents($this->root . '/src/Service.php'));
+        self::assertSame(TaskContract::CANDIDATE, (new TaskContractStore($this->root))->load('GOVERNED-ELSEWHERE')->status, 'the governed task is untouched');
     }
 
     /** @return iterable<string, array{0: ?string, 1: list<string>, 2: string}> */
