@@ -135,7 +135,7 @@ After the relabelled apply, GOV-1 is still `pending_approval`, no bundle exists 
 - *Everything else* (standalone agent-edit, the host's own edit tool, the shell): no Loop boundary at all. Host permission rules and repository policy are the only control.
 - The rule "never move a governed task's work to a local label" exists only as router text for the agent.
 
-So the facade is not a mutation boundary; it is a gate on one entry point, keyed on a caller-supplied string. That is the same shape as #1483.
+So the facade is not a mutation boundary. It is a gate on two entry points, both keyed on a caller-supplied string: `edit refactor` (`RefactorEditCommand`) and direct `agent-loop edit` (`EditCommand`, for non-dry-run `command`, `mechanical`, `method-rename` and `auto` runners). The refactor path does not pass through the direct-edit check. That is the same shape as #1483.
 
 **Changes made (agent-loop branch `ccr-2fb1d582-cp18zh`)**
 
@@ -213,4 +213,4 @@ Transcripts, the V2-02 logs and the V2-06 workspaces lived in the session's scra
 | agent-skills | `ccr-2fb1d582-cp18zh` | recorded consumption-funnel eval |
 | agent-loop | `ccr-2fb1d582-cp18zh` | help text, regression test, this report |
 
-Nothing is merged or released. agent-edit#91 and #94 can close once agent-edit is released and `php tools/standalone-consumer-acceptance.php` passes against that release.
+Merged on 2026-12-12 after this report: agent-edit#95, agent-map#248 and agent-skills#94. The release markers (agent-edit#96 for 0.8.5, agent-map#250 for 0.26.6) are open. agent-edit#91 and #94 can close once 0.8.5 is tagged and `php tools/standalone-consumer-acceptance.php` passes against that release.
