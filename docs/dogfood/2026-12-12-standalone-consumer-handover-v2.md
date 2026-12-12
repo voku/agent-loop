@@ -213,4 +213,4 @@ Transcripts, the V2-02 logs and the V2-06 workspaces lived in the session's scra
 | agent-skills | `ccr-2fb1d582-cp18zh` | recorded consumption-funnel eval |
 | agent-loop | `ccr-2fb1d582-cp18zh` | help text, regression test, this report |
 
-Merged on 2026-12-12 after this report: agent-edit#95, agent-map#248 and agent-skills#94. The release markers (agent-edit#96 for 0.8.5, agent-map#250 for 0.26.6) are open. agent-edit#91 and #94 can close once 0.8.5 is tagged and `php tools/standalone-consumer-acceptance.php` passes against that release.
+Merged on 2026-12-12 after this report: agent-edit#95, agent-map#248 and agent-skills#94. agent-edit 0.8.5 (#96) and agent-map 0.26.6 (#250) are released. `php tools/standalone-consumer-acceptance.php --edit-version=0.8.5` passed against the published packages (4/4 scenarios, 29 commands, 13.70 s, no agent-loop present), and agent-edit#91 and #94 are closed.
