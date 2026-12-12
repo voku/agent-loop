@@ -140,6 +140,8 @@ The bundle path is printed as "Refactor execution bundle prepared: PATH"; pass e
 `agent-loop edit refactor verify --bundle=PATH`.
 
 A governed task's execution contract must be ready before mutation; a local label has no contract.
+The gate reads only --task: it does not check whether the files a local label changes belong to a
+governed task, so keeping governed work under its task id is the caller's rule, not an enforced one.
 Mutation runs under the shared project mutation lock. Every source hash, inclusive byte range, expected token and plan provenance is
 revalidated before publication; all rewritten PHP is staged and syntax-checked, and every source is
 restored on any publication failure.
