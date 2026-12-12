@@ -98,6 +98,7 @@ final class InitSyncInstructionsCommandTest extends TestCase
         self::assertStringContainsString('Before presenting a `decision_required` choice', $router);
         self::assertStringContainsString('read the installed `agent-loop-workflow` skill', $router);
         self::assertStringContainsString('interaction.human_explanations', $router);
+        self::assertStringContainsString('When a complete `finish` reports `isolated_workspace`, its reviewed change is still uncommitted in that Run worktree: perform its `host_work` (integrate the change, then remove the worktree).', $router);
         self::assertStringContainsString('[OK] sync instructions: updated AGENTS.md.', $output);
     }
 
