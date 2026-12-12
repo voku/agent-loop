@@ -25,10 +25,6 @@
     },
     "repository_evidence": [
         {
-            "source_ref": "docs/architecture/supported-release-set.md",
-            "sha256": "d3b9f78cacadb48636e60c78e07bb5438f8d74c75079f5bb709ba69709558bad"
-        },
-        {
             "source_ref": "tests/Ci/SupportedReleaseSetDocTest.php",
             "sha256": "1245c23f823b4fc2f746c387e7c41b4b2d011519fbf9f1ce11246f6b4fd41498"
         }
@@ -49,6 +45,6 @@
         ]
     },
     "created_at": "2026-12-11T23:28:02+00:00",
-    "updated_at": "2026-12-12T11:40:25+00:00",
+    "updated_at": "2026-12-12T18:20:01+00:00",
     "retired_reason": null
 }
