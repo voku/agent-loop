@@ -1,0 +1,29 @@
+{
+    "id": "finding.2026-12-12.eebfad",
+    "task_id": "GH-1716-learning-0.26",
+    "session": "2026-12-12-gh-1716-learning-0-26-r1-95ca5f25",
+    "created_at": "2026-12-12T19:53:27+00:00",
+    "created_by": "claude",
+    "scope": [],
+    "observation": "For a genuine owner constraint bump (agent-learning 0.26.0, maintainer brief without the doc), the release-set coupling LearningNote reached the host only at enter, after Contract approval. Planning output and the approval card before approval did not show it.",
+    "evidence": [
+        {
+            "type": "manual_verification",
+            "summary": "Before approval (revision 1, base 114ceee): workflow status and workflow context output for GH-1716-learning-0.26 contained neither learning-note.2026-12-11.9614c0 nor pattern deps.owner-constraint.release-set-doc-coupled (grep count 0 in both); the approval card has no Learning precedent section."
+        },
+        {
+            "type": "manual_verification",
+            "summary": "After approval, agent-loop enter GH-1716-learning-0.26 returned the note under learning_precedents.precedents[0] (note_id learning-note.2026-12-11.9614c0)."
+        },
+        {
+            "type": "manual_verification",
+            "summary": "Contaminated observation: the planning host had re-grounded the note (#1733, #1737) and knew the coupled doc, so it planned the doc in revision 1 without any shown signal."
+        }
+    ],
+    "hypothesis": "Learning precedents are delivered through Recall at enter only, so a precedent whose value is choosing the Contract scope arrives after the scope is approved; a forgotten coupled file still costs a revision and a new approval.",
+    "validated_conclusion": "In current agent-loop, LearningNote precedents are not shown before Contract approval; the #1716 acceptance (the coupled file shown before approval, traced to a Learning signal) is not met by delivery timing alone, independent of note content. This run cannot measure causal benefit because the planner was contaminated.",
+    "confidence": "high",
+    "validation_status": "validated",
+    "status": "validated",
+    "sensitivity": "internal"
+}
