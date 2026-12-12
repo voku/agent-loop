@@ -560,6 +560,37 @@ final class ExecutionVerifyValidationReuseTest extends TestCase
         }
     }
 
+    /**
+     * #1724: the identity binds the canonical path of the workspace, so the same content in another checkout or
+     * worktree never matches a receipt (a command may depend on its directory), while a symbolic link to the same
+     * directory resolves to the same identity.
+     */
+    public function testIdentityBindsTheCanonicalWorkspacePath(): void
+    {
+        $first = sys_get_temp_dir() . '/agent-loop-reuse-path-a-' . bin2hex(random_bytes(4));
+        $second = sys_get_temp_dir() . '/agent-loop-reuse-path-b-' . bin2hex(random_bytes(4));
+        $link = sys_get_temp_dir() . '/agent-loop-reuse-path-link-' . bin2hex(random_bytes(4));
+        mkdir($first, 0o775, true);
+        mkdir($second, 0o775, true);
+        symlink($first, $link);
+        try {
+            $identity = new ValidationReuseIdentity('.agent-loop', static fn (string $probe): string => str_contains($probe, 'command -v ') || str_contains($probe, ' ls-files ') ? '' : 'v0');
+            $digest = $identity->digest($first, 'git-tree-v1:a:b', 'composer ci');
+            self::assertNotNull($digest);
+            self::assertNotSame($digest, $identity->digest($second, 'git-tree-v1:a:b', 'composer ci'), 'identical content in another directory');
+            self::assertSame($digest, $identity->digest($link, 'git-tree-v1:a:b', 'composer ci'), 'a symbolic link to the same directory');
+            self::assertNotSame(
+                $identity->gitIndependentDigest($first, 'git-tree-v1:a:b', 'composer ci'),
+                $identity->gitIndependentDigest($second, 'git-tree-v1:a:b', 'composer ci'),
+                'the Git-independent identity binds the path too',
+            );
+            self::assertNull($identity->digest($first . '/missing', 'git-tree-v1:a:b', 'composer ci'), 'an unresolvable workspace has no identity');
+        } finally {
+            unlink($link);
+            exec('rm -rf ' . escapeshellarg($first) . ' ' . escapeshellarg($second));
+        }
+    }
+
     /** Commits `.agent-loop/init.json` declaring `$command` Git-independent before the fixture's base commit. */
     private function declareGitIndependentAtTheBase(VerifyStageRunFixture $fixture, string $command): void
     {

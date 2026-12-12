@@ -414,9 +414,13 @@ worktree has no installed dependencies, so validation that runs there needs them
 installed first. Remove the worktree only after the last `finish` step: until
 then every step observes the content there.
 
-Under `--workspace`, `finish` never reuses verify's passes. Reuse is checked
-against the owner checkout, which holds the merged content, so a command without
-a current pass executes in the worktree. A pass `finish` itself already recorded
+Under `--workspace`, `finish` reuses only a pass that `verify` recorded in that
+same worktree: the accepted `verify` attempt ran there and left a
+`validation_identity` receipt for the command, and the identity observed in the
+worktree now (its path, content, dependencies, tracked state files, Git
+metadata and toolchain) still equals it. Otherwise, including a `verify` that
+ran in the owner checkout or another worktree, the command executes in the
+worktree; see [Reusing a pre-review pass in verify](../execution-runner-boundary.md#reusing-a-pre-review-pass-in-verify). A pass `finish` itself already recorded
 on the same implementation snapshot stays current, as it does without
 `--workspace`: that snapshot is the reviewed content, wherever it was observed.
 That pass may itself be one an earlier plain `finish` reused from verify.

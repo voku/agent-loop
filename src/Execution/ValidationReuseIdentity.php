@@ -8,7 +8,9 @@ namespace voku\AgentLoop\Execution;
  * The identity under which `verify` may reuse a command that a candidate-validation stage of the same Run already
  * passed in place, instead of executing it again.
  *
- * It binds the whole-tree observation of the workspace and what that observation leaves out but a declared command
+ * It binds the canonical real path of the workspace the command runs in, so a receipt recorded in one checkout or
+ * worktree never stands for another one with the same content (a command may depend on its directory), and the
+ * whole-tree observation of the workspace and what that observation leaves out but a declared command
  * may read: the tracked files under the state root (board cards, Learning records; not `runs/`, which Loop writes
  * during the Run), the installed Composer and npm dependency state, the Git metadata a command may read (HEAD, the
  * index entries, the refs and the local configuration), and the `php`, `composer`, `node` and `npm` that a command
@@ -50,16 +52,18 @@ final readonly class ValidationReuseIdentity
      */
     public function digest(string $workspace, string $wholeTree, string $command): ?string
     {
+        $path = self::canonicalWorkspace($workspace);
         $environment = $this->environment($workspace);
         $stateFiles = $this->trackedStateFiles($workspace);
         $git = $this->gitMetadata($workspace);
-        if ($environment === null || $stateFiles === null || $git === null) {
+        if ($path === null || $environment === null || $stateFiles === null || $git === null) {
             return null;
         }
 
         // A value that cannot be encoded exactly (invalid UTF-8) has no identity; it is never substituted.
         $json = json_encode([
-            'schema' => 'validation-reuse-identity-v3',
+            'schema' => 'validation-reuse-identity-v4',
+            'workspace' => $path,
             'command' => $command,
             'whole_tree' => $wholeTree,
             'state_root_files' => $stateFiles,
@@ -81,15 +85,17 @@ final readonly class ValidationReuseIdentity
      */
     public function gitIndependentDigest(string $workspace, string $wholeTree, string $command): ?string
     {
+        $path = self::canonicalWorkspace($workspace);
         $environment = $this->environment($workspace);
         $stateFiles = $this->trackedStateFiles($workspace);
         $config = $this->gitConfig($workspace);
-        if ($environment === null || $stateFiles === null || $config === null) {
+        if ($path === null || $environment === null || $stateFiles === null || $config === null) {
             return null;
         }
 
         $json = json_encode([
-            'schema' => 'validation-reuse-identity-v3-git-independent',
+            'schema' => 'validation-reuse-identity-v4-git-independent',
+            'workspace' => $path,
             'command' => $command,
             'whole_tree' => $wholeTree,
             'state_root_files' => $stateFiles,
@@ -98,6 +104,14 @@ final readonly class ValidationReuseIdentity
         ], JSON_UNESCAPED_SLASHES);
 
         return $json === false ? null : 'sha256:' . hash('sha256', $json);
+    }
+
+    /** The workspace's canonical real path with forward slashes, or null when it cannot be resolved. */
+    private static function canonicalWorkspace(string $workspace): ?string
+    {
+        $path = realpath($workspace);
+
+        return $path === false ? null : str_replace('\\', '/', $path);
     }
 
     /**
