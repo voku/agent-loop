@@ -1,5 +1,9 @@
 ## [Unreleased]
 
+### Changed
+
+- A Run whose candidate went back to build after a failed validation now says why. The `verification` reason in the run manifest becomes `independent review pipeline is incomplete at stage build; the last validation failed: <failure>` (one line, at most 500 characters), and the progress projection's current Implementation step carries that reason. Before, only `pipeline status` showed the failure, so agent-ui pages read "incomplete" with no cause. The failure comes from the same `ValidationRepairFeedback` the repair prompt uses. Reasons still start with the same text, so routing that matches on it is unchanged. Found by the agent-ui recovery dogfood on 0.21.32 (`vendor/bin/phpunit` missing, exit 127).
+
 ## [0.21.33] - 2026-12-11
 
 ### Changed
