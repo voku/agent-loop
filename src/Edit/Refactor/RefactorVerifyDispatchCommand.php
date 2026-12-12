@@ -18,6 +18,7 @@ use voku\AgentLoop\Init\ManagedAssetSource;
 use voku\AgentLoop\Init\ManagedAssetTarget;
 use voku\AgentLoop\Init\ManagedAssetTargetCatalog;
 use voku\AgentLoop\ProjectLayout;
+use voku\AgentLoop\Workflow\GovernedOverlap;
 
 /**
  * Governance facade for `agent-loop edit refactor verify`: supplies Loop's map-index default and the managed host
@@ -47,7 +48,41 @@ final readonly class RefactorVerifyDispatchCommand
             $tokens[] = '--map-index=' . (new ProjectLayout($this->projectRoot))->mapIndex();
         }
 
-        return (new VerifyCommand($this->projectRoot, new EditEngine(), $this->unchangedPackageProjections()))->run($tokens);
+        $exit = (new VerifyCommand($this->projectRoot, new EditEngine(), $this->unchangedPackageProjections()))->run($tokens);
+        $this->repeatRecordedOverlap($tokens);
+
+        return $exit;
+    }
+
+    /**
+     * Review reads the verify output; the governed-task overlap apply recorded (#1483) is evidence, never a verdict.
+     *
+     * @param list<string> $tokens
+     */
+    private function repeatRecordedOverlap(array $tokens): void
+    {
+        $bundle = null;
+        foreach ($tokens as $index => $token) {
+            if (str_starts_with($token, '--bundle=')) {
+                $bundle = substr($token, strlen('--bundle='));
+            } elseif ($token === '--bundle') {
+                $bundle = $tokens[$index + 1] ?? null;
+            }
+        }
+        if ($bundle === null || $bundle === '') {
+            return;
+        }
+        $directory = str_starts_with($bundle, '/') ? $bundle : $this->projectRoot . '/' . $bundle;
+        try {
+            $overlaps = GovernedOverlap::recorded($directory);
+        } catch (RuntimeException $exception) {
+            fwrite(STDERR, '[WARN] edit refactor verify: ' . $exception->getMessage() . "\n");
+
+            return;
+        }
+        if ($overlaps !== null && $overlaps !== []) {
+            echo '- governed overlap recorded at apply: ' . GovernedOverlap::describe($overlaps) . " (not enforced)\n";
+        }
     }
 
     /**

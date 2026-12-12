@@ -11,6 +11,7 @@ use voku\AgentEdit\EditEngine;
 use voku\AgentLoop\Edit\EditMutationLock;
 use voku\AgentLoop\Edit\EditRunResult;
 use voku\AgentLoop\ProjectLayout;
+use voku\AgentLoop\Workflow\GovernedOverlap;
 use voku\AgentLoop\Workflow\ExecutionContractStore;
 
 /**
@@ -37,7 +38,7 @@ final readonly class RefactorEditCommand
         }
 
         try {
-            [$arguments, $dryRun] = $this->resolve($tokens);
+            [$arguments, $dryRun, $task, $bundle] = $this->resolve($tokens);
         } catch (InvalidArgumentException $exception) {
             fwrite(STDERR, '[ERROR] ' . $exception->getMessage() . "\n");
 
@@ -53,7 +54,9 @@ final readonly class RefactorEditCommand
             },
         );
         if ($dryRun) {
-            return $command->run($arguments);
+            $exit = $command->run($arguments);
+
+            return $exit === 0 ? $this->recordOverlap($task, $bundle, true) : $exit;
         }
 
         $exit = 1;
@@ -69,20 +72,42 @@ final readonly class RefactorEditCommand
             return 1;
         }
 
-        return $exit;
+        return $exit === 0 ? $this->recordOverlap($task, $bundle, false) : $exit;
+    }
+
+    /**
+     * Records, never refuses (#1483): files this refactor touched that another open governed task's Contract scopes.
+     * The line goes after agent-edit's output, whose first line hosts parse.
+     */
+    private function recordOverlap(string $task, string $bundle, bool $dryRun): int
+    {
+        try {
+            $overlaps = (new GovernedOverlap($this->projectRoot))->record($task, $bundle);
+        } catch (\JsonException|\RuntimeException $exception) {
+            fwrite(STDERR, '[WARN] edit refactor: the governed-task overlap could not be recorded: ' . $exception->getMessage() . "\n");
+
+            return 0;
+        }
+        if ($overlaps !== []) {
+            echo '- governed overlap' . ($dryRun ? ' (would touch)' : '') . ': ' . GovernedOverlap::describe($overlaps)
+                . '; recorded in ' . GovernedOverlap::FILE . ", not enforced\n";
+        }
+
+        return 0;
     }
 
     /**
      * Applies Loop's CLI contract (explicit task id, project-layout defaults) to the raw tokens.
      *
      * @param list<string> $tokens
-     * @return array{0: list<string>, 1: bool} agent-edit apply arguments and the dry-run flag
+     * @return array{0: list<string>, 1: bool, 2: string, 3: string} agent-edit apply arguments, the dry-run flag, the task
+     *         id and the absolute bundle directory
      */
     private function resolve(array $tokens): array
     {
         $task = null;
         $hasMapIndex = false;
-        $hasOutput = false;
+        $output = null;
         $dryRun = false;
         for ($index = 0, $count = count($tokens); $index < $count; ++$index) {
             $token = $tokens[$index];
@@ -94,8 +119,10 @@ final readonly class RefactorEditCommand
                 $task = $tokens[++$index] ?? '';
             } elseif ($token === '--map-index' || str_starts_with($token, '--map-index=')) {
                 $hasMapIndex = true;
-            } elseif ($token === '--output-dir' || str_starts_with($token, '--output-dir=')) {
-                $hasOutput = true;
+            } elseif (str_starts_with($token, '--output-dir=')) {
+                $output = substr($token, strlen('--output-dir='));
+            } elseif ($token === '--output-dir') {
+                $output = $tokens[$index + 1] ?? '';
             }
         }
 
@@ -108,11 +135,13 @@ final readonly class RefactorEditCommand
         if (!$hasMapIndex) {
             $tokens[] = '--map-index=' . $layout->mapIndex();
         }
-        if (!$hasOutput) {
-            $tokens[] = '--output-dir=' . $layout->editBundle($task);
+        if ($output === null) {
+            $output = $layout->editBundle($task);
+            $tokens[] = '--output-dir=' . $output;
         }
+        $bundle = str_starts_with($output, '/') || preg_match('/\A[A-Za-z]:[\\\\\/]/', $output) === 1 ? $output : $this->projectRoot . '/' . $output;
 
-        return [$tokens, $dryRun];
+        return [$tokens, $dryRun, $task, $bundle];
     }
 
     /** Prints the supported governed refactor CLI contract. */
@@ -140,8 +169,9 @@ The bundle path is printed as "Refactor execution bundle prepared: PATH"; pass e
 `agent-loop edit refactor verify --bundle=PATH`.
 
 A governed task's execution contract must be ready before mutation; a local label has no contract.
-The gate reads only --task: it does not check whether the files a local label changes belong to a
-governed task, so keeping governed work under its task id is the caller's rule, not an enforced one.
+The gate reads only --task. When the refactor touches files that another open governed task's Contract
+scopes, it is not refused: the overlap is printed as "- governed overlap: ..." and recorded in
+governed-overlap.json in the bundle, and `edit refactor verify` repeats it.
 Mutation runs under the shared project mutation lock. Every source hash, inclusive byte range, expected token and plan provenance is
 revalidated before publication; all rewritten PHP is staged and syntax-checked, and every source is
 restored on any publication failure.
