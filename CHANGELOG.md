@@ -1,6 +1,17 @@
 ## [Unreleased]
 
+## [0.21.35] - 2026-12-12
+
+### Added
+
+- Decision history and provenance (#1741). When a developer answers a Contract decision, the generated choice commands carry the content digest of the explanation they saw. At the mutation boundary agent-loop checks that document and the pending subject, and records the association, or leaves it unverified when the evidence is missing or stale. Approval authority, the WHY rules and existing commands are unchanged. Saved and rendered explanations are kept as local content-addressed snapshots, which can contain private material; nothing is uploaded or expired automatically. `agent-loop workflow history <task-id>` shows a task's decisions and revision comparisons as text, JSON, offline HTML or a checksum bundle (`--verify <bundle-file>` checks its internal integrity). `--file`, `--symbol` and `--commit` find related Contracts by scope or candidate tree, which does not prove causation. `agent-loop workflow process-review <task-id>` reports process counts.
+- `agent-loop workflow review <task-id>` prints a compact summary of the scoped line changes and a link to the local HTML review, which shows the same summary and highlights additions and deletions (#1736).
+
 ### Changed
+
+- `workflow context` and continuation prompts show what changed since the last named Contract approval: changed field names and list counts, without quoting old commands (#1742). An unapproved draft is told apart from a named approval, the hint is dropped when the budget is tight, and incomplete history is flagged. The approved-scope heading is no longer shown on an unapproved Contract.
+- The generated router routes pending human decisions to the installed `agent-loop-workflow` skill, which says when to offer or create a decision explanation, how to deliver the offline page and how to fall back to terminal output (#1735). Existing installations pick it up with `init install-assets` and a fresh session.
+- agent-loop locks voku/agent-map 0.26.8 (was 0.26.5; #1733) and voku/agent-recall-compiler 0.29.29 (was 0.29.28). The declared constraints are unchanged.
 
 - The installed router and the `agent-loop-workflow` and `agent-loop-review-close` skills now say that when a complete `finish` reports `isolated_workspace`, the reviewed change is still uncommitted in that Run worktree, so the host performs its `host_work` (integrate the change, then remove the worktree) instead of stopping at `next_action` `none` (#1724).
 
