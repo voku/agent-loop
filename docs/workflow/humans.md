@@ -195,6 +195,20 @@ that candidate (name the Run's worktree with `--workspace`); the repair's first
 decides the route when an interrupted resolution is completed; a later call
 cannot change it.
 
+With remote acceptance (#1724, `contract.validation.remote_acceptance` in
+`.agent-loop/init.json`), the Contract approval card shows, under
+`validation_policy.remote_acceptance`, the trusted workflow, its events and the
+CI jobs and steps that stand for each acceptance command. Approving the
+Contract is what authorizes that coverage: `verify` then accepts a trusted run
+of the exact candidate on it without your `--by`, and the suite is not run
+again on the host. While the Run waits for that run, the agent may commit
+exactly the candidate on the base and push it fast-forward to the branch it is
+allowed to push (`commit_authority` `publish_candidate_only`), and nothing
+else: no other commit, no pull request, merge, approval or repair. A run that
+failed a covered job or step on the exact candidate stops `verify` for you like
+a local failure, with the job and step named. If CI is unavailable, `pipeline
+run <task-id> --local-verify` runs the suite locally.
+
 An embedding host such as agent-ui records the same decision through
 `WorkflowHumanDecisionService::retireRejectedContract()`, which the CLI also
 uses. While the current revision can be retired,

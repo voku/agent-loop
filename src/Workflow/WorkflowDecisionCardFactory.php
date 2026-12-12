@@ -1052,7 +1052,12 @@ final readonly class WorkflowDecisionCardFactory
      * does not record where its list came from, so the label states only that comparison, never provenance. A Contract
      * without a list shows the policy only when the project declares one, so every other card keeps its bytes.
      *
-     * @return array{}|array{validation_policy_source: string}|array{validation_policy: array{pre_review: list<string>, acceptance: list<string>}, validation_policy_source: string}
+     * The policy also shows the remote acceptance coverage the plan will freeze from `.agent-loop/init.json` at the
+     * Contract base (#1724), so approving the Contract is the human authority for which CI jobs and steps stand for each
+     * acceptance command; a declaration the plan would refuse, or a committed
+     * init.json that cannot be read (verify then runs locally), is shown as `remote_acceptance_error`.
+     *
+     * @return array{}|array{validation_policy_source: string}|array{validation_policy: array{pre_review: list<string>, acceptance: list<string>, remote_acceptance?: array<string, mixed>}, validation_policy_source: string, remote_acceptance_error?: string}
      */
     private function validationPolicy(TaskContract $contract): array
     {
@@ -1074,15 +1079,27 @@ final readonly class WorkflowDecisionCardFactory
             default => 'Differs from project default at Contract base',
         };
 
+        if ($contract->preReviewValidation === []) {
+            return ['validation_policy_source' => $source];
+        }
+        $remote = null;
+        $remoteError = null;
+        $remoteWarnings = [];
+        try {
+            $remote = (new InitContractSettings($this->rootPath))->committedRemoteAcceptance($contract->baseCommit, $contract->validation, $remoteWarnings);
+            // A committed init.json that cannot be read is not an unconfigured project: show why verify runs locally.
+            $remoteError = $remoteWarnings === [] ? null : implode(' ', $remoteWarnings);
+        } catch (RuntimeException $invalid) {
+            $remoteError = $invalid->getMessage();
+        }
+
         // The label is a separate key, so a policy card's `validation_policy` keeps the shape slice 1 introduced.
-        return $contract->preReviewValidation === []
-            ? ['validation_policy_source' => $source]
-            : [
-                'validation_policy' => [
-                    'pre_review' => $contract->preReviewValidation,
-                    'acceptance' => $contract->validation,
-                ],
-                'validation_policy_source' => $source,
-            ];
+        return [
+            'validation_policy' => [
+                'pre_review' => $contract->preReviewValidation,
+                'acceptance' => $contract->validation,
+            ] + ($remote === null ? [] : ['remote_acceptance' => $remote]),
+            'validation_policy_source' => $source,
+        ] + ($remoteError === null ? [] : ['remote_acceptance_error' => $remoteError]);
     }
 }

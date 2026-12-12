@@ -10,6 +10,7 @@ use Throwable;
 use voku\AgentLoop\Cli\OptionTokens;
 use voku\AgentLoop\Execution\CommitAuthority;
 use voku\AgentLoop\Execution\ExecutionGateway;
+use voku\AgentLoop\Execution\ExecutionPlan;
 use voku\AgentLoop\Execution\ExecutionPlanStore;
 use voku\AgentLoop\Execution\ExecutionProfileName;
 use voku\AgentLoop\Execution\ExecutionProfileSelectionStore;
@@ -206,12 +207,12 @@ final readonly class WorkflowPipelineCommand
     {
         $pipelines = [];
         foreach ($this->contractTaskIds() as $taskId) {
-            [$runId, $pipelineState, $runEnded] = $this->observedPipeline($taskId);
+            [$runId, $pipelineState, $runEnded, $publication] = $this->observedPipeline($taskId);
             $pipelines[] = [
                 "task_id" => $taskId,
                 "run_id" => $runId,
                 "pipeline_state" => $pipelineState,
-                "commit_authority" => CommitAuthority::forPipelineState($pipelineState, $runEnded)->toArray($taskId, $runId),
+                "commit_authority" => CommitAuthority::forPipelineState($pipelineState, $runEnded, $publication)->toArray($taskId, $runId),
             ];
         }
         $note = "agent-loop does not record which checkout a pipeline uses; each entry applies to its task and Run, not to a checkout. unknown is never permission.";
@@ -267,10 +268,11 @@ final readonly class WorkflowPipelineCommand
     }
 
     /**
-     * The task's current Run (the one RunManifestProjector selects) and its pipeline state. A failure to read it is
-     * "unreadable", never absence.
+     * The task's current Run (the one RunManifestProjector selects), its pipeline state, and the remote acceptance
+     * publication an in-progress Run waits for in the owner checkout (#1724). A failure to read it is "unreadable",
+     * never absence.
      *
-     * @return array{string|null, string, bool}
+     * @return array{string|null, string, bool, array{base_commit: string, candidate_revision: string}|null}
      */
     private function observedPipeline(string $taskId): array
     {
@@ -298,10 +300,17 @@ final readonly class WorkflowPipelineCommand
                 // The task view reports candidate_changed ahead of complete; so does this listing.
                 $pipelineState = "candidate_changed";
             }
+            $publication = null;
+            if ($pipelineState === "in_progress" && !$runEnded) {
+                // The same owner-checkout observation `pipeline status <task-id>` makes without --workspace.
+                $gateway = new ExecutionGateway($this->rootPath);
+                $observed = $gateway->observeStatusProjection($taskId);
+                $publication = $observed === null ? null : $gateway->remoteAcceptancePublication($observed[0], $observed[1]);
+            }
 
-            return [$runId, $pipelineState, $runEnded];
+            return [$runId, $pipelineState, $runEnded, $publication];
         } catch (Throwable) {
-            return [$runId, "unreadable", false];
+            return [$runId, "unreadable", false, null];
         }
     }
 
@@ -324,8 +333,8 @@ final readonly class WorkflowPipelineCommand
      */
     private function notPreparedStatus(string $taskId, string $format): int
     {
-        [$runId, $pipelineState, $runEnded] = $this->observedPipeline($taskId);
-        $commitAuthority = CommitAuthority::forPipelineState($pipelineState, $runEnded)->toArray($taskId, $runId);
+        [$runId, $pipelineState, $runEnded, $publication] = $this->observedPipeline($taskId);
+        $commitAuthority = CommitAuthority::forPipelineState($pipelineState, $runEnded, $publication)->toArray($taskId, $runId);
         $nextAction = "agent-loop pipeline stage " . $taskId;
         if ($format === "json") {
             echo json_encode([
@@ -398,6 +407,9 @@ final readonly class WorkflowPipelineCommand
 
         [$recoveryCandidate, $driftHostWork] = $this->driftRoute($gateway, $taskId, $projection, OptionTokens::value($tokens, 'workspace'));
         $workspaceHint = $this->workspaceHint($gateway, $taskId, $projection, OptionTokens::value($tokens, 'workspace'));
+        $publication = $recoveryCandidate === null && $driftHostWork === null
+            ? $gateway->remoteAcceptancePublication($plan, $projection, OptionTokens::value($tokens, 'workspace'))
+            : null;
         if ($recoveryCandidate !== null) {
             $statusStr = "candidate_changed";
             $nextActionKind = RunPolicyEvaluation::KIND_COMMAND;
@@ -417,6 +429,8 @@ final readonly class WorkflowPipelineCommand
                 $taskId,
                 $projection->attention->id,
             );
+        } elseif ($publication !== null) {
+            $nextAction = $this->publicationHostWork($taskId, $publication, OptionTokens::value($tokens, 'workspace'));
         } elseif ($currentStageKind === ExecutionStageKind::DETERMINISTIC->value) {
             $nextActionKind = RunPolicyEvaluation::KIND_COMMAND_TEMPLATE;
             $nextAction = "agent-loop pipeline run " . $taskId . ' --workspace "<workspace-with-candidate>"';
@@ -432,7 +446,7 @@ final readonly class WorkflowPipelineCommand
         // grant permission; candidate_changed is reported before complete, so a drifted candidate stays denied.
         // A retired Run never reaches here (ExecutionGateway::observeStatusProjection() refuses it); the policy checks complete
         // before an ended Run, so a closed Run reads no_pipeline_restriction as before.
-        $commitAuthority = CommitAuthority::forPipelineState($statusStr, false);
+        $commitAuthority = CommitAuthority::forPipelineState($statusStr, false, $publication);
 
         $payload = [
             "schema_version" => "1.0",
@@ -575,8 +589,11 @@ final readonly class WorkflowPipelineCommand
             }
         }
 
+        $publication = $bundle->kind === ExecutionStageKind::DETERMINISTIC
+            ? $gateway->remoteAcceptancePublication((new ExecutionPlanStore($this->rootPath))->load($taskId), $projection, $candidateWorkspace)
+            : null;
         $nextAction = $bundle->kind === ExecutionStageKind::DETERMINISTIC
-            ? 'agent-loop pipeline run ' . $taskId . ' --workspace "<workspace-with-candidate>"'
+            ? ($publication !== null ? $this->publicationHostWork($taskId, $publication, $candidateWorkspace) : 'agent-loop pipeline run ' . $taskId . ' --workspace "<workspace-with-candidate>"')
             : sprintf(
                 "agent-loop pipeline submit %s --outcome %s --summary \"<summary>\"%s%s%s",
                 $taskId,
@@ -608,7 +625,7 @@ final readonly class WorkflowPipelineCommand
             "prompt" => $bundle->prompt,
             "workspace_hint" => $workspaceHint,
             "next_action" => $nextAction,
-            "next_action_kind" => $bundle->kind === ExecutionStageKind::DETERMINISTIC
+            "next_action_kind" => $bundle->kind === ExecutionStageKind::DETERMINISTIC && $publication === null
                 ? RunPolicyEvaluation::KIND_COMMAND_TEMPLATE
                 : RunPolicyEvaluation::KIND_HOST_WORK,
         ];
@@ -808,7 +825,8 @@ final readonly class WorkflowPipelineCommand
         if ($autoVerify && $newProjection->currentStageId !== null) {
             $plan = (new ExecutionPlanStore($this->rootPath))->load($taskId);
             $nextStage = $plan->stage($newProjection->currentStageId);
-            if ($nextStage->kind === ExecutionStageKind::DETERMINISTIC) {
+            // Under remote acceptance (#1724) verify waits for trusted CI evidence instead of running the acceptance list here.
+            if ($nextStage->kind === ExecutionStageKind::DETERMINISTIC && !$this->awaitsRemoteAcceptance($plan, $nextStage->id)) {
                 $newProjection = $this->runDeterministicStage($gateway, $taskId, $nextStage->id, $candidateWorkspace);
             }
         }
@@ -1121,7 +1139,8 @@ final readonly class WorkflowPipelineCommand
     /**
      * Accepts a passed remote CI run as the validation of the current deterministic stage (#1602): for a host that
      * cannot run the approved checks. A named human attests that the run covers them; Loop binds the run to the exact
-     * candidate (see {@see ExecutionGateway::acceptRemoteValidation()}).
+     * candidate (see {@see ExecutionGateway::acceptRemoteValidation()}). Only verify of a plan that froze remote
+     * acceptance takes a run without --by (#1724): the Contract-approved coverage stands in for the attestation.
      *
      * @param list<string> $tokens
      */
@@ -1130,13 +1149,17 @@ final readonly class WorkflowPipelineCommand
         $taskId = (new WorkflowTaskId($taskIdString))->value;
         $runUrl = OptionTokens::value($tokens, "run");
         $attestedBy = OptionTokens::value($tokens, "by");
-        if ($runUrl === null || $attestedBy === null) {
-            throw new InvalidArgumentException("pipeline remote-validation requires --run <github-actions-run-url> and --by <named-human>.");
+        $missing = new InvalidArgumentException("pipeline remote-validation requires --run <github-actions-run-url> and --by <named-human>.");
+        if ($runUrl === null) {
+            throw $missing;
         }
         $gateway = new ExecutionGateway($this->rootPath);
         $stageId = OptionTokens::value($tokens, "stage") ?? $gateway->projection($taskId)->currentStageId;
         if ($stageId === null) {
             throw new RuntimeException("The execution pipeline of " . $taskId . " is already complete.");
+        }
+        if ($attestedBy === null && !$this->awaitsRemoteAcceptance((new ExecutionPlanStore($this->rootPath))->load($taskId), $stageId)) {
+            throw $missing;
         }
         $remote = ($this->remoteRuns ?? new GitHubActionsRunSource())->find($runUrl);
         $workspace = OptionTokens::value($tokens, "workspace");
@@ -1154,6 +1177,8 @@ final readonly class WorkflowPipelineCommand
         $requestedProfile = OptionTokens::value($tokens, "profile");
         $actor = OptionTokens::value($tokens, "by") ?? "pipeline-runner";
         $candidateWorkspace = OptionTokens::value($tokens, "workspace");
+        // Under remote acceptance (#1724) verify waits for trusted CI; --local-verify runs it here instead, for when CI is unavailable.
+        $localVerify = OptionTokens::hasFlag($tokens, "local-verify");
         $autoVerify = true; // Default auto-verify to true in run mode unless explicitly disabled
         if (OptionTokens::value($tokens, "auto-verify") === "false") {
             $autoVerify = false;
@@ -1205,7 +1230,7 @@ final readonly class WorkflowPipelineCommand
             $stage = $plan->stage($stageId);
 
             if ($stage->kind === ExecutionStageKind::DETERMINISTIC) {
-                if ($autoVerify) {
+                if ($autoVerify && ($localVerify || !$this->awaitsRemoteAcceptance($plan, $stageId))) {
                     $projection = $this->runDeterministicStage($gateway, $taskId, $stageId, $candidateWorkspace);
                 } else {
                     break;
@@ -1217,6 +1242,33 @@ final readonly class WorkflowPipelineCommand
         }
 
         return $this->renderTransition($taskId, $projection, $format, candidateWorkspace: $candidateWorkspace);
+    }
+
+    /** Whether `$stageId` is verify of a plan that froze remote acceptance (#1724): it waits for trusted CI evidence. */
+    private function awaitsRemoteAcceptance(ExecutionPlan $plan, string $stageId): bool
+    {
+        return $stageId === 'verify' && $plan->frozenRemoteAcceptance() !== null;
+    }
+
+    /**
+     * The host work while a Run waits at verify for trusted CI evidence (#1724): publish exactly the candidate, let the
+     * trusted workflow run on it, and attach the run. It names the local fallback for when CI is unavailable.
+     *
+     * @param array{base_commit: string, candidate_revision: string, candidate_tree: string, workflow: string, events: non-empty-list<string>} $publication
+     */
+    private function publicationHostWork(string $taskId, array $publication, ?string $candidateWorkspace): string
+    {
+        $workspace = $candidateWorkspace === null ? '' : ' --workspace ' . escapeshellarg($candidateWorkspace);
+
+        return sprintf(
+            'publish the reviewed candidate for trusted CI: commit exactly the candidate tree %1$s with the base %2$s as its only parent (for example git commit-tree %1$s -p %2$s -m "<message>"), push that commit fast-forward, without force, to the branch you are authorized to push, and wait until the trusted workflow %3$s (%4$s) completes on it; then run agent-loop pipeline remote-validation %5$s --run <github-actions-run-url>%6$s. If CI is unavailable, run agent-loop pipeline run %5$s --local-verify%6$s instead.',
+            $publication['candidate_tree'],
+            $publication['base_commit'],
+            $publication['workflow'],
+            implode(' or ', $publication['events']),
+            $taskId,
+            $workspace,
+        );
     }
 
     /**
@@ -1280,6 +1332,9 @@ final readonly class WorkflowPipelineCommand
         $nextActionKind = RunPolicyEvaluation::KIND_HOST_WORK;
 
         $plan = (new ExecutionPlanStore($this->rootPath))->load($taskId);
+        $publication = $recoveryCandidate === null && $driftHostWork === null
+            ? (new ExecutionGateway($this->rootPath))->remoteAcceptancePublication($plan, $projection, $candidateWorkspace)
+            : null;
         if ($recoveryCandidate !== null) {
             $nextAction = $this->recoverCommand($taskId, $recoveryCandidate, $candidateWorkspace);
             $nextActionKind = RunPolicyEvaluation::KIND_COMMAND;
@@ -1295,6 +1350,8 @@ final readonly class WorkflowPipelineCommand
                 $projection->attention->id,
             );
             $nextActionKind = RunPolicyEvaluation::KIND_DECISION_REQUIRED;
+        } elseif ($publication !== null) {
+            $nextAction = $this->publicationHostWork($taskId, $publication, $candidateWorkspace);
         } elseif ($currentStage !== null) {
             $stage = $plan->stage($currentStage);
             if ($stage->kind === ExecutionStageKind::DETERMINISTIC) {
@@ -1327,7 +1384,7 @@ final readonly class WorkflowPipelineCommand
             "next_action_kind" => $nextActionKind,
             // #1481: the same owner value `pipeline status` reports for this state, so a host
             // driving run/submit/recover sees that commits are denied without a status call.
-            "commit_authority" => CommitAuthority::forPipelineState($status, false)->toArray($taskId, $plan->runId),
+            "commit_authority" => CommitAuthority::forPipelineState($status, false, $publication)->toArray($taskId, $plan->runId),
         ];
 
         $state = (new ExecutionStateStore($this->rootPath))->find($taskId);
@@ -1457,10 +1514,11 @@ Usage:
   agent-loop pipeline status <task-id> [--workspace <path>] [--format text|json]
   agent-loop pipeline status --all [--format text|json]
   agent-loop pipeline stage <task-id> [--workspace <path>] [--format text|json]
-  agent-loop pipeline run <task-id> [--profile surgical|standard|hardened] [--by <actor>] [--workspace <path>] [--auto-verify] [--format text|json]
+  agent-loop pipeline run <task-id> [--profile surgical|standard|hardened] [--by <actor>] [--workspace <path>] [--auto-verify] [--local-verify] [--format text|json]
   agent-loop pipeline submit <task-id> --outcome <completed|pass|changes_required|blocked|needs_clarification|failed> [--summary "<text>"] [--candidate <rev>] [--context-id <opaque-id>] [--artifact <path|deleted-file:path>] [--artifacts-file <path>] [--exclude-artifact <path>=<reason>] [--observation "<non-blocking review finding>" ...] [--auto-verify] [--workspace <path>] [--format text|json]
   agent-loop pipeline recover <task-id> --candidate <content-addressed-revision> [--workspace <path>] [--format text|json]
-  agent-loop pipeline remote-validation <task-id> --run <github-actions-run-url> --by <named-human> [--stage <verify|pre-review-validation>] [--workspace <path>] [--format text|json]
+  agent-loop pipeline remote-validation <task-id> --run <github-actions-run-url> [--by <named-human>] [--stage <verify|pre-review-validation>] [--workspace <path>] [--format text|json]
+    --by is required unless verify's plan froze contract.validation.remote_acceptance (#1724).
 
 Automated multi-stage execution runner for governed task profiles.
 TXT;

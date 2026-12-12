@@ -53,6 +53,7 @@ final class ProjectConfigurationCoverageTest extends TestCase
         'contract.validation.prepare' => self::DIRECT_EDIT,
         'contract.validation.checks' => self::DIRECT_EDIT,
         'contract.validation.pre_review' => self::DIRECT_EDIT,
+        'contract.validation.remote_acceptance' => self::DIRECT_EDIT,
         'contract.interview' => self::MISSING_USEFUL,
         'contract.interview_context' => self::DIRECT_EDIT,
         'prompting.language' => self::WIZARD,
@@ -182,7 +183,12 @@ final class ProjectConfigurationCoverageTest extends TestCase
             'map' => ['languages' => ['typescript'], 'paths' => ['src'], 'phpstan_config' => 'phpstan.custom.neon'],
             'contract' => [
                 'focused_test_paths' => ['tests/*Test.php'],
-                'validation' => ['prepare' => ['make deps'], 'checks' => ['make test'], 'pre_review' => ['make lint']],
+                'validation' => [
+                    'prepare' => ['make deps'],
+                    'checks' => ['make test'],
+                    'pre_review' => ['make lint'],
+                    'remote_acceptance' => ['provider' => 'github_actions', 'workflow' => '.github/workflows/ci.yml', 'events' => ['pull_request'], 'covers' => ['make test' => ['tests' => ['Run tests']]]],
+                ],
                 'interview' => 'required',
                 'interview_context' => ['docs'],
             ],
@@ -225,7 +231,11 @@ final class ProjectConfigurationCoverageTest extends TestCase
             'map' => ['languages' => $loaded['map']['languages'], 'paths' => $loaded['map']['paths'], 'phpstan_config' => $loaded['map']['phpstan_config']],
             'contract' => [
                 'focused_test_paths' => $loaded['contract']['focused_test_paths'],
-                'validation' => $loaded['contract']['validation'] + ['pre_review' => (new InitContractSettings($root))->committedPreReviewValidation($commit)],
+                'validation' => $loaded['contract']['validation'] + [
+                    'pre_review' => (new InitContractSettings($root))->committedPreReviewValidation($commit),
+                    // Read for the acceptance list it covers, which is the Contract's: here the declared check.
+                    'remote_acceptance' => (new InitContractSettings($root))->committedRemoteAcceptance($commit, ['make test']),
+                ],
             ],
             'prompting' => $loaded['prompting'],
             'interaction' => $loaded['interaction'],

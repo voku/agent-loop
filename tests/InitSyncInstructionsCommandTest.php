@@ -71,6 +71,8 @@ final class InitSyncInstructionsCommandTest extends TestCase
         // The bundle lives under the configured state root, so the router never rebuilds it from the task id (#1710).
         self::assertStringNotContainsString('.agent-loop/edit/', $agents);
         self::assertStringContainsString('never override a `blocked` or `review_required` plan', $agents);
+        // #1724: the one narrow publication a waiting remote acceptance allows, and nothing beyond it.
+        self::assertStringContainsString('While its `status` is `publish_candidate_only` (`remote_acceptance_publication`), you may do exactly one thing: commit exactly the candidate tree with the named base as its parent and push that commit fast-forward (no force) to the branch you are authorized to push; it grants no other commit, push, PR, merge, approval or repair.', $agents);
         self::assertStringContainsString('vendor/bin/agent-loop init status', $agents);
         self::assertStringContainsString('init sync-instructions', $agents);
         self::assertStringContainsString('voku/agent-learning', $agents);

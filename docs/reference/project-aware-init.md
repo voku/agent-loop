@@ -186,6 +186,35 @@ This is a separate top-level `validation` section. `contract.validation.prepare`
 
 Without the key, nothing changes: no Contract gets a pre-review list unless it declares one.
 
+## Remote acceptance
+
+`init recommend` never proposes `contract.validation.remote_acceptance`. A maintainer may add it by hand (#1724) so that `verify` takes a trusted CI run of the exact candidate instead of running the acceptance list on the host:
+
+```json
+{
+  "contract": {
+    "validation": {
+      "checks": ["composer ci"],
+      "remote_acceptance": {
+        "provider": "github_actions",
+        "workflow": ".github/workflows/ci.yml",
+        "events": ["pull_request", "push"],
+        "covers": {
+          "composer ci": {"tests": ["Run composer ci"]}
+        }
+      }
+    }
+  }
+}
+```
+
+- **The run must test the candidate itself.** Loop binds the run's head commit and the unchanged workflow file, not the tree the job checked out. On `pull_request`, `actions/checkout` checks out the merge with the target branch by default; let the covered jobs check out `github.event.pull_request.head.sha` (or assert `git rev-parse HEAD` against it), or list only `push`.
+- **Exactly these keys.** `provider` is `github_actions`; `workflow` names a file `.github/workflows/<name>.yml` or `.yaml`; `events` lists the GitHub events whose runs count; `covers` maps every acceptance command of the plan, and only those, to the CI jobs and the names of the steps in them that run it.
+- **Read at the Contract base only.** Loop reads the declaration from `.agent-loop/init.json` as committed at the Contract's base commit, never from the working tree. A missing file, a file not committed at the base, or no declaration means no remote acceptance: `verify` runs locally as before.
+- **Frozen with a validation policy.** Only a plan with a pre-review validation policy freezes it, as `validation_policy.remote_acceptance`, so a later edit of the file never changes an existing Run. The Contract approval card shows the coverage the plan will freeze; approving the Contract approves that coverage.
+- **Fails closed.** A declaration that is not valid against the Contract's acceptance list (an unknown key, another provider, a workflow outside `.github/workflows/`, a command not covered or not in the list, an empty job or step list) refuses `enter` with `REMOTE_ACCEPTANCE_CONFIG` before any execution plan is written, and the card shows the error as `remote_acceptance_error` in its subject. A committed `init.json` at the base that is not a JSON object (or whose `contract` or `contract.validation` is not one) is not taken for an unconfigured project: `verify` runs locally, and the card names the problem as `remote_acceptance_error`.
+- **What it changes.** `pipeline run` and `pipeline submit --auto-verify` stop at `verify` with host work to publish the candidate and attach the run; `commit_authority` becomes `publish_candidate_only`. `pipeline remote-validation <task-id> --run <url>` then needs no `--by`. `pipeline run <task-id> --local-verify` runs the list locally instead. The evidence rule and the full flow are in [Remote acceptance](../workflow/lifecycle.md#remote-acceptance).
+
 ## Next slices
 
 An LLM can use this bounded JSON and the read-only candidate plan as context. It cannot treat a proposal as an approved configuration. [#947](https://github.com/voku/agent-loop/issues/947) tracks the typed proposal/diff/approval step, optional host-backed guidance, per-tool ignore translation with explicit confirmation, and installed-consumer CI.

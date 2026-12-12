@@ -165,7 +165,7 @@ final class ContractValidationGuidanceTest extends TestCase
         self::assertSame([], $result['checks']);
         self::assertSame(['composer install'], $result['prepare']);
         self::assertSame([
-            '[WARN] init config: contract.validation.extra is not supported (prepare, checks, pre_review)',
+            '[WARN] init config: contract.validation.extra is not supported (prepare, checks, pre_review, remote_acceptance)',
             '[WARN] init config: contract.validation.prepare entries must be non-empty one-line commands; one ignored',
             '[WARN] init config: contract.validation.checks must be a list of commands; ignored',
         ], $result['warnings']);

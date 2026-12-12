@@ -4,7 +4,10 @@ declare(strict_types=1);
 
 namespace voku\AgentLoop\Init;
 
+use InvalidArgumentException;
+use RuntimeException;
 use stdClass;
+use voku\AgentLoop\Execution\ExecutionPlan;
 use voku\AgentLoop\GitWorkTree;
 use voku\AgentLoop\ProjectLayout;
 use voku\AgentLoop\Workflow\FocusedTestPathPattern;
@@ -39,6 +42,14 @@ use voku\AgentLoop\Workflow\FocusedTestPathPattern;
  * directories whose Markdown the interview evidence pack searches for documented rules (default: MEMORY.md, AGENTS.md,
  * docs/adr, docs/decisions). Both are read from the file as committed at the Contract base commit
  * (`committedInterview()`), so an agent cannot switch the gate off for its own Contract.
+ *
+ * `validation.remote_acceptance` opts a project into remote acceptance (#1724): the trusted GitHub Actions workflow, the
+ * events that may trigger it, and for each acceptance command the CI jobs and step names that run it. The execution
+ * plan of a Contract with a pre-review list freezes it from the file as committed at the base commit
+ * (`committedRemoteAcceptance()`), so the Contract approval is the human authority for that coverage; verify then takes
+ * a trusted CI run of the exact candidate instead of running the acceptance list locally.
+ *
+ * @phpstan-import-type RemoteAcceptance from ExecutionPlan
  */
 final readonly class InitContractSettings
 {
@@ -214,8 +225,58 @@ final readonly class InitContractSettings
         return array_values(array_unique($commands));
     }
 
+    /**
+     * The `contract.validation.remote_acceptance` coverage declared in `.agent-loop/init.json` as committed at $commit
+     * for the acceptance commands `$acceptance` (#1724), or null when the commit is unknown, the file is not committed
+     * there, or it declares none: verify then runs the acceptance list locally. A file that is committed but cannot be
+     * read (not a JSON object, or `contract` or `contract.validation` not an object) also yields null, so verify runs
+     * locally, but it is not taken for an unconfigured project: a warning in `$warnings` names the problem. A declared
+     * value that is not valid, including `covers` keys that differ from `$acceptance`, throws: the plan is refused
+     * rather than verified with a coverage nobody approved.
+     *
+     * @param list<string> $acceptance
+     * @param list<string> $warnings
+     *
+     * @param-out list<string> $warnings
+     *
+     * @return RemoteAcceptance|null
+     */
+    public function committedRemoteAcceptance(?string $commit, array $acceptance, array &$warnings = []): ?array
+    {
+        $commit = $commit === null ? null : (GitWorkTree::resolveCommit($this->rootPath, $commit) ?? $commit);
+        $content = $commit === null ? null : GitWorkTree::fileAt($this->rootPath, $commit, ProjectLayout::CONFIG_RELATIVE);
+        if ($content === null) {
+            return null;
+        }
+        $committedInit = json_decode($content, true);
+        $contract = is_array($committedInit) ? ($committedInit['contract'] ?? []) : null;
+        $validation = is_array($contract) ? ($contract['validation'] ?? []) : null;
+        if (!is_array($validation)) {
+            $warnings[] = sprintf(
+                'contract.validation.remote_acceptance cannot be read: %s at %s is not a JSON object with object-valued contract and contract.validation, so verify runs the acceptance list locally; fix it at the base commit to use remote acceptance.',
+                ProjectLayout::CONFIG_RELATIVE,
+                $commit,
+            );
+
+            return null;
+        }
+        if (!array_key_exists('remote_acceptance', $validation)) {
+            return null;
+        }
+        try {
+            return ExecutionPlan::remoteAcceptance($validation['remote_acceptance'], $acceptance);
+        } catch (InvalidArgumentException $invalid) {
+            throw new RuntimeException(sprintf(
+                'REMOTE_ACCEPTANCE_CONFIG: contract.validation.remote_acceptance in %s at %s %s; fix it at the base commit or plan the Contract on a base without it. No execution plan was written.',
+                ProjectLayout::CONFIG_RELATIVE,
+                $commit,
+                $invalid->getMessage(),
+            ), 0, $invalid);
+        }
+    }
+
     /** The keys contract.validation accepts; any other key is diagnosed. */
-    public const array VALIDATION_KEYS = ['prepare', 'checks', 'pre_review'];
+    public const array VALIDATION_KEYS = ['prepare', 'checks', 'pre_review', 'remote_acceptance'];
 
     public const string INTERVIEW_OFF = 'off';
     public const string INTERVIEW_REQUIRED = 'required';

@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace voku\AgentLoop\Workflow;
 
+use InvalidArgumentException;
+use voku\AgentLoop\Execution\ExecutionPlan;
 use voku\AgentLoop\Init\InitConfigLoader;
 use voku\AgentLoop\Init\InitReviewPolicySettings;
 
@@ -135,6 +137,10 @@ final readonly class WorkflowHumanDecisionTextRenderer
             $policySource = $card->subject['validation_policy_source'] ?? null;
             if (is_array($policy) || is_string($policySource)) {
                 $this->appendValidationPolicy($lines, is_array($policy) ? $policy : [], is_string($policySource) ? $policySource : null, $german);
+            }
+            $remoteError = $card->subject['remote_acceptance_error'] ?? null;
+            if (is_string($remoteError) && trim($remoteError) !== '') {
+                $lines[] = ($german ? 'Remote-Abnahme: ' : 'Remote acceptance: ') . InitConfigLoader::oneLine($remoteError);
             }
         }
         $lines[] = $german ? 'Nachweis:' : 'Proof:';
@@ -374,6 +380,40 @@ final readonly class WorkflowHumanDecisionTextRenderer
             : 'Acceptance validation (verify requires every command in this order; a failure stops for a human decision):';
         foreach ($commands('acceptance') as $command) {
             $lines[] = '  - ' . InitConfigLoader::oneLine($command);
+        }
+        if (array_key_exists('remote_acceptance', $policy)) {
+            $this->appendRemoteAcceptance($lines, $policy, $commands('acceptance'), $german);
+        }
+    }
+
+    /**
+     * The remote acceptance coverage the plan freezes (#1724): which trusted workflow, events, CI jobs and steps
+     * stand for each acceptance command. Approving the Contract approves this coverage, so the text card shows it.
+     * The card value is read through the plan's own validator; a value it refuses is named, not guessed at.
+     *
+     * @param list<string> $lines
+     * @param array<array-key, mixed> $policy the card's validation_policy, holding remote_acceptance
+     * @param list<string> $acceptance
+     */
+    private function appendRemoteAcceptance(array &$lines, array $policy, array $acceptance, bool $german): void
+    {
+        try {
+            $remote = ExecutionPlan::remoteAcceptance($policy['remote_acceptance'] ?? null, $acceptance);
+        } catch (InvalidArgumentException $unreadable) {
+            $lines[] = ($german ? 'Remote-Abnahme: ' : 'Remote acceptance: ') . InitConfigLoader::oneLine($unreadable->getMessage());
+
+            return;
+        }
+        $workflow = InitConfigLoader::oneLine($remote['workflow']);
+        $events = implode(', ', array_map(InitConfigLoader::oneLine(...), $remote['events']));
+        $lines[] = $german
+            ? sprintf('Remote-Abnahme (verify übernimmt einen bestandenen Lauf von %s, Ereignisse: %s, auf genau diesem Kandidaten statt die Befehle lokal auszuführen):', $workflow, $events)
+            : sprintf('Remote acceptance (verify takes a passed run of %s, events: %s, on exactly this candidate instead of running the commands locally):', $workflow, $events);
+        foreach ($remote['covers'] as $command => $jobs) {
+            $lines[] = '  - ' . InitConfigLoader::oneLine($command) . ($german ? ' durch:' : ' covered by:');
+            foreach ($jobs as $job => $steps) {
+                $lines[] = '    - ' . InitConfigLoader::oneLine($job) . ': ' . implode(', ', array_map(InitConfigLoader::oneLine(...), $steps));
+            }
         }
     }
 
