@@ -17,6 +17,7 @@ use voku\AgentLoop\ProjectLayout;
 use voku\AgentLoop\Run\GovernedRunStore;
 use voku\AgentLoop\Tests\Support\VerifyStageRunFixture;
 use voku\AgentLoop\Workflow\ImplementationSnapshot;
+use voku\AgentLoop\Workflow\ObservedWorkspace;
 use voku\AgentLoop\Workflow\TaskContractStore;
 use voku\AgentLoop\Workflow\HumanReviewDiff;
 use voku\AgentLoop\Workflow\HumanReviewHtmlRenderer;
@@ -42,12 +43,232 @@ final class WorkflowFinishValidationReuseTest extends TestCase
     /** @var list<string> */
     private array $counters = [];
 
+    /** @var list<string> */
+    private array $worktrees = [];
+
     protected function tearDown(): void
     {
         foreach ($this->counters as $counter) {
             if (is_file($counter)) {
                 unlink($counter);
             }
+        }
+        foreach ($this->worktrees as $worktree) {
+            exec('rm -rf ' . escapeshellarg($worktree));
+        }
+    }
+
+    /**
+     * #1724: verify executed the command in a registered worktree and recorded its receipt there (in the owner
+     * checkout's evidence store); a finish bound to that same worktree reuses it instead of executing it again.
+     */
+    public function testAFinishBoundToTheVerifyWorktreeReusesTheReceiptVerifyRecordedThere(): void
+    {
+        $fixture = new VerifyStageRunFixture(inPlace: true);
+        try {
+            $counter = $this->counter();
+            $command = $this->countingCommand($counter);
+            $worktree = $this->verifyInWorktree($fixture, [$command]);
+            self::assertSame(1, $this->executions($counter), 'verify executed the command in the worktree');
+            self::assertContains($command, $this->identitySources($fixture, 'verify'), 'the receipt is stored in the owner checkout');
+
+            $this->runBoundFinishValidation($fixture, $worktree);
+
+            self::assertSame(1, $this->executions($counter), 'the bound finish executed nothing');
+            $evidence = $this->selection($fixture)->currentFor($command);
+            self::assertNotNull($evidence);
+            self::assertSame(ValidationStatus::PASSED, $evidence->status);
+            self::assertSame(WorkflowValidationRunner::RECORDED_BY_REUSED, $evidence->recordedBy);
+            self::assertStringStartsWith('reused, not executed: verify attempt 1 passed it on the accepted candidate and the identity is unchanged (execution-evidence:sha256:', (string) $evidence->note);
+        } finally {
+            $fixture->remove();
+        }
+    }
+
+    /** #1724: pre-review in a worktree records no receipt; only verify there does, and a bound finish reuses that one. */
+    public function testPreReviewInAWorktreeRecordsNoReceipt(): void
+    {
+        $fixture = new VerifyStageRunFixture(inPlace: true);
+        try {
+            $counter = $this->counter();
+            $command = $this->countingCommand($counter);
+            $base = ExecutionVerifyCandidateValidationTest::enterPolicyRun($fixture, [$command], [$command]);
+            ExecutionVerifyCandidateValidationTest::reachPolicyPreReview($fixture, $base, ExecutionVerifyCandidateValidationTest::VALID_SOURCE);
+            $worktree = $this->worktreeWithCandidate($fixture, $base);
+            $gateway = new ExecutionGateway($fixture->root);
+
+            self::assertSame('review', $gateway->runDeterministicStage('VER-1', 'pre-review-validation', $worktree)->currentStageId);
+            self::assertSame([], $this->identitySources($fixture), 'pre-review in a worktree records no identity receipt');
+            ExecutionVerifyCandidateValidationTest::passPolicyReview($fixture, 'ctx:review-1');
+            self::assertTrue($gateway->runDeterministicStage('VER-1', 'verify', $worktree)->complete());
+            self::assertSame(2, $this->executions($counter), 'verify executed the command: pre-review left nothing to reuse');
+            self::assertSame([$command], $this->identitySources($fixture), 'only verify recorded a receipt');
+
+            $this->runBoundFinishValidation($fixture, $worktree);
+
+            self::assertSame(2, $this->executions($counter), 'the bound finish reused the verify receipt');
+        } finally {
+            $fixture->remove();
+        }
+    }
+
+    /** #1724: a receipt from the owner checkout never stands for a worktree, even with the same content. */
+    public function testAFinishBoundToAWorktreeExecutesWhenVerifyRanInTheOwnerCheckout(): void
+    {
+        $fixture = new VerifyStageRunFixture(inPlace: true);
+        try {
+            $counter = $this->counter();
+            $command = $this->countingCommand($counter);
+            $base = ExecutionVerifyCandidateValidationTest::enterPolicyRun($fixture, ['php -l src/Foo.php'], [$command]);
+            ExecutionVerifyCandidateValidationTest::reachPolicyVerify($fixture, $base, ExecutionVerifyCandidateValidationTest::VALID_SOURCE);
+            self::assertTrue(ExecutionVerifyCandidateValidationTest::validate($fixture, 'verify')->complete());
+            self::assertContains($command, $this->identitySources($fixture, 'verify'), 'verify recorded its receipt in the owner checkout');
+            $worktree = $this->worktreeWithCandidate($fixture, $base);
+
+            $this->assertBoundFinishExecutes($fixture, $worktree, $counter, $command, 'no matching identity receipt (MISSING_EVIDENCE)');
+        } finally {
+            $fixture->remove();
+        }
+    }
+
+    /** @return iterable<string, array{\Closure(VerifyStageRunFixture, string, \Closure(): string): string, non-empty-string}> */
+    public static function boundFinishChanges(): iterable
+    {
+        yield 'another worktree with identical content' => [
+            static fn (VerifyStageRunFixture $fixture, string $worktree, \Closure $another): string => $another(),
+            'no matching identity receipt (MISSING_EVIDENCE)',
+        ];
+        yield 'changed dependency state in the worktree' => [
+            static function (VerifyStageRunFixture $fixture, string $worktree): string {
+                mkdir($worktree . '/vendor/composer', 0o775, true);
+                file_put_contents($worktree . '/vendor/composer/installed.json', '{}');
+
+                return $worktree;
+            },
+            'no matching identity receipt (MISSING_EVIDENCE)',
+        ];
+        yield 'a missing receipt (a pre-v4 receipt has another content address)' => [
+            static function (VerifyStageRunFixture $fixture, string $worktree): string {
+                foreach (glob($fixture->root . '/.agent-loop/runs/VER-1/execution-evidence/*.json') ?: [] as $path) {
+                    $data = json_decode((string) file_get_contents($path), true, 64, JSON_THROW_ON_ERROR);
+                    if (is_array($data) && ($data['evidence_kind'] ?? null) === ExecutionEvidenceKind::VALIDATION_IDENTITY->value) {
+                        unlink($path);
+                    }
+                }
+
+                return $worktree;
+            },
+            'no matching identity receipt (MISSING_EVIDENCE)',
+        ];
+        yield 'the worktree no longer holds the accepted candidate' => [
+            static function (VerifyStageRunFixture $fixture, string $worktree): string {
+                file_put_contents($worktree . '/src/Foo.php', "<?php\nfinal class Foo { public const int X = 2; }\n");
+
+                return $worktree;
+            },
+            'the checkout does not hold the accepted candidate (CANDIDATE_MISMATCH)',
+        ];
+    }
+
+    /**
+     * @param \Closure(VerifyStageRunFixture, string, \Closure(): string): string $change returns the worktree finish is bound to
+     * @param non-empty-string $reason
+     */
+    #[DataProvider('boundFinishChanges')]
+    public function testABoundFinishExecutesWhenAnythingDiffersFromTheVerifyWorktree(\Closure $change, string $reason): void
+    {
+        $fixture = new VerifyStageRunFixture(inPlace: true);
+        try {
+            $counter = $this->counter();
+            $command = $this->countingCommand($counter);
+            $worktree = $this->verifyInWorktree($fixture, [$command]);
+            $base = $fixture->git($fixture->root, 'rev-parse', 'HEAD');
+            $bound = $change($fixture, $worktree, fn (): string => $this->worktreeWithCandidate($fixture, $base));
+
+            $this->assertBoundFinishExecutes($fixture, $bound, $counter, $command, $reason);
+        } finally {
+            $fixture->remove();
+        }
+    }
+
+    /** #1724: another task edits a tracked state-root file in the verify worktree; its index and HEAD stay the same. */
+    public function testABoundFinishExecutesWhenATrackedStateRootFileChanged(): void
+    {
+        $fixture = new VerifyStageRunFixture(inPlace: true);
+        try {
+            $counter = $this->counter();
+            $command = $this->countingCommand($counter);
+            $worktree = $this->verifyInWorktree($fixture, [$command], static function (string $worktree) use ($fixture): void {
+                mkdir($worktree . '/.agent-loop/learning', 0o775, true);
+                file_put_contents($worktree . '/.agent-loop/learning/note.md', "old\n");
+                $fixture->git($worktree, 'add', '-f', '.agent-loop/learning/note.md');
+            });
+            $unchanged = (new ExecutionGateway($fixture->root))->finishReusableValidation('VER-1', $command, $worktree);
+            self::assertIsArray($unchanged, 'before the edit the staged state file matches the receipt');
+            file_put_contents($worktree . '/.agent-loop/learning/note.md', "new\n");
+
+            $this->assertBoundFinishExecutes($fixture, $worktree, $counter, $command, 'no matching identity receipt (MISSING_EVIDENCE)');
+        } finally {
+            $fixture->remove();
+        }
+    }
+
+    /**
+     * #1724: on the bound path, an earlier finish failure and a later re-run (--revalidate) execute again, and once
+     * one command executes every later command executes too.
+     */
+    public function testABoundFinishKeepsTheFailureAndExecuteTheRestRules(): void
+    {
+        $fixture = new VerifyStageRunFixture(inPlace: true);
+        try {
+            [$first, $second] = [$this->counter(), $this->counter()];
+            $flag = $this->counter();
+            $firstCommand = $this->countingCommand($first);
+            // The second command fails while a file outside the checkout (and outside the identity) exists.
+            $secondCommand = 'php -r ' . escapeshellarg(
+                'file_put_contents(' . var_export($second, true) . ', "x", FILE_APPEND); exit(is_file(' . var_export($flag, true) . ') ? 1 : 0);',
+            );
+            $worktree = $this->verifyInWorktree($fixture, [$firstCommand, $secondCommand]);
+            self::assertSame([1, 1], [$this->executions($first), $this->executions($second)]);
+            foreach (glob($fixture->root . '/.agent-loop/runs/VER-1/execution-evidence/*.json') ?: [] as $path) {
+                $data = json_decode((string) file_get_contents($path), true, 64, JSON_THROW_ON_ERROR);
+                if (is_array($data) && ($data['evidence_kind'] ?? null) === ExecutionEvidenceKind::VALIDATION_IDENTITY->value && ($data['source_reference'] ?? null) === $firstCommand) {
+                    unlink($path);
+                }
+            }
+            file_put_contents($flag, '1');
+
+            $this->runBoundFinishValidation($fixture, $worktree);
+
+            self::assertSame([2, 2], [$this->executions($first), $this->executions($second)], 'the first command executed, so the second did too');
+            self::assertSame(ValidationStatus::FAILED, $this->selection($fixture)->currentFor($secondCommand)?->status);
+
+            $this->runBoundFinishValidation($fixture, $worktree);
+
+            self::assertSame(3, $this->executions($second), 'the observed failure executes again, never reused');
+            $current = $this->selection($fixture)->currentFor($secondCommand);
+            self::assertSame(ValidationStatus::FAILED, $current?->status);
+            self::assertStringNotContainsString('reused', (string) $current->note);
+        } finally {
+            $fixture->remove();
+        }
+    }
+
+    /** #1724: a plan without a frozen validation policy has no verify receipt, so a bound finish executes. */
+    public function testABoundFinishOfAPlanWithoutValidationPolicyExecutes(): void
+    {
+        $fixture = new VerifyStageRunFixture(inPlace: true);
+        try {
+            $counter = $this->counter();
+            $command = $this->countingCommand($counter);
+            $this->completePipeline($fixture, [$command]);
+            self::assertSame(
+                'verify of this plan records no identity receipt',
+                (new ExecutionGateway($fixture->root))->finishReusableValidation('VER-1', $command, $fixture->root),
+                'the pre-review receipt plain finish would reuse is not used on the bound path',
+            );
+        } finally {
+            $fixture->remove();
         }
     }
 
@@ -777,6 +998,68 @@ final class WorkflowFinishValidationReuseTest extends TestCase
         self::assertNotNull($evidence);
         self::assertNotSame(WorkflowValidationRunner::RECORDED_BY_REUSED, $evidence->recordedBy);
         self::assertStringNotContainsString('reused', (string) $evidence->note);
+    }
+
+    /**
+     * Completes a surgical policy pipeline in place up to verify, then runs verify in a new registered worktree that
+     * holds the same candidate, and returns that worktree.
+     *
+     * @param non-empty-list<string>          $acceptance
+     * @param (\Closure(string): void)|null $prepare runs in the new worktree before verify
+     */
+    private function verifyInWorktree(VerifyStageRunFixture $fixture, array $acceptance, ?\Closure $prepare = null): string
+    {
+        $base = ExecutionVerifyCandidateValidationTest::enterPolicyRun($fixture, ['php -l src/Foo.php'], $acceptance);
+        ExecutionVerifyCandidateValidationTest::reachPolicyVerify($fixture, $base, ExecutionVerifyCandidateValidationTest::VALID_SOURCE);
+        $worktree = $this->worktreeWithCandidate($fixture, $base);
+        if ($prepare !== null) {
+            $prepare($worktree);
+        }
+        self::assertTrue((new ExecutionGateway($fixture->root))->runDeterministicStage('VER-1', 'verify', $worktree)->complete());
+
+        return $worktree;
+    }
+
+    /** A new registered worktree at `$base` holding the owner checkout's candidate. */
+    private function worktreeWithCandidate(VerifyStageRunFixture $fixture, string $base): string
+    {
+        $worktree = sys_get_temp_dir() . '/agent-loop-finish-reuse-wt-' . bin2hex(random_bytes(5));
+        $this->worktrees[] = $worktree;
+        $fixture->git($fixture->root, 'worktree', 'add', '-q', '--detach', $worktree, $base);
+        copy($fixture->root . '/src/Foo.php', $worktree . '/src/Foo.php');
+
+        return $worktree;
+    }
+
+    private function runBoundFinishValidation(VerifyStageRunFixture $fixture, string $worktree): void
+    {
+        ObservedWorkspace::during($fixture->root, $worktree, function () use ($fixture): int {
+            $this->runFinishValidation($fixture);
+
+            return 0;
+        });
+    }
+
+    /** @param non-empty-string $reason */
+    private function assertBoundFinishExecutes(VerifyStageRunFixture $fixture, string $worktree, string $counter, string $command, string $reason): void
+    {
+        $reuse = (new ExecutionGateway($fixture->root))->finishReusableValidation('VER-1', $command, $worktree);
+        self::assertIsString($reuse, 'the bound finish finds nothing to reuse');
+        self::assertStringStartsWith($reason, $reuse);
+        $before = $this->executions($counter);
+
+        $this->runBoundFinishValidation($fixture, $worktree);
+
+        self::assertSame($before + 1, $this->executions($counter), 'the bound finish executed the command');
+        $evidence = ObservedWorkspace::during($fixture->root, $worktree, function () use ($fixture, $command): int {
+            $current = $this->selection($fixture)->currentFor($command);
+            self::assertNotNull($current);
+            self::assertNotSame(WorkflowValidationRunner::RECORDED_BY_REUSED, $current->recordedBy);
+            self::assertStringNotContainsString('reused', (string) $current->note);
+
+            return 0;
+        });
+        self::assertSame(0, $evidence);
     }
 
     /** @param list<string> $commands */

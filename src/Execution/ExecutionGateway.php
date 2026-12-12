@@ -785,6 +785,10 @@ final readonly class ExecutionGateway
                 $inPlaceTree = $exported === null && $ownerRoot !== false && realpath($workspace) === $ownerRoot
                     ? $treeBeforeValidation
                     : null;
+                // verify in a registered candidate worktree (no export) still records its identity receipts, so a
+                // finish bound to that same worktree may reuse them (#1724); the identity binds the worktree's path,
+                // so no other checkout ever matches them. Reuse between stages stays in place only.
+                $receiptTree = $inPlaceTree ?? ($stageId === 'verify' && $exported === null ? $treeBeforeValidation : null);
                 $contract = $this->runContractValidation(
                     $bundle,
                     $exported ?? $workspace,
@@ -794,6 +798,7 @@ final readonly class ExecutionGateway
                     // A reuse receipt is bound to the whole tree after the command, not only to the scope that
                     // $assertCandidate checks: an out-of-scope edit while a command runs records no receipt.
                     static fn (): string => $identity->observe($workspace, $bundle->baseCommit, $statePath),
+                    $receiptTree,
                 );
             } finally {
                 if ($exported !== null) {
@@ -1068,9 +1073,12 @@ final readonly class ExecutionGateway
      * @param null|callable(): string $observeWholeTree observes the whole tree in place just before and after a
      *                                                 command and before each reuse lookup, so a receipt binds the
      *                                                 tree its command saw and a lookup never uses a stale tree
+     * @param string|null $receiptTree the whole tree identity receipts are recorded against: `$inPlaceTree` in the
+     *                                 owner checkout, or for verify also the tree of a registered candidate worktree;
+     *                                 null records none
      * @return array{passed: bool, references: list<non-empty-string>, summary: list<string>}
      */
-    private function runContractValidation(StageExecutionBundle $bundle, string $workspace, bool $exported, ?callable $assertCandidate, ?string $inPlaceTree = null, ?callable $observeWholeTree = null): array
+    private function runContractValidation(StageExecutionBundle $bundle, string $workspace, bool $exported, ?callable $assertCandidate, ?string $inPlaceTree = null, ?callable $observeWholeTree = null, ?string $receiptTree = null): array
     {
         $shell = new DeclaredValidationShell();
         $reuseIdentity = new ValidationReuseIdentity($this->relativeStateRoot());
@@ -1119,8 +1127,8 @@ final readonly class ExecutionGateway
             $reuseTree = null;
             // The identity the command starts from, observed just before it runs; a receipt is recorded only if the
             // command leaves it unchanged.
-            $treeBefore = $recordsIdentity && !$exported && $inPlaceTree !== null
-                ? ($observeWholeTree !== null ? $observeWholeTree() : $inPlaceTree)
+            $treeBefore = $recordsIdentity && !$exported && $receiptTree !== null
+                ? ($observeWholeTree !== null ? $observeWholeTree() : $receiptTree)
                 : null;
             $identityBefore = $treeBefore !== null ? $reuseIdentity->digest($workspace, $treeBefore, $command) : null;
             $gitIndependentBefore = $treeBefore !== null && $identityBefore !== null && in_array(trim($command), $gitIndependent, true)
@@ -1165,7 +1173,7 @@ final readonly class ExecutionGateway
                 return ['passed' => false, 'references' => $references, 'summary' => $failureSummary];
             }
             if ($identityBefore !== null) {
-                $treeAfter = $observeWholeTree !== null ? $observeWholeTree() : $inPlaceTree;
+                $treeAfter = $observeWholeTree !== null ? $observeWholeTree() : $receiptTree;
                 $this->recordValidationIdentity($bundle, $command, $identityBefore, $reuseIdentity->digest($workspace, $treeAfter, $command));
                 if ($gitIndependentBefore !== null) {
                     $this->recordValidationIdentity(
@@ -1249,14 +1257,20 @@ final readonly class ExecutionGateway
      * same pass is used instead (`git_independent: true`), and only while HEAD's tree is the candidate tree and the
      * index matches HEAD. The local Git configuration stays bound in both.
      *
+     * Bound to a registered worktree (`finish --workspace`, #1724), that worktree takes the owner checkout's place, and
+     * only the receipt the accepted verify attempt recorded there counts: its identity binds the worktree's path, so a
+     * receipt from the owner checkout or another worktree never matches. Pre-review receipts, the Git-independent
+     * receipt and a remote attestation are not used on that path. Every record stays in the owner checkout.
+     *
+     * @param string|null $boundWorkspace the registered worktree a bound finish observes, or null for the owner checkout
      * @return array{reference: non-empty-string, stage_id: string, attempt: int, git_independent: bool, remote?: array{url: string, attested_by: string}}|non-empty-string
      */
-    public function finishReusableValidation(string $taskId, string $command): array|string
+    public function finishReusableValidation(string $taskId, string $command, ?string $boundWorkspace = null): array|string
     {
         // observeProjection() and the owner stores throw on stale, drifted or corrupt execution artifacts; for reuse
         // that means "unavailable", so finish executes the command and its own gates report the state as before.
         try {
-            $outcome = $this->finishReuseReceipt($taskId, $command);
+            $outcome = $this->finishReuseReceipt($taskId, $command, $boundWorkspace);
         } catch (RuntimeException $unavailable) {
             $outcome = 'the execution state is unavailable (' . strtok($unavailable->getMessage(), ':') . ')';
         }
@@ -1267,7 +1281,7 @@ final readonly class ExecutionGateway
     /**
      * @return array{reference: non-empty-string, stage_id: string, attempt: int, git_independent: bool, remote?: array{url: string, attested_by: string}}|non-empty-string
      */
-    private function finishReuseReceipt(string $taskId, string $command): array|string
+    private function finishReuseReceipt(string $taskId, string $command, ?string $boundWorkspace): array|string
     {
         $projection = $this->observeProjection($taskId);
         if ($projection === null || !$projection->complete()) {
@@ -1287,11 +1301,14 @@ final readonly class ExecutionGateway
 
         $plan = (new ExecutionPlanStore($this->rootPath))->load($taskId);
         $contract = (new TaskContractStore($this->rootPath))->load($taskId);
-        $workspace = $this->repositoryRoot();
         $identity = new CandidateWorkspaceIdentity();
         $statePath = $this->relativeStateRoot();
         $scope = CandidateWorkspaceIdentity::normalizeScope($contract->scope);
         try {
+            $workspace = $boundWorkspace === null ? $this->repositoryRoot() : $this->verifyWorkspace($boundWorkspace);
+            if ($boundWorkspace !== null) {
+                $identity->assertSameRepository($this->rootPath, $workspace);
+            }
             $scopedTree = $identity->assertHolds($workspace, $plan->baseCommit, $projection->candidateRevision, $statePath, $scope);
             $wholeTree = $scope === [] ? $scopedTree : $identity->observe($workspace, $plan->baseCommit, $statePath);
             $reason = hash_equals($wholeTree, $scopedTree) ? null : 'the checkout holds changes outside the approved scope';
@@ -1302,6 +1319,25 @@ final readonly class ExecutionGateway
         if ($reason !== null) {
             return $reason;
         }
+        $reuseIdentity = new ValidationReuseIdentity($statePath);
+        if ($boundWorkspace !== null) {
+            // Only verify's own receipt from this worktree; a plan without a frozen validation policy has none.
+            $reused = $plan->validationPolicy === null
+                ? 'verify of this plan records no identity receipt'
+                : $this->reusableValidationFor(
+                    $taskId,
+                    $projection->runId,
+                    $projection->contractRevision,
+                    $projection->executionPlanDigest,
+                    $projection->candidateRevision,
+                    $command,
+                    static fn (): ?string => $reuseIdentity->digest($workspace, $wholeTree, $command),
+                    $verify,
+                    verifyOnly: true,
+                );
+
+            return is_array($reused) ? $reused + ['git_independent' => false] : $reused;
+        }
         // An attested remote run stood in for verify (#1602): the checkout holds exactly that candidate, so finish
         // takes the same attestation instead of executing what this host could not run.
         $remote = $this->remoteVerifyPass($plan, $verify, $command);
@@ -1309,7 +1345,6 @@ final readonly class ExecutionGateway
             return $remote;
         }
 
-        $reuseIdentity = new ValidationReuseIdentity($statePath);
         $receipt = fn (string $sourceReference, \Closure $digest): array|string => $this->reusableValidationFor(
             $taskId,
             $projection->runId,
@@ -1424,6 +1459,7 @@ final readonly class ExecutionGateway
      * has no verify receipt, so the candidate-validation receipt it reused still applies.
      *
      * @param \Closure(): ?string $digest
+     * @param bool $verifyOnly look up only `$verifyPass`, never a candidate-validation pass (a finish bound to a worktree)
      * @return array{reference: non-empty-string, stage_id: string, attempt: int}|non-empty-string
      */
     private function reusableValidationFor(
@@ -1435,10 +1471,11 @@ final readonly class ExecutionGateway
         string $sourceReference,
         \Closure $digest,
         ?StageResult $verifyPass = null,
+        bool $verifyOnly = false,
     ): array|string {
         $state = (new ExecutionStateStore($this->rootPath))->find($taskId);
         $sources = $verifyPass === null ? [] : [$verifyPass];
-        foreach (array_reverse($state === null ? [] : $state->history) as $accepted) {
+        foreach ($verifyOnly ? [] : array_reverse($state === null ? [] : $state->history) as $accepted) {
             if (ExecutionProfile::isCandidateValidationStage($accepted->result->stageId)) {
                 $sources[] = $accepted->result;
                 break;

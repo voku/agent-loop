@@ -1,0 +1,23 @@
+{
+    "id": "finding.2026-12-12.06401b",
+    "task_id": "GH-1724-probe-git-env",
+    "session": "2026-12-12-gh-1724-probe-git-env-r1-ad1f5a3d",
+    "created_at": "2026-12-12T09:08:05+00:00",
+    "created_by": "claude",
+    "scope": [
+        "src/Execution/"
+    ],
+    "observation": "GH-1724-probe-git-env verify attempt 1 failed with composer ci exit 127 (php-cs-fixer: not found) in an [export] run: the Contract base c46991bc trailed the branch head ed836fc4 (the previous #1724 task's commit, made after this Contract was planned), so the checkout held out-of-scope changes and verify ran in an exported copy of tracked files without vendor/. Pre-review-validation had passed in the same kind of export because it declares composer install first; verify declares only composer ci. Build, pre-review and a fresh review had passed. The maintainer resolved the Attention as fix_then_resolve; verify attempt 2 in a registered worktree at the base holding exactly the three candidate files, after composer install (10.5 s), passed composer ci (run 3 m 49 s), and finish --workspace on that worktree reused it (2.7 s). Same exit-127 export failure as finding.2026-11-29.f8fae5 (GH-1252-AUTH), which then cost a base-commit-only revision and a second approval (see also finding.2026-11-25.0d3750).",
+    "evidence": [
+        {
+            "type": "runtime_observation",
+            "summary": "agent-loop pipeline run GH-1724-probe-git-env --workspace . (verify attempt 1): attention:79760e9ffe3204bf runner_failed, [export] Validation ran against an exported copy ... Ignored files such as vendor/ are absent; [FAIL] composer ci (exit 127), sh: 1: php-cs-fixer: not found. Contract base c46991bc, HEAD ed836fc4; validation [composer ci]; pre_review_validation [composer install --no-interaction --no-progress, composer ci:pre-review-static, vendor/bin/paratest ...]. After workflow attention --resolve --by voku: pipeline run --workspace /home/user/agent-loop-wt-probe-git-env passed (3m48s), finish --workspace reused (2.7s). Related: finding.2026-11-29.f8fae5, finding.2026-11-25.0d3750."
+        }
+    ],
+    "hypothesis": "A change of validation workspace (in place to export) silently drops ignored prerequisites such as vendor/ that only one stage's declared commands prepare; any Contract whose base trails the branch head (planned before an earlier task on the same branch was committed, or before main was merged) hits it at every stage that declares no dependency preparation, and each hit costs a human Attention decision although the candidate did not fail.",
+    "validated_conclusion": "An [export] validation that fails because a vendor/bin tool is not found is an environment failure, not a candidate failure: the same unchanged candidate passed composer ci once its workspace had dependencies installed. Recovery without replanning: fix_then_resolve, then pipeline run and finish with --workspace on a registered worktree at the Contract base holding exactly the candidate files with dependencies installed. Prevention through existing validation-preparation and workspace mechanisms is tracked on #1724/#1699.",
+    "confidence": "high",
+    "validation_status": "validated",
+    "status": "validated",
+    "sensitivity": "public"
+}
