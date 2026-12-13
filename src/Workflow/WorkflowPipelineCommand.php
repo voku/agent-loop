@@ -271,11 +271,37 @@ final readonly class WorkflowPipelineCommand
     }
 
     /**
+     * Read-only host view of the same publication that pipeline status offers in the owner checkout.
+     * An absent view never implies permission to publish.
+     *
+     * @return array{candidate_tree: string, base_commit: string, workflow: string, instruction: string, restriction: string}|null
+     */
+    public function pendingPublication(string $taskId, string $expectedRunId): ?array
+    {
+        [$runId, $state, $ended, $publication] = $this->observedPipeline($taskId);
+        if ($runId !== $expectedRunId || $publication === null) {
+            return null;
+        }
+        $authority = CommitAuthority::forPipelineState($state, $ended, $publication)->toArray($taskId, $runId);
+        if ($authority['status'] !== CommitAuthority::PUBLISH_CANDIDATE_ONLY) {
+            return null;
+        }
+
+        return [
+            'candidate_tree' => $publication['candidate_tree'],
+            'base_commit' => $publication['base_commit'],
+            'workflow' => $publication['workflow'],
+            'instruction' => $this->publicationHostWork($taskId, $publication, null),
+            'restriction' => $authority['reason'],
+        ];
+    }
+
+    /**
      * The task's current Run (the one RunManifestProjector selects), its pipeline state, and the remote acceptance
      * publication an in-progress Run waits for in the owner checkout (#1724). A failure to read it is "unreadable",
      * never absence.
      *
-     * @return array{string|null, string, bool, array{base_commit: string, candidate_revision: string}|null}
+     * @return array{string|null, string, bool, array{base_commit: string, candidate_revision: string, candidate_tree: string, workflow: string, events: non-empty-list<string>}|null}
      */
     private function observedPipeline(string $taskId): array
     {

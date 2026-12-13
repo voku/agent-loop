@@ -22,6 +22,7 @@ use voku\AgentLoop\Run\CanonicalJson;
  *
  * @internal Owner-side evidence persistence.
  *
+ * @phpstan-type Record array{task_id: string, run_id: string, contract_revision: int, execution_plan_digest: string, stage_id: string, attempt: int, candidate_revision: string, commands: list<string>, remote_run: array<string, mixed>, attested_by: string|null, attested_at: string, coverage?: string, observed_jobs?: array<string|int, mixed>, coverage_source?: array<string, mixed>}
  * @phpstan-type DeclaredCoverage array{observed_jobs: list<array{command: string, job: string, head_sha: string, conclusion: string, steps: list<array{name: string, conclusion: string}>}>, coverage_source: array{path: string, commit: string, blob: string|null}}
  */
 final readonly class RemoteValidationAttestationStore
@@ -90,7 +91,7 @@ final readonly class RemoteValidationAttestationStore
     /**
      * Loads a record and proves its content still hashes to `$digest`.
      *
-     * @return array{task_id: string, run_id: string, contract_revision: int, execution_plan_digest: string, stage_id: string, attempt: int, candidate_revision: string, commands: list<string>, remote_run: array<string, mixed>, attested_by: string|null, attested_at: string, coverage?: string}
+     * @return Record
      */
     public function load(string $taskId, string $digest): array
     {
@@ -131,8 +132,32 @@ final readonly class RemoteValidationAttestationStore
             throw new RuntimeException('STALE_EVIDENCE: remote validation attestation lacks its revision, attempt or run.');
         }
 
-        /** @var array{task_id: string, run_id: string, contract_revision: int, execution_plan_digest: string, stage_id: string, attempt: int, candidate_revision: string, commands: list<string>, remote_run: array<string, mixed>, attested_by: string|null, attested_at: string, coverage?: string} $data */
+        /** @var Record $data */
         return $data;
+    }
+
+    /** @return array{record: Record, command: string, digest: string} */
+    public function bound(ExecutionPlan $plan, StageResult $result, ExecutionEvidenceClaim $claim): array
+    {
+        if (preg_match('/^remote:([a-f0-9]{64}):(.+)$/s', $claim->sourceReference, $matches) !== 1
+            || !hash_equals('sha256:' . hash('sha256', $claim->sourceReference), $claim->sourceDigest)) {
+            throw new StageResultRejected('EVIDENCE_MISMATCH: remote validation evidence does not name its attestation.');
+        }
+        if ($result->outcome !== StageOutcome::PASS) {
+            throw new StageResultRejected('EVIDENCE_MISMATCH: remote validation evidence stands only for a pass.');
+        }
+        $attestation = $this->load($plan->taskId, $matches[1]);
+        if ($attestation['task_id'] !== $plan->taskId
+            || $attestation['run_id'] !== $plan->runId
+            || $attestation['contract_revision'] !== $plan->contractRevision
+            || !hash_equals($attestation['execution_plan_digest'], $plan->digest())
+            || $attestation['stage_id'] !== $result->stageId
+            || $attestation['attempt'] !== $result->attempt
+            || $attestation['candidate_revision'] !== $result->candidateRevision
+            || !in_array($matches[2], $attestation['commands'], true)) {
+            throw new StageResultRejected('STALE_EVIDENCE: the remote validation attestation does not bind this stage result.');
+        }
+        return ['record' => $attestation, 'command' => $matches[2], 'digest' => $matches[1]];
     }
 
     private function path(string $taskId, string $digest): string

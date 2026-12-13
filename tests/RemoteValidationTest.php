@@ -7,6 +7,7 @@ namespace voku\AgentLoop\Tests;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\Group;
 use PHPUnit\Framework\TestCase;
+use voku\AgentLoop\Workflow\WorkflowReportCommand;
 use RuntimeException;
 use voku\AgentLoop\Execution\ExecutionGateway;
 use voku\AgentLoop\Execution\ExecutionPlanStore;
@@ -89,6 +90,11 @@ final class RemoteValidationTest extends TestCase
 
         $attestations = glob($this->fixture->root . '/.agent-loop/runs/VER-1/remote-validation/*.json') ?: [];
         self::assertCount(2, $attestations, 'one attestation per stage');
+        $rows = (new WorkflowReportCommand($this->fixture->root))->buildReport('VER-1')['remote_verification'];
+        self::assertCount(1, $rows);
+        self::assertSame('human_attested', $rows[0]['coverage']);
+        self::assertSame('lars', $rows[0]['attested_by']);
+        self::assertArrayNotHasKey('observed_jobs_and_steps', $rows[0]);
         $record = json_decode((string) file_get_contents($attestations[0]), true, 64, JSON_THROW_ON_ERROR);
         self::assertIsArray($record);
         self::assertSame([$this->command], $record['commands']);
@@ -107,6 +113,7 @@ final class RemoteValidationTest extends TestCase
             file_put_contents($path, str_replace('"lars"', '"mallory"', (string) file_get_contents($path)));
         }
 
+        self::assertSame([], (new WorkflowReportCommand($this->fixture->root))->buildReport('VER-1')['remote_verification']);
         self::assertIsString($this->gateway()->finishReusableValidation('VER-1', $this->command));
     }
 
@@ -232,6 +239,21 @@ final class RemoteValidationTest extends TestCase
         $record = json_decode((string) file_get_contents($attestations[0]), true, 64, JSON_THROW_ON_ERROR);
         self::assertIsArray($record);
         self::assertSame('declared', $record['coverage']);
+        $report = new WorkflowReportCommand($this->fixture->root);
+        $rows = $report->buildReport('VER-1')['remote_verification'];
+        self::assertCount(1, $rows);
+        self::assertSame('declared', $rows[0]['coverage']);
+        self::assertSame($commit, $rows[0]['head_sha']);
+        self::assertSame('tests / Run tests', $rows[0]['observed_jobs_and_steps']);
+        self::assertArrayNotHasKey('attested_by', $rows[0]);
+        foreach (['text', 'html'] as $format) {
+            ob_start();
+            $code = $report->run(['VER-1', '--format', $format]);
+            $output = (string) ob_get_clean();
+            self::assertSame(0, $code);
+            self::assertStringContainsString(self::RUN_URL . '/attempts/' . $rows[0]['run_attempt'], $output);
+            self::assertStringContainsString('No human attested', $output);
+        }
         self::assertNull($record['attested_by']);
         self::assertSame([$this->command], $record['commands']);
         // assertEquals: the record is canonical JSON, whose object keys are sorted.
@@ -424,6 +446,12 @@ final class RemoteValidationTest extends TestCase
         self::assertStringContainsString('grants no other commit, push, pull request, merge, approval or repair', $authority['reason']);
         [, $status] = $this->pipeline(['status', 'VER-1', '--format=json']);
         self::assertSame($authority, $status['commit_authority'] ?? null);
+        $host = new WorkflowPipelineCommand($this->fixture->root);
+        $manifest = (new \voku\AgentLoop\Run\RunManifestProjector($this->fixture->root))->project('VER-1');
+        $publication = $host->pendingPublication('VER-1', $manifest->runId);
+        self::assertSame($status['next_action'], $publication['instruction'] ?? null);
+        self::assertSame($authority['reason'], $publication['restriction'] ?? null);
+        self::assertNull($host->pendingPublication('VER-1', 'unrelated-run'));
         self::assertSame($run['next_action'], $status['next_action'] ?? null);
         [, $all] = $this->pipeline(['status', '--all', '--format=json']);
         self::assertSame($authority, $all['pipelines'][0]['commit_authority'] ?? null, 'pipeline status --all reports the same value');

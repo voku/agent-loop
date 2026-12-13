@@ -138,13 +138,7 @@ final readonly class WorkflowHumanDecisionTextRenderer
             if (is_array($policy) || is_string($policySource)) {
                 $this->appendValidationPolicy($lines, is_array($policy) ? $policy : [], is_string($policySource) ? $policySource : null, $german);
             }
-            if (array_key_exists('remote_acceptance', $card->subject)) {
-                $this->appendRemoteAcceptance($lines, $card->subject, $german);
-            }
-            $remoteError = $card->subject['remote_acceptance_error'] ?? null;
-            if (is_string($remoteError) && trim($remoteError) !== '') {
-                $lines[] = ($german ? 'Remote-Abnahme: ' : 'Remote acceptance: ') . InitConfigLoader::oneLine($remoteError);
-            }
+            array_push($lines, ...self::remoteAcceptanceLines($card->subject, $german));
             $workspace = $card->subject['workspace'] ?? null;
             $workspaceError = $card->subject['workspace_error'] ?? null;
             $this->appendWorkspace($lines, is_array($workspace) ? $workspace : null, is_string($workspaceError) ? $workspaceError : null, $german);
@@ -420,10 +414,28 @@ final readonly class WorkflowHumanDecisionTextRenderer
      * for each acceptance command. Approving the Contract approves this coverage, so the text card shows it. The card
      * value is read through the plan's own validator; a value it refuses is named, not guessed at.
      *
-     * @param list<string> $lines
-     * @param array<array-key, mixed> $subject the card's subject, holding remote_acceptance
+     * @param array<array-key, mixed> $subject
+     * @return list<string>
      */
-    private function appendRemoteAcceptance(array &$lines, array $subject, bool $german): void
+    public static function remoteAcceptanceLines(array $subject, bool $german): array
+    {
+        $lines = [];
+        if (array_key_exists('remote_acceptance', $subject)) {
+            self::appendRemoteAcceptance($lines, $subject, $german);
+        }
+        $error = $subject['remote_acceptance_error'] ?? null;
+        if (is_string($error) && trim($error) !== '') {
+            $lines[] = ($german ? 'Remote-Abnahme: ' : 'Remote acceptance: ') . InitConfigLoader::oneLine($error);
+        }
+
+        return $lines;
+    }
+
+    /**
+     * @param list<string> $lines
+     * @param array<array-key, mixed> $subject
+     */
+    private static function appendRemoteAcceptance(array &$lines, array $subject, bool $german): void
     {
         try {
             $remote = ExecutionPlan::remoteAcceptance($subject['remote_acceptance'] ?? null, null);

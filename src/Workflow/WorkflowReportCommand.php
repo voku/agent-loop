@@ -10,6 +10,7 @@ use Throwable;
 use voku\AgentLearning\LearningRepositoryValidator;
 use voku\AgentLearning\OutcomeRepository;
 use voku\AgentLearning\RunLearningDecisionStore;
+use voku\AgentLoop\Presentation\TerminalText;
 use voku\AgentLoop\ProjectLayout;
 use voku\AgentLoop\RecallOutputRoot;
 use voku\AgentLoop\Run\GovernedRunStore;
@@ -141,6 +142,7 @@ final readonly class WorkflowReportCommand
             'contract' => $this->contractReport($contract),
             'scope' => $this->scopeReport($contract, $changedFiles),
             'validation' => $this->validationReport($taskId, $contract, $session['session']),
+            'remote_verification' => $contract === null ? [] : (new RemoteVerificationReport($this->rootPath))->rows($contract),
             'verification' => $this->verificationReport($taskId),
             'recall' => $this->recallReport($taskId),
             'review' => $this->reviewReport($taskId),
@@ -555,6 +557,12 @@ final readonly class WorkflowReportCommand
             echo "\n";
         }
 
+        foreach ($report['remote_verification'] as $row) {
+            echo "GitHub Actions · accepted verify evidence\n";
+            foreach ($row as $key => $value) {
+                echo '  ' . str_replace('_', ' ', $key) . ': ' . TerminalText::line($value) . "\n";
+            }
+        }
         $verification = $report['verification'];
         echo 'Verification receipt: ' . $verification['status'] . "\n";
         $recall = $report['recall'];

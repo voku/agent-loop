@@ -198,7 +198,7 @@ cannot change it.
 
 With remote acceptance (#1724, `contract.validation.remote_acceptance` in
 `.agent-loop/init.json`), the Contract approval card shows, under
-`validation_policy.remote_acceptance`, the trusted workflow, its events and the
+`subject.remote_acceptance`, the trusted workflow, its events and the
 CI jobs and steps that stand for each acceptance command. Approving the
 Contract is what authorizes that coverage: `verify` then accepts a trusted run
 of the exact candidate on it without your `--by`, and the suite is not run

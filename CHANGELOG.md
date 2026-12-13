@@ -2,6 +2,7 @@
 
 ### Added
 
+- Workflow reports show accepted remote verification separately from validation reuse, including the candidate, Actions run and coverage evidence. Offline approval cards show the proposed CI coverage (#1724).
 - With `interaction.human_explanations=always`, JSON `enter` and `finish` supply an offline visual for pending decision cards. Use `enter TASK --visual --format=json` for one decision under any policy. Codex and Claude Code guidance now links the view with the decision.
 - View pending decisions offline with `enter TASK --visual` or `workflow explain TASK --card`. CLI choices show the command and `init doctor` reports presentation settings and offline asset availability.
 

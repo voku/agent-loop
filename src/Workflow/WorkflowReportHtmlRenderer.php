@@ -47,10 +47,30 @@ final class WorkflowReportHtmlRenderer
         $html .= '<section class="section"><h2>Validation</h2>'
             . ($checks === [] ? '<p>No validation obligations recorded.</p>' : self::table(['Command', 'Status', 'Source', 'Reused', 'Duration'], $checks))
             . '<p>Latest evidence per command. Durations may belong to earlier executions. Total runtime, token usage and cost are unknown.</p></section>'
+            . self::remoteEvidence($report['remote_verification'] ?? [])
             . self::history($history)
             . '<footer class="page-foot">Local snapshot · May contain private project data. Review before sharing.</footer>';
 
         return HtmlPage::fromPackageResources()->render($title, 'en', $html);
+    }
+
+    /** @param list<array<string, string>> $records */
+    private static function remoteEvidence(array $records): string
+    {
+        $html = '';
+        foreach ($records as $record) {
+            $rows = [];
+            foreach ($record as $key => $value) {
+                if ($key !== 'url') {
+                    $rows[] = [ucfirst(str_replace('_', ' ', $key)), $value];
+                }
+            }
+            $html .= '<section class="section"><h2>GitHub Actions · accepted verify evidence</h2>'
+                . '<p><a rel="noreferrer" href="' . self::e($record['url']) . '">Open CI run</a></p>'
+                . self::table(['Evidence', 'Recorded value'], $rows) . '</section>';
+        }
+
+        return $html;
     }
 
     /** @param list<array<string, mixed>>|null $history */
