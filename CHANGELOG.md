@@ -1,5 +1,7 @@
 ## [Unreleased]
 
+## [0.21.38] - 2026-12-13
+
 ### Added
 
 - A translation base for human-facing decision text. Decision cards, their text rendering, the offline card snapshot, decision explanation pages and the host front door's agent-ui lines now ask per-language message catalogs (`resources/i18n/<language>.php`, keyed by the English source text) instead of branching between English and German in the code. The German text moved unchanged into `resources/i18n/de.php`, so English and German output is byte-identical. A language is added as a catalog file; [docs/translations.md](docs/translations.md) describes how. `WorkflowPresentationLanguage` (requested language, source, rendered language) and `MessageCatalog` are now listed as stable host APIs, so agent-ui can follow the configured language with its own catalog.
