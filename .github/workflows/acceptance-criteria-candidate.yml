@@ -25,7 +25,7 @@ jobs:
         uses: actions/checkout@v7
         with:
           repository: voku/agent-recall-compiler
-          ref: 0.29.30
+          ref: 0.29.31
           path: build/candidate-agent-recall-compiler
           persist-credentials: false
 
@@ -33,7 +33,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          test "$(git -C build/candidate-agent-recall-compiler rev-parse 'HEAD^{commit}')" = "a1d6dc8f345134292262d66f1cb8a55b4be1f4a5"
+          test "$(git -C build/candidate-agent-recall-compiler rev-parse 'HEAD^{commit}')" = "96609acebb933f59f0b2234589c99f5f73534d32"
 
       - uses: shivammathur/setup-php@v2
         with:
