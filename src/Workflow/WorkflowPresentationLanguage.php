@@ -9,6 +9,7 @@ use Throwable;
 use voku\AgentLoop\AgentGuidance\HostSessionBinding;
 use voku\AgentLoop\AgentGuidance\InteractionPreferenceStore;
 use voku\AgentLoop\Init\InitConfigLoader;
+use voku\AgentLoop\Presentation\MessageCatalog;
 use voku\AgentLoop\ProjectLayout;
 
 /**
@@ -59,14 +60,15 @@ final readonly class WorkflowPresentationLanguage
         return strtolower($tag);
     }
 
-    public function isGerman(): bool
+    /** Owner text in the requested language where a catalog exists for it, else in English. */
+    public function catalog(): MessageCatalog
     {
-        return $this->language === 'de' || str_starts_with($this->language, 'de-');
+        return MessageCatalog::forLanguage($this->language);
     }
 
-    /** Decision text exists in English and German only; this is the language actually rendered. */
+    /** The language owner text is actually rendered in: the requested one, or English without a catalog for it. */
     public function rendered(): string
     {
-        return $this->isGerman() ? 'de' : 'en';
+        return $this->catalog()->language;
     }
 }
