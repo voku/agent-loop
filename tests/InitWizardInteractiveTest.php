@@ -127,6 +127,10 @@ final class InitWizardInteractiveTest extends TestCase
         foreach (['answers', 'changes', 'validation_candidates', 'next_actions', 'evidence_sha256', 'questions', 'skipped'] as $key) {
             self::assertSame(InitWizardCommand::encode([$key => $answers[$key]]), InitWizardCommand::encode([$key => $interactive[$key]]), $key);
         }
+        foreach ($interactive['changes'] as $change) {
+            self::assertTrue($change['requires_confirmation'] ?? false, $change['id']);
+        }
+        self::assertStringContainsString('AGENT_MAP_TYPESCRIPT_PATH', $stderr);
         self::assertNull($interactive['step']);
         self::assertSame(['map.languages', 'map.paths', 'prompting.language', 'review.attention_every_changes_required', 'review.reviewers', 'review.required_reviewers', 'interaction.human_explanations', 'interaction.decision_presentation', 'git_actions.commit', 'git_actions.pull_request', 'prompting.blindspots.tone', 'workflow.future_work.mode', 'contract.interview', 'contract.workspace', 'contract.validation'], array_column($interactive['changes'], 'id'));
         self::assertStringContainsString('recommended: 3 (agent-loop default)', $stderr);
