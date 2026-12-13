@@ -38,7 +38,7 @@ The classes:
 | `contract.validation.checks` | `InitContractSettings` | `[]` | `direct_edit` | Same as `contract.validation.prepare`. |
 | `contract.validation.pre_review` | `InitContractSettings` | none | `direct_edit` | Commands that run before review; `init recommend` never proposes them either (#1518). |
 | `contract.validation.remote_acceptance` | `InitContractSettings` | none | `direct_edit` | Which trusted CI workflow, events, jobs and steps run each acceptance command (#1724). It decides which evidence replaces local verify, so a maintainer writes it after reading the workflow; the Contract approval card shows it. |
-| `contract.interview` | `InitContractSettings` | `off` | `missing_useful` | `off` or `required`, with a safe default; an unknown value fails closed to `required`. |
+| `contract.interview` | `InitContractSettings` | `off` | `wizard` | `off` or `required`, with a safe default; an unknown value fails closed to `required`. |
 | `contract.interview_context` | `InitContractSettings` | `MEMORY.md`, `AGENTS.md`, `docs/adr`, `docs/decisions` | `direct_edit` | A path list only a project knows; the default covers the common places. |
 | `contract.workspace` | `InitContractSettings` | `shared` | `missing_useful` | `shared` or `isolated` (#1724), with a safe default; an unknown value keeps the Run in the owner checkout and is shown on the approval card. The wizard question follows once isolated Runs are proven in use. |
 | `prompting.language` | `InitConfigLoader` | `en` | `wizard` | Question `prompting.language`. |
@@ -48,7 +48,7 @@ The classes:
 | `interaction.control_plane.enabled` | `InitConfigLoader` | `false` | `direct_edit` | Needs `voku/agent-ui` installed and a chosen local port; the wizard cannot check that the endpoint is the project's own. |
 | `interaction.control_plane.host` | `InitConfigLoader` | `127.0.0.1` | `direct_edit` | Only loopback hosts are accepted, so there is nothing to choose in practice. |
 | `interaction.control_plane.port` | `InitConfigLoader` | `8088` | `direct_edit` | Same as `interaction.control_plane.enabled`. |
-| `workflow.future_work.mode` | `InitConfigLoader` | `focus` | `missing_useful` | `focus`, `discover` or `invest`, with a safe default ([future-work policy](../future-work-policy.md)). |
+| `workflow.future_work.mode` | `InitConfigLoader` | `focus` | `wizard` | `focus`, `discover` or `invest`, with a safe default ([future-work policy](../future-work-policy.md)). |
 | `workflow.future_work.max_follow_up_slices` | `InitConfigLoader` | `1` | `direct_edit` | Matters only outside `focus`; ask it only together with `workflow.future_work.mode`, if at all. |
 | `runtime.container.service` | `InitConfigLoader` | none | `direct_edit` | Describes the project's own container setup; a wrong value makes every containerized command fail. |
 | `runtime.container.image` | `InitConfigLoader` | none | `direct_edit` | Same as `runtime.container.service`. |
@@ -88,9 +88,6 @@ The audit found no hard-coded default with a concrete, reported project need for
 
 These are proposals, each to be approved on its own:
 
-1. **Keep an explicit value that equals the default.** A `git_actions` answer equal to the effective value proposes nothing ([setup wizard](setup-wizard.md)), so a project cannot pin today's default. An explicit setting and an inherited default differ once the default changes (raised in the #1656 review).
-2. **Ask `contract.interview`.** One `single_choice` question (`off`, `required`), default `off`, in a new wizard schema version.
-3. **Ask `contract.workspace`.** One `single_choice` question (`shared`, `isolated`), default `shared`, once isolated Runs are proven in real use.
-4. **Ask `workflow.future_work.mode`.** Use a `single_choice` question with its current default.
-5. **Agent-driven wizard check.** Run the existing `--next --answers` protocol through a coding host from a natural-language "configure Agent Loop" request, one question at a time, and record what the host actually did.
-6. **Model preference for delegated stages.** Research only. First re-check the `REJECT` in [the upstream capability matrix](../architecture/upstream-capability-matrix.md), then probe real hosts.
+1. **Ask `contract.workspace`.** One `single_choice` question (`shared`, `isolated`), default `shared`, once isolated Runs are proven in real use.
+2. **Agent-driven wizard check.** Run the existing `--next --answers` protocol through a coding host from a natural-language "configure Agent Loop" request, one question at a time, and record what the host actually did.
+3. **Model preference for delegated stages.** Research only. First re-check the `REJECT` in [the upstream capability matrix](../architecture/upstream-capability-matrix.md), then probe real hosts.

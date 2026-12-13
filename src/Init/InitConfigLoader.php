@@ -45,6 +45,11 @@ final readonly class InitConfigLoader
     /** The longest untrusted value echoed into a message; longer values are cut with a marker. */
     private const int MAX_UNTRUSTED_VALUE_LENGTH = 160;
 
+    public static function futureWorkMode(string $value): ?FutureWorkMode
+    {
+        return FutureWorkMode::tryFrom(strtolower(trim($value)));
+    }
+
     /** Whether this warning says the whole config was unreadable, so every reader must ignore its values. */
     public static function isUnreadableWarning(string $warning): bool
     {
@@ -468,7 +473,7 @@ final readonly class InitConfigLoader
                 if (array_key_exists('mode', $futureWork)) {
                     $configuredMode = $futureWork['mode'];
                     $mode = is_string($configuredMode)
-                        ? FutureWorkMode::tryFrom(strtolower(trim($configuredMode)))
+                        ? self::futureWorkMode($configuredMode)
                         : null;
                     if ($mode === null) {
                         $result['warnings'][] = '[WARN] setup config: workflow.future_work.mode must be focus, discover, or invest';

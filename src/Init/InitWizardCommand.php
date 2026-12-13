@@ -17,6 +17,7 @@ use voku\AgentLoop\Execution\ExecutionProfile;
 use voku\AgentLoop\Execution\ExecutionProfileName;
 use voku\AgentLoop\Execution\ExecutionStateStore;
 use voku\AgentLoop\Execution\ReviewerCatalog;
+use voku\AgentLoop\FutureWorkMode;
 use voku\AgentLoop\GitWorkTree;
 use voku\AgentLoop\ProjectLayout;
 use voku\AgentLoop\Workflow\WorkflowPresentationLanguage;
@@ -38,11 +39,11 @@ use voku\AgentMap\IO\SourceLanguage;
 final readonly class InitWizardCommand
 {
     public const string SCHEMA = 'agent-loop.setup-wizard';
-    /** Version 7 appends the git action policy questions (#1656). */
-    public const int VERSION = 7;
+    /** Version 8 includes tone, future-work and interview choices (#1632). */
+    public const int VERSION = 8;
 
     /** Answers files of every version share one shape. */
-    private const array ANSWERS_VERSIONS = [1, 2, 3, 4, 5, 6, 7];
+    private const array ANSWERS_VERSIONS = [1, 2, 3, 4, 5, 6, 7, 8];
 
     /** What answering a question touches; nothing runs without confirmation. */
     private const array CONSEQUENCES = [
@@ -63,6 +64,8 @@ final readonly class InitWizardCommand
         'git_actions.pull_request' => self::GIT_ACTION_CONSEQUENCE,
         'git_actions.merge' => self::GIT_ACTION_CONSEQUENCE,
         'prompting.blindspots.tone' => 'Proposes how bluntly blind-spot reviews present findings. Review the tone change in init.json manually.',
+        'workflow.future_work.mode' => 'After completion, focus stops, discover reports opportunities and invest may prepare candidates. No mode authorizes execution.',
+        'contract.interview' => 'Once committed at the Contract base, required means a human must answer or waive each interview question before approval. Invalid values require the interview.',
     ];
 
     private const string GIT_ACTION_CONSEQUENCE = 'Proposes this git_actions key for .agent-loop/init.json (manual review); agents read it as guidance. It grants no permission: pipeline commit_authority, approval, CI and merge gates and host rules still win, and host_policy deny rules are unchanged.';
@@ -101,6 +104,8 @@ final readonly class InitWizardCommand
         'git_actions.pull_request',
         'git_actions.merge',
         'prompting.blindspots.tone',
+        'workflow.future_work.mode',
+        'contract.interview',
     ];
 
     /** How a skipped optional question is recorded in the normalized answers. */
@@ -224,23 +229,17 @@ final readonly class InitWizardCommand
         $interactionSettings = new InitInteractionSettings($this->rootPath);
         $interaction = $interactionSettings->inspect($config);
         $gitActions = GitActionPolicy::fromConfig($config);
-        $toneInvalid = $configUnreadable || array_filter($config['warnings'], static fn (string $warning): bool => str_starts_with($warning, '[WARN] setup config: prompting.blindspots') || $warning === '[WARN] setup config: prompting must be an object') !== [];
-        $toneStored = $this->storedPromptingValue('blindspots', 'tone');
-        $toneQuestion = $this->question('prompting.blindspots.tone', 'project', 'single_choice', false, 'How should blind-spot reviews phrase criticism?', [
-            'options' => InitConfigLoader::BLINDSPOT_TONES,
-            'default' => InitConfigLoader::BLINDSPOT_TONES[0],
-            'default_source' => 'agent-loop default',
-            'current' => $toneInvalid ? null : $config['prompting']['blindspots']['tone'],
-            'current_source' => $toneInvalid ? 'invalid_config' : ($toneStored === null ? 'agent-loop default' : ProjectLayout::CONFIG_RELATIVE),
-        ]);
+        $policyQuestions = $this->policyQuestions($configUnreadable);
         $allQuestions = [
             ...$this->questions($evidence, $config, $configUnreadable, $preference, $defaultLanguage),
             ...$this->reviewQuestions($reviewPolicy['working_tree'], $reviewPolicy['committed']),
             ...$interaction['questions'],
             ...$this->gitActionQuestions($gitActions, $config['warnings']),
-            $toneQuestion,
+            ...$policyQuestions,
         ];
         foreach ($allQuestions as $order => $question) {
+            // Raw repair values belong only in the proposed change, never in the prompt.
+            unset($question['invalid_value']);
             $question = ['order' => $order + 1, ...$question];
             if (isset($question['skipped_because'])) {
                 $skipped[] = ['id' => $question['id'], 'order' => $question['order'], 'reason' => $question['skipped_because']];
@@ -274,17 +273,24 @@ final readonly class InitWizardCommand
             }
             array_push($result['changes'], ...$interactionSettings->changes($normalized, $interaction, $explicit));
             array_push($result['changes'], ...$this->gitActionChanges($normalized, $gitActions, $explicit));
-            $id = 'prompting.blindspots.tone';
-            $tone = $normalized[$id] ?? null;
-            if (is_string($tone) && ($tone !== $toneQuestion['current'] || (isset($explicit[$id]) && self::defaultSourced($toneQuestion)))) {
+            foreach ($policyQuestions as $question) {
+                $id = $question['id'];
+                $value = $normalized[$id] ?? null;
+                if (!is_string($value) || ($value === $question['current'] && !(isset($explicit[$id]) && self::defaultSourced($question)))) {
+                    continue;
+                }
+                $fragment = $value;
+                foreach (array_reverse(explode('.', $id)) as $key) {
+                    $fragment = [$key => $fragment];
+                }
                 $result['changes'][] = [
                     'id' => $id,
                     'target' => ProjectLayout::CONFIG_RELATIVE,
-                    'pointer' => '/prompting/blindspots/tone',
-                    'before' => $toneQuestion['current'] ?? $toneStored,
-                    'before_source' => $toneQuestion['current_source'],
-                    'after' => $tone,
-                    'apply' => ['status' => 'manual_review', 'fragment' => ['prompting' => ['blindspots' => ['tone' => $tone]]]],
+                    'pointer' => '/' . str_replace('.', '/', $id),
+                    'before' => $question['current'] ?? $question['invalid_value'] ?? null,
+                    'before_source' => $question['current_source'],
+                    'after' => $value,
+                    'apply' => ['status' => 'manual_review', 'fragment' => $fragment],
                 ];
             }
         }
@@ -1206,6 +1212,61 @@ final readonly class InitWizardCommand
         $decoded = is_string($contents) ? json_decode($contents, true) : null;
 
         return ['value' => is_array($decoded) && is_array($decoded['map'] ?? null) ? $decoded['map']['languages'] ?? null : null];
+    }
+
+    /** @return list<array<string, mixed>> */
+    private function policyQuestions(bool $unreadable): array
+    {
+        $path = (new ProjectLayout($this->rootPath))->configPath();
+        $contents = is_file($path) ? file_get_contents($path) : false;
+        $root = is_string($contents) ? json_decode($contents) : new stdClass();
+        $questions = [];
+        foreach ([
+            'prompting.blindspots.tone' => ['How should blind-spot reviews phrase criticism?', InitConfigLoader::BLINDSPOT_TONES, InitConfigLoader::BLINDSPOT_TONES[0]],
+            'workflow.future_work.mode' => ['After completion, stop (focus), report opportunities (discover) or prepare candidates (invest)?', array_column(FutureWorkMode::cases(), 'value'), FutureWorkMode::FOCUS->value],
+            'contract.interview' => ['Require the developer interview before Contract approval?', [InitContractSettings::INTERVIEW_OFF, InitContractSettings::INTERVIEW_REQUIRED], InitContractSettings::INTERVIEW_OFF],
+        ] as $id => [$prompt, $options, $default]) {
+            $stored = $root;
+            $missing = false;
+            foreach (explode('.', $id) as $key) {
+                if (!$stored instanceof stdClass) {
+                    $stored = null;
+                    break;
+                }
+                if (!property_exists($stored, $key)) {
+                    $missing = true;
+                    break;
+                }
+                $stored = $stored->{$key};
+            }
+            $current = $missing ? $default : $stored;
+            if ($id === 'workflow.future_work.mode' && is_string($current)) {
+                $current = InitConfigLoader::futureWorkMode($current)?->value;
+            }
+            $invalid = $unreadable || !in_array($current, $options, true);
+            $source = $missing ? 'agent-loop default' : ProjectLayout::CONFIG_RELATIVE;
+            $interview = $id === 'contract.interview';
+            $fields = [
+                'options' => $options,
+                'current' => $invalid ? null : $current,
+                'current_source' => $invalid ? 'invalid_config' : $source,
+                'default' => $default,
+                'default_source' => 'agent-loop default',
+            ];
+            if ($invalid) {
+                $fields['invalid_value'] = $missing || $stored === null ? null : (is_string($stored) ? $stored : json_encode($stored));
+                if ($interview) {
+                    $fields['default'] = InitContractSettings::INTERVIEW_REQUIRED;
+                    $fields['default_source'] = 'fail-closed interview policy';
+                }
+            } elseif (!$missing && $id !== 'prompting.blindspots.tone') {
+                $fields['default'] = $current;
+                $fields['default_source'] = $source;
+            }
+            $questions[] = $this->question($id, 'project', 'single_choice', false, $prompt, $fields);
+        }
+
+        return $questions;
     }
 
     /**

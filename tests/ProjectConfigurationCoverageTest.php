@@ -54,7 +54,7 @@ final class ProjectConfigurationCoverageTest extends TestCase
         'contract.validation.checks' => self::DIRECT_EDIT,
         'contract.validation.pre_review' => self::DIRECT_EDIT,
         'contract.validation.remote_acceptance' => self::DIRECT_EDIT,
-        'contract.interview' => self::MISSING_USEFUL,
+        'contract.interview' => self::WIZARD,
         'contract.interview_context' => self::DIRECT_EDIT,
         'contract.workspace' => self::MISSING_USEFUL,
         'prompting.language' => self::WIZARD,
@@ -64,7 +64,7 @@ final class ProjectConfigurationCoverageTest extends TestCase
         'interaction.control_plane.enabled' => self::DIRECT_EDIT,
         'interaction.control_plane.host' => self::DIRECT_EDIT,
         'interaction.control_plane.port' => self::DIRECT_EDIT,
-        'workflow.future_work.mode' => self::MISSING_USEFUL,
+        'workflow.future_work.mode' => self::WIZARD,
         'workflow.future_work.max_follow_up_slices' => self::DIRECT_EDIT,
         'runtime.container.service' => self::DIRECT_EDIT,
         'runtime.container.image' => self::DIRECT_EDIT,
@@ -103,6 +103,8 @@ final class ProjectConfigurationCoverageTest extends TestCase
         'git_actions.pull_request' => 'git_actions.pull_request',
         'git_actions.merge' => 'git_actions.merge',
         'prompting.blindspots.tone' => 'prompting.blindspots.tone',
+        'workflow.future_work.mode' => 'workflow.future_work.mode',
+        'contract.interview' => 'contract.interview',
     ];
 
     /** Loader output that reports on the config instead of carrying a setting. */

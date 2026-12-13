@@ -11,7 +11,7 @@ vendor/bin/agent-loop setup wizard --format=json                                
 
 The wizard turns the existing [project-aware setup evidence](project-aware-init.md) into a versioned question contract. All four forms use the same questions, the same validation and the same result. It never writes a file, never runs a project script and never calls a model, so it is safe to run again at any time. The same evidence, answers, project config and user preferences give byte-identical output.
 
-## Question contract (`agent-loop.setup-wizard`, version 7)
+## Question contract (`agent-loop.setup-wizard`, version 8)
 
 Every run asks the core questions in this order. The two check questions and `agent_skills.optional` are asked only when their evidence exists; otherwise they appear under `skipped` with a reason and keep their position number.
 
@@ -34,13 +34,17 @@ Every run asks the core questions in this order. The two check questions and `ag
 | 15 | `git_actions.pull_request` | project | `single_choice` (`denied`, `ask`, `permitted`) | always; optional |
 | 16 | `git_actions.merge` | project | `single_choice` (`denied`, `ask`, `permitted`) | always; optional |
 | 17 | `prompting.blindspots.tone` | project | `single_choice` (`measured`, `direct`, `unflinching`) | optional, defaults to `measured`. Merge the reviewed tone into `prompting.blindspots` and preserve sibling settings. |
+| 18 | `workflow.future_work.mode` | project | `single_choice` (`focus`, `discover`, `invest`) | optional. Stop, report opportunities or prepare candidates after completion. No execution grant. |
+| 19 | `contract.interview` | project | `single_choice` (`off`, `required`) | optional. A committed requirement makes a human answer or waive interview questions before approval. |
 
 Each question has `default` and `default_source` (the evidence the default comes from), plus `current` and `current_source` (what is in effect now and where it comes from). `allowed_actions` lists the answer actions the question accepts, in the order `keep`, `recommended`, `change`, `skip`: `keep` only with a current value, `recommended` unless the question is required and its default is empty, `change` always, and `skip` only for an optional question. Any other action is refused with the same message as before. The list says which actions exist, not whether a value or the resulting section is valid: a `change` value is still checked, and answers can still fail together (see [Review policy](#review-policy)). The `--next` step's `actions` are the same list with each action's value and effect.
 
 An answer given as a value (or as `change`) is the developer's own choice and is proposed even when it equals the value in force, as long as only a default supplies that value (`current_source` is a default such as `agent-loop default`, `not_configured` or `host_policy.publication=projected`, not `.agent-loop/init.json`). This covers `map.languages`, `prompting.language`, the interaction questions and `git_actions.*`; `personal.language: inherit` is the absence of a personal default and proposes nothing, and the review questions keep their own rules below. Storing it keeps the choice when a later release changes the default. `keep` and `recommended` on such a default propose nothing and keep following it; their effect says so. A value already stored in `init.json` proposes nothing when given again. A pinned `prompting.language` comes as a `manual_review` fragment, because `setup apply` sees no difference from the default it would write. The interactive mode's `answers_document` records `keep` and `recommended` as actions, so it reproduces the run.
  Check questions offer only script names that are actually declared, and default to none. `agent_skills.optional` offers the skills of the installed `voku/agent-skills` package minus the ones `install-assets` always projects (`FirstPartyPackageCatalog::AGENT_SKILLS_EXPORTS`); a new skill in a newer package release appears without a Loop change. It defaults to none, because every projected skill lands in each host session's skill list. A declared script name is not proof that the script is safe to run. `evidence_sha256` is the `init plan` evidence digest.
 
-Adding, removing or reordering a question, or changing what one means, requires a new schema version. Version 2 changed `personal.language` from the current host session's language to your default language for every session. Version 3 adds a reviewed `map.paths` fragment for `.agent-loop/init.json` when the selected scope differs from the current setting. Version 4 adds `agent_skills.optional`. Version 5 appends the three review questions. Version 6 appends the two interaction questions. Version 7 appends the four git action questions. Versions 1–6 remain readable. Conditional questions depend only on recorded evidence.
+The last two questions recommend keeping valid working-tree values. Unset projects follow `focus` and `off`. An invalid interview value recommends `required` to preserve the fail-closed policy. Explicit choices produce manual review fragments. Merge only the named keys and preserve siblings. Editing the working tree does not change an existing Contract base.
+
+Adding, removing or reordering a question, or changing what one means, requires a new schema version. Version 2 changed `personal.language` from the current host session's language to your default language for every session. Version 3 adds a reviewed `map.paths` fragment for `.agent-loop/init.json` when the selected scope differs from the current setting. Version 4 adds `agent_skills.optional`. Version 5 appends the three review questions. Version 6 appends the two interaction questions. Version 7 appends the four git action questions. Version 8 includes the blind-spot tone and adds future work and Contract interviews. Versions 1–7 remain readable. Conditional questions depend only on recorded evidence.
 
 ## Human interaction
 
@@ -111,7 +115,7 @@ Number the questions for the person as `progress.position` of `progress.total`. 
 
 ```json
 {
-  "version": 6,
+  "version": 8,
   "answers": {
     "map.languages": ["php", "typescript"],
     "map.paths": {"action": "recommended"},
