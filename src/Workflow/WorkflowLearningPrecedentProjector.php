@@ -27,7 +27,7 @@ use voku\AgentRecallCompiler\RecallCompilationBlockedException;
  * 2026-12-03 dogfood runs E5c/E5d, agents given a note's title and guidance
  * reached the correct design 0 of 3 times, and 2 of 3 with the full note.
  *
- * @phpstan-type PrecedentItem array{note_id: string, pattern_key: string|null, title: string|null, guidance: string|null, root_cause: string|null, matching_task_files: list<string>}
+ * @phpstan-type PrecedentItem array{note_id: string, pattern_key: string|null, title: string|null, guidance: string|null, root_cause: string|null, matching_task_files: list<string>, note_scope: list<string>}
  * @phpstan-type PrecedentProjection array{source: 'candidate_contract'|'compiled_recall', status: 'selected'|'eligible'|'blocked'|'unavailable', use: 'historical_precedent_not_instruction', message: string, precedents: list<PrecedentItem>}
  */
 final readonly class WorkflowLearningPrecedentProjector
@@ -99,6 +99,13 @@ final readonly class WorkflowLearningPrecedentProjector
             $rootCause = $precedent['root_cause'] !== null ? self::indentContinuation($precedent['root_cause']) : '';
             if ($rootCause !== '') {
                 $text .= '  Root cause in the earlier case: ' . $rootCause . "\n";
+            }
+            $historical = array_values(array_unique(array_filter(
+                array_map(self::singleLine(...), array_diff($precedent['note_scope'], $precedent['matching_task_files'])),
+                static fn (string $entry): bool => $entry !== '',
+            )));
+            if ($historical !== []) {
+                $text .= "  The earlier case's scope also named (historical evidence, not by themselves required changes): " . implode(', ', $historical) . "\n";
             }
         }
 
@@ -192,6 +199,7 @@ final readonly class WorkflowLearningPrecedentProjector
                 'guidance' => $p->guidance,
                 'root_cause' => $p->rootCause,
                 'matching_task_files' => $p->matchingTaskFiles,
+                'note_scope' => $p->noteScope,
             ], $precedents),
         ];
     }

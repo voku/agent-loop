@@ -1,0 +1,26 @@
+{
+    "id": "finding.2026-12-12.6939a2",
+    "task_id": "GH-1716-note-scope",
+    "session": "2026-12-12-gh-1716-note-scope-r2-8d17b7cb",
+    "created_at": "2026-12-12T23:46:08+00:00",
+    "created_by": "claude",
+    "scope": [],
+    "observation": "Revision 1 of GH-1716-note-scope bumped voku/agent-recall-compiler in composer.json, composer.lock and the release-set doc, as precedent learning-note.2026-12-11.9614c0 advised, but pre-review paratest failed: testRecallCandidateDogfoodChecksOutTheDeclaredMinimumRelease requires .github/workflows/acceptance-criteria-candidate.yml and prompt-primitives-candidate.yml to check out the declared minimum Recall release (ref and commit). Revision 2 added both workflows to the scope.",
+    "evidence": [
+        {
+            "type": "test_result",
+            "command": "vendor/bin/paratest --functional --exclude-group slow --fail-on-warning",
+            "summary": "Revision 1 pre-review failed in AgentFacingPathGuidanceTest::testRecallCandidateDogfoodChecksOutTheDeclaredMinimumRelease (sha256 of test file 6eda402eb01e383aeb9bb782c6cb8f6fa21241d0ff09a48fc5dc68b14c120f4e) until both candidate workflows pinned 0.29.29"
+        },
+        {
+            "type": "issue_reference",
+            "issue": "voku/agent-loop#1716"
+        }
+    ],
+    "hypothesis": "For a voku/agent-recall-compiler constraint bump, the release-set coupling note omits the two candidate workflows that pin the minimum Recall release by tag and commit.",
+    "validated_conclusion": "Confirmed by the failing test and the revision-2 scope change: a Recall minimum bump also changes the ref and commit pin in both *-candidate.yml workflows, enforced by AgentFacingPathGuidanceTest::testRecallCandidateDogfoodChecksOutTheDeclaredMinimumRelease. Candidate for extending note 9614c0 through normal Learning review; not promoted.",
+    "confidence": "high",
+    "validation_status": "validated",
+    "status": "validated",
+    "sensitivity": "internal"
+}
