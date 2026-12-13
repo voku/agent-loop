@@ -77,7 +77,7 @@ Usage:
   agent-loop workflow status --all [--format text|json]
   agent-loop workflow manifest <task-id> [--write] [--format text|json]
   agent-loop workflow context <task-id> [--max-lines N] [--max-bytes N] [--format text|json]
-  agent-loop workflow report <task-id> [--format text|json] [--changed-file <path> ...]
+  agent-loop workflow report <task-id> [--format text|json|html] [--changed-file <path> ...]
   agent-loop workflow retention report [--older-than-days=90] [--format=text|json]
   agent-loop workflow transparency <task-id> [--format text|json]
   agent-loop workflow review <task-id>
