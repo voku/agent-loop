@@ -39,6 +39,16 @@ final class InitDoctorCommandTest extends TestCase
         self::assertStringContainsString('[WARN] Make: no Makefile found', $result['output']);
     }
 
+    public function testDoctorReportsDecisionPresentationFromSelectedConfigWithoutWritingHtml(): void
+    {
+        file_put_contents($this->root . '/custom.json', '{"interaction":{"decision_presentation":"html","human_explanations":"never"}}');
+        $result = $this->runDoctor(['--config=custom.json']);
+        self::assertSame(0, $result['exit']);
+        self::assertStringContainsString('presentation=html, agent explanations=never, offline HTML assets readable', $result['output']);
+        self::assertStringContainsString('enter <task-id> --visual', $result['output']);
+        self::assertDirectoryDoesNotExist($this->root . '/.agent-loop/explanations');
+    }
+
     public function testDoctorAcceptsValidComposerWithoutEnforcingScriptNames(): void
     {
         file_put_contents($this->root . '/composer.json', json_encode([

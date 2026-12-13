@@ -40,6 +40,29 @@ final class WorkflowExplainCommandTest extends TestCase
         rmdir($this->root);
     }
 
+    public function testCardIsRepeatableAndKeepsTheSavedAgentExplanation(): void
+    {
+        $file = $this->explanation($this->boundDecision());
+        $this->explain(['EXPLAIN-1', '--from', $file, '--save', '--format', 'json']);
+        $path = $this->root . '/.agent-loop/explanations/EXPLAIN-1/current.json';
+        $before = file_get_contents($path);
+        $args = ['EXPLAIN-1', '--card', '--format', 'json'];
+        [$exit, $out] = $this->explain($args);
+        self::assertSame(0, $exit);
+        self::assertSame([$exit, $out], $this->explain($args));
+        $data = json_decode($out, true, 32, JSON_THROW_ON_ERROR);
+        self::assertSame('none', $data['authority']);
+        self::assertSame('current', $data['binding']['status']);
+        self::assertSame($this->boundDecision(), $data['explanation']['decision']);
+        self::assertCount(3, $data['choices']);
+        self::assertSame(1, $this->explain([...$args, '--save'])[0]);
+        self::assertSame(1, $this->explain([...$args, '--from', $file])[0]);
+        self::assertSame(1, $this->explain([...$args, '--template'])[0]);
+        self::assertSame($before, file_get_contents($path));
+        (new TaskContractStore($this->root))->approve('EXPLAIN-1', 'developer', 1);
+        self::assertSame(1, $this->explain($args)[0]);
+    }
+
     public function testTemplateIsBoundToTheDecisionPendingNow(): void
     {
         [$exit, $out] = $this->explain(['EXPLAIN-1', '--template']);

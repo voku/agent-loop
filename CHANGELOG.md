@@ -1,8 +1,15 @@
 ## [Unreleased]
 
+### Added
+
+- View pending decisions offline with `enter TASK --visual` or `workflow explain TASK --card`. CLI choices show the command and `init doctor` reports presentation settings and offline asset availability.
+
 ### Changed
 
 - Remote acceptance no longer depends on a pre-review list (#1724). When `.agent-loop/init.json` at the Contract base declares `contract.validation.remote_acceptance`, verify of every Contract takes the trusted CI run of the exact candidate instead of running the acceptance list locally; before, a Contract without a pre-review list silently verified locally. Loop now reads the declaration from the base commit where verify needs it, and new execution plans store no copy of it; plans written by 0.21.35 keep their `validation_policy.remote_acceptance` copy, its bytes and digest. The approval card shows the coverage as `subject.remote_acceptance` for every Contract instead of inside `validation_policy`. Candidate identity and CI coverage checks are unchanged, and local validation stays the default.
+- `workflow report TASK --format html` renders a read-only offline report with decision history, changes in scope, stage observations and recorded validation durations. Reused evidence is labelled and unmeasured costs stay unknown.
+- agent-loop now requires and locks voku/agent-recall-compiler 0.29.30 (`^0.29.30`, was 0.29.29), whose LearningNote scope matching keeps the dot of dot-named paths (#1716). Before, `learning_precedents` reported a matched `.github/workflows/...` file as `github/workflows/...`, so the historical note-scope line could list a file the task itself matched. The release-set block and both candidate workflows' minimum Recall pin move to 0.29.30.
+
 - `learning_precedents` items now carry `note_scope`, the scope the earlier case's LearningNote declared, from voku/agent-recall-compiler 0.29.29's `RenderedLearningPrecedent::$noteScope` (#1716; constraint `^0.29.29`, locked 0.29.29, was 0.29.28). The text output of `workflow plan` and `enter` adds a line "The earlier case's scope also named (historical evidence, not by themselves required changes)" listing, once each, the entries outside `matching_task_files`, and the `agent-loop-workflow` skill labels them the same way at Contract approval. The note scope does not change the Contract's scope, and Loop still reads precedents only through Recall. The supported release set declares the new constraint.
 
 ## [0.21.35] - 2026-12-12

@@ -6,6 +6,8 @@ namespace voku\AgentLoop\Init;
 
 use voku\AgentLoop\GitWorkTree;
 use voku\AgentLoop\PackageResources;
+use voku\AgentLoop\Presentation\HtmlPage;
+use voku\AgentLoop\ProjectLayout;
 
 /**
  * Mutation-free producer of the typed repository-setup diagnostics.
@@ -46,7 +48,8 @@ final readonly class RepositorySetupDiagnosticsInspector
     ) {
     }
 
-    public function inspect(AgentAssetSourcePaths $paths): RepositorySetupDiagnostics
+    /** @param array{decision_presentation: string, human_explanations: string}|null $interaction */
+    public function inspect(AgentAssetSourcePaths $paths, ?array $interaction = null): RepositorySetupDiagnostics
     {
         return new RepositorySetupDiagnostics([
             $this->phpRuntime(),
@@ -61,8 +64,34 @@ final readonly class RepositorySetupDiagnosticsInspector
             $this->optionalHooks($paths),
             $this->sourceTools($paths),
             ...$this->managedAssetDrift($paths),
+            $this->decisionViews($interaction ?? (new InitConfigLoader($this->rootPath))->load((new ProjectLayout($this->rootPath))->configPath())['interaction']),
             $this->workflowBoundary(),
         ]);
+    }
+
+    /** @param array{decision_presentation: string, human_explanations: string} $interaction */
+    private function decisionViews(array $interaction): RepositorySetupDiagnostic
+    {
+        $ready = true;
+        try {
+            HtmlPage::fromPackageResources();
+        } catch (\RuntimeException) {
+            $ready = false;
+        }
+        $hint = $ready
+            ? 'offline HTML assets readable. Try agent-loop enter <task-id> --visual for a pending decision.'
+            : 'offline HTML assets unavailable. Check the installed agent-loop package. CLI choices remain available.';
+
+        return new RepositorySetupDiagnostic(
+            RepositorySetupDiagnosticKind::DECISION_VIEWS,
+            $ready ? RepositorySetupDiagnosticLevel::INFO : RepositorySetupDiagnosticLevel::WARN,
+            'Decision views: presentation=' . $interaction['decision_presentation'] . ', agent explanations=' . $interaction['human_explanations'] . ', ' . $hint,
+            facts: [
+                'decision_presentation' => $interaction['decision_presentation'],
+                'human_explanations' => $interaction['human_explanations'],
+                'offline_html_assets' => $ready ? 'readable' : 'unavailable',
+            ],
+        );
     }
 
     private function phpRuntime(): RepositorySetupDiagnostic

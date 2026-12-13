@@ -48,6 +48,20 @@ final readonly class WorkflowReportCommand
                 return 0;
             }
 
+            if ($options['format'] === 'html') {
+                $history = null;
+                if ($report['contract']['revision'] !== null) {
+                    try {
+                        $history = (new DecisionHistory($this->rootPath))->revisions($taskId->value);
+                    } catch (Throwable) {
+                        // A damaged archive must not hide the report's current owner records.
+                    }
+                }
+                echo WorkflowReportHtmlRenderer::render($report, $history);
+
+                return 0;
+            }
+
             $this->printText($report);
 
             return 0;
@@ -64,7 +78,7 @@ final readonly class WorkflowReportCommand
 
     /**
      * @param list<string> $tokens
-     * @return array{format: 'text'|'json', changedFiles: list<string>}
+     * @return array{format: 'text'|'json'|'html', changedFiles: list<string>}
      */
     private function parse(array $tokens): array
     {
@@ -91,11 +105,11 @@ final readonly class WorkflowReportCommand
             };
         }
 
-        if (!in_array($format, ['text', 'json'], true)) {
-            throw new InvalidArgumentException('--format must be text or json.');
+        if (!in_array($format, ['text', 'json', 'html'], true)) {
+            throw new InvalidArgumentException('--format must be text, json or html.');
         }
 
-        /** @var 'text'|'json' $format */
+        /** @var 'text'|'json'|'html' $format */
         return [
             'format' => $format,
             'changedFiles' => array_values(array_unique($changedFiles)),
