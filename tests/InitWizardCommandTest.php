@@ -65,7 +65,7 @@ final class InitWizardCommandTest extends TestCase
         self::assertSame($first, $second);
         $payload = json_decode($first, true, 512, JSON_THROW_ON_ERROR);
         self::assertSame(InitWizardCommand::SCHEMA, $payload['schema']);
-        self::assertSame(7, $payload['version']);
+        self::assertSame(8, $payload['version']);
         $order = array_merge(array_column($payload['questions'], 'order', 'id'), array_column($payload['skipped'], 'order', 'id'));
         asort($order);
         self::assertSame(InitWizardCommand::QUESTION_IDS, array_keys($order), 'Asked and skipped questions keep their fixed positions.');
@@ -106,7 +106,7 @@ final class InitWizardCommandTest extends TestCase
 
         $wizard = (new InitWizardCommand($this->root))->inspect();
 
-        self::assertSame(['map.languages', 'map.paths', 'checks.composer_scripts', 'prompting.language', 'personal.language', 'agent_skills.optional', ...self::REVIEW_IDS, ...self::INTERACTION_IDS, ...self::GIT_ACTION_IDS, 'prompting.blindspots.tone'], array_column($wizard['questions'], 'id'));
+        self::assertSame(['map.languages', 'map.paths', 'checks.composer_scripts', 'prompting.language', 'personal.language', 'agent_skills.optional', ...self::REVIEW_IDS, ...self::INTERACTION_IDS, ...self::GIT_ACTION_IDS, 'prompting.blindspots.tone', 'workflow.future_work.mode', 'contract.interview'], array_column($wizard['questions'], 'id'));
         self::assertSame([['id' => 'checks.package_scripts', 'order' => 4, 'reason' => 'no package.json']], $wizard['skipped']);
         $questions = array_column($wizard['questions'], null, 'id');
         self::assertSame(['php'], $questions['map.languages']['default']);
@@ -151,7 +151,7 @@ final class InitWizardCommandTest extends TestCase
     {
         $wizard = (new InitWizardCommand($this->root))->inspect();
 
-        self::assertSame(['map.languages', 'map.paths', 'prompting.language', 'personal.language', 'agent_skills.optional', ...self::REVIEW_IDS, ...self::INTERACTION_IDS, ...self::GIT_ACTION_IDS, 'prompting.blindspots.tone'], array_column($wizard['questions'], 'id'));
+        self::assertSame(['map.languages', 'map.paths', 'prompting.language', 'personal.language', 'agent_skills.optional', ...self::REVIEW_IDS, ...self::INTERACTION_IDS, ...self::GIT_ACTION_IDS, 'prompting.blindspots.tone', 'workflow.future_work.mode', 'contract.interview'], array_column($wizard['questions'], 'id'));
         self::assertSame(['no composer.json', 'no package.json'], array_column($wizard['skipped'], 'reason'));
         $questions = array_column($wizard['questions'], null, 'id');
         self::assertSame([], $questions['map.paths']['default']);
@@ -939,6 +939,29 @@ final class InitWizardCommandTest extends TestCase
         self::assertGreaterThan(0, $refused);
     }
 
+    public function testPolicyChoicesPinDefaultsAndRespectStoredModes(): void
+    {
+        $this->writePhpProject();
+        $wizard = new InitWizardCommand($this->root);
+        $mode = 'workflow.future_work.mode';
+        $interview = 'contract.interview';
+        foreach (['recommended', 'keep', 'skip'] as $action) {
+            self::assertSame([], $wizard->inspect(array_fill_keys([$mode, $interview], ['action' => $action]))['changes']);
+        }
+        $changes = $wizard->inspect([$mode => 'focus', $interview => 'off'])['changes'];
+        self::assertSame(['workflow' => ['future_work' => ['mode' => 'focus']]], $changes[0]['apply']['fragment']);
+        self::assertSame(['contract' => ['interview' => 'off']], $changes[1]['apply']['fragment']);
+        $this->writeConfig(['workflow' => ['future_work' => ['mode' => ' DISCOVER ']], 'contract' => ['interview' => 'required']]);
+        self::assertSame([], $wizard->inspect([$mode => 'discover', $interview => 'required'])['changes']);
+        self::assertSame([], $wizard->inspect(array_fill_keys([$mode, $interview], ['action' => 'recommended']))['changes']);
+        $this->writeConfig(['workflow' => ['future_work' => ['mode' => 'bad']], 'contract' => ['interview' => 'bad']]);
+        $repair = $wizard->inspect(array_fill_keys([$mode, $interview], ['action' => 'recommended']));
+        self::assertArrayNotHasKey('invalid_value', array_column($repair['questions'], null, 'id')[$interview]);
+        self::assertSame(['focus', 'required'], array_column($repair['changes'], 'after'));
+        self::assertSame(['bad', 'bad'], array_column($repair['changes'], 'before'));
+        self::assertSame([], $repair['file_changes']);
+    }
+
     public function testBlindspotToneDistinguishesInheritedPinnedAndInvalidValues(): void
     {
         $this->writePhpProject();
@@ -1183,7 +1206,7 @@ final class InitWizardCommandTest extends TestCase
     /** @return iterable<string, array{int}> */
     public static function legacyAnswerVersions(): iterable
     {
-        foreach ([1, 2, 3, 4, 5, 6] as $version) {
+        foreach ([1, 2, 3, 4, 5, 6, 7] as $version) {
             yield 'version ' . $version => [$version];
         }
     }
@@ -1197,7 +1220,7 @@ final class InitWizardCommandTest extends TestCase
 
         self::assertSame(0, $exit, $stderr);
         $payload = json_decode($stdout, true, 512, JSON_THROW_ON_ERROR);
-        self::assertSame([7, ['prompting.language']], [$payload['version'], array_column($payload['changes'], 'id')]);
+        self::assertSame([8, ['prompting.language']], [$payload['version'], array_column($payload['changes'], 'id')]);
     }
 
     /**
