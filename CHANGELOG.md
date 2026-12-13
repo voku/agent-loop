@@ -1,5 +1,9 @@
 ## [Unreleased]
 
+### Changed
+
+- With `decision_presentation: html`, `enter` offers the agent-ui decision overview for a Contract approval when agent-ui renders it in the language the CLI renders: the resolved language (host session, user default, then `prompting.language`), or English without a catalog for it. Before, it compared `prompting.language` alone with English. It reads the `language` agent-ui's `status --format=json` reports; an agent-ui that reports none renders English, as before. On a mismatch the CLI shows the overview and names both languages instead of "Optional English agent-ui view". A language without a catalog, such as `fr`, now gets the agent-ui overview, because both render English. `control_plane_presentation` gains `language` when ready: agent-ui's reported language, or `en` when it reports none; otherwise `null`. The front door's own agent-ui lines in `enter` and `finish` (open, status, manual start) go through the message catalog as well (#1699).
+
 ## [0.21.39] - 2026-12-13
 
 ### Fixed
