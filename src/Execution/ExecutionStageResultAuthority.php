@@ -182,9 +182,9 @@ final readonly class ExecutionStageResultAuthority
             || !in_array($matches[2], $attestation['commands'], true)) {
             throw new StageResultRejected('STALE_EVIDENCE: the remote validation attestation does not bind this stage result.');
         }
-        // A record without an attesting human stands only for verify of a plan that froze remote acceptance (#1724).
-        if ($attestation['attested_by'] === null && ($result->stageId !== 'verify' || $plan->frozenRemoteAcceptance() === null)) {
-            throw new StageResultRejected('EVIDENCE_MISMATCH: a remote run without a human attestation stands only for verify of a plan that froze remote acceptance.');
+        // A record without an attesting human stands only for verify of a plan whose base declares remote acceptance (#1724).
+        if ($attestation['attested_by'] === null && ($result->stageId !== 'verify' || (new ExecutionPlanStore($this->rootPath))->remoteAcceptance($plan) === null)) {
+            throw new StageResultRejected('EVIDENCE_MISMATCH: a remote run without a human attestation stands only for verify of a plan whose base declares remote acceptance.');
         }
 
         return $matches[2];
