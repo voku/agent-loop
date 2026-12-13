@@ -916,15 +916,18 @@ the trusted workflow file, the events that may trigger it, and for each
 acceptance command the CI jobs and step names that run it. Without it nothing
 changes.
 
-The execution plan of a Contract with a pre-review list freezes that
-declaration from the file as committed at the plan's base commit into
-`validation_policy.remote_acceptance`. Its `covers` must name exactly the
-Contract's acceptance commands; an invalid declaration refuses the plan with
-`REMOTE_ACCEPTANCE_CONFIG`. The Contract approval card shows it (and a
-declaration the plan would refuse), so the approval is the human authority for
-the coverage. A plan without it keeps its bytes and digest.
+Loop reads that declaration from the file as committed at the plan's base
+commit, which no later edit can change, wherever verify needs it; the plan
+stores no copy, and a pre-review list is not needed. Its `covers` must name
+exactly the Contract's acceptance commands; an invalid declaration refuses the
+plan with `REMOTE_ACCEPTANCE_CONFIG`. The Contract approval card shows it as
+`subject.remote_acceptance` (and a declaration the plan would refuse), so the
+approval is the human authority for the coverage. Plans written by 0.21.35 hold
+a copy in `validation_policy.remote_acceptance`; they still load unchanged, and
+the copy is the same declaration.
 
-The flow is: build, the focused local pre-review checks, the reviews, then:
+The flow is: build, pre-review validation (the focused list, or the acceptance
+list when the Contract declares none), the reviews, then:
 
 1. `pipeline run` and `pipeline submit --auto-verify` stop at `verify` instead
    of running the acceptance list. The next action is `host_work`: commit

@@ -868,7 +868,7 @@ final class ExecutionPreReviewValidationTest extends TestCase
             [$exit, $output] = $this->plan($root, 'PRE-RB', ['--pre-review-validation', 'composer ci:fast']);
             self::assertSame(0, $exit, $output);
             $card = json_decode($output, true, 512, JSON_THROW_ON_ERROR)['human_decision']['card'];
-            self::assertArrayNotHasKey('remote_acceptance', $card['subject']['validation_policy']);
+            self::assertArrayNotHasKey('remote_acceptance', $card['subject']);
             self::assertStringContainsString('contract.validation.remote_acceptance cannot be read', $card['subject']['remote_acceptance_error']);
             self::assertStringContainsString('verify runs the acceptance list locally', $card['subject']['remote_acceptance_error']);
 

@@ -138,6 +138,9 @@ final readonly class WorkflowHumanDecisionTextRenderer
             if (is_array($policy) || is_string($policySource)) {
                 $this->appendValidationPolicy($lines, is_array($policy) ? $policy : [], is_string($policySource) ? $policySource : null, $german);
             }
+            if (array_key_exists('remote_acceptance', $card->subject)) {
+                $this->appendRemoteAcceptance($lines, $card->subject, $german);
+            }
             $remoteError = $card->subject['remote_acceptance_error'] ?? null;
             if (is_string($remoteError) && trim($remoteError) !== '') {
                 $lines[] = ($german ? 'Remote-Abnahme: ' : 'Remote acceptance: ') . InitConfigLoader::oneLine($remoteError);
@@ -388,9 +391,6 @@ final readonly class WorkflowHumanDecisionTextRenderer
         foreach ($commands('acceptance') as $command) {
             $lines[] = '  - ' . InitConfigLoader::oneLine($command);
         }
-        if (array_key_exists('remote_acceptance', $policy)) {
-            $this->appendRemoteAcceptance($lines, $policy, $commands('acceptance'), $german);
-        }
     }
 
     /**
@@ -416,18 +416,17 @@ final readonly class WorkflowHumanDecisionTextRenderer
     }
 
     /**
-     * The remote acceptance coverage the plan freezes (#1724): which trusted workflow, events, CI jobs and steps
-     * stand for each acceptance command. Approving the Contract approves this coverage, so the text card shows it.
-     * The card value is read through the plan's own validator; a value it refuses is named, not guessed at.
+     * The remote acceptance coverage verify will use (#1724): which trusted workflow, events, CI jobs and steps stand
+     * for each acceptance command. Approving the Contract approves this coverage, so the text card shows it. The card
+     * value is read through the plan's own validator; a value it refuses is named, not guessed at.
      *
      * @param list<string> $lines
-     * @param array<array-key, mixed> $policy the card's validation_policy, holding remote_acceptance
-     * @param list<string> $acceptance
+     * @param array<array-key, mixed> $subject the card's subject, holding remote_acceptance
      */
-    private function appendRemoteAcceptance(array &$lines, array $policy, array $acceptance, bool $german): void
+    private function appendRemoteAcceptance(array &$lines, array $subject, bool $german): void
     {
         try {
-            $remote = ExecutionPlan::remoteAcceptance($policy['remote_acceptance'] ?? null, $acceptance);
+            $remote = ExecutionPlan::remoteAcceptance($subject['remote_acceptance'] ?? null, null);
         } catch (InvalidArgumentException $unreadable) {
             $lines[] = ($german ? 'Remote-Abnahme: ' : 'Remote acceptance: ') . InitConfigLoader::oneLine($unreadable->getMessage());
 

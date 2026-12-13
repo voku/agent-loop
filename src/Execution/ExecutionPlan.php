@@ -34,8 +34,9 @@ final readonly class ExecutionPlan
      * @param ValidationPolicy|null $validationPolicy the Contract's pre-review and acceptance command lists frozen when
      *        the plan was prepared (#1518); null when the Contract declared no pre-review list (and for every plan written
      *        before #1518): candidate validation and verify then run the current Contract's `validation` and the payload
-     *        stays unchanged. `remote_acceptance` is the project's CI coverage of the acceptance list, frozen from
-     *        `.agent-loop/init.json` at the base commit (#1724); a plan without it verifies locally as before.
+     *        stays unchanged. `remote_acceptance` appears only in plans written by 0.21.35 and earlier, kept for their bytes
+     *        and digest; remote acceptance is read from `.agent-loop/init.json` at the base commit instead
+     *        (ExecutionPlanStore::remoteAcceptance(), #1724).
      * @param Workspace|null $workspace the Run's own worktree and the prepare commands `enter` runs there, frozen when
      *        the project's committed `contract.workspace` is `isolated` (#1724); null for a Run in the owner checkout,
      *        which keeps the payload unchanged
@@ -222,17 +223,6 @@ final readonly class ExecutionPlan
             : $this->validationPolicy['acceptance'];
     }
 
-    /**
-     * The CI coverage of the acceptance list this plan froze (#1724), or null: verify then runs the acceptance list
-     * locally, as before.
-     *
-     * @return RemoteAcceptance|null
-     */
-    public function frozenRemoteAcceptance(): ?array
-    {
-        return $this->validationPolicy['remote_acceptance'] ?? null;
-    }
-
     /** Every this-many-th `changes_required` of the Run opens human Attention; never unbounded. */
     public function reviewAttentionEvery(): int
     {
@@ -404,11 +394,11 @@ final readonly class ExecutionPlan
      * of distinct events, and `covers`, which maps each acceptance command, and only those, to the CI jobs and the
      * names of the steps in them that run it. Lists keep their order; covers follows the acceptance order.
      *
-     * @param list<string> $acceptance
+     * @param list<string>|null $acceptance the acceptance list `covers` must name exactly; null checks only its shape
      *
      * @return RemoteAcceptance
      */
-    public static function remoteAcceptance(mixed $value, array $acceptance): array
+    public static function remoteAcceptance(mixed $value, ?array $acceptance): array
     {
         if (!is_array($value) || array_is_list($value)) {
             throw new InvalidArgumentException('must be an object with provider, workflow, events and covers');
@@ -436,6 +426,7 @@ final readonly class ExecutionPlan
             throw new InvalidArgumentException('covers must be an object keyed by the acceptance commands');
         }
         $declared = array_map(strval(...), array_keys($covers));
+        $acceptance ??= $declared;
         $expected = $acceptance;
         sort($declared);
         sort($expected);
