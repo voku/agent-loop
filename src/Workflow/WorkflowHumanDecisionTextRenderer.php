@@ -202,8 +202,12 @@ final readonly class WorkflowHumanDecisionTextRenderer
             $lines[] = ($german ? 'Blockiert: ' : 'Blocked: ') . $card->blocked;
         }
         $lines[] = $german ? 'Auswahl:' : 'Choices:';
-        foreach ($card->choices as $choice) {
-            $lines[] = '  - ' . $choice['label'] . ': ' . ($choice['command'] ?? $choice['effect']);
+        foreach ($card->choices as $index => $choice) {
+            $branch = $index === array_key_last($card->choices) ? '  `-- ' : '  |-- ';
+            $lines[] = $branch . $choice['label'] . ': ' . ($choice['command'] ?? $choice['effect']);
+        }
+        if (is_string($taskId)) {
+            $lines[] = ($german ? 'Offline-Ansicht: ' : 'Offline view: ') . 'agent-loop workflow explain ' . $taskId . ' --card';
         }
 
         return implode("\n", $lines) . "\n";

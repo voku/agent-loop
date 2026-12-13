@@ -158,6 +158,13 @@ final readonly class ProjectLayout
         return $this->stateFile('explanations/' . $taskId . '/current.json');
     }
 
+    public function explanationPagePath(string $taskId, string $html): string
+    {
+        self::assertTaskId($taskId);
+
+        return $this->stateFile('explanations/' . $taskId . '/' . substr(hash('sha256', $html), 0, 12) . '.html');
+    }
+
     public function explanationArchivePath(string $taskId, string $digest): string
     {
         self::assertTaskId($taskId);

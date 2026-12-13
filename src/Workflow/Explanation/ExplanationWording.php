@@ -28,6 +28,7 @@ final readonly class ExplanationWording
         'authority.none' => ['No decision is pending for this task.', 'Für diese Aufgabe steht keine Entscheidung an.'],
         'authority.choices' => ['Choices', 'Optionen'],
         'authority.action' => ['Next action', 'Nächste Aktion'],
+        'snapshot.label' => ['Decision details · from the current card', 'Entscheidungsdetails · aus der aktuellen Karte'],
         'explanation.label' => ['Agent explanation · not authoritative · check the evidence', 'Agenten-Erklärung · nicht verbindlich · Belege prüfen'],
         'explanation.stale' => ['Show the stale explanation anyway', 'Veraltete Erklärung trotzdem anzeigen'],
         'facts' => ['Facts', 'Fakten'],

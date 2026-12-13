@@ -1,5 +1,9 @@
 ## [Unreleased]
 
+### Added
+
+- View pending decisions offline with `enter TASK --visual` or `workflow explain TASK --card`. CLI choices show the command and `init doctor` reports presentation settings and offline asset availability.
+
 ### Changed
 
 - `learning_precedents` items now carry `note_scope`, the scope the earlier case's LearningNote declared, from voku/agent-recall-compiler 0.29.29's `RenderedLearningPrecedent::$noteScope` (#1716; constraint `^0.29.29`, locked 0.29.29, was 0.29.28). The text output of `workflow plan` and `enter` adds a line "The earlier case's scope also named (historical evidence, not by themselves required changes)" listing, once each, the entries outside `matching_task_files`, and the `agent-loop-workflow` skill labels them the same way at Contract approval. The note scope does not change the Contract's scope, and Loop still reads precedents only through Recall. The supported release set declares the new constraint.

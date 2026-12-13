@@ -85,6 +85,7 @@ Usage:
   agent-loop workflow history --verify <bundle-file>
   agent-loop workflow process-review <task-id> [--format json]
   agent-loop workflow history --file <path> | --symbol <Class::method> | --commit <hash>
+  agent-loop workflow explain <task-id> --card [--format html|text|json]
   agent-loop workflow explain <task-id> --template
   agent-loop workflow explain <task-id> --from <file|-> [--save] [--format html|text|json] [--width N] [--diagrams auto|text]
   agent-loop workflow reflect <task-id> [--scope project|task]
