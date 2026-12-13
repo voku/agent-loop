@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace voku\AgentLoop\Workflow\Explanation;
 
 use voku\AgentLoop\Presentation\HtmlPage;
+use voku\AgentLoop\Workflow\WorkflowHumanDecisionTextRenderer;
 use voku\AgentLoop\Presentation\Mermaid\MermaidDiagram;
 use voku\AgentLoop\Presentation\Mermaid\MermaidRendererBundle;
 
@@ -107,6 +108,13 @@ final readonly class DecisionExplanationHtmlRenderer
         $authorizes = $card->optional('authorizes');
         if ($authorizes !== null) {
             $html .= '<p>' . self::e($authorizes) . '</p>';
+        }
+        $subject = $binding->pending['card']['subject'] ?? null;
+        if (is_array($subject)) {
+            $coverage = WorkflowHumanDecisionTextRenderer::remoteAcceptanceLines($subject, $card->text('language') === 'de');
+            if ($coverage !== []) {
+                $html .= '<pre>' . self::e(implode("\n", $coverage)) . '</pre>';
+            }
         }
         $choices = $card->items('choices');
         if ($choices !== []) {

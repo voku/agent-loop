@@ -164,30 +164,14 @@ final readonly class ExecutionStageResultAuthority
 
             return $this->reusedValidationCommand($evidence, $plan, $state, $result, $reference, $notValidation);
         }
-        if (preg_match('/^remote:([a-f0-9]{64}):(.+)$/s', $claim->sourceReference, $matches) !== 1
-            || !hash_equals('sha256:' . hash('sha256', $claim->sourceReference), $claim->sourceDigest)) {
-            throw new StageResultRejected('EVIDENCE_MISMATCH: remote validation evidence does not name its attestation.');
-        }
-        if ($result->outcome !== StageOutcome::PASS) {
-            throw new StageResultRejected('EVIDENCE_MISMATCH: remote validation evidence stands only for a pass.');
-        }
-        $attestation = (new RemoteValidationAttestationStore($this->rootPath))->load($plan->taskId, $matches[1]);
-        if ($attestation['task_id'] !== $plan->taskId
-            || $attestation['run_id'] !== $plan->runId
-            || $attestation['contract_revision'] !== $plan->contractRevision
-            || !hash_equals($attestation['execution_plan_digest'], $plan->digest())
-            || $attestation['stage_id'] !== $result->stageId
-            || $attestation['attempt'] !== $result->attempt
-            || $attestation['candidate_revision'] !== $result->candidateRevision
-            || !in_array($matches[2], $attestation['commands'], true)) {
-            throw new StageResultRejected('STALE_EVIDENCE: the remote validation attestation does not bind this stage result.');
-        }
+        $bound = (new RemoteValidationAttestationStore($this->rootPath))->bound($plan, $result, $claim);
+        $attestation = $bound['record'];
         // A record without an attesting human stands only for verify of a plan whose base declares remote acceptance (#1724).
         if ($attestation['attested_by'] === null && ($result->stageId !== 'verify' || (new ExecutionPlanStore($this->rootPath))->remoteAcceptance($plan) === null)) {
             throw new StageResultRejected('EVIDENCE_MISMATCH: a remote run without a human attestation stands only for verify of a plan whose base declares remote acceptance.');
         }
 
-        return $matches[2];
+        return $bound['command'];
     }
 
     /**

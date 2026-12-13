@@ -1,5 +1,9 @@
 ## [Unreleased]
 
+### Added
+
+- Workflow reports show accepted remote verification separately from validation reuse, including the candidate, Actions run and coverage evidence. Offline approval cards show the proposed CI coverage (#1724).
+
 ### Changed
 
 - The `learning_maintenance` items that `finish` returns for LearningNotes withheld for evidence review now carry `note_scope` and `matching_note_scope`, like `learning_precedents` items, from voku/agent-recall-compiler 0.29.32's `SuppressedLearningPrecedent` (#1716; constraint `^0.29.32`, locked 0.29.32, was 0.29.31). The notes stay withheld: the message, the review command, which notes are listed and the lifecycle are unchanged. The release-set block and both candidate workflows' minimum Recall pin move to 0.29.32.
