@@ -23,24 +23,24 @@
     },
     "repository_evidence": [
         {
-            "source_ref": "AGENTS.md",
-            "sha256": "946423c671dffdea61ac73b35944f5263470540ab9efcfe45faadeda93bc2497"
+            "source_ref": "tools/verify-released-changelog.php",
+            "sha256": "4b16ee892cecf866378b5d371701b471f209b2fed09e98fb5865b3200f1907f9"
         }
     ],
     "content": {
         "title": "After merging main, check that released CHANGELOG sections are unchanged",
-        "context": "Releases are marker-driven and a release marker must point at a commit whose CHANGELOG.md already contains that version (verified current fact: AGENTS.md, Releases). A release cut turns [Unreleased] into a version heading on main.",
+        "context": "Releases are marker-driven and a release marker must point at a commit whose CHANGELOG.md already contains that version (AGENTS.md, Releases, verified at 86a2e70). A release cut turns [Unreleased] into a version heading on main. The CI workflow (.github/workflows/ci.yml) runs tools/verify-released-changelog.php, which fails when the newest tagged section or an older one differs from its tag; a section whose tag does not exist yet (release-prep merged, marker not yet published) is skipped, and composer ci does not run the check locally.",
         "guidance": "After every main merge into a branch that adds CHANGELOG entries, compare each released section with main byte for byte, and make sure the branch's entries sit under a fresh [Unreleased]. A clean merge is not evidence that the changelog is right.",
-        "why_it_works": "Released sections are release evidence and must not change; a byte comparison catches silent relocation that a conflict-free merge hides.",
+        "why_it_works": "Released sections are release evidence and must not change; a byte comparison catches silent relocation that a conflict-free merge hides. The CI check covers tagged sections only, so the manual comparison still matters before the tag exists and before pushing.",
         "when_to_apply": "Any branch that touches CHANGELOG.md when main has cut a release since the branch was created or last merged.",
         "when_not_to_apply": "Release-prep branches whose job is to move [Unreleased] under a new version heading.",
-        "verification": "diff <(git show origin/main:CHANGELOG.md | sed -n '/## \\[<latest-version>\\]/,$p') <(sed -n '/## \\[<latest-version>\\]/,$p' CHANGELOG.md) prints nothing.",
+        "verification": "diff <(git show origin/main:CHANGELOG.md | sed -n '/## \\[<latest-version>\\]/,$p') <(sed -n '/## \\[<latest-version>\\]/,$p' CHANGELOG.md) prints nothing. Once the version is tagged, php tools/verify-released-changelog.php must also pass.",
         "symptoms": "Validated historical finding (PR #1314): merging main after the 0.20.113 cut produced no git conflict, yet the branch's [Unreleased] Fixed and Tests entries ended up inside the released [0.20.113] section.",
         "failed_approaches": [],
         "root_cause": "The branch's entries sat at the end of the old [Unreleased] block; after the cut the surrounding context still matched, so git's three-way merge placed them under the new version heading.",
         "examples": []
     },
     "created_at": "2026-11-29T10:05:03+00:00",
-    "updated_at": "2026-11-29T10:05:03+00:00",
+    "updated_at": "2026-12-13T15:12:32+00:00",
     "retired_reason": null
 }

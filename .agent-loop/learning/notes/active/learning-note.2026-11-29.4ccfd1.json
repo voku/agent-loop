@@ -23,13 +23,13 @@
     },
     "repository_evidence": [
         {
-            "source_ref": "src/Workflow/HostFrontDoorCommand.php",
-            "sha256": "c5e8dd78a3e99f5eee3cdd31fd748f33ee8350971269b6ce07999501e21156c4"
+            "source_ref": "tests/CloseReadinessPipelineCompletionTest.php",
+            "sha256": "c60f19b31d1a547ab5cfdd6a19dbd6b465094be049941c1ceb35bfd18a8e9927"
         }
     ],
     "content": {
         "title": "Prove a 'does not happen' assertion by pinning its precondition and mutating the guard",
-        "context": "Validated historical finding (#1281/#1314): an end-to-end test asserted that finish records no validation while a pipeline stage is pending. finish re-runs validation when the policy allows mutation or when validation reconciliation is needed (verified current fact: src/Workflow/HostFrontDoorCommand.php, the mutationAllowed || needsValidationReconciliation condition in finish).",
+        "context": "Validated historical finding (#1281/#1314): an end-to-end test asserted that finish records no validation while a pipeline stage is pending. finish re-runs validation when the policy allows mutation or when validation reconciliation is needed (verified at 86a2e70: the mutationAllowed || needsValidationReconciliation condition in finish, src/Workflow/HostFrontDoorCommand.php). tests/CloseReadinessPipelineCompletionTest.php (current) is the repaired test: it asserts the stale validation commands and mutationAllowed false before the negative assertion.",
         "guidance": "In the test, first make the outcome possible and assert that it is: stale validation commands non-empty, policy mutationAllowed false (here by preparing a blind-spot report for the adopted snapshot). Then assert the negative outcome, and prove it with a deliberate mutation of the guard kept outside the commit (build/evidence/<task>/probes/).",
         "why_it_works": "Pinning the precondition makes the guard the only remaining reason the outcome does not occur, so a mutation of the guard must flip the assertion.",
         "when_to_apply": "Any regression test whose key assertion is that a recording, mutation or routing step does not happen.",
@@ -43,6 +43,6 @@
         "examples": []
     },
     "created_at": "2026-11-29T10:05:09+00:00",
-    "updated_at": "2026-11-29T10:05:09+00:00",
+    "updated_at": "2026-12-13T15:12:31+00:00",
     "retired_reason": null
 }

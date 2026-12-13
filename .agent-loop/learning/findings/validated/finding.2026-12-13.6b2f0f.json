@@ -1,0 +1,38 @@
+{
+    "id": "finding.2026-12-13.6b2f0f",
+    "task_id": "GH-1716-note-scope",
+    "session": "2026-12-12-gh-1716-note-scope-r2-8d17b7cb",
+    "created_at": "2026-12-13T15:03:35+00:00",
+    "created_by": "claude",
+    "scope": [
+        ".github/workflows/acceptance-criteria-candidate.yml",
+        ".github/workflows/prompt-primitives-candidate.yml",
+        "tests/AgentFacingPathGuidanceTest.php"
+    ],
+    "observation": "A voku/agent-recall-compiler constraint bump in agent-loop's composer.json also changes both candidate workflows: .github/workflows/acceptance-criteria-candidate.yml and prompt-primitives-candidate.yml check out voku/agent-recall-compiler at 'ref: <minimum release>' and then assert the checked-out commit SHA. GH-1716-note-scope revision 1 planned composer.json, composer.lock and the release-set doc but not the workflows; pre-review paratest failed in AgentFacingPathGuidanceTest::testRecallCandidateDogfoodChecksOutTheDeclaredMinimumRelease and revision 2 plus a second approval were needed (finding.2026-12-12.6939a2). Three later Recall bumps (GH-1716-recall-0.29.30, GH-1716-matching-note-scope, GH-1716-withheld-note-scope) planned all five files in revision 1.",
+    "evidence": [
+        {
+            "type": "file_reference",
+            "path": "tests/AgentFacingPathGuidanceTest.php",
+            "line": 266,
+            "sha256": "6eda402eb01e383aeb9bb782c6cb8f6fa21241d0ff09a48fc5dc68b14c120f4e"
+        },
+        {
+            "type": "issue_reference",
+            "issue": "voku/agent-loop#1716"
+        }
+    ],
+    "hypothesis": "The release-set coupling precedent learning-note.2026-12-11.9614c0 should name the candidate workflows for a Recall bump, since its scope and guidance cover only composer.json, composer.lock and the release-set doc.",
+    "validated_conclusion": "Verified at 86a2e70: AgentFacingPathGuidanceTest::testRecallCandidateDogfoodChecksOutTheDeclaredMinimumRelease reads the voku/agent-recall-compiler '^X.Y.Z' constraint from composer.json 'require' and asserts 'ref: X.Y.Z' in both candidate workflows; each workflow's next step asserts the checkout's commit SHA (currently e3b1e5d6e5032b10d048ee0597ccb2e0e3663e66 for 0.29.32), which only that workflow's CI run checks. Scope narrows the finding.2026-12-12.6939a2 lesson to the files that hold and enforce the pin.",
+    "confidence": "high",
+    "validation_status": "validated",
+    "status": "validated",
+    "sensitivity": "internal",
+    "classification": "ADD_LEARNING_NOTE",
+    "pattern_key": "deps.owner-constraint.release-set-doc-coupled",
+    "validation_case": {
+        "given": "A Contract plans an owner constraint change for a voku/agent-* package in composer.json",
+        "when": "the planned scope is chosen before approval",
+        "then": "the scope also lists composer.lock and docs/architecture/supported-release-set.md, and for voku/agent-recall-compiler both .github/workflows/*-candidate.yml pins, so SupportedReleaseSetDocTest and AgentFacingPathGuidanceTest pass pre-review validation without a new Contract revision"
+    }
+}
