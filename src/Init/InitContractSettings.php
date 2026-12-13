@@ -402,7 +402,7 @@ final readonly class InitContractSettings
         }
         $context = self::DEFAULT_INTERVIEW_CONTEXT;
         if (property_exists($contract, 'interview_context')) {
-            $paths = self::interviewContext($contract, $warnings);
+            $paths = self::interviewContext($contract->interview_context, $warnings);
             $context = $paths ?? $context;
         }
 
@@ -414,9 +414,8 @@ final readonly class InitContractSettings
      *
      * @return list<string>|null null when the value is unusable and the default applies
      */
-    private static function interviewContext(stdClass $contract, array &$warnings): ?array
+    public static function interviewContext(mixed $values, array &$warnings): ?array
     {
-        $values = $contract->interview_context;
         if (!is_array($values)) {
             $warnings[] = '[WARN] init config: contract.interview_context must be a list of project-relative paths; the default applies';
 
