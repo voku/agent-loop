@@ -1,5 +1,9 @@
 ## [Unreleased]
 
+### Changed
+
+- The two Recall candidate dogfood workflows (`acceptance-criteria-candidate.yml`, `prompt-primitives-candidate.yml`) derive the minimum voku/agent-recall-compiler release from the `^X.Y.Z` constraint in `composer.json` instead of a hard-coded `ref:`, and prove the checked-out commit against `target_sha` in Recall's release marker `.release/<version>.json` on its `main` instead of a hard-coded SHA (#1764). A Recall bump no longer edits the workflows. `AgentFacingPathGuidanceTest` checks the derivation; `ReleasePinConsistencyTest` no longer expects a literal Recall pin.
+
 ## [0.21.38] - 2026-12-13
 
 ### Added
