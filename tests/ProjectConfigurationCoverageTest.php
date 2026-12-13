@@ -21,7 +21,6 @@ use voku\AgentLoop\Init\InitWorkflowPaths;
 final class ProjectConfigurationCoverageTest extends TestCase
 {
     private const string WIZARD = 'wizard';
-    private const string MISSING_USEFUL = 'missing_useful';
     private const string DIRECT_EDIT = 'direct_edit';
 
     private const string DOC = __DIR__ . '/../docs/reference/configuration-coverage.md';
@@ -50,13 +49,13 @@ final class ProjectConfigurationCoverageTest extends TestCase
         'map.paths' => self::WIZARD,
         'map.phpstan_config' => self::DIRECT_EDIT,
         'contract.focused_test_paths' => self::DIRECT_EDIT,
-        'contract.validation.prepare' => self::DIRECT_EDIT,
-        'contract.validation.checks' => self::DIRECT_EDIT,
-        'contract.validation.pre_review' => self::DIRECT_EDIT,
-        'contract.validation.remote_acceptance' => self::DIRECT_EDIT,
+        'contract.validation.prepare' => self::WIZARD,
+        'contract.validation.checks' => self::WIZARD,
+        'contract.validation.pre_review' => self::WIZARD,
+        'contract.validation.remote_acceptance' => self::WIZARD,
         'contract.interview' => self::WIZARD,
         'contract.interview_context' => self::DIRECT_EDIT,
-        'contract.workspace' => self::MISSING_USEFUL,
+        'contract.workspace' => self::WIZARD,
         'prompting.language' => self::WIZARD,
         'prompting.blindspots.tone' => self::WIZARD,
         'interaction.human_explanations' => self::WIZARD,
@@ -82,7 +81,7 @@ final class ProjectConfigurationCoverageTest extends TestCase
         'validation.reuse.git_independent_commands' => self::DIRECT_EDIT,
     ];
 
-    /** Wizard question => the init.json leaf it proposes, or null when it proposes none. */
+    /** Wizard question => the init.json leaves it proposes, or null when it proposes none. */
     private const array QUESTION_TARGETS = [
         'map.languages' => 'map.languages',
         'map.paths' => 'map.paths',
@@ -105,6 +104,8 @@ final class ProjectConfigurationCoverageTest extends TestCase
         'prompting.blindspots.tone' => 'prompting.blindspots.tone',
         'workflow.future_work.mode' => 'workflow.future_work.mode',
         'contract.interview' => 'contract.interview',
+        'contract.workspace' => 'contract.workspace',
+        'contract.validation' => ['contract.validation.prepare', 'contract.validation.checks', 'contract.validation.pre_review', 'contract.validation.remote_acceptance'],
     ];
 
     /** Loader output that reports on the config instead of carrying a setting. */
@@ -117,7 +118,10 @@ final class ProjectConfigurationCoverageTest extends TestCase
     {
         self::assertSame(InitWizardCommand::QUESTION_IDS, array_keys(self::QUESTION_TARGETS));
 
-        $targets = array_values(array_filter(self::QUESTION_TARGETS, static fn (?string $leaf): bool => $leaf !== null));
+        $targets = [];
+        foreach (self::QUESTION_TARGETS as $target) {
+            array_push($targets, ...(array) $target);
+        }
         sort($targets);
         $wizardLeaves = array_keys(array_filter(self::LEAVES, static fn (string $class): bool => $class === self::WIZARD));
         sort($wizardLeaves);
