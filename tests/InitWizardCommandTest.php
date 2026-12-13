@@ -628,6 +628,10 @@ final class InitWizardCommandTest extends TestCase
         $recommended = $wizard->inspect(array_fill_keys(self::REVIEW_IDS, ['action' => 'recommended']));
         self::assertSame([], $recommended['changes'], 'The default budget and the presets are what an unconfigured project already runs.');
         self::assertNull($recommended['review_policy']['proposed'] ?? null);
+        foreach ([3, ['action' => 'change', 'value' => 3]] as $answer) {
+            $pinned = $wizard->inspect(['review.attention_every_changes_required' => $answer]);
+            self::assertSame(['review' => ['attention_every_changes_required' => 3]], $pinned['changes'][0]['apply']['fragment']);
+        }
         $earlier = ['map.languages' => ['php'], 'map.paths' => ['src'], 'prompting.language' => 'en'];
         foreach (array_keys($questions) as $id) {
             if (!isset($earlier[$id]) && !in_array($id, self::REVIEW_IDS, true)) {

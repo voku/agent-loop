@@ -65,7 +65,7 @@ This is workflow guidance, not permission and not a security boundary. `workflow
 
 The review questions set the `review` section of `.agent-loop/init.json` described in [the execution runner boundary](../execution-runner-boundary.md): the review budget, the reviewer chain of surgical and standard plans, and the reviewers every surgical, standard and hardened plan must run on its final candidate.
 
-- `review.attention_every_changes_required` recommends 3, the built-in default. On a project that sets no budget, answering 3 proposes nothing.
+- `review.attention_every_changes_required` recommends 3, the built-in default. On a project that sets no budget, accepting the recommendation leaves it unset. Entering 3 explicitly proposes pinning it for manual review.
 - `review.reviewers` recommends `preset`, with `recommended_profile: standard`. `preset` means no `review.reviewers` key, so each profile keeps its own reviewers; `preset_review_stages` lists them (standard: `correctness-review`, `blindspot-review`). Any other answer is an ordered list from `options`, the reviewers agent-loop can execute.
 - `review.required_reviewers` defaults to none (`[]`). While one is set, manual is refused and a `review.reviewers` list must include it.
 - Both reviewer questions carry `option_details`: for each option id, in option order, the catalog `focus`, whether it is `requirable` (an advisory reviewer such as `simulated-user` is not) and its `skill` (`null` when none is named). The interactive form prints the first sentence of each focus. This is additive: option ids, answers and validation are unchanged, so it needs no new schema version.

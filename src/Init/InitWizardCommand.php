@@ -254,7 +254,7 @@ final readonly class InitWizardCommand
             // Asked questions these answers leave out propose nothing. Listing them keeps a host that stops
             // before `--next` returns `step: null` from presenting an incomplete run as finished.
             $result['unanswered'] = array_values(array_diff(array_column($questions, 'id'), array_keys($normalized)));
-            $review = $this->reviewProposal($normalized, $reviewPolicy['working_tree']);
+            $review = $this->reviewProposal($normalized, $reviewPolicy['working_tree'], $explicit);
             if ($review !== null) {
                 $result['review_policy']['proposed'] = $review['proposed'];
                 array_push($result['changes'], ...$review['changes']);
@@ -711,9 +711,10 @@ final readonly class InitWizardCommand
      *
      * @param array<string, mixed> $answers normalized
      * @param array{attention_every_changes_required: int|null, reviewers: non-empty-list<string>|null, required_reviewers: non-empty-list<string>|null, source: string, error: string|null} $workingTree
+     * @param array<string, true> $explicit
      * @return array{proposed: array<string, mixed>|null, changes: list<array<string, mixed>>, next_actions: list<array<string, mixed>>}|null
      */
-    private function reviewProposal(array $answers, array $workingTree): ?array
+    private function reviewProposal(array $answers, array $workingTree, array $explicit): ?array
     {
         $answered = array_intersect_key(array_filter($answers, static fn (int|array|string $answer): bool => $answer !== self::SKIP), self::REVIEW_QUESTIONS);
         if ($answered === []) {
@@ -732,7 +733,7 @@ final readonly class InitWizardCommand
 
         $section = [];
         foreach (self::REVIEW_QUESTIONS as $id => $key) {
-            $section[$key] = array_key_exists($id, $answered) ? self::reviewValue($id, $answered[$id], $workingTree[$key], $invalid) : $workingTree[$key];
+            $section[$key] = array_key_exists($id, $answered) ? self::reviewValue($id, $answered[$id], $workingTree[$key], $invalid || isset($explicit[$id])) : $workingTree[$key];
         }
         try {
             $proposed = InitReviewPolicySettings::proposal($section);
@@ -815,20 +816,20 @@ final readonly class InitWizardCommand
 
     /**
      * The key value an answer stands for: `preset` and an empty required list are an absent key, and the default
-     * budget for an unset budget stays unset, so taking the recommendation proposes nothing. Under an invalid section the
+     * budget stays unset unless explicitly entered. Under an invalid section the
      * budget is stated as answered, because the replacement must show every value it writes (#1531).
      *
      * @param int|list<string>|string $answer a normalized review answer
      * @param int|list<string>|null $current
      * @return int|non-empty-list<string>|null
      */
-    private static function reviewValue(string $id, int|array|string $answer, int|array|null $current, bool $invalid = false): int|array|null
+    private static function reviewValue(string $id, int|array|string $answer, int|array|null $current, bool $pinBudget): int|array|null
     {
         if (is_string($answer) || $answer === []) {
             return null;
         }
         if (is_int($answer)) {
-            return !$invalid && $current === null && $answer === ExecutionStateStore::MAX_REVIEW_ROUNDS && $id === 'review.attention_every_changes_required' ? null : $answer;
+            return !$pinBudget && $current === null && $answer === ExecutionStateStore::MAX_REVIEW_ROUNDS && $id === 'review.attention_every_changes_required' ? null : $answer;
         }
 
         return $answer;
