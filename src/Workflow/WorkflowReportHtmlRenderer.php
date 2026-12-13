@@ -42,21 +42,24 @@ final class WorkflowReportHtmlRenderer
         $checks = [];
         foreach ($report['validation'] as $entry) {
             $checks[] = [$entry['command'], $entry['status'], $entry['source'], $entry['reused'] ? 'yes' : 'no',
-                $entry['duration_ms'] === null ? null : $entry['duration_ms'] . ' ms'];
+                $entry['duration_ms'] === null ? null : $entry['duration_ms'] . ' ms', $entry['note'] ?? null];
         }
         $html .= '<section class="section"><h2>Validation</h2>'
-            . ($checks === [] ? '<p>No validation obligations recorded.</p>' : self::table(['Command', 'Status', 'Source', 'Reused', 'Duration'], $checks))
+            . ($checks === [] ? '<p>No validation obligations recorded.</p>' : self::table(['Command', 'Status', 'Source', 'Reused', 'Duration', 'Note'], $checks))
             . '<p>Latest evidence per command. Durations may belong to earlier executions. Total runtime, token usage and cost are unknown.</p></section>'
-            . self::remoteEvidence($report['remote_verification'] ?? [])
+            . self::remoteEvidence(array_key_exists('remote_verification', $report) ? $report['remote_verification'] : [])
             . self::history($history)
             . '<footer class="page-foot">Local snapshot · May contain private project data. Review before sharing.</footer>';
 
         return HtmlPage::fromPackageResources()->render($title, 'en', $html);
     }
 
-    /** @param list<array<string, string>> $records */
-    private static function remoteEvidence(array $records): string
+    /** @param list<array<string, string>>|null $records */
+    private static function remoteEvidence(?array $records): string
     {
+        if ($records === null) {
+            return '<p>Verify evidence unavailable or inconsistent.</p>';
+        }
         $html = '';
         foreach ($records as $record) {
             $rows = [];
@@ -65,9 +68,9 @@ final class WorkflowReportHtmlRenderer
                     $rows[] = [ucfirst(str_replace('_', ' ', $key)), $value];
                 }
             }
-            $html .= '<section class="section"><h2>GitHub Actions · accepted verify evidence</h2>'
-                . '<p><a rel="noreferrer" href="' . self::e($record['url']) . '">Open CI run</a></p>'
-                . self::table(['Evidence', 'Recorded value'], $rows) . '</section>';
+            $html .= '<section class="section"><h2>GitHub Actions · ' . self::e($record['command']) . '</h2>'
+                . '<p><a rel="noreferrer" href="' . self::e($record['url']) . '">Accepted verify attempt</a></p><details><summary>Coverage and evidence</summary>'
+                . self::table(['Evidence', 'Recorded value'], $rows) . '</details></section>';
         }
 
         return $html;

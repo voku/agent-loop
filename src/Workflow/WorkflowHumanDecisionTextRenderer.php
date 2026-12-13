@@ -450,9 +450,9 @@ final readonly class WorkflowHumanDecisionTextRenderer
             ? sprintf('Remote-Abnahme (verify übernimmt einen bestandenen Lauf von %s, Ereignisse: %s, auf genau diesem Kandidaten statt die Befehle lokal auszuführen):', $workflow, $events)
             : sprintf('Remote acceptance (verify takes a passed run of %s, events: %s, on exactly this candidate instead of running the commands locally):', $workflow, $events);
         foreach ($remote['covers'] as $command => $jobs) {
-            $lines[] = '  - ' . InitConfigLoader::oneLine($command) . ($german ? ' durch:' : ' covered by:');
+            $lines[] = '  - ' . InitConfigLoader::oneLine((string) $command) . ($german ? ' durch:' : ' covered by:');
             foreach ($jobs as $job => $steps) {
-                $lines[] = '    - ' . InitConfigLoader::oneLine($job) . ': ' . implode(', ', array_map(InitConfigLoader::oneLine(...), $steps));
+                $lines[] = '    - ' . InitConfigLoader::oneLine((string) $job) . ': ' . implode(', ', array_map(InitConfigLoader::oneLine(...), $steps));
             }
         }
     }

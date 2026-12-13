@@ -151,6 +151,26 @@ final class WorkflowExplainCommandTest extends TestCase
         self::assertStringNotContainsString('<img src=x>', $html);
     }
 
+    public function testOfflineCardShowsEscapedCoverageWithNumericJobName(): void
+    {
+        $pending = \voku\AgentLoop\Workflow\Explanation\DecisionBinding::pendingDecision($this->root, 'EXPLAIN-1');
+        self::assertIsArray($pending);
+        $pending['card']['subject']['remote_acceptance'] = [
+            'provider' => 'github_actions',
+            'workflow' => '.github/workflows/ci.yml',
+            'events' => ['push'],
+            'covers' => ['composer ci' => ['123' => ['Run <tests>']]],
+        ];
+        $binding = \voku\AgentLoop\Workflow\Explanation\DecisionBinding::resolve(null, $pending);
+        $html = \voku\AgentLoop\Workflow\Explanation\DecisionExplanationHtmlRenderer::fromPackageResources()->render(
+            'EXPLAIN-1',
+            DecisionExplanation::fromJson((string) file_get_contents($this->explanation(null))),
+            $binding,
+            null,
+        );
+        self::assertStringContainsString('123: Run &lt;tests&gt;', $html);
+    }
+
     public function testStaleExplanationIsMarkedInEveryFormatAndItsPreferenceWithheld(): void
     {
         $decision = ['subject_digest' => 'sha256:' . str_repeat('0', 64)] + $this->boundDecision();

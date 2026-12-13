@@ -5,7 +5,7 @@ declare(strict_types=1);
 namespace voku\AgentLoop\Workflow;
 
 use RuntimeException;
-use Throwable;
+use InvalidArgumentException;
 use voku\AgentLoop\Execution\ExecutionEvidenceKind;
 use voku\AgentLoop\Execution\ExecutionEvidenceStore;
 use voku\AgentLoop\Execution\ExecutionPlanStore;
@@ -27,8 +27,8 @@ final readonly class RemoteVerificationReport
     {
     }
 
-    /** @return list<array<string, string>> */
-    public function rows(TaskContract $contract): array
+    /** @return list<array<string, string>>|null Null means the verification evidence could not be read or bound. */
+    public function rows(TaskContract $contract): ?array
     {
         try {
             $task = $contract->taskId;
@@ -50,15 +50,14 @@ final readonly class RemoteVerificationReport
                 if ($result->outcome !== StageOutcome::PASS || $result->candidateRevision !== $state->candidateRevision
                     || $result->runId !== $run->runId || $result->taskId !== $task || $result->contractRevision !== $plan->contractRevision
                     || $result->executionPlanDigest !== $state->executionPlanDigest) {
-                    return [];
+                    return null;
                 }
                 $rows = [];
                 $evidence = new ExecutionEvidenceStore($this->rootPath);
                 $store = new RemoteValidationAttestationStore($this->rootPath);
                 foreach ($result->validationReferences as $reference) {
-                    try {
-                        $claim = $evidence->assertCurrent($reference, ExecutionEvidenceKind::REMOTE_VALIDATION, $plan, 'verify', $result->attempt, $result->candidateRevision);
-                    } catch (RuntimeException) {
+                    $claim = $evidence->currentClaim($reference, $plan, 'verify', $result->attempt, $result->candidateRevision);
+                    if ($claim->kind !== ExecutionEvidenceKind::REMOTE_VALIDATION) {
                         continue;
                     }
                     $bound = $store->bound($plan, $result, $claim);
@@ -67,8 +66,8 @@ final readonly class RemoteVerificationReport
 
                 return $rows;
             }
-        } catch (Throwable) {
-            // Missing or damaged optional evidence must not hide the rest of the report.
+        } catch (RuntimeException | InvalidArgumentException) {
+            return null;
         }
 
         return [];
@@ -84,7 +83,7 @@ final readonly class RemoteVerificationReport
         $url = GitHubActionsRunSource::parseUrl($run['url']);
         if ($url['repository'] !== $run['repository'] || $url['run_id'] !== $run['run_id']
             || ($url['attempt'] !== null && $url['attempt'] !== $run['run_attempt'])
-            || $run['conclusion'] !== 'success' || $run['status'] !== 'completed') {
+            || ($record['attested_by'] !== null && $run['conclusion'] !== 'success') || $run['status'] !== 'completed') {
             throw new RuntimeException('Inconsistent remote run identity.');
         }
         $row = [
@@ -93,6 +92,7 @@ final readonly class RemoteVerificationReport
             'run_attempt' => (string) $run['run_attempt'],
             'head_sha' => $run['head_sha'],
             'workflow' => $run['workflow_path'],
+            'run_conclusion' => $run['conclusion'],
             'candidate' => $record['candidate_revision'],
             'verify_attempt' => (string) $record['attempt'],
             'contract_revision' => (string) $record['contract_revision'],
@@ -104,6 +104,9 @@ final readonly class RemoteVerificationReport
         } else {
             $source = $record['coverage_source'] ?? [];
             $row['coverage_source'] = $source['path'] . ' @ ' . $source['commit'];
+            if (isset($source['blob'])) {
+                $row['coverage_blob'] = $source['blob'];
+            }
             $row['statement'] = RemoteValidationAttestationStore::DECLARED_STATEMENT;
             $jobs = [];
             foreach ($record['observed_jobs'] ?? [] as $job) {

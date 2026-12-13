@@ -241,7 +241,7 @@ final readonly class WorkflowReportCommand
     }
 
     /**
-     * @return list<array{command: string, contract_revision: int, status: 'passed'|'failed'|'stale'|'missing', exit_code: int|null, duration_ms: int|null, executed_at: string|null, source: 'session'|'verification_receipt', reused: bool}>
+     * @return list<array{command: string, contract_revision: int, status: 'passed'|'failed'|'stale'|'missing', exit_code: int|null, duration_ms: int|null, executed_at: string|null, source: 'session'|'verification_receipt', reused: bool, note: string|null}>
      */
     private function validationReport(string $taskId, ?TaskContract $contract, ?Session $session): array
     {
@@ -272,6 +272,8 @@ final readonly class WorkflowReportCommand
                     'executed_at' => $latest->executedAt,
                     'source' => 'session',
                     'reused' => WorkflowValidationRunner::isReused($latest->recordedBy),
+                    // What agent-loop recorded with the pass; a reused one names the run it came from (#1724).
+                    'note' => $latest->note,
                 ];
                 continue;
             }
@@ -296,6 +298,7 @@ final readonly class WorkflowReportCommand
                     'executed_at' => $receiptObligation['executed_at'],
                     'source' => 'verification_receipt',
                     'reused' => WorkflowValidationRunner::isReused($receiptObligation['recorded_by']),
+                    'note' => null,
                 ];
                 continue;
             }
@@ -309,6 +312,7 @@ final readonly class WorkflowReportCommand
                 'executed_at' => null,
                 'source' => 'session',
                 'reused' => false,
+                'note' => null,
             ];
         }
 
@@ -552,16 +556,18 @@ final readonly class WorkflowReportCommand
                 // A reused pass was executed earlier in the pipeline, not by finish; its time is when finish recorded it.
                 echo $validation['reused']
                     ? ' (exit ' . $validation['exit_code'] . ', reused, not executed; recorded ' . $validation['executed_at'] . ')'
+                        . ($validation['note'] === null ? '' : "\n    " . $validation['note'])
                     : ' (exit ' . $validation['exit_code'] . ', executed ' . $validation['executed_at'] . ')';
             }
             echo "\n";
         }
 
-        foreach ($report['remote_verification'] as $row) {
-            echo "GitHub Actions · accepted verify evidence\n";
-            foreach ($row as $key => $value) {
-                echo '  ' . str_replace('_', ' ', $key) . ': ' . TerminalText::line($value) . "\n";
-            }
+        if ($report['remote_verification'] === null) {
+            echo "Verify evidence unavailable or inconsistent.\n";
+        }
+        foreach ($report['remote_verification'] ?? [] as $row) {
+            echo TerminalText::line('Verify · ' . $row['command'] . ' · ' . $row['url'] . ' · '
+                . ($row['coverage'] === 'declared' ? 'Observed mapped steps. No human attested.' : 'Attested by ' . $row['attested_by'])) . "\n";
         }
         $verification = $report['verification'];
         echo 'Verification receipt: ' . $verification['status'] . "\n";

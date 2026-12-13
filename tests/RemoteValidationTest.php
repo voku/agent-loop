@@ -113,7 +113,7 @@ final class RemoteValidationTest extends TestCase
             file_put_contents($path, str_replace('"lars"', '"mallory"', (string) file_get_contents($path)));
         }
 
-        self::assertSame([], (new WorkflowReportCommand($this->fixture->root))->buildReport('VER-1')['remote_verification']);
+        self::assertNull((new WorkflowReportCommand($this->fixture->root))->buildReport('VER-1')['remote_verification']);
         self::assertIsString($this->gateway()->finishReusableValidation('VER-1', $this->command));
     }
 
@@ -229,7 +229,7 @@ final class RemoteValidationTest extends TestCase
         $this->reachOptedInVerify();
         $commit = $this->candidateCommit();
 
-        [$exit, $result] = $this->pipeline(['remote-validation', 'VER-1', '--run', self::RUN_URL, '--format=json'], $this->source($this->declaredRun($commit)));
+        [$exit, $result] = $this->pipeline(['remote-validation', 'VER-1', '--run', self::RUN_URL, '--format=json'], $this->source($this->declaredRun($commit, conclusion: 'failure')));
 
         self::assertSame(0, $exit, json_encode($result, JSON_THROW_ON_ERROR));
         self::assertTrue($this->gateway()->projection('VER-1')->complete());
@@ -242,6 +242,7 @@ final class RemoteValidationTest extends TestCase
         $report = new WorkflowReportCommand($this->fixture->root);
         $rows = $report->buildReport('VER-1')['remote_verification'];
         self::assertCount(1, $rows);
+        self::assertSame('failure', $rows[0]['run_conclusion'], 'Unmapped jobs can fail while the covered steps pass.');
         self::assertSame('declared', $rows[0]['coverage']);
         self::assertSame($commit, $rows[0]['head_sha']);
         self::assertSame('tests / Run tests', $rows[0]['observed_jobs_and_steps']);
@@ -285,6 +286,13 @@ final class RemoteValidationTest extends TestCase
         self::assertSame(ValidationStatus::PASSED, $evidence->status);
         self::assertSame(WorkflowValidationRunner::RECORDED_BY_REUSED, $evidence->recordedBy);
         self::assertStringContainsString('Contract-approved remote acceptance coverage maps to this command', (string) $evidence->note);
+
+        // The report names the run the pass came from instead of only "reused".
+        $validation = (new WorkflowReportCommand($this->fixture->root))->buildReport('VER-1')['validation'];
+        self::assertIsArray($validation);
+        self::assertSame([$this->command], array_column($validation, 'command'));
+        self::assertTrue($validation[0]['reused']);
+        self::assertStringContainsString(self::RUN_URL, (string) $validation[0]['note']);
     }
 
     /**

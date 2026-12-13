@@ -1306,7 +1306,7 @@ final readonly class HostFrontDoorCommand
      * judge whether the lesson still holds. This is advisory only: it changes
      * no lifecycle state and carries no authority to republish or retire.
      *
-     * @return list<array{note_id: string, pattern_key: string|null, evidence_state: string, matching_task_files: list<string>, message: string, review_command: string}>
+     * @return list<array{note_id: string, pattern_key: string|null, evidence_state: string, matching_task_files: list<string>, note_scope: list<string>, matching_note_scope: list<string>, message: string, review_command: string}>
      */
     private function learningMaintenance(string $taskId): array
     {
@@ -1332,6 +1332,8 @@ final readonly class HostFrontDoorCommand
                 'pattern_key' => $precedent->patternKey,
                 'evidence_state' => $precedent->evidenceState,
                 'matching_task_files' => $precedent->matchingTaskFiles,
+                'note_scope' => $precedent->noteScope,
+                'matching_note_scope' => $precedent->matchingNoteScope,
                 'message' => sprintf(
                     'LearningNote %s matched %s but was withheld from Recall (%s). If you know whether its lesson still holds after this change, republish it with current evidence or retire it through the Learning owner.',
                     $precedent->noteId,
