@@ -2,7 +2,7 @@
     "schema_version": "1.0",
     "id": "learning-note.2026-12-11.9614c0",
     "pattern_key": "deps.owner-constraint.release-set-doc-coupled",
-    "status": "active",
+    "status": "retired",
     "scope": [
         ".github/workflows/acceptance-criteria-candidate.yml",
         ".github/workflows/prompt-primitives-candidate.yml",
@@ -55,6 +55,6 @@
         ]
     },
     "created_at": "2026-12-11T23:28:02+00:00",
-    "updated_at": "2026-12-13T15:04:23+00:00",
-    "retired_reason": null
+    "updated_at": "2026-12-13T17:09:24+00:00",
+    "retired_reason": "Obsolete after #1764 (PR #1772): docs/architecture/supported-release-set.md no longer copies the composer.json constraints and tests/Ci/SupportedReleaseSetDocTest.php is removed, so the doc half of this guidance no longer applies. The maintainer decided to retire this note and derive the Recall candidate-workflow pins from composer.json instead of keeping the workflow-pin guidance (2026-12-13). Lineage (d5ad95, 6939a2, 6b2f0f) is preserved."
 }
