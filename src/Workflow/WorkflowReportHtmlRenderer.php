@@ -42,10 +42,10 @@ final class WorkflowReportHtmlRenderer
         $checks = [];
         foreach ($report['validation'] as $entry) {
             $checks[] = [$entry['command'], $entry['status'], $entry['source'], $entry['reused'] ? 'yes' : 'no',
-                $entry['duration_ms'] === null ? null : $entry['duration_ms'] . ' ms'];
+                $entry['duration_ms'] === null ? null : $entry['duration_ms'] . ' ms', $entry['note'] ?? null];
         }
         $html .= '<section class="section"><h2>Validation</h2>'
-            . ($checks === [] ? '<p>No validation obligations recorded.</p>' : self::table(['Command', 'Status', 'Source', 'Reused', 'Duration'], $checks))
+            . ($checks === [] ? '<p>No validation obligations recorded.</p>' : self::table(['Command', 'Status', 'Source', 'Reused', 'Duration', 'Note'], $checks))
             . '<p>Latest evidence per command. Durations may belong to earlier executions. Total runtime, token usage and cost are unknown.</p></section>'
             . self::history($history)
             . '<footer class="page-foot">Local snapshot · May contain private project data. Review before sharing.</footer>';
