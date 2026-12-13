@@ -348,8 +348,11 @@ return [
     'Automatic card snapshot' => 'Automatische Momentaufnahme',
 
     // Host front door (HostFrontDoorApplication)
-    'agent-ui is reachable, but its decision labels do not match the configured language; the CLI shows the overview.' => 'agent-ui ist erreichbar, aber seine Entscheidungslabels sind auf Englisch; die CLI zeigt die Übersicht auf Deutsch.',
-    'Optional English agent-ui view: ' => 'Optionale englische agent-ui-Ansicht: ',
+    'agent-ui shows this decision in "%s", not in "%s"; the CLI shows the overview.' => 'agent-ui zeigt diese Entscheidung in „%s“, nicht in „%s“; die CLI zeigt die Übersicht.',
+    'agent-ui view (%s): ' => 'agent-ui-Ansicht (%s): ',
+    'Open in agent-ui: ' => 'In agent-ui öffnen: ',
+    "control-plane status\x04agent-ui: " => 'agent-ui-Status: ',
+    'Start agent-ui manually: ' => 'agent-ui manuell starten: ',
     'Decision overview in agent-ui: ' => 'Entscheidungsübersicht in agent-ui: ',
     'agent-ui is unavailable; the full decision overview is shown in the CLI.' => 'agent-ui ist nicht verfügbar; die vollständige Entscheidungsübersicht wird in der CLI angezeigt.',
 ];

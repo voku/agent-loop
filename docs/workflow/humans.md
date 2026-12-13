@@ -220,9 +220,10 @@ has no service method yet; the decision card names its command.
 
 Projects may set `interaction.decision_presentation` to `cli` (the default) or
 `html` in `.agent-loop/init.json`. It prefers the existing agent-ui view for
-Contract approval when the control plane is enabled and reports ready. The
-current agent-ui decision labels are English, so a non-English configured
-language keeps the full overview in the CLI. If the control plane is disabled,
+Contract approval when the control plane is enabled, reports ready and renders
+the decision in the language the CLI renders (see
+[translations](../translations.md)). Otherwise `enter` shows the full overview
+in the CLI and links the agent-ui view with its language. If the control plane is disabled,
 missing, or unreachable, the CLI also shows the full decision overview. This
 preference changes only Contract approval presentation.
 `interaction.control_plane` continues to configure the local agent-ui endpoint.

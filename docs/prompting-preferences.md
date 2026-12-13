@@ -25,8 +25,9 @@ The same file can choose the default human decision view:
 
 `interaction.decision_presentation` accepts `cli` (default) or `html`. For a
 Contract approval, `html` prefers the existing agent-ui view when the local
-control plane is enabled and reachable. The current HTML decision labels are
-English, so another configured language keeps the full overview in the CLI. If
+control plane is enabled and reachable and agent-ui renders the decision in the
+language the CLI renders (see [translations](translations.md)). Otherwise the
+CLI shows the full overview and links the agent-ui view with its language. If
 the control plane is unavailable, agent-loop also falls back to the full CLI
 decision overview. This preference changes Contract approval presentation.
 

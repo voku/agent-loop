@@ -5,10 +5,12 @@ declare(strict_types=1);
 namespace voku\AgentLoop\Workflow;
 
 use Closure;
+use InvalidArgumentException;
 use JsonException;
 use LogicException;
 use Throwable;
 use voku\AgentLoop\Init\InitConfigLoader;
+use voku\AgentLoop\Presentation\MessageCatalog;
 use voku\AgentLoop\Process\CommandProcessResult;
 use voku\AgentLoop\Process\CommandProcessRunner;
 use voku\AgentLoop\ProjectLayout;
@@ -42,7 +44,8 @@ final readonly class ControlPlanePresentationProjector
      *     required: false,
      *     url: string|null,
      *     detail: string|null,
-     *     start_command: non-empty-list<string>|null
+     *     start_command: non-empty-list<string>|null,
+     *     language: string|null
      * }|null
      */
     public function project(string $taskId): ?array
@@ -131,7 +134,26 @@ final readonly class ControlPlanePresentationProjector
             'ready',
             rtrim($baseUrl, '/') . '/task/' . rawurlencode($taskId),
             null,
+            null,
+            $this->reportedLanguage($payload['language'] ?? null),
         );
+    }
+
+    /**
+     * The language agent-ui reports its decision pages render in. An agent-ui that
+     * reports none, or no valid language tag, renders them in English.
+     */
+    private function reportedLanguage(mixed $language): string
+    {
+        if (!is_string($language)) {
+            return MessageCatalog::SOURCE_LANGUAGE;
+        }
+
+        try {
+            return WorkflowPresentationLanguage::normalize($language);
+        } catch (InvalidArgumentException) {
+            return MessageCatalog::SOURCE_LANGUAGE;
+        }
     }
 
     /**
@@ -142,11 +164,13 @@ final readonly class ControlPlanePresentationProjector
      *     required: false,
      *     url: string|null,
      *     detail: string|null,
-     *     start_command: non-empty-list<string>|null
+     *     start_command: non-empty-list<string>|null,
+     *     language: string|null
      * }
      * @param non-empty-list<string>|null $startCommand
+     * @param string|null $language the language of agent-ui's decision pages; only a ready agent-ui has one
      */
-    private function result(string $status, ?string $url, ?string $detail, ?array $startCommand = null): array
+    private function result(string $status, ?string $url, ?string $detail, ?array $startCommand = null, ?string $language = null): array
     {
         if (!in_array($status, [
             'ready',
@@ -168,6 +192,7 @@ final readonly class ControlPlanePresentationProjector
             'url' => $url,
             'detail' => $detail,
             'start_command' => $startCommand,
+            'language' => $language,
         ];
     }
 

@@ -94,17 +94,16 @@ final readonly class HostFrontDoorApplication
             }
             $htmlReady = ($htmlPresentation['status'] ?? null) === 'ready'
                 && is_string($htmlPresentation['url'] ?? null);
-            $htmlLanguageMatches = $this->isEnglishLanguage($config['prompting']['language']);
+            // The CLI renders the decision in the developer's resolved language; agent-ui reports its own.
+            $catalog = WorkflowPresentationLanguage::resolve($this->rootPath)->catalog();
+            $htmlLanguage = $htmlPresentation['language'] ?? MessageCatalog::SOURCE_LANGUAGE;
+            $htmlLanguageMatches = $htmlLanguage === $catalog->language;
             $showDecisionPresentation = !($htmlDecisionAvailable && $htmlReady && $htmlLanguageMatches);
             $exitCode = $this->runFrontDoor($command, $args, $showDecisionPresentation);
             if ($htmlDecisionAvailable) {
-                $this->printHtmlDecisionPresentation(
-                    $htmlPresentation,
-                    $config['prompting']['language'],
-                    $htmlLanguageMatches,
-                );
+                $this->printHtmlDecisionPresentation($htmlPresentation, $catalog, $htmlLanguage);
             } else {
-                $this->printControlPlanePresentation($htmlPresentation);
+                $this->printControlPlanePresentation($htmlPresentation, $catalog);
             }
 
             return $exitCode;
@@ -312,10 +311,11 @@ final readonly class HostFrontDoorApplication
      *     status: string,
      *     url: string|null,
      *     detail: string|null,
-     *     start_command?: non-empty-list<string>|null
+     *     start_command?: non-empty-list<string>|null,
+     *     language?: string|null
      * }|null $presentation
      */
-    private function printControlPlanePresentation(?array $presentation): void
+    private function printControlPlanePresentation(?array $presentation, MessageCatalog $catalog): void
     {
         if ($presentation === null) {
             return;
@@ -324,35 +324,38 @@ final readonly class HostFrontDoorApplication
         $status = $presentation['status'];
         $url = $presentation['url'];
         if ($status === 'ready' && is_string($url)) {
-            echo "\nOpen in agent-ui: " . $url . "\n";
+            echo "\n" . $catalog->text('Open in agent-ui: ') . $url . "\n";
 
             return;
         }
 
-        echo "\nagent-ui: " . $status;
+        echo "\n" . $catalog->text('agent-ui: ', 'control-plane status') . $status;
         $detail = $presentation['detail'];
         if (is_string($detail) && $detail !== '') {
             echo ' (' . $detail . ')';
         }
         echo "\n";
         if ($status === 'unreachable' && is_array($presentation['start_command'] ?? null)) {
-            echo 'Start agent-ui manually: ' . implode(' ', array_map(escapeshellarg(...), $presentation['start_command'])) . "\n";
+            echo $catalog->text('Start agent-ui manually: ') . implode(' ', array_map(escapeshellarg(...), $presentation['start_command'])) . "\n";
         }
     }
 
     /**
-     * @param array{status: string, url: string|null, detail: string|null, start_command?: non-empty-list<string>|null}|null $presentation
+     * @param array{status: string, url: string|null, detail: string|null, start_command?: non-empty-list<string>|null, language?: string|null}|null $presentation
      */
     private function printHtmlDecisionPresentation(
         ?array $presentation,
-        string $language,
-        bool $languageMatchesHtml,
+        MessageCatalog $catalog,
+        string $htmlLanguage,
     ): void {
-        $catalog = MessageCatalog::forLanguage($language);
         if (($presentation['status'] ?? null) === 'ready' && is_string($presentation['url'] ?? null)) {
-            if (!$languageMatchesHtml) {
-                echo "\n" . $catalog->text('agent-ui is reachable, but its decision labels do not match the configured language; the CLI shows the overview.') . "\n";
-                echo $catalog->text('Optional English agent-ui view: ')
+            if ($htmlLanguage !== $catalog->language) {
+                echo "\n" . sprintf(
+                    $catalog->text('agent-ui shows this decision in "%s", not in "%s"; the CLI shows the overview.'),
+                    $htmlLanguage,
+                    $catalog->language,
+                ) . "\n";
+                echo sprintf($catalog->text('agent-ui view (%s): '), $htmlLanguage)
                     . $presentation['url'] . "\n";
 
                 return;
@@ -365,14 +368,7 @@ final readonly class HostFrontDoorApplication
         }
 
         echo "\n" . $catalog->text('agent-ui is unavailable; the full decision overview is shown in the CLI.') . "\n";
-        $this->printControlPlanePresentation($presentation);
-    }
-
-    private function isEnglishLanguage(string $language): bool
-    {
-        $normalized = strtolower($language);
-
-        return $normalized === 'en' || str_starts_with($normalized, 'en-');
+        $this->printControlPlanePresentation($presentation, $catalog);
     }
 
     /**

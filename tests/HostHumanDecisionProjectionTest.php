@@ -12,6 +12,7 @@ use voku\AgentLoop\Run\GovernedRunStore;
 use voku\AgentLoop\Workflow\ImplementationSnapshot;
 use voku\AgentLoop\Workflow\ReviewAcknowledgementStore;
 use voku\AgentLoop\Workflow\TaskContractStore;
+use voku\AgentLoop\Workflow\WorkflowInteractionCommand;
 use voku\AgentLoop\Workflow\WorkflowReviewReportReader;
 use voku\AgentSession\SessionStore;
 use voku\AgentSession\ValidationEvidenceStore;
@@ -666,37 +667,62 @@ final class HostHumanDecisionProjectionTest extends TestCase
         self::assertStringContainsString('Next: agent-loop workflow approve DECISION-HTML --revision 1 --by <named-actor>', $result['stdout']);
     }
 
-    public function testHtmlPreferenceKeepsGermanDecisionInCliUntilTheViewIsLocalized(): void
+    public function testHtmlPreferenceKeepsGermanDecisionInCliWhileAgentUiRendersEnglish(): void
     {
-        $this->writeConfig([
-            'prompting' => ['language' => 'de'],
-            'interaction' => [
-                'decision_presentation' => 'html',
-                'control_plane' => ['enabled' => true, 'host' => 'localhost', 'port' => 8123],
-            ],
-        ]);
-        $binaryDirectory = $this->root . '/vendor/bin';
-        if (!mkdir($binaryDirectory, 0o775, true) && !is_dir($binaryDirectory)) {
-            throw new RuntimeException('Unable to create fake agent-ui binary directory.');
-        }
-        $binary = $binaryDirectory . '/agent-ui';
-        file_put_contents($binary, "#!/bin/sh\nprintf '%s\\n' '{\"status\":\"ready\",\"url\":\"http://localhost:8123/\",\"detail\":null}'\n");
-        chmod($binary, 0o755);
-        (new TaskContractStore($this->root))->create(
-            'DECISION-DE-HTML',
-            'Keep the German approval overview in the terminal.',
-            ['src/Workflow'],
-            [],
-            ['vendor/bin/phpunit'],
-            'codex',
-        );
+        $this->writeHtmlPreferenceConfig('de');
+        // An agent-ui that reports no language renders its decision pages in English.
+        $this->installFakeAgentUi('{"status":"ready","url":"http://localhost:8123/","detail":null}');
+        $this->createContract('DECISION-DE-HTML');
 
         $result = $this->runBinary(['enter', 'DECISION-DE-HTML']);
 
         self::assertSame(2, $result['exit'], $result['stderr']);
         self::assertStringContainsString('Entscheidung erforderlich: Contract-Freigabe', $result['stdout']);
-        self::assertStringContainsString('die CLI zeigt die Übersicht auf Deutsch', $result['stdout']);
-        self::assertStringContainsString('Optionale englische agent-ui-Ansicht: http://localhost:8123/task/DECISION-DE-HTML', $result['stdout']);
+        self::assertStringContainsString('agent-ui zeigt diese Entscheidung in „en“, nicht in „de“; die CLI zeigt die Übersicht.', $result['stdout']);
+        self::assertStringContainsString('agent-ui-Ansicht (en): http://localhost:8123/task/DECISION-DE-HTML', $result['stdout']);
+    }
+
+    public function testHtmlPreferenceUsesGermanAgentUiOverviewWhenItRendersGerman(): void
+    {
+        $this->writeHtmlPreferenceConfig('de');
+        $this->installFakeAgentUi('{"status":"ready","url":"http://localhost:8123/","detail":null,"language":"de"}');
+        $this->createContract('DECISION-DE-UI');
+
+        $result = $this->runBinary(['enter', 'DECISION-DE-UI']);
+
+        self::assertSame(2, $result['exit'], $result['stderr']);
+        self::assertStringContainsString('Entscheidungsübersicht in agent-ui: http://localhost:8123/task/DECISION-DE-UI', $result['stdout']);
+        self::assertStringNotContainsString('Entscheidung erforderlich: Contract-Freigabe', $result['stdout']);
+    }
+
+    public function testHtmlPreferenceFollowsTheHostSessionLanguageOverTheProjectLanguage(): void
+    {
+        $this->writeHtmlPreferenceConfig('en');
+        $this->installFakeAgentUi('{"status":"ready","url":"http://localhost:8123/","detail":null,"language":"en"}');
+        $this->createContract('DECISION-SESSION-DE');
+        $saved = [];
+        foreach (['AGENT_LOOP_INTERACTION_DIR', 'AGENT_LOOP_HOST_SESSION_ID'] as $name) {
+            $saved[$name] = getenv($name);
+        }
+        putenv('AGENT_LOOP_INTERACTION_DIR=' . $this->root . '/interaction');
+        putenv('AGENT_LOOP_HOST_SESSION_ID=sess-de');
+        try {
+            ob_start();
+            (new WorkflowInteractionCommand())->run(['sess-de', 'collaborative']);
+            (new WorkflowInteractionCommand())->run(['sess-de', '--language=de']);
+            ob_end_clean();
+
+            $result = $this->runBinary(['enter', 'DECISION-SESSION-DE']);
+        } finally {
+            foreach ($saved as $name => $value) {
+                putenv($value === false ? $name : $name . '=' . $value);
+            }
+        }
+
+        self::assertSame(2, $result['exit'], $result['stderr']);
+        self::assertStringContainsString('Entscheidung erforderlich: Contract-Freigabe', $result['stdout']);
+        self::assertStringContainsString('agent-ui zeigt diese Entscheidung in „en“, nicht in „de“; die CLI zeigt die Übersicht.', $result['stdout']);
+        self::assertStringContainsString('agent-ui-Ansicht (en): http://localhost:8123/task/DECISION-SESSION-DE', $result['stdout']);
     }
 
     public function testHtmlPreferenceFallsBackToFullCliDecisionWhenControlPlaneIsUnavailable(): void
@@ -934,6 +960,41 @@ final class HostHumanDecisionProjectionTest extends TestCase
             'stdout' => is_string($stdout) ? $stdout : '',
             'stderr' => is_string($stderr) ? $stderr : '',
         ];
+    }
+
+    private function writeHtmlPreferenceConfig(string $language): void
+    {
+        $this->writeConfig([
+            'prompting' => ['language' => $language],
+            'interaction' => [
+                'decision_presentation' => 'html',
+                'control_plane' => ['enabled' => true, 'host' => 'localhost', 'port' => 8123],
+            ],
+        ]);
+    }
+
+    /** A fake vendor/bin/agent-ui whose status command prints the given JSON. */
+    private function installFakeAgentUi(string $statusJson): void
+    {
+        $binaryDirectory = $this->root . '/vendor/bin';
+        if (!mkdir($binaryDirectory, 0o775, true) && !is_dir($binaryDirectory)) {
+            throw new RuntimeException('Unable to create fake agent-ui binary directory.');
+        }
+        $binary = $binaryDirectory . '/agent-ui';
+        file_put_contents($binary, "#!/bin/sh\nprintf '%s\\n' '" . $statusJson . "'\n");
+        chmod($binary, 0o755);
+    }
+
+    private function createContract(string $taskId): void
+    {
+        (new TaskContractStore($this->root))->create(
+            $taskId,
+            'Show the approval in the developer\'s language.',
+            ['src/Workflow'],
+            [],
+            ['vendor/bin/phpunit'],
+            'codex',
+        );
     }
 
     /** @param array<string, mixed> $config */

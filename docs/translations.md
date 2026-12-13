@@ -53,3 +53,11 @@ A host such as agent-ui may reuse `MessageCatalog::forLanguage($tag, $directory)
 with its own catalog directory for its own text, and should take the language
 from `WorkflowPresentationLanguage::resolve()`, so the CLI and the host show the
 same language.
+
+For a Contract approval, `enter` offers agent-ui's decision overview only
+when agent-ui renders it in the language the CLI renders: the CLI
+catalog's `language` (`rendered()`). agent-ui states the language of its own
+catalog as `language` in `agent-ui status --format=json`; an agent-ui that
+states none renders English. Both sides compare the catalog languages, such as
+`de` for a requested `de-DE`. Otherwise the CLI shows the overview and
+links the agent-ui view with its language.
