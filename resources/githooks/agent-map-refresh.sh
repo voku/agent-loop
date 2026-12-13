@@ -74,7 +74,10 @@ printf -v q_read_phpstan_config '%q' "$read_phpstan_config"
 # symlinked configuration also names every link of its chain, its symlinked parent directories and
 # the file it resolves to inside the checkout, whose changes do not change the declared path itself.
 # Each path is printed on its own marked line.
-read_trigger_paths="$declared_config_syntax"'if ($ok && !is_dir($v)) {
+read_trigger_paths="$declared_config_syntax"'if (($argv[1] ?? "") === "host" && (!$ok || !is_file($v) || realpath($v) !== getcwd() . "/" . $v)) {
+    exit(1);
+}
+if ($ok && !is_dir($v)) {
     $root = getcwd() . "/";
     $paths = [$v];
     // A path resolved lexically against the checkout root, or null when it leaves the checkout.
@@ -129,6 +132,20 @@ read_trigger_paths="$declared_config_syntax"'if ($ok && !is_dir($v)) {
 }'
 printf -v q_read_trigger_paths '%q' "$read_trigger_paths"
 
+# An unrelated checkout should not start Docker just to read a tracked path (#1537).
+# Only use host PHP for ordinary files. Links, mount-specific paths and a missing
+# or incompatible CLI need the original reader in the configured runtime.
+trigger_paths() {
+    if [[ -n "$AGENT_LOOP_CONTAINER_WORKDIR" ]] && command -v php >/dev/null 2>&1; then
+        local host_output
+        if host_output="$(php -n -r "$read_trigger_paths" -- host 2>/dev/null)" && [[ "$host_output" == *agent-loop-declared-config:?* ]]; then
+            printf "%s\n" "$host_output"
+            return
+        fi
+    fi
+    agent_loop_hooks_run "php -r $q_read_trigger_paths 2>/dev/null" 2>/dev/null
+}
+
 old_rev="${1:-}"
 new_rev="${2:-HEAD}"
 if [[ -n "$old_rev" ]]; then
@@ -142,7 +159,7 @@ if [[ -n "$old_rev" ]]; then
         # names a configuration at all. The values are marked, because a login shell may print
         # its own lines to stdout.
         if [[ -z "$changed" ]] && grep -qs 'phpstan_config' .agent-loop/init.json; then
-            declared_output="$(agent_loop_hooks_run "php -r $q_read_trigger_paths 2>/dev/null" 2>/dev/null)"
+            declared_output="$(trigger_paths)"
             declared_paths=()
             while IFS= read -r line; do
                 if [[ "$line" == agent-loop-declared-config:?* ]]; then
