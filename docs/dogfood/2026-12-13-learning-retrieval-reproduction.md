@@ -15,7 +15,7 @@ Depth-two graph recall at five on the holdout was 0.06 in both views. LSA reache
 
 ## Raw corpus results
 
-All columns except holdout use all measurable queries. The last two columns report recall under token budgets. Values use Python fixed-point formatting with two decimal places.
+All columns except holdout use all measurable queries. The last two columns use estimated token budgets. The lab divides each unit’s character count by four and stops before the first unit that would exceed the budget. It uses no model tokenizer. Values use Python fixed-point formatting with two decimal places.
 
 | Availability | Strategy | R@5 | Holdout R@5 | R@10 | MRR | 1,000 tokens | 2,000 tokens |
 |---|---|---:|---:|---:|---:|---:|---:|
