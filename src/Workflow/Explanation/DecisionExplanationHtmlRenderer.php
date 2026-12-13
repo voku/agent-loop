@@ -28,7 +28,7 @@ final readonly class DecisionExplanationHtmlRenderer
         return new self(HtmlPage::fromPackageResources());
     }
 
-    public function render(string $taskId, DecisionExplanation $explanation, DecisionBinding $binding, string $generatedAt, bool $snapshot = false): string
+    public function render(string $taskId, DecisionExplanation $explanation, DecisionBinding $binding, ?string $generatedAt, bool $snapshot = false): string
     {
         $w = ExplanationWording::for($explanation);
         $renderer = $this->renderer($explanation);
@@ -51,7 +51,7 @@ final readonly class DecisionExplanationHtmlRenderer
 
         $subject = $binding->pendingSubjectDigest();
         $body .= '<footer class="page-foot"><p>' . self::e($w->text('foot')) . '</p><p>'
-            . self::e($w->text('generated')) . ': <code>' . self::e($generatedAt) . '</code> · '
+            . ($generatedAt === null ? '' : self::e($w->text('generated')) . ': <code>' . self::e($generatedAt) . '</code> · ')
             . self::e($w->text('explanation.digest')) . ': <code>' . self::e($explanation->digest()) . '</code>'
             . ($subject === null ? '' : ' · ' . self::e($w->text('subject.digest')) . ': <code>' . self::e($subject) . '</code>')
             . "</p></footer>\n";

@@ -314,7 +314,7 @@ final readonly class HostFrontDoorCommand
             echo "Usage: agent-loop enter <task-id> [--visual] [--request TEXT] [--target SYMBOL ...] [--format text|json] [--max-lines N] [--max-bytes N]\n";
             echo "Prepare deterministic post-approval workflow state and project bounded context before host mutation.\n";
             echo "On the initial PLAN path, --request may project existing current Map/Search evidence; it never builds indexes or chooses scope.\n";
-            echo "--visual writes a local offline HTML snapshot when a human decision is pending (text mode only).\n";
+            echo "--visual writes a local offline HTML snapshot when a human decision is pending. JSON exposes decision_visual.path.\n";
             echo "--target (Class, Class::method, Class::\$property or function; repeatable) lists files that structurally reference it in the current Map; evidence only, never scope.\n";
 
             return 0;
@@ -571,9 +571,6 @@ final readonly class HostFrontDoorCommand
         $tokens = array_slice($args, 1);
         $this->validateEnterTokens($tokens);
         $format = $this->format($tokens);
-        if ($format === 'json' && OptionTokens::hasFlag($tokens, 'visual')) {
-            throw new InvalidArgumentException('--visual requires text output. Use workflow explain <task-id> --card --format json for structured data.');
-        }
         $maxLines = $this->positiveOption($tokens, 'max-lines', 120);
         $maxBytes = $this->positiveOption($tokens, 'max-bytes', 12000);
         if ($maxLines < 12 || $maxBytes < 512) {

@@ -143,16 +143,9 @@ final readonly class WorkflowExplainCommand
 
     private function html(string $taskId, DecisionExplanation $explanation, DecisionBinding $binding, bool $snapshot): int
     {
-        $generatedAt = gmdate('Y-m-d\TH:i:s\Z');
+        $generatedAt = $snapshot ? null : gmdate('Y-m-d\TH:i:s\Z');
         $html = DecisionExplanationHtmlRenderer::fromPackageResources()->render($taskId, $explanation, $binding, $generatedAt, $snapshot);
-        $path = (new ProjectLayout($this->rootPath))->explanationPagePath($taskId, $html);
-        $directory = dirname($path);
-        if (!is_dir($directory) && !mkdir($directory, 0o775, true) && !is_dir($directory)) {
-            throw new RuntimeException('Unable to create the explanation directory: ' . $directory);
-        }
-        if (file_put_contents($path, $html) === false) {
-            throw new RuntimeException('Unable to write the explanation: ' . $path);
-        }
+        $path = (new DecisionExplanationStore($this->rootPath))->writePage($taskId, $html);
 
         $marker = $binding->isCurrent() ? '[OK]' : '[WARN]';
         echo $marker . ' workflow explain: ' . $binding->status . ' - ' . $binding->reason . "\n";

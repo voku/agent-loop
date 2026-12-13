@@ -133,7 +133,12 @@ final class HostHumanDecisionProjectionTest extends TestCase
         $plain = $this->runBinary(['enter', 'VISUAL-1']);
         self::assertStringContainsString('|-- Approve', $plain['stdout']);
         self::assertStringContainsString('workflow explain VISUAL-1 --card', $plain['stdout']);
-        self::assertDirectoryDoesNotExist($this->root . '/.agent-loop/explanations/VISUAL-1');
+        self::assertSame('ready', $before['decision_visual']['status']);
+        self::assertSame('card', $before['decision_visual']['source']);
+        self::assertFileExists($this->root . '/' . $before['decision_visual']['path']);
+        self::assertSame($before['decision_visual']['explanation_digest'], $before['human_decision']['explanation_digest']);
+        $again = $this->json($this->runBinary(['enter', 'VISUAL-1', '--format=json'])['stdout']);
+        self::assertSame($before['decision_visual'], $again['decision_visual']);
         $visual = $this->runBinary(['enter', 'VISUAL-1', '--visual']);
         self::assertSame($plain['exit'], $visual['exit']);
         self::assertMatchesRegularExpression('#open: file://.*\.html#', $visual['stdout']);
@@ -172,9 +177,54 @@ final class HostHumanDecisionProjectionTest extends TestCase
         $after = $this->json($this->runBinary(['enter', 'VISUAL-1', '--format=json'])['stdout']);
         self::assertSame('decision_required', $after['next_action_kind']);
         self::assertSame($before['human_decision']['subject'], $after['human_decision']['subject']);
+        self::assertSame('saved', $after['decision_visual']['source']);
+        self::assertNotSame($before['decision_visual']['path'], $after['decision_visual']['path']);
+        self::assertStringContainsString('Proposed change', (string) file_get_contents($this->root . '/' . $after['decision_visual']['path']));
+        self::assertSame(1, substr_count($after['human_decision']['card']['choices'][0]['command'], '--explanation '));
         $digest = $after['human_decision']['explanation_digest'];
         self::assertIsString($digest);
         self::assertStringContainsString('--explanation ' . $digest, $after['human_decision']['card']['choices'][0]['command']);
+    }
+
+    public function testJsonHostOffersWithoutWritingAndHonorsExplicitRequestEvenWhenDisabled(): void
+    {
+        $store = new TaskContractStore($this->root);
+        $store->create('VIEW-2', 'Show status', ['src'], [], ['php -v'], 'planner');
+        $args = ['enter', 'VIEW-2', '--format=json'];
+        $ask = $this->json($this->runBinary($args)['stdout']);
+        self::assertSame('ask', $ask['decision_visual']['interactive']);
+        self::assertSame('skip', $ask['decision_visual']['unattended']);
+        file_put_contents($this->root . '/.agent-loop/init.json', '{"interaction":{"human_explanations":"never"}}');
+        $skip = $this->json($this->runBinary($args)['stdout']);
+        self::assertSame('skip', $skip['decision_visual']['interactive']);
+        self::assertSame('not_generated', $skip['decision_visual']['status']);
+        self::assertDirectoryDoesNotExist($this->root . '/.agent-loop/explanations/VIEW-2');
+        $explicit = $this->json($this->runBinary([...$args, '--visual'])['stdout']);
+        self::assertSame('ready', $explicit['decision_visual']['status']);
+        self::assertSame($ask['next_action'], $explicit['next_action']);
+        self::assertSame($ask['human_decision']['subject'], $explicit['human_decision']['subject']);
+        $path = $this->root . '/' . $explicit['decision_visual']['path'];
+        file_put_contents($path, 'altered');
+        $failed = $this->json($this->runBinary([...$args, '--visual'])['stdout']);
+        self::assertSame(['status' => 'unavailable'], $failed['decision_visual']);
+        self::assertSame($skip['human_decision'], $failed['human_decision']);
+        self::assertSame($skip['next_action'], $failed['next_action']);
+    }
+
+    public function testHostIgnoresSupersededExplanationAndPresentsTheNewRevision(): void
+    {
+        $this->writeConfig(['interaction' => ['human_explanations' => 'always']]);
+        $store = new TaskContractStore($this->root);
+        $store->create('VIEW-3', 'First proposal', ['src'], [], ['php -v'], 'planner');
+        $first = $this->json($this->runBinary(['workflow', 'explain', 'VIEW-3', '--card', '--format', 'json'])['stdout']);
+        (new \voku\AgentLoop\Workflow\Explanation\DecisionExplanationStore($this->root))->save('VIEW-3', json_encode($first['explanation'], JSON_THROW_ON_ERROR));
+        $store->revise('VIEW-3', 'Second proposal', ['src', 'tests'], [], ['php -v'], 'planner');
+        $current = $this->json($this->runBinary(['enter', 'VIEW-3', '--format=json'])['stdout']);
+        self::assertSame('card', $current['decision_visual']['source']);
+        self::assertNotSame($first['explanation_digest'], $current['decision_visual']['explanation_digest']);
+        self::assertStringContainsString('Second proposal', (string) file_get_contents($this->root . '/' . $current['decision_visual']['path']));
+        $finish = $this->json($this->runBinary(['finish', 'VIEW-3', '--format=json'])['stdout']);
+        self::assertSame($current['decision_visual'], $finish['decision_visual']);
     }
 
     public function testEnterTextShowsOptionsAndConfiguredGermanDecisionLabels(): void

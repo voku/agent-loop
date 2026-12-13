@@ -70,6 +70,35 @@ final readonly class DecisionExplanationStore
         return $this->read($taskId, (new ProjectLayout($this->rootPath))->decisionExplanationPath($taskId));
     }
 
+    /** Repeated host reads reuse identical bytes. Refuse an altered page instead of handing out its link. */
+    public function writePage(string $taskId, string $html): string
+    {
+        $path = (new ProjectLayout($this->rootPath))->explanationPagePath($taskId, $html);
+        $directory = dirname($path);
+        if (!is_dir($directory) && !@mkdir($directory, 0o700, true) && !is_dir($directory)) {
+            throw new RuntimeException('Unable to create the explanation directory: ' . $directory);
+        }
+        if (!is_file($path)) {
+            $temp = $path . '.' . bin2hex(random_bytes(8));
+            try {
+                if (@file_put_contents($temp, $html) !== strlen($html)) {
+                    throw new RuntimeException('Unable to write the explanation: ' . $path);
+                }
+                if (!@link($temp, $path) && !file_exists($path)) {
+                    // Filesystems without hard links can still publish an offline page.
+                    @rename($temp, $path);
+                }
+            } finally {
+                @unlink($temp);
+            }
+        }
+        if (@hash_file('sha256', $path) !== hash('sha256', $html)) {
+            throw new RuntimeException('Unable to verify the explanation: ' . $path);
+        }
+
+        return $path;
+    }
+
     /** Publish only complete snapshots. Optional provenance must never block a decision. */
     public function archive(string $taskId, DecisionExplanation $document): ExplanationReference
     {
