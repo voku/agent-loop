@@ -12,6 +12,7 @@ use voku\AgentLoop\ProjectLayout;
 use voku\AgentLoop\GitWorkTree;
 use voku\AgentLoop\Run\CanonicalJson;
 use voku\AgentLoop\Run\GovernedRunStore;
+use voku\AgentLoop\Run\RunVerificationReceipt;
 use voku\AgentLoop\Workflow\TaskContract;
 use voku\AgentLoop\Workflow\TaskContractStore;
 
@@ -574,11 +575,9 @@ final readonly class ExecutionStateStore
     /**
      * Serialize the successful receipt write with stages that can raise Attention (#1483).
      *
-     * @template T
-     * @param \Closure(): T $write
-     * @return T
+     * @param \Closure(): RunVerificationReceipt $write
      */
-    public function withNoPendingAttention(string $taskId, string $runId, \Closure $write): mixed
+    public function withNoPendingAttention(string $taskId, string $runId, \Closure $write): RunVerificationReceipt
     {
         $lock = $this->acquireLock($taskId);
         try {
