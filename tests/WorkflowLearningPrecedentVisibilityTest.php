@@ -84,6 +84,17 @@ final class WorkflowLearningPrecedentVisibilityTest extends TestCase
         $this->assertNamesPrecedent($approved, 'compiled_recall', noteScope: ['src/CloseGate.php', 'src/Unrelated.php']);
     }
 
+    public function testAMatchedDirectoryEntryIsNotShownAsHistorical(): void
+    {
+        $this->writeNote(['./src', 'docs/old-design.md'], 'src/CloseGate.php');
+
+        $plan = $this->json($this->agentLoop(['workflow', 'plan', 'GATE-7', '--by', 'tester', '--file', 'src/CloseGate.php', '--goal', 'Fix the close gate.', '--validation', 'php -l src/CloseGate.php', '--format=json']));
+        $this->assertNamesPrecedent($plan, 'candidate_contract', noteScope: ['./src', 'docs/old-design.md'], matchingNoteScope: ['./src']);
+
+        $text = $this->agentLoop(['enter', 'GATE-7'], expectSuccess: false);
+        self::assertStringContainsString("  The earlier case's scope also named (historical evidence, not by themselves required changes): docs/old-design.md\n", $text);
+    }
+
     public function testANoteWithoutRootCauseNamesNone(): void
     {
         $this->writeNote(['src/CloseGate.php'], 'src/CloseGate.php', ['root_cause' => null]);
@@ -129,6 +140,17 @@ final class WorkflowLearningPrecedentVisibilityTest extends TestCase
                     'root_cause' => " \n\t\n",
                     'matching_task_files' => [],
                     'note_scope' => [" \n "],
+                    'matching_note_scope' => [],
+                ],
+                [
+                    'note_id' => 'learning-note.b',
+                    'pattern_key' => null,
+                    'title' => 'Compiled before matching_note_scope',
+                    'guidance' => null,
+                    'root_cause' => null,
+                    'matching_task_files' => ['src/Old.php'],
+                    'note_scope' => ['src/Old.php', 'docs/old.md'],
+                    'matching_note_scope' => [],
                 ],
                 [
                     'note_id' => 'learning-note.c',
@@ -137,7 +159,8 @@ final class WorkflowLearningPrecedentVisibilityTest extends TestCase
                     'guidance' => "\r\n",
                     'root_cause' => "Cause.\n",
                     'matching_task_files' => ['src/A.php'],
-                    'note_scope' => ['src/A.php', "src/B\n.php", 'src/C.php', 'src/C.php'],
+                    'note_scope' => ['./src/A.php', "src/B\n.php", 'src/C.php', 'src/C.php'],
+                    'matching_note_scope' => ['./src/A.php'],
                 ],
             ],
         ]);
@@ -148,6 +171,8 @@ final class WorkflowLearningPrecedentVisibilityTest extends TestCase
             . "  First line.\n"
             . "\n"
             . "  Second line.\n"
+            . "- Compiled before matching_note_scope [learning-note.b]\n"
+            . "  The earlier case's scope also named (historical evidence, not by themselves required changes): docs/old.md\n"
             . "- Two lines [learning-note.c]\n"
             . "  Root cause in the earlier case: Cause.\n"
             . "  The earlier case's scope also named (historical evidence, not by themselves required changes): src/B .php, src/C.php\n",
@@ -205,8 +230,9 @@ final class WorkflowLearningPrecedentVisibilityTest extends TestCase
     /**
      * @param array<string, mixed> $payload
      * @param list<string> $noteScope
+     * @param list<string> $matchingNoteScope
      */
-    private function assertNamesPrecedent(array $payload, string $source, ?string $rootCause = 'The gate inspects one bundle.', array $noteScope = ['src/CloseGate.php']): void
+    private function assertNamesPrecedent(array $payload, string $source, ?string $rootCause = 'The gate inspects one bundle.', array $noteScope = ['src/CloseGate.php'], array $matchingNoteScope = ['src/CloseGate.php']): void
     {
         $projection = $payload['learning_precedents'] ?? null;
         self::assertIsArray($projection);
@@ -221,6 +247,7 @@ final class WorkflowLearningPrecedentVisibilityTest extends TestCase
             'root_cause' => $rootCause,
             'matching_task_files' => ['src/CloseGate.php'],
             'note_scope' => $noteScope,
+            'matching_note_scope' => $matchingNoteScope,
         ]], $projection['precedents']);
     }
 
