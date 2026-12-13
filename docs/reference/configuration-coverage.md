@@ -42,7 +42,7 @@ The classes:
 | `contract.interview_context` | `InitContractSettings` | `MEMORY.md`, `AGENTS.md`, `docs/adr`, `docs/decisions` | `direct_edit` | A path list only a project knows; the default covers the common places. |
 | `contract.workspace` | `InitContractSettings` | `shared` | `missing_useful` | `shared` or `isolated` (#1724), with a safe default; an unknown value keeps the Run in the owner checkout and is shown on the approval card. The wizard question follows once isolated Runs are proven in use. |
 | `prompting.language` | `InitConfigLoader` | `en` | `wizard` | Question `prompting.language`. |
-| `prompting.blindspots.tone` | `InitConfigLoader` | `measured` | `missing_useful` | `measured`, `direct` or `unflinching`, with a safe default ([prompting preferences](../prompting-preferences.md)). |
+| `prompting.blindspots.tone` | `InitConfigLoader` | `measured` | `wizard` | `measured`, `direct` or `unflinching`, with a safe default ([prompting preferences](../prompting-preferences.md)). |
 | `interaction.human_explanations` | `InitConfigLoader` | `ask` | `wizard` | Question `interaction.human_explanations`. |
 | `interaction.decision_presentation` | `InitConfigLoader` | `cli` | `wizard` | Question `interaction.decision_presentation`. |
 | `interaction.control_plane.enabled` | `InitConfigLoader` | `false` | `direct_edit` | Needs `voku/agent-ui` installed and a chosen local port; the wizard cannot check that the endpoint is the project's own. |
@@ -91,6 +91,6 @@ These are proposals, each to be approved on its own:
 1. **Keep an explicit value that equals the default.** A `git_actions` answer equal to the effective value proposes nothing ([setup wizard](setup-wizard.md)), so a project cannot pin today's default. An explicit setting and an inherited default differ once the default changes (raised in the #1656 review).
 2. **Ask `contract.interview`.** One `single_choice` question (`off`, `required`), default `off`, in a new wizard schema version.
 3. **Ask `contract.workspace`.** One `single_choice` question (`shared`, `isolated`), default `shared`, once isolated Runs are proven in real use.
-4. **Ask `workflow.future_work.mode` and `prompting.blindspots.tone`.** Two `single_choice` questions with their current defaults. Lower priority: nothing reports that people miss them.
+4. **Ask `workflow.future_work.mode`.** Use a `single_choice` question with its current default.
 5. **Agent-driven wizard check.** Run the existing `--next --answers` protocol through a coding host from a natural-language "configure Agent Loop" request, one question at a time, and record what the host actually did.
 6. **Model preference for delegated stages.** Research only. First re-check the `REJECT` in [the upstream capability matrix](../architecture/upstream-capability-matrix.md), then probe real hosts.
