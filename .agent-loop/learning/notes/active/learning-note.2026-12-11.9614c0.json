@@ -4,9 +4,12 @@
     "pattern_key": "deps.owner-constraint.release-set-doc-coupled",
     "status": "active",
     "scope": [
+        ".github/workflows/acceptance-criteria-candidate.yml",
+        ".github/workflows/prompt-primitives-candidate.yml",
         "composer.json",
         "composer.lock",
         "docs/architecture/supported-release-set.md",
+        "tests/AgentFacingPathGuidanceTest.php",
         "tests/Ci/SupportedReleaseSetDocTest.php"
     ],
     "tags": [
@@ -15,36 +18,43 @@
         "release-set"
     ],
     "source_findings": [
-        "finding.2026-12-11.d5ad95"
+        "finding.2026-12-11.d5ad95",
+        "finding.2026-12-12.6939a2",
+        "finding.2026-12-13.6b2f0f"
     ],
     "source_proposals": [],
     "validation_case": {
         "given": "A Contract plans an owner constraint change for a voku/agent-* package in composer.json",
         "when": "the planned scope is chosen before approval",
-        "then": "the scope also lists composer.lock and docs/architecture/supported-release-set.md, so SupportedReleaseSetDocTest passes pre-review validation without a new Contract revision"
+        "then": "the scope also lists composer.lock and docs/architecture/supported-release-set.md, and for voku/agent-recall-compiler both .github/workflows/*-candidate.yml pins, so SupportedReleaseSetDocTest and AgentFacingPathGuidanceTest pass pre-review validation without a new Contract revision"
     },
     "repository_evidence": [
+        {
+            "source_ref": "tests/AgentFacingPathGuidanceTest.php",
+            "sha256": "6eda402eb01e383aeb9bb782c6cb8f6fa21241d0ff09a48fc5dc68b14c120f4e"
+        },
         {
             "source_ref": "tests/Ci/SupportedReleaseSetDocTest.php",
             "sha256": "1245c23f823b4fc2f746c387e7c41b4b2d011519fbf9f1ce11246f6b4fd41498"
         }
     ],
     "content": {
-        "title": "An owner constraint bump also changes the declared release-set block",
-        "context": "agent-loop restates its voku/agent-* owner constraints in the \"Current declared boundary\" block of docs/architecture/supported-release-set.md. tests/Ci/SupportedReleaseSetDocTest.php (current) fails composer ci when that block and composer.json disagree. Map history coupling indexes only PHP files, so it shows no co-change pair for composer.json and this doc.",
-        "guidance": "When a Contract changes a voku/agent-* constraint in the \"require\" map of agent-loop's composer.json, plan composer.lock and docs/architecture/supported-release-set.md in the same scope and update the \"Current declared boundary\" block to the new constraint. When it changes extra.branch-alias.dev-main, plan the same doc and update the alias in the block's heading (\"`agent-loop` `dev-main` (`<alias>`) declares:\").",
-        "why_it_works": "SupportedReleaseSetDocTest compares the doc block with the voku/agent-* entries of composer.json's \"require\" map and the heading with extra.branch-alias.dev-main on every composer ci, so planning both files together avoids a pre-review failure and the extra Contract revision and approval it forces.",
-        "when_to_apply": "Any task that adds, removes or changes a voku/agent-* entry in the \"require\" map of agent-loop's composer.json, or changes extra.branch-alias.dev-main.",
+        "title": "An owner constraint bump also changes the declared release-set block (and, for Recall, the candidate workflow pins)",
+        "context": "agent-loop restates its voku/agent-* owner constraints in the \"Current declared boundary\" block of docs/architecture/supported-release-set.md. tests/Ci/SupportedReleaseSetDocTest.php (current) fails composer ci when that block and composer.json disagree. Map history coupling indexes only PHP files, so it shows no co-change pair for composer.json and this doc. For voku/agent-recall-compiler only, .github/workflows/acceptance-criteria-candidate.yml and .github/workflows/prompt-primitives-candidate.yml also check out the minimum Recall release as 'ref: <version>' and then assert the checked-out commit SHA; tests/AgentFacingPathGuidanceTest.php (testRecallCandidateDogfoodChecksOutTheDeclaredMinimumRelease, current) fails composer ci when either ref differs from the composer.json constraint.",
+        "guidance": "When a Contract changes a voku/agent-* constraint in the \"require\" map of agent-loop's composer.json, plan composer.lock and docs/architecture/supported-release-set.md in the same scope and update the \"Current declared boundary\" block to the new constraint. When it changes extra.branch-alias.dev-main, plan the same doc and update the alias in the block's heading (\"`agent-loop` `dev-main` (`<alias>`) declares:\"). When the changed constraint is voku/agent-recall-compiler, also plan both .github/workflows/*-candidate.yml files and set each 'ref:' to the new minimum release and each commit check to the commit that release tag points at (git ls-remote https://github.com/voku/agent-recall-compiler refs/tags/<version>^{} gives it).",
+        "why_it_works": "SupportedReleaseSetDocTest compares the doc block with the voku/agent-* entries of composer.json's \"require\" map and the heading with extra.branch-alias.dev-main on every composer ci, so planning both files together avoids a pre-review failure and the extra Contract revision and approval it forces. AgentFacingPathGuidanceTest does the same for the workflows' Recall 'ref:'; the commit check is asserted only when the candidate workflow itself runs in CI, so a wrong SHA passes composer ci and fails later.",
+        "when_to_apply": "Any task that adds, removes or changes a voku/agent-* entry in the \"require\" map of agent-loop's composer.json, or changes extra.branch-alias.dev-main. The workflow part applies only to voku/agent-recall-compiler.",
         "when_not_to_apply": "Lock-only updates that keep every composer.json constraint; voku/agent-* packages in \"require-dev\" only, which the declared block must not list (the test reads only \"require\"); third-party requirements. The exercised-release tables below the block are historical evidence and stay as recorded.",
-        "verification": "Run vendor/bin/phpunit tests/Ci/SupportedReleaseSetDocTest.php after the composer.json change; it must pass before review. As of f47ba5c9, 8 of the 10 non-merge commits that touch docs/architecture/supported-release-set.md also change composer.json; one of the other two, 43ade7d, updates the doc in the same pull request (#1731) as the composer.json bump aaa6f3a.",
-        "symptoms": "Historical (GH-1710-verify-unchanged-projections, base e1f14ce8): Contract revision 2 planned composer.json and composer.lock for voku/agent-edit ^0.8.4. Pre-review validation then failed with SupportedReleaseSetDocTest reporting that the doc declares ^0.8.3, and a revision 3 plus a third human approval were needed for a one-line doc change.",
+        "verification": "Run vendor/bin/phpunit tests/Ci/SupportedReleaseSetDocTest.php after the composer.json change, and for a Recall bump also vendor/bin/phpunit --filter testRecallCandidateDogfoodChecksOutTheDeclaredMinimumRelease tests/AgentFacingPathGuidanceTest.php; both must pass before review. Compare each workflow's commit check with the peeled tag SHA, which no local test checks. As of f47ba5c9, 8 of the 10 non-merge commits that touch docs/architecture/supported-release-set.md also change composer.json; one of the other two, 43ade7d, updates the doc in the same pull request (#1731) as the composer.json bump aaa6f3a.",
+        "symptoms": "Historical (GH-1710-verify-unchanged-projections, base e1f14ce8): Contract revision 2 planned composer.json and composer.lock for voku/agent-edit ^0.8.4. Pre-review validation then failed with SupportedReleaseSetDocTest reporting that the doc declares ^0.8.3, and a revision 3 plus a third human approval were needed for a one-line doc change. Historical (GH-1716-note-scope, 2026-12-12): revision 1 of a voku/agent-recall-compiler bump planned composer.json, composer.lock and the release-set doc as this note then advised, but pre-review paratest failed in AgentFacingPathGuidanceTest::testRecallCandidateDogfoodChecksOutTheDeclaredMinimumRelease, and revision 2 plus a second approval were needed to add both candidate workflows (finding.2026-12-12.6939a2).",
         "failed_approaches": [],
-        "root_cause": "The coupling lives in a test that reads both files, not in anything shown at planning time; the planning agent had to remember it.",
+        "root_cause": "The couplings live in tests that read several files (and, for the workflow commit, in a CI-only step), not in anything shown at planning time; the planning agent had to remember them.",
         "examples": [
-            "Ungoverned, not an observation of this note: agent-loop#1731 (voku/agent-edit ^0.8.4 to ^0.8.6, 2026-12-12) failed SupportedReleaseSetDocTest locally until the doc block was updated; the doc change then made this note's recorded evidence hash stale."
+            "Ungoverned, not an observation of this note: agent-loop#1731 (voku/agent-edit ^0.8.4 to ^0.8.6, 2026-12-12) failed SupportedReleaseSetDocTest locally until the doc block was updated; the doc change then made this note's recorded evidence hash stale.",
+            "Same-session, not independent: GH-1716-recall-0.29.30, GH-1716-matching-note-scope and GH-1716-withheld-note-scope (agent-loop#1750, #1756, #1761) planned all five files in revision 1 and needed no scope revision; the planner already knew the coupling."
         ]
     },
     "created_at": "2026-12-11T23:28:02+00:00",
-    "updated_at": "2026-12-12T18:20:01+00:00",
+    "updated_at": "2026-12-13T15:04:23+00:00",
     "retired_reason": null
 }
