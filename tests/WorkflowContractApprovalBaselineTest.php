@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace voku\AgentLoop\Tests;
 
 use PHPUnit\Framework\TestCase;
+use voku\AgentLoop\Presentation\MessageCatalog;
 use voku\AgentLoop\Workflow\TaskContract;
 use voku\AgentLoop\Workflow\WorkflowContractApprovalPresentation;
 use voku\AgentLoop\Workflow\WorkflowDecisionCardFactory;
@@ -139,10 +140,10 @@ final class WorkflowContractApprovalBaselineTest extends TestCase
         self::assertSame('first_revision', $card->whyNow['kind']);
         self::assertSame('74e676e6', $card->subject['base_commit']);
         self::assertSame('74e676e6', $presentation->subject('contract.json')['base_commit']);
-        $text = (new WorkflowHumanDecisionTextRenderer($root))->renderCard($card, false);
+        $text = (new WorkflowHumanDecisionTextRenderer($root))->renderCard($card, MessageCatalog::forLanguage('en'));
         self::assertStringContainsString("\nBase commit: 74e676e6\nWhy now: ", $text);
         self::assertStringNotContainsString('HEAD', $text);
-        self::assertStringContainsString("\nBasis-Commit: 74e676e6\nWarum jetzt: ", (new WorkflowHumanDecisionTextRenderer($root))->renderCard($card, true));
+        self::assertStringContainsString("\nBasis-Commit: 74e676e6\nWarum jetzt: ", (new WorkflowHumanDecisionTextRenderer($root))->renderCard($card, MessageCatalog::forLanguage('de')));
     }
 
     public function testUnknownHeadPrintsTheBaseCommitWithoutADifferenceNote(): void
@@ -152,7 +153,7 @@ final class WorkflowContractApprovalBaselineTest extends TestCase
         $card = WorkflowDecisionCardFactory::forRoot($root)->contractApproval($presentation);
 
         self::assertNull($card->subject['head_commit']);
-        $text = (new WorkflowHumanDecisionTextRenderer($root))->renderCard($card, false);
+        $text = (new WorkflowHumanDecisionTextRenderer($root))->renderCard($card, MessageCatalog::forLanguage('en'));
         self::assertStringContainsString("\nBase commit: 74e676e6\nWhy now: ", $text);
         self::assertStringNotContainsString('HEAD', $text);
     }
@@ -171,8 +172,8 @@ final class WorkflowContractApprovalBaselineTest extends TestCase
         self::assertArrayHasKey('base_commit', $card->subject);
         self::assertNull($card->subject['base_commit']);
         $renderer = new WorkflowHumanDecisionTextRenderer($root);
-        self::assertStringContainsString("\nBase commit: none recorded\nWhy now: ", $renderer->renderCard($card, false));
-        self::assertStringContainsString("\nBasis-Commit: keiner erfasst\nWarum jetzt: ", $renderer->renderCard($card, true));
+        self::assertStringContainsString("\nBase commit: none recorded\nWhy now: ", $renderer->renderCard($card, MessageCatalog::forLanguage('en')));
+        self::assertStringContainsString("\nBasis-Commit: keiner erfasst\nWarum jetzt: ", $renderer->renderCard($card, MessageCatalog::forLanguage('de')));
     }
 
     /** @param list<string> $tags */

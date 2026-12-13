@@ -1,7 +1,12 @@
 ## [Unreleased]
 
+### Added
+
+- A translation base for human-facing decision text. Decision cards, their text rendering, the offline card snapshot, decision explanation pages and the host front door's agent-ui lines now ask per-language message catalogs (`resources/i18n/<language>.php`, keyed by the English source text) instead of branching between English and German in the code. The German text moved unchanged into `resources/i18n/de.php`, so English and German output is byte-identical. A language is added as a catalog file; [docs/translations.md](docs/translations.md) describes how. `WorkflowPresentationLanguage` (requested language, source, rendered language) and `MessageCatalog` are now listed as stable host APIs, so agent-ui can follow the configured language with its own catalog.
+
 ### Changed
 
+- `WorkflowPresentationLanguage::rendered()` is the language a catalog exists for, else English; `isGerman()` is replaced by `catalog()`. `WorkflowHumanDecisionTextRenderer::renderCard()`, `renderDecision()` and `remoteAcceptanceLines()` take a `MessageCatalog` instead of a German flag, and `DecisionExplanation::isGerman()` is removed. None of these was a documented host API.
 - The `agent-loop-learning-boundary` skill now says that the `note_scope` and `matching_note_scope` of a LearningNote listed in `learning_maintenance` are review context: the withheld note is not active guidance, and its scope entries are not changes the task must make (#1716). The `agent-loop-workflow` skill already says this for `learning_precedents`. Existing installations pick it up with `init install-assets`.
 
 ## [0.21.37] - 2026-12-13

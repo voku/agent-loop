@@ -10,6 +10,7 @@ use Throwable;
 use voku\AgentKanban\ExternalIssue\ExternalIssueProvider;
 use voku\AgentLoop\Init\InitConfigLoader;
 use voku\AgentLoop\PathResolver;
+use voku\AgentLoop\Presentation\MessageCatalog;
 use voku\AgentLoop\ProjectLayout;
 use voku\AgentLoop\Run\RunManifestProjector;
 use voku\AgentLoop\Run\RunPolicyEvaluation;
@@ -347,36 +348,24 @@ final readonly class HostFrontDoorApplication
         string $language,
         bool $languageMatchesHtml,
     ): void {
+        $catalog = MessageCatalog::forLanguage($language);
         if (($presentation['status'] ?? null) === 'ready' && is_string($presentation['url'] ?? null)) {
-            $german = $this->isGermanLanguage($language);
             if (!$languageMatchesHtml) {
-                echo "\n" . ($german
-                    ? 'agent-ui ist erreichbar, aber seine Entscheidungslabels sind auf Englisch; die CLI zeigt die Übersicht auf Deutsch.'
-                    : 'agent-ui is reachable, but its decision labels do not match the configured language; the CLI shows the overview.') . "\n";
-                echo ($german ? 'Optionale englische agent-ui-Ansicht: ' : 'Optional English agent-ui view: ')
+                echo "\n" . $catalog->text('agent-ui is reachable, but its decision labels do not match the configured language; the CLI shows the overview.') . "\n";
+                echo $catalog->text('Optional English agent-ui view: ')
                     . $presentation['url'] . "\n";
 
                 return;
             }
 
-            echo "\n" . ($german ? 'Entscheidungsübersicht in agent-ui: ' : 'Decision overview in agent-ui: ')
+            echo "\n" . $catalog->text('Decision overview in agent-ui: ')
                 . $presentation['url'] . "\n";
 
             return;
         }
 
-        $german = $this->isGermanLanguage($language);
-        echo "\n" . ($german
-            ? 'agent-ui ist nicht verfügbar; die vollständige Entscheidungsübersicht wird in der CLI angezeigt.'
-            : 'agent-ui is unavailable; the full decision overview is shown in the CLI.') . "\n";
+        echo "\n" . $catalog->text('agent-ui is unavailable; the full decision overview is shown in the CLI.') . "\n";
         $this->printControlPlanePresentation($presentation);
-    }
-
-    private function isGermanLanguage(string $language): bool
-    {
-        $normalized = strtolower($language);
-
-        return $normalized === 'de' || str_starts_with($normalized, 'de-');
     }
 
     private function isEnglishLanguage(string $language): bool

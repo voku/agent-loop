@@ -6,6 +6,7 @@ namespace voku\AgentLoop\Tests;
 
 use PHPUnit\Framework\TestCase;
 use voku\AgentLoop\Execution\ExecutionGateway;
+use voku\AgentLoop\Presentation\MessageCatalog;
 use voku\AgentLoop\Tests\Support\VerifyStageRunFixture;
 use voku\AgentLoop\Workflow\HostFrontDoorApplication;
 use voku\AgentLoop\Workflow\HostFrontDoorCommand;
@@ -165,7 +166,7 @@ final class DecisionFirstPresentationTest extends TestCase
             foreach (['recommendation', 'benefit', 'cost'] as $advice) {
                 self::assertArrayNotHasKey($advice, $card, $type . ' carries owner facts only');
             }
-            $text = (new WorkflowHumanDecisionTextRenderer($this->root))->renderCard($factory->forDecision($type, 'DEMO-9', 'agent-loop finish DEMO-9', []), false);
+            $text = (new WorkflowHumanDecisionTextRenderer($this->root))->renderCard($factory->forDecision($type, 'DEMO-9', 'agent-loop finish DEMO-9', []), MessageCatalog::forLanguage('en'));
             self::assertStringNotContainsString("\nGoal:", $text, $type . ': an unknown goal is omitted, not printed as unknown');
             self::assertStringContainsString("\nDetails:\n", $text, $type);
             self::assertStringContainsString("\nAvailable choices:\n", $text, $type . ': the full choices stay under Details');
