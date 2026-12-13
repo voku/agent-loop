@@ -332,9 +332,11 @@ causes `CANDIDATE_MISMATCH`.
 A project may opt in with `contract.validation.remote_acceptance` in
 `.agent-loop/init.json` (#1724; shape in
 [Remote acceptance](reference/project-aware-init.md#remote-acceptance)). Loop
-reads it as committed at the Contract base, and only a plan with a validation
-policy freezes it into `validation_policy.remote_acceptance`; the Contract
-approval card shows it. Without the opt-in nothing changes: `verify` runs
+reads it as committed at the plan's base commit whenever `verify` needs it, for
+every Contract, with or without a pre-review list; the Contract approval card
+shows it. Plans written by 0.21.35 may still hold a copy in
+`validation_policy.remote_acceptance`; it is kept for their digest and not
+read. Without the opt-in nothing changes: `verify` runs
 locally and an attested remote run (#1602) still needs `--by <named-human>`.
 
 For an opted-in plan, `pipeline run` and `pipeline submit --auto-verify` do not
