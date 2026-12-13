@@ -311,6 +311,10 @@ final readonly class InitWizardCommand
                     'apply' => $apply,
                 ];
             }
+            // Apply the host contract after all owners have appended their proposals.
+            foreach (array_keys($result['changes']) as $index) {
+                $result['changes'][$index]['requires_confirmation'] = true;
+            }
         }
 
         return $result + [
@@ -333,10 +337,14 @@ final readonly class InitWizardCommand
         $configuredPaths = $config['map']['paths'] ?? null;
         $mapPaths = array_values(array_unique([...$map['paths'], ...($map['typescript_paths'] ?? [])]));
         $composerScripts = $evidence['quality']['composer_scripts'];
+        $languagePrompt = 'Which languages should agent-map index?';
+        if (in_array(SourceLanguage::TYPESCRIPT, $map['languages'] ?? [], true) || in_array(SourceLanguage::TYPESCRIPT, $configuredLanguages ?? [], true)) {
+            $languagePrompt .= ' ' . InitRecommendCommand::TYPESCRIPT_TRUST;
+        }
         $packageScripts = $evidence['quality']['package_scripts'] ?? [];
 
         return [
-            $this->question('map.languages', 'project', 'multi_choice', true, 'Which languages should agent-map index?', [
+            $this->question('map.languages', 'project', 'multi_choice', true, $languagePrompt, [
                 'options' => self::MAP_LANGUAGES,
                 'default' => $map['languages'] ?? [SourceLanguage::PHP],
                 'default_source' => $map['languages_source'] ?? 'agent-loop default',
@@ -1158,11 +1166,6 @@ final readonly class InitWizardCommand
                 'then' => 'vendor/bin/agent-loop setup install-assets --agent=<agent>',
                 'requires_confirmation' => true,
             ];
-        }
-
-        foreach ($changes as $index => $change) {
-            // A reported change is a proposal; whoever runs its command must confirm it first.
-            $changes[$index]['requires_confirmation'] = true;
         }
 
         // Always a JSON object, so the versioned contract keeps one type for an empty answer set.

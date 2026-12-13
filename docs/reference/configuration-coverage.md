@@ -85,6 +85,8 @@ The audit found no hard-coded default with a concrete, reported project need for
 
 ## Follow-up slices
 
+The [two-consumer protocol check](../dogfood/2026-12-13-setup-wizard-consumers.md) used scripted choices. Unassisted host discovery remains open.
+
 These are proposals, each to be approved on its own:
 
 1. **Agent-driven wizard check.** Run the existing `--next --answers` protocol through a coding host from a natural-language "configure Agent Loop" request, one question at a time, and record what the host actually did.

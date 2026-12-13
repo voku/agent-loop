@@ -20,6 +20,8 @@ use voku\AgentMap\IO\SourceLanguage;
  */
 final readonly class InitRecommendCommand
 {
+    public const string TYPESCRIPT_TRUST = 'The TypeScript/JavaScript map needs Node.js and the `typescript` npm package, and loading the project\'s own copy executes it (set AGENT_MAP_TYPESCRIPT_PATH to a trusted compiler otherwise).';
+
     private const int MAX_CONFIG_BYTES = 1048576;
 
     public function __construct(private string $rootPath)
@@ -212,7 +214,7 @@ final readonly class InitRecommendCommand
             $report['map']['typescript_paths_source'] = $node['typescript_paths'] === [] ? null : 'directory-presence';
             $mapFragment['languages'] = $node['languages'];
             $report['map']['current_languages'] = $config['map']['languages'] ?? [SourceLanguage::PHP];
-            $report['questions'][] = 'Confirm `map.languages` for .agent-loop/init.json: the TypeScript/JavaScript map needs Node.js and the `typescript` npm package, and loading the project\'s own copy executes it (set AGENT_MAP_TYPESCRIPT_PATH to a trusted compiler otherwise).';
+            $report['questions'][] = 'Confirm `map.languages` for .agent-loop/init.json: ' . lcfirst(self::TYPESCRIPT_TRUST);
         }
         if ($mapFragment !== []) {
             $report['map']['init_config'] = ['map' => $mapFragment];
