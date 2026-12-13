@@ -1,5 +1,7 @@
 ## [Unreleased]
 
+## [0.21.37] - 2026-12-13
+
 ### Added
 
 - Workflow reports show accepted remote verification separately from validation reuse, including the candidate, Actions run and coverage evidence. Offline approval cards show the proposed CI coverage (#1724).
