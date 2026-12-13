@@ -36,9 +36,9 @@ final readonly class RemoteVerificationReport
         }
         $run = (new GovernedRunStore($this->rootPath))->findForContract($contract);
         $plan = (new ExecutionPlanStore($this->rootPath))->load($task);
-        if ($run === null || !$plan->isBoundToRun($run) || $state->runId !== $run->runId
+        if ($run === null || !$plan->isBoundToRun($run) || $state->taskId !== $task || $state->runId !== $run->runId
             || $state->contractRevision !== $plan->contractRevision || $state->executionPlanDigest !== $plan->digest()) {
-            return [];
+            throw new RuntimeException('STALE_EVIDENCE: inconsistent execution binding.');
         }
         foreach (array_reverse($state->history) as $accepted) {
             $result = $accepted->result;
@@ -76,7 +76,7 @@ final readonly class RemoteVerificationReport
     {
         $run = $record['remote_run'];
         $url = GitHubActionsRunSource::parseUrl($run['url']);
-        if ($url['repository'] !== $run['repository'] || $url['run_id'] !== $run['run_id']
+        if (strcasecmp($url['repository'], $run['repository']) !== 0 || $url['run_id'] !== $run['run_id']
             || ($url['attempt'] !== null && $url['attempt'] !== $run['run_attempt'])
             || ($record['attested_by'] !== null && $run['conclusion'] !== 'success') || $run['status'] !== 'completed') {
             throw new RuntimeException('Inconsistent remote run identity.');

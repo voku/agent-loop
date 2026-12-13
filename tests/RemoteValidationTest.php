@@ -100,6 +100,14 @@ final class RemoteValidationTest extends TestCase
         self::assertSame([$this->command], $record['commands']);
         self::assertSame('lars', $record['attested_by']);
         self::assertStringContainsString('did not observe which commands ran', $record['statement']);
+
+        $path = $this->fixture->root . '/.agent-loop/runs/VER-1/execution-state.json';
+        $state = json_decode((string) file_get_contents($path), true, 64, JSON_THROW_ON_ERROR);
+        $state['run_id'] = 'another-run';
+        file_put_contents($path, json_encode($state, JSON_THROW_ON_ERROR));
+        $report = (new WorkflowReportCommand($this->fixture->root))->buildReport('VER-1');
+        self::assertNull($report['remote_verification']);
+        self::assertSame('inconsistent', $report['remote_verification_error']);
     }
 
     public function testATamperedAttestationNoLongerCarriesFinish(): void
@@ -231,7 +239,7 @@ final class RemoteValidationTest extends TestCase
         $this->reachOptedInVerify();
         $commit = $this->candidateCommit();
 
-        [$exit, $result] = $this->pipeline(['remote-validation', 'VER-1', '--run', self::RUN_URL, '--format=json'], $this->source($this->declaredRun($commit, conclusion: 'failure')));
+        [$exit, $result] = $this->pipeline(['remote-validation', 'VER-1', '--run', self::RUN_URL, '--format=json'], $this->source($this->declaredRun($commit, conclusion: 'failure', repository: 'Acme/Widget')));
 
         self::assertSame(0, $exit, json_encode($result, JSON_THROW_ON_ERROR));
         self::assertTrue($this->gateway()->projection('VER-1')->complete());

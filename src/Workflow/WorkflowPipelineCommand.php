@@ -334,6 +334,9 @@ final readonly class WorkflowPipelineCommand
                 // The same owner-checkout observation `pipeline status <task-id>` makes without --workspace.
                 $gateway = new ExecutionGateway($this->rootPath);
                 $observed = $gateway->observeStatusProjection($taskId);
+                if ($observed !== null && $observed[0]->runId !== $runId) {
+                    return [$runId, "unreadable", false, null];
+                }
                 $publication = $observed === null ? null : $gateway->remoteAcceptancePublication($observed[0], $observed[1]);
             }
 
