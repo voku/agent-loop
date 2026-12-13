@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace voku\AgentLoop\Workflow\Explanation;
 
 use voku\AgentLoop\Presentation\HtmlPage;
+use voku\AgentLoop\Presentation\MessageCatalog;
 use voku\AgentLoop\Workflow\WorkflowHumanDecisionTextRenderer;
 use voku\AgentLoop\Presentation\Mermaid\MermaidDiagram;
 use voku\AgentLoop\Presentation\Mermaid\MermaidRendererBundle;
@@ -111,7 +112,7 @@ final readonly class DecisionExplanationHtmlRenderer
         }
         $subject = $binding->pending['card']['subject'] ?? null;
         if (is_array($subject)) {
-            $coverage = WorkflowHumanDecisionTextRenderer::remoteAcceptanceLines($subject, $card->text('language') === 'de');
+            $coverage = WorkflowHumanDecisionTextRenderer::remoteAcceptanceLines($subject, MessageCatalog::forLanguage($card->text('language')));
             if ($coverage !== []) {
                 $html .= '<pre>' . self::e(implode("\n", $coverage)) . '</pre>';
             }
