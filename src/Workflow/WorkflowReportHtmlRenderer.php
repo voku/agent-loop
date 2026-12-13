@@ -108,7 +108,7 @@ final class WorkflowReportHtmlRenderer
 
     /**
      * @param list<string> $headings
-     * @param list<list<mixed>> $rows
+     * @param list<list<string|int|null>> $rows
      */
     private static function table(array $headings, array $rows): string
     {
@@ -128,15 +128,16 @@ final class WorkflowReportHtmlRenderer
         return $html . '</tbody></table></div>';
     }
 
-    private static function details(string $title, mixed $data): string
+    /** @param array<string, mixed> $data */
+    private static function details(string $title, array $data): string
     {
         return '<details><summary>' . self::e($title) . '</summary><pre>'
             . self::e(json_encode($data, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE | JSON_THROW_ON_ERROR))
             . '</pre></details>';
     }
 
-    private static function e(mixed $value): string
+    private static function e(string|int|null $value): string
     {
-        return HtmlPage::escape(is_scalar($value) ? (string) $value : 'unknown');
+        return HtmlPage::escape((string) ($value ?? 'unknown'));
     }
 }
