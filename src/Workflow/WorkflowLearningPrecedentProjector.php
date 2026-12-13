@@ -101,7 +101,7 @@ final readonly class WorkflowLearningPrecedentProjector
                 $text .= '  Root cause in the earlier case: ' . $rootCause . "\n";
             }
             $historical = array_values(array_unique(array_filter(
-                array_map(self::singleLine(...), array_diff($precedent['note_scope'], $precedent['matching_note_scope'])),
+                array_map(self::singleLine(...), array_diff($precedent['note_scope'], $precedent['matching_note_scope'], $precedent['matching_task_files'])),
                 static fn (string $entry): bool => $entry !== '',
             )));
             if ($historical !== []) {

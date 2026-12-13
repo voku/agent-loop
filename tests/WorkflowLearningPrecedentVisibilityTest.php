@@ -143,6 +143,16 @@ final class WorkflowLearningPrecedentVisibilityTest extends TestCase
                     'matching_note_scope' => [],
                 ],
                 [
+                    'note_id' => 'learning-note.b',
+                    'pattern_key' => null,
+                    'title' => 'Compiled before matching_note_scope',
+                    'guidance' => null,
+                    'root_cause' => null,
+                    'matching_task_files' => ['src/Old.php'],
+                    'note_scope' => ['src/Old.php', 'docs/old.md'],
+                    'matching_note_scope' => [],
+                ],
+                [
                     'note_id' => 'learning-note.c',
                     'pattern_key' => null,
                     'title' => "  Two\n  lines  ",
@@ -161,6 +171,8 @@ final class WorkflowLearningPrecedentVisibilityTest extends TestCase
             . "  First line.\n"
             . "\n"
             . "  Second line.\n"
+            . "- Compiled before matching_note_scope [learning-note.b]\n"
+            . "  The earlier case's scope also named (historical evidence, not by themselves required changes): docs/old.md\n"
             . "- Two lines [learning-note.c]\n"
             . "  Root cause in the earlier case: Cause.\n"
             . "  The earlier case's scope also named (historical evidence, not by themselves required changes): src/B .php, src/C.php\n",
