@@ -14,7 +14,7 @@ agent-loop workflow explain TASK-1 --card --format text
 agent-loop workflow explain TASK-1 --card --format json
 ```
 
-Text decisions show a choice tree and the offline command. Plain entry creates no page. Add `--visual` to text entry to print a local HTML link when a decision is required. If a page cannot be generated, follow the normal CLI decision. Use `--card` directly to inspect a pending card without running entry again. It requires a pending card, and cannot be combined with `--template`, `--from` or `--save`.
+Text decisions show a choice tree and the offline command. Plain text entry creates no page. Add `--visual` to text entry to print a local HTML link when a decision is required. If a page cannot be generated, follow the normal CLI decision. Use `--card` directly to inspect a pending card without running entry again. It requires a pending card, and cannot be combined with `--template`, `--from` or `--save`.
 
 The snapshot uses the current goal, scope, planned checks, evidence status and unknowns. It needs no model, server, Node or agent-ui. The page and content-addressed explanation stay under the local workflow state. It preserves any saved agent explanation. Check the current decision before acting on an old page. File links are local to the machine that created them. Review sensitive task data before sharing. The doctor checks the effective presentation settings and offline assets without generating a file.
 
@@ -30,11 +30,27 @@ The project setting `interaction.human_explanations` in `.agent-loop/init.json` 
 
 `--template` prints the current value under `_policy`.
 
-For `ask`, offer the explanation when a human decision is pending in an interactive session; an unattended session skips it. `always` requests one in both cases. `never` skips it unless the developer explicitly requests one. The agent must create the explanation and invoke `workflow explain`: the setting itself does not generate a document or page.
+For `ask`, offer the explanation when a human decision is pending in an interactive session; an unattended session skips it. `always` requests one in both cases. `never` skips it unless the developer explicitly requests one. The JSON handoff below can supply the view directly. Authored analysis still requires an agent.
 
 `interaction.decision_presentation` is a separate preference for the agent-ui Contract approval view. Setting it to `html` does not generate this standalone explanation. The standalone page requires neither agent-ui nor a server.
 
 After upgrading an existing installation, run `agent-loop init install-assets --agent=codex` (substitute your host for `codex`) to refresh the workflow skill and managed instructions. Check that the managed section of `AGENTS.md` directs the agent to `agent-loop-workflow` before presenting a decision. Start a fresh session so the host loads the updated instructions.
+
+## Automatic views for Codex and Claude Code
+
+To generate a view at each pending decision, merge the following into the existing project settings in `.agent-loop/init.json`.
+
+```json
+{"interaction": {"human_explanations": "always"}}
+```
+
+With this setting, the ordinary `enter TASK-1 --format=json` and `finish TASK-1 --format=json` responses include `decision_visual.path` when a card can be rendered. To request just one page under any policy use `enter TASK-1 --format=json --visual`. No browser opens automatically.
+
+- `ready` provides the local path, source (`saved` or `card`), subject and explanation digests and archive status. The host should link the path alongside the question and use the choices from the same response. A matching saved explanation wins over an automatic snapshot. Identical page content reuses the same path.
+- `not_generated` describes the interactive and unattended behavior and gives the explicit card command. With `ask` or `never` the host handoff alone writes no page.
+- `unavailable` means the host should use the inline card. This includes a page whose bytes have changed on disk. A visual failure never authorizes or blocks work.
+
+No decision means no visual handoff. A page may contain commands and private project details. Keep it local, and use the inline card when the developer cannot open the file. Refresh the installed skills for each host (`--agent=codex` or `--agent=claude`) before starting a new session.
 
 ## Steps
 

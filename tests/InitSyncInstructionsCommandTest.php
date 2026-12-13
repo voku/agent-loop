@@ -83,6 +83,22 @@ final class InitSyncInstructionsCommandTest extends TestCase
         self::assertFileDoesNotExist($this->root . '/GEMINI.md');
     }
 
+    public function testBothHostInstallsRoutePendingDecisionsToTheVisual(): void
+    {
+        foreach (['codex', 'claude'] as $host) {
+            ob_start();
+            $exit = (new InitInstallAssetsCommand($this->root))->run(['--agent=' . $host]);
+            $output = (string) ob_get_clean();
+            self::assertSame(0, $exit, $output);
+            foreach (['agent-loop-workflow', 'agent-loop-task-start'] as $skill) {
+                $path = $this->root . '/.' . $host . '/skills/' . $skill . '/SKILL.md';
+                self::assertStringContainsString('decision_visual.path', (string) file_get_contents($path));
+            }
+        }
+        self::assertStringContainsString('decision_visual.path', (string) file_get_contents($this->root . '/AGENTS.md'));
+        self::assertStringContainsString('@AGENTS.md', (string) file_get_contents($this->root . '/CLAUDE.md'));
+    }
+
     public function testInstallAssetsAlsoCreatesTheAlwaysOnRouter(): void
     {
         ob_start();
