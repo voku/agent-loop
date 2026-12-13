@@ -2,7 +2,7 @@
 
 ### Changed
 
-- `learning_precedents` items now carry `matching_note_scope`, the note-scope entries that selected the note, from voku/agent-recall-compiler 0.29.31's `RenderedLearningPrecedent::$matchingNoteScope` (#1716; constraint `^0.29.31`, locked 0.29.31, was 0.29.30). The historical note-scope line now lists `note_scope` minus those entries, so a matched directory such as `src/Workflow`, or a `./`-prefixed entry, is no longer shown as historical, and Loop no longer compares scope entries with task files itself. The release-set block and both candidate workflows' minimum Recall pin move to 0.29.31.
+- `learning_precedents` items now carry `matching_note_scope`, the note-scope entries that selected the note, from voku/agent-recall-compiler 0.29.31's `RenderedLearningPrecedent::$matchingNoteScope` (#1716; constraint `^0.29.31`, locked 0.29.31, was 0.29.30). The historical note-scope line now lists `note_scope` minus those entries (and minus `matching_task_files`, which also covers a Recall bundle compiled before 0.29.31 without the field), so a matched directory such as `src/Workflow`, or a `./`-prefixed entry, is no longer shown as historical, and Loop no longer compares scope entries with task files itself. The release-set block and both candidate workflows' minimum Recall pin move to 0.29.31.
 
 - agent-loop now requires and locks voku/agent-recall-compiler 0.29.30 (`^0.29.30`, was 0.29.29), whose LearningNote scope matching keeps the dot of dot-named paths (#1716). Before, `learning_precedents` reported a matched `.github/workflows/...` file as `github/workflows/...`, so the historical note-scope line could list a file the task itself matched. The release-set block and both candidate workflows' minimum Recall pin move to 0.29.30.
 
