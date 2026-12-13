@@ -186,3 +186,13 @@ File and method searches identify related scopes, including proposals. Use an up
 The minimal bundle omits explanation contents, actors, reasons and prompts. It includes local task and Run identifiers and selected evidence references. Verification checks the payload checksum and basic structure up to 8 MiB. It does not authenticate the producer, verify external evidence, replay a Run or import authority. Keep a trusted reference separately.
 
 Use `agent-loop workflow process-review TASK-1 [--format json]` to count recorded Contract decisions, scope additions, available explanation links and repeated validation stages for the same candidate. Carried approvals are excluded from the decision count. Missing execution history yields unknown counts. Repeated checks may be necessary. The command performs no validation, changes no state and invokes no model.
+
+## Offline Run report
+
+```bash
+agent-loop workflow report TASK-1 --format html > run-report.html
+```
+
+Open the file locally to compare Contract revisions, inspect explanation references, and review retained stage outcomes and validation evidence. Supply `--changed-file path` for each path to compare against scope. The report reads existing records and requires no model or network. It does not certify completion, run validation or replay decisions. Only the current Run has an execution summary.
+
+Durations belong to the latest validation records and may be absent or reused. Summing them would misstate total runtime. The report cannot infer token usage, financial cost, or whether a human read the explanation. Keep this local file private. It can include actor names, commands, paths and detailed explanations. Use the smaller history bundle for a limited export.
