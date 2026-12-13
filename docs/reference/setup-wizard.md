@@ -33,6 +33,7 @@ Every run asks the core questions in this order. The two check questions and `ag
 | 14 | `git_actions.push` | project | `single_choice` (`denied`, `ask`, `permitted`) | always; optional |
 | 15 | `git_actions.pull_request` | project | `single_choice` (`denied`, `ask`, `permitted`) | always; optional |
 | 16 | `git_actions.merge` | project | `single_choice` (`denied`, `ask`, `permitted`) | always; optional |
+| 17 | `prompting.blindspots.tone` | project | `single_choice` (`measured`, `direct`, `unflinching`) | optional, defaults to `measured`. Merge the reviewed tone into `prompting.blindspots` and preserve sibling settings. |
 
 Each question has `default` and `default_source` (the evidence the default comes from), plus `current` and `current_source` (what is in effect now and where it comes from). `allowed_actions` lists the answer actions the question accepts, in the order `keep`, `recommended`, `change`, `skip`: `keep` only with a current value, `recommended` unless the question is required and its default is empty, `change` always, and `skip` only for an optional question. Any other action is refused with the same message as before. The list says which actions exist, not whether a value or the resulting section is valid: a `change` value is still checked, and answers can still fail together (see [Review policy](#review-policy)). The `--next` step's `actions` are the same list with each action's value and effect.
 

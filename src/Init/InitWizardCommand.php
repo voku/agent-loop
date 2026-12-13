@@ -62,6 +62,7 @@ final readonly class InitWizardCommand
         'git_actions.push' => self::GIT_ACTION_CONSEQUENCE,
         'git_actions.pull_request' => self::GIT_ACTION_CONSEQUENCE,
         'git_actions.merge' => self::GIT_ACTION_CONSEQUENCE,
+        'prompting.blindspots.tone' => 'Proposes how bluntly blind-spot reviews present findings. Review the tone change in init.json manually.',
     ];
 
     private const string GIT_ACTION_CONSEQUENCE = 'Proposes this git_actions key for .agent-loop/init.json (manual review); agents read it as guidance. It grants no permission: pipeline commit_authority, approval, CI and merge gates and host rules still win, and host_policy deny rules are unchanged.';
@@ -99,6 +100,7 @@ final readonly class InitWizardCommand
         'git_actions.push',
         'git_actions.pull_request',
         'git_actions.merge',
+        'prompting.blindspots.tone',
     ];
 
     /** How a skipped optional question is recorded in the normalized answers. */
@@ -222,11 +224,21 @@ final readonly class InitWizardCommand
         $interactionSettings = new InitInteractionSettings($this->rootPath);
         $interaction = $interactionSettings->inspect($config);
         $gitActions = GitActionPolicy::fromConfig($config);
+        $toneInvalid = $configUnreadable || array_filter($config['warnings'], static fn (string $warning): bool => str_starts_with($warning, '[WARN] setup config: prompting.blindspots') || $warning === '[WARN] setup config: prompting must be an object') !== [];
+        $toneStored = $this->storedPromptingValue('blindspots', 'tone');
+        $toneQuestion = $this->question('prompting.blindspots.tone', 'project', 'single_choice', false, 'How should blind-spot reviews phrase criticism?', [
+            'options' => InitConfigLoader::BLINDSPOT_TONES,
+            'default' => InitConfigLoader::BLINDSPOT_TONES[0],
+            'default_source' => 'agent-loop default',
+            'current' => $toneInvalid ? null : $config['prompting']['blindspots']['tone'],
+            'current_source' => $toneInvalid ? 'invalid_config' : ($toneStored === null ? 'agent-loop default' : ProjectLayout::CONFIG_RELATIVE),
+        ]);
         $allQuestions = [
             ...$this->questions($evidence, $config, $configUnreadable, $preference, $defaultLanguage),
             ...$this->reviewQuestions($reviewPolicy['working_tree'], $reviewPolicy['committed']),
             ...$interaction['questions'],
             ...$this->gitActionQuestions($gitActions, $config['warnings']),
+            $toneQuestion,
         ];
         foreach ($allQuestions as $order => $question) {
             $question = ['order' => $order + 1, ...$question];
@@ -262,6 +274,19 @@ final readonly class InitWizardCommand
             }
             array_push($result['changes'], ...$interactionSettings->changes($normalized, $interaction, $explicit));
             array_push($result['changes'], ...$this->gitActionChanges($normalized, $gitActions, $explicit));
+            $id = 'prompting.blindspots.tone';
+            $tone = $normalized[$id] ?? null;
+            if (is_string($tone) && ($tone !== $toneQuestion['current'] || (isset($explicit[$id]) && self::defaultSourced($toneQuestion)))) {
+                $result['changes'][] = [
+                    'id' => $id,
+                    'target' => ProjectLayout::CONFIG_RELATIVE,
+                    'pointer' => '/prompting/blindspots/tone',
+                    'before' => $toneQuestion['current'] ?? $toneStored,
+                    'before_source' => $toneQuestion['current_source'],
+                    'after' => $tone,
+                    'apply' => ['status' => 'manual_review', 'fragment' => ['prompting' => ['blindspots' => ['tone' => $tone]]]],
+                ];
+            }
         }
 
         return $result + [
@@ -312,7 +337,7 @@ final readonly class InitWizardCommand
                 // prompting.language still leaves the default in force (#1632).
                 'current_source' => match (true) {
                     $configUnreadable || $languageWarning => 'invalid_config',
-                    $this->storedPromptingLanguage() === null => 'agent-loop default',
+                    $this->storedPromptingValue('language') === null => 'agent-loop default',
                     default => $evidence['prompting']['source'],
                 },
             ]),
@@ -1058,7 +1083,7 @@ final readonly class InitWizardCommand
                 'id' => 'prompting.language',
                 'target' => '.agent-loop/init.json',
                 'pointer' => '/prompting/language',
-                'before' => $languageInvalid ? $this->storedPromptingLanguage() : $byId['prompting.language']['current'],
+                'before' => $languageInvalid ? $this->storedPromptingValue('language') : $byId['prompting.language']['current'],
                 'before_source' => $byId['prompting.language']['current_source'],
                 'after' => $answers['prompting.language'],
                 // setup apply refuses a language change while init.json has warnings, and the
@@ -1184,15 +1209,18 @@ final readonly class InitWizardCommand
     }
 
     /**
-     * The prompting.language value init.json stores, for the repair's `before`: a string as stored,
+     * The prompting value init.json stores, for the repair's `before`: a string as stored,
      * any other value as its JSON, and null when it is absent or the file cannot be read.
      */
-    private function storedPromptingLanguage(): ?string
+    private function storedPromptingValue(string ...$keys): ?string
     {
         $path = (new ProjectLayout($this->rootPath))->configPath();
         $contents = is_file($path) ? file_get_contents($path) : false;
         $decoded = is_string($contents) ? json_decode($contents, true) : null;
-        $stored = is_array($decoded) && is_array($decoded['prompting'] ?? null) ? $decoded['prompting']['language'] ?? null : null;
+        $stored = $decoded['prompting'] ?? null;
+        foreach ($keys as $key) {
+            $stored = is_array($stored) ? $stored[$key] ?? null : null;
+        }
         if ($stored === null || is_string($stored)) {
             return $stored;
         }

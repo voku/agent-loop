@@ -37,6 +37,8 @@ use voku\AgentLoop\PathResolver;
  */
 final readonly class InitConfigLoader
 {
+    public const array BLINDSPOT_TONES = ['measured', 'direct', 'unflinching'];
+
     /** The longest host_policy.reason kept; longer reasons are cut with a marker. */
     private const int MAX_REASON_LENGTH = 300;
 
@@ -167,7 +169,7 @@ final readonly class InitConfigLoader
             'contract' => ['focused_test_paths' => [], 'validation' => ['prepare' => [], 'checks' => []]],
             'prompting' => [
                 'language' => 'en',
-                'blindspots' => ['tone' => 'measured'],
+                'blindspots' => ['tone' => self::BLINDSPOT_TONES[0]],
             ],
             'interaction' => [
                 'human_explanations' => HumanExplanationPolicy::ASK->value,
@@ -370,7 +372,7 @@ final readonly class InitConfigLoader
                         $result['warnings'][] = '[WARN] setup config: prompting.blindspots must be an object';
                     } else {
                         $blindspots = $prompting['blindspots'];
-                        foreach (['tone' => ['measured', 'direct', 'unflinching']] as $key => $allowed) {
+                        foreach (['tone' => self::BLINDSPOT_TONES] as $key => $allowed) {
                             if (!property_exists($blindspotsShape, $key)) {
                                 continue;
                             }
