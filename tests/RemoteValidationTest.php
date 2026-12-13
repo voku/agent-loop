@@ -21,6 +21,7 @@ use voku\AgentLoop\Tests\Support\VerifyStageRunFixture;
 use voku\AgentLoop\Workflow\HostFrontDoorCommand;
 use voku\AgentLoop\Workflow\ImplementationSnapshot;
 use voku\AgentLoop\Workflow\TaskContractStore;
+use voku\AgentLoop\Workflow\WorkflowReportCommand;
 use voku\AgentLoop\Workflow\WorkflowApproveCommand;
 use voku\AgentLoop\Workflow\WorkflowExecutionProfileCommand;
 use voku\AgentLoop\Workflow\WorkflowPipelineCommand;
@@ -263,6 +264,13 @@ final class RemoteValidationTest extends TestCase
         self::assertSame(ValidationStatus::PASSED, $evidence->status);
         self::assertSame(WorkflowValidationRunner::RECORDED_BY_REUSED, $evidence->recordedBy);
         self::assertStringContainsString('Contract-approved remote acceptance coverage maps to this command', (string) $evidence->note);
+
+        // The report names the run the pass came from instead of only "reused".
+        $validation = (new WorkflowReportCommand($this->fixture->root))->buildReport('VER-1')['validation'];
+        self::assertIsArray($validation);
+        self::assertSame([$this->command], array_column($validation, 'command'));
+        self::assertTrue($validation[0]['reused']);
+        self::assertStringContainsString(self::RUN_URL, (string) $validation[0]['note']);
     }
 
     /**
