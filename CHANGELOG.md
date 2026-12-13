@@ -1,13 +1,17 @@
 ## [Unreleased]
 
+## [0.21.39] - 2026-12-13
+
 ### Fixed
 
 - Setup manages skills only inside the project. Point host overrides at a local skills directory before installing or updating. External copies remain untouched (#1440).
+- On checkout or merge, the map Git hook reads a declared `map.phpstan_config` path with host PHP when it is an ordinary file inside the checkout, so an unrelated checkout no longer starts Docker just to check whether that path changed (#1537, #1766). Links and unavailable host PHP fall back to the configured runtime, which still runs the refresh itself.
+- The setup wizard keeps an explicitly entered review budget: entering 3 for `review.attention_every_changes_required` on a project without a budget now proposes pinning it, while accepting the recommendation still leaves it unset (#1776).
 
 ### Changed
 
 - The packaged agent-ui image (`docker/agent-ui`) now requires voku/agent-ui `^0.25.0` (was `^0.23.0`), so its lock carries voku/agent-learning 0.26.1 and the voku/agent-learning#249 guidance in the `agent-learning-note` skill. agent-ui 0.23.0 capped agent-learning at `^0.25.0`. The lock also moves agent-loop 0.21.17 → 0.21.38, agent-recall-compiler 0.29.23 → 0.29.32, agent-map 0.26.5 → 0.26.8, agent-kanban 0.5.0 → 0.5.5, agent-edit 0.8.3 → 0.8.6 and five libraries (fidry/cpu-core-counter, phpstan/phpdoc-parser, symfony/polyfill-intl-grapheme, symfony/polyfill-mbstring, webmozart/assert). The Dockerfile and entrypoint are unchanged.
-- agent-loop locks voku/agent-learning 0.26.1 (was 0.26.0; the `^0.26.0` constraint is unchanged). Its `agent-learning-note` skill now checks whether a root cause can be removed before writing a note, and proposes retiring guidance once its cause is verified obsolete (voku/agent-learning#249).
+- agent-loop locks voku/agent-learning 0.26.1 (was 0.26.0; the `^0.26.0` constraint is unchanged). Its `agent-learning-note` skill now tells agents to check whether a root cause can be removed before writing a note, and to propose retiring guidance once its cause is verified obsolete (voku/agent-learning#249).
 - The two Recall candidate dogfood workflows (`acceptance-criteria-candidate.yml`, `prompt-primitives-candidate.yml`) derive the minimum voku/agent-recall-compiler release from the `^X.Y.Z` constraint in `composer.json` instead of a hard-coded `ref:`, and prove the checked-out commit against `target_sha` in Recall's release marker `.release/<version>.json` on its `main` instead of a hard-coded SHA (#1764). A Recall bump no longer edits the workflows. `AgentFacingPathGuidanceTest` checks the derivation; `ReleasePinConsistencyTest` no longer expects a literal Recall pin.
 - `docs/architecture/supported-release-set.md` links to `composer.json` for the current `voku/agent-*` constraints and the `dev-main` branch alias instead of copying them, and `tests/Ci/SupportedReleaseSetDocTest.php`, which only kept that copy equal to `composer.json`, is removed (#1764). A dependency bump no longer edits the doc. The exercised release sets stay as recorded.
 
