@@ -12,6 +12,7 @@ namespace voku\AgentLoop\Init;
  * outdated ones from here. Source provenance is not consumer ownership, and consumer ownership is not mutation
  * authority (#1431, #1440).
  *
+ * Skill writes require a project-local root, even for first installation (#1440). For other assets:
  * Only a root whose canonical path lies inside the canonical project root is demonstrably project-local; there the
  * sync commands keep their existing behaviour. Every other root, including one whose path cannot be resolved, has
  * unestablished ownership: a vacant target may be installed, an identical one is left alone, and everything else
@@ -45,6 +46,18 @@ final readonly class ManagedTargetOwnership
             rtrim($targetRoot, '/'),
             $project !== null && $target !== null && ($target === $project || str_starts_with($target, rtrim($project, '/') . '/')),
         );
+    }
+
+    /** @return non-empty-string|null */
+    public static function skillWriteRefusal(string $projectRoot, string $targetRoot): ?string
+    {
+        $manifest = rtrim($targetRoot, '/') . '/' . InitSyncManifest::fileName();
+        if (self::of($projectRoot, $targetRoot)->projectLocal && !is_link($manifest)) {
+            return null;
+        }
+
+        return 'Managed skills require a project-local directory and a regular manifest. Refusing ' . InitConfigLoader::oneLine($targetRoot)
+            . '. Set the host skills directory inside this checkout (for example CODEX_SKILLS_DIR="$PWD/.codex/skills" for Codex).';
     }
 
     /** Why this root's entries are only ever added or left alone. */
@@ -148,7 +161,7 @@ final readonly class ManagedTargetOwnership
         $current = self::withDriveRoot(rtrim($path, '/'));
         while ($current !== '' && !file_exists($current)) {
             $segment = basename($current);
-            if ($segment === '..') {
+            if (is_link($current) || $segment === '..') {
                 return null;
             }
             if ($segment !== '.') {

@@ -24,6 +24,11 @@ final readonly class ManagedAssetPlanner
 
         foreach ($this->relevant($projections, $agent, $withHooks) as $projection) {
             $target = $projection->target;
+            $refusal = $this->skillRefusal($target);
+            if ($refusal !== null) {
+                $blocked[] = $refusal;
+                continue;
+            }
             $expectation = $target->expectation;
             if (!$expectation->isKnown()) {
                 $blocked[] = new ManagedAssetOperation(
@@ -100,6 +105,11 @@ final readonly class ManagedAssetPlanner
 
         foreach ($this->relevant($projections, $agent, $withHooks) as $projection) {
             $target = $projection->target;
+            $refusal = $this->skillRefusal($target);
+            if ($refusal !== null) {
+                $blocked[] = $refusal;
+                continue;
+            }
             if ($projection->manifestState !== ManagedAssetDriftProjection::MANIFEST_PRESENT) {
                 $blocked[] = new ManagedAssetOperation(
                     ManagedAssetOperationKind::BLOCKED,
@@ -170,6 +180,23 @@ final readonly class ManagedAssetPlanner
             RepositorySetupStateToken::fromDriftProjections($projections),
             $operations,
             $blocked,
+        );
+    }
+
+    private function skillRefusal(ManagedAssetTarget $target): ?ManagedAssetOperation
+    {
+        if ($target->kind !== ManagedAssetKind::SKILLS || $this->projectRoot === null) {
+            return null;
+        }
+        $reason = ManagedTargetOwnership::skillWriteRefusal($this->projectRoot, $target->targetRoot);
+
+        return $reason === null ? null : new ManagedAssetOperation(
+            ManagedAssetOperationKind::BLOCKED,
+            $target->host,
+            $target->kind,
+            $target->label,
+            $target->targetRoot,
+            $reason,
         );
     }
 

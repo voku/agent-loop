@@ -1,5 +1,9 @@
 ## [Unreleased]
 
+### Fixed
+
+- Setup manages skills only inside the project. Point host overrides at a local skills directory before installing or updating. External copies remain untouched (#1440).
+
 ### Changed
 
 - agent-loop locks voku/agent-learning 0.26.1 (was 0.26.0; the `^0.26.0` constraint is unchanged). Its `agent-learning-note` skill now checks whether a root cause can be removed before writing a note, and proposes retiring guidance once its cause is verified obsolete (voku/agent-learning#249).
