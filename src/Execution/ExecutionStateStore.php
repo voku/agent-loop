@@ -571,6 +571,28 @@ final readonly class ExecutionStateStore
         }
     }
 
+    /**
+     * Serialize the successful receipt write with stages that can raise Attention (#1483).
+     *
+     * @template T
+     * @param \Closure(): T $write
+     * @return T
+     */
+    public function withNoPendingAttention(string $taskId, string $runId, \Closure $write): mixed
+    {
+        $lock = $this->acquireLock($taskId);
+        try {
+            $state = $this->find($taskId);
+            if ($state !== null && $state->runId === $runId && $state->attention !== null) {
+                throw new RuntimeException('Successful verification receipt refused: pending Attention ' . $state->attention->id . '.');
+            }
+
+            return $write();
+        } finally {
+            $this->releaseLock($lock);
+        }
+    }
+
     public function find(string $taskId): ?ExecutionState
     {
         $path = $this->path($taskId);

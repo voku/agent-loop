@@ -8,6 +8,7 @@ use DateTimeImmutable;
 use DateTimeInterface;
 use JsonException;
 use RuntimeException;
+use voku\AgentLoop\Execution\ExecutionStateStore;
 use voku\AgentLoop\ProjectLayout;
 use voku\AgentLoop\Workflow\TaskContract;
 use voku\AgentLoop\Workflow\TaskValidity;
@@ -68,6 +69,24 @@ final class RunVerificationReceiptStore
             throw new RuntimeException('Verification receipt obligations do not exactly match Contract validation order.');
         }
 
+        $record = fn (): RunVerificationReceipt => $this->persist($run, $contract, $session, $implementationSnapshot, $verdict, $obligations);
+
+        return $verdict === 'unsatisfied'
+            ? $record()
+            : (new ExecutionStateStore($this->rootPath))->withNoPendingAttention($run->taskId, $run->runId, $record);
+    }
+
+    /**
+     * @param list<array{command: string, status: string, exit_code: int|null, executed_at: string|null, recorded_by: string|null, duration_ms: int|null}> $obligations
+     */
+    private function persist(
+        GovernedRun $run,
+        TaskContract $contract,
+        Session $session,
+        string $implementationSnapshot,
+        string $verdict,
+        array $obligations,
+    ): RunVerificationReceipt {
         $supersedes = [];
         $existing = $this->find($run->taskId);
         if ($existing !== null) {

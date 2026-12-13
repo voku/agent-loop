@@ -208,6 +208,44 @@ final class CarriedRunContinuationTest extends TestCase
         self::assertContains('tests/FooTest.php', $pending->scope);
     }
 
+    public function testPendingAttentionForbidsSuccessfulReceiptsEvenThroughTheWriter(): void
+    {
+        $run = $this->enteredAtBuild();
+        $this->pendingBuildAttention();
+        $contract = (new TaskContractStore($this->root))->load(self::TASK);
+        $receipts = new RunVerificationReceiptStore($this->root);
+        $sessions = new SessionStore();
+        $session = $sessions->load($this->sessionsRoot(), $run->sessionId);
+        $snapshot = ImplementationSnapshot::capture($this->root, $contract)->digest;
+        $passed = [['command' => 'php -l src/Foo.php', 'status' => 'passed', 'exit_code' => 0, 'executed_at' => '2026-11-29T09:00:00+00:00', 'recorded_by' => 'fixture', 'duration_ms' => 10]];
+        foreach (['satisfied', 'accepted_risk'] as $verdict) {
+            try {
+                $receipts->record($run, $contract, $session, $snapshot, $verdict, $passed);
+            } catch (RuntimeException $exception) {
+                self::assertStringContainsString('pending Attention', $exception->getMessage());
+                self::assertNull($receipts->find(self::TASK));
+
+                continue;
+            }
+            self::fail('Wrote ' . $verdict . ' with unresolved Attention.');
+        }
+        self::assertSame(SessionStatus::ACTIVE, $sessions->load($this->sessionsRoot(), $run->sessionId)->status);
+    }
+
+    public function testAlternateFinishOptionsCannotConcludeWithPendingAttention(): void
+    {
+        $run = $this->enteredAtBuild();
+        $this->pendingBuildAttention();
+        foreach ([['--finding', 'F-1483', '--by', 'lars'], ['--follow-up-ref', 'GH-1483', '--by', 'lars'], ['--revalidate']] as $options) {
+            [$exit, $output] = $this->frontDoor('finish', [self::TASK, '--format=json', ...$options]);
+            self::assertSame(2, $exit, $output);
+            self::assertSame('decision_required', $this->decode($output)['next_action_kind'], $output);
+            self::assertNotNull((new ExecutionGateway($this->root))->observePendingAttention(self::TASK));
+            self::assertNull((new RunVerificationReceiptStore($this->root))->find(self::TASK));
+            self::assertSame(SessionStatus::ACTIVE, (new SessionStore())->load($this->sessionsRoot(), $run->sessionId)->status);
+        }
+    }
+
     /**
      * #1482: a pending execution Attention leaves an open Run in policy state incomplete, yet it is a human decision,
      * so enter and finish exit 2 in JSON and text alike. A finish whose explicit option is refused while the decision
