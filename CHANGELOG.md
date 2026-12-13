@@ -2,6 +2,7 @@
 
 ### Changed
 
+- agent-loop locks voku/agent-learning 0.26.1 (was 0.26.0; the `^0.26.0` constraint is unchanged). Its `agent-learning-note` skill now checks whether a root cause can be removed before writing a note, and proposes retiring guidance once its cause is verified obsolete (voku/agent-learning#249).
 - The two Recall candidate dogfood workflows (`acceptance-criteria-candidate.yml`, `prompt-primitives-candidate.yml`) derive the minimum voku/agent-recall-compiler release from the `^X.Y.Z` constraint in `composer.json` instead of a hard-coded `ref:`, and prove the checked-out commit against `target_sha` in Recall's release marker `.release/<version>.json` on its `main` instead of a hard-coded SHA (#1764). A Recall bump no longer edits the workflows. `AgentFacingPathGuidanceTest` checks the derivation; `ReleasePinConsistencyTest` no longer expects a literal Recall pin.
 - `docs/architecture/supported-release-set.md` links to `composer.json` for the current `voku/agent-*` constraints and the `dev-main` branch alias instead of copying them, and `tests/Ci/SupportedReleaseSetDocTest.php`, which only kept that copy equal to `composer.json`, is removed (#1764). A dependency bump no longer edits the doc. The exercised release sets stay as recorded.
 
