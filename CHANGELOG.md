@@ -7,6 +7,7 @@
 ### Changed
 
 - `WorkflowPresentationLanguage::rendered()` is the language a catalog exists for, else English; `isGerman()` is replaced by `catalog()`. `WorkflowHumanDecisionTextRenderer::renderCard()`, `renderDecision()` and `remoteAcceptanceLines()` take a `MessageCatalog` instead of a German flag, and `DecisionExplanation::isGerman()` is removed. None of these was a documented host API.
+- The `agent-loop-learning-boundary` skill now says that the `note_scope` and `matching_note_scope` of a LearningNote listed in `learning_maintenance` are review context: the withheld note is not active guidance, and its scope entries are not changes the task must make (#1716). The `agent-loop-workflow` skill already says this for `learning_precedents`. Existing installations pick it up with `init install-assets`.
 
 ## [0.21.37] - 2026-12-13
 
