@@ -137,6 +137,12 @@ final class WorkflowReportCommandTest extends TestCase
         self::assertSame(2, $report['validation'][0]['contract_revision']);
         self::assertArrayNotHasKey('work_brief_revision', $report['validation'][0]);
         self::assertSame('candidate', $report['contract']['status']);
+        $html = $this->runReport(['ABC-123', '--format', 'html']);
+        self::assertSame(0, $html['exit']);
+        self::assertStringContainsString('stale', $html['output']);
+        self::assertStringContainsString('Changed field', $html['output']);
+        self::assertStringContainsString('Do not add a memory layer.', $html['output']);
+        self::assertStringNotContainsString('10 ms', $html['output']);
     }
 
     public function testContractRemainsInspectableWithoutSessionWorkingMemory(): void
@@ -177,6 +183,32 @@ final class WorkflowReportCommandTest extends TestCase
             unlink($recallRoot . '/ABC-123');
             rmdir($outside);
         }
+    }
+
+    public function testOfflineReportIncludesOnlyRecordedDurationsAndDoesNotMutateState(): void
+    {
+        $this->writeApprovedContract();
+        $this->writeValidation(1, 'vendor/bin/phpunit tests/FooTest.php', ValidationStatus::PASSED, 0);
+        $before = $this->files();
+        $result = $this->runReport(['ABC-123', '--format', 'html', '--changed-file', 'src/Foo.php']);
+        self::assertSame(0, $result['exit']);
+        self::assertSame($before, $this->files());
+        foreach (['Content-Security-Policy', '10 ms', 'unknown', 'r1 · approved', 'unverified', 'src/Foo.php', 'Process observations', 'token usage and cost are unknown'] as $fragment) {
+            self::assertStringContainsString($fragment, $result['output']);
+        }
+        self::assertStringNotContainsString('<script', $result['output']);
+        self::assertStringNotContainsString('workflow approve', $result['output']);
+    }
+
+    public function testReportEscapesContractTextAndHandlesMissingHistory(): void
+    {
+        $args = ['ABC-123', '--format', 'html'];
+        self::assertStringContainsString('History unavailable.', $this->runReport($args)['output']);
+        (new TaskContractStore($this->root))->create('ABC-123', 'Check <img src=x>', ['src'], [], ['php -v'], 'planner');
+        $report = $this->runReport($args);
+        self::assertSame(0, $report['exit']);
+        self::assertStringNotContainsString('<img src=x>', $report['output']);
+        self::assertStringContainsString('&lt;img src=x&gt;', $report['output']);
     }
 
     public function testInvalidInputDoesNotWriteArtifacts(): void

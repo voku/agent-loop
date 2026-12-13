@@ -9,6 +9,7 @@ use PHPUnit\Framework\Attributes\Group;
 use PHPUnit\Framework\TestCase;
 use RuntimeException;
 use voku\AgentLoop\Execution\ExecutionGateway;
+use voku\AgentLoop\Execution\ExecutionPlanStore;
 use voku\AgentLoop\Execution\GitHubActionsRunSource;
 use voku\AgentLoop\Execution\RemoteValidationRun;
 use voku\AgentLoop\Execution\RemoteValidationRunSource;
@@ -213,7 +214,7 @@ final class RemoteValidationTest extends TestCase
     }
 
     /**
-     * #1724: verify of a plan that froze remote acceptance takes a trusted CI run on the approved coverage without --by.
+     * #1724: verify of a plan whose base declares remote acceptance takes a trusted CI run on the approved coverage without --by.
      * Nothing runs locally, and finish reuses the pass in the owner checkout and in a worktree holding the same candidate.
      */
     public function testADeclaredCoveragePassCarriesVerifyAndFinishWithoutAHuman(): void
@@ -262,6 +263,39 @@ final class RemoteValidationTest extends TestCase
         self::assertSame(ValidationStatus::PASSED, $evidence->status);
         self::assertSame(WorkflowValidationRunner::RECORDED_BY_REUSED, $evidence->recordedBy);
         self::assertStringContainsString('Contract-approved remote acceptance coverage maps to this command', (string) $evidence->note);
+    }
+
+    /**
+     * #1724: remote acceptance does not depend on a pre-review list. Candidate validation then runs the acceptance list
+     * here, as before; verify and finish take the CI run instead.
+     */
+    public function testADeclaredCoverageWithoutAPreReviewListCarriesVerifyAndFinish(): void
+    {
+        $marker = sys_get_temp_dir() . '/agent-loop-remote-acceptance-ran-' . bin2hex(random_bytes(5));
+        $this->command = 'php -r ' . escapeshellarg("file_put_contents('" . $marker . "', 'x', FILE_APPEND);");
+        try {
+            $base = $this->enterOptedIn(preReview: false);
+            self::assertNull((new ExecutionPlanStore($this->fixture->root))->load('VER-1')->validationPolicy);
+            ExecutionVerifyCandidateValidationTest::reachPolicyVerify($this->fixture, $base, self::VALID);
+            self::assertSame('x', (string) file_get_contents($marker), 'candidate validation ran the list once');
+
+            [$exit, $run] = $this->pipeline(['run', 'VER-1', '--format=json']);
+            self::assertSame(0, $exit, json_encode($run, JSON_THROW_ON_ERROR));
+            self::assertSame('verify', $run['current_stage'] ?? null);
+            self::assertSame('publish_candidate_only', $run['commit_authority']['status'] ?? null);
+
+            [$exit, $result] = $this->pipeline(['remote-validation', 'VER-1', '--run', self::RUN_URL, '--format=json'], $this->source($this->declaredRun($this->candidateCommit())));
+            self::assertSame(0, $exit, json_encode($result, JSON_THROW_ON_ERROR));
+            self::assertTrue($this->gateway()->projection('VER-1')->complete());
+            $reused = $this->gateway()->finishReusableValidation('VER-1', $this->command);
+            self::assertIsArray($reused, is_string($reused) ? $reused : '');
+            self::assertSame(['url' => self::RUN_URL, 'attested_by' => null], $reused['remote'] ?? null);
+            self::assertSame('x', (string) file_get_contents($marker), 'neither verify nor finish ran the list here');
+        } finally {
+            if (is_file($marker)) {
+                unlink($marker);
+            }
+        }
     }
 
     /** #1724: every run that is not trusted evidence of exactly this candidate is refused and writes nothing. */
@@ -468,24 +502,24 @@ final class RemoteValidationTest extends TestCase
      * @param list<string> $extraScope
      * @param array<string, mixed>|null $coverage
      */
-    private function enterOptedIn(array $extraScope = [], ?array $coverage = null): string
+    private function enterOptedIn(array $extraScope = [], ?array $coverage = null, bool $preReview = true): string
     {
-        [$exits, $output, $base] = $this->tryEnterOptedIn($extraScope, $coverage);
+        [$exits, $output, $base] = $this->tryEnterOptedIn($extraScope, $coverage, $preReview);
         self::assertSame([0, 0, 0, 0], $exits, $output);
 
         return $base;
     }
 
     /**
-     * Commits the trusted workflow and `contract.validation.remote_acceptance`, then plans (with a pre-review list, so
-     * the plan freezes a validation policy), approves and enters VER-1 the way ExecutionVerifyCandidateValidationTest
-     * does, with `$extraScope` added to the Contract scope.
+     * Commits the trusted workflow and `contract.validation.remote_acceptance`, then plans (with a pre-review list unless
+     * `$preReview` is false), approves and enters VER-1 the way ExecutionVerifyCandidateValidationTest does, with
+     * `$extraScope` added to the Contract scope.
      *
      * @param list<string> $extraScope
      * @param array<string, mixed>|null $coverage
      * @return array{list<int>, string, string}
      */
-    private function tryEnterOptedIn(array $extraScope = [], ?array $coverage = null): array
+    private function tryEnterOptedIn(array $extraScope = [], ?array $coverage = null, bool $preReview = true): array
     {
         $root = $this->fixture->root;
         mkdir($root . '/.github/workflows', 0o775, true);
@@ -509,7 +543,7 @@ final class RemoteValidationTest extends TestCase
             $exits = [
                 (new WorkflowPlanCommand($root))->run([
                     'VER-1', '--by', 'planner', '--file', 'src/Foo.php', '--goal', 'Change Foo.', '--validation', $this->command,
-                    '--pre-review-validation', 'php -l src/Foo.php', '--base-commit', $base,
+                    ...($preReview ? ['--pre-review-validation', 'php -l src/Foo.php'] : []), '--base-commit', $base,
                     ...array_merge(...array_map(static fn (string $path): array => ['--file', $path], $extraScope)),
                 ]),
                 (new WorkflowApproveCommand($root))->run(['VER-1', '--revision', '1', '--by', 'approver']),

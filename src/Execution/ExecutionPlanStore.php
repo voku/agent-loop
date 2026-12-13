@@ -19,6 +19,7 @@ use voku\AgentLoop\Workflow\TaskContract;
 use voku\AgentLoop\Workflow\TaskContractStore;
 
 /**
+ * @phpstan-import-type RemoteAcceptance from ExecutionPlan
  * @phpstan-import-type ValidationPolicy from ExecutionPlan
  * @phpstan-import-type Workspace from ExecutionPlan
  */
@@ -126,13 +127,14 @@ final readonly class ExecutionPlanStore
     /**
      * Frozen only for a Contract with a pre-review list (#1518), so a later Contract edit cannot change what the plan
      * runs or requires. Without one the plan reads the Contract's validation as before and its payload is unchanged.
-     * Such a policy also freezes `contract.validation.remote_acceptance` as committed at `$baseCommit` (#1724), when the
-     * project declares it; an invalid declaration refuses the plan.
+     * An invalid `contract.validation.remote_acceptance` at `$baseCommit` refuses the plan here, for every Contract; the
+     * plan stores no copy of it, since remoteAcceptance() reads it from that commit (#1724).
      *
      * @return ValidationPolicy|null
      */
     private function validationPolicy(TaskContract $contract, ?string $baseCommit): ?array
     {
+        $this->remoteAcceptanceAt($baseCommit, $contract->validation);
         $preReview = $contract->preReviewValidation;
         if ($preReview === []) {
             return null;
@@ -142,9 +144,30 @@ final readonly class ExecutionPlanStore
             throw new RuntimeException('A Contract with pre-review validation requires acceptance validation commands; no execution plan was written.');
         }
 
-        $remote = (new InitContractSettings($this->rootPath))->committedRemoteAcceptance($baseCommit, $acceptance);
+        return ['pre_review' => $preReview, 'acceptance' => $acceptance];
+    }
 
-        return ['pre_review' => $preReview, 'acceptance' => $acceptance] + ($remote === null ? [] : ['remote_acceptance' => $remote]);
+    /**
+     * The CI coverage that may stand in for `$plan`'s verify (#1724), or null: verify then runs the acceptance list
+     * locally. The single source is `contract.validation.remote_acceptance` in `.agent-loop/init.json` as committed at
+     * the plan's base commit, which no later edit can change; a pre-review list is not needed. A plan written before
+     * this read keeps its own copy in `validation_policy` only for its bytes and digest; it is the same declaration.
+     *
+     * @return RemoteAcceptance|null
+     */
+    public function remoteAcceptance(ExecutionPlan $plan): ?array
+    {
+        return $this->remoteAcceptanceAt($plan->baseCommit, $plan->requiredValidation('verify', (new TaskContractStore($this->rootPath))->load($plan->taskId)->validation));
+    }
+
+    /**
+     * @param list<string> $acceptance
+     *
+     * @return RemoteAcceptance|null
+     */
+    private function remoteAcceptanceAt(?string $baseCommit, array $acceptance): ?array
+    {
+        return $acceptance === [] ? null : (new InitContractSettings($this->rootPath))->committedRemoteAcceptance($baseCommit, $acceptance);
     }
 
     /**

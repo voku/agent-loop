@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace voku\AgentLoop\Workflow;
 
 use voku\AgentLoop\Init\InitReviewPolicySettings;
+use voku\AgentLoop\Workflow\Explanation\WorkflowExplainCommand;
 use Closure;
 use InvalidArgumentException;
 use RuntimeException;
@@ -310,9 +311,10 @@ final readonly class HostFrontDoorCommand
     private function enter(array $args, bool $showDecisionPresentation): int
     {
         if ($this->helpRequested($args)) {
-            echo "Usage: agent-loop enter <task-id> [--request TEXT] [--target SYMBOL ...] [--format text|json] [--max-lines N] [--max-bytes N]\n";
+            echo "Usage: agent-loop enter <task-id> [--visual] [--request TEXT] [--target SYMBOL ...] [--format text|json] [--max-lines N] [--max-bytes N]\n";
             echo "Prepare deterministic post-approval workflow state and project bounded context before host mutation.\n";
             echo "On the initial PLAN path, --request may project existing current Map/Search evidence; it never builds indexes or chooses scope.\n";
+            echo "--visual writes a local offline HTML snapshot when a human decision is pending (text mode only).\n";
             echo "--target (Class, Class::method, Class::\$property or function; repeatable) lists files that structurally reference it in the current Map; evidence only, never scope.\n";
 
             return 0;
@@ -477,6 +479,10 @@ final readonly class HostFrontDoorCommand
                 );
             }
             $this->printHumanDecision($taskId->value, $policy, $showDecisionPresentation);
+            if ($policy->nextActionKind === RunPolicyEvaluation::KIND_DECISION_REQUIRED && OptionTokens::hasFlag($tokens, 'visual')) {
+                // Optional presentation failure must never replace the policy exit code or canonical action.
+                (new WorkflowExplainCommand($this->rootPath))->run([$taskId->value, '--card']);
+            }
             if ($learningPrecedents !== null) {
                 echo (new WorkflowLearningPrecedentProjector($this->rootPath))->renderText($learningPrecedents);
             }
@@ -565,6 +571,9 @@ final readonly class HostFrontDoorCommand
         $tokens = array_slice($args, 1);
         $this->validateEnterTokens($tokens);
         $format = $this->format($tokens);
+        if ($format === 'json' && OptionTokens::hasFlag($tokens, 'visual')) {
+            throw new InvalidArgumentException('--visual requires text output. Use workflow explain <task-id> --card --format json for structured data.');
+        }
         $maxLines = $this->positiveOption($tokens, 'max-lines', 120);
         $maxBytes = $this->positiveOption($tokens, 'max-bytes', 12000);
         if ($maxLines < 12 || $maxBytes < 512) {
@@ -2029,7 +2038,7 @@ final readonly class HostFrontDoorCommand
     /** @param list<string> $tokens */
     private function validateEnterTokens(array $tokens): void
     {
-        $this->validateTokens($tokens, ['format', 'max-lines', 'max-bytes', 'request', 'target'], ['json']);
+        $this->validateTokens($tokens, ['format', 'max-lines', 'max-bytes', 'request', 'target'], ['json', 'visual']);
     }
 
     /** @param list<string> $tokens */
@@ -2074,6 +2083,9 @@ final readonly class HostFrontDoorCommand
                 throw new InvalidArgumentException('Unknown option: --' . (is_string($name) ? $name : ''));
             }
 
+            if ($name === 'visual' && $token !== '--visual') {
+                throw new InvalidArgumentException('--visual takes no value.');
+            }
             if (in_array($name, $flagOptions, true)) {
                 continue;
             }

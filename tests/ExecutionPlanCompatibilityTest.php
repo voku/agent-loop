@@ -169,27 +169,25 @@ final class ExecutionPlanCompatibilityTest extends TestCase
         (new ExecutionPlanStore($this->root))->load('TEST-1518');
     }
 
-    /** #1724: the frozen remote acceptance coverage round-trips; a plan without it keeps exactly the POLICY payload. */
-    public function testRemoteAcceptanceIsFrozenInsideTheValidationPolicyAndRoundTrips(): void
+    /** #1724: a 0.21.35 plan that holds a remote acceptance copy in its validation policy still loads with its bytes and digest. */
+    public function testALegacyRemoteAcceptanceCopyStillLoadsUnchanged(): void
     {
         $remote = ['provider' => 'github_actions', 'workflow' => '.github/workflows/ci.yml', 'events' => ['pull_request', 'push'], 'covers' => ['composer install' => ['tests' => ['Install']], 'composer ci' => ['tests' => ['Run CI'], 'lint' => ['PHPStan', 'CS']]]];
         $profile = ExecutionProfile::firstParty(ExecutionProfileName::STANDARD);
         $without = $this->resolve($profile, self::POLICY);
         $with = $this->resolve($profile, self::POLICY + ['remote_acceptance' => $remote]);
 
-        self::assertNull($without->frozenRemoteAcceptance());
         self::assertSame(self::POLICY, $without->toArray()['validation_policy'], 'a plan without it keeps its payload');
-        self::assertSame($remote, $with->frozenRemoteAcceptance());
         self::assertNotSame($without->digest(), $with->digest());
         self::assertEquals($without->stages, $with->stages, 'the coverage changes no stage');
 
         $store = new ExecutionPlanStore($this->root);
         mkdir(dirname($store->path('TEST-1518')), 0o775, true);
-        file_put_contents($store->path('TEST-1518'), CanonicalJson::pretty($with->toArray()));
+        $bytes = CanonicalJson::pretty($with->toArray());
+        file_put_contents($store->path('TEST-1518'), $bytes);
         $loaded = $store->load('TEST-1518');
         self::assertSame($with->digest(), $loaded->digest());
-        // assertEquals: the persisted plan is canonical JSON, whose object keys (here job names) are sorted.
-        self::assertEquals($remote, $loaded->frozenRemoteAcceptance());
+        self::assertSame($bytes, CanonicalJson::pretty($loaded->toArray()), 'the legacy copy keeps the bytes it was written with');
     }
 
     /** @return iterable<string, array{mixed, string}> */

@@ -4,6 +4,20 @@ When a human decision is pending, an agent can explain it: what is known, what i
 
 It is presentation only. It approves nothing, changes no workflow state, and adds no gate. The choices and their commands always come from agent-loop at the moment of rendering, never from the explanation.
 
+## See the current card without writing an explanation
+
+```bash
+agent-loop init doctor
+agent-loop enter TASK-1 --visual
+agent-loop workflow explain TASK-1 --card
+agent-loop workflow explain TASK-1 --card --format text
+agent-loop workflow explain TASK-1 --card --format json
+```
+
+Text decisions show a choice tree and the offline command. Plain entry creates no page. Add `--visual` to text entry to print a local HTML link when a decision is required. If a page cannot be generated, follow the normal CLI decision. Use `--card` directly to inspect a pending card without running entry again. It requires a pending card, and cannot be combined with `--template`, `--from` or `--save`.
+
+The snapshot uses the current goal, scope, planned checks, evidence status and unknowns. It needs no model, server, Node or agent-ui. The page and content-addressed explanation stay under the local workflow state. It preserves any saved agent explanation. Check the current decision before acting on an old page. File links are local to the machine that created them. Review sensitive task data before sharing. The doctor checks the effective presentation settings and offline assets without generating a file.
+
 ## When to write one
 
 The project setting `interaction.human_explanations` in `.agent-loop/init.json` decides:
@@ -172,3 +186,13 @@ File and method searches identify related scopes, including proposals. Use an up
 The minimal bundle omits explanation contents, actors, reasons and prompts. It includes local task and Run identifiers and selected evidence references. Verification checks the payload checksum and basic structure up to 8 MiB. It does not authenticate the producer, verify external evidence, replay a Run or import authority. Keep a trusted reference separately.
 
 Use `agent-loop workflow process-review TASK-1 [--format json]` to count recorded Contract decisions, scope additions, available explanation links and repeated validation stages for the same candidate. Carried approvals are excluded from the decision count. Missing execution history yields unknown counts. Repeated checks may be necessary. The command performs no validation, changes no state and invokes no model.
+
+## Offline Run report
+
+```bash
+agent-loop workflow report TASK-1 --format html > run-report.html
+```
+
+Open the file locally to compare Contract revisions, inspect explanation references, and review retained stage outcomes and validation evidence. Supply `--changed-file path` for each path to compare against scope. The report reads existing records and requires no model or network. It does not certify completion, run validation or replay decisions. Only the current Run has an execution summary.
+
+Durations belong to the latest validation records and may be absent or reused. Summing them would misstate total runtime. The report cannot infer token usage, financial cost, or whether a human read the explanation. Keep this local file private. It can include actor names, commands, paths and detailed explanations. Use the smaller history bundle for a limited export.

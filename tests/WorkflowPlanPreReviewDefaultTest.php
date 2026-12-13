@@ -271,16 +271,29 @@ final class WorkflowPlanPreReviewDefaultTest extends TestCase
         self::assertStringContainsString('php -l src/Foo.php', $text);
     }
 
-    /** #1724: the card shows the remote acceptance coverage the plan will freeze, so approving it authorizes that coverage. */
-    public function testTheCardShowsTheRemoteAcceptanceCoverageThePlanWillFreeze(): void
+    /** #1724: the card shows the remote acceptance coverage verify will use, so approving it authorizes that coverage. */
+    public function testTheCardShowsTheRemoteAcceptanceCoverageVerifyWillUse(): void
     {
         $remote = ['provider' => 'github_actions', 'workflow' => '.github/workflows/ci.yml', 'events' => ['pull_request'], 'covers' => ['composer ci' => ['tests' => ['Run CI']]]];
         $this->commitConfig(['contract' => ['validation' => ['pre_review' => self::DEFAULT, 'remote_acceptance' => $remote]]]);
         self::assertSame(0, $this->plan([])[0]);
         $card = $this->card();
 
-        self::assertSame(['pre_review' => self::DEFAULT, 'acceptance' => ['composer ci'], 'remote_acceptance' => $remote], $card->subject['validation_policy'] ?? null);
+        self::assertSame(['pre_review' => self::DEFAULT, 'acceptance' => ['composer ci']], $card->subject['validation_policy'] ?? null);
+        self::assertSame($remote, $card->subject['remote_acceptance'] ?? null);
         self::assertArrayNotHasKey('remote_acceptance_error', $card->subject);
+    }
+
+    /** #1724: remote acceptance does not depend on a pre-review list; the card shows it for a Contract without one too. */
+    public function testTheCardShowsTheRemoteAcceptanceCoverageWithoutAPreReviewList(): void
+    {
+        $remote = ['provider' => 'github_actions', 'workflow' => '.github/workflows/ci.yml', 'events' => ['push'], 'covers' => ['composer ci' => ['tests' => ['Run CI']]]];
+        $this->commitConfig(['contract' => ['validation' => ['remote_acceptance' => $remote]]]);
+        self::assertSame(0, $this->plan([])[0]);
+        $card = $this->card();
+
+        self::assertArrayNotHasKey('validation_policy', $card->subject);
+        self::assertSame($remote, $card->subject['remote_acceptance'] ?? null);
     }
 
     /** #1724: a declaration the plan would refuse is shown on the card instead of being dropped. */

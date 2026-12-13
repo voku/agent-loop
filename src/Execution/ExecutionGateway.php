@@ -911,7 +911,7 @@ final readonly class ExecutionGateway
      * stage's required commands, and the record says so. verify still runs its owner consistency check here. The
      * import records only a pass; a run that did not pass is refused, not recorded as a failure.
      *
-     * Without `$attestedBy` only verify of a plan that froze remote acceptance takes a run (#1724); see
+     * Without `$attestedBy` only verify of a plan whose base declares remote acceptance takes a run (#1724); see
      * acceptDeclaredRemoteAcceptance().
      */
     public function acceptRemoteValidation(string $taskId, string $stageId, RemoteValidationRun $remote, ?string $attestedBy, ?string $candidateWorkspace = null): ExecutionProjection
@@ -956,11 +956,11 @@ final readonly class ExecutionGateway
     }
 
     /**
-     * Remote acceptance (#1724): verify of a plan that froze `contract.validation.remote_acceptance` takes a trusted CI
+     * Remote acceptance (#1724): verify of a plan whose base declares `contract.validation.remote_acceptance` takes a trusted CI
      * run of the exact candidate without a human attestation, because the Contract approval authorized the coverage.
      *
-     * Loop checks, fail-closed and before anything is written: the plan froze the coverage and the stage is verify; the
-     * run completed; it ran in the origin repository, in the frozen workflow file, on a frozen event; the workspace
+     * Loop checks, fail-closed and before anything is written: the plan's base declares the coverage and the stage is
+     * verify; the run completed; it ran in the origin repository, in the declared workflow file, on a declared event; the workspace
      * still holds the accepted candidate; the run's commit descends from the base and holds exactly the candidate tree;
      * the workflow file is byte-identical in the base and that commit; and every covered job of exactly this run attempt
      * ran on the run's commit and, with every covered step, concluded success. A covered job or step that failed (or
@@ -970,10 +970,9 @@ final readonly class ExecutionGateway
     private function acceptDeclaredRemoteAcceptance(string $taskId, string $stageId, RemoteValidationRun $remote, ?string $candidateWorkspace): ExecutionProjection
     {
         $bundle = $this->prepareStageForSubmission($taskId, $stageId);
-        $plan = $this->current($taskId)[2];
-        $coverage = $plan->frozenRemoteAcceptance();
-        if ($coverage === null || $stageId !== 'verify' || $bundle->baseCommit === null) {
-            throw new RuntimeException('Remote validation must be attested by a named human (--by): only verify of a plan that froze contract.validation.remote_acceptance takes a CI run on its approved coverage.');
+        $coverage = $stageId === 'verify' ? (new ExecutionPlanStore($this->rootPath))->remoteAcceptance($this->current($taskId)[2]) : null;
+        if ($coverage === null || $bundle->baseCommit === null) {
+            throw new RuntimeException('Remote validation must be attested by a named human (--by): only verify of a plan whose base declares contract.validation.remote_acceptance takes a CI run on its approved coverage.');
         }
         $baseCommit = $bundle->baseCommit;
         if ($remote->status !== 'completed') {
@@ -1237,7 +1236,7 @@ final readonly class ExecutionGateway
     }
 
     /**
-     * The publication a Run waits for at verify under remote acceptance (#1724), or null: only while the plan froze
+     * The publication a Run waits for at verify under remote acceptance (#1724), or null: only while the plan's base declares
      * remote acceptance, verify is the current stage, no Attention is pending, and `$candidateWorkspace` (default the
      * owner checkout) holds the accepted candidate. Read-only.
      *
@@ -1245,11 +1244,13 @@ final readonly class ExecutionGateway
      */
     public function remoteAcceptancePublication(ExecutionPlan $plan, ExecutionProjection $projection, ?string $candidateWorkspace = null): ?array
     {
-        $coverage = $plan->frozenRemoteAcceptance();
         $baseCommit = $plan->baseCommit;
-        $tree = $baseCommit === null ? null : self::candidateTreeForListing($baseCommit, $projection->candidateRevision);
-        if ($coverage === null || $baseCommit === null || $tree === null || $tree === $baseCommit
-            || $projection->complete() || $projection->attention !== null || $projection->currentStageId !== 'verify') {
+        if ($baseCommit === null || $projection->complete() || $projection->attention !== null || $projection->currentStageId !== 'verify') {
+            return null;
+        }
+        $tree = self::candidateTreeForListing($baseCommit, $projection->candidateRevision);
+        $coverage = $tree === null || $tree === $baseCommit ? null : (new ExecutionPlanStore($this->rootPath))->remoteAcceptance($plan);
+        if ($coverage === null) {
             return null;
         }
         $holds = true;

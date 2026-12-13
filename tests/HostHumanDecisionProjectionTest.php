@@ -102,6 +102,19 @@ final class HostHumanDecisionProjectionTest extends TestCase
         self::assertStringContainsString('blind-spot-analysis {"mode":"before-implementation"}', $text['stdout']);
     }
 
+    public function testUnavailableVisualLeavesTheSameDecisionAndExitStatus(): void
+    {
+        (new TaskContractStore($this->root))->create('VIEW-1', 'Keep CLI usable', ['src'], [], ['php -v'], 'planner');
+        $plain = $this->runBinary(['enter', 'VIEW-1']);
+        file_put_contents($this->root . '/.agent-loop/explanations', 'unavailable');
+        $visual = $this->runBinary(['enter', 'VIEW-1', '--visual']);
+        self::assertSame($plain['exit'], $visual['exit']);
+        self::assertStringContainsString('workflow approve VIEW-1 --revision 1', $visual['stdout']);
+        self::assertStringNotContainsString('open: file:', $visual['stdout']);
+        self::assertStringContainsString('[FAIL] workflow explain', $visual['stderr']);
+        self::assertSame('unavailable', file_get_contents($this->root . '/.agent-loop/explanations'));
+    }
+
     public function testDecisionExplanationCanBeRenderedFromTheHostFrontDoorWithoutApproving(): void
     {
         $this->writeConfig(['interaction' => ['human_explanations' => 'always']]);
@@ -117,6 +130,21 @@ final class HostHumanDecisionProjectionTest extends TestCase
         $before = $this->json($this->runBinary(['enter', 'VISUAL-1', '--format=json'])['stdout']);
         self::assertSame('decision_required', $before['next_action_kind']);
         self::assertSame('always', $before['context']['interaction']['human_explanations']);
+        $plain = $this->runBinary(['enter', 'VISUAL-1']);
+        self::assertStringContainsString('|-- Approve', $plain['stdout']);
+        self::assertStringContainsString('workflow explain VISUAL-1 --card', $plain['stdout']);
+        self::assertDirectoryDoesNotExist($this->root . '/.agent-loop/explanations/VISUAL-1');
+        $visual = $this->runBinary(['enter', 'VISUAL-1', '--visual']);
+        self::assertSame($plain['exit'], $visual['exit']);
+        self::assertMatchesRegularExpression('#open: file://.*\.html#', $visual['stdout']);
+        $pages = glob($this->root . '/.agent-loop/explanations/VISUAL-1/*.html');
+        self::assertIsArray($pages);
+        self::assertCount(1, $pages);
+        $page = (string) file_get_contents($pages[0]);
+        foreach (['<details open>', 'Automatic card snapshot', 'composer ci', 'src/Workflow', '--explanation sha256:', 'Content-Security-Policy'] as $fragment) {
+            self::assertStringContainsString($fragment, $page);
+        }
+        self::assertFileDoesNotExist($this->root . '/.agent-loop/explanations/VISUAL-1/current.json');
         $template = $this->json($this->runBinary(['workflow', 'explain', 'VISUAL-1', '--template'])['stdout']);
         self::assertSame('always', $template['_policy']['human_explanations']);
         self::assertSame('contract_approval', $template['decision']['type']);

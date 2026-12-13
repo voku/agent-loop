@@ -1084,15 +1084,16 @@ final readonly class WorkflowDecisionCardFactory
      * does not record where its list came from, so the label states only that comparison, never provenance. A Contract
      * without a list shows the policy only when the project declares one, so every other card keeps its bytes.
      *
-     * The policy also shows the remote acceptance coverage the plan will freeze from `.agent-loop/init.json` at the
-     * Contract base (#1724), so approving the Contract is the human authority for which CI jobs and steps stand for each
-     * acceptance command; a declaration the plan would refuse, or a committed
-     * init.json that cannot be read (verify then runs locally), is shown as `remote_acceptance_error`.
+     * The remote acceptance coverage verify will use, read from `.agent-loop/init.json` at the Contract base (#1724),
+     * is shown for every Contract, with or without such a list, as `remote_acceptance`, so approving the Contract is the
+     * human authority for which CI jobs and steps stand for each acceptance command; a declaration the plan would
+     * refuse, or a committed init.json that cannot be read (verify then runs locally), is shown as `remote_acceptance_error`.
      *
-     * @return array{}|array{validation_policy_source: string}|array{validation_policy: array{pre_review: list<string>, acceptance: list<string>, remote_acceptance?: array<string, mixed>}, validation_policy_source: string, remote_acceptance_error?: string}
+     * @return array<string, mixed>
      */
     private function validationPolicy(TaskContract $contract): array
     {
+        $remote = $this->remoteAcceptance($contract);
         try {
             $default = (new InitContractSettings($this->rootPath))->committedPreReviewValidation($contract->baseCommit);
             $usable = true;
@@ -1101,7 +1102,7 @@ final readonly class WorkflowDecisionCardFactory
             $usable = false;
         }
         if ($contract->preReviewValidation === [] && $default === [] && $usable) {
-            return [];
+            return $remote;
         }
         $source = match (true) {
             $contract->preReviewValidation === [] => 'Full pre-review validation (no focused policy)',
@@ -1112,17 +1113,7 @@ final readonly class WorkflowDecisionCardFactory
         };
 
         if ($contract->preReviewValidation === []) {
-            return ['validation_policy_source' => $source];
-        }
-        $remote = null;
-        $remoteError = null;
-        $remoteWarnings = [];
-        try {
-            $remote = (new InitContractSettings($this->rootPath))->committedRemoteAcceptance($contract->baseCommit, $contract->validation, $remoteWarnings);
-            // A committed init.json that cannot be read is not an unconfigured project: show why verify runs locally.
-            $remoteError = $remoteWarnings === [] ? null : implode(' ', $remoteWarnings);
-        } catch (RuntimeException $invalid) {
-            $remoteError = $invalid->getMessage();
+            return ['validation_policy_source' => $source] + $remote;
         }
 
         // The label is a separate key, so a policy card's `validation_policy` keeps the shape slice 1 introduced.
@@ -1130,8 +1121,30 @@ final readonly class WorkflowDecisionCardFactory
             'validation_policy' => [
                 'pre_review' => $contract->preReviewValidation,
                 'acceptance' => $contract->validation,
-            ] + ($remote === null ? [] : ['remote_acceptance' => $remote]),
+            ],
             'validation_policy_source' => $source,
-        ] + ($remoteError === null ? [] : ['remote_acceptance_error' => $remoteError]);
+        ] + $remote;
+    }
+
+    /**
+     * The declared remote acceptance coverage of the Contract's acceptance list at its base, or why verify runs locally.
+     *
+     * @return array<string, mixed>
+     */
+    private function remoteAcceptance(TaskContract $contract): array
+    {
+        if ($contract->validation === []) {
+            return [];
+        }
+        $warnings = [];
+        try {
+            $remote = (new InitContractSettings($this->rootPath))->committedRemoteAcceptance($contract->baseCommit, $contract->validation, $warnings);
+        } catch (RuntimeException $invalid) {
+            return ['remote_acceptance_error' => $invalid->getMessage()];
+        }
+
+        // A committed init.json that cannot be read is not an unconfigured project: show why verify runs locally.
+        return ($remote === null ? [] : ['remote_acceptance' => $remote])
+            + ($warnings === [] ? [] : ['remote_acceptance_error' => implode(' ', $warnings)]);
     }
 }

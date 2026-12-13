@@ -47,7 +47,7 @@ final readonly class InitDoctorCommand
         $paths = AgentAssetSourcePaths::fromConfig($this->rootPath, $config, $this->readPathOverrides($tokens));
 
         echo "agent-loop setup doctor\n\n";
-        foreach ($this->diagnostics($paths)->diagnostics as $diagnostic) {
+        foreach ($this->diagnostics($paths, $config['interaction'])->diagnostics as $diagnostic) {
             echo $diagnostic->render() . "\n";
         }
 
@@ -58,10 +58,12 @@ final readonly class InitDoctorCommand
      * The decisions this command used to make inline now live in the owner's
      * typed setup domain, so `init doctor` and every typed host consumer can
      * never disagree about what the repository looks like.
+     *
+     * @param array{decision_presentation: string, human_explanations: string} $interaction
      */
-    private function diagnostics(AgentAssetSourcePaths $paths): RepositorySetupDiagnostics
+    private function diagnostics(AgentAssetSourcePaths $paths, array $interaction): RepositorySetupDiagnostics
     {
-        return (new RepositorySetupDiagnosticsInspector($this->rootPath, $this->runtimeProbe))->inspect($paths);
+        return (new RepositorySetupDiagnosticsInspector($this->rootPath, $this->runtimeProbe))->inspect($paths, $interaction);
     }
 
     /**

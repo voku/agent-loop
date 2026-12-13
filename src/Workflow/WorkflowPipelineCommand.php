@@ -1188,8 +1188,8 @@ final readonly class WorkflowPipelineCommand
     /**
      * Accepts a passed remote CI run as the validation of the current deterministic stage (#1602): for a host that
      * cannot run the approved checks. A named human attests that the run covers them; Loop binds the run to the exact
-     * candidate (see {@see ExecutionGateway::acceptRemoteValidation()}). Only verify of a plan that froze remote
-     * acceptance takes a run without --by (#1724): the Contract-approved coverage stands in for the attestation.
+     * candidate (see {@see ExecutionGateway::acceptRemoteValidation()}). Only verify of a plan whose base declares
+     * remote acceptance takes a run without --by (#1724): the Contract-approved coverage stands in for the attestation.
      *
      * @param list<string> $tokens
      */
@@ -1293,10 +1293,10 @@ final readonly class WorkflowPipelineCommand
         return $this->renderTransition($taskId, $projection, $format, candidateWorkspace: $candidateWorkspace);
     }
 
-    /** Whether `$stageId` is verify of a plan that froze remote acceptance (#1724): it waits for trusted CI evidence. */
+    /** Whether `$stageId` is verify of a plan whose base declares remote acceptance (#1724): it waits for trusted CI evidence. */
     private function awaitsRemoteAcceptance(ExecutionPlan $plan, string $stageId): bool
     {
-        return $stageId === 'verify' && $plan->frozenRemoteAcceptance() !== null;
+        return $stageId === 'verify' && (new ExecutionPlanStore($this->rootPath))->remoteAcceptance($plan) !== null;
     }
 
     /**
@@ -1567,7 +1567,7 @@ Usage:
   agent-loop pipeline submit <task-id> --outcome <completed|pass|changes_required|blocked|needs_clarification|failed> [--summary "<text>"] [--candidate <rev>] [--context-id <opaque-id>] [--artifact <path|deleted-file:path>] [--artifacts-file <path>] [--exclude-artifact <path>=<reason>] [--observation "<non-blocking review finding>" ...] [--auto-verify] [--workspace <path>] [--format text|json]
   agent-loop pipeline recover <task-id> --candidate <content-addressed-revision> [--workspace <path>] [--format text|json]
   agent-loop pipeline remote-validation <task-id> --run <github-actions-run-url> [--by <named-human>] [--stage <verify|pre-review-validation>] [--workspace <path>] [--format text|json]
-    --by is required unless verify's plan froze contract.validation.remote_acceptance (#1724).
+    --by is required unless the plan's base declares contract.validation.remote_acceptance (#1724).
 
 Automated multi-stage execution runner for governed task profiles.
 TXT;
