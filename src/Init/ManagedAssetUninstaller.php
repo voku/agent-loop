@@ -23,6 +23,10 @@ use RuntimeException;
  */
 final readonly class ManagedAssetUninstaller
 {
+    public function __construct(private string $projectRoot = '')
+    {
+    }
+
     /**
      * Re-validates every planned removal before the first filesystem mutation.
      *
@@ -34,6 +38,15 @@ final readonly class ManagedAssetUninstaller
 
         foreach ($this->groupByTarget($plan) as $group) {
             $targetRoot = $group['targetRoot'];
+            if ($group['kind'] === ManagedAssetKind::SKILLS->value) {
+                $reason = ManagedTargetOwnership::skillWriteRefusal($this->projectRoot, $targetRoot);
+                if ($reason !== null) {
+                    foreach ($group['operations'] as $operation) {
+                        $blocked[] = $this->block($operation, $reason);
+                    }
+                    continue;
+                }
+            }
             $manifestPath = rtrim($targetRoot, '/') . '/' . InitSyncManifest::fileName();
             if (!is_file($manifestPath)) {
                 foreach ($group['operations'] as $operation) {

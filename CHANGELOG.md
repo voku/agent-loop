@@ -1,5 +1,9 @@
 ## [Unreleased]
 
+### Fixed
+
+- Setup manages skills only inside the project. Point host overrides at a local skills directory before installing or updating. External copies remain untouched (#1440).
+
 ### Added
 
 - Workflow reports show accepted remote verification separately from validation reuse, including the candidate, Actions run and coverage evidence. Offline approval cards show the proposed CI coverage (#1724).

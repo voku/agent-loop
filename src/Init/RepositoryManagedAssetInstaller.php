@@ -336,6 +336,13 @@ final readonly class RepositoryManagedAssetInstaller
         }
         foreach ($kinds as $kind) {
             $target = $this->target($plan->agent, $kind, $paths);
+            if ($kind === ManagedAssetKind::SKILLS) {
+                $refusal = ManagedTargetOwnership::skillWriteRefusal($this->rootPath, $target->targetRoot);
+                if ($refusal !== null) {
+                    throw new RuntimeException($refusal);
+                }
+                continue;
+            }
             $ownership = ManagedTargetOwnership::of($this->rootPath, $target->targetRoot);
             if ($ownership->projectLocal) {
                 continue;
