@@ -287,6 +287,38 @@ final readonly class InitContractSettings
     public const string WORKSPACE_ISOLATED = 'isolated';
 
     /**
+     * Validate only explicitly proposed keys. The plan checks coverage against actual acceptance at the base.
+     *
+     * @return array<string, mixed>
+     */
+    public static function validationPatch(string $json): array
+    {
+        $shape = json_decode($json);
+        if (!$shape instanceof stdClass) {
+            throw new \InvalidArgumentException('contract.validation expects a JSON object.');
+        }
+        $patch = [];
+        foreach (get_object_vars($shape) as $key => $value) {
+            if (!in_array($key, self::VALIDATION_KEYS, true)) {
+                throw new \InvalidArgumentException('Unknown contract.validation key. Use ' . implode(', ', self::VALIDATION_KEYS) . '.');
+            }
+            if ($key === 'remote_acceptance') {
+                $patch[$key] = ExecutionPlan::remoteAcceptance(json_decode(json_encode($value, JSON_THROW_ON_ERROR), true), null);
+
+                continue;
+            }
+            $warnings = [];
+            $commands = self::commands($shape, $key, $warnings);
+            if ($warnings !== [] || ($key === 'pre_review' && $commands === [])) {
+                throw new \InvalidArgumentException($warnings[0] ?? 'contract.validation.pre_review requires at least one command.');
+            }
+            $patch[$key] = $commands;
+        }
+
+        return $patch;
+    }
+
+    /**
      * The `contract.workspace` policy declared in `.agent-loop/init.json` as committed at $commit (#1724): `isolated`
      * gives each Run its own registered worktree, created by `enter` at the Contract base; `shared` (and an absent key,
      * an unknown commit or an uncommitted file) keeps the Run in the owner checkout as before. A value that cannot be

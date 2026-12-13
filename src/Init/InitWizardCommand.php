@@ -39,11 +39,11 @@ use voku\AgentMap\IO\SourceLanguage;
 final readonly class InitWizardCommand
 {
     public const string SCHEMA = 'agent-loop.setup-wizard';
-    /** Version 8 includes tone, future-work and interview choices (#1632). */
-    public const int VERSION = 8;
+    /** Version 9 adds workspace and validation choices (#1632). */
+    public const int VERSION = 9;
 
     /** Answers files of every version share one shape. */
-    private const array ANSWERS_VERSIONS = [1, 2, 3, 4, 5, 6, 7, 8];
+    private const array ANSWERS_VERSIONS = [1, 2, 3, 4, 5, 6, 7, 8, 9];
 
     /** What answering a question touches; nothing runs without confirmation. */
     private const array CONSEQUENCES = [
@@ -66,6 +66,8 @@ final readonly class InitWizardCommand
         'prompting.blindspots.tone' => 'Proposes how bluntly blind-spot reviews present findings. Review the tone change in init.json manually.',
         'workflow.future_work.mode' => 'After completion, focus stops, discover reports opportunities and invest may prepare candidates. No mode authorizes execution.',
         'contract.interview' => 'Once committed at the Contract base, required means a human must answer or waive each interview question before approval. Invalid values require the interview.',
+        'contract.workspace' => 'Shared uses your checkout. Isolated creates a separate Git worktree at the Contract base and needs preparation. Approval covers the committed policy and prepare commands.',
+        'contract.validation' => 'Focused local checks give early feedback. Trusted CI must cover full acceptance on the exact candidate. Review each changed key and commit before planning. No commands run or gain approval here.',
     ];
 
     private const string GIT_ACTION_CONSEQUENCE = 'Proposes this git_actions key for .agent-loop/init.json (manual review); agents read it as guidance. It grants no permission: pipeline commit_authority, approval, CI and merge gates and host rules still win, and host_policy deny rules are unchanged.';
@@ -106,6 +108,8 @@ final readonly class InitWizardCommand
         'prompting.blindspots.tone',
         'workflow.future_work.mode',
         'contract.interview',
+        'contract.workspace',
+        'contract.validation',
     ];
 
     /** How a skipped optional question is recorded in the normalized answers. */
@@ -229,7 +233,7 @@ final readonly class InitWizardCommand
         $interactionSettings = new InitInteractionSettings($this->rootPath);
         $interaction = $interactionSettings->inspect($config);
         $gitActions = GitActionPolicy::fromConfig($config);
-        $policyQuestions = $this->policyQuestions($configUnreadable);
+        $policyQuestions = $this->policyQuestions($configUnreadable, $reviewPolicy['committed']['commit']);
         $allQuestions = [
             ...$this->questions($evidence, $config, $configUnreadable, $preference, $defaultLanguage),
             ...$this->reviewQuestions($reviewPolicy['working_tree'], $reviewPolicy['committed']),
@@ -280,8 +284,22 @@ final readonly class InitWizardCommand
                     continue;
                 }
                 $fragment = $value;
+                if ($id === 'contract.validation') {
+                    $patch = InitContractSettings::validationPatch($value);
+                    $before = json_decode($question['current'] ?? '{}', true, 512, JSON_THROW_ON_ERROR);
+                    $value = array_replace($before, $patch);
+                    if ($before === $value) {
+                        continue;
+                    }
+                    $question['current'] = $before;
+                    $fragment = $patch;
+                }
                 foreach (array_reverse(explode('.', $id)) as $key) {
                     $fragment = [$key => $fragment];
+                }
+                $apply = ['status' => 'manual_review', 'fragment' => $fragment];
+                if ($id === 'contract.validation') {
+                    $apply['instruction'] = 'Replace only the named keys under contract.validation. Preserve omitted keys and review commands and CI coverage before committing.';
                 }
                 $result['changes'][] = [
                     'id' => $id,
@@ -290,7 +308,7 @@ final readonly class InitWizardCommand
                     'before' => $question['current'] ?? $question['invalid_value'] ?? null,
                     'before_source' => $question['current_source'],
                     'after' => $value,
-                    'apply' => ['status' => 'manual_review', 'fragment' => $fragment],
+                    'apply' => $apply,
                 ];
             }
         }
@@ -930,6 +948,16 @@ final readonly class InitWizardCommand
         if (isset(self::REVIEW_QUESTIONS[$id])) {
             return $this->reviewAnswer($question, $value);
         }
+        if ($id === 'contract.validation') {
+            if (is_array($value) && !array_is_list($value)) {
+                return json_encode($value, JSON_THROW_ON_ERROR | JSON_UNESCAPED_SLASHES);
+            }
+            if (!is_string($value)) {
+                throw new InvalidArgumentException('contract.validation expects a JSON object.');
+            }
+
+            return $value;
+        }
         if ($question['kind'] === 'single_choice') {
             if (!is_string($value) || !in_array($value, $question['options'], true)) {
                 throw new InvalidArgumentException(sprintf('%s accepts only: %s.', $id, implode(', ', $question['options'])));
@@ -1215,7 +1243,7 @@ final readonly class InitWizardCommand
     }
 
     /** @return list<array<string, mixed>> */
-    private function policyQuestions(bool $unreadable): array
+    private function policyQuestions(bool $unreadable, ?string $head): array
     {
         $path = (new ProjectLayout($this->rootPath))->configPath();
         $contents = is_file($path) ? file_get_contents($path) : false;
@@ -1225,6 +1253,7 @@ final readonly class InitWizardCommand
             'prompting.blindspots.tone' => ['How should blind-spot reviews phrase criticism?', InitConfigLoader::BLINDSPOT_TONES, InitConfigLoader::BLINDSPOT_TONES[0]],
             'workflow.future_work.mode' => ['After completion, stop (focus), report opportunities (discover) or prepare candidates (invest)?', array_column(FutureWorkMode::cases(), 'value'), FutureWorkMode::FOCUS->value],
             'contract.interview' => ['Require the developer interview before Contract approval?', [InitContractSettings::INTERVIEW_OFF, InitContractSettings::INTERVIEW_REQUIRED], InitContractSettings::INTERVIEW_OFF],
+            'contract.workspace' => ['Where should a Run work?', [InitContractSettings::WORKSPACE_SHARED, InitContractSettings::WORKSPACE_ISOLATED], InitContractSettings::WORKSPACE_SHARED],
         ] as $id => [$prompt, $options, $default]) {
             $stored = $root;
             $missing = false;
@@ -1263,8 +1292,25 @@ final readonly class InitWizardCommand
                 $fields['default'] = $current;
                 $fields['default_source'] = $source;
             }
+            if ($id === 'contract.workspace' && $head !== null) {
+                $warnings = [];
+                $fields['committed'] = (new InitContractSettings($this->rootPath))->committedWorkspace($head, $warnings);
+                $fields['committed_source'] = $warnings === [] ? $head : 'invalid_config';
+                if ($warnings !== []) {
+                    $fields['diagnostic'] = implode(' ', $warnings);
+                }
+            }
             $questions[] = $this->question($id, 'project', 'single_choice', false, $prompt, $fields);
         }
+
+        $validation = $root->contract->validation ?? null;
+        $invalid = $unreadable || ($validation !== null && !$validation instanceof stdClass);
+        $questions[] = $this->question('contract.validation', 'project', 'validation_json', false, 'Advanced: change validation? Enter one JSON object with prepare, checks or pre_review command lists or a remote_acceptance object. Omit unchanged keys.', [
+            'current' => $validation instanceof stdClass ? json_encode($validation, JSON_THROW_ON_ERROR | JSON_UNESCAPED_SLASHES) : null,
+            'current_source' => $invalid ? 'invalid_config' : ($validation === null ? 'not_configured' : ProjectLayout::CONFIG_RELATIVE),
+            'default' => '{}',
+            'default_source' => 'no changes',
+        ]);
 
         return $questions;
     }

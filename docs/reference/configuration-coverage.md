@@ -5,7 +5,6 @@ This page lists every setting a reader accepts in `.agent-loop/init.json`, and w
 The classes:
 
 - `wizard`: a wizard question proposes it. The wizard writes nothing; `setup apply` applies a reviewed fragment after confirmation.
-- `missing_useful`: not asked yet, but one enumerated choice with a safe default, like the questions the wizard already has. A candidate for a later question (see [follow-up slices](#follow-up-slices)), not a promise.
 - `direct_edit`: deliberately left to a reviewed edit of `init.json`, for the reason given.
 
 ## Settings
@@ -34,13 +33,13 @@ The classes:
 | `map.paths` | `InitMapSettings` | detected | `wizard` | Question `map.paths`. |
 | `map.phpstan_config` | `InitMapSettings` | none | `direct_edit` | A PHPStan configuration is executable project input (bootstrap files, extensions); agent-map never picks one, so a maintainer names it ([non-PHP projects](non-php-projects.md)). |
 | `contract.focused_test_paths` | `InitContractSettings` | `[]` | `direct_edit` | Lets agents add matching test files to an approved Contract without a new approval, so only maintainers choose the globs ([project-aware init](project-aware-init.md)). |
-| `contract.validation.prepare` | `InitContractSettings` | `[]` | `direct_edit` | Commands an agent runs. The wizard lists scripts only as candidates (`checks.*`), because a script must be inspected before it becomes validation. |
-| `contract.validation.checks` | `InitContractSettings` | `[]` | `direct_edit` | Same as `contract.validation.prepare`. |
-| `contract.validation.pre_review` | `InitContractSettings` | none | `direct_edit` | Commands that run before review; `init recommend` never proposes them either (#1518). |
-| `contract.validation.remote_acceptance` | `InitContractSettings` | none | `direct_edit` | Which trusted CI workflow, events, jobs and steps run each acceptance command (#1724). It decides which evidence replaces local verify, so a maintainer writes it after reading the workflow; the Contract approval card shows it. |
+| `contract.validation.prepare` | `InitContractSettings` | `[]` | `wizard` | Review preparation commands in the optional validation question. Script candidates are never promoted automatically. |
+| `contract.validation.checks` | `InitContractSettings` | `[]` | `wizard` | Same as `contract.validation.prepare`. |
+| `contract.validation.pre_review` | `InitContractSettings` | none | `wizard` | Commands that run before review; `init recommend` never proposes them either (#1518). |
+| `contract.validation.remote_acceptance` | `InitContractSettings` | none | `wizard` | Which trusted CI workflow, events, jobs and steps run each acceptance command (#1724). It decides which evidence replaces local verify, so a maintainer writes it after reading the workflow; the Contract approval card shows it. |
 | `contract.interview` | `InitContractSettings` | `off` | `wizard` | `off` or `required`, with a safe default; an unknown value fails closed to `required`. |
 | `contract.interview_context` | `InitContractSettings` | `MEMORY.md`, `AGENTS.md`, `docs/adr`, `docs/decisions` | `direct_edit` | A path list only a project knows; the default covers the common places. |
-| `contract.workspace` | `InitContractSettings` | `shared` | `missing_useful` | `shared` or `isolated` (#1724), with a safe default; an unknown value keeps the Run in the owner checkout and is shown on the approval card. The wizard question follows once isolated Runs are proven in use. |
+| `contract.workspace` | `InitContractSettings` | `shared` | `wizard` | `shared` or `isolated` (#1724), with a safe default; an unknown value keeps the Run in the owner checkout and is shown on the approval card. |
 | `prompting.language` | `InitConfigLoader` | `en` | `wizard` | Question `prompting.language`. |
 | `prompting.blindspots.tone` | `InitConfigLoader` | `measured` | `wizard` | `measured`, `direct` or `unflinching`, with a safe default ([prompting preferences](../prompting-preferences.md)). |
 | `interaction.human_explanations` | `InitConfigLoader` | `ask` | `wizard` | Question `interaction.human_explanations`. |
@@ -88,6 +87,5 @@ The audit found no hard-coded default with a concrete, reported project need for
 
 These are proposals, each to be approved on its own:
 
-1. **Ask `contract.workspace`.** One `single_choice` question (`shared`, `isolated`), default `shared`, once isolated Runs are proven in real use.
-2. **Agent-driven wizard check.** Run the existing `--next --answers` protocol through a coding host from a natural-language "configure Agent Loop" request, one question at a time, and record what the host actually did.
-3. **Model preference for delegated stages.** Research only. First re-check the `REJECT` in [the upstream capability matrix](../architecture/upstream-capability-matrix.md), then probe real hosts.
+1. **Agent-driven wizard check.** Run the existing `--next --answers` protocol through a coding host from a natural-language "configure Agent Loop" request, one question at a time, and record what the host actually did.
+2. **Model preference for delegated stages.** Research only. First re-check the `REJECT` in [the upstream capability matrix](../architecture/upstream-capability-matrix.md), then probe real hosts.

@@ -65,7 +65,7 @@ final class InitWizardCommandTest extends TestCase
         self::assertSame($first, $second);
         $payload = json_decode($first, true, 512, JSON_THROW_ON_ERROR);
         self::assertSame(InitWizardCommand::SCHEMA, $payload['schema']);
-        self::assertSame(8, $payload['version']);
+        self::assertSame(9, $payload['version']);
         $order = array_merge(array_column($payload['questions'], 'order', 'id'), array_column($payload['skipped'], 'order', 'id'));
         asort($order);
         self::assertSame(InitWizardCommand::QUESTION_IDS, array_keys($order), 'Asked and skipped questions keep their fixed positions.');
@@ -106,7 +106,7 @@ final class InitWizardCommandTest extends TestCase
 
         $wizard = (new InitWizardCommand($this->root))->inspect();
 
-        self::assertSame(['map.languages', 'map.paths', 'checks.composer_scripts', 'prompting.language', 'personal.language', 'agent_skills.optional', ...self::REVIEW_IDS, ...self::INTERACTION_IDS, ...self::GIT_ACTION_IDS, 'prompting.blindspots.tone', 'workflow.future_work.mode', 'contract.interview'], array_column($wizard['questions'], 'id'));
+        self::assertSame(['map.languages', 'map.paths', 'checks.composer_scripts', 'prompting.language', 'personal.language', 'agent_skills.optional', ...self::REVIEW_IDS, ...self::INTERACTION_IDS, ...self::GIT_ACTION_IDS, 'prompting.blindspots.tone', 'workflow.future_work.mode', 'contract.interview', 'contract.workspace', 'contract.validation'], array_column($wizard['questions'], 'id'));
         self::assertSame([['id' => 'checks.package_scripts', 'order' => 4, 'reason' => 'no package.json']], $wizard['skipped']);
         $questions = array_column($wizard['questions'], null, 'id');
         self::assertSame(['php'], $questions['map.languages']['default']);
@@ -151,7 +151,7 @@ final class InitWizardCommandTest extends TestCase
     {
         $wizard = (new InitWizardCommand($this->root))->inspect();
 
-        self::assertSame(['map.languages', 'map.paths', 'prompting.language', 'personal.language', 'agent_skills.optional', ...self::REVIEW_IDS, ...self::INTERACTION_IDS, ...self::GIT_ACTION_IDS, 'prompting.blindspots.tone', 'workflow.future_work.mode', 'contract.interview'], array_column($wizard['questions'], 'id'));
+        self::assertSame(['map.languages', 'map.paths', 'prompting.language', 'personal.language', 'agent_skills.optional', ...self::REVIEW_IDS, ...self::INTERACTION_IDS, ...self::GIT_ACTION_IDS, 'prompting.blindspots.tone', 'workflow.future_work.mode', 'contract.interview', 'contract.workspace', 'contract.validation'], array_column($wizard['questions'], 'id'));
         self::assertSame(['no composer.json', 'no package.json'], array_column($wizard['skipped'], 'reason'));
         $questions = array_column($wizard['questions'], null, 'id');
         self::assertSame([], $questions['map.paths']['default']);
@@ -939,6 +939,43 @@ final class InitWizardCommandTest extends TestCase
         self::assertGreaterThan(0, $refused);
     }
 
+    public function testWorkspaceAndValidationAreReviewOnly(): void
+    {
+        $this->writePhpProject();
+        $wizard = new InitWizardCommand($this->root);
+        $workspace = 'contract.workspace';
+        $validation = 'contract.validation';
+        self::assertSame([], $wizard->inspect(array_fill_keys([$workspace, $validation], ['action' => 'recommended']))['changes']);
+        self::assertSame('shared', $wizard->inspect([$workspace => 'shared'])['changes'][0]['after']);
+        $this->writeConfig(['contract' => ['workspace' => 'shared']]);
+        $this->git('init', '-q');
+        $this->git('add', '-A');
+        $this->git('-c', 'user.name=t', '-c', 'user.email=t@example.invalid', 'commit', '-qm', 'init');
+        $bytes = $this->writeConfig(['contract' => ['workspace' => 'isolated', 'validation' => ['checks' => ['npm test']]]]);
+        $question = array_column($wizard->inspect()['questions'], null, 'id')[$workspace];
+        self::assertSame(['isolated', 'shared'], [$question['current'], $question['committed']]);
+        self::assertSame([], $wizard->inspect(array_fill_keys([$workspace, $validation], ['action' => 'keep']))['changes']);
+        $patch = [
+            'prepare' => ['npm ci'],
+            'pre_review' => ['npm run focused'],
+            'remote_acceptance' => ['provider' => 'github_actions', 'workflow' => '.github/workflows/test.yml', 'events' => ['push'], 'covers' => ['npm test' => ['tests' => ['Run tests']]]],
+        ];
+        $result = $wizard->inspect([$workspace => 'shared', $validation => ['action' => 'change', 'value' => $patch]]);
+        self::assertSame(['manual_review', 'manual_review'], array_column(array_column($result['changes'], 'apply'), 'status'));
+        self::assertSame(['checks' => ['npm test']] + $patch, $result['changes'][1]['after']);
+        self::assertSame(['contract' => ['validation' => $patch]], $result['changes'][1]['apply']['fragment']);
+        self::assertSame($bytes, file_get_contents($this->root . '/.agent-loop/init.json'));
+        self::assertSame('not_authorized', $result['execution']);
+        foreach (['bad', '[]', '{"unknown":[]}', '{"prepare":["bad\ncommand"]}', '{"pre_review":[]}', '{"remote_acceptance":{}}'] as $invalid) {
+            try {
+                $wizard->inspect([$validation => $invalid]);
+                self::fail('Accepted ' . $invalid);
+            } catch (\InvalidArgumentException $exception) {
+                self::assertNotSame('', $exception->getMessage());
+            }
+        }
+    }
+
     public function testPolicyChoicesPinDefaultsAndRespectStoredModes(): void
     {
         $this->writePhpProject();
@@ -1206,7 +1243,7 @@ final class InitWizardCommandTest extends TestCase
     /** @return iterable<string, array{int}> */
     public static function legacyAnswerVersions(): iterable
     {
-        foreach ([1, 2, 3, 4, 5, 6, 7] as $version) {
+        foreach ([1, 2, 3, 4, 5, 6, 7, 8] as $version) {
             yield 'version ' . $version => [$version];
         }
     }
@@ -1220,7 +1257,7 @@ final class InitWizardCommandTest extends TestCase
 
         self::assertSame(0, $exit, $stderr);
         $payload = json_decode($stdout, true, 512, JSON_THROW_ON_ERROR);
-        self::assertSame([8, ['prompting.language']], [$payload['version'], array_column($payload['changes'], 'id')]);
+        self::assertSame([9, ['prompting.language']], [$payload['version'], array_column($payload['changes'], 'id')]);
     }
 
     /**
