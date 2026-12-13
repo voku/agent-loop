@@ -5,7 +5,6 @@ declare(strict_types=1);
 namespace voku\AgentLoop\Workflow;
 
 use RuntimeException;
-use InvalidArgumentException;
 use voku\AgentLoop\Execution\ExecutionEvidenceKind;
 use voku\AgentLoop\Execution\ExecutionEvidenceStore;
 use voku\AgentLoop\Execution\ExecutionPlanStore;
@@ -27,47 +26,43 @@ final readonly class RemoteVerificationReport
     {
     }
 
-    /** @return list<array<string, string>>|null Null means the verification evidence could not be read or bound. */
-    public function rows(TaskContract $contract): ?array
+    /** @return list<array<string, string>> */
+    public function rows(TaskContract $contract): array
     {
-        try {
-            $task = $contract->taskId;
-            $state = (new ExecutionStateStore($this->rootPath))->find($task);
-            if ($state === null || $state->currentStageId !== null || $state->attention !== null) {
-                return [];
+        $task = $contract->taskId;
+        $state = (new ExecutionStateStore($this->rootPath))->find($task);
+        if ($state === null || $state->currentStageId !== null || $state->attention !== null) {
+            return [];
+        }
+        $run = (new GovernedRunStore($this->rootPath))->findForContract($contract);
+        $plan = (new ExecutionPlanStore($this->rootPath))->load($task);
+        if ($run === null || !$plan->isBoundToRun($run) || $state->runId !== $run->runId
+            || $state->contractRevision !== $plan->contractRevision || $state->executionPlanDigest !== $plan->digest()) {
+            return [];
+        }
+        foreach (array_reverse($state->history) as $accepted) {
+            $result = $accepted->result;
+            if ($result->stageId !== 'verify') {
+                continue;
             }
-            $run = (new GovernedRunStore($this->rootPath))->findForContract($contract);
-            $plan = (new ExecutionPlanStore($this->rootPath))->load($task);
-            if ($run === null || !$plan->isBoundToRun($run) || $state->runId !== $run->runId
-                || $state->contractRevision !== $plan->contractRevision || $state->executionPlanDigest !== $plan->digest()) {
-                return [];
+            if ($result->outcome !== StageOutcome::PASS || $result->candidateRevision !== $state->candidateRevision
+                || $result->runId !== $run->runId || $result->taskId !== $task || $result->contractRevision !== $plan->contractRevision
+                || $result->executionPlanDigest !== $state->executionPlanDigest) {
+                throw new RuntimeException('STALE_EVIDENCE: inconsistent verify stage.');
             }
-            foreach (array_reverse($state->history) as $accepted) {
-                $result = $accepted->result;
-                if ($result->stageId !== 'verify') {
+            $rows = [];
+            $evidence = new ExecutionEvidenceStore($this->rootPath);
+            $store = new RemoteValidationAttestationStore($this->rootPath);
+            foreach ($result->validationReferences as $reference) {
+                $claim = $evidence->currentClaim($reference, $plan, 'verify', $result->attempt, $result->candidateRevision);
+                if ($claim->kind !== ExecutionEvidenceKind::REMOTE_VALIDATION) {
                     continue;
                 }
-                if ($result->outcome !== StageOutcome::PASS || $result->candidateRevision !== $state->candidateRevision
-                    || $result->runId !== $run->runId || $result->taskId !== $task || $result->contractRevision !== $plan->contractRevision
-                    || $result->executionPlanDigest !== $state->executionPlanDigest) {
-                    return null;
-                }
-                $rows = [];
-                $evidence = new ExecutionEvidenceStore($this->rootPath);
-                $store = new RemoteValidationAttestationStore($this->rootPath);
-                foreach ($result->validationReferences as $reference) {
-                    $claim = $evidence->currentClaim($reference, $plan, 'verify', $result->attempt, $result->candidateRevision);
-                    if ($claim->kind !== ExecutionEvidenceKind::REMOTE_VALIDATION) {
-                        continue;
-                    }
-                    $bound = $store->bound($plan, $result, $claim);
-                    $rows[] = self::row($bound['record'], $bound['command'], $bound['digest']);
-                }
-
-                return $rows;
+                $bound = $store->bound($plan, $result, $claim);
+                $rows[] = self::row($bound['record'], $bound['command'], $bound['digest']);
             }
-        } catch (RuntimeException | InvalidArgumentException) {
-            return null;
+
+            return $rows;
         }
 
         return [];

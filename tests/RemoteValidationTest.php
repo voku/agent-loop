@@ -113,7 +113,9 @@ final class RemoteValidationTest extends TestCase
             file_put_contents($path, str_replace('"lars"', '"mallory"', (string) file_get_contents($path)));
         }
 
-        self::assertNull((new WorkflowReportCommand($this->fixture->root))->buildReport('VER-1')['remote_verification']);
+        $report = (new WorkflowReportCommand($this->fixture->root))->buildReport('VER-1');
+        self::assertNull($report['remote_verification']);
+        self::assertSame('inconsistent', $report['remote_verification_error']);
         self::assertIsString($this->gateway()->finishReusableValidation('VER-1', $this->command));
     }
 

@@ -128,6 +128,19 @@ final readonly class WorkflowReportCommand
         $session = $this->reportSession($sessions, $activeSessions);
         $contract = (new TaskContractStore($this->rootPath))->find($taskId);
 
+        $verificationError = null;
+        try {
+            $remote = $contract === null ? [] : (new RemoteVerificationReport($this->rootPath))->rows($contract);
+        } catch (RuntimeException | InvalidArgumentException $exception) {
+            // Preserve the rest of the report. Never forward paths or raw evidence from the exception.
+            $remote = null;
+            $verificationError = match (explode(':', $exception->getMessage(), 2)[0]) {
+                'MISSING_EVIDENCE' => 'missing',
+                'EVIDENCE_MISMATCH', 'STALE_EVIDENCE' => 'inconsistent',
+                default => 'unreadable',
+            };
+        }
+
         return [
             'schema_version' => '2.0',
             'task_id' => $taskId,
@@ -142,7 +155,8 @@ final readonly class WorkflowReportCommand
             'contract' => $this->contractReport($contract),
             'scope' => $this->scopeReport($contract, $changedFiles),
             'validation' => $this->validationReport($taskId, $contract, $session['session']),
-            'remote_verification' => $contract === null ? [] : (new RemoteVerificationReport($this->rootPath))->rows($contract),
+            'remote_verification' => $remote,
+            'remote_verification_error' => $verificationError,
             'verification' => $this->verificationReport($taskId),
             'recall' => $this->recallReport($taskId),
             'review' => $this->reviewReport($taskId),
@@ -563,7 +577,7 @@ final readonly class WorkflowReportCommand
         }
 
         if ($report['remote_verification'] === null) {
-            echo "Verify evidence unavailable or inconsistent.\n";
+            echo 'Verify evidence unavailable (' . $report['remote_verification_error'] . ").\n";
         }
         foreach ($report['remote_verification'] ?? [] as $row) {
             echo TerminalText::line('Verify · ' . $row['command'] . ' · ' . $row['url'] . ' · '
