@@ -213,6 +213,12 @@ final readonly class InitSyncSkillsCommand
         }
 
         $targetRoot = (new ManagedAssetTargetCatalog($this->rootPath))->skillsTargetRoot($agent);
+        $refusal = ManagedTargetOwnership::skillWriteRefusal($this->rootPath, $targetRoot);
+        if ($refusal !== null) {
+            echo '[BLOCKED] sync skills: ' . $refusal . "\n";
+
+            return 1;
+        }
         try {
             $manifest = InitSyncManifest::load($targetRoot, 'skills', $agent);
         } catch (InvalidArgumentException $exception) {
@@ -225,11 +231,6 @@ final readonly class InitSyncSkillsCommand
         sort($desiredEntries);
         $retainedEntries = array_values(array_unique(array_merge($retainedEntries, $desiredEntries)));
         sort($retainedEntries);
-
-        $ownership = ManagedTargetOwnership::of($this->rootPath, $targetRoot);
-        if (!$ownership->projectLocal) {
-            return $this->syncUnestablished($agent, $ownership, $manifest, $sources, $retainedEntries, $sourceRoots, $dryRun, $force, $adoptExisting);
-        }
 
         $adopted = [];
         foreach ($desiredEntries as $entry) {
@@ -317,123 +318,6 @@ final readonly class InitSyncSkillsCommand
         }
 
         return 0;
-    }
-
-    /**
-     * Sync into a root whose ownership is not established ({@see ManagedTargetOwnership}): install vacant targets,
-     * leave identical ones alone, and never replace or remove anything. Dry-run and real run share every decision.
-     *
-     * @param array<string, ManagedAssetSource> $sources
-     * @param list<string> $retainedEntries
-     * @param list<string> $sourceRoots
-     */
-    private function syncUnestablished(
-        string $agent,
-        ManagedTargetOwnership $ownership,
-        InitSyncManifest $manifest,
-        array $sources,
-        array $retainedEntries,
-        array $sourceRoots,
-        bool $dryRun,
-        bool $force,
-        bool $adoptExisting,
-    ): int {
-        $targetRoot = $ownership->targetRoot;
-        $plan = $ownership->plan(
-            $manifest,
-            array_keys($sources),
-            fn (string $entry): string => $this->projectedDigest($sources[$entry]->path),
-            $force,
-            $adoptExisting,
-        );
-        if ($plan['failure'] !== null) {
-            echo '[FAIL] sync skills: ' . $plan['failure'] . '; nothing was changed' . "\n";
-
-            return 1;
-        }
-
-        foreach ($manifest->staleEntries($retainedEntries) as $staleEntry) {
-            echo '[KEEP] sync skills: stale ' . $targetRoot . '/' . $staleEntry . ' is not removed because ' . $ownership->reason() . "\n";
-        }
-
-        $recorded = [];
-        $adopted = [];
-        foreach ($plan['decisions'] as $entry => $decision) {
-            $targetDir = $targetRoot . '/' . $entry;
-            if ($decision === ManagedTargetOwnership::BLOCKED) {
-                echo '[BLOCKED] sync skills: ' . $targetDir . ' ' . $plan['reasons'][$entry] . "\n";
-
-                continue;
-            }
-            if ($decision === ManagedTargetOwnership::KEEP) {
-                echo '[KEEP] sync skills: ' . $targetDir . ' already matches this project\'s projection' . "\n";
-
-                continue;
-            }
-            if ($decision === ManagedTargetOwnership::ADOPT) {
-                echo ($dryRun ? '[DRY-RUN] sync skills: would adopt' : '[OK] sync skills: adopted') . ' existing ' . $targetDir . ' into the manifest (content left untouched; adopting grants no later replace or remove here)' . "\n";
-                $recorded[$entry] = $sources[$entry];
-                $adopted[] = $entry;
-
-                continue;
-            }
-            if ($dryRun) {
-                echo '[DRY-RUN] sync skills: install ' . $entry . ' -> ' . $targetDir . "\n";
-
-                continue;
-            }
-            if (!$this->installVacant($sources[$entry]->path, $targetRoot, $targetDir)) {
-                echo '[BLOCKED] sync skills: ' . $targetDir . ' appeared during this run; not replaced because ' . $ownership->reason() . "\n";
-
-                continue;
-            }
-            echo '[OK] sync skills: installed ' . $entry . ' -> ' . $targetDir . "\n";
-            $recorded[$entry] = $sources[$entry];
-        }
-
-        if (!$dryRun && $recorded !== []) {
-            try {
-                $manifest->writeSharedProjections(
-                    $recorded,
-                    [HostCapability::SkillProjection],
-                    $adopted,
-                    $plan['retain'],
-                );
-            } catch (InvalidArgumentException $exception) {
-                echo '[FAIL] sync skills: ' . $exception->getMessage() . "\n";
-
-                return 1;
-            }
-        }
-
-        return $this->finish($agent, count($sources), $targetRoot, $sourceRoots);
-    }
-
-    /**
-     * Creates `$targetDir` only if nothing is there yet (`mkdir` without recursion fails on an existing path), so a
-     * target that appears concurrently is never overwritten.
-     */
-    private function installVacant(string $sourceDir, string $targetRoot, string $targetDir): bool
-    {
-        if (!is_dir($targetRoot) && !mkdir($targetRoot, 0o775, true) && !is_dir($targetRoot)) {
-            throw new InvalidArgumentException('Unable to create target directory: ' . $targetRoot);
-        }
-        if (!@mkdir($targetDir, 0o775)) {
-            return false;
-        }
-
-        foreach ($this->projectedFiles($sourceDir) as $relativePath => $content) {
-            $destinationPath = $targetDir . '/' . $relativePath;
-            $destinationDir = dirname($destinationPath);
-            if (!is_dir($destinationDir) && !mkdir($destinationDir, 0o775, true) && !is_dir($destinationDir)) {
-                throw new InvalidArgumentException('Unable to create directory: ' . $destinationDir);
-            }
-            if (file_put_contents($destinationPath, $content) === false) {
-                throw new InvalidArgumentException('Unable to write projected skill file: ' . $destinationPath);
-            }
-        }
-
-        return true;
     }
 
     /** Representation digest of what this project would project for a skill source directory. */

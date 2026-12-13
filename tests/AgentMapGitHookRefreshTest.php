@@ -432,6 +432,60 @@ PHP);
         self::assertSame(0, $this->refreshCount());
     }
 
+    public function testContainerHookSkipsDockerForUnrelatedChangeButRefreshesInContainer(): void
+    {
+        $environment = $this->containerWithDeclaration();
+        $old = $this->revision();
+        file_put_contents($this->root . '/README.md', 'notes');
+        $this->commit('only documentation');
+        self::assertSame(0, $this->runHook($old, $this->revision(), $environment));
+        self::assertFileDoesNotExist($this->logPath . '.docker');
+
+        $old = $this->revision();
+        file_put_contents($this->root . '/analysis config', 'changed');
+        $this->commit('change declared configuration');
+        self::assertSame(0, $this->runHook($old, $this->revision(), $environment));
+        self::assertSame("compose ps\ncompose exec\n", file_get_contents($this->logPath . '.docker'));
+        self::assertContains('--phpstan-config=analysis config', $this->refreshArguments());
+    }
+
+    public function testContainerReadsDeclarationWhenHostPhpCannotRun(): void
+    {
+        $environment = $this->containerWithDeclaration();
+        $old = $this->revision();
+        file_put_contents($this->root . '/analysis config', 'changed');
+        $this->commit('change declared configuration');
+        file_put_contents($this->root . '/fake-bin/php', "#!/bin/sh\nexit 1\n");
+        chmod($this->root . '/fake-bin/php', 0o755);
+        self::assertSame(0, $this->runHook($old, $this->revision(), $environment));
+        self::assertSame(str_repeat("compose ps\ncompose exec\n", 2), file_get_contents($this->logPath . '.docker'));
+        self::assertContains('--phpstan-config=analysis config', $this->refreshArguments());
+    }
+
+    /** @return array{PATH: string} */
+    private function containerWithDeclaration(): array
+    {
+        $this->declarePhpStanConfig('analysis config');
+        file_put_contents($this->root . '/analysis config', 'original');
+        mkdir($this->root . '/fake-bin');
+        file_put_contents($this->root . '/fake-bin/docker', <<<'SH'
+#!/usr/bin/env bash
+printf '%s\n' "$1 $2" >> "$MAP_HOOK_TEST_LOG.docker"
+if [[ "$1 $2" == 'compose ps' ]]; then
+    echo container
+elif [[ "$1 $2" == 'compose exec' ]]; then
+    # Use the fixture checkout with the real PHP CLI as the container.
+    export PATH="${PATH#*:}"
+    bash -c "${!#}"
+fi
+SH);
+        chmod($this->root . '/fake-bin/docker', 0o755);
+        file_put_contents($this->root . '/.githooks/lib/agent-loop-hooks.env', "AGENT_LOOP_CONTAINER_SERVICE='php'\nAGENT_LOOP_CONTAINER_WORKDIR='/container/project'\n");
+        $this->commit('configure container and custom path');
+
+        return ['PATH' => $this->root . '/fake-bin:' . getenv('PATH')];
+    }
+
     public function testContainerRuntimeIsSelectedWhenVendorIsAbsentOnHost(): void
     {
         $old = $this->revision();

@@ -58,7 +58,7 @@ final class ProjectConfigurationCoverageTest extends TestCase
         'contract.interview_context' => self::DIRECT_EDIT,
         'contract.workspace' => self::MISSING_USEFUL,
         'prompting.language' => self::WIZARD,
-        'prompting.blindspots.tone' => self::MISSING_USEFUL,
+        'prompting.blindspots.tone' => self::WIZARD,
         'interaction.human_explanations' => self::WIZARD,
         'interaction.decision_presentation' => self::WIZARD,
         'interaction.control_plane.enabled' => self::DIRECT_EDIT,
@@ -102,6 +102,7 @@ final class ProjectConfigurationCoverageTest extends TestCase
         'git_actions.push' => 'git_actions.push',
         'git_actions.pull_request' => 'git_actions.pull_request',
         'git_actions.merge' => 'git_actions.merge',
+        'prompting.blindspots.tone' => 'prompting.blindspots.tone',
     ];
 
     /** Loader output that reports on the config instead of carrying a setting. */

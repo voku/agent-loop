@@ -106,7 +106,7 @@ final class InitWizardCommandTest extends TestCase
 
         $wizard = (new InitWizardCommand($this->root))->inspect();
 
-        self::assertSame(['map.languages', 'map.paths', 'checks.composer_scripts', 'prompting.language', 'personal.language', 'agent_skills.optional', ...self::REVIEW_IDS, ...self::INTERACTION_IDS, ...self::GIT_ACTION_IDS], array_column($wizard['questions'], 'id'));
+        self::assertSame(['map.languages', 'map.paths', 'checks.composer_scripts', 'prompting.language', 'personal.language', 'agent_skills.optional', ...self::REVIEW_IDS, ...self::INTERACTION_IDS, ...self::GIT_ACTION_IDS, 'prompting.blindspots.tone'], array_column($wizard['questions'], 'id'));
         self::assertSame([['id' => 'checks.package_scripts', 'order' => 4, 'reason' => 'no package.json']], $wizard['skipped']);
         $questions = array_column($wizard['questions'], null, 'id');
         self::assertSame(['php'], $questions['map.languages']['default']);
@@ -151,7 +151,7 @@ final class InitWizardCommandTest extends TestCase
     {
         $wizard = (new InitWizardCommand($this->root))->inspect();
 
-        self::assertSame(['map.languages', 'map.paths', 'prompting.language', 'personal.language', 'agent_skills.optional', ...self::REVIEW_IDS, ...self::INTERACTION_IDS, ...self::GIT_ACTION_IDS], array_column($wizard['questions'], 'id'));
+        self::assertSame(['map.languages', 'map.paths', 'prompting.language', 'personal.language', 'agent_skills.optional', ...self::REVIEW_IDS, ...self::INTERACTION_IDS, ...self::GIT_ACTION_IDS, 'prompting.blindspots.tone'], array_column($wizard['questions'], 'id'));
         self::assertSame(['no composer.json', 'no package.json'], array_column($wizard['skipped'], 'reason'));
         $questions = array_column($wizard['questions'], null, 'id');
         self::assertSame([], $questions['map.paths']['default']);
@@ -628,6 +628,10 @@ final class InitWizardCommandTest extends TestCase
         $recommended = $wizard->inspect(array_fill_keys(self::REVIEW_IDS, ['action' => 'recommended']));
         self::assertSame([], $recommended['changes'], 'The default budget and the presets are what an unconfigured project already runs.');
         self::assertNull($recommended['review_policy']['proposed'] ?? null);
+        foreach ([3, ['action' => 'change', 'value' => 3]] as $answer) {
+            $pinned = $wizard->inspect(['review.attention_every_changes_required' => $answer]);
+            self::assertSame(['review' => ['attention_every_changes_required' => 3]], $pinned['changes'][0]['apply']['fragment']);
+        }
         $earlier = ['map.languages' => ['php'], 'map.paths' => ['src'], 'prompting.language' => 'en'];
         foreach (array_keys($questions) as $id) {
             if (!isset($earlier[$id]) && !in_array($id, self::REVIEW_IDS, true)) {
@@ -933,6 +937,24 @@ final class InitWizardCommandTest extends TestCase
             }
         }
         self::assertGreaterThan(0, $refused);
+    }
+
+    public function testBlindspotToneDistinguishesInheritedPinnedAndInvalidValues(): void
+    {
+        $this->writePhpProject();
+        $wizard = new InitWizardCommand($this->root);
+        $id = 'prompting.blindspots.tone';
+        foreach (['keep', 'recommended', 'skip'] as $action) {
+            self::assertSame([], $wizard->inspect([$id => ['action' => $action]])['changes']);
+        }
+        $pin = $wizard->inspect([$id => 'measured'])['changes'][0];
+        self::assertSame(['status' => 'manual_review', 'fragment' => ['prompting' => ['blindspots' => ['tone' => 'measured']]]], $pin['apply']);
+        $this->writeConfig(['prompting' => ['blindspots' => ['tone' => 'direct']]]);
+        self::assertSame([], $wizard->inspect([$id => 'direct'])['changes']);
+        $this->writeConfig(['prompting' => ['blindspots' => ['tone' => 'unknown']]]);
+        $repair = $wizard->inspect([$id => 'unflinching'])['changes'][0];
+        self::assertSame('invalid_config', $repair['before_source']);
+        self::assertSame('unknown', $repair['before']);
     }
 
     public function testInteractionOptionsExposeOwnerDefaultsChoicesAndPerKeyFragments(): void
