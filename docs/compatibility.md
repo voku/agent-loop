@@ -35,6 +35,10 @@ The following `agent-loop` surfaces are stable candidates for the 1.0 contract:
   read-only task projections;
 - `voku\AgentLoop\Workflow\WorkflowHumanDecisionService` and its typed current
   decision projection;
+- `voku\AgentLoop\Workflow\WorkflowPresentationLanguage` (the requested
+  language, its source and the rendered language) and
+  `voku\AgentLoop\Presentation\MessageCatalog` (the translation base hosts may
+  reuse with their own catalogs; see [translations](translations.md));
 - documented repository setup/task-health service projections intended for
   embedding hosts;
 - documented machine-readable CLI schemas and status/exit semantics where the

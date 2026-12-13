@@ -129,11 +129,6 @@ final readonly class DecisionExplanation
         return new self($language, $title, $summary, $decision, $blocks, $diagrams);
     }
 
-    public function isGerman(): bool
-    {
-        return str_starts_with(strtolower($this->language), 'de');
-    }
-
     /** @return array<string, mixed>|null the preference block, if any */
     public function preference(): ?array
     {

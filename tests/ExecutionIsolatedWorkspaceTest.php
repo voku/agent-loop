@@ -7,6 +7,7 @@ namespace voku\AgentLoop\Tests;
 use PHPUnit\Framework\TestCase;
 use voku\AgentLoop\Execution\ExecutionPlanStore;
 use voku\AgentLoop\Execution\ExecutionGateway;
+use voku\AgentLoop\Presentation\MessageCatalog;
 use voku\AgentLoop\Tests\Support\VerifyStageRunFixture;
 use voku\AgentLoop\Workflow\HostFrontDoorCommand;
 use voku\AgentLoop\Workflow\WorkflowApproveCommand;
@@ -333,7 +334,7 @@ final class ExecutionIsolatedWorkspaceTest extends TestCase
         $card = \voku\AgentLoop\Workflow\WorkflowDecisionCardFactory::forRoot($this->root)
             ->contractApproval(new \voku\AgentLoop\Workflow\WorkflowContractApprovalPresentation($contract, null, 'approve', $this->base));
 
-        return (new \voku\AgentLoop\Workflow\WorkflowHumanDecisionTextRenderer($this->root))->renderCard($card, false);
+        return (new \voku\AgentLoop\Workflow\WorkflowHumanDecisionTextRenderer($this->root))->renderCard($card, MessageCatalog::forLanguage('en'));
     }
 
     /** @return array<string, mixed> */

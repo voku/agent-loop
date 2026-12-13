@@ -65,7 +65,7 @@ final class WorkflowPresentationLanguageTest extends TestCase
         $resolved = WorkflowPresentationLanguage::resolve($this->root);
         self::assertSame('de-de', $resolved->language);
         self::assertSame(WorkflowPresentationLanguage::SOURCE_HOST_SESSION, $resolved->source);
-        self::assertTrue($resolved->isGerman());
+        self::assertSame('de', $resolved->rendered(), 'a regional tag renders its language\'s catalog');
 
         putenv('AGENT_LOOP_HOST_SESSION_ID=sess-b');
         self::assertSame('en', WorkflowPresentationLanguage::resolve($this->root)->language);

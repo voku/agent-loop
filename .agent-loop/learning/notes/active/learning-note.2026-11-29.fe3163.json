@@ -23,13 +23,13 @@
     },
     "repository_evidence": [
         {
-            "source_ref": "src/Execution/ExecutionGateway.php",
-            "sha256": "9ef62874f8135047e7b7182ee98b22f548031c12af9f538a0744d96a78e1d615"
+            "source_ref": "tests/CandidateScopeExportTest.php",
+            "sha256": "d9c3025df101896a7b74c14844f59a84e562c0cc5b928c82e229e7d90486e0da"
         }
     ],
     "content": {
         "title": "Keep the Contract base commit on the main the PR branch has merged",
-        "context": "A governed Run validates the candidate in the owner checkout only when that checkout holds no changes outside the approved scope relative to the Contract's base commit. Otherwise ExecutionGateway validates an exported copy of tracked files only (verified current fact: src/Execution/ExecutionGateway.php, the '[export] Validation ran against an exported copy' message), and ignored files such as vendor/ are absent.",
+        "context": "A governed Run validates the candidate in the owner checkout only when that checkout holds no changes outside the approved scope relative to the Contract's base commit. Otherwise ExecutionGateway validates an exported copy of tracked files only, and ignored files such as vendor/ are absent (verified at c8b5a544: the '[export] Validation ran against an exported copy' message in src/Execution/ExecutionGateway.php). tests/CandidateScopeExportTest.php proves both paths: testCleanOwnerCheckoutKeepsValidatingInPlace and testForeignFilesMoveValidationIntoAnExportThatIsRemovedAfterwards.",
         "guidance": "Before enter, plan or supersede the Contract with --base-commit equal to the exact main commit the PR branch has merged (here rev 3 changed only the base and needed a new named approval). If main moves after a Run completed and merging it changes scoped files, the merge supersedes the Run evidence; re-basing per main move is a treadmill. In GH-1252 the maintainer kept the completed Run on the pre-merge head and covered the merge with a fresh-context review of the merge commit plus exact-head CI, and the status said so explicitly.",
         "why_it_works": "With the base equal to the merged main, the only differences in the checkout are the approved scoped files, so validation runs in place with installed dependencies and proves the actual candidate.",
         "when_to_apply": "A governed task whose PR branch merges main between planning and pre-review-validation, or whose Run must be re-entered after a main merge.",
@@ -41,6 +41,6 @@
         "examples": []
     },
     "created_at": "2026-11-29T10:05:03+00:00",
-    "updated_at": "2026-11-29T11:15:29+00:00",
+    "updated_at": "2026-12-13T19:05:10+00:00",
     "retired_reason": null
 }

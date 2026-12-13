@@ -4,6 +4,23 @@
 
 - Setup manages skills only inside the project. Point host overrides at a local skills directory before installing or updating. External copies remain untouched (#1440).
 
+### Changed
+
+- agent-loop locks voku/agent-learning 0.26.1 (was 0.26.0; the `^0.26.0` constraint is unchanged). Its `agent-learning-note` skill now checks whether a root cause can be removed before writing a note, and proposes retiring guidance once its cause is verified obsolete (voku/agent-learning#249).
+- The two Recall candidate dogfood workflows (`acceptance-criteria-candidate.yml`, `prompt-primitives-candidate.yml`) derive the minimum voku/agent-recall-compiler release from the `^X.Y.Z` constraint in `composer.json` instead of a hard-coded `ref:`, and prove the checked-out commit against `target_sha` in Recall's release marker `.release/<version>.json` on its `main` instead of a hard-coded SHA (#1764). A Recall bump no longer edits the workflows. `AgentFacingPathGuidanceTest` checks the derivation; `ReleasePinConsistencyTest` no longer expects a literal Recall pin.
+- `docs/architecture/supported-release-set.md` links to `composer.json` for the current `voku/agent-*` constraints and the `dev-main` branch alias instead of copying them, and `tests/Ci/SupportedReleaseSetDocTest.php`, which only kept that copy equal to `composer.json`, is removed (#1764). A dependency bump no longer edits the doc. The exercised release sets stay as recorded.
+
+## [0.21.38] - 2026-12-13
+
+### Added
+
+- A translation base for human-facing decision text. Decision cards, their text rendering, the offline card snapshot, decision explanation pages and the host front door's agent-ui lines now ask per-language message catalogs (`resources/i18n/<language>.php`, keyed by the English source text) instead of branching between English and German in the code. The German text moved unchanged into `resources/i18n/de.php`, so English and German output is byte-identical. A language is added as a catalog file; [docs/translations.md](docs/translations.md) describes how. `WorkflowPresentationLanguage` (requested language, source, rendered language) and `MessageCatalog` are now listed as stable host APIs, so agent-ui can follow the configured language with its own catalog.
+
+### Changed
+
+- `WorkflowPresentationLanguage::rendered()` is the language a catalog exists for, else English; `isGerman()` is replaced by `catalog()`. `WorkflowHumanDecisionTextRenderer::renderCard()`, `renderDecision()` and `remoteAcceptanceLines()` take a `MessageCatalog` instead of a German flag, and `DecisionExplanation::isGerman()` is removed. None of these was a documented host API.
+- The `agent-loop-learning-boundary` skill now says that the `note_scope` and `matching_note_scope` of a LearningNote listed in `learning_maintenance` are review context: the withheld note is not active guidance, and its scope entries are not changes the task must make (#1716). The `agent-loop-workflow` skill already says this for `learning_precedents`. Existing installations pick it up with `init install-assets`.
+
 ## [0.21.37] - 2026-12-13
 
 ### Added

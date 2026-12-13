@@ -40,6 +40,8 @@ final class PackageResources
     private const string REVIEW = 'resources/review';
     private const string VISUAL = 'resources/visual';
 
+    private const string I18N = 'resources/i18n';
+
     /** Host hook bundles this package ships, keyed by canonical agent name. */
     private const array HOOK_AGENTS = ['codex', 'claude'];
 
@@ -106,6 +108,12 @@ final class PackageResources
     public static function visualRoot(): string
     {
         return self::path(self::VISUAL);
+    }
+
+    /** Message catalogs for human-facing text, one <language>.php each. */
+    public static function i18nRoot(): string
+    {
+        return self::path(self::I18N);
     }
 
     /**

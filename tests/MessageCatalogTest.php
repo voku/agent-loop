@@ -1,0 +1,91 @@
+<?php
+
+declare(strict_types=1);
+
+namespace voku\AgentLoop\Tests;
+
+use PHPUnit\Framework\TestCase;
+use ReflectionClassConstant;
+use voku\AgentLoop\PackageResources;
+use voku\AgentLoop\Presentation\MessageCatalog;
+use voku\AgentLoop\Workflow\Explanation\ExplanationWording;
+
+/**
+ * Decision text is written in English and translated through per-language catalogs,
+ * so a language is added as a file instead of as another if-else in the code.
+ *
+ * @internal
+ */
+final class MessageCatalogTest extends TestCase
+{
+    /** The decision-path files whose English text the German catalog translates. */
+    private const array TRANSLATED_SOURCES = [
+        'src/Workflow/WorkflowDecisionCardFactory.php',
+        'src/Workflow/WorkflowHumanDecisionTextRenderer.php',
+        'src/Workflow/Explanation/DecisionCardSnapshot.php',
+        'src/Workflow/HostFrontDoorApplication.php',
+    ];
+
+    private string $directory;
+
+    protected function setUp(): void
+    {
+        $this->directory = sys_get_temp_dir() . '/agent-loop-catalog-' . bin2hex(random_bytes(5));
+        mkdir($this->directory);
+        file_put_contents($this->directory . '/de.php', "<?php\nreturn ['Goal' => 'Ziel', \"card\\x04Goal\" => 'Vorhaben'];\n");
+        file_put_contents($this->directory . '/de-ch.php', "<?php\nreturn ['Goal' => 'Ziel (CH)'];\n");
+    }
+
+    protected function tearDown(): void
+    {
+        foreach (glob($this->directory . '/*') ?: [] as $file) {
+            unlink($file);
+        }
+        rmdir($this->directory);
+    }
+
+    public function testTheExactTagWinsThenItsPrimarySubtagThenEnglish(): void
+    {
+        self::assertSame('de-ch', MessageCatalog::forLanguage('de-CH', $this->directory)->language);
+        self::assertSame('Ziel (CH)', MessageCatalog::forLanguage('de-CH', $this->directory)->text('Goal'));
+        self::assertSame('de', MessageCatalog::forLanguage('de-AT', $this->directory)->language);
+        self::assertSame('Ziel', MessageCatalog::forLanguage('de-AT', $this->directory)->text('Goal'));
+        self::assertSame('en', MessageCatalog::forLanguage('fr', $this->directory)->language);
+        self::assertSame('Goal', MessageCatalog::forLanguage('fr', $this->directory)->text('Goal'));
+        self::assertSame('en', MessageCatalog::forLanguage('en-GB', $this->directory)->language);
+        // Only a language tag names a file.
+        self::assertSame('en', MessageCatalog::forLanguage('../de', $this->directory)->language);
+    }
+
+    public function testAMissingMessageRendersItsEnglishSourceAndAContextKeepsItsOwnTranslation(): void
+    {
+        $german = MessageCatalog::forLanguage('de', $this->directory);
+
+        self::assertSame('Blocked: ', $german->text('Blocked: '));
+        self::assertSame('Vorhaben', $german->text('Goal', 'card'));
+        self::assertSame('Goal', $german->text('Goal', 'other'), 'a context without its own entry is not translated as the plain text');
+    }
+
+    public function testAgentLoopShipsGermanForEveryDecisionText(): void
+    {
+        $catalog = require PackageResources::i18nRoot() . '/de.php';
+        self::assertIsArray($catalog);
+        self::assertSame('de', MessageCatalog::forLanguage('de-DE')->language);
+
+        $english = array_values((new ReflectionClassConstant(ExplanationWording::class, 'TEXT'))->getValue());
+        foreach (self::TRANSLATED_SOURCES as $source) {
+            $code = (string) file_get_contents(dirname(__DIR__) . '/' . $source);
+            preg_match_all("/(?:\\\$this->t|\\\$catalog->text)\\('((?:[^'\\\\]|\\\\.)*)'(?:, '((?:[^'\\\\]|\\\\.)*)')?\\)/", $code, $calls, PREG_SET_ORDER);
+            self::assertNotSame([], $calls, $source);
+            foreach ($calls as $call) {
+                $text = stripcslashes($call[1]);
+                $english[] = isset($call[2]) ? stripcslashes($call[2]) . "\x04" . $text : $text;
+            }
+        }
+        $english[] = "Workspace: the Run's own worktree: ";
+
+        foreach (array_unique($english) as $text) {
+            self::assertArrayHasKey($text, $catalog, 'German is missing for: ' . $text);
+        }
+    }
+}
