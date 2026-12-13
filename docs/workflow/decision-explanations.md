@@ -4,6 +4,20 @@ When a human decision is pending, an agent can explain it: what is known, what i
 
 It is presentation only. It approves nothing, changes no workflow state, and adds no gate. The choices and their commands always come from agent-loop at the moment of rendering, never from the explanation.
 
+## See the current card without writing an explanation
+
+```bash
+agent-loop init doctor
+agent-loop enter TASK-1 --visual
+agent-loop workflow explain TASK-1 --card
+agent-loop workflow explain TASK-1 --card --format text
+agent-loop workflow explain TASK-1 --card --format json
+```
+
+Text decisions show a choice tree and the offline command. Plain entry creates no page. Add `--visual` to text entry to print a local HTML link when a decision is required. If a page cannot be generated, follow the normal CLI decision. Use `--card` directly to inspect a pending card without running entry again. It requires a pending card, and cannot be combined with `--template`, `--from` or `--save`.
+
+The snapshot uses the current goal, scope, planned checks, evidence status and unknowns. It needs no model, server, Node or agent-ui. The page and content-addressed explanation stay under the local workflow state. It preserves any saved agent explanation. Check the current decision before acting on an old page. File links are local to the machine that created them. Review sensitive task data before sharing. The doctor checks the effective presentation settings and offline assets without generating a file.
+
 ## When to write one
 
 The project setting `interaction.human_explanations` in `.agent-loop/init.json` decides:

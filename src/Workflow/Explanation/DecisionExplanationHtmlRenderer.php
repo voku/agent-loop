@@ -28,7 +28,7 @@ final readonly class DecisionExplanationHtmlRenderer
         return new self(HtmlPage::fromPackageResources());
     }
 
-    public function render(string $taskId, DecisionExplanation $explanation, DecisionBinding $binding, string $generatedAt): string
+    public function render(string $taskId, DecisionExplanation $explanation, DecisionBinding $binding, string $generatedAt, bool $snapshot = false): string
     {
         $w = ExplanationWording::for($explanation);
         $renderer = $this->renderer($explanation);
@@ -44,7 +44,7 @@ final readonly class DecisionExplanationHtmlRenderer
             $explanationHtml = '<details class="stale-explanation"><summary>' . self::e($w->text('explanation.stale')) . '</summary>' . $explanationHtml . '</details>';
         }
         $body .= '<section class="section section--explanation" aria-labelledby="explanation-label"><p class="section-label" id="explanation-label">'
-            . self::e($w->text('explanation.label')) . '</p>' . $explanationHtml . "</section>\n";
+            . self::e($w->text($snapshot ? 'snapshot.label' : 'explanation.label')) . '</p>' . $explanationHtml . "</section>\n";
         if (!$binding->isCurrent()) {
             $body .= $this->banner($w, $binding, $taskId);
         }
@@ -92,6 +92,18 @@ final readonly class DecisionExplanationHtmlRenderer
             return $html . '<p>' . self::e($w->text('authority.action')) . ': <code>' . self::e($pending->text('action')) . "</code></p></section>\n";
         }
         $html .= '<h2>' . self::e($card->text('title')) . '</h2>';
+        $goal = $card->optional('goal');
+        if ($goal !== null) {
+            $html .= '<p><strong>' . self::e($goal) . '</strong></p>';
+        }
+        $scope = $card->strings('may_change');
+        if ($scope !== []) {
+            $html .= '<details><summary>Scope (' . count($scope) . ')</summary><ul>';
+            foreach ($scope as $entry) {
+                $html .= '<li><code>' . self::e($entry) . '</code></li>';
+            }
+            $html .= '</ul></details>';
+        }
         $authorizes = $card->optional('authorizes');
         if ($authorizes !== null) {
             $html .= '<p>' . self::e($authorizes) . '</p>';
@@ -116,7 +128,9 @@ final readonly class DecisionExplanationHtmlRenderer
             . ($explanation->summary === null ? '' : '<p>' . self::paragraphs($explanation->summary) . '</p>');
         foreach ($explanation->views() as $index => $block) {
             $html .= '<div class="block">' . match ($block->kind()) {
-                'text' => self::heading($block->optional('title')) . '<p>' . self::paragraphs($block->text('body')) . '</p>',
+                'text' => $block->optional('title') === null
+                    ? '<p>' . self::paragraphs($block->text('body')) . '</p>'
+                    : '<details open><summary>' . self::e($block->text('title')) . '</summary><p>' . self::paragraphs($block->text('body')) . '</p></details>',
                 'facts' => $this->facts($w, $block),
                 'assumptions', 'unknowns' => $this->statements($w, $block),
                 'diagram' => $this->diagram($w, $block, $explanation->diagrams[$index] ?? null, $index, $drawable),

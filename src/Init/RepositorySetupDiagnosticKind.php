@@ -23,5 +23,6 @@ enum RepositorySetupDiagnosticKind: string
     case MANAGED_ASSET_DRIFT = 'managed_asset_drift';
     case OPTIONAL_HOOKS = 'optional_hooks';
     case INTEGRATION_CONFLICT = 'integration_conflict';
+    case DECISION_VIEWS = 'decision_views';
     case WORKFLOW_BOUNDARY = 'workflow_boundary';
 }

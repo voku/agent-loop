@@ -1,5 +1,9 @@
 ## [Unreleased]
 
+### Added
+
+- View pending decisions offline with `enter TASK --visual` or `workflow explain TASK --card`. CLI choices show the command and `init doctor` reports presentation settings and offline asset availability.
+
 ### Changed
 
 - agent-loop now requires and locks voku/agent-recall-compiler 0.29.30 (`^0.29.30`, was 0.29.29), whose LearningNote scope matching keeps the dot of dot-named paths (#1716). Before, `learning_precedents` reported a matched `.github/workflows/...` file as `github/workflows/...`, so the historical note-scope line could list a file the task itself matched. The release-set block and both candidate workflows' minimum Recall pin move to 0.29.30.
