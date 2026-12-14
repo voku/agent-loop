@@ -114,11 +114,18 @@ final readonly class WorkflowDecisionCardFactory
         // The review policy the execution plan will freeze for this revision, so approving it is a visible choice.
         $reviewPolicy = (new InitReviewPolicySettings($this->rootPath))->effective($contract->baseCommit);
         $developerInterview = $this->developerInterview($contract);
+        // What every Contract approval states; the brief names these three in one line.
+        $standing = [
+            $this->t('What led to this revision (the owner records no lifecycle trigger for a plan).'),
+            $this->t('Change motivation: no separately recorded rationale; the goal is a proposal, not proof of its cause.'),
+            $this->t('Current behavior: no independently recorded baseline observation; behavior anchors are Contract declarations.'),
+        ];
+        $translationGap = $this->translationGap();
 
         return new WorkflowDecisionCard(
             'contract_approval',
             $this->language->rendered(),
-            $this->language->language,
+            $this->requestedLanguage(),
             $this->t('Decision required: Contract approval'),
             $this->t('What approval authorizes: work only within the Contract scope. It does not approve the implementation, validation results, or Learning.'),
             [
@@ -146,9 +153,10 @@ final readonly class WorkflowDecisionCardFactory
                 $this->choice('contract_approval', 'request_changes', $this->t('Request changes'), $this->t('Describe what must change. The Contract remains unapproved until a revised version is presented and explicitly approved.'), 'agent-loop workflow request-changes ' . $contract->taskId . ' --revision ' . $contract->revision . ' --by <actor> --reason <reason>'),
                 $this->choice('contract_approval', 'reject', $this->t('Reject'), $this->t('Record a rejection and reason. The task stays blocked; only a human may decide to re-plan it.'), 'agent-loop workflow reject ' . $contract->taskId . ' --revision ' . $contract->revision . ' --by <actor> --reason <reason>'),
             ],
-            [$this->t('What led to this revision (the owner records no lifecycle trigger for a plan).'), $this->t('Change motivation: no separately recorded rationale; the goal is a proposal, not proof of its cause.'), $this->t('Current behavior: no independently recorded baseline observation; behavior anchors are Contract declarations.'), ...$this->unadoptedAnswerNotice($developerInterview), ...$this->translationGap()],
+            [...$standing, ...$this->unadoptedAnswerNotice($developerInterview), ...$translationGap],
             $this->proposedOutcomes($presentation),
             ...$this->decisionFrame('contract_approval', $contract->taskId, $contract->revision, [], $contract->goal),
+            standingUnknown: [...$standing, ...$translationGap],
         );
     }
 
@@ -208,10 +216,10 @@ final readonly class WorkflowDecisionCardFactory
     {
         $configured = static fn (string $key): bool => ($reviewPolicy[$key . '_source'] ?? null) === InitReviewPolicySettings::SOURCE_COMMITTED;
         if (!$configured('reviewers') && !$configured('required_reviewers') && !is_string($reviewPolicy['error'] ?? null)) {
-            return $this->t('Work may begin within the described scope. Without an explicit selection the profile defaults to standard: independent correctness and blindspot reviews. Surgical has one fresh review. After approval, select a different profile before the first enter fixes it; consider technical and user impact and uncertainty.');
+            return $this->t('Work may begin within the described scope. The review profile is standard (independent correctness and blindspot reviews; surgical has one fresh review) unless another is selected with `agent-loop workflow execution-profile` before the first enter.');
         }
 
-        return $this->t('Work may begin within the described scope. Without an explicit selection the profile defaults to standard, run with the committed review policy shown in the subject. After approval, select a different profile or reviewer sequence before the first enter fixes it; `agent-loop workflow execution-profile` prints the review stages that will run. Consider technical and user impact and uncertainty.');
+        return $this->t('Work may begin within the described scope. The review profile is standard with the committed review policy unless another profile or reviewer sequence is selected before the first enter; `agent-loop workflow execution-profile` prints the review stages that will run.');
     }
 
     /**
@@ -586,10 +594,11 @@ final readonly class WorkflowDecisionCardFactory
                         $choices[] = $this->choice('human_authority', 'close_board_completed', $this->t('Close as completed on the board\'s word'), $this->t('End the governed Run as board_completed in your name: it counts as done, and agent-loop records that it verified nothing.'), TaskValidity::boardCompletedCommand($taskId, $runId));
                     }
                     if ($revision !== null && $status !== null && (!$hasRun || $runId !== null)) {
-                        // Only the remaining steps: after each step of the no-Run sequence this decision stays in front.
+                        // After each step of the no-Run sequence this decision stays in front and offers the next one;
+                        // the blocker under why_now.changes names every command of the sequence.
                         $giveUp = TaskValidity::giveUpCommands($taskId, $hasRun ? $runId : null, $revision, $status);
-                        $later = array_slice($giveUp, 1);
-                        $then = $later === [] ? '' : ' ' . $this->t('Then run ') . implode($this->t(', then '), $later) . '.';
+                        $later = count($giveUp) - 1;
+                        $then = $later === 0 ? '' : ' ' . sprintf($this->t('%d more step(s) follow; this decision then offers the next one.'), $later);
                         $label = $this->t('Give the task up');
                         $choices[] = match (true) {
                             $hasRun => $this->choice('human_authority', 'retire_run', $label, $this->t('Retire the governed Run as abandoned; the code and the board stay as they are.'), $giveUp[0]),
@@ -617,10 +626,12 @@ final readonly class WorkflowDecisionCardFactory
             }
         }
 
+        $translationGap = $this->translationGap();
+
         return new WorkflowDecisionCard(
             $type,
             $this->language->rendered(),
-            $this->language->language,
+            $this->requestedLanguage(),
             $title,
             $authorizes,
             ['task_id' => $taskId, 'contract_revision' => $contract?->revision, 'action' => $action],
@@ -629,9 +640,10 @@ final readonly class WorkflowDecisionCardFactory
             $outOfScope,
             $proof,
             $choices,
-            [...$unknown, ...$this->translationGap()],
+            [...$unknown, ...$translationGap],
             null,
             ...$this->decisionFrame($type, $taskId, $contract?->revision, $subject, $contract?->goal, array_column($choices, 'id')),
+            standingUnknown: $translationGap,
         );
     }
 
@@ -716,12 +728,25 @@ final readonly class WorkflowDecisionCardFactory
      */
     private function translationGap(): array
     {
-        $requested = $this->language->language;
-        if ($requested === $this->language->rendered() || str_starts_with($requested, $this->language->rendered() . '-')) {
+        $requested = $this->requestedLanguage();
+        if ($requested === $this->language->rendered()) {
             return [];
         }
 
         return ['Card text is in ' . $this->language->rendered() . '; ' . $requested . ' was requested. Translate the explanatory text for the human; keep commands and identifiers verbatim.'];
+    }
+
+    /**
+     * The requested language as the card states it: the language the text is written in when its catalog serves
+     * the request (de for de-DE), else the requested tag. So `language` and `requested_language` differ exactly
+     * when the text is not in the requested language.
+     */
+    private function requestedLanguage(): string
+    {
+        $requested = $this->language->language;
+        $rendered = $this->language->rendered();
+
+        return $requested === $rendered || str_starts_with($requested, $rendered . '-') ? $rendered : $requested;
     }
 
     /**

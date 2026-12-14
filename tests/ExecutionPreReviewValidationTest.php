@@ -809,7 +809,7 @@ final class ExecutionPreReviewValidationTest extends TestCase
             self::assertSame(['composer ci'], $card['proof']['validation']['planned']);
 
             ob_start();
-            (new HostFrontDoorCommand($root))->run('enter', ['PRE-1']);
+            (new HostFrontDoorCommand($root))->run('enter', ['PRE-1', '--details']);
             $text = (string) ob_get_clean();
             $preReview = strpos($text, "Pre-review validation (runs before each review; frozen in the execution plan):\n  - composer ci:fast\n");
             $acceptance = strpos($text, "Acceptance validation (verify requires every command in this order; a failure stops for a human decision):\n  - composer ci\n");
@@ -839,7 +839,7 @@ final class ExecutionPreReviewValidationTest extends TestCase
             self::assertSame(0, $exit, $output);
 
             ob_start();
-            (new HostFrontDoorCommand($root))->run('enter', ['PRE-RA']);
+            (new HostFrontDoorCommand($root))->run('enter', ['PRE-RA', '--details']);
             $text = (string) ob_get_clean();
             $remote = strpos($text, "Remote acceptance (verify takes a passed run of .github/workflows/ci.yml, events: pull_request, on exactly this candidate instead of running the commands locally):\n  - composer ci covered by:\n    - tests (8.4): Run composer ci\n");
             self::assertIsInt($remote, $text);

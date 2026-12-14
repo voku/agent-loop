@@ -636,7 +636,7 @@ CARD,
 
             self::assertSame(0, $exit);
             self::assertStringContainsString('candidate Contract created', $output);
-            self::assertStringContainsString('Decision required: Contract approval', $output);
+            self::assertStringContainsString("\n\nDecision: Approve Contract TASK-PLAN-SUBJECT-1003 revision 1?\n", $output);
             self::assertStringContainsString('TASK-PLAN-SUBJECT-1003', $output);
             self::assertStringContainsString('Capture input facts and prefill eligible forms.', $output);
             self::assertStringContainsString('Do not change request submission behavior.', $output);
@@ -646,11 +646,38 @@ CARD,
             self::assertStringContainsString('Request changes:', $output);
             self::assertStringContainsString('Reject: Record a rejection and reason.', $output);
 
-            $subjectPosition = strpos($output, 'Decision required: Contract approval');
-            $nextPosition = strpos($output, 'Next:');
+            $approve = 'agent-loop workflow approve TASK-PLAN-SUBJECT-1003 --revision 1 --by <named-actor>';
+            $subjectPosition = strpos($output, 'Decision: Approve Contract TASK-PLAN-SUBJECT-1003 revision 1?');
+            $nextPosition = strpos($output, "Next: a human answers. Full card: agent-loop enter TASK-PLAN-SUBJECT-1003 --details\n\nCommands:\n  Approve: " . $approve . "\n");
             self::assertIsInt($subjectPosition);
             self::assertIsInt($nextPosition);
             self::assertLessThan($nextPosition, $subjectPosition, 'The developer must see the decision before its approval command.');
+            self::assertSame(1, substr_count($output, $approve), 'each command prints once');
+            foreach (['Decision required: Contract approval', "\nDetails:\n", 'Contract details:', "Next:\n"] as $detail) {
+                self::assertStringNotContainsString($detail, $output, 'the default text is the brief; the card needs --details');
+            }
+
+            // --details: the full card follows the brief, still before the approval command.
+            ob_start();
+            $exit = (new WorkflowPlanCommand($root))->run([
+                'TASK-PLAN-SUBJECT-1003',
+                '--by', 'codex',
+                '--supersede',
+                '--file', 'src/Example/ConsumerRequest.php',
+                '--goal', 'Capture input facts and prefill eligible forms.',
+                '--validation', 'vendor/bin/phpunit tests/ConsumerRequestTest.php',
+                '--details',
+            ]);
+            $details = (string) ob_get_clean();
+            self::assertSame(0, $exit, $details);
+            $briefPosition = strpos($details, 'Decision: Approve Contract TASK-PLAN-SUBJECT-1003 revision 2?');
+            $cardPosition = strpos($details, 'Decision required: Contract approval');
+            $nextPosition = strpos($details, "Next:\n  agent-loop workflow approve TASK-PLAN-SUBJECT-1003 --revision 2 --by <named-actor>\n");
+            self::assertIsInt($briefPosition);
+            self::assertIsInt($cardPosition);
+            self::assertIsInt($nextPosition);
+            self::assertLessThan($cardPosition, $briefPosition);
+            self::assertLessThan($nextPosition, $cardPosition, 'The developer must see the decision before its approval command.');
             self::assertSame(TaskContract::CANDIDATE, (new TaskContractStore($root))->load('TASK-PLAN-SUBJECT-1003')->status);
             self::assertSame([], (new SessionStore())->all($root . '/.agent-loop/sessions'));
         } finally {

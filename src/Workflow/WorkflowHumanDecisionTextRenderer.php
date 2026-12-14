@@ -50,18 +50,55 @@ final readonly class WorkflowHumanDecisionTextRenderer
         );
         $this->appendRevisionDelta($lines, $decision, $catalog);
 
+        return implode("\n", array_map(InitConfigLoader::oneLine(...), $lines)) . "\n";
+    }
+
+    /**
+     * The default text of a pending decision: the owner's brief, row for row, then the command of every choice
+     * that has one. The brief carries no commands, because a host runs the chosen one itself; a person at the
+     * terminal needs each once. The rest of the card prints only with --details (renderCard).
+     *
+     * @param array<array-key, mixed> $decision a projected human_decision
+     * @param bool $commands false when the full card follows, which states each command itself
+     */
+    public static function renderBrief(array $decision, bool $commands = true): string
+    {
+        $brief = is_array($decision['brief'] ?? null) ? $decision['brief'] : [];
+        $lines = array_values(array_filter(is_array($brief['lines'] ?? null) ? $brief['lines'] : [], is_string(...)));
+        $card = is_array($decision['card'] ?? null) ? $decision['card'] : [];
+        // Choices that share one command print it once, under all their labels.
+        $labels = [];
+        foreach ($commands && is_array($card['choices'] ?? null) ? $card['choices'] : [] as $choice) {
+            if (is_array($choice) && is_string($choice['label'] ?? null) && is_string($choice['command'] ?? null)) {
+                $labels[$choice['command']][] = $choice['label'];
+            }
+        }
+        $runnable = [];
+        foreach ($labels as $command => $names) {
+            $runnable[] = '  ' . implode(' / ', $names) . ': ' . $command;
+        }
+        if ($runnable !== []) {
+            $language = is_string($brief['language'] ?? null) ? $brief['language'] : MessageCatalog::SOURCE_LANGUAGE;
+            array_push($lines, '', MessageCatalog::forLanguage($language)->text('Commands:'), ...$runnable);
+        }
+        // JSON names the gap in brief.translate_to; the text says it below the brief, outside the lines to relay.
+        if (is_string($brief['translate_to'] ?? null) && is_string($brief['language'] ?? null)) {
+            array_push($lines, '', sprintf('Translate: this text is in %s; %s was requested. Translate the explanatory text for the human; keep commands and identifiers verbatim.', $brief['language'], $brief['translate_to']));
+        }
+
         return implode("\n", $lines) . "\n";
     }
 
     /**
-     * Text form of a decision card. Every line comes from the typed card, so the
-     * text and JSON projections cannot drift apart.
+     * Text form of a decision card, printed with --details. Every line comes from the typed card, so the
+     * text and JSON projections cannot drift apart. Planner and stage text reaches the terminal with its control
+     * characters escaped, and a line break inside one value stays inside its line.
      */
     public function renderCard(WorkflowDecisionCard $card, ?MessageCatalog $catalog = null): string
     {
         $catalog ??= WorkflowPresentationLanguage::resolve($this->rootPath)->catalog();
-        // #1185: the decision comes first, so the first phone screen is enough to answer it; every line the
-        // card printed before follows under Details, nothing is dropped.
+        // #1185: the decision comes first; every line the card printed before follows under Details, nothing is
+        // dropped. The default output is the brief (renderBrief); this is what --details adds.
         $lines = explode("\n", rtrim($this->renderDecision($card, $catalog), "\n"));
         $lines[] = '';
         $lines[] = 'Details:';
@@ -167,7 +204,7 @@ final readonly class WorkflowHumanDecisionTextRenderer
             }
         }
 
-        return implode("\n", $lines) . "\n";
+        return implode("\n", array_map(InitConfigLoader::oneLine(...), $lines)) . "\n";
     }
 
     /**
@@ -206,7 +243,7 @@ final readonly class WorkflowHumanDecisionTextRenderer
             $lines[] = $catalog->text('Offline view: ') . 'agent-loop workflow explain ' . $taskId . ' --card';
         }
 
-        return implode("\n", $lines) . "\n";
+        return implode("\n", array_map(InitConfigLoader::oneLine(...), $lines)) . "\n";
     }
 
     /**

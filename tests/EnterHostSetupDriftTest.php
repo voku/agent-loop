@@ -303,6 +303,31 @@ final class EnterHostSetupDriftTest extends TestCase
         );
     }
 
+    /** The short text of a pending decision drops the card detail and the context, never a warning. */
+    public function testTheDriftWarningSurvivesTheShortTextOfAPendingDecision(): void
+    {
+        $this->installAssets('opencode');
+        $this->dropManagedSkill('opencode', '.opencode/skills');
+        (new TaskContractStore($this->root))->create('ABC-123', 'Keep scope reviewable.', ['src/Foo.php'], [], ['vendor/bin/phpunit'], 'lars');
+
+        ob_start();
+        try {
+            $exit = (new HostFrontDoorCommand($this->root))->run('enter', ['ABC-123']);
+            $output = (string) ob_get_contents();
+        } finally {
+            ob_end_clean();
+        }
+
+        self::assertSame(2, $exit, $output);
+        self::assertStringContainsString("\nDecision: Approve Contract ABC-123 revision 1?\n", $output);
+        self::assertStringNotContainsString("\nContext:\n", $output);
+        self::assertStringEndsWith(
+            "  Reject: agent-loop workflow reject ABC-123 --revision 1 --by <actor> --reason <reason>\n"
+            . "[WARN] Projected opencode skills do not match the installed agent-loop guidance; run `vendor/bin/agent-loop setup install-assets --agent=opencode`.\n",
+            $output,
+        );
+    }
+
     public function testEnterStaysQuietWhenTheProjectionIsCurrent(): void
     {
         $this->installAssets('opencode');

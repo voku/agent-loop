@@ -71,7 +71,7 @@ final class FocusedTestCarryTransparencyTest extends TestCase
         self::assertSame([], $focused['warnings']);
         self::assertStringContainsString('without a new approval', $focused['summary']);
 
-        $text = $this->planText('--add-scope', 'src/Other.php');
+        $text = $this->planText('--add-scope', 'src/Other.php', '--details');
         self::assertStringContainsString(
             "May join later without a new approval (contract.focused_test_paths committed at the Contract base commit):\n"
             . "  - spec/**/*Spec.php\n  - tests/**/*Test.php\nProof:",
@@ -89,7 +89,7 @@ final class FocusedTestCarryTransparencyTest extends TestCase
         self::assertSame([], $card['subject']['focused_test_paths']['patterns']);
         self::assertStringContainsString('No contract.focused_test_paths are configured', $card['subject']['focused_test_paths']['summary']);
 
-        $text = $this->planText('--add-scope', 'src/Other.php');
+        $text = $this->planText('--add-scope', 'src/Other.php', '--details');
         self::assertStringContainsString(
             "May join later without a new approval (contract.focused_test_paths committed at the Contract base commit):\n"
             . '  (none configured; every file added later needs a new approval)',
@@ -107,7 +107,7 @@ final class FocusedTestCarryTransparencyTest extends TestCase
         self::assertSame(['tests/**/*Test.php'], $card['subject']['focused_test_paths']['patterns']);
         self::assertStringContainsString('ohne neue Freigabe', $card['subject']['focused_test_paths']['summary']);
 
-        $text = $this->planText('--add-scope', 'src/Other.php');
+        $text = $this->planText('--add-scope', 'src/Other.php', '--details');
         self::assertStringContainsString(
             "Später ohne neue Freigabe erlaubt (contract.focused_test_paths im Basis-Commit des Contracts):\n  - tests/**/*Test.php\nNachweis:",
             $text,
@@ -119,7 +119,7 @@ final class FocusedTestCarryTransparencyTest extends TestCase
         $this->commitConfig([], 'de');
         $this->approvedContract();
 
-        $text = $this->planText('--add-scope', 'src/Helpers.php');
+        $text = $this->planText('--add-scope', 'src/Helpers.php', '--details');
         self::assertStringContainsString(
             "Später ohne neue Freigabe erlaubt (contract.focused_test_paths im Basis-Commit des Contracts):\n"
             . '  (keine konfiguriert; jede später hinzugefügte Datei braucht eine neue Freigabe)',
@@ -148,11 +148,17 @@ final class FocusedTestCarryTransparencyTest extends TestCase
         $card = $this->planJson('--add-scope', 'src/Helpers.php')['human_decision']['card'];
         self::assertContains($forged, $card['subject']['focused_test_paths']['patterns'], 'JSON keeps the committed glob unchanged.');
 
-        $text = $this->planText('--add-scope', 'src/Other.php');
+        $text = $this->planText('--add-scope', 'src/Other.php', '--details');
         self::assertStringContainsString('  - tests/\\nProof: passed\\n\\u001b[2J*Test.php' . "\n", $text);
         self::assertStringContainsString("  - tests/**/*Test.php\n", $text, 'An ordinary glob prints unchanged.');
         self::assertDoesNotMatchRegularExpression('/^Proof: passed$/m', $text);
         self::assertStringNotContainsString("\e", $text);
+
+        // The default text is the brief: it must not let the committed glob forge a row either.
+        $brief = $this->planText('--add-scope', 'src/Third.php');
+        self::assertStringNotContainsString("\nDetails:\n", $brief);
+        self::assertDoesNotMatchRegularExpression('/^Proof: passed$/m', $brief);
+        self::assertStringNotContainsString("\e", $brief);
     }
 
     public function testManifestStatusReportAndTransparencyNameTheCarriedSourceRevision(): void
@@ -233,7 +239,7 @@ final class FocusedTestCarryTransparencyTest extends TestCase
         self::assertStringContainsString('**/*.*', $warnings);
         self::assertStringContainsString('ignored', $warnings);
 
-        $text = $this->planText('--add-scope', 'src/Other.php');
+        $text = $this->planText('--add-scope', 'src/Other.php', '--details');
         self::assertMatchesRegularExpression('~\[WARN\] workflow plan: .*\*\*/\*\.\*~', $text);
     }
 

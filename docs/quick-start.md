@@ -74,8 +74,11 @@ human decision (see [What the run showed](#what-the-run-showed)).
 
 ### The one human decision
 
-The host showed every field of that card (goal, scope, out-of-scope, planned
-validation, choices) to the developer, who approved it. Only then did the host
+The host showed that decision (goal, scope, out-of-scope, planned validation,
+choices) to the developer, who approved it; a host now relays
+`human_decision.brief.lines` for this, unchanged. A developer at the terminal
+reads the same lines in the text output of `enter`, followed by each choice's
+command; `enter <task-id> --details` adds the full card. Only then did the host
 record it:
 
 ```bash
@@ -493,8 +496,10 @@ implementation would not make progress. Fix the implementation, then call
 
 After the approved task reaches review, `finish --format=json` may return a
 review `command_template` plus `review_presentation`. Surface the generated HTML
-workbench and exact report SHA-256/verdict/findings so the developer can see the
-result, then let the acting agent record the acknowledgement and continue. A host
+workbench and exact report SHA-256/verdict/findings and relay
+`review_presentation.summary.lines` (each reviewer's result, validation and
+changed files) unchanged so the developer can see the result, then let the
+acting agent record the acknowledgement and continue. A host
 that explicitly requires manual acknowledgement can use the typed
 `WorkflowHumanDecisionService` instead.
 

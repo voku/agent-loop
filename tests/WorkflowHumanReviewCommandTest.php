@@ -115,6 +115,9 @@ final class WorkflowHumanReviewCommandTest extends TestCase
         self::assertStringContainsString('review.boundary', $firstHtml);
         self::assertStringContainsString('&lt;changed&gt;', $firstHtml);
         self::assertStringContainsString('unacknowledged', $firstHtml);
+        // This task has no pipeline Run, so there is no execution history to draw and no renderer to embed.
+        self::assertStringNotContainsString('run-history-source', $firstHtml);
+        self::assertSame(1, substr_count($firstHtml, '<script>'));
         self::assertNull((new ReviewAcknowledgementStore($root))->find('REVIEW-1'));
 
         ob_start();

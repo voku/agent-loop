@@ -273,7 +273,7 @@ final class ExecutionRequiredReviewersTest extends TestCase
         self::assertStringContainsString('committed review policy', $approve);
 
         ob_start();
-        (new HostFrontDoorCommand($this->root))->run('enter', ['DEMO-1']);
+        (new HostFrontDoorCommand($this->root))->run('enter', ['DEMO-1', '--details']);
         self::assertStringContainsString('Required reviewers: security (review.required_reviewers committed at the Contract base commit;', (string) ob_get_clean());
     }
 

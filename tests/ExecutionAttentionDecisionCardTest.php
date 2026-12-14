@@ -104,6 +104,7 @@ final class ExecutionAttentionDecisionCardTest extends TestCase
             self::assertSame($status['next_action'], $payload['next_action'], $command . ' names the same resolve gate (#1480)');
             self::assertSame($status['human_decision'], $payload['human_decision'] ?? null, $command . ' attaches the same card');
         }
+        self::assertSame('Decision: How should the stopped verify stage (runner_failed) of VER-1 be resolved?', $status['human_decision']['brief']['lines'][0], 'and with it the same brief');
     }
 
     public function testTheCardEndsTheExactRunAndSaysResolvingContinues(): void

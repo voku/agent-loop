@@ -141,8 +141,12 @@ final class TaskValidityTest extends TestCase
         foreach ($giveUp as $command) {
             self::assertStringContainsString($command, $payload['next_action']);
         }
-        self::assertStringContainsString($giveUp[1], $decision['card']['choices'][1]['effect']);
-        self::assertStringContainsString($giveUp[2], $decision['card']['choices'][1]['effect']);
+        // The blocker names every command of the sequence; the choice counts the later steps instead of repeating them.
+        self::assertStringContainsString('2 more step(s) follow', $decision['card']['choices'][1]['effect']);
+        self::assertStringNotContainsString('agent-loop workflow', $decision['card']['choices'][1]['effect']);
+        foreach ($giveUp as $command) {
+            self::assertStringContainsString($command, implode("\n", $decision['card']['why_now']['changes']));
+        }
     }
 
     public function testWithoutARunTheDecisionStaysInFrontWithOnlyTheRemainingGiveUpSteps(): void
@@ -195,7 +199,17 @@ final class TaskValidityTest extends TestCase
                 $this->root . '/.agent-loop/init.json',
                 json_encode(['interaction' => ['decision_presentation' => $presentation]], JSON_THROW_ON_ERROR) . "\n",
             );
+            // Default text: the brief of the task-validity decision, not the approval of the throwaway revision.
             [$exit, $output] = $this->textFrontDoor('enter');
+            self::assertSame(2, $exit, $presentation . ': ' . $output);
+            self::assertStringContainsString("\n" . implode("\n", $payload['human_decision']['brief']['lines']) . "\n", $output, $presentation);
+            self::assertStringContainsString("\nDecision: " . $payload['human_decision']['card']['question'], $output, $presentation);
+            self::assertStringNotContainsString('Approve Contract', $output, $presentation);
+            self::assertStringNotContainsString($title, $output, $presentation . ': the card title is card detail');
+            self::assertStringNotContainsString('agent-ui is unavailable', $output, $presentation);
+
+            // --details: the full task-validity card.
+            [$exit, $output] = $this->textFrontDoor('enter', '--details');
             self::assertSame(2, $exit, $presentation . ': ' . $output);
             self::assertStringContainsString($title, $output, $presentation);
             self::assertStringNotContainsString('Decision required: Contract approval', $output, $presentation);
@@ -2090,13 +2104,13 @@ final class TaskValidityTest extends TestCase
     }
 
     /** @return array{0: int, 1: string} */
-    private function textFrontDoor(string $command): array
+    private function textFrontDoor(string $command, string ...$options): array
     {
         $cwd = getcwd();
         chdir($this->root);
         ob_start();
         try {
-            $exit = (new HostFrontDoorApplication($this->root, null, 'status = open'))->run($command, [self::TASK]);
+            $exit = (new HostFrontDoorApplication($this->root, null, 'status = open'))->run($command, [self::TASK, ...array_values($options)]);
         } finally {
             $output = (string) ob_get_clean();
             if (is_string($cwd)) {

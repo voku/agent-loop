@@ -37,14 +37,14 @@ final class CommandCatalog
                 group: CommandGroup::Workflow,
                 owner: CommandOwner::Loop,
                 summary: 'Prepare deterministic post-approval workflow state and project bounded context before host mutation.',
-                usage: 'agent-loop enter <task-id> [options]',
+                usage: 'agent-loop enter <task-id> [--details] [options]',
             ),
             new CommandDescriptor(
                 id: CommandId::Finish,
                 group: CommandGroup::Workflow,
                 owner: CommandOwner::Loop,
                 summary: 'Reconcile deterministic validation/review evidence, bind judgments, and close when canonical policy permits.',
-                usage: 'agent-loop finish <task-id> [options]',
+                usage: 'agent-loop finish <task-id> [--details] [options]',
             ),
             new CommandDescriptor(
                 id: CommandId::Repair,
@@ -229,8 +229,8 @@ final class CommandCatalog
         $out = "agent-loop - unified CLI for the governed agentic-coding loop.\n\n";
         $out .= "Usage:\n";
         $out .= "  agent-loop quick [TASK-ID] \"<goal>\" --file=<path> [--verify=\"<cmd>\"]\n";
-        $out .= "  agent-loop enter <task-id> [options]\n";
-        $out .= "  agent-loop finish <task-id> [options]\n";
+        $out .= "  agent-loop enter <task-id> [--details] [options]\n";
+        $out .= "  agent-loop finish <task-id> [--details] [options]\n";
         $out .= "  agent-loop edit CLASS::METHOD [options] -- INSTRUCTION\n";
         $out .= "  agent-loop <namespace> <command> [options]\n\n";
         $out .= "Namespaces:\n";
