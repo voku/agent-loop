@@ -849,7 +849,7 @@ final readonly class InitWizardCommand
         } catch (RuntimeException $exception) {
             // The step flow asks review.reviewers before review.required_reviewers (#1531): an answer that conflicts
             // only with a configured key still to be asked is not refused yet, so that key can still be changed.
-            $invalidAnswers = new InvalidArgumentException('The review answers do not form a valid review section: ' . $exception->getMessage(), 0, $exception);
+            $invalidAnswers = new WizardAnswerRejected('The review answers do not form a valid review section: %s', [$exception->getMessage()], $exception);
             // Only a configured key can conflict; an unconfigured one is already absent from the section.
             $pending = array_filter(array_diff_key(self::REVIEW_QUESTIONS, $answered), static fn (string $key): bool => $section[$key] !== null);
             if ($pending === []) {
@@ -989,11 +989,11 @@ final readonly class InitWizardCommand
                 throw new InvalidArgumentException($id . ' accepts a value or {"action": "keep|recommended|skip"} or {"action": "change", "value": ...}.');
             }
             if (!in_array($action, self::allowedActions($question), true)) {
-                throw new InvalidArgumentException(match ($action) {
-                    'skip' => $id . ' is required and cannot be skipped.',
-                    'keep' => $id . ' has no current value to keep (' . $question['current_source'] . ').',
-                    default => $id . ' has no recommendation to take; give a value.',
-                });
+                throw match ($action) {
+                    'skip' => new WizardAnswerRejected('%s is required and cannot be skipped.', [$id]),
+                    'keep' => new WizardAnswerRejected('%s has no current value to keep (%s).', [$id, $question['current_source']]),
+                    default => new WizardAnswerRejected('%s has no recommendation to take; give a value.', [$id]),
+                };
             }
             if ($action === 'skip') {
                 return self::SKIP;
@@ -1010,7 +1010,9 @@ final readonly class InitWizardCommand
         }
         if (in_array($question['kind'], ['integer_range', 'contract_paths'], true)) {
             if (!is_int($value) && !is_array($value)) {
-                throw new InvalidArgumentException($id . ' requires ' . ($question['kind'] === 'integer_range' ? 'an integer.' : 'a JSON list of paths.'));
+                throw $question['kind'] === 'integer_range'
+                    ? new WizardAnswerRejected('%s requires an integer.', [$id])
+                    : new WizardAnswerRejected('%s requires a JSON list of paths.', [$id]);
             }
 
             return $this->advancedPolicyValue($id, $value);
@@ -1020,21 +1022,23 @@ final readonly class InitWizardCommand
                 return json_encode($value, JSON_THROW_ON_ERROR | JSON_UNESCAPED_SLASHES);
             }
             if (!is_string($value)) {
-                throw new InvalidArgumentException($id . ' expects a JSON object.');
+                throw new WizardAnswerRejected('%s expects a JSON object.', [$id]);
             }
 
             return $value;
         }
         if ($question['kind'] === 'single_choice') {
             if (!is_string($value) || !in_array($value, $question['options'], true)) {
-                throw new InvalidArgumentException(sprintf('%s accepts only: %s.', $id, implode(', ', $question['options'])));
+                throw new WizardAnswerRejected('%s accepts only: %s.', [$id, implode(', ', $question['options'])]);
             }
 
             return $value;
         }
         $isLanguage = in_array($question['kind'], ['bcp47', 'bcp47_or_inherit'], true);
         if ($isLanguage ? !is_string($value) : !is_array($value) || !array_is_list($value)) {
-            throw new InvalidArgumentException($id . ($isLanguage ? ' must be a BCP 47 language tag such as de-DE or en.' : ' must be a list.'));
+            throw $isLanguage
+                ? new WizardAnswerRejected('%s must be a BCP 47 language tag such as de-DE or en.', [$id])
+                : new WizardAnswerRejected('%s must be a list.', [$id]);
         }
 
         return match ($question['kind']) {
@@ -1063,13 +1067,13 @@ final readonly class InitWizardCommand
             return [];
         }
         if ($value === null) {
-            throw new InvalidArgumentException($id . ' needs a value.');
+            throw new WizardAnswerRejected('%s needs a value.', [$id]);
         }
         $key = self::REVIEW_QUESTIONS[$id];
         try {
             return InitReviewPolicySettings::proposal([$key => $value])[$key];
         } catch (RuntimeException $exception) {
-            throw new InvalidArgumentException($id . ' is invalid: ' . $exception->getMessage(), 0, $exception);
+            throw new WizardAnswerRejected('%s is invalid: %s', [$id, $exception->getMessage()], $exception);
         }
     }
 
@@ -1081,11 +1085,11 @@ final readonly class InitWizardCommand
     private function choices(string $id, array $value, array $options, bool $required): array
     {
         if ($required && $value === []) {
-            throw new InvalidArgumentException(sprintf('%s must be a non-empty list of: %s.', $id, implode(', ', $options)));
+            throw new WizardAnswerRejected('%s must be a non-empty list of: %s.', [$id, implode(', ', $options)]);
         }
         foreach ($value as $choice) {
             if (!is_string($choice) || !in_array($choice, $options, true)) {
-                throw new InvalidArgumentException(sprintf('%s accepts only: %s.', $id, implode(', ', $options)));
+                throw new WizardAnswerRejected('%s accepts only: %s.', [$id, implode(', ', $options)]);
             }
         }
 
@@ -1100,7 +1104,7 @@ final readonly class InitWizardCommand
     {
         [$paths, $error] = (new InitMapSettings($this->rootPath))->validatePaths($value);
         if ($error !== null || $paths === null || $paths === []) {
-            throw new InvalidArgumentException($id . ' is invalid: ' . ($error ?? 'map paths could not be validated'));
+            throw new WizardAnswerRejected('%s is invalid: %s', [$id, $error ?? 'map paths could not be validated']);
         }
 
         return $paths;
@@ -1333,13 +1337,13 @@ final readonly class InitWizardCommand
     {
         if ($id === 'workflow.future_work.max_follow_up_slices') {
             if (!is_int($value) || !InitConfigLoader::validFollowUpLimit($value)) {
-                throw new InvalidArgumentException($id . ' requires an integer from 1 to ' . InitConfigLoader::MAX_FOLLOW_UP_SLICES . '.');
+                throw new WizardAnswerRejected('%s requires an integer from 1 to %d.', [$id, InitConfigLoader::MAX_FOLLOW_UP_SLICES]);
             }
 
             return $value;
         }
         if (!is_array($value) || !array_is_list($value)) {
-            throw new InvalidArgumentException($id . ' requires a JSON list of paths.');
+            throw new WizardAnswerRejected('%s requires a JSON list of paths.', [$id]);
         }
         $warnings = [];
         $contract = new stdClass();
@@ -1351,7 +1355,7 @@ final readonly class InitWizardCommand
             $paths = (new InitContractSettings($this->rootPath))->read($contract, $warnings)['focused_test_paths'];
         }
         if ($warnings !== [] || $paths === null) {
-            throw new InvalidArgumentException($id . ' contains an invalid entry. ' . InitConfigLoader::oneLine(implode(' ', $warnings)));
+            throw new WizardAnswerRejected('%s contains an invalid entry. %s', [$id, InitConfigLoader::oneLine(implode(' ', $warnings))]);
         }
 
         return $paths;
@@ -1407,33 +1411,33 @@ final readonly class InitWizardCommand
     {
         $patch = json_decode($json);
         if (!$patch instanceof stdClass) {
-            throw new InvalidArgumentException('project.advanced expects a JSON object.');
+            throw new WizardAnswerRejected('%s expects a JSON object.', ['project.advanced']);
         }
         $before = json_decode($current, true, 16, JSON_THROW_ON_ERROR);
         $fragment = [];
         $after = $before;
         foreach (get_object_vars($patch) as $key => $value) {
             if (!in_array($key, $keys, true) || $value === null) {
-                throw new InvalidArgumentException('Unknown advanced setting or null value.');
+                throw new WizardAnswerRejected('Unknown advanced setting or null value.');
             }
             if ($key === 'agents') {
                 if (!$value instanceof stdClass) {
-                    throw new InvalidArgumentException('agents requires an alias map.');
+                    throw new WizardAnswerRejected('%s requires an alias map.', ['agents']);
                 }
                 $aliases = [];
                 foreach (get_object_vars($value) as $alias => $definition) {
                     if (!$definition instanceof stdClass || !in_array($definition->maps_to ?? null, InitAgent::canonicalNames(), true) || ($definition->status ?? 'legacy_alias') !== 'legacy_alias') {
-                        throw new InvalidArgumentException('Each alias needs a canonical maps_to host and optional legacy_alias status.');
+                        throw new WizardAnswerRejected('Each alias needs a canonical maps_to host and optional legacy_alias status.');
                     }
                     $properties = get_object_vars($definition);
                     if (array_diff(array_keys($properties), ['status', 'maps_to']) !== []) {
-                        throw new InvalidArgumentException('Unsupported alias field.');
+                        throw new WizardAnswerRejected('Unsupported alias field.');
                     }
                     $aliases[$alias] = isset($definition->status) ? ['status' => $definition->status, 'maps_to' => $definition->maps_to] : ['maps_to' => $definition->maps_to];
                 }
                 $value = $aliases;
             } elseif ($value instanceof stdClass) {
-                throw new InvalidArgumentException($key . ' cannot be an object.');
+                throw new WizardAnswerRejected('%s cannot be an object.', [$key]);
             }
             if (($before[$key] ?? null) === $value) {
                 continue;
@@ -1452,7 +1456,7 @@ final readonly class InitWizardCommand
         $stored = is_file($path) ? file_get_contents($path) : '{}';
         $root = is_string($stored) ? json_decode($stored) : null;
         if (!$root instanceof stdClass) {
-            throw new InvalidArgumentException('Repair init.json before changing advanced settings.');
+            throw new WizardAnswerRejected('Repair init.json before changing advanced settings.');
         }
         foreach (get_object_vars($patch) as $key => $value) {
             $node = $root;
@@ -1462,7 +1466,7 @@ final readonly class InitWizardCommand
                 $node->{$part} ??= new stdClass();
                 $node = $node->{$part};
                 if (!$node instanceof stdClass) {
-                    throw new InvalidArgumentException('Invalid parent for ' . $key);
+                    throw new WizardAnswerRejected('Invalid parent for %s', [$key]);
                 }
             }
             $node->{$last} = $value;
@@ -1481,7 +1485,7 @@ final readonly class InitWizardCommand
                 $effective = $effective[$part] ?? null;
             }
             if ($effective !== $after[$key]) {
-                throw new InvalidArgumentException('Unsupported or noncanonical value for ' . $key);
+                throw new WizardAnswerRejected('Unsupported or noncanonical value for %s', [$key]);
             }
         }
 

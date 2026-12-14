@@ -37,6 +37,9 @@ final readonly class WorkflowApproveCommand
             }
 
             $status = 'approved';
+            // Each message is an English template with its values: JSON keeps the English sentence in every
+            // language, and the text output reads it in the resolved language.
+            /** @var list<array{string, list<string|int>}> $notes */
             $notes = [];
             $profileChoice = null;
             $wasAlreadyApproved = $contract->status === TaskContract::APPROVED;
@@ -47,22 +50,21 @@ final readonly class WorkflowApproveCommand
                 // deterministic preparation, so `enter` reconciles it rather
                 // than the host being told to run agent-map first.
                 (new WorkflowHookRunner($this->rootPath))->run('approve', $taskId->value);
-                $msg = "[OK] workflow approve: Contract revision {$contract->revision} approved for {$taskId->value}\n";
+                $message = ['Contract revision %d approved for %s', [$contract->revision, $taskId->value]];
             } elseif ($contract->hasCarriedApproval()) {
                 // A carried approval repeats an earlier human decision. Approving again records nothing,
                 // so say that instead of calling this revision approved.
                 $status = 'approval_carried';
-                $notes[] = sprintf(
-                    'Contract revision %d carries the approval of revision %d (approved by %s at %s); no approval was recorded.',
+                $notes[] = ['Contract revision %d carries the approval of revision %d (approved by %s at %s); no approval was recorded.', [
                     $contract->revision,
                     $contract->approvalCarriedFromRevision ?? 0,
                     $contract->approvedBy ?? 'unknown',
                     $contract->approvedAt ?? 'unknown',
-                );
-                $msg = "[OK] workflow approve: current Contract revision carries an earlier approval; no approval was recorded\n";
+                ]];
+                $message = ['current Contract revision carries an earlier approval; no approval was recorded', []];
             } else {
                 $status = 'already_approved';
-                $msg = "[OK] workflow approve: current Contract revision is already approved\n";
+                $message = ['current Contract revision is already approved', []];
             }
 
             $profileChoiceError = null;
@@ -74,11 +76,10 @@ final readonly class WorkflowApproveCommand
                 $profileChoiceError = $exception->getMessage();
             }
             if (!$wasAlreadyApproved && $profileChoice !== null) {
-                $notes[] = "Execution profile is {$profileChoice['current']} and is fixed by the first enter. To choose another, run first: "
-                    . $profileChoice['command'];
+                $notes[] = ['Execution profile is %s and is fixed by the first enter. To choose another, run first: %s', [$profileChoice['current'], $profileChoice['command']]];
             }
             if (!$wasAlreadyApproved && $profileChoiceError !== null) {
-                $notes[] = 'Execution profile selection could not be read: ' . $profileChoiceError;
+                $notes[] = ['Execution profile selection could not be read: %s', [$profileChoiceError]];
             }
 
             $cli = (new RepositoryActivation($this->rootPath))->cliPath();
@@ -94,7 +95,7 @@ final readonly class WorkflowApproveCommand
                     'next_action_kind' => 'command',
                 ];
                 if ($notes !== []) {
-                    $payload['notes'] = $notes;
+                    $payload['notes'] = array_map(static fn (array $note): string => vsprintf(...$note), $notes);
                 }
                 if ($profileChoice !== null) {
                     $payload['execution_profile_choice'] = $profileChoice;
@@ -107,9 +108,10 @@ final readonly class WorkflowApproveCommand
                 return 0;
             }
 
-            echo $msg;
-            foreach ($notes as $line) {
-                echo "[NOTE] {$line}\n";
+            $catalog = WorkflowPresentationLanguage::resolve($this->rootPath)->catalog();
+            echo '[OK] workflow approve: ' . vsprintf($catalog->text($message[0]), $message[1]) . "\n";
+            foreach ($notes as [$template, $values]) {
+                echo '[NOTE] ' . vsprintf($catalog->text($template), $values) . "\n";
             }
             echo "[NEXT] {$cli} enter {$taskId->value}\n";
 

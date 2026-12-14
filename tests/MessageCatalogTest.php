@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace voku\AgentLoop\Tests;
 
+use InvalidArgumentException;
 use PHPUnit\Framework\TestCase;
 use ReflectionClassConstant;
 use voku\AgentLoop\Init\InitRecommendCommand;
@@ -11,6 +12,7 @@ use voku\AgentLoop\Init\InitWizardCommand;
 use voku\AgentLoop\PackageResources;
 use voku\AgentLoop\Presentation\MessageCatalog;
 use voku\AgentLoop\Workflow\Explanation\ExplanationWording;
+use voku\AgentLoop\Workflow\WorkflowPresentationLanguage;
 
 /**
  * Decision text is written in English and translated through per-language catalogs,
@@ -128,6 +130,23 @@ final class MessageCatalogTest extends TestCase
         array_push($english, ...$prompts, ...array_values(InitWizardCommand::PROMPT_TEMPLATES));
         $english[] = 'Which languages should agent-map index? ' . InitRecommendCommand::TYPESCRIPT_TRUST;
         array_push($english, ...array_values((new ReflectionClassConstant(InitWizardCommand::class, 'CONSEQUENCES'))->getValue()));
+        // The interactive wizard translates why it refused an answer: the template of each WizardAnswerRejected, and
+        // the language-tag message it looks up whole.
+        preg_match_all("/new WizardAnswerRejected\\('((?:[^'\\\\]|\\\\.)*)'/", (string) file_get_contents(dirname(__DIR__) . '/src/Init/InitWizardCommand.php'), $rejections);
+        self::assertCount(27, $rejections[1], 'The wizard rejections moved; update this test.');
+        array_push($english, ...array_map('stripcslashes', $rejections[1]));
+        try {
+            WorkflowPresentationLanguage::normalize('not a tag');
+            self::fail('An invalid language tag is refused.');
+        } catch (InvalidArgumentException $exception) {
+            $english[] = $exception->getMessage();
+        }
+        // Decision confirmations are English templates with values: JSON keeps the English sentence, text translates it.
+        foreach (['src/Workflow/WorkflowApproveCommand.php' => 6, 'src/Workflow/WorkflowRejectCommand.php' => 2] as $source => $count) {
+            preg_match_all('/(?:\$message = \[|\$notes\[\] = \[|\$catalog->text\()\s*\'((?:[^\'\\\\]|\\\\.)*)\'/', (string) file_get_contents(dirname(__DIR__) . '/' . $source), $confirmations);
+            self::assertCount($count, $confirmations[1], $source . ': the confirmations moved; update this test.');
+            array_push($english, ...array_map('stripcslashes', $confirmations[1]));
+        }
 
         foreach (array_unique($english) as $text) {
             self::assertArrayHasKey($text, $catalog, 'German is missing for: ' . $text);
