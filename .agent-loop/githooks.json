@@ -60,7 +60,8 @@
         "fix(parser): reject empty input\n\nWHY:\n\nRefs: #1184\n",
         "fix(parser): reject empty input\n\nWHY:\nRefs: #1184\n",
         "fix(parser): reject empty input\n\nWHY:\nRefs: #1184\n\nEVIDENCE:\n- tests ran\n",
-        "fix(parser): reject empty input\n\nWHY:\nSigned-off-by: Example Dev <dev@example.invalid>\n"
+        "fix(parser): reject empty input\n\nWHY:\nSigned-off-by: Example Dev <dev@example.invalid>\n",
+        "fix(parser): reject empty input\nWHY: Empty input crashed the tokenizer.\n"
       ]
     }
   }

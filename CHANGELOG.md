@@ -4,6 +4,10 @@
 
 - The `agent-loop-workflow` skill ships three reviewed decision explanations with Mermaid diagrams, taken from decided issues (a refactor gate, an ownership boundary and a dependency direction), and a test that keeps them valid. Agents read one before drawing a diagram for an open decision, and the skill says how to draw for both the HTML page and the terminal text version (#1798).
 
+### Fixed
+
+- The `commit-msg` hook rejects a message whose second line is not blank. Git stores the first paragraph as the subject, so a body written directly under the header became part of the one-line subject that `git log --oneline` shows. Before, the validator only checked the first line and accepted such a message. `.agent-loop/githooks.json` gains the matching fail example.
+
 ### Changed
 
 - agent-loop requires voku/agent-recall-compiler `^0.29.33` (was `^0.29.32`). Prompts compiled through Recall now carry its new shared slice wording in the L1 Operating Contract and the L2 meta prompt: a slice groups related changes that are implemented and validated together, not a single edit; the agent checks the slice plan before the first slice and stops with `HUMAN_DECISION_REQUIRED` / `BLOCKED` instead of amending scope itself (voku/agent-recall-compiler#366).
