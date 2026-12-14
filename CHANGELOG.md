@@ -1,8 +1,15 @@
 ## [Unreleased]
 
+## [0.21.41] - 2026-12-14
+
 ### Fixed
 
-- Setup and `install-assets` no longer plan or report byte-identical managed skills and subagents as updates: an entry whose manifest record is current and whose content already equals the projection is no operation (voku/agent-ui#274 finding 8). The `init sync-skills` and `init sync-subagents` dry runs now say `unchanged` for such entries.
+- Setup no longer plans byte-identical managed skills and subagents as updates, so it stops offering "update managed assets" right after an install: an entry whose manifest record is current and whose content already equals the projection is no operation (voku/agent-ui#274 finding 8, #1809). The `init sync-skills` and `init sync-subagents` dry runs, and so the `install-assets` dry run, now say `unchanged` for such entries.
+
+### Changed
+
+- Development only: the TypeScript map tests run against TypeScript 6.0.3, and Renovate keeps TypeScript below 7, which no longer exposes the JavaScript compiler API agent-map uses (#1808).
+- The Docker image's `composer:2.11.3` stage is pinned to a refreshed digest (#1698).
 
 ## [0.21.40] - 2026-12-14
 
