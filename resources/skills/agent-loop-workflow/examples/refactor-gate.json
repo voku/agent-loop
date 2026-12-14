@@ -9,15 +9,16 @@
    "kind": "facts",
    "items": [
     {
-     "statement": "Loop's `edit refactor` facade requires an explicit `--task` ID. It asks the Contract store whether that task may mutate before it hands the plan to agent-edit.",
+     "statement": "Loop's `edit refactor` facade requires an explicit `--task` ID. It passes an authorization hook to agent-edit's apply, which calls it with that ID before any mutation; the hook asks the Contract store whether the task may mutate.",
      "basis": "code",
      "evidence": [
       "src/Edit/Refactor/RefactorEditCommand.php:50-54",
-      "src/Edit/Refactor/RefactorEditCommand.php:130-131"
+      "src/Edit/Refactor/RefactorEditCommand.php:130-131",
+      "agent-edit src/Cli/ApplyCommand.php:25"
      ]
     },
     {
-     "statement": "The gate refuses only a task whose Contract exists and is not ready. A task ID with no durable Contract is `not_applicable` and passes, so a local label needs no card and no Contract.",
+     "statement": "The gate refuses a task whose Contract exists but is not implementation-ready (for example the revision is not approved, or Recall facts are not compiled). A task ID with no durable Contract is `not_applicable` and passes, so a local label needs no card and no Contract.",
      "basis": "code",
      "evidence": [
       "src/Workflow/ExecutionContractStore.php:221-234",
@@ -50,8 +51,8 @@
   {
    "kind": "diagram",
    "title": "Where the gate sits for a symbol refactor",
-   "mermaid": "flowchart TB\n  agent([Coding agent])\n  plan[agent-map refactor plan file]\n  facade[agent-loop edit refactor]\n  gate{Contract for this task id}\n  edit[agent-edit apply]\n  refuse[Refused until the Contract is ready]\n  bundle[(Receipt bundle)]\n  agent --> plan\n  plan --> facade\n  facade --> gate\n  gate -->|ready or none exists| edit\n  gate -->|exists but not ready| refuse\n  edit -.->|writes| bundle\n  agent -.->|verify with printed bundle path| bundle",
-   "caption": "Solid arrows: calls and gates. Dotted arrows: data written or read. A governed task id hits the Contract check; a local label has no Contract and passes. The plan and the receipt are evidence, never authorization.",
+   "mermaid": "flowchart TB\n  agent([Coding agent])\n  plan[agent-map refactor plan file]\n  facade[agent-loop edit refactor]\n  edit[agent-edit apply]\n  refuse[Refused until the Contract is ready]\n  agent -.->|builds| plan\n  plan -.->|passed to| facade\n  facade -->|Contract ready or none for this id| edit\n  facade -->|Contract exists but not ready| refuse",
+   "caption": "Solid arrows: calls and gates. Dotted arrows: data produced or read. A governed task id hits the Contract check; a local label has no Contract and passes. The plan is evidence, never authorization.",
    "evidence": [
     "src/Edit/Refactor/RefactorEditCommand.php:50-54",
     "src/Workflow/ExecutionContractStore.php:221-247"

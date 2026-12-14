@@ -9,9 +9,10 @@
    "kind": "facts",
    "items": [
     {
-     "statement": "A constraint proposal that was applied writes an active manifest that names it as `source_proposal`. Recall reads active manifests from the configured `active_constraints_dir`, then `constraints/active`, then `constraints`.",
+     "statement": "An active constraint manifest names the proposal it came from as `source_proposal`; `constraint-activate` writes it. Recall reads active manifests from the configured `active_constraints_dir`, then `constraints/active`, then `constraints`.",
      "basis": "code",
      "evidence": [
+      "agent-learning src/ConstraintManifestActivator.php:65",
       "agent-recall-compiler src/RecallRepository.php:279-290",
       "agent-learning src/ProposalTransitionManager.php:393-418"
      ]
@@ -54,8 +55,8 @@
   {
    "kind": "diagram",
    "title": "Who owns the manifest and who reads it",
-   "mermaid": "flowchart LR\n  human([Maintainer])\n  learning[agent-learning]\n  proposal[(Applied constraint proposal)]\n  manifest[(Active constraint manifest)]\n  recall[agent-recall-compiler]\n  agent([Coding agent])\n  human --> learning\n  learning -->|proposal-retire| proposal\n  learning -->|removes in the same transition| manifest\n  recall -.->|selects as hard constraint| manifest\n  manifest -.->|names source proposal| proposal\n  recall -.->|briefing| agent",
-   "caption": "Solid arrows: who acts. Dotted arrows: data read or referenced. Recall only reads the manifest, it does not own it, so the fix belongs to Learning.",
+   "mermaid": "flowchart TB\n  learning[agent-learning]\n  recall[agent-recall-compiler]\n  manifest[(Active constraint manifest)]\n  learning -->|proposal-retire removes it| manifest\n  recall -.->|reads| manifest",
+   "caption": "Solid arrows: who acts. Dotted arrows: data read. Recall only reads the manifest, it does not own it, so the fix belongs to Learning.",
    "evidence": [
     "src/ProposalTransitionManager.php:393-418",
     "agent-recall-compiler src/RecallRepository.php:279-290"
@@ -87,18 +88,6 @@
      ],
      "evidence": [
       "voku/agent-learning#206 expected behaviour"
-     ]
-    },
-    {
-     "id": "recall-filters",
-     "label": "Recall skips manifests whose proposal is retired",
-     "summary": "Recall checks proposal state before it selects.",
-     "consequences": [
-      "Recall would need Learning's proposal state",
-      "Breaks the direction: Recall must not depend on Learning"
-     ],
-     "evidence": [
-      "agent-recall-compiler AGENTS.md:14"
      ]
     }
    ]

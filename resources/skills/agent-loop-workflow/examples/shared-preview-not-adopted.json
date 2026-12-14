@@ -42,8 +42,8 @@
   {
    "kind": "diagram",
    "title": "Dependency direction and where a shared preview would sit",
-   "mermaid": "flowchart LR\n  loop[agent-loop]\n  recall[agent-recall-compiler]\n  map[agent-map]\n  learning[agent-learning]\n  preview[LearningPrecedentPreview]\n  shared[Proposed shared document preview]\n  loop -->|requires| recall\n  recall -->|requires| map\n  recall -.->|dev only| learning\n  recall --> preview\n  shared -.->|would be added to| recall\n  loop -.->|would call| shared",
-   "caption": "Solid arrows: runtime requires or ownership. Dotted arrows: dev-only dependency or a proposal that was not adopted. The dependency direction decides where the preview could live; it does not decide whether it is needed.",
+   "mermaid": "flowchart TB\n  loop[agent-loop]\n  recall[agent-recall-compiler]\n  map[agent-map]\n  shared[Proposed shared document preview]\n  loop -->|requires| recall\n  recall -->|requires| map\n  recall -.->|would contain| shared",
+   "caption": "Solid arrows: runtime requires. Dotted arrow: a proposal that was not adopted. agent-learning is only a dev dependency of Recall and is left out. The direction decides where a preview could live, not whether it is needed.",
    "evidence": [
     "agent-loop composer.json",
     "agent-recall-compiler composer.json",
@@ -81,14 +81,15 @@
     },
     {
      "id": "loop-selector",
-     "label": "Keep a separate selector in Loop",
-     "summary": "Loop selects documents itself.",
+     "label": "Keep Loop's own selector",
+     "summary": "Loop keeps its lexical document selector (PR 1647) next to Recall's providers.",
      "consequences": [
-      "Duplicates Recall's selection",
-      "Inverts the intended ownership"
+      "Selection logic stays in two places",
+      "The proposal warns not to invert the dependency, so the shared part could only live in Recall"
      ],
      "evidence": [
-      "voku/agent-loop#1648 reuse inventory"
+      "voku/agent-loop#1648 reuse inventory",
+      "voku/agent-recall-compiler#347 body"
      ]
     }
    ]
