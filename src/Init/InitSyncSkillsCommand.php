@@ -272,7 +272,12 @@ final readonly class InitSyncSkillsCommand
 
             if ($dryRun) {
                 $risk = $manifest->localContentAtRisk($targetRoot, $entry);
-                $verb = !$this->pathExists($targetDir) ? 'install' : ($risk === null ? 'update' : 'replace');
+                $verb = match (true) {
+                    !$this->pathExists($targetDir) => 'install',
+                    $risk !== null => 'replace',
+                    InitSyncManifest::representationDigest($targetRoot, $entry) === $this->projectedDigest($sourceDir) => 'unchanged',
+                    default => 'update',
+                };
                 echo '[DRY-RUN] sync skills: ' . $verb . ' ' . $entry . ' -> ' . $targetDir . InitSyncManifest::lossNote($risk) . "\n";
 
                 continue;

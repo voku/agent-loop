@@ -1,5 +1,9 @@
 ## [Unreleased]
 
+### Fixed
+
+- Setup and `install-assets` no longer plan or report byte-identical managed skills and subagents as updates: an entry whose manifest record is current and whose content already equals the projection is no operation (voku/agent-ui#274 finding 8). The `init sync-skills` and `init sync-subagents` dry runs now say `unchanged` for such entries.
+
 ## [0.21.40] - 2026-12-14
 
 ### Added

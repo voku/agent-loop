@@ -188,6 +188,8 @@ final class RepositorySetupUninstallTest extends TestCase
     public function testInstallPlanDistinguishesAddFromUpdateAndRefusesProjectOwnedPaths(): void
     {
         $this->projectManagedSkill('managed-skill');
+        // Only a changed source makes an update; a byte-identical projection is no operation (voku/agent-ui#274).
+        file_put_contents($this->root . '/resources/skills/managed-skill/SKILL.md', "# managed-skill, changed\n");
 
         $plan = $this->service()->planInstall('codex', false, $this->paths());
 

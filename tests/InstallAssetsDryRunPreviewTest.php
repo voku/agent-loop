@@ -51,10 +51,21 @@ final class InstallAssetsDryRunPreviewTest extends TestCase
         self::assertStringContainsString('install demo-role.md -> ' . $this->subagentTarget() . "\n", $this->subagents(['--dry-run']));
     }
 
-    public function testUnchangedProjectionIsAnUpdateWithoutLossNote(): void
+    public function testUnchangedProjectionIsReportedUnchangedWithoutLossNote(): void
     {
         $this->skills([]);
         $this->subagents([]);
+
+        self::assertStringContainsString('unchanged demo-skill -> ' . $this->skillTarget() . "\n", $this->skills(['--dry-run']));
+        self::assertStringContainsString('unchanged demo-role.md -> ' . $this->subagentTarget() . "\n", $this->subagents(['--dry-run']));
+    }
+
+    public function testChangedSourceIsAnUpdateWithoutLossNote(): void
+    {
+        $this->skills([]);
+        $this->subagents([]);
+        file_put_contents($this->root . '/resources/skills/demo-skill/SKILL.md', "# Demo, changed\n");
+        file_put_contents($this->root . '/resources/subagents/demo-role.md', "---\nname: demo-role\ndescription: Demo role.\n---\n\nLocate, then stop.\n");
 
         self::assertStringContainsString('update demo-skill -> ' . $this->skillTarget() . "\n", $this->skills(['--dry-run']));
         self::assertStringContainsString('update demo-role.md -> ' . $this->subagentTarget() . "\n", $this->subagents(['--dry-run']));
