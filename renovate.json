@@ -6,6 +6,13 @@
   "forkProcessing": "enabled",
   "packageRules": [
     {
+      "description": "Map tests load the JavaScript compiler API removed in TypeScript 7. Revisit when agent-map supports the native compiler.",
+      "matchManagers": ["npm"],
+      "matchFileNames": ["package.json"],
+      "matchPackageNames": ["typescript"],
+      "allowedVersions": "<7.0.0"
+    },
+    {
       "description": "Keep symfony/yaml on a PHP 8.3-compatible major until the supported PHP minimum is deliberately raised.",
       "matchPackageNames": [
         "symfony/yaml"
