@@ -353,7 +353,8 @@ final readonly class WorkflowHumanDecisionTextRenderer
         }
         if ($source !== null) {
             // The owner's label compares the Contract's list with the project default at its base; it is not provenance.
-            $lines[] = $catalog->text('Validation policy: ') . $source;
+            // The card keeps the English label; only its display is translated.
+            $lines[] = $catalog->text('Validation policy: ') . $catalog->text($source);
         }
         if ($preReview === []) {
             return;
