@@ -59,6 +59,20 @@ A PHP map built with PHPStan records the configuration it was built with. agent-
 
 ## Requirements
 
+A project can run TypeScript 7 for [validation](project-commands.md) while using
+a separate TypeScript 6 compiler for Map. The extractor needs the JavaScript
+compiler API removed in TypeScript 7. With a trusted TypeScript 6 installation,
+run the following in the environment where Loop executes:
+
+```sh
+export AGENT_MAP_TYPESCRIPT_PATH=/absolute/path/to/node_modules/typescript
+vendor/bin/agent-loop map build
+```
+
+Keep the variable set for subsequent Map operations. Point it at the package
+directory, not the `tsc` executable. An invalid configured path prevents fallback
+to the project's compiler.
+
 The `typescript` map language needs Node.js on `PATH` and the `typescript` npm package. agent-map takes the compiler from `AGENT_MAP_TYPESCRIPT_PATH` when that is set, and otherwise from the project's own `node_modules/typescript` (run `npm ci` first). **Loading the project's copy executes code from the project.** Set `AGENT_MAP_TYPESCRIPT_PATH` to a compiler you trust when you do not trust the project's dependencies.
 
 When TypeScript is declared and Node.js or the compiler is missing, the map cannot be built. `enter` then stops for a Contract whose scope holds TypeScript/JavaScript files, with agent-map's reason and a retry command. This is the same rule as for a PHP map that cannot be built: preparation blocks, it does not continue without map evidence. Work whose scope holds no file of a declared language (for example Markdown only) needs no map and is not affected. To work without TypeScript map evidence, remove `typescript` from `map.languages`.
