@@ -4,6 +4,9 @@
 // It records package ownership and dependency direction only. Symbols, callers and
 // files are agent-map facts; lifecycle state and authority are agent-loop facts.
 // See README.md in this directory for how to use and maintain it.
+//
+// #optional: on a package, agent-loop does not need it at runtime; on a
+// relationship, a development-only or suggested dependency.
 
 specification {
   element actor
@@ -89,7 +92,7 @@ model {
 views {
   view index {
     title 'Agent stack'
-    description 'All first-party packages and their dependency direction.'
+    description 'Every first-party agent-* package and the two actors, with dependency direction.'
     include *
   }
 

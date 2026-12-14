@@ -12,6 +12,7 @@ parameters:
     - phpstan
     - tools/Context
     - tools/Dogfood
+    - tools/Likec4
   excludePaths:
     analyse:
       - tests/PHPStan/data/*

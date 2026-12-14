@@ -21,6 +21,7 @@ The README is a short front door. Its longer reference sections live here:
 ## Other documents
 
 - [Human authority: what needs your decision](workflow/humans.md) and the [Coding-agent field guide](workflow/ai.md)
+- [Optional LikeC4 architecture model of the agent-* stack](architecture/README.md) for package-ownership diagrams in decision explanations
 - [Cross-package lifecycle and ownership](workflow/lifecycle.md) and the [Learning and durable-memory boundary](workflow/learning-boundary.md)
 - [Git hooks: where the commit rules live](reference/git-hooks.md) and [TypeScript/JavaScript (non-PHP) projects](reference/non-php-projects.md)
 - [Docker setup](docker.md) and [Pre-1.0 compatibility and durable-state contract](compatibility.md)

@@ -1,5 +1,9 @@
 ## [Unreleased]
 
+### Added
+
+- An optional LikeC4 architecture model of the agent-* stack, `docs/architecture/agent-stack.c4`, with a README for using it in decision explanations. Nothing loads it and no gate depends on it. `tools/likec4-mermaid.php` turns one view of `likec4 export json --skip-layout` into a flowchart or sequence diagram that `MermaidSubsetValidator` accepts and refuses a view it cannot draw faithfully, because `likec4 gen mermaid` output is not in the accepted subset. The `agent-loop-workflow` skill points explanations about package ownership at the model and keeps the repositories as evidence
+
 ### Changed
 
 - agent-loop requires voku/agent-recall-compiler `^0.29.33` (was `^0.29.32`). Prompts compiled through Recall now carry its new shared slice wording in the L1 Operating Contract and the L2 meta prompt: a slice groups related changes that are implemented and validated together, not a single edit; the agent checks the slice plan before the first slice and stops with `HUMAN_DECISION_REQUIRED` / `BLOCKED` instead of amending scope itself (voku/agent-recall-compiler#366).

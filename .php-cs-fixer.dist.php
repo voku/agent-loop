@@ -25,6 +25,7 @@ return (new PhpCsFixer\Config())
                 __DIR__ . '/tests',
                 __DIR__ . '/tools/Context',
                 __DIR__ . '/tools/Dogfood',
+                __DIR__ . '/tools/Likec4',
             ])
             // Deliberately broken code the project PHPStan rules must reject.
             ->exclude('PHPStan/data')
