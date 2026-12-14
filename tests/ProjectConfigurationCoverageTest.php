@@ -21,33 +21,32 @@ use voku\AgentLoop\Init\InitWorkflowPaths;
 final class ProjectConfigurationCoverageTest extends TestCase
 {
     private const string WIZARD = 'wizard';
-    private const string DIRECT_EDIT = 'direct_edit';
 
     private const string DOC = __DIR__ . '/../docs/reference/configuration-coverage.md';
 
     /** Every init.json leaf => its class. The reasons are in the document. */
     private const array LEAVES = [
-        'paths.skills_root' => self::DIRECT_EDIT,
-        'paths.subagents_root' => self::DIRECT_EDIT,
-        'paths.codex_hooks_root' => self::DIRECT_EDIT,
-        'paths.claude_hooks_root' => self::DIRECT_EDIT,
-        'paths.tools_root' => self::DIRECT_EDIT,
-        'paths.state_root' => self::DIRECT_EDIT,
-        'paths.board_root' => self::DIRECT_EDIT,
-        'paths.sessions_root' => self::DIRECT_EDIT,
-        'paths.learning_root' => self::DIRECT_EDIT,
-        'paths.recall_root' => self::DIRECT_EDIT,
-        'paths.map_root' => self::DIRECT_EDIT,
-        'agents.<agent>.status' => self::DIRECT_EDIT,
-        'agents.<agent>.maps_to' => self::DIRECT_EDIT,
-        'package_skills' => self::DIRECT_EDIT,
-        'package_subagents' => self::DIRECT_EDIT,
-        'extra_skills_roots' => self::DIRECT_EDIT,
+        'paths.skills_root' => self::WIZARD,
+        'paths.subagents_root' => self::WIZARD,
+        'paths.codex_hooks_root' => self::WIZARD,
+        'paths.claude_hooks_root' => self::WIZARD,
+        'paths.tools_root' => self::WIZARD,
+        'paths.state_root' => self::WIZARD,
+        'paths.board_root' => self::WIZARD,
+        'paths.sessions_root' => self::WIZARD,
+        'paths.learning_root' => self::WIZARD,
+        'paths.recall_root' => self::WIZARD,
+        'paths.map_root' => self::WIZARD,
+        'agents.<agent>.status' => self::WIZARD,
+        'agents.<agent>.maps_to' => self::WIZARD,
+        'package_skills' => self::WIZARD,
+        'package_subagents' => self::WIZARD,
+        'extra_skills_roots' => self::WIZARD,
         'agent_skills' => self::WIZARD,
-        'recall.document_manifests' => self::DIRECT_EDIT,
+        'recall.document_manifests' => self::WIZARD,
         'map.languages' => self::WIZARD,
         'map.paths' => self::WIZARD,
-        'map.phpstan_config' => self::DIRECT_EDIT,
+        'map.phpstan_config' => self::WIZARD,
         'contract.focused_test_paths' => self::WIZARD,
         'contract.validation.prepare' => self::WIZARD,
         'contract.validation.checks' => self::WIZARD,
@@ -60,17 +59,17 @@ final class ProjectConfigurationCoverageTest extends TestCase
         'prompting.blindspots.tone' => self::WIZARD,
         'interaction.human_explanations' => self::WIZARD,
         'interaction.decision_presentation' => self::WIZARD,
-        'interaction.control_plane.enabled' => self::DIRECT_EDIT,
-        'interaction.control_plane.host' => self::DIRECT_EDIT,
-        'interaction.control_plane.port' => self::DIRECT_EDIT,
+        'interaction.control_plane.enabled' => self::WIZARD,
+        'interaction.control_plane.host' => self::WIZARD,
+        'interaction.control_plane.port' => self::WIZARD,
         'workflow.future_work.mode' => self::WIZARD,
         'workflow.future_work.max_follow_up_slices' => self::WIZARD,
         'runtime.container.service' => self::WIZARD,
         'runtime.container.image' => self::WIZARD,
         'runtime.container.workdir' => self::WIZARD,
         'runtime.container.user' => self::WIZARD,
-        'host_policy.publication' => self::DIRECT_EDIT,
-        'host_policy.reason' => self::DIRECT_EDIT,
+        'host_policy.publication' => self::WIZARD,
+        'host_policy.reason' => self::WIZARD,
         'git_actions.commit' => self::WIZARD,
         'git_actions.push' => self::WIZARD,
         'git_actions.pull_request' => self::WIZARD,
@@ -78,7 +77,7 @@ final class ProjectConfigurationCoverageTest extends TestCase
         'review.attention_every_changes_required' => self::WIZARD,
         'review.reviewers' => self::WIZARD,
         'review.required_reviewers' => self::WIZARD,
-        'validation.reuse.git_independent_commands' => self::DIRECT_EDIT,
+        'validation.reuse.git_independent_commands' => self::WIZARD,
     ];
 
     /** Wizard question => the init.json leaves it proposes, or null when it proposes none. */
@@ -110,6 +109,32 @@ final class ProjectConfigurationCoverageTest extends TestCase
         'contract.interview_context' => 'contract.interview_context',
         'contract.focused_test_paths' => 'contract.focused_test_paths',
         'runtime.container' => ['runtime.container.service', 'runtime.container.image', 'runtime.container.workdir', 'runtime.container.user'],
+        'project.advanced' => [
+            'paths.skills_root',
+            'paths.subagents_root',
+            'paths.codex_hooks_root',
+            'paths.claude_hooks_root',
+            'paths.tools_root',
+            'paths.state_root',
+            'paths.board_root',
+            'paths.sessions_root',
+            'paths.learning_root',
+            'paths.recall_root',
+            'paths.map_root',
+            'agents.<agent>.status',
+            'agents.<agent>.maps_to',
+            'package_skills',
+            'package_subagents',
+            'extra_skills_roots',
+            'recall.document_manifests',
+            'map.phpstan_config',
+            'interaction.control_plane.enabled',
+            'interaction.control_plane.host',
+            'interaction.control_plane.port',
+            'host_policy.publication',
+            'host_policy.reason',
+            'validation.reuse.git_independent_commands',
+        ],
     ];
 
     /** Loader output that reports on the config instead of carrying a setting. */
@@ -127,7 +152,7 @@ final class ProjectConfigurationCoverageTest extends TestCase
             array_push($targets, ...(array) $target);
         }
         sort($targets);
-        $wizardLeaves = array_keys(array_filter(self::LEAVES, static fn (string $class): bool => $class === self::WIZARD));
+        $wizardLeaves = array_keys(self::LEAVES);
         sort($wizardLeaves);
         // A leaf a question proposes is classified wizard, and a leaf classified wizard has a question.
         self::assertSame($wizardLeaves, $targets);

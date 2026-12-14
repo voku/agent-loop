@@ -47,6 +47,13 @@ final readonly class InitValidationReuseSettings
         if ($content === null || $content === '') {
             return $none;
         }
+        return self::fromContent($content);
+    }
+
+    /** @return array{commands: list<string>, warnings: list<string>} */
+    public static function fromContent(string $content): array
+    {
+        $none = ['commands' => [], 'warnings' => []];
         $shape = json_decode($content);
         if (!$shape instanceof stdClass) {
             return self::invalid('init config is not a JSON object');

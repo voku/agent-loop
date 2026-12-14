@@ -11,7 +11,7 @@ vendor/bin/agent-loop setup wizard --format=json                                
 
 The wizard turns the existing [project-aware setup evidence](project-aware-init.md) into a versioned question contract. All four forms use the same questions, the same validation and the same result. It never writes a file, never runs a project script and never calls a model, so it is safe to run again at any time. The same evidence, answers, project config and user preferences give byte-identical output.
 
-## Question contract (`agent-loop.setup-wizard`, version 11)
+## Question contract (`agent-loop.setup-wizard`, version 12)
 
 Every run asks the core questions in this order. The two check questions and `agent_skills.optional` are asked only when their evidence exists; otherwise they appear under `skipped` with a reason and keep their position number.
 
@@ -42,6 +42,7 @@ Every run asks the core questions in this order. The two check questions and `ag
 | 23 | `contract.interview_context` | project | `contract_paths` | optional. Markdown files or directories for interview evidence. |
 | 24 | `contract.focused_test_paths` | project | `contract_paths` | optional. Test globs eligible for scope extensions. |
 | 25 | `runtime.container` | project | `container_json` | optional. Select a Compose service or running image, absolute container workdir and user. |
+| 26 | `project.advanced` | project | `advanced_json` | optional. Review paths, host aliases, package assets, extra skill roots, Recall manifests, PHPStan input, control plane, publication policy and validation reuse. |
 
 Each question has `default` and `default_source` (the evidence the default comes from), plus `current` and `current_source` (what is in effect now and where it comes from). `allowed_actions` lists the answer actions the question accepts, in the order `keep`, `recommended`, `change`, `skip`: `keep` only with a current value, `recommended` unless the question is required and its default is empty, `change` always, and `skip` only for an optional question. Any other action is refused with the same message as before. The list says which actions exist, not whether a value or the resulting section is valid: a `change` value is still checked, and answers can still fail together (see [Review policy](#review-policy)). The `--next` step's `actions` are the same list with each action's value and effect.
 
@@ -64,7 +65,9 @@ Questions 22–24 keep valid working-tree values by default. Enter a JSON array 
 
 For a project with a Compose service named `app`, enter `{"service":"app","workdir":"/app"}` in the terminal. In an answers document use `"runtime.container":{"action":"change","value":{"service":"app","workdir":"/app"}}`. Only supplied keys change. Skip or enter `{}` to leave the settings alone. The wizard shows the settings read from the project file. Review the fragment before editing and syncing hooks. [Generated hooks](agent-assets.md) also consider explicit flags and previously generated settings. They can run on the host if the configured container is unavailable.
 
-Adding, removing or reordering a question, or changing what one means, requires a new schema version. Version 2 changed `personal.language` from the current host session's language to your default language for every session. Version 3 adds a reviewed `map.paths` fragment for `.agent-loop/init.json` when the selected scope differs from the current setting. Version 4 adds `agent_skills.optional`. Version 5 appends the three review questions. Version 6 appends the two interaction questions. Version 7 appends the four git action questions. Version 8 includes the blind-spot tone and adds future work and Contract interviews. Version 9 adds workspace and validation. Version 10 adds the follow-up limit, interview context and focused test globs. Version 11 adds an optional container runtime question. Versions 1–10 remain readable. Conditional questions depend only on recorded evidence.
+For advanced settings, use dotted keys from the [coverage table](configuration-coverage.md). For example, enter `{"package_skills":true,"interaction.control_plane.port":8090}` or pass that object as the `value` of a `change` answer. An explicit default pins the value. Keep, skip and the recommended empty patch leave the file alone. The special key `agents` replaces the alias map, e.g. `{"agents":{"old":{"status":"legacy_alias","maps_to":"codex"}}}`. The question shows stored overrides and defaults separately. Review and merge only the named settings. Paths need a migration plan. Verify all new inputs and local endpoints. Only a human can authorize a publication waiver with a reason or declare checks independent of Git. The committed reuse list at HEAD is shown separately because a Run uses its approved base.
+
+Adding, removing or reordering a question, or changing what one means, requires a new schema version. Version 2 changed `personal.language` from the current host session's language to your default language for every session. Version 3 adds a reviewed `map.paths` fragment for `.agent-loop/init.json` when the selected scope differs from the current setting. Version 4 adds `agent_skills.optional`. Version 5 appends the three review questions. Version 6 appends the two interaction questions. Version 7 appends the four git action questions. Version 8 includes the blind-spot tone and adds future work and Contract interviews. Version 9 adds workspace and validation. Version 10 adds the follow-up limit, interview context and focused test globs. Version 11 adds an optional container runtime question. Version 12 adds the optional advanced project settings. Versions 1–11 remain readable. Conditional questions depend only on recorded evidence.
 
 ## Human interaction
 
@@ -135,7 +138,7 @@ Number the questions for the person as `progress.position` of `progress.total`. 
 
 ```json
 {
-  "version": 11,
+  "version": 12,
   "answers": {
     "map.languages": ["php", "typescript"],
     "map.paths": {"action": "recommended"},
