@@ -123,6 +123,31 @@ final class ManagedAssetUnchangedPlanTest extends TestCase
         self::assertNull($this->operation($plan, 'managed-skill', true));
     }
 
+    public function testRepeatSyncPreservesIdenticalFilesAndManifests(): void
+    {
+        foreach ([
+            'skills' => [new InitSyncSkillsCommand($this->root), 'skills/demo-skill/SKILL.md'],
+            'subagents' => [new InitSyncSubagentsCommand($this->root), 'agents/demo-role.md'],
+        ] as $kind => [$command, $relative]) {
+            $first = $this->runCommand($command, ['--agent=claude']);
+            self::assertSame(0, $first['exit'], $first['output']);
+            $target = $this->root . '/.claude/' . $relative;
+            $manifest = $this->root . '/.claude/' . explode('/', $relative)[0] . '/.agent-loop-manifest.json';
+            foreach ([$target, $manifest] as $path) {
+                self::assertFileExists($path);
+                self::assertTrue(touch($path, 1000000000));
+            }
+
+            $again = $this->runCommand($command, ['--agent=claude']);
+            self::assertSame(0, $again['exit'], $again['output']);
+            clearstatcache();
+            foreach ([$target, $manifest] as $path) {
+                self::assertSame(1000000000, filemtime($path), $path);
+            }
+            self::assertStringContainsString('[OK] sync ' . $kind . ': unchanged demo-', $again['output']);
+        }
+    }
+
     public function testSkillDryRunSaysUnchangedUntilTheSourceChanges(): void
     {
         self::assertSame(0, $this->runCommand(new InitSyncSkillsCommand($this->root), ['--agent=claude'])['exit']);

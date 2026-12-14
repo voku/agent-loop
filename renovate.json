@@ -20,6 +20,13 @@
       "allowedVersions": "<8.0.0"
     },
     {
+      "description": "ParaTest 7.21 dropped PHP 8.3 and PHPUnit 12. Revisit this limit when both baselines move.",
+      "matchManagers": ["composer"],
+      "matchFileNames": ["composer.json"],
+      "matchPackageNames": ["brianium/paratest"],
+      "allowedVersions": "<7.21.0"
+    },
+    {
       "description": "PHPUnit 13 requires PHP >=8.4.1; keep PHPUnit 12 eligible while CI still supports PHP 8.3.",
       "matchPackageNames": [
         "phpunit/phpunit"

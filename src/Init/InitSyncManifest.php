@@ -620,10 +620,14 @@ final class InitSyncManifest
             throw new InvalidArgumentException('Unable to encode sync manifest: ' . $this->path, 0, $exception);
         }
         $this->assertUnchangedSinceLoad();
+        $digest = hash('sha256', $json);
+        if ($digest === $this->loadedSha256) {
+            return;
+        }
         if (file_put_contents($this->path, $json) === false) {
             throw new InvalidArgumentException('Unable to write sync manifest: ' . $this->path);
         }
-        $this->loadedSha256 = hash('sha256', $json);
+        $this->loadedSha256 = $digest;
     }
 
     /**
