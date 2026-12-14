@@ -264,6 +264,10 @@ final readonly class WorkflowDecisionBrief
             $this->text($lines, $this->t('Validation policy: ') . $this->catalog->text($subject['validation_policy_source']));
         }
         $this->entry($lines, $this->t('Surfaces: '), [implode(', ', self::strings($subject['surfaces'] ?? null))]);
+        if (is_string($subject['delegated_approval_reason'] ?? null)) {
+            // The project delegates first approvals, so the human sees why this one is still theirs.
+            $this->text($lines, sprintf($this->t('Delegated approval does not apply here (%s): a named human approves.'), self::clean($subject['delegated_approval_reason'])));
+        }
 
         $review = $section('review_budget');
         $committed = static fn (string $key): bool => ($review[$key] ?? null) === InitReviewPolicySettings::SOURCE_COMMITTED;

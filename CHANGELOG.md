@@ -1,5 +1,14 @@
 ## [Unreleased]
 
+### Changed
+
+- When the project delegates first Contract approvals but a revision still needs a named human, the short decision brief now says so with the reason (`Delegated approval does not apply here (<reason>): a named human approves.`). Before, only `--details` and the card's `delegated_approval_reason` said it.
+- Requires voku/agent-kanban `^0.5.6` (was `^0.5.5`) and voku/agent-session `^0.7.5` (was `^0.7.4`).
+
+### Fixed
+
+- `workflow status --all` no longer drops every Session when one declares a schema version this agent-session does not read: it lists that Session under `unreadable_sources` with its declared version and shows the others. It reads the Sessions through agent-session's `SessionStore::listing()`. The id of a card file that does not parse now comes from agent-kanban, so Loop no longer reads it out of the file name (#1689).
+
 ## [0.21.43] - 2026-12-14
 
 ### Added
