@@ -2,7 +2,7 @@
 
 ### Added
 
-- An optional LikeC4 architecture model of the agent-* stack, `docs/architecture/agent-stack.c4`, with a README for using it in decision explanations. Nothing loads it and no gate depends on it. `tools/likec4-mermaid.php` turns one view of `likec4 export json --skip-layout` into a flowchart or sequence diagram that `MermaidSubsetValidator` accepts and refuses a view it cannot draw faithfully, because `likec4 gen mermaid` output is not in the accepted subset. The `agent-loop-workflow` skill points explanations about package ownership at the model and keeps the repositories as evidence
+- The `agent-loop-workflow` skill ships three reviewed decision explanations with Mermaid diagrams, taken from decided issues (a refactor gate, an ownership boundary and a dependency direction), and a test that keeps them valid. Agents read one before drawing a diagram for an open decision (#1798).
 
 ### Changed
 

@@ -1,0 +1,116 @@
+{
+ "schema": "agent-loop.decision-explanation/1",
+ "language": "en",
+ "decision": null,
+ "title": "Who removes the active constraint when its proposal is retired?",
+ "summary": "Decided 2026-11-21 (voku/agent-learning#206, fixed in 0.23.0). `proposal-retire` succeeded but left the active manifest in place, so Recall kept selecting a constraint whose rule no longer existed. Decision: Learning owns the lifecycle, so retirement removes the manifests of that proposal in the same transition, and Recall stays unchanged.",
+ "blocks": [
+  {
+   "kind": "facts",
+   "items": [
+    {
+     "statement": "A constraint proposal that was applied writes an active manifest that names it as `source_proposal`. Recall reads active manifests from the configured `active_constraints_dir`, then `constraints/active`, then `constraints`.",
+     "basis": "code",
+     "evidence": [
+      "agent-recall-compiler src/RecallRepository.php:279-290",
+      "agent-learning src/ProposalTransitionManager.php:393-418"
+     ]
+    },
+    {
+     "statement": "Before 0.23.0 no path in `retire` touched `constraints/active/`; Recall kept selecting the manifest as a hard constraint and told agents to run a deleted rule's validation command.",
+     "basis": "reported",
+     "evidence": [
+      "voku/agent-learning#206 re-verification 2026-11-21"
+     ]
+    },
+    {
+     "statement": "Since 0.23.0, `proposal-retire` removes every manifest whose `source_proposal` is the retired proposal, in the directories Recall selects from, under the transition lock; on failure the manifest bytes are restored.",
+     "basis": "code",
+     "evidence": [
+      "agent-learning CHANGELOG.md [0.23.0]",
+      "src/ProposalTransitionManager.php:287",
+      "src/ProposalTransitionManager.php:393-418",
+      "src/ProposalTransitionManager.php:1279",
+      "src/ProposalTransitionManager.php:1369"
+     ]
+    },
+    {
+     "statement": "A newer manifest with the same rule identity that names another proposal is kept. An unreadable manifest blocks retirement instead of being guessed at.",
+     "basis": "reported",
+     "evidence": [
+      "voku/agent-learning#206 fix comment 2026-11-21"
+     ]
+    },
+    {
+     "statement": "agent-recall-compiler requires only agent-map at runtime and must not depend on agent-learning; it only reads Learning's files.",
+     "basis": "code",
+     "evidence": [
+      "agent-recall-compiler composer.json require",
+      "agent-recall-compiler AGENTS.md:14"
+     ]
+    }
+   ]
+  },
+  {
+   "kind": "diagram",
+   "title": "Who owns the manifest and who reads it",
+   "mermaid": "flowchart LR\n  human([Maintainer])\n  learning[agent-learning]\n  proposal[(Applied constraint proposal)]\n  manifest[(Active constraint manifest)]\n  recall[agent-recall-compiler]\n  agent([Coding agent])\n  human --> learning\n  learning -->|proposal-retire| proposal\n  learning -->|removes in the same transition| manifest\n  recall -.->|selects as hard constraint| manifest\n  manifest -.->|names source proposal| proposal\n  recall -.->|briefing| agent",
+   "caption": "Solid arrows: who acts. Dotted arrows: data read or referenced. Recall only reads the manifest, it does not own it, so the fix belongs to Learning.",
+   "evidence": [
+    "src/ProposalTransitionManager.php:393-418",
+    "agent-recall-compiler src/RecallRepository.php:279-290"
+   ]
+  },
+  {
+   "kind": "alternatives",
+   "items": [
+    {
+     "id": "learning-removes",
+     "label": "Learning removes the manifest when the proposal is retired",
+     "summary": "`proposal-retire` also removes the manifests of that proposal, under the same lock, with rollback.",
+     "consequences": [
+      "One owner transition, history kept",
+      "Needs an ownership check so a newer constraint survives",
+      "Repair route: rerun retire on an already retired proposal"
+     ],
+     "evidence": [
+      "voku/agent-learning#206 fix comment"
+     ]
+    },
+    {
+     "id": "deactivate-command",
+     "label": "Add a separate `constraint-deactivate` command",
+     "summary": "An operator runs a second command after retiring.",
+     "consequences": [
+      "Two steps can drift apart",
+      "A retired proposal can still leave a live constraint"
+     ],
+     "evidence": [
+      "voku/agent-learning#206 expected behaviour"
+     ]
+    },
+    {
+     "id": "recall-filters",
+     "label": "Recall skips manifests whose proposal is retired",
+     "summary": "Recall checks proposal state before it selects.",
+     "consequences": [
+      "Recall would need Learning's proposal state",
+      "Breaks the direction: Recall must not depend on Learning"
+     ],
+     "evidence": [
+      "agent-recall-compiler AGENTS.md:14"
+     ]
+    }
+   ]
+  },
+  {
+   "kind": "preference",
+   "alternative": "learning-removes",
+   "reason": "Recorded outcome: shipped in agent-learning 0.23.0 with regression tests through the real CLI. The owner of the lifecycle changes it, and the reader stays a reader.",
+   "evidence": [
+    "voku/agent-learning#206 fix comment 2026-11-21",
+    "agent-learning CHANGELOG.md [0.23.0]"
+   ]
+  }
+ ]
+}

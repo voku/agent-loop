@@ -149,8 +149,6 @@ Add a preference only when the evidence supports it. It is shown as "Agent prefe
 
 Diagrams are drawn by a vendored copy of [beautiful-mermaid](https://github.com/lukilabs/beautiful-mermaid): SVG in the HTML page, Unicode in the terminal when Node.js 22.13 or newer is available. Only a subset that it draws faithfully is accepted. Anything else is not drawn; the reader sees the source and the reason, with line numbers.
 
-A LikeC4 architecture model can supply the diagram for package-ownership decisions. Its `gen mermaid` output is refused by this subset; [docs/architecture/README.md](../architecture/README.md) describes the supported route through the model's JSON export.
-
 Every accepted diagram also gets a text version, built in PHP, that says the same thing. HTML shows it without JavaScript; the terminal always prints it.
 
 | header | accepted |

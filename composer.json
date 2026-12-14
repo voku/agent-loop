@@ -45,7 +45,6 @@
     "psr-4": {
       "voku\\AgentLoop\\Context\\": "tools/Context/",
       "voku\\AgentLoop\\Dogfood\\": "tools/Dogfood/",
-      "voku\\AgentLoop\\Likec4\\": "tools/Likec4/",
       "voku\\AgentLoop\\PHPStan\\": "phpstan/",
       "voku\\AgentLoop\\Tests\\": "tests/"
     }

@@ -1,0 +1,105 @@
+{
+ "schema": "agent-loop.decision-explanation/1",
+ "language": "en",
+ "decision": null,
+ "title": "Should Recall and Loop share one read-only candidate preview?",
+ "summary": "Decided 2026-12-13 (voku/agent-loop#1648, voku/agent-recall-compiler#347 closed as not planned): no adoption on current evidence. A case study found no failure caused by retrieval, so the proposed shared preview lacked justification. Revisit only when a real task shows a consequential retrieval miss.",
+ "blocks": [
+  {
+   "kind": "facts",
+   "items": [
+    {
+     "statement": "agent-loop requires agent-recall-compiler; agent-recall-compiler requires only agent-map and has agent-learning as a dev dependency. A shared preview therefore could only live in Recall, never in Loop.",
+     "basis": "code",
+     "evidence": [
+      "agent-loop composer.json require",
+      "agent-recall-compiler composer.json require and require-dev"
+     ]
+    },
+    {
+     "statement": "Recall already ships a read-only preview for LearningNotes that uses the same selection, ranking and budget as compilation, for a candidate scope before a Contract is approved.",
+     "basis": "code",
+     "evidence": [
+      "agent-recall-compiler src/LearningPrecedentPreview.php:10-25"
+     ]
+    },
+    {
+     "statement": "Case 1: the relevant knowledge was retrieved and applied. Case 2: Recall delivery is unknown and counts as neither success nor failure. Case 3 (#1772): knowledge was delivered but the workflow did not apply it; the cause was fixed at the merge validation boundary.",
+     "basis": "reported",
+     "evidence": [
+      "voku/agent-loop#1648 decision comment 2026-12-13"
+     ]
+    },
+    {
+     "statement": "The proposal was a hypothesis, not a preselected architecture, and was blocked on baselines that show a meaningful gap.",
+     "basis": "reported",
+     "evidence": [
+      "voku/agent-recall-compiler#347 body"
+     ]
+    }
+   ]
+  },
+  {
+   "kind": "diagram",
+   "title": "Dependency direction and where a shared preview would sit",
+   "mermaid": "flowchart LR\n  loop[agent-loop]\n  recall[agent-recall-compiler]\n  map[agent-map]\n  learning[agent-learning]\n  preview[LearningPrecedentPreview]\n  shared[Proposed shared document preview]\n  loop -->|requires| recall\n  recall -->|requires| map\n  recall -.->|dev only| learning\n  recall --> preview\n  shared -.->|would be added to| recall\n  loop -.->|would call| shared",
+   "caption": "Solid arrows: runtime requires or ownership. Dotted arrows: dev-only dependency or a proposal that was not adopted. The dependency direction decides where the preview could live; it does not decide whether it is needed.",
+   "evidence": [
+    "agent-loop composer.json",
+    "agent-recall-compiler composer.json",
+    "agent-recall-compiler src/LearningPrecedentPreview.php"
+   ]
+  },
+  {
+   "kind": "alternatives",
+   "items": [
+    {
+     "id": "no-adoption",
+     "label": "No adoption on current evidence",
+     "summary": "Close the proposal, keep the existing Learning preview, revisit on a real retrieval miss.",
+     "consequences": [
+      "No new API or provider",
+      "The next retrieval failure has to be recorded with evidence",
+      "Case 2 stays unknown"
+     ],
+     "evidence": [
+      "voku/agent-loop#1648 decision comment"
+     ]
+    },
+    {
+     "id": "shared-preview",
+     "label": "Add a shared read-only document preview in Recall",
+     "summary": "Reuse the Learning preview pattern for documents so Loop and Recall use one candidate acquisition.",
+     "consequences": [
+      "New public Recall contract",
+      "Needs frozen baselines first",
+      "More context can worsen results"
+     ],
+     "evidence": [
+      "voku/agent-recall-compiler#347"
+     ]
+    },
+    {
+     "id": "loop-selector",
+     "label": "Keep a separate selector in Loop",
+     "summary": "Loop selects documents itself.",
+     "consequences": [
+      "Duplicates Recall's selection",
+      "Inverts the intended ownership"
+     ],
+     "evidence": [
+      "voku/agent-loop#1648 reuse inventory"
+     ]
+    }
+   ]
+  },
+  {
+   "kind": "preference",
+   "alternative": "no-adoption",
+   "reason": "Recorded outcome: the case study found no retrieval-caused failure. This does not claim that retrieval is perfect; the proposal lacked sufficient justification.",
+   "evidence": [
+    "voku/agent-loop#1648 decision comment 2026-12-13"
+   ]
+  }
+ ]
+}

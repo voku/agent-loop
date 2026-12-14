@@ -40,13 +40,10 @@ It deliberately composes narrower owners rather than absorbing them:
 - `voku/agent-kanban` owns board/card parsing, policy, queries, verification, and card mutation semantics.
 - `voku/agent-session` owns pruneable working memory, Session identity, checkpoints, and validation observations.
 - `voku/agent-map` owns read-only repository facts and typed edit/refactoring plans; plans are evidence, not mutation authority.
-- `voku/agent-edit` owns deterministic, transactional application and verification of agent-map plans; Loop alone decides whether an edit is authorized.
 - `voku/agent-recall-compiler` owns bounded Recall context, provenance, Recall artifacts, operating-prompt recipes/rendering, and recipe applicability metadata.
 - `voku/agent-learning` owns durable Findings, Proposals, evidence, decisions, guidance evolution, and constraint semantics.
 - `voku/agent-loop-runner` is an optional execution consumer of Loop. The inverse dependency is forbidden.
 - `voku/agent-ui` is a presentation/control-plane consumer. It must not become a workflow or owner-policy source.
-
-For package-ownership diagrams in decision explanations, `docs/architecture/agent-stack.c4` is an optional LikeC4 model of the stack; read `docs/architecture/README.md` before using it. It is a reading aid: the repositories win when they disagree with it.
 
 ## Codelight reasoning lens
 
