@@ -258,6 +258,12 @@ final class HostHumanDecisionProjectionTest extends TestCase
         self::assertStringContainsString('Änderungen anfordern:', $result['stdout']);
         self::assertStringContainsString('Ablehnen: Die Ablehnung mit Begründung festhalten.', $result['stdout']);
         self::assertStringContainsString('Freigabeaktion: agent-loop workflow approve DECISION-DE --revision 1 --by <named-actor>', $result['stdout']);
+        // The front door's own line labels follow the language too; their values stay English tokens.
+        self::assertStringContainsString("\nRun: task:DECISION-DE:planned\nModus: planned\n", $result['stdout']);
+        self::assertStringContainsString("\nSchreibzugriff: not_ready\n", $result['stdout']);
+        self::assertMatchesRegularExpression('/^Zustand: [a-z_]+$/m', $result['stdout']);
+        self::assertMatchesRegularExpression('/^Nächster Schritt: /m', $result['stdout']);
+        self::assertStringNotContainsString("\nMutation: ", $result['stdout']);
     }
 
     public function testRevisedContractShowsTheDifferenceFromThePreviouslyApprovedRevision(): void

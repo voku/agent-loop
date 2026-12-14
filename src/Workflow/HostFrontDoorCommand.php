@@ -457,13 +457,15 @@ final readonly class HostFrontDoorCommand
         if ($format === 'json') {
             echo json_encode($payload, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE | JSON_THROW_ON_ERROR) . "\n";
         } else {
+            // The labels follow the resolved language; values, tokens and the agent-facing lines stay English.
+            $catalog = WorkflowPresentationLanguage::resolve($this->rootPath)->catalog();
             echo 'agent-loop enter ' . $taskId->value . "\n";
-            echo 'Run: ' . $manifest->runId . "\n";
-            echo 'Mode: ' . $manifest->mode . "\n";
-            echo 'State: ' . $policy->state . "\n";
-            echo 'Mutation: ' . ($policy->mutationAllowed ? 'ready' : 'not_ready') . "\n";
+            echo $catalog->text('Run: ') . $manifest->runId . "\n";
+            echo $catalog->text('Mode: ') . $manifest->mode . "\n";
+            echo $catalog->text('State: ') . $policy->state . "\n";
+            echo $catalog->text('Mutation: ') . ($policy->mutationAllowed ? 'ready' : 'not_ready') . "\n";
             if ($boundWorkspace !== null) {
-                echo 'Workspace: ' . $boundWorkspace . " (this Run's own worktree: make every edit and run the project's commands there; run agent-loop itself from this checkout)\n";
+                echo $catalog->text('Workspace: ') . $boundWorkspace . " (this Run's own worktree: make every edit and run the project's commands there; run agent-loop itself from this checkout)\n";
             }
             $continuation = $preparationResult?->transition === WorkflowRunPreparationResult::CONTINUED
                 ? $preparationResult->run->currentContinuation()
@@ -486,13 +488,13 @@ final readonly class HostFrontDoorCommand
             if ($learningPrecedents !== null) {
                 echo (new WorkflowLearningPrecedentProjector($this->rootPath))->renderText($learningPrecedents);
             }
-            echo ($policy->nextActionKind === RunPolicyEvaluation::KIND_HOST_WORK ? 'Next (your change): ' : 'Next: ')
+            echo ($policy->nextActionKind === RunPolicyEvaluation::KIND_HOST_WORK ? $catalog->text('Next (your change): ') : $catalog->text('Next: '))
                 . $policy->nextAction . "\n";
             if ($context['interaction']['question'] !== null) {
                 echo WorkflowContextCommand::questionLine($context['interaction']['question']) . "\n";
             }
             if ($discovery !== null) {
-                echo 'Pre-PLAN discovery (agent-map, ' . $discovery['status'] . "):\n";
+                echo sprintf($catalog->text('Pre-PLAN discovery (agent-map, %s):'), $discovery['status']) . "\n";
                 if (($discovery['status'] ?? null) === 'ready') {
                     foreach ($discovery['candidates'] ?? [] as $candidate) {
                         if (!is_array($candidate)) {
@@ -512,7 +514,7 @@ final readonly class HostFrontDoorCommand
                         );
                     }
                 } else {
-                    echo '  Abstained: ' . (is_string($discovery['reason'] ?? null) ? $discovery['reason'] : 'unavailable') . "\n";
+                    echo '  ' . $catalog->text('Abstained: ') . (is_string($discovery['reason'] ?? null) ? $discovery['reason'] : 'unavailable') . "\n";
                 }
             }
             if ($targetEvidence !== null) {
@@ -525,7 +527,7 @@ final readonly class HostFrontDoorCommand
                 echo '[HOOK] ' . $hookResult['hook'] . ': exit ' . $hookResult['exit_code'] . "\n";
             }
             if ($manifest->disagreements !== []) {
-                echo 'Disagreements: ' . count($manifest->disagreements) . "\n";
+                echo $catalog->text('Disagreements: ') . count($manifest->disagreements) . "\n";
             }
             echo "\nContext:\n";
             echo implode("\n", $context['lines']) . "\n";
@@ -1253,16 +1255,18 @@ final readonly class HostFrontDoorCommand
         if ($format === 'json') {
             echo json_encode($payload, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE | JSON_THROW_ON_ERROR) . "\n";
         } else {
+            // The labels follow the resolved language; values, tokens and the agent-facing lines stay English.
+            $catalog = WorkflowPresentationLanguage::resolve($this->rootPath)->catalog();
             echo 'agent-loop finish ' . $taskId->value . "\n";
-            echo 'Run: ' . $manifest->runId . "\n";
-            echo 'State: ' . $policy->state . "\n";
-            echo 'Complete: ' . ($complete ? 'yes' : 'no') . "\n";
+            echo $catalog->text('Run: ') . $manifest->runId . "\n";
+            echo $catalog->text('State: ') . $policy->state . "\n";
+            echo $catalog->text('Complete: ') . ($complete ? 'yes' : 'no') . "\n";
             $this->printHumanDecision($taskId->value, $policy, $showDecisionPresentation);
             foreach (WorkflowCloseCommand::boardLines($taskId->value, $board) as $line) {
                 echo $line . "\n";
             }
             if ($developerHints !== []) {
-                echo "Developer hints (advisory; not run, not required, not evidence):\n";
+                echo $catalog->text('Developer hints (advisory; not run, not required, not evidence):') . "\n";
                 foreach ($developerHints as $hint) {
                     echo '  - ' . $hint['surface'] . ': ' . $hint['activity'] . ' (entry points: ' . implode(', ', $hint['entry_points']) . ")\n";
                 }
@@ -1270,13 +1274,13 @@ final readonly class HostFrontDoorCommand
             if ($verifyRecovery !== null) {
                 echo implode("\n", $verifyRecovery->textLines()) . "\n";
             } elseif ($boardRepair !== null) {
-                echo 'Next: ' . $boardRepair . "\n";
+                echo $catalog->text('Next: ') . $boardRepair . "\n";
             } else {
-                echo ($policy->nextActionKind === RunPolicyEvaluation::KIND_HOST_WORK ? 'Next (your change): ' : 'Next: ')
+                echo ($policy->nextActionKind === RunPolicyEvaluation::KIND_HOST_WORK ? $catalog->text('Next (your change): ') : $catalog->text('Next: '))
                     . $policy->nextAction . "\n";
             }
             if ($isolatedResult !== null) {
-                echo 'Result: ' . $this->isolatedResultHostWork($isolatedResult) . "\n";
+                echo $catalog->text('Result: ') . $this->isolatedResultHostWork($isolatedResult) . "\n";
             }
             foreach ($hookResults as $hookResult) {
                 echo '[HOOK] ' . $hookResult['hook'] . ': exit ' . $hookResult['exit_code'] . "\n";
@@ -1285,11 +1289,11 @@ final readonly class HostFrontDoorCommand
                 // Human-facing only. In the JSON contract an optional prompt reads
                 // as a required step, and agents dutifully answered it with Findings
                 // that almost never became guidance.
-                echo "\nOptional: if this run exposed a reusable lesson, record a Finding:\n  "
+                echo "\n" . $catalog->text('Optional: if this run exposed a reusable lesson, record a Finding:') . "\n  "
                     . 'agent-loop learn capture --task ' . $taskId->value . ' --by <actor> --observation TEXT --hypothesis TEXT --evidence TEXT [--scope PATH]' . "\n";
             }
             foreach ($learningMaintenance as $item) {
-                echo "\nLearning maintenance (advisory): " . $item['message'] . "\n  " . $item['review_command'] . "\n";
+                echo "\n" . $catalog->text('Learning maintenance (advisory): ') . $item['message'] . "\n  " . $item['review_command'] . "\n";
             }
         }
 
@@ -2286,12 +2290,14 @@ final readonly class HostFrontDoorCommand
         if ($format === 'json') {
             echo json_encode($payload, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE | JSON_THROW_ON_ERROR) . "\n";
         } else {
+            // The labels follow the resolved language, as for enter and finish; values and the Context block stay English.
+            $catalog = WorkflowPresentationLanguage::resolve($this->rootPath)->catalog();
             echo 'agent-loop quick ' . $taskId->value . "\n";
-            echo 'Goal: ' . $goal . "\n";
-            echo 'Scope: ' . implode(', ', $resolvedFiles) . "\n";
-            echo 'Validation: ' . implode('; ', $validations) . "\n";
-            echo 'Mutation: ' . ($policy->mutationAllowed ? 'ready' : 'not_ready') . "\n";
-            echo ($policy->mutationAllowed ? 'Next (your change): ' : 'Next: ') . $nextAction . "\n";
+            echo $catalog->text('Goal: ') . $goal . "\n";
+            echo $catalog->text('Scope: ') . implode(', ', $resolvedFiles) . "\n";
+            echo $catalog->text('Validation: ') . implode('; ', $validations) . "\n";
+            echo $catalog->text('Mutation: ') . ($policy->mutationAllowed ? 'ready' : 'not_ready') . "\n";
+            echo ($policy->mutationAllowed ? $catalog->text('Next (your change): ') : $catalog->text('Next: ')) . $nextAction . "\n";
             foreach ($warnings as $warning) {
                 echo '[WARN] ' . $warning['message'] . "\n";
             }

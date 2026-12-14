@@ -3,8 +3,11 @@
 agent-loop writes its human-facing decision text in English and translates it
 through message catalogs. Decision cards, their text rendering, the offline
 card snapshot, decision explanation pages and the host front door's agent-ui
-lines use them. Commands, identifiers, recorded decisions and machine-readable
-tokens are never translated.
+lines use them, and so do the line labels, headings and detail words of the
+text output of `enter`, `finish`, `quick` and `workflow status <task-id>`.
+Commands, identifiers, recorded decisions and machine-readable tokens are never
+translated; the values after those labels stay English, and so does
+`workflow status --all`.
 
 ## Which language is rendered
 
