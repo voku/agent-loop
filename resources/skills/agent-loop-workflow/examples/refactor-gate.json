@@ -1,0 +1,112 @@
+{
+ "schema": "agent-loop.decision-explanation/1",
+ "language": "en",
+ "decision": null,
+ "title": "Does every symbol refactor need a governed task and Contract?",
+ "summary": "Decided 2026-12-11 (voku/agent-loop#1709). The router told agents to run `edit refactor <plan> --task <task-id>` for every rename, so an agent asked to rename one class was routed into the full ticket and Contract workflow. Decision: the facade stays, a short local label is allowed for directly authorized work, and an existing governed task keeps its Contract gate.",
+ "blocks": [
+  {
+   "kind": "facts",
+   "items": [
+    {
+     "statement": "Loop's `edit refactor` facade requires an explicit `--task` ID. It asks the Contract store whether that task may mutate before it hands the plan to agent-edit.",
+     "basis": "code",
+     "evidence": [
+      "src/Edit/Refactor/RefactorEditCommand.php:50-54",
+      "src/Edit/Refactor/RefactorEditCommand.php:130-131"
+     ]
+    },
+    {
+     "statement": "The gate refuses only a task whose Contract exists and is not ready. A task ID with no durable Contract is `not_applicable` and passes, so a local label needs no card and no Contract.",
+     "basis": "code",
+     "evidence": [
+      "src/Workflow/ExecutionContractStore.php:221-234",
+      "src/Workflow/ExecutionContractStore.php:238-247"
+     ]
+    },
+    {
+     "statement": "agent-edit does not require Loop. Its `--task LABEL` only names the receipt bundle, and the default is derived from the plan hash.",
+     "basis": "code",
+     "evidence": [
+      "agent-edit docs/map-plans.md:16"
+     ]
+    },
+    {
+     "statement": "Files a refactor touches that another open Contract scopes are recorded in a file but not enforced.",
+     "basis": "code",
+     "evidence": [
+      "src/Edit/Refactor/RefactorEditCommand.php:79-93"
+     ]
+    },
+    {
+     "statement": "Acceptance run on published 0.21.33: one developer prompt, 9 tool calls, 24 s, no human intervention, no card or Contract created, verify against the printed bundle path.",
+     "basis": "reported",
+     "evidence": [
+      "voku/agent-loop#1709 closing comment 2026-12-11"
+     ]
+    }
+   ]
+  },
+  {
+   "kind": "diagram",
+   "title": "Where the gate sits for a symbol refactor",
+   "mermaid": "flowchart TB\n  agent([Coding agent])\n  plan[agent-map refactor plan file]\n  facade[agent-loop edit refactor]\n  gate{Contract for this task id}\n  edit[agent-edit apply]\n  refuse[Refused until the Contract is ready]\n  bundle[(Receipt bundle)]\n  agent --> plan\n  plan --> facade\n  facade --> gate\n  gate -->|ready or none exists| edit\n  gate -->|exists but not ready| refuse\n  edit -.->|writes| bundle\n  agent -.->|verify with printed bundle path| bundle",
+   "caption": "Solid arrows: calls and gates. Dotted arrows: data written or read. A governed task id hits the Contract check; a local label has no Contract and passes. The plan and the receipt are evidence, never authorization.",
+   "evidence": [
+    "src/Edit/Refactor/RefactorEditCommand.php:50-54",
+    "src/Workflow/ExecutionContractStore.php:221-247"
+   ]
+  },
+  {
+   "kind": "alternatives",
+   "items": [
+    {
+     "id": "always-governed",
+     "label": "Every refactor needs a governed task",
+     "summary": "Keep the old router line: always a task ID that has a card and a Contract.",
+     "consequences": [
+      "Uniform audit trail",
+      "A directly authorized one-class rename needs a ticket and approval",
+      "Contradicts agent-edit, which does not require Loop"
+     ],
+     "evidence": [
+      "voku/agent-loop#1709 problem statement"
+     ]
+    },
+    {
+     "id": "label-allowed",
+     "label": "Keep the facade, allow a short local label for directly authorized work",
+     "summary": "The router says: in a governed task use its id, otherwise a short local label. The Contract gate stays for governed ids.",
+     "consequences": [
+      "No new switch or workflow engine",
+      "Standalone is not a bypass: a governed task must not move to a label",
+      "Overlap with open Contracts is only recorded"
+     ],
+     "evidence": [
+      "src/Edit/Refactor/RefactorEditCommand.php:79-93"
+     ]
+    },
+    {
+     "id": "call-agent-edit",
+     "label": "Let agents call agent-edit directly",
+     "summary": "Skip the Loop facade for standalone work.",
+     "consequences": [
+      "Loses Loop's layout defaults and overlap recording",
+      "Needs a resolvable agent-edit binary in every installation"
+     ],
+     "evidence": [
+      "voku/agent-loop#1709 acceptance criteria"
+     ]
+    }
+   ]
+  },
+  {
+   "kind": "preference",
+   "alternative": "label-allowed",
+   "reason": "Recorded outcome, not new advice: the maintainer fixed the router line (#1713) and the published-release check passed. The governed gate is untouched and standalone is explicitly not a bypass.",
+   "evidence": [
+    "voku/agent-loop#1709 comments 2026-12-11"
+   ]
+  }
+ ]
+}

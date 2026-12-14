@@ -1,5 +1,9 @@
 ## [Unreleased]
 
+### Added
+
+- The `agent-loop-workflow` skill ships three reviewed decision explanations with Mermaid diagrams, taken from decided issues (a refactor gate, an ownership boundary and a dependency direction), and a test that keeps them valid. Agents read one before drawing a diagram for an open decision (#1798).
+
 ### Changed
 
 - agent-loop requires voku/agent-recall-compiler `^0.29.33` (was `^0.29.32`). Prompts compiled through Recall now carry its new shared slice wording in the L1 Operating Contract and the L2 meta prompt: a slice groups related changes that are implemented and validated together, not a single edit; the agent checks the slice plan before the first slice and stops with `HUMAN_DECISION_REQUIRED` / `BLOCKED` instead of amending scope itself (voku/agent-recall-compiler#366).
