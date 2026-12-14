@@ -246,19 +246,10 @@ final readonly class WorkflowPipelineCommand
     private function contractTaskIds(): array
     {
         $root = (new ProjectLayout($this->rootPath))->contractsRoot();
-        if (!file_exists($root) && !is_link($root)) {
-            return [];
-        }
         // An unreadable task list must fail, not read as "no pipelines".
-        $entries = is_dir($root) && !is_link($root) ? scandir($root) : false;
-        if ($entries === false) {
-            throw new RuntimeException("pipeline status --all cannot read the Contract directory " . $root . "; no task list is reported.");
-        }
+        $entries = (new ContractDirectoryScan())->directoryNames($root, "pipeline status --all cannot read the Contract directory " . $root . "; no task list is reported.");
         $taskIds = [];
         foreach ($entries as $entry) {
-            if ($entry === "." || $entry === ".." || str_starts_with($entry, ".") || !is_dir($root . "/" . $entry)) {
-                continue;
-            }
             try {
                 $taskIds[] = (new WorkflowTaskId($entry))->value;
             } catch (Throwable) {

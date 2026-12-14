@@ -1059,8 +1059,11 @@ directory whose name is not valid UTF-8, is listed in `unreadable_sources`
 instead of hiding the remaining tasks; invalid bytes are shown as `\xNN`. A
 task whose owner text (next action, blockers, decision) is not valid UTF-8 goes
 to `unknown` with an escaped error that names `workflow status <task-id>`; the
-other tasks keep their groups. The command writes nothing; apart from `observed_at`
-the same owner state gives the same output. It exits 0 when it produced a view
+other tasks keep their groups. Two boards that hold the same card id are
+reported in `unreadable_sources`, and a task known only by a card file that
+does not parse is listed as `unknown` with that failure. The command writes
+nothing; apart from `observed_at` and each claim's `expired` flag, which
+follows the clock, the same owner state gives the same output. It exits 0 when it produced a view
 and 1 when it could not; `--expect` and `--format toon` are refused with
 `--all`.
 
