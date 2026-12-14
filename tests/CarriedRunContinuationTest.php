@@ -1210,6 +1210,97 @@ final class CarriedRunContinuationTest extends TestCase
         self::assertSame(2, $this->supersession($before)['approval_carried_from_revision']);
     }
 
+    /** A delegated approval keeps its label through the carry, the archived revision, run.json and the manifest. */
+    public function testADelegatedApprovalIsCarriedWithItsLabel(): void
+    {
+        $before = $this->enteredAtBuildDelegated();
+        $plan = $this->planJson('--add-scope', 'tests/FooTest.php');
+        self::assertSame('command', $plan['next_action_kind']);
+        self::assertSame('delegated', $plan['approval']['approval_policy']);
+
+        $contracts = new TaskContractStore($this->root);
+        self::assertTrue($contracts->load(self::TASK)->isDelegatedApproval());
+        self::assertSame(1, $contracts->load(self::TASK)->approvalCarriedFromRevision);
+        $archived = $this->decode((string) file_get_contents(dirname($contracts->path(self::TASK)) . '/history/contract.001.json'));
+        self::assertSame('delegated', $archived['approval_policy']);
+
+        $enter = $this->enterJson();
+        self::assertSame('continued', $enter['run_transition']);
+        self::assertSame($before->runId, $this->governedRun()->runId);
+        $approved = $contracts->supersededRevisions(self::TASK)[0];
+        self::assertSame(
+            ['approval_policy' => 'delegated', 'approved_at' => $approved->approvedAt, 'approved_by' => 'claude', 'recorded_by' => null, 'revision' => 1],
+            $this->runDocument()['carried_revisions'][0]['approval'],
+        );
+        self::assertSame('delegated', $enter['manifest']['references']['run_continuation']['approval']['approval_policy']);
+        self::assertSame('delegated', $this->decode($this->workflowHistory())['revisions'][1]['approval_policy']);
+        self::assertSame('carried', $this->decode($this->workflowHistory())['revisions'][1]['outcome']);
+    }
+
+    /** A Run replaced by a revision that carries a delegated approval names the label in its supersession record. */
+    public function testTheSupersessionRecordNamesACarriedDelegatedApproval(): void
+    {
+        $before = $this->enteredAtBuildDelegated();
+        $this->planJson('--add-scope', 'tests/FooTest.php');
+        $sessions = new SessionStore();
+        $sessions->setStatus($sessions->load($this->sessionsRoot(), $before->sessionId), SessionStatus::DROPPED);
+
+        self::assertSame('replaced', $this->enterJson()['run_transition']);
+
+        self::assertSame(1, $this->supersession($before)['approval_carried_from_revision']);
+        self::assertSame('delegated', $this->supersession($before)['approval_policy']);
+    }
+
+    /** Switching the project back to human approval at HEAD stops the carry; the successor needs a named human. */
+    public function testADelegatedApprovalIsNotCarriedOnceHeadSaysHuman(): void
+    {
+        $this->enteredAtBuildDelegated();
+        $this->commitApprovalPolicy(false);
+
+        $plan = $this->planJson('--add-scope', 'tests/FooTest.php');
+
+        self::assertSame('decision_required', $plan['next_action_kind']);
+        self::assertSame('agent-loop workflow approve CARRY-1 --revision 2 --by <named-actor>', $plan['next_action']);
+        self::assertStringContainsString('approval was not carried, so this revision needs a human approval: revision 1 was approved under the delegated policy', implode("\n", $plan['warnings']));
+        $candidate = (new TaskContractStore($this->root))->load(self::TASK);
+        self::assertSame(TaskContract::CANDIDATE, $candidate->status);
+        self::assertNull($candidate->approvalPolicy);
+    }
+
+    /** A focused-test glob that admits the project config does not widen a delegated approval to it. */
+    public function testAFocusedTestCarryDoesNotBringTheProjectConfigIntoADelegatedApproval(): void
+    {
+        $this->enteredAtBuildDelegated(['tests/**/*Test.php', '**/init.json']);
+
+        $plan = $this->planJson('--add-scope', ProjectLayout::CONFIG_RELATIVE);
+
+        self::assertSame('decision_required', $plan['next_action_kind']);
+        self::assertSame('agent-loop workflow approve CARRY-1 --revision 2 --by <named-actor>', $plan['next_action']);
+        self::assertStringContainsString('the added focused-test paths bring .agent-loop/init.json into the scope', implode("\n", $plan['warnings']));
+        $candidate = (new TaskContractStore($this->root))->load(self::TASK);
+        self::assertSame(TaskContract::CANDIDATE, $candidate->status);
+        self::assertNull($candidate->approvalPolicy);
+    }
+
+    /** A human-approved Run is untouched when the project later commits `delegated`; its successor still needs a human. */
+    public function testCommittingDelegatedLaterChangesNoHumanApprovedRun(): void
+    {
+        $before = $this->enteredAtBuild();
+        $document = (string) file_get_contents($this->runPath());
+        $this->commitApprovalPolicy(true);
+
+        $this->enterJson();
+        self::assertSame($document, file_get_contents($this->runPath()));
+        self::assertSame($before->runId, $this->governedRun()->runId);
+
+        // The successor keeps the Run's base, which does not say delegated, and the task holds a human approval.
+        $plan = $this->planJson('--add-scope', 'src/Bar.php');
+        self::assertSame('agent-loop workflow approve CARRY-1 --revision 2 --by <named-actor>', $plan['next_action']);
+        self::assertArrayNotHasKey('delegated_approval', $plan['human_decision']['subject']);
+        $plan = $this->planJson('--file', 'src/Foo.php', '--goal', 'Change Foo.', '--validation', 'php -l src/Foo.php', '--base-commit', $this->git('rev-parse', 'HEAD'));
+        self::assertSame('earlier_decision', $plan['human_decision']['subject']['delegated_approval_reason']);
+    }
+
     /** @return iterable<string, array{\Closure(array<string, mixed>): array<string, mixed>, string}> */
     public static function tamperedRevisions(): iterable
     {
@@ -1256,7 +1347,7 @@ final class CarriedRunContinuationTest extends TestCase
             'approved_at' => $first->approvedAt,
         ] + $c);
 
-        $this->assertRefusedWithoutChangingTheRun('the Run works under the human approval of revision 2');
+        $this->assertRefusedWithoutChangingTheRun('the Run works under the approval of revision 2');
     }
 
     public function testAnIntermediateRevisionNotCarriedFromTheRunsApprovalIsRefused(): void
@@ -1608,11 +1699,35 @@ final class CarriedRunContinuationTest extends TestCase
         return $this->governedRun();
     }
 
+    /** The first revision approved by the agent under a committed `contract.approval: delegated`. */
+    /** @param list<string> $focused */
+    private function enteredAtBuildDelegated(array $focused = ['tests/**/*Test.php']): GovernedRun
+    {
+        $this->fixture(delegated: true, focused: $focused);
+        $gateway = new ExecutionGateway($this->root);
+        $investigate = $gateway->prepareStage(self::TASK, 'investigate');
+        $this->submit($gateway, $investigate, StageOutcome::COMPLETED, $investigate->candidateRevision);
+
+        return $this->governedRun();
+    }
+
+    /** Commit the fixture config again, with or without `contract.approval: delegated`. */
+    private function commitApprovalPolicy(bool $delegated): void
+    {
+        file_put_contents($this->root . '/' . ProjectLayout::CONFIG_RELATIVE, json_encode(['contract' => [
+            'focused_test_paths' => ['tests/**/*Test.php'],
+            ...($delegated ? ['approval' => 'delegated'] : []),
+        ]], JSON_THROW_ON_ERROR));
+        $this->git('add', '-A');
+        $this->git('commit', '-qm', 'approval policy');
+    }
+
     /**
      * @param list<string> $planArguments
      * @param (callable(string): void)|null $beforeEnter
+     * @param list<string> $focused
      */
-    private function fixture(array $planArguments = [], ?callable $beforeEnter = null): void
+    private function fixture(array $planArguments = [], ?callable $beforeEnter = null, bool $delegated = false, array $focused = ['tests/**/*Test.php']): void
     {
         mkdir($this->root . '/src', 0o775, true);
         mkdir($this->root . '/.agent-loop/learning', 0o775, true);
@@ -1620,7 +1735,7 @@ final class CarriedRunContinuationTest extends TestCase
         file_put_contents($this->root . '/.gitignore', "/.agent-loop/*\n!/.agent-loop/init.json\n");
         file_put_contents(
             $this->root . '/' . ProjectLayout::CONFIG_RELATIVE,
-            json_encode(['contract' => ['focused_test_paths' => ['tests/**/*Test.php']]], JSON_THROW_ON_ERROR),
+            json_encode(['contract' => ['focused_test_paths' => $focused, ...($delegated ? ['approval' => 'delegated'] : [])]], JSON_THROW_ON_ERROR),
         );
         $this->git('init', '-q');
         $this->git('config', 'user.email', 'fixture@example.invalid');
@@ -1639,7 +1754,7 @@ final class CarriedRunContinuationTest extends TestCase
                     self::TASK, '--by', 'planner', '--file', 'src/Foo.php', '--goal', 'Change Foo.',
                     '--validation', 'php -l src/Foo.php', '--base-commit', $this->base, ...$planArguments,
                 ]),
-                (new WorkflowApproveCommand($this->root))->run([self::TASK, '--revision', '1', '--by', 'lars']),
+                (new WorkflowApproveCommand($this->root))->run([self::TASK, '--revision', '1', ...($delegated ? ['--delegated', '--by', 'claude'] : ['--by', 'lars'])]),
             ];
         } finally {
             $output = (string) ob_get_clean();
@@ -1738,6 +1853,19 @@ final class CarriedRunContinuationTest extends TestCase
         self::assertSame($expectedExit, $exit, $output);
 
         return $this->decode($output);
+    }
+
+    private function workflowHistory(): string
+    {
+        ob_start();
+        try {
+            (new \voku\AgentLoop\Workflow\WorkflowCli($this->root))->run(['history', self::TASK, '--format', 'json']);
+            $output = (string) ob_get_contents();
+        } finally {
+            ob_end_clean();
+        }
+
+        return $output;
     }
 
     /** @return array<string, mixed> */

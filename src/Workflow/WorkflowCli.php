@@ -59,6 +59,7 @@ Usage:
   agent-loop workflow plan <task-id> --by <actor> --file <path> [--file <path> ...] --goal <text> [--scope <path> ...] [--non-goal <text> ...] [--acceptance <text> ...] [--acceptance-observation <json> ...] --validation <command> [--validation <command> ...] [--tag <label> ...] [--surface <kind> ... | --clear-surfaces] [--behavior-anchor <text> ...] [--operating-prompt-manifest <path> --operating-prompt <json> ...] [--base-commit <sha>] [--supersede] [--replan-rejected <rejected-revision>]
   agent-loop workflow plan <task-id> --by <actor> --supersede --add-scope <path> [--add-scope <path> ...] [--add-scope-covers <test-path>=<criterion number|sha256:digest> ...] [--replan-rejected <rejected-revision>] [--format=json]
   agent-loop workflow approve <task-id> --revision <current-revision> --by <actor> [--head <reviewed-commit>] [--recorded-by <actor>]
+  agent-loop workflow approve <task-id> --revision <current-revision> --delegated --by <agent> [--head <reviewed-commit>]
   agent-loop workflow interview <task-id> [--format text|json]
   agent-loop workflow interview <task-id> --questions-file <path> --by <actor> [--format text|json]
   agent-loop workflow interview <task-id> --answer <question-id> --text <answer> --by <named-actor> [--recorded-by <actor>] [--format text|json]
@@ -97,7 +98,7 @@ Usage:
 
 Commands:
   plan               Create or revise a durable candidate Contract, including explicit required acceptance outcomes when supplied. PLAN creates no Session and no Run. After a rejection (not a change request) a revision needs --replan-rejected with that exact revision: a human's decision to re-plan.
-  approve            Approve the exact Contract revision only; deterministic Run/Session/Recall preparation belongs to `agent-loop enter`.
+  approve            Approve the exact Contract revision only; deterministic Run/Session/Recall preparation belongs to `agent-loop enter`. --delegated records the acting agent's approval of a task's first revision under its own name, only where contract.approval is "delegated" as committed at the Contract base and at HEAD; the record says approval_policy: delegated, never a human approval.
   interview          The developer interview round of a candidate Contract (opt-in: contract.interview = required). Shows the evidence pack (Contract gaps, rule-document passages, Map/Search leads); --questions-file records the agent's evidence-grounded questions; --answer/--waive record a named human's answer or waiver. While required, approve waits until every question is answered or waived. Both ways: --ask-agent records a developer's question to the agent, --respond the agent's evidence-backed response; approve waits for every response.
   execution-profile  Select an execution topology before Run creation; standard independent review is the default, manual is opt-in.
   attention          Resolve pending human-owned execution Attention through an explicit actor-owned workflow transition; runner-facing APIs cannot manufacture this authority.

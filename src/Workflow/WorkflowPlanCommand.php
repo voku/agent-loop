@@ -250,10 +250,12 @@ final readonly class WorkflowPlanCommand
         }
 
         $guidance = (new ContractValidationGuidance($this->rootPath))->evaluate($contract->validation, $contract->baseCommit);
+        $approvalPolicy = $contract->status === TaskContract::CANDIDATE ? (new ContractApprovalPolicy($this->rootPath))->evaluate($contract) : null;
         $warnings = [
             ...$carryWarnings,
             ...self::chainedValidationWarnings($contract->validation),
             ...ContractValidationGuidance::outputLines($guidance),
+            ...array_map(static fn (string $warning): string => preg_replace('/\A\[WARN\] /', '', $warning) ?? $warning, $approvalPolicy['warnings'] ?? []),
         ];
         if ($contract->hasCarriedApproval()) {
             return $this->renderCarriedApproval($taskId->value, $contract, $action, $warnings, $options['format']);
@@ -266,6 +268,9 @@ final readonly class WorkflowPlanCommand
             && $this->taskValidityDecision($taskId->value, $contract) === null
         ) {
             return $this->renderInterviewRound($taskId->value, $contract, $action, $warnings, $planNotes, $options['format']);
+        }
+        if (($approvalPolicy['delegated'] ?? false) && $this->taskValidityDecision($taskId->value, $contract) === null) {
+            return $this->renderDelegatedApproval($taskId->value, $contract, $action, $warnings, $planNotes, $options['format']);
         }
         $learningPrecedentProjector = new WorkflowLearningPrecedentProjector($this->rootPath);
         $learningPrecedents = $learningPrecedentProjector->project($taskId->value);
@@ -471,6 +476,58 @@ final readonly class WorkflowPlanCommand
     }
 
     /**
+     * The committed delegated policy lets the acting agent approve this first revision under its own name: the plan
+     * hands over the same agent command `enter` returns, and no human decision is projected.
+     *
+     * @param list<string> $warnings
+     * @param list<string> $planNotes
+     */
+    private function renderDelegatedApproval(string $taskId, TaskContract $contract, string $action, array $warnings, array $planNotes, string $format): int
+    {
+        $learningPrecedentProjector = new WorkflowLearningPrecedentProjector($this->rootPath);
+        $learningPrecedents = $learningPrecedentProjector->project($taskId);
+        $nextAction = ContractApprovalPolicy::command($taskId, (string) $contract->revision);
+        if ($format === 'json') {
+            echo json_encode([
+                'schema_version' => '1.0',
+                'command' => 'workflow plan',
+                'task_id' => $taskId,
+                'action' => $action,
+                'revision' => $contract->revision,
+                'path' => PathResolver::relativeTo($this->rootPath, $contract->path),
+                'goal' => $contract->goal,
+                'scope' => $contract->scope,
+                'validation' => $contract->validation,
+                ...($contract->preReviewValidation === [] ? [] : ['pre_review_validation' => $contract->preReviewValidation]),
+                'warnings' => $warnings,
+                ...($planNotes === [] ? [] : ['notes' => $planNotes]),
+                'delegated_approval' => ContractApprovalPolicy::AVAILABLE,
+                'next_action' => $nextAction,
+                'next_action_kind' => RunPolicyEvaluation::KIND_COMMAND_TEMPLATE,
+                ...($learningPrecedents === null ? [] : ['learning_precedents' => $learningPrecedents]),
+            ], JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE | JSON_THROW_ON_ERROR) . "\n";
+
+            return 0;
+        }
+        echo "[OK] workflow plan: candidate Contract {$action} for {$taskId} revision {$contract->revision}\n";
+        echo "[OK] workflow plan: durable source {$contract->path}\n";
+        foreach ($planNotes as $note) {
+            echo '[NOTE] workflow plan: ' . $note . "\n";
+        }
+        foreach ($warnings as $warning) {
+            echo '[WARN] workflow plan: ' . $warning . "\n";
+        }
+        echo '[INFO] workflow plan: contract.approval is "delegated" as committed at the Contract base and at HEAD;'
+            . " the acting agent approves this first revision under its own name (an agent approval, not a human approval)\n";
+        if ($learningPrecedents !== null) {
+            echo $learningPrecedentProjector->renderText($learningPrecedents);
+        }
+        echo "Next:\n  " . $nextAction . "\n";
+
+        return 0;
+    }
+
+    /**
      * A focused-test scope extension or a base refresh needs no approval decision: say plainly whose
      * earlier approval it carries and what changed, then route to enter.
      *
@@ -497,6 +554,7 @@ final readonly class WorkflowPlanCommand
                     'carried_from_revision' => $contract->approvalCarriedFromRevision,
                     'approved_by' => $contract->approvedBy,
                     'approved_at' => $contract->approvedAt,
+                    ...($contract->isDelegatedApproval() ? ['approval_policy' => TaskContract::APPROVAL_POLICY_DELEGATED] : []),
                     'scope_extension' => $extension,
                     'new_human_approval' => false,
                 ],
@@ -510,10 +568,11 @@ final readonly class WorkflowPlanCommand
         echo "[OK] workflow plan: Contract {$action} for {$taskId} revision {$contract->revision}\n";
         echo "[OK] workflow plan: durable source {$contract->path}\n";
         echo sprintf(
-            "[OK] workflow plan: approval carried from revision %d (approved by %s at %s); no new human approval was recorded\n",
+            "[OK] workflow plan: approval carried from revision %d (approved by %s at %s%s); no new human approval was recorded\n",
             $contract->approvalCarriedFromRevision ?? 0,
             $contract->approvedBy ?? 'unknown',
             $contract->approvedAt ?? 'unknown',
+            $contract->isDelegatedApproval() ? ', a delegated approval' : '',
         );
         if (($extension['kind'] ?? null) === TaskContract::SCOPE_EXTENSION_BASE_REFRESH) {
             echo '[OK] workflow plan: base refreshed by ' . ($extension['refreshed_by'] ?? '') . ' from ' . ($extension['from_base_commit'] ?? '')

@@ -192,7 +192,9 @@ final class HostLifecycleGuidanceAuthorityTest extends TestCase
         self::assertIsString($contents);
 
         self::assertStringContainsString('Approval is an authority boundary.', $contents);
-        self::assertStringContainsString('That approval is the ordinary human task-authority gate.', $contents);
+        // A named human by default; the agent under a committed `contract.approval: delegated`.
+        self::assertMatchesRegularExpression('/That approval is the ordinary\s+task-authority gate\./', $contents);
+        self::assertMatchesRegularExpression('/`contract\.approval: delegated`\s+lets\s+the acting agent approve a task\'s first revision under its own name/', $contents);
         self::assertMatchesRegularExpression(
             '/Approval itself does \*\*not\*\*\s+allocate the governed Run, Session or Recall output\./',
             $contents,

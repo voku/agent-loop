@@ -124,9 +124,10 @@ final readonly class WorkflowHumanDecisionService
      * Approving a revision that is already approved repeats a recorded decision:
      * the store returns that approval unchanged, and still refuses a stale
      * revision or HEAD and a different recorder. `workflow approve` is a thin
-     * adapter over this method.
+     * adapter over this method. `$delegated` records the acting agent's approval
+     * under the committed delegated policy, which the store checks under its lock.
      */
-    public function approveContract(string $taskId, string $approvedBy, int $expectedRevision, ?string $expectedHead = null, ?string $recordedBy = null, ?string $explanation = null): TaskContract
+    public function approveContract(string $taskId, string $approvedBy, int $expectedRevision, ?string $expectedHead = null, ?string $recordedBy = null, ?string $explanation = null, bool $delegated = false): TaskContract
     {
         $task = new WorkflowTaskId($taskId);
         $contracts = new TaskContractStore($this->rootPath);
@@ -145,7 +146,7 @@ final readonly class WorkflowHumanDecisionService
             });
         }
 
-        return $contracts->approve($task->value, $approvedBy, $expectedRevision, $expectedHead, $recordedBy, $explanation);
+        return $contracts->approve($task->value, $approvedBy, $expectedRevision, $expectedHead, $recordedBy, $explanation, $delegated);
     }
 
     /**

@@ -12,11 +12,16 @@ use voku\AgentLoop\Init\InitContractSettings;
  */
 final readonly class WorkflowContractApprovalPresentation
 {
+    /**
+     * @param array{}|array{delegated_approval: string}|array{delegated_approval: string, delegated_approval_reason: string} $delegatedApproval
+     *        ContractApprovalPolicy::fields() of this candidate: empty under the plain human policy
+     */
     public function __construct(
         public TaskContract $contract,
         public ?TaskContract $previousRevision,
         public string $action,
         public ?string $headCommit = null,
+        public array $delegatedApproval = [],
     ) {
     }
 
@@ -37,7 +42,7 @@ final readonly class WorkflowContractApprovalPresentation
             'operating_prompts' => $this->contract->operatingPrompts,
             'revision_delta' => $this->revisionDelta(),
             'contract_path' => $contractPath,
-        ];
+        ] + $this->delegatedApproval;
     }
 
     /**
@@ -85,6 +90,7 @@ final readonly class WorkflowContractApprovalPresentation
      *     previous_was_approved: bool,
      *     previous_approved_by: string|null,
      *     previous_approved_at: string|null,
+     *     previous_approval_policy?: 'delegated',
      *     previous_goal: string|null,
      *     previous_rejection_kind: 'rejection'|'change_request'|null,
      *     previous_rejected_by: string|null,
@@ -119,6 +125,8 @@ final readonly class WorkflowContractApprovalPresentation
             'previous_was_approved' => $wasApproved,
             'previous_approved_by' => $wasApproved ? $this->previousRevision->approvedBy : null,
             'previous_approved_at' => $wasApproved ? $this->previousRevision->approvedAt : null,
+            // Only for a delegated approval, so every other delta keeps its shape.
+            ...($wasApproved && $this->previousRevision->isDelegatedApproval() ? ['previous_approval_policy' => TaskContract::APPROVAL_POLICY_DELEGATED] : []),
             'previous_goal' => $previousGoal,
             // The archived revision keeps the human decision that ended it, so a
             // later revision can say whether it answers a change request or a rejection.

@@ -343,6 +343,41 @@ final class ContractBaseRefreshCarryTest extends TestCase
         self::assertStringContainsString('a human selected an execution profile or reviewers for revision 1', implode("\n", $this->warnings($result)));
     }
 
+    /** A delegated approval keeps its label across a base refresh while HEAD still commits `delegated`. */
+    public function testABaseRefreshCarriesADelegatedApprovalWithItsLabel(): void
+    {
+        $base = $this->commitFile(ProjectLayout::CONFIG_RELATIVE, '{"contract":{"approval":"delegated"}}');
+        $contracts = $this->candidateContract($base);
+        $contracts->approve(self::TASK, 'claude', 1, delegated: true);
+
+        $result = $this->plan($this->commitFile('README.md', "changed upstream\n"));
+
+        self::assertSame('command', $result['next_action_kind']);
+        self::assertSame('delegated', $result['approval']['approval_policy']);
+        $carried = $contracts->load(self::TASK);
+        self::assertSame(1, $carried->approvalCarriedFromRevision);
+        self::assertTrue($carried->isDelegatedApproval());
+        self::assertTrue($contracts->supersededRevisions(self::TASK)[0]->isDelegatedApproval());
+    }
+
+    /** Once HEAD no longer commits `delegated`, a delegated approval is not carried; a human approves the refresh. */
+    public function testABaseRefreshDoesNotCarryADelegatedApprovalOnceHeadSaysHuman(): void
+    {
+        $base = $this->commitFile(ProjectLayout::CONFIG_RELATIVE, '{"contract":{"approval":"delegated"}}');
+        $contracts = $this->candidateContract($base);
+        $contracts->approve(self::TASK, 'claude', 1, delegated: true);
+
+        // The refreshed base still says delegated (a config change between bases never carries); HEAD does not.
+        $refreshed = $this->commitFile('README.md', "changed upstream\n");
+        $this->commitFile(ProjectLayout::CONFIG_RELATIVE, '{}');
+        $result = $this->plan($refreshed);
+
+        self::assertSame('decision_required', $result['next_action_kind']);
+        self::assertStringContainsString('approval was not carried, so this revision needs a human approval', implode("\n", $this->warnings($result)));
+        self::assertFalse($contracts->load(self::TASK)->hasCarriedApproval());
+        self::assertNull($contracts->load(self::TASK)->approvalPolicy);
+    }
+
     public function testARefreshOfACandidateCarriesNothing(): void
     {
         $base = $this->commit('base');

@@ -91,6 +91,7 @@ final readonly class WorkflowDecisionCardFactory
                     default => 'supersedes_draft',
                 },
                 'summary' => match (true) {
+                    $approved && isset($delta['previous_approval_policy']) => sprintf($this->t('Revision %d replaces revision %d, which %s approved at %s under the delegated policy (an agent approval, not a human approval).'), $delta['to_revision'], $delta['from_revision'], $delta['previous_approved_by'] ?? 'unknown', $delta['previous_approved_at'] ?? 'unknown'),
                     $approved => match (true) {
                         $delta['previous_approved_by'] === null && $delta['previous_approved_at'] === null => sprintf($this->t('Revision %d replaces revision %d, which a human approved.'), $delta['to_revision'], $delta['from_revision']),
                         $delta['previous_approved_by'] === null => sprintf($this->t('Revision %d replaces revision %d, which a human approved at %s.'), $delta['to_revision'], $delta['from_revision'], $delta['previous_approved_at']),
@@ -133,7 +134,7 @@ final readonly class WorkflowDecisionCardFactory
                 'focused_test_paths' => $this->focusedTestPaths($presentation),
                 'validation_guidance' => (new ContractValidationGuidance($this->rootPath))->evaluate($contract->validation, $contract->baseCommit),
                 'review_budget' => $reviewPolicy,
-            ] + $this->validationPolicy($contract) + $this->workspacePolicy($contract) + ($contract->surfaces === [] ? [] : ['surfaces' => $contract->surfaces]) + $developerInterview,
+            ] + $this->validationPolicy($contract) + $this->workspacePolicy($contract) + ($contract->surfaces === [] ? [] : ['surfaces' => $contract->surfaces]) + $developerInterview + $presentation->delegatedApproval,
             $whyNow,
             $contract->scope,
             $contract->nonGoals,

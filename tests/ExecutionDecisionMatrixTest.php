@@ -103,6 +103,82 @@ final class ExecutionDecisionMatrixTest extends TestCase
     }
 
     /**
+     * `contract.approval: delegated` changes the Contract approval step only: with the approval reference saying a
+     * delegated approval, every execution gate keeps its kind, action and mutation readiness. An invariance check: it
+     * passes without the delegated code too, and fails once that code changes another decision.
+     */
+    #[DataProvider('gateCombinations')]
+    public function testADelegatedApprovalChangesNoExecutionDecision(string $verification, bool $attention, bool $taskValidity, bool $stopped, string $winner): void
+    {
+        $disagreements = $taskValidity
+            ? [['code' => TaskValidity::CARD_DROPPED, 'owner' => 'agent-kanban', 'message' => 'Board card ABC-123 is archived as dropped.']]
+            : [];
+        $references = $this->references($verification, $attention, $stopped);
+        $delegated = $references;
+        $delegated['approval']['approval_policy'] = 'delegated';
+
+        $human = (new RunPolicyEvaluator())->evaluate('ABC-123', 'governed', $references, $disagreements);
+        $agent = (new RunPolicyEvaluator())->evaluate('ABC-123', 'governed', $delegated, $disagreements);
+
+        self::assertSame(
+            [$human->nextActionKind, $human->nextAction, $human->mutationAllowed, $human->ordinaryCloseAllowed],
+            [$agent->nextActionKind, $agent->nextAction, $agent->mutationAllowed, $agent->ordinaryCloseAllowed],
+            $winner,
+        );
+    }
+
+    /**
+     * Where the delegated step could shadow another human decision: a rejection, an interview answer and an accepted
+     * risk stay a human's, even while the approval reference says the agent may approve.
+     *
+     * @return iterable<string, array{0: array<string, array<string, mixed>>, 1: non-empty-string}>
+     */
+    public static function humanDecisionsBesideADelegatedApproval(): iterable
+    {
+        $available = ['owner' => 'agent-loop', 'state' => 'missing', 'contract_revision' => 1, 'delegated_approval' => 'available'];
+        yield 'rejected Contract' => [
+            ['contract' => ['owner' => 'agent-loop', 'state' => 'rejected', 'revision' => 1, 'rejected_by' => 'lars', 'rejection_kind' => 'rejection'], 'approval' => $available],
+            'a human (lars) rejected Contract revision 1 of ABC-123',
+        ];
+        yield 'interview answer' => [
+            [
+                'contract' => ['owner' => 'agent-loop', 'state' => 'candidate', 'revision' => 1],
+                'approval' => $available,
+                'interview' => ['owner' => 'agent-loop', 'state' => 'awaiting_answers', 'open_question_ids' => ['q1'], 'open_developer_question_ids' => []],
+            ],
+            'agent-loop workflow interview ABC-123 --answer q1 --text <answer> --by <named-actor>',
+        ];
+        yield 'accepted risk after a delegated approval' => [
+            [
+                'session' => ['owner' => 'agent-session', 'state' => 'active'],
+                'contract' => ['owner' => 'agent-loop', 'state' => 'approved', 'revision' => 1],
+                'approval' => ['owner' => 'agent-loop', 'state' => 'current', 'approval_policy' => 'delegated'],
+                'recall' => ['owner' => 'agent-recall-compiler', 'state' => 'compiled'],
+                'execution_contract' => ['owner' => 'agent-loop', 'state' => 'not_required'],
+                'verification' => ['owner' => 'agent-loop', 'state' => 'blocked', 'gate' => 'review', 'reason' => 'review failed', 'action' => 'agent-loop workflow close ABC-123 --status done --accept-risk <reason> --accept-risk-by <named-human>'],
+                'review' => ['owner' => 'agent-recall-compiler', 'state' => 'blocked'],
+                'learning' => ['owner' => 'agent-learning', 'state' => 'decided'],
+            ],
+            'agent-loop workflow close ABC-123 --status done --accept-risk <reason> --accept-risk-by <named-human>',
+        ];
+    }
+
+    /**
+     * @param array<string, array<string, mixed>> $references
+     * @param non-empty-string $action
+     */
+    #[DataProvider('humanDecisionsBesideADelegatedApproval')]
+    public function testADelegatedApprovalNeverShadowsAnotherHumanDecision(array $references, string $action): void
+    {
+        $policy = (new RunPolicyEvaluator())->evaluate('ABC-123', 'governed', $references, []);
+
+        self::assertSame(RunPolicyEvaluation::KIND_DECISION_REQUIRED, $policy->nextActionKind);
+        self::assertStringStartsWith($action, $policy->nextAction);
+        self::assertStringNotContainsString('--delegated', $policy->nextAction);
+        self::assertFalse($policy->mutationAllowed);
+    }
+
+    /**
      * A review that asks a question stops the pipeline at a clarification Attention. `pipeline status`, `workflow
      * status`, `enter` and `finish` all name the same resolve decision, the three front doors that render cards render
      * the same one, and none of them changes durable state while the Attention is pending.

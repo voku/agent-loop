@@ -34,6 +34,7 @@ final readonly class ContractBoundary
         public ?string $approvedAt,
         public ?int $approvalCarriedFromRevision = null,
         public ?string $approvalCarryKind = null,
+        public ?string $approvalPolicy = null,
     ) {
     }
 
@@ -58,6 +59,7 @@ final readonly class ContractBoundary
             approvedAt: $contract->approvedAt,
             approvalCarriedFromRevision: $contract->approvalCarriedFromRevision,
             approvalCarryKind: $contract->approvalCarryKind(),
+            approvalPolicy: $contract->isDelegatedApproval() ? TaskContract::APPROVAL_POLICY_DELEGATED : null,
         );
     }
 
@@ -81,7 +83,8 @@ final readonly class ContractBoundary
      *     approved_by: string|null,
      *     approved_at: string|null,
      *     approval_carried_from_revision: int|null,
-     *     approval_carry_kind: string|null
+     *     approval_carry_kind: string|null,
+     *     approval_policy?: string
      * }
      */
     public function toArray(): array
@@ -101,6 +104,6 @@ final readonly class ContractBoundary
             'approved_at' => $this->approvedAt,
             'approval_carried_from_revision' => $this->approvalCarriedFromRevision,
             'approval_carry_kind' => $this->approvalCarryKind,
-        ];
+        ] + ($this->approvalPolicy === null ? [] : ['approval_policy' => $this->approvalPolicy]);
     }
 }

@@ -20,6 +20,13 @@ final readonly class TaskContract
 
     /** A revision that only moved its base commit forward, with no approved scope path changed in between. */
     public const string SCOPE_EXTENSION_BASE_REFRESH = 'base_refresh';
+    /**
+     * The one `approval_policy` value a Contract records: the acting agent approved under its own name because the
+     * committed `contract.approval` policy allowed it. An approval without the key was recorded without that policy;
+     * it is named and self-asserted, never proof that a human approved.
+     */
+    public const string APPROVAL_POLICY_DELEGATED = 'delegated';
+
     /** Tags `quick` writes; `fast_path` turns on the micro-task ceilings at finish. */
     public const array FAST_PATH_TAGS = ['fast_path', 'micro_task', 'surgical'];
 
@@ -105,6 +112,8 @@ final readonly class TaskContract
          */
         public array $surfaces = [],
         public ?string $explanationDigest = null,
+        /** `delegated` when the approval was recorded under the delegated policy; null for any other approval or none. */
+        public ?string $approvalPolicy = null,
     ) {
     }
 
@@ -171,6 +180,12 @@ final readonly class TaskContract
     public function focusedTestFilePaths(): array
     {
         return $this->scopeExtension['paths'] ?? [];
+    }
+
+    /** Whether the approval this revision holds (its own or carried) was recorded under the delegated policy. */
+    public function isDelegatedApproval(): bool
+    {
+        return $this->approvalPolicy === self::APPROVAL_POLICY_DELEGATED && $this->approvedBy !== null;
     }
 
     /** Whether this revision's approval was carried over from an earlier revision rather than recorded for it. */
@@ -278,6 +293,8 @@ final readonly class TaskContract
             'created_at' => $this->createdAt,
             'updated_at' => $this->updatedAt,
         ] + ($this->rejectionKind === null ? [] : ['rejection_kind' => $this->rejectionKind])
+            // Written only when set, so every other Contract keeps its exact bytes and source digest.
+            + ($this->approvalPolicy === null ? [] : ['approval_policy' => $this->approvalPolicy])
             + WorkflowActorAttribution::recorderFields($this->recordedBy)
             + ($this->explanationDigest === null ? [] : ['explanation_digest' => $this->explanationDigest])
             + ($this->approvalCarriedFromRevision === null ? [] : [

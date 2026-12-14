@@ -55,6 +55,41 @@ The round runs both ways. You can ask the agent too, whatever the policy, for ex
 
 Approval waits until the agent has responded to each of your open questions. A response is evidence, not authority: the record marks it `"authority": "none"`, and it decides nothing for you. Your questions do not replace the agent's own: while the policy is required, the agent still asks its questions.
 
+## Delegated Contract approval
+
+By default a named human approves every Contract revision. A project can commit `"contract": {"approval": "delegated"}` in `.agent-loop/init.json`. Then the acting agent may approve a task's first Contract revision under its own name:
+
+```bash
+agent-loop workflow approve <task> --revision <n> --delegated --by <agent>
+```
+
+`enter` and `workflow plan` return this command as a `command_template` only when the policy allows it. The record keeps `approved_by: <agent>` and adds `approval_policy: "delegated"`. `workflow status`, `report`, `transparency` and the next approval card say "delegated approval, not a human approval"; `history` shows the outcome `delegated`. `workflow process-review` does not count it as a recorded decision.
+
+Loop reads the setting as committed at the Contract base commit and at HEAD. A working-tree edit, or a commit inside the candidate, enables nothing. Switching back to `human` at HEAD withdraws it from every unapproved revision and stops a delegated approval from being carried to a later revision.
+
+A named human still approves when:
+
+- the task already holds a recorded approval or rejection (only a task's first decision is delegated);
+- an interview question is open, or the interview record cannot be read;
+- the Contract carries the `fast_path` tag;
+- the Contract scope covers `.agent-loop/init.json`;
+- the Contract history cannot be read.
+
+The approval card then names the reason in `delegated_approval_reason`. A refused `--delegated` approval writes nothing and returns the human approve command as `decision_required`. Every other decision stays with a human: interview answers, Attention, repair authorization, accepted risk, a rejection and its re-plan, and retirement. A human may still approve a revision without `--delegated`; that record has no `approval_policy`. Approving an approved revision again never changes its label.
+
+`contract.approval` is a project workflow preference. Agent Loop governs its own workflow and evidence transitions: which step it returns, which approval it records and which gates it checks. It is not an operating-system sandbox. It cannot stop an agent that edits files, commits or pushes with native tools, and it does not authenticate who ran a command or who made a commit. Selecting `delegated` means the project trusts its configured process for a task's first Contract approval; the record then says so plainly.
+
+Loop does not enforce:
+
+- **Who committed the setting.** Loop reads committed configuration; it does not authenticate the author. An agent that may run `git commit` can commit `contract.approval: delegated` and plan a new task on that commit.
+- **Who ran a command.** `--by` is attribution, not authentication. Under either policy an agent can type a person's name into a plain `workflow approve`.
+- **The value in a configuration change.** A Contract with `.agent-loop/init.json` in scope gets a human approval of its scope and goal, not of the value written later.
+- **A second task ID.** A new task over the same files gets its own first approval and a Run with fresh budgets; under `delegated` no human sees it.
+- **Unrecorded questions.** Loop sees only recorded questions. For a human look at requirements, commit `contract.interview: required`.
+- **Selection after approval.** After any approval, any actor may select the `manual` profile or a `--reviewers` override. `review.required_reviewers` is the floor that holds.
+- **Native actions.** File edits outside the Contract scope, a hand-edited `contract.json`, commits, pushes, merges, releases, deployments and host permission prompts are host matters.
+- **Other checkouts.** The HEAD rule is per checkout; a stale branch still says what it says.
+
 ## Agent-owned work inside approved authority
 
 Once current authority permits the work, the agent should normally handle model and implementation mechanics itself: repository navigation, filling model-owned command templates from current evidence, implementation choices inside scope, validation repair, and other delegated actions returned by the lifecycle.
@@ -254,7 +289,7 @@ Human decision:
 approve this revision, request changes, or decline while leaving it unapproved.
 ```
 
-The agent may explain why the revision is proposed, but it must not approve the revision itself.
+The agent may explain why the revision is proposed, but it must not approve the revision itself unless the lifecycle returns the `--delegated` approve command.
 
 ### Example: accept meaningful residual risk
 

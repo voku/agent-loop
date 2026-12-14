@@ -526,7 +526,11 @@ final readonly class WorkflowStatusCommand
         $carriedFrom = $reference['approval_carried_from_revision'] ?? null;
         $carried = is_int($carriedFrom) ? sprintf($catalog->text(' (carried from revision %d)'), $carriedFrom) : '';
 
-        return sprintf($catalog->text('revision %s by %s'), $revision, $actor) . $carried . $recorder;
+        $delegated = ($reference['approval_policy'] ?? null) === TaskContract::APPROVAL_POLICY_DELEGATED
+            ? $catalog->text(' (delegated approval, not a human approval)')
+            : '';
+
+        return sprintf($catalog->text('revision %s by %s'), $revision, $actor) . $delegated . $carried . $recorder;
     }
 
     /** @param array<string, mixed> $reference */
