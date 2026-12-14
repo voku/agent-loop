@@ -255,7 +255,12 @@ final readonly class InitSyncSubagentsCommand
 
             if ($dryRun) {
                 $risk = $manifest->localContentAtRisk($targetRoot, $entry);
-                $verb = !$this->pathExists($targetFile) ? 'install' : ($risk === null ? 'update' : 'replace');
+                $verb = match (true) {
+                    !$this->pathExists($targetFile) => 'install',
+                    $risk !== null => 'replace',
+                    InitSyncManifest::representationDigest($targetRoot, $entry) === InitSyncManifest::digestContent($this->render($agent, $definition)) => 'unchanged',
+                    default => 'update',
+                };
                 echo '[DRY-RUN] sync subagents: ' . $verb . ' ' . basename($targetFile) . ' -> ' . $targetFile . InitSyncManifest::lossNote($risk) . "\n";
 
                 continue;

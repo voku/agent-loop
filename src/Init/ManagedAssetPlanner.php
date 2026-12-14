@@ -66,6 +66,12 @@ final readonly class ManagedAssetPlanner
                 if ($ownership !== null && $this->equalsDesired($target, $entry)) {
                     continue;
                 }
+                // Inside the project an entry whose manifest record is current and whose content already equals this
+                // project's projection would not change: it is no operation, so a plan lists only real changes
+                // (voku/agent-ui#274). A stale record is still updated, so the manifest catches up with its source.
+                if ($ownership === null && in_array($entry, $projection->current, true) && $this->equalsDesired($target, $entry)) {
+                    continue;
+                }
                 $operation = $this->installOperationFor($projection, $entry);
                 if ($ownership !== null && $operation->operation === ManagedAssetOperationKind::UPDATE) {
                     // "current" is judged against the recorded source, which may be another project's; an entry equal
