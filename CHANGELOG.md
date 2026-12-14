@@ -1,5 +1,9 @@
 ## [Unreleased]
 
+### Fixed
+
+- The `commit-msg` hook rejects a message whose second line is not blank. Git stores the first paragraph as the subject, so a body written directly under the header became part of the one-line subject that `git log --oneline` shows. Before, the validator only checked the first line and accepted such a message. `.agent-loop/githooks.json` gains the matching fail example.
+
 ## [0.21.43] - 2026-12-14
 
 ### Added
@@ -20,10 +24,6 @@
   - The text prints the block as agent work ("No decision needed"), after any pending decision. The closing `finish` prints the block once more, and its JSON carries the same summary as `review_presentation.summary`.
 - The human review page (`workflow review`) gains a "Reviewer results" section for the Run of the current Contract revision. It is labelled as Run history outside the acknowledged digest. Long tokens wrap, and control and bidirectional characters are removed. With an unreadable execution state, the page still renders its audit sections and says the Run history could not be read. Before, the whole page failed.
 - The review page draws a Mermaid sequence diagram of the Run, derived from the frozen execution plan and the execution history. Each stage is a column in plan order, each accepted result an arrow, and a note marks where the Run stands. The diagram is left out above 120 results and when the history cannot be read.
-
-### Fixed
-
-- The `commit-msg` hook rejects a message whose second line is not blank. Git stores the first paragraph as the subject, so a body written directly under the header became part of the one-line subject that `git log --oneline` shows. Before, the validator only checked the first line and accepted such a message. `.agent-loop/githooks.json` gains the matching fail example.
 
 ### Changed
 
