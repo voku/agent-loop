@@ -214,7 +214,8 @@ final readonly class WorkflowStatusCommand
                 echo '      ' . $line . "\n";
             }
             // The choices stay off this summary: they are only valid next to the rest of the brief.
-            echo '      ask from the brief: agent-loop enter ' . $this->scalar($entry['task_id'] ?? null) . " --format=json (human_decision.brief)\n";
+            // The read-only view of one task prints the same brief; its JSON carries it as human_decision.brief.
+            echo '      ask from the brief: agent-loop workflow status ' . $this->scalar($entry['task_id'] ?? null) . " (--format=json: human_decision.brief)\n";
         }
         $claim = $entry['claim'] ?? null;
         if (is_array($claim)) {

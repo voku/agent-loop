@@ -87,7 +87,7 @@ final class WorkflowDecisionCardTest extends TestCase
         self::assertSame(WorkflowDecisionCardFactory::NOT_RUN, $card['proof']['review']['state']);
         self::assertSame(['approve', 'request_changes', 'reject'], array_column($card['choices'], 'id'));
         self::assertSame('agent-loop workflow approve DEMO-1 --revision 1 --by <named-actor>', $card['choices'][0]['command']);
-        self::assertSame('Work may begin within the described scope. The review profile is standard unless another is selected before the first enter.', $card['choices'][0]['effect']);
+        self::assertSame('Work may begin within the described scope. The review profile is standard (independent correctness and blindspot reviews; surgical has one fresh review) unless another is selected with `agent-loop workflow execution-profile` before the first enter.', $card['choices'][0]['effect']);
         self::assertSame('agent-loop workflow request-changes DEMO-1 --revision 1 --by <actor> --reason <reason>', $card['choices'][1]['command']);
         self::assertNotSame([], $card['unknown']);
         self::assertStringNotContainsString('passed', (string) json_encode($card['proof']));
@@ -97,7 +97,7 @@ final class WorkflowDecisionCardTest extends TestCase
     {
         $anchor = 'Today: no bar method. Proposed: a public bar method.';
         $criterion = 'Foo::bar returns a string.';
-        $text = $this->plan(['--file', 'src/Foo.php', '--behavior-anchor', $anchor, '--acceptance', $criterion]);
+        $text = $this->plan(['--file', 'src/Foo.php', '--behavior-anchor', $anchor, '--acceptance', $criterion, '--details']);
         $card = $this->enterJson()['human_decision']['card'];
         self::assertSame([
             'state' => 'proposed',
@@ -108,8 +108,11 @@ final class WorkflowDecisionCardTest extends TestCase
         self::assertStringContainsString('Current behavior: no independently recorded baseline observation', implode("\n", $card['unknown']));
         $expected = "Proposed outcomes (not verified):\nDeclared behavior anchors:\n  - $anchor\nAcceptance criteria:\n  - $criterion\nMay change:";
         self::assertStringContainsString($expected, $text);
-        self::assertSame(1, substr_count($text, $anchor));
-        self::assertSame(1, substr_count($text, $criterion));
+        // The brief states the criterion once; the card that --details adds states anchor and criterion once.
+        [$briefText, $cardText] = explode('Decision required:', $text, 2);
+        self::assertSame(1, substr_count($briefText, 'Acceptance criteria: ' . $criterion));
+        self::assertSame(1, substr_count($cardText, $anchor));
+        self::assertSame(1, substr_count($cardText, $criterion));
 
         putenv('AGENT_LOOP_INTERACTION_DIR=' . $this->root . '/interaction');
         putenv('AGENT_LOOP_HOST_SESSION_ID=sess-de');
@@ -123,12 +126,15 @@ final class WorkflowDecisionCardTest extends TestCase
         self::assertSame($card['choices'][0]['command'], $localized['choices'][0]['command']);
         self::assertStringContainsString('Änderungsmotivation:', implode("\n", $localized['unknown']));
         ob_start();
-        (new HostFrontDoorCommand($this->root))->run('enter', ['DEMO-1']);
+        (new HostFrontDoorCommand($this->root))->run('enter', ['DEMO-1', '--details']);
         $german = (string) ob_get_clean();
         self::assertStringContainsString("Vorgeschlagene Ergebnisse (nicht nachgewiesen):\nDeklarierte Verhaltensanker:\n  - $anchor\nAbnahmekriterien:\n  - $criterion\nDarf ändern:", $german);
+        // With --details the brief comes first and states the criterion once; the card follows and states both once.
         $decisionText = explode("\nContext:\n", $german, 2)[0];
-        self::assertSame(1, substr_count($decisionText, $anchor));
-        self::assertSame(1, substr_count($decisionText, $criterion));
+        self::assertStringContainsString('Entscheidung erforderlich:', $decisionText);
+        $cardText = substr($decisionText, (int) strpos($decisionText, 'Entscheidung erforderlich:'));
+        self::assertSame(1, substr_count($cardText, $anchor));
+        self::assertSame(1, substr_count($cardText, $criterion));
     }
 
     public function testSupersededRevisionCardNamesTheMechanicalChange(): void
@@ -146,7 +152,7 @@ final class WorkflowDecisionCardTest extends TestCase
     {
         $git = 'git -C ' . escapeshellarg($this->root);
         $base = trim((string) shell_exec("$git rev-parse HEAD"));
-        $first = $this->plan(['--file', 'src/Foo.php']);
+        $first = $this->plan(['--file', 'src/Foo.php', '--details']);
         self::assertStringContainsString("\nBase commit: $base\nWhy now: ", $first);
         self::assertStringNotContainsString('HEAD is', $first);
 
@@ -168,7 +174,7 @@ final class WorkflowDecisionCardTest extends TestCase
         self::assertSame('What approval authorizes: work only within the Contract scope. It does not approve the implementation, validation results, or Learning.', $card['authorizes']);
 
         ob_start();
-        (new HostFrontDoorCommand($this->root))->run('enter', ['DEMO-1']);
+        (new HostFrontDoorCommand($this->root))->run('enter', ['DEMO-1', '--details']);
         $text = (string) ob_get_clean();
         self::assertStringContainsString("\nBase commit: $base (HEAD is $head; exported validation starts from the base commit)\nWhy now: ", $text);
         self::assertSame(1, substr_count($text, 'Base commit: ' . $base . ' ('));
@@ -178,7 +184,7 @@ final class WorkflowDecisionCardTest extends TestCase
         ob_start();
         (new WorkflowInteractionCommand())->run(['sess-de', 'collaborative']);
         (new WorkflowInteractionCommand())->run(['sess-de', '--language=de-DE']);
-        (new HostFrontDoorCommand($this->root))->run('enter', ['DEMO-1']);
+        (new HostFrontDoorCommand($this->root))->run('enter', ['DEMO-1', '--details']);
         $german = (string) ob_get_clean();
         self::assertStringContainsString("\nBasis-Commit: $base (HEAD ist $head; die exportierte Validierung geht vom Basis-Commit aus)\nWarum jetzt: ", $german);
         self::assertStringContainsString('agent-loop workflow approve DEMO-1 --revision 2 --by <named-actor>', $german);
@@ -230,6 +236,7 @@ final class WorkflowDecisionCardTest extends TestCase
             '--file', 'src/Foo.php',
             '--acceptance', $criterion,
             '--by', $ownerNote,
+            '--details',
         ]);
         self::assertStringContainsString('Previous acceptance criteria:', $text);
         self::assertStringContainsString('Acceptance criteria unchanged since revision 1: yes', $text);
@@ -245,10 +252,21 @@ final class WorkflowDecisionCardTest extends TestCase
         $this->plan(['--file', 'src/Foo.php']);
         ob_start();
         (new HostFrontDoorCommand($this->root))->run('enter', ['DEMO-1']);
+        $short = (string) ob_get_clean();
+        self::assertStringContainsString("\nDecision: Approve Contract DEMO-1 revision 1?\n", $short);
+        foreach (['Decision required: Contract approval', 'Available choices:', 'Contract details:'] as $detail) {
+            self::assertStringNotContainsString($detail, $short, 'the default text is the brief; the card needs --details');
+        }
+
+        ob_start();
+        (new HostFrontDoorCommand($this->root))->run('enter', ['DEMO-1', '--details']);
         $text = (string) ob_get_clean();
 
+        $brief = strpos($text, "\nDecision: Approve Contract DEMO-1 revision 1?\n");
         $card = strpos($text, 'Decision required: Contract approval');
-        $proof = strpos($text, 'Proof:');
+        self::assertNotFalse($brief);
+        self::assertLessThan($card, $brief, 'the brief stays first; the card follows it');
+        $proof = strpos($text, 'Proof:', (int) $card);
         $choices = strpos($text, 'Available choices:');
         $details = strpos($text, 'Contract details:');
         self::assertNotFalse($card);
@@ -338,9 +356,10 @@ final class WorkflowDecisionCardTest extends TestCase
         mkdir($this->root . '/.agent-loop/runs/DEMO-1', 0o775, true);
         file_put_contents($this->root . '/.agent-loop/runs/DEMO-1/run.json', '{"schema_version":"0.1"}');
 
-        $text = $this->plan(['--supersede', '--file', 'src/Foo.php', '--file', 'src/Bar.php']);
+        $text = $this->plan(['--supersede', '--file', 'src/Foo.php', '--file', 'src/Bar.php', '--details']);
         self::assertStringContainsString('Validation: not_run', $text);
         self::assertStringContainsString('Decision required: Contract approval', $text);
+        self::assertStringContainsString("\nDecision: Approve Contract DEMO-1 revision 3?\n", $this->plan(['--supersede', '--file', 'src/Foo.php']), 'the default text is the brief');
     }
 
     public function testCardReportsTheLanguageItIsWrittenInNotOnlyTheRequestedOne(): void

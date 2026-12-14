@@ -1,0 +1,359 @@
+<?php
+
+declare(strict_types=1);
+
+namespace voku\AgentLoop\Tests;
+
+use PHPUnit\Framework\Attributes\DataProvider;
+use PHPUnit\Framework\TestCase;
+use voku\AgentLoop\Cli\CommandCatalog;
+use voku\AgentLoop\Cli\CommandId;
+use voku\AgentLoop\Workflow\HostFrontDoorApplication;
+use voku\AgentLoop\Workflow\WorkflowCli;
+use voku\AgentLoop\Workflow\WorkflowInteractionCommand;
+use voku\AgentLoop\Workflow\WorkflowPlanCommand;
+use voku\AgentLoop\Workflow\WorkflowRejectCommand;
+
+/**
+ * While a human decision is pending, the text of enter, finish and workflow plan is the owner's brief and each
+ * choice's command; the full card, the Contract details and the context print only with --details. JSON does not
+ * depend on the option.
+ *
+ * @internal
+ */
+final class DecisionBriefTextOutputTest extends TestCase
+{
+    /** Rows of `enter` for a first-revision approval with one path, one criterion and one validation command; the full output has 91. */
+    private const int FIRST_REVISION_ROWS = 29;
+
+    private const array PLAN = ['--by', 'claude', '--file', 'src/Foo.php', '--goal', 'Add a bye() method to Foo that returns "bye".', '--acceptance', 'Foo::bye() returns the string bye.', '--validation', 'php -l src/Foo.php'];
+
+    private string $root;
+
+    /** @var array<string, string|false> */
+    private array $environment = [];
+
+    protected function setUp(): void
+    {
+        foreach (['AGENT_LOOP_INTERACTION_DIR', 'AGENT_LOOP_HOST_SESSION_ID', 'CLAUDE_CODE_SESSION_ID'] as $name) {
+            $this->environment[$name] = getenv($name);
+            putenv($name);
+        }
+        $this->root = $this->newRoot();
+    }
+
+    protected function tearDown(): void
+    {
+        foreach ($this->environment as $name => $value) {
+            putenv($value === false ? $name : $name . '=' . $value);
+        }
+        exec('rm -rf ' . escapeshellarg($this->root));
+    }
+
+    public function testAFirstRevisionApprovalIsItsBriefAndEachCommandOnce(): void
+    {
+        $this->plan('DEMO-1');
+        $decision = $this->json('enter', ['DEMO-1'])['human_decision'];
+        $brief = $decision['brief']['lines'];
+
+        $text = $this->text('enter', ['DEMO-1']);
+        $rows = explode("\n", rtrim($text, "\n"));
+
+        self::assertSame(['agent-loop enter DEMO-1', 'Run: task:DEMO-1:planned', 'State: incomplete', ''], array_slice($rows, 0, 4));
+        self::assertSame('Decision: Approve Contract DEMO-1 revision 1?', $rows[4], 'the question is the first row after the header');
+        self::assertSame($brief, array_slice($rows, 4, count($brief)), 'the brief prints row for row, as the JSON carries it');
+        self::assertSame('Next: a human answers. Full card: agent-loop enter DEMO-1 --details', $rows[4 + count($brief) - 1]);
+        self::assertSame([
+            '',
+            'Commands:',
+            '  Approve: agent-loop workflow approve DEMO-1 --revision 1 --by <named-actor>',
+            '  Request changes: agent-loop workflow request-changes DEMO-1 --revision 1 --by <actor> --reason <reason>',
+            '  Reject: agent-loop workflow reject DEMO-1 --revision 1 --by <actor> --reason <reason>',
+        ], array_slice($rows, 4 + count($brief)), 'nothing follows the commands');
+        foreach ($decision['card']['choices'] as $choice) {
+            self::assertSame(1, substr_count($text, (string) $choice['command']), $choice['label'] . ': its command prints once');
+        }
+        foreach (['Decision required:', "\nDetails:\n", 'Contract details:', "\nContext:\n", 'Mode: ', 'Mutation: ', 'Offline view: ', 'Available choices:', 'Base commit: '] as $detail) {
+            self::assertStringNotContainsString($detail, $text);
+        }
+        self::assertLessThanOrEqual(self::FIRST_REVISION_ROWS, count($rows), $text);
+        foreach ($brief as $row) {
+            self::assertLessThanOrEqual(92, mb_strlen($row), $row);
+        }
+    }
+
+    public function testDetailsPrintsTheBriefThenTheFullCardAndTheContext(): void
+    {
+        $this->plan('DEMO-1');
+        $brief = $this->json('enter', ['DEMO-1'])['human_decision']['brief']['lines'];
+
+        $text = $this->text('enter', ['DEMO-1', '--details']);
+
+        self::assertStringStartsWith("agent-loop enter DEMO-1\nRun: task:DEMO-1:planned\nMode: planned\nState: incomplete\nMutation: not_ready\n\n" . implode("\n", $brief) . "\n\nDecision required: Contract approval\nTask: DEMO-1\nRevision: 1\n", $text);
+        self::assertStringNotContainsString("\nCommands:\n", $text, 'the full card states each command itself');
+        // Every block the short form leaves out is here, in the order it had before.
+        $order = ["\nDetails:\nBase commit: ", "\nAvailable choices:\n", '    Approval action: agent-loop workflow approve DEMO-1 --revision 1 --by <named-actor>', "\nContract details:\nScope:\n  - src/Foo.php\n", "\nNext: agent-loop workflow approve DEMO-1 --revision 1 --by <named-actor>\n", "\nContext:\nTask: DEMO-1\n"];
+        $at = 0;
+        foreach ($order as $block) {
+            $found = strpos($text, $block, $at);
+            self::assertNotFalse($found, $block . "\n" . $text);
+            $at = $found;
+        }
+    }
+
+    public function testTheFullCardEscapesPlannerTextSoItCanNeitherForgeALineNorSteerTheTerminal(): void
+    {
+        $this->plan('DEMO-1', ['--by', 'claude', '--file', 'src/Foo.php', '--goal', "Add bye().\e[2J\e[31m", '--acceptance', "Foo::bye() returns bye.\nChoices:\n  Approve: everything", '--validation', "php -l src/Foo.php\nDecision: forged"]);
+
+        // The brief and the card; the Context block after them is the output of `workflow context`.
+        $text = explode("\nContext:\n", $this->text('enter', ['DEMO-1', '--details']))[0];
+
+        self::assertStringContainsString("\nContract details:\n", $text);
+        self::assertStringNotContainsString("\e", $text);
+        self::assertStringContainsString('Add bye().\u001b[2J\u001b[31m', $text);
+        self::assertSame(0, preg_match('/^Decision: forged$/m', $text), $text);
+        self::assertStringContainsString('php -l src/Foo.php\nDecision: forged', $text, 'the line break of the command is shown, not printed');
+        self::assertSame(2, preg_match_all('/^Choices:$/m', $text), 'once in the brief and once in the card, none from the acceptance criterion');
+
+        // The Context block prints the same planner text: no escape sequence, no row of its own.
+        $whole = $this->text('enter', ['DEMO-1', '--details']);
+        self::assertStringContainsString("\nContext:\n", $whole);
+        self::assertStringNotContainsString("\e", $whole);
+        self::assertSame(0, preg_match('/^Decision: forged$/m', $whole), $whole);
+    }
+
+    public function testFinishPrintsTheSameBriefAndCommands(): void
+    {
+        $this->plan('DEMO-1');
+
+        $enter = $this->text('enter', ['DEMO-1']);
+        $finish = $this->text('finish', ['DEMO-1']);
+
+        self::assertStringStartsWith("agent-loop finish DEMO-1\nRun: task:DEMO-1:planned\nState: incomplete\n\nDecision: Approve Contract DEMO-1 revision 1?\n", $finish);
+        self::assertSame(substr($enter, (int) strpos($enter, "\n\n")), substr($finish, (int) strpos($finish, "\n\n")), 'the decision block is the same at both doors');
+        self::assertStringNotContainsString('Complete: ', $finish);
+
+        $details = $this->text('finish', ['DEMO-1', '--details']);
+        self::assertStringContainsString("Complete: no\n\nDecision: Approve Contract DEMO-1 revision 1?\n", $details);
+        self::assertStringContainsString("\nContract details:\n", $details);
+        self::assertStringContainsString("\nNext: agent-loop workflow approve DEMO-1 --revision 1 --by <named-actor>\n", $details);
+    }
+
+    public function testASupersedingRevisionStatesWhatChangedOnTheShortForm(): void
+    {
+        $this->plan('DEMO-1');
+        $this->plan('DEMO-1', ['--supersede', '--by', 'claude', '--file', 'src/Foo.php', '--file', 'tests/FooTest.php', '--goal', 'Add a bye() method to Foo that returns "bye".', '--acceptance', 'Foo::bye() returns the string bye.', '--validation', 'php -l src/Foo.php']);
+        $brief = $this->json('enter', ['DEMO-1'])['human_decision']['brief']['lines'];
+
+        $text = $this->text('enter', ['DEMO-1']);
+
+        self::assertStringContainsString("\n\n" . implode("\n", $brief) . "\n\nCommands:\n  Approve: agent-loop workflow approve DEMO-1 --revision 2 --by <named-actor>\n", $text);
+        self::assertStringContainsString("\nDecision: Approve Contract DEMO-1 revision 2?\nWhy now: ", $text);
+        self::assertStringContainsString('Scope: + tests/FooTest.php', $text);
+        self::assertStringNotContainsString('Changes since revision 1', $text, 'the Contract details print only with --details');
+        self::assertStringContainsString("\nChanges since revision 1 (new revision 2):\n", $this->text('enter', ['DEMO-1', '--details']));
+    }
+
+    public function testADecisionThatIsNoApprovalListsOnlyTheChoicesThatHaveACommand(): void
+    {
+        $this->plan('DEMO-1');
+        ob_start();
+        self::assertSame(0, (new WorkflowRejectCommand($this->root))->run(['DEMO-1', '--revision', '1', '--by', 'lars', '--reason', 'Not wanted.']));
+        ob_end_clean();
+        $decision = $this->json('enter', ['DEMO-1'])['human_decision'];
+        self::assertSame('contract_rejection', $decision['type']);
+
+        foreach (['enter', 'finish'] as $command) {
+            $text = $this->text($command, ['DEMO-1']);
+
+            self::assertStringContainsString("State: incomplete\n\n" . implode("\n", $decision['brief']['lines']) . "\n\nCommands:\n", $text, $command);
+            self::assertStringContainsString("\n  Keep it blocked: Record nothing; the task stays blocked and no agent continues it.\n", $text, 'a choice without a command keeps its effect in the brief');
+            self::assertSame(
+                "Commands:\n  Re-plan: agent-loop workflow plan DEMO-1 --supersede --replan-rejected 1 --by <named-human> --file <path> --goal <goal> --validation <validation>\n"
+                . "  Retire the task: agent-loop workflow retire DEMO-1 --revision 1 --status abandoned --reason <reason> --by <named-human>\n",
+                substr($text, (int) strpos($text, "Commands:\n")),
+                $command,
+            );
+            self::assertStringNotContainsString("\nDetails:\n", $text, $command);
+            self::assertStringNotContainsString("\nContext:\n", $text, $command);
+        }
+        self::assertStringContainsString("\nDetails:\nWhy now: lars rejected revision 1: Not wanted.\n", $this->text('enter', ['DEMO-1', '--details']));
+    }
+
+    /** @param list<string> $args */
+    #[DataProvider('jsonDoors')]
+    public function testJsonDoesNotDependOnDetails(string $command, array $args): void
+    {
+        $this->plan('DEMO-1');
+
+        $plain = $this->frontDoor($command, [...$args, '--format=json']);
+        $details = $this->frontDoor($command, [...$args, '--format=json', '--details']);
+
+        self::assertSame($plain['exit'], $details['exit']);
+        self::assertSame($plain['stdout'], $details['stdout'], 'byte for byte');
+        self::assertArrayHasKey('card', json_decode($plain['stdout'], true, 512, JSON_THROW_ON_ERROR)['human_decision']);
+    }
+
+    /** @return iterable<string, array{string, list<string>}> */
+    public static function jsonDoors(): iterable
+    {
+        yield 'enter' => ['enter', ['DEMO-1']];
+        yield 'finish' => ['finish', ['DEMO-1']];
+    }
+
+    public function testWorkflowPlanPrintsTheBriefAndKeepsTheCardBehindDetails(): void
+    {
+        $text = $this->plan('DEMO-1');
+        $brief = $this->json('enter', ['DEMO-1'])['human_decision']['brief']['lines'];
+
+        self::assertStringStartsWith("[OK] workflow plan: candidate Contract created for DEMO-1 revision 1\n[OK] workflow plan: durable source ", $text);
+        self::assertStringEndsWith(
+            "\n\n" . implode("\n", $brief) . "\n\nCommands:\n"
+            . "  Approve: agent-loop workflow approve DEMO-1 --revision 1 --by <named-actor>\n"
+            . "  Request changes: agent-loop workflow request-changes DEMO-1 --revision 1 --by <actor> --reason <reason>\n"
+            . "  Reject: agent-loop workflow reject DEMO-1 --revision 1 --by <actor> --reason <reason>\n",
+            $text,
+        );
+        self::assertSame(1, substr_count($text, 'agent-loop workflow approve DEMO-1 --revision 1 --by <named-actor>'));
+        self::assertStringNotContainsString('Contract details:', $text);
+
+        $other = $this->newRoot();
+        try {
+            $details = $this->plan('DEMO-1', [...self::PLAN, '--details'], $other);
+            self::assertStringContainsString("\n\n" . implode("\n", $brief) . "\n\nDecision required: Contract approval\n", $details);
+            self::assertStringContainsString("\nContract details:\nScope:\n  - src/Foo.php\n", $details);
+            self::assertStringEndsWith("Next:\n  agent-loop workflow approve DEMO-1 --revision 1 --by <named-actor>\n", $details);
+            self::assertStringNotContainsString("\nCommands:\n", $details);
+
+            // The JSON of the same plan in two fresh projects differs only in where the project is.
+            $third = $this->newRoot();
+            try {
+                self::assertSame(
+                    str_replace($other, '<root>', $this->plan('DEMO-2', [...self::PLAN, '--format=json'], $other)),
+                    str_replace($third, '<root>', $this->plan('DEMO-2', [...self::PLAN, '--format=json', '--details'], $third)),
+                );
+            } finally {
+                exec('rm -rf ' . escapeshellarg($third));
+            }
+        } finally {
+            exec('rm -rf ' . escapeshellarg($other));
+        }
+    }
+
+    public function testTheSessionQuestionWaitsForTheDecisionInTextAndStaysInJson(): void
+    {
+        $this->plan('DEMO-1');
+        // A bound host session without a saved preference: enter has one question for the developer.
+        putenv('AGENT_LOOP_INTERACTION_DIR=' . $this->root . '/interaction');
+        putenv('AGENT_LOOP_HOST_SESSION_ID=sess-new');
+
+        self::assertArrayHasKey('session_question', $this->json('enter', ['DEMO-1']));
+        self::assertStringNotContainsString('Ask the developer once', $this->text('enter', ['DEMO-1']));
+        self::assertStringContainsString("\nAsk the developer once, before host work", $this->text('enter', ['DEMO-1', '--details']));
+    }
+
+    public function testTheShortFormFollowsTheResolvedLanguage(): void
+    {
+        $this->plan('DEMO-1');
+        putenv('AGENT_LOOP_INTERACTION_DIR=' . $this->root . '/interaction');
+        putenv('AGENT_LOOP_HOST_SESSION_ID=sess-de');
+        ob_start();
+        (new WorkflowInteractionCommand())->run(['sess-de', 'collaborative']);
+        (new WorkflowInteractionCommand())->run(['sess-de', '--language=de-DE']);
+        ob_end_clean();
+        $brief = $this->json('enter', ['DEMO-1'])['human_decision']['brief'];
+        self::assertSame('de', $brief['language']);
+
+        $text = $this->text('enter', ['DEMO-1']);
+
+        self::assertSame(
+            "agent-loop enter DEMO-1\nRun: task:DEMO-1:planned\nZustand: incomplete\n\n" . implode("\n", $brief['lines']) . "\n\nBefehle:\n"
+            . "  Freigeben: agent-loop workflow approve DEMO-1 --revision 1 --by <named-actor>\n"
+            . "  Änderungen anfordern: agent-loop workflow request-changes DEMO-1 --revision 1 --by <actor> --reason <reason>\n"
+            . "  Ablehnen: agent-loop workflow reject DEMO-1 --revision 1 --by <actor> --reason <reason>\n",
+            $text,
+        );
+        self::assertStringContainsString("\nNächster Schritt: Ein Mensch antwortet. Ganze Karte: agent-loop enter DEMO-1 --details\n", $text);
+    }
+
+    public function testDetailsIsADocumentedFlagThatTakesNoValue(): void
+    {
+        $this->plan('DEMO-1');
+
+        foreach (['enter', 'finish'] as $command) {
+            $help = $this->frontDoor($command, ['--help'])['stdout'];
+            self::assertStringContainsString('agent-loop ' . $command . ' <task-id> [--details]', $help);
+            self::assertStringContainsString('--details: while a human decision is pending, the text output is the decision brief', $help);
+            self::assertStringContainsString('[--details]', (string) CommandCatalog::get(CommandId::from($command))->usage);
+        }
+        ob_start();
+        (new WorkflowCli($this->root))->run(['help']);
+        $workflowHelp = (string) ob_get_clean();
+        self::assertMatchesRegularExpression('/^  agent-loop workflow plan <task-id> --by <actor> --file <path> .* \[--details\] \[--format text\|json\]$/m', $workflowHelp);
+        self::assertStringContainsString('--details adds the full decision card', $workflowHelp);
+
+        // A value is refused before anything is read, as for --visual.
+        $refused = $this->frontDoor('enter', ['DEMO-1', '--details=1', '--format=json']);
+        self::assertSame(1, $refused['exit']);
+        self::assertSame('--details takes no value.', json_decode($refused['stdout'], true, 512, JSON_THROW_ON_ERROR)['error']['message']);
+    }
+
+    /**
+     * @param list<string>|null $args
+     */
+    private function plan(string $taskId, ?array $args = null, ?string $root = null): string
+    {
+        ob_start();
+        $exit = (new WorkflowPlanCommand($root ?? $this->root))->run([$taskId, ...($args ?? self::PLAN)]);
+        $output = (string) ob_get_clean();
+        self::assertSame(0, $exit, $output);
+
+        return $output;
+    }
+
+    /** @param list<string> $args */
+    private function text(string $command, array $args): string
+    {
+        return $this->frontDoor($command, $args)['stdout'];
+    }
+
+    /**
+     * @param list<string> $args
+     * @return array<string, mixed>
+     */
+    private function json(string $command, array $args): array
+    {
+        $decoded = json_decode($this->frontDoor($command, [...$args, '--format=json'])['stdout'], true, 512, JSON_THROW_ON_ERROR);
+        self::assertIsArray($decoded);
+
+        /** @var array<string, mixed> $decoded */
+        return $decoded;
+    }
+
+    /**
+     * @param list<string> $args
+     * @return array{exit: int, stdout: string}
+     */
+    private function frontDoor(string $command, array $args): array
+    {
+        ob_start();
+        $exit = (new HostFrontDoorApplication($this->root))->run($command, $args);
+
+        return ['exit' => $exit, 'stdout' => (string) ob_get_clean()];
+    }
+
+    private function newRoot(): string
+    {
+        $root = sys_get_temp_dir() . '/agent-loop-brief-text-' . bin2hex(random_bytes(5));
+        mkdir($root . '/src', 0o775, true);
+        file_put_contents($root . '/src/Foo.php', "<?php\nfinal class Foo {}\n");
+        file_put_contents($root . '/.gitignore', "/.agent-loop/\n");
+        $git = 'git -C ' . escapeshellarg($root);
+        // A fixed date: two fresh projects must share the commit id, also when a second passes between them.
+        $commit = "GIT_AUTHOR_DATE='2026-01-01T00:00:00Z' GIT_COMMITTER_DATE='2026-01-01T00:00:00Z' $git commit -qm base";
+        exec("$git init -q && $git config user.email tests@example.test && $git config user.name Tests && $git add -A && $commit", $output, $exit);
+        self::assertSame(0, $exit, implode("\n", $output));
+
+        return $root;
+    }
+}

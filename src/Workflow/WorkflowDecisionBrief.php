@@ -4,7 +4,6 @@ declare(strict_types=1);
 
 namespace voku\AgentLoop\Workflow;
 
-use Closure;
 use voku\AgentLoop\Cli\CommandId;
 use voku\AgentLoop\Init\InitConfigLoader;
 use voku\AgentLoop\Init\InitReviewPolicySettings;
@@ -16,18 +15,16 @@ use voku\AgentLoop\Presentation\MessageCatalog;
  * Nothing an answer authorizes is left out. Only identifiers (digests, commits, record paths), default policy and
  * exact repeats stay in the card alone; WorkflowDecisionBriefCoverageTest classifies every card field. Two values
  * are cut, each marked where it stops: the goal of a decision that is not a Contract approval, and the message a
- * stage wrote. Presentation only: the brief records nothing and grants nothing.
+ * stage wrote, unless that message is the clarification the human is asked to answer. Presentation only: the brief
+ * records nothing and grants nothing.
  */
 final readonly class WorkflowDecisionBrief
 {
-    /** Rows are wrapped here, counted in characters, so a host relays them without wrapping them again. */
-    public const int WIDTH = 92;
+    /** Rows are wrapped here, counted in terminal columns, so a host relays them without wrapping them again. */
+    public const int WIDTH = WorkflowTextRows::WIDTH;
 
     private const int GOAL_ROWS = 2;
     private const int STAGE_MESSAGE_ROWS = 4;
-
-    /** Stands for a space that must not end a row; no value holds it, because control characters are escaped first. */
-    private const string NO_BREAK = "\x1F";
 
     private function __construct(private MessageCatalog $catalog)
     {
@@ -81,8 +78,9 @@ final readonly class WorkflowDecisionBrief
             $this->whyNow($lines, $card);
         }
         if ($card->goal !== null) {
-            $goal = $this->rows($this->t('Goal') . ': ' . self::clean($card->goal));
-            array_push($lines, ...($approval ? $goal : self::limited($goal, self::GOAL_ROWS, static fn (): string => ' …')));
+            $goal = $this->t('Goal') . ': ' . self::clean($card->goal);
+            // The approval decides the goal and shows it whole; a later decision only recalls it.
+            array_push($lines, ...($approval ? $this->rows($goal) : WorkflowTextRows::wrap($goal, true, self::GOAL_ROWS, static fn (): string => ' …')));
         }
         if (!$approval) {
             $this->whyNow($lines, $card);
@@ -130,8 +128,9 @@ final readonly class WorkflowDecisionBrief
             $this->text($lines, '  ' . $choice['label'] . ': ' . $choice['effect']);
         }
         $taskId = $card->subject['task_id'] ?? null;
-        // `enter` prints every field of the card as text and records nothing while the decision is pending.
-        $lines[] = $this->t('Next: a human answers. Full card: ') . 'agent-loop enter ' . (is_string($taskId) ? self::clean($taskId) : '<task-id>');
+        // `enter --details` prints every field of the card as text and records nothing while the decision is pending.
+        // The command stays whole, so a long task id moves it to a row of its own.
+        array_push($lines, ...$this->rows($this->t('Next: a human answers. Full card: ') . 'agent-loop enter ' . (is_string($taskId) ? self::clean($taskId) : '<task-id>') . ' --details'));
 
         return $lines;
     }
@@ -168,7 +167,8 @@ final readonly class WorkflowDecisionBrief
 
     /**
      * The message of an agent stage, quoted and cut: model-written text that agent-loop did not check. A
-     * deterministic stage's message is not quoted; its failing checks are the card's own lines.
+     * clarification is the question the human answers, so it is quoted whole. A deterministic stage's message is
+     * not quoted; its failing checks are the card's own lines.
      *
      * @param list<string> $lines
      * @param array<string, mixed> $subject
@@ -182,7 +182,9 @@ final readonly class WorkflowDecisionBrief
         $lines[] = $this->t('Stage message (written by the stage, not checked by agent-loop)') . ':';
         // The closing quote is no character of the message.
         $more = fn (int $hidden): string => '" ' . sprintf($this->t('… (+%d characters)'), $hidden - 1);
-        array_push($lines, ...self::limited($this->rows('  "' . $message . '"'), self::STAGE_MESSAGE_ROWS, $more));
+        $limit = ($subject['attention_kind'] ?? null) === 'clarification_required' ? null : self::STAGE_MESSAGE_ROWS;
+        // No span of model-written text is kept whole: a word wider than a row is split, so the cut holds.
+        array_push($lines, ...WorkflowTextRows::wrap('  "' . $message . '"', true, $limit, $more));
     }
 
     /**
@@ -226,7 +228,7 @@ final readonly class WorkflowDecisionBrief
         if (is_string($workspace['location'] ?? null)) {
             $this->text($lines, $this->catalog->text("Workspace: the Run's own worktree: ") . $workspace['location']);
             $prepare = self::strings($workspace['prepare'] ?? null);
-            $this->entry($lines, $this->t('enter runs there once:'), $prepare === [] ? [$this->t(' nothing')] : $prepare, true);
+            $this->entry($lines, $this->t('enter runs there once:'), $prepare === [] ? [ltrim($this->t(' nothing'))] : $prepare, true);
         }
         if (is_string($subject['workspace_error'] ?? null)) {
             $warnings[] = $this->t('Workspace: ') . $subject['workspace_error'];
@@ -257,23 +259,33 @@ final readonly class WorkflowDecisionBrief
                 $waiver = $interview['round_waiver'] ?? null;
                 $this->text($lines, sprintf($this->t('Developer interview: %d answered, %d waived, %d open'), $status['answered'] ?? 0, $status['waived'] ?? 0, $status['open'] ?? 0)
                     . (is_array($waiver) ? '; ' . ltrim(sprintf($this->t('  round waived by %s: %s'), self::field($waiver, 'by'), self::field($waiver, 'reason'))) : ''));
+                // What a human answered binds only where the Contract states it, and nothing checks that it does
+                // (the card says so under Unknown): each such answer prints, so the human can compare.
+                foreach ($questions as $question) {
+                    $answer = $question['answer'] ?? null;
+                    if (is_array($answer) && ($question['asked_by_role'] ?? null) !== ContractInterviewQuestion::ROLE_DEVELOPER) {
+                        $this->text($lines, '  ' . self::field($question, 'id') . ': ' . self::field($question, 'question'));
+                        $this->text($lines, sprintf($this->t('    answer by %s: %s'), self::field($answer, 'by'), self::field($answer, 'text')));
+                    }
+                }
             }
         }
 
-        foreach (array_filter($section('validation_guidance')['findings'] ?? [], is_array(...)) as $finding) {
-            $command = self::field($finding, 'command');
+        $warnings = array_map(self::clean(...), $warnings);
+        $findings = $section('validation_guidance')['findings'] ?? null;
+        foreach (array_filter(is_array($findings) ? $findings : [], is_array(...)) as $finding) {
             $entry = is_int($finding['entry'] ?? null) ? $finding['entry'] : 0;
-            // The full card's own sentences for the planner's findings.
-            $warnings[] = match ($finding['code'] ?? null) {
-                ContractValidationGuidance::DECLARED_CHECK_MISSING => $this->t('The Contract omits the project check: ') . $command,
-                ContractValidationGuidance::PREPARATION_MISSING => sprintf($this->t('Validation #%d uses %s from a Git-ignored path with no preparation command before it: %s'), $entry, self::field($finding, 'executable'), $command),
-                ContractValidationGuidance::NOT_RUNNABLE => sprintf($this->t('Validation #%d does not start with a runnable command (%s): %s'), $entry, self::field($finding, 'executable'), $command),
-                default => $command,
-            };
+            // The full card's own sentences for the planner's findings; each ends with the command, which stays whole.
+            $warnings[] = self::clean(match ($finding['code'] ?? null) {
+                ContractValidationGuidance::DECLARED_CHECK_MISSING => $this->t('The Contract omits the project check: '),
+                ContractValidationGuidance::PREPARATION_MISSING => sprintf($this->t('Validation #%d uses %s from a Git-ignored path with no preparation command before it: %s'), $entry, self::field($finding, 'executable'), ''),
+                ContractValidationGuidance::NOT_RUNNABLE => sprintf($this->t('Validation #%d does not start with a runnable command (%s): %s'), $entry, self::field($finding, 'executable'), ''),
+                default => '',
+            }) . ' ' . str_replace(' ', WorkflowTextRows::NO_BREAK, self::stored(self::field($finding, 'command')));
         }
-        array_push($warnings, ...self::strings($section('validation_guidance')['warnings'] ?? null));
+        array_push($warnings, ...array_map(self::clean(...), self::strings($section('validation_guidance')['warnings'] ?? null)));
         foreach ($warnings as $warning) {
-            $this->text($lines, $this->t('Warning: ') . $warning);
+            array_push($lines, ...$this->rows($this->t('Warning: ') . ltrim($warning)));
         }
     }
 
@@ -282,12 +294,13 @@ final readonly class WorkflowDecisionBrief
      *
      * @param list<string> $lines
      * @param array<array-key, mixed> $entries
-     * @param bool $whole the entries are paths, globs or commands: never wrapped
+     * @param bool $whole the entries are paths, globs or commands: shown as stored and never wrapped, because a
+     *        line break in a command starts another command and two spaces in a path name another file
      */
     private function entry(array &$lines, string $label, array $entries, bool $whole = false): void
     {
         $label = rtrim($label, ': ');
-        $entries = array_values(array_filter(array_map(self::clean(...), self::strings($entries)), static fn (string $entry): bool => $entry !== ''));
+        $entries = array_values(array_filter(array_map($whole ? self::stored(...) : self::clean(...), self::strings($entries)), static fn (string $entry): bool => trim($entry) !== ''));
         if (count($entries) > 1) {
             $lines[] = sprintf('%s (%d):', $label, count($entries));
         }
@@ -306,70 +319,35 @@ final readonly class WorkflowDecisionBrief
     }
 
     /**
-     * One line as rows of at most WIDTH characters; the rows after the first are indented two more spaces than the
-     * line. A row ends only at a space outside a command or a `quoted` span, so a path, glob, command or
-     * argument such as <reason> stays whole, also when it is longer than a row.
+     * One cleaned line as rows of at most WIDTH columns (WorkflowTextRows::wrap()). A `quoted` span and an
+     * agent-loop command in running text are never broken. A row ends only at a space, so a word wider than a row
+     * (a path, a glob, an argument such as <reason>, text written without spaces) takes a row of its own.
      *
      * @return list<string>
      */
     private function rows(string $line): array
     {
-        $text = ltrim($line, ' ');
-        $indent = substr($line, 0, strlen($line) - strlen($text));
         // A command in running text is `quoted`, or starts at agent-loop and one of its commands and ends with the
         // clause it stands in. "agent-loop records ..." is prose.
         $commands = implode('|', array_map(static fn (CommandId $command): string => preg_quote($command->value, '/'), CommandId::cases()));
-        $text = preg_replace_callback(
+
+        return WorkflowTextRows::wrap(preg_replace_callback(
             '/`[^`]*`|\bagent-loop (?:' . $commands . ')(?![^ ,;:.)])(?: [^ ]*[^ ,;:.)])*(?: [^ ]+)?/u',
-            static fn (array $match): string => str_replace(' ', self::NO_BREAK, $match[0]),
-            $text,
-        ) ?? $text;
-        $rows = [];
-        $row = $indent;
-        foreach (explode(' ', $text) as $word) {
-            if (trim($row) !== '' && mb_strlen($row . ' ' . $word) > self::WIDTH) {
-                $rows[] = $row;
-                $row = $indent . '  ' . $word;
-
-                continue;
-            }
-            $row .= (trim($row) === '' ? '' : ' ') . $word;
-        }
-        $rows[] = $row;
-
-        return str_replace(self::NO_BREAK, ' ', $rows);
-    }
-
-    /**
-     * At most $limit of the rows; a cut value drops whole words until $more, which is given the number of
-     * characters left out, fits on the last row.
-     *
-     * @param list<string> $rows
-     * @param Closure(int): string $more
-     * @return list<string>
-     */
-    private static function limited(array $rows, int $limit, Closure $more): array
-    {
-        if (count($rows) <= $limit) {
-            return $rows;
-        }
-        $kept = array_slice($rows, 0, $limit - 1);
-        $last = $rows[$limit - 1];
-        $length = static fn (array $rows): int => mb_strlen(implode(' ', array_map(ltrim(...), $rows)));
-        $mark = static fn (string $last): string => $last . $more($length($rows) - $length([...$kept, $last]));
-        while (mb_strlen($mark($last)) > self::WIDTH && str_contains(ltrim($last), ' ')) {
-            $last = substr($last, 0, (int) strrpos($last, ' '));
-        }
-
-        return [...$kept, $mark($last)];
+            static fn (array $match): string => str_replace(' ', WorkflowTextRows::NO_BREAK, $match[0]),
+            $line,
+        ) ?? $line);
     }
 
     /** Owner and planner text as one line: runs of whitespace become one space, control characters are escaped. */
     private static function clean(string $value): string
     {
-        $value = mb_scrub($value, 'UTF-8');
+        return WorkflowTextRows::clean($value);
+    }
 
-        return InitConfigLoader::oneLine(trim(preg_replace('/\s+/u', ' ', $value) ?? $value));
+    /** A path, glob or command as it is stored: only control and format characters are escaped, visibly. */
+    private static function stored(string $value): string
+    {
+        return InitConfigLoader::oneLine($value);
     }
 
     /** @return list<string> */

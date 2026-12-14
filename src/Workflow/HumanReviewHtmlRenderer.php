@@ -10,6 +10,7 @@ use voku\AgentLoop\Presentation\HtmlPage;
 use voku\AgentLoop\Presentation\Mermaid\MermaidDiagram;
 use voku\AgentLoop\Presentation\Mermaid\MermaidRendererBundle;
 use voku\AgentLoop\Presentation\MessageCatalog;
+use voku\AgentLoop\Presentation\TerminalText;
 
 /**
  * @phpstan-import-type ReviewStage from ReviewResultSummary
@@ -51,8 +52,10 @@ final readonly class HumanReviewHtmlRenderer
      * @param list<array{id:string,severity:string,message:string,evidence:list<string>}> $findings
      * @param list<ReviewStage> $reviewStages ReviewResultSummary::reviewStages(); none for a Run without a pipeline review
      * @param MermaidDiagram|null $runHistory RunHistoryDiagram::forTask(); null for a Run it draws nothing for
+     * @param string|null $reviewerResultsNote why the page shows no reviewer result although a Run history may hold
+     *        one (it could not be read, or it belongs to the Run of an earlier revision); printed in their place
      */
-    public function render(array $report, array $findings, HumanReviewDiff $diff, array $reviewStages = [], ?MermaidDiagram $runHistory = null): string
+    public function render(array $report, array $findings, HumanReviewDiff $diff, array $reviewStages = [], ?MermaidDiagram $runHistory = null, ?string $reviewerResultsNote = null): string
     {
         $css = str_ireplace('</style', '<\\/style', $this->css);
         // Only a diagram the renderer draws faithfully is shown; a rejected one is left out, not shown as source.
@@ -215,7 +218,7 @@ final readonly class HumanReviewHtmlRenderer
             . '</div></section>'
             . self::section($this->t('Reviewer results')) . '<span class="meta">'
             . self::escape($this->t('Run history, outside the acknowledged digest')) . '</span></div><div class="section-body">'
-            . $this->reviewerResults($reviewStages)
+            . $this->reviewerResults($reviewStages, $reviewerResultsNote)
             . '</div></section>'
             . self::section($this->t('Review hotspots')) . '<span class="meta">'
             . self::escape(sprintf($this->t('%d fail · %d warn'), $failCount, $warnCount)) . '</span></div><div class="section-body">'
@@ -347,15 +350,18 @@ final readonly class HumanReviewHtmlRenderer
      *
      * @param list<ReviewStage> $stages
      */
-    private function reviewerResults(array $stages): string
+    private function reviewerResults(array $stages, ?string $note): string
     {
         if ($stages === []) {
-            return '<p class="empty">' . self::escape($this->t('No review stage result is recorded in the execution history of this Run.')) . '</p>';
+            return '<p class="empty">' . self::escape(TerminalText::sanitize($note ?? $this->t('No review stage result is recorded in the execution history of this Run.'))) . '</p>';
         }
+        // Stage text is escaped for HTML and, like every other untrusted text, loses control characters and
+        // bidirectional overrides: an override would reverse the text after it inside its paragraph.
+        $text = static fn (string $value): string => self::escape(TerminalText::sanitize($value));
 
         $html = '<p class="callout">' . self::escape($this->t('Stage output that agent-loop did not verify: what each review stage of this Run recorded last. The Review SHA-256 and its acknowledgement cover the blind-spot audit in the next section, not these results.')) . '</p><div class="grid">';
         foreach ($stages as $stage) {
-            $html .= '<div class="panel" data-searchable><h3>' . self::escape($stage['stage_id']) . '</h3>';
+            $html .= '<div class="panel" data-searchable><h3>' . $text($stage['stage_id']) . '</h3>';
             if ($stage['outcome'] === null) {
                 $html .= '<p class="empty">' . self::escape($this->t('No result recorded.')) . '</p></div>';
 
@@ -366,12 +372,12 @@ final readonly class HumanReviewHtmlRenderer
                     $stage['on_accepted_candidate'] ? $this->t('attempt %d · on the accepted candidate') : $this->t('attempt %d · on an earlier candidate'),
                     $stage['attempt'] ?? 0,
                 )) . '</p>'
-                . '<p>' . self::escape($stage['summary'] ?? '') . '</p>';
+                . '<p>' . $text($stage['summary'] ?? '') . '</p>';
             if ($stage['observations'] !== []) {
                 $html .= '<h3>' . self::escape($this->t('Observations')) . '</h3><ul>';
                 foreach ($stage['observations'] as $observation) {
                     // An observation of an earlier attempt is about an earlier candidate; the latest review did not see it.
-                    $html .= '<li>' . self::escape($observation['text']) . ($observation['attempt'] === $stage['attempt'] ? '' : ' <span class="meta">'
+                    $html .= '<li>' . $text($observation['text']) . ($observation['attempt'] === $stage['attempt'] ? '' : ' <span class="meta">'
                         . self::escape(sprintf($this->t('(attempt %d)'), $observation['attempt'])) . '</span>') . '</li>';
                 }
                 $html .= '</ul>';

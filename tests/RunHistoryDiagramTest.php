@@ -184,7 +184,8 @@ final class RunHistoryDiagramTest extends TestCase
         self::assertStringEndsWith("    Note over s2: Run steht hier, Versuch 2\n", (string) $running?->source);
     }
 
-    public function testForTaskReadsThePlanAndTheStateOfTheTaskAndGivesNothingWithoutEither(): void
+    /** ReviewResultSummaryTest reads the diagram of a real Run from the page; here is what gives none. */
+    public function testForTaskGivesNothingWithoutAPlanAStateOrTheRunOfTheCurrentContractRevision(): void
     {
         $root = sys_get_temp_dir() . '/agent-loop-run-history-' . bin2hex(random_bytes(5));
         try {
@@ -196,10 +197,8 @@ final class RunHistoryDiagramTest extends TestCase
 
             $state = self::state($plan, 'build', 1, [['investigate', 1, StageOutcome::COMPLETED]]);
             self::writeJson((new ExecutionStateStore($root))->path($plan->taskId), $state->toArray());
-            $read = self::english()->forTask($root, $plan->taskId);
-            self::assertInstanceOf(MermaidDiagram::class, $read);
-            self::assertStringContainsString('s1 ->> s2: completed', $read->source);
-            self::assertSame(self::english()->diagram($plan, $state)?->source, $read->source);
+            self::assertInstanceOf(MermaidDiagram::class, self::english()->diagram($plan, $state));
+            self::assertNull(self::english()->forTask($root, $plan->taskId), 'A history is drawn only for the governed Run of the current Contract revision.');
         } finally {
             exec('rm -rf ' . escapeshellarg($root));
         }

@@ -28,6 +28,7 @@ final class MessageCatalogTest extends TestCase
         'src/Workflow/Explanation/DecisionCardSnapshot.php',
         'src/Workflow/HostFrontDoorApplication.php',
         'src/Workflow/HumanReviewHtmlRenderer.php',
+        'src/Workflow/WorkflowHumanReviewCommand.php',
         'src/Workflow/ReviewResultSummary.php',
         'src/Workflow/RunHistoryDiagram.php',
         'src/Workflow/WorkflowReportHtmlRenderer.php',

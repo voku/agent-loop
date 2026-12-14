@@ -34,13 +34,18 @@ final readonly class RunHistoryDiagram
     {
     }
 
-    /** The diagram of the task's current Run; null as diagram() says, and when the task has no plan or no state. */
+    /**
+     * The diagram of the Run of the task's current Contract revision; null as diagram() says, when the task has no
+     * plan or no state, and when the history on disk is that of the Run of an earlier revision.
+     */
     public function forTask(string $rootPath, string $taskId): ?MermaidDiagram
     {
         $plan = (new ExecutionPlanStore($rootPath))->find($taskId);
         $state = (new ExecutionStateStore($rootPath))->find($taskId);
 
-        return $plan === null || $state === null ? null : $this->diagram($plan, $state);
+        return $plan === null || $state === null || !ReviewResultSummary::isHistoryOfCurrentRevision($rootPath, $taskId, $state->runId)
+            ? null
+            : $this->diagram($plan, $state);
     }
 
     /**

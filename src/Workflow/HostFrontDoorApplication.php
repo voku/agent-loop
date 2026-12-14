@@ -98,7 +98,9 @@ final readonly class HostFrontDoorApplication
             $catalog = WorkflowPresentationLanguage::resolve($this->rootPath)->catalog();
             $htmlLanguage = $htmlPresentation['language'] ?? MessageCatalog::SOURCE_LANGUAGE;
             $htmlLanguageMatches = $htmlLanguage === $catalog->language;
-            $showDecisionPresentation = !($htmlDecisionAvailable && $htmlReady && $htmlLanguageMatches);
+            // --details asks for the full card in the CLI, whatever view agent-ui offers.
+            $showDecisionPresentation = !($htmlDecisionAvailable && $htmlReady && $htmlLanguageMatches)
+                || in_array('--details', $args, true);
             $exitCode = $this->runFrontDoor($command, $args, $showDecisionPresentation);
             if ($htmlDecisionAvailable) {
                 $this->printHtmlDecisionPresentation($htmlPresentation, $catalog, $htmlLanguage);
@@ -194,9 +196,11 @@ final readonly class HostFrontDoorApplication
             ];
             // What the reviewers recorded is Run history outside review_sha256; `lines` is the block to relay.
             try {
+                $invocation = $payload['next_action_invocation'] ?? null;
+                $arguments = is_array($invocation) && is_array($invocation['arguments'] ?? null) ? array_values(array_filter($invocation['arguments'], is_string(...))) : null;
                 $payload['review_presentation']['summary'] = (new ReviewResultSummary($this->rootPath))->forFinish(
                     $taskId,
-                    $nextActionKind === RunPolicyEvaluation::KIND_DECISION_REQUIRED,
+                    ReviewResultSummary::routed(is_string($nextActionKind) ? $nextActionKind : '', $arguments),
                 );
             } catch (Throwable $exception) {
                 // Presentation never costs the payload of a finish that already ran; the failure is named, not
@@ -411,7 +415,7 @@ final readonly class HostFrontDoorApplication
             return;
         }
 
-        echo "\n" . $catalog->text('agent-ui is unavailable; the full decision overview is shown in the CLI.') . "\n";
+        echo "\n" . $catalog->text('agent-ui is unavailable; the decision is shown in the CLI.') . "\n";
         $this->printControlPlanePresentation($presentation, $catalog);
     }
 

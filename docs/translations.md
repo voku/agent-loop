@@ -10,7 +10,7 @@ text output of `enter`, `finish`, `quick`, `workflow status <task-id>`,
 review page with its findings counter.
 Commands, identifiers, recorded decisions and machine-readable tokens are never
 translated; the values after those labels stay English, and so does
-`workflow status --all`.
+`workflow status --all`, except the decision question it prints from the brief.
 
 ## Which language is rendered
 

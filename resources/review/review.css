@@ -186,6 +186,12 @@ section > .section-head {
     background: var(--panel-muted);
 }
 
+/* A long token in stage text (a path, a URL, a hash) wraps inside its panel instead of running under the next one. */
+.panel p,
+.panel li {
+    overflow-wrap: anywhere;
+}
+
 ul {
     margin: 8px 0 0;
     padding-left: 20px;

@@ -173,10 +173,29 @@ final class HostLifecycleGuidanceAuthorityTest extends TestCase
         self::assertIsString($workflow);
         self::assertStringContainsString('print `human_decision.brief.lines` unchanged in one fenced text block and write no card of your own', $workflow);
         self::assertStringContainsString('`developer-communication` shapes only your own lines; it never shortens the brief.', $workflow);
-        self::assertStringContainsString("- Advice: the one `My advice (not agent-loop's):` line, only when verified evidence favors a choice.", $workflow);
-        self::assertStringContainsString('When task, revision or decision type differ from the brief you showed, or the owner refuses, present the current decision instead.', $workflow);
+        self::assertStringContainsString("- Advice: one line starting `My advice (not agent-loop's):` with the choice verified evidence favors and that evidence, or `none` with the unresolved fact or risk.", $workflow);
+        self::assertStringContainsString("Run the chosen choice's command from the result you showed, never from a newer one. When the owner refuses, or a newer result shows other brief lines or choice commands, present the current decision instead.", $workflow);
         self::assertStringContainsString('Record under your own actor name; use the developer\'s only for a step they explicitly decided in this conversation.', $workflow);
         self::assertStringContainsString('An acknowledgement waives nothing and approves nothing.', $workflow);
+
+        // What a host must read at every decision stays short: the parts about the brief, the host's own lines,
+        // the answer and the review acknowledgement together stay within 450 words.
+        $words = 0;
+        foreach ([
+            ['**Relay the brief.**', '**Show the decision visual'],
+            ['**Your lines come after the block', '**On the answer.**'],
+            ['**On the answer.**', '**Optional decision explanation.**'],
+            ['**Review acknowledgement and Learning disposition', '## Prompt Controls'],
+        ] as [$from, $to]) {
+            $start = strpos($workflow, $from);
+            self::assertIsInt($start, $from);
+            $end = strpos($workflow, $to, $start);
+            self::assertIsInt($end, $to);
+            $part = preg_split('/\s+/', trim(substr($workflow, $start, $end - $start)));
+            self::assertIsArray($part);
+            $words += count($part);
+        }
+        self::assertLessThanOrEqual(450, $words);
 
         foreach ([
             'resources/instructions/project-instructions.md',
@@ -186,6 +205,7 @@ final class HostLifecycleGuidanceAuthorityTest extends TestCase
             'resources/skills/agent-loop-task-start/SKILL.md',
             'docs/workflow/humans.md',
             'docs/workflow/lifecycle.md',
+            'docs/workflow/decision-explanations.md',
             'docs/quick-start.md',
             'docs/architecture/first-party-capability-matrix.md',
         ] as $path) {
@@ -199,6 +219,7 @@ final class HostLifecycleGuidanceAuthorityTest extends TestCase
                 'Decision first, by default',
                 'When you must compose the card yourself',
                 'never let it shorten',
+                'inline card',
             ] as $retiredRule) {
                 self::assertStringNotContainsString($retiredRule, $contents, $path . ' must not tell a host to retell the card');
             }

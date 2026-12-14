@@ -216,7 +216,7 @@ final readonly class WorkflowDecisionCardFactory
     {
         $configured = static fn (string $key): bool => ($reviewPolicy[$key . '_source'] ?? null) === InitReviewPolicySettings::SOURCE_COMMITTED;
         if (!$configured('reviewers') && !$configured('required_reviewers') && !is_string($reviewPolicy['error'] ?? null)) {
-            return $this->t('Work may begin within the described scope. The review profile is standard unless another is selected before the first enter.');
+            return $this->t('Work may begin within the described scope. The review profile is standard (independent correctness and blindspot reviews; surgical has one fresh review) unless another is selected with `agent-loop workflow execution-profile` before the first enter.');
         }
 
         return $this->t('Work may begin within the described scope. The review profile is standard with the committed review policy unless another profile or reviewer sequence is selected before the first enter; `agent-loop workflow execution-profile` prints the review stages that will run.');

@@ -169,6 +169,33 @@ final class HumanReviewHtmlRendererTest extends TestCase
         self::assertStringContainsString('<span class="badge changes_required">changes_required</span>', $german);
     }
 
+    public function testStageTextLosesControlCharactersAndANoteSaysWhyNoReviewerResultIsShown(): void
+    {
+        $renderer = new HumanReviewHtmlRenderer('body { color: CanvasText; }', "document.documentElement.dataset.ready = '1';");
+        [$report, $findings, $diff] = self::fixture();
+
+        // A bidirectional override would reverse the text after it inside its paragraph.
+        $stage = ['stage_id' => "correctness\u{202E}-review", 'attempt' => 1, 'outcome' => 'pass', 'on_accepted_candidate' => true, 'summary' => "Fine.\e[2J\u{202E}idib", 'observations' => [['attempt' => 1, 'text' => "seen\x07 \u{2066}here"]]];
+        $page = $renderer->render($report, $findings, $diff, [$stage]);
+        self::assertStringContainsString('<h3>correctness-review</h3>', $page);
+        self::assertStringContainsString('<p>Fine.[2Jidib</p>', $page);
+        self::assertStringContainsString('<li>seen here</li>', $page);
+        self::assertSame(0, preg_match('/[\x{001B}\x{0007}\x{202E}\x{2066}]/u', $page));
+
+        $page = $renderer->render($report, $findings, $diff, [], null, 'The Run history could not be read: <b>Syntax error</b>');
+        self::assertStringContainsString('<p class="empty">The Run history could not be read: &lt;b&gt;Syntax error&lt;/b&gt;</p></div></section>', $page);
+        self::assertStringNotContainsString('No review stage result is recorded', $page);
+    }
+
+    public function testTheShippedStylesheetWrapsALongTokenInsideItsPanel(): void
+    {
+        $css = (string) file_get_contents(dirname(__DIR__) . '/resources/review/review.css');
+
+        // A path, URL or hash in stage text has no space to break at; without this rule its panel cuts it off.
+        self::assertMatchesRegularExpression('/\.panel p,\s*\.panel li \{\s*overflow-wrap: anywhere;\s*\}/', $css);
+        self::assertStringContainsString('overflow-wrap: anywhere', HumanReviewHtmlRenderer::fromPackageResources()->render(...self::fixture()));
+    }
+
     public function testTheRunHistoryDiagramSitsInTheChangeOverviewAndThePageIsUnchangedWithoutIt(): void
     {
         $renderer = new HumanReviewHtmlRenderer('body { color: CanvasText; }', "document.documentElement.dataset.ready = '1';");

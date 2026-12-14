@@ -9,8 +9,9 @@ use voku\AgentLoop\Execution\EffectiveReviewPolicy;
 use voku\AgentLoop\Execution\ExecutionPlanStore;
 use voku\AgentLoop\Execution\ExecutionStateStore;
 use voku\AgentLoop\Execution\StageOutcome;
-use voku\AgentLoop\Init\InitConfigLoader;
 use voku\AgentLoop\Presentation\MessageCatalog;
+use voku\AgentLoop\Run\GovernedRunStore;
+use voku\AgentLoop\Run\RunPolicyEvaluation;
 
 /**
  * What the review of a governed Run recorded, for a developer who did not open the review page.
@@ -29,14 +30,14 @@ use voku\AgentLoop\Presentation\MessageCatalog;
  *     summary: string|null,
  *     observations: list<array{attempt: int, text: string}>
  * }
- * @phpstan-type Acknowledgement 'agent_work'|'human_decision_pending'|'recorded'|'not_recorded'
+ * @phpstan-type Acknowledgement 'agent_work'|'human_decision_pending'|'next_step_first'|'recorded'|'not_recorded'
  * @phpstan-type ValidationCounts array{declared: int, run: int, passed: int, reused: int, failed: list<string>, not_run: list<string>}
  * @phpstan-type ChangedFiles array{available: bool, unavailable_reason: string|null, total: int, outside_contract_scope: list<string>}
  * @phpstan-type ReviewFacts array{
  *     acknowledgement: Acknowledgement,
  *     acknowledged_by: string|null,
  *     audit_status: string|null,
- *     review_stages: list<ReviewStage>,
+ *     review_stages: list<ReviewStage>|null,
  *     validation: ValidationCounts,
  *     changed_files: ChangedFiles
  * }
@@ -44,7 +45,7 @@ use voku\AgentLoop\Presentation\MessageCatalog;
  *     acknowledgement: Acknowledgement,
  *     acknowledged_by: string|null,
  *     audit_status: string|null,
- *     review_stages: list<ReviewStage>,
+ *     review_stages: list<ReviewStage>|null,
  *     validation: ValidationCounts,
  *     changed_files: ChangedFiles,
  *     language: string,
@@ -54,11 +55,20 @@ use voku\AgentLoop\Presentation\MessageCatalog;
  */
 final readonly class ReviewResultSummary
 {
-    /** Rows are wrapped here, counted in characters, so a host relays them without wrapping them again. */
-    public const int WIDTH = 92;
+    /** Rows are wrapped here, counted in terminal columns, so a host relays them without wrapping them again. */
+    public const int WIDTH = WorkflowTextRows::WIDTH;
+
+    /** What the front door routed next, as far as it says whose step the acknowledgement is. */
+    public const string ROUTED_ACKNOWLEDGEMENT = 'acknowledgement';
+    public const string ROUTED_HUMAN_DECISION = 'human_decision';
+    public const string ROUTED_OTHER_STEP = 'other_step';
+    public const string ROUTED_NOTHING = 'nothing';
 
     private const int SUMMARY_ROWS = 4;
     private const int OBSERVATION_ROWS = 2;
+
+    /** The observations the text block prints per review stage; the summary data and the review page hold all. */
+    private const int OBSERVATIONS = 5;
 
     private MessageCatalog $catalog;
 
@@ -69,16 +79,33 @@ final readonly class ReviewResultSummary
     }
 
     /**
+     * Which ROUTED_* value the front door's next action is. The acknowledgement is the agent's step only where the
+     * owner routed its command; a report that merely is unacknowledged does not say so.
+     *
+     * @param list<string>|null $arguments the arguments of the routed next-action invocation
+     * @return self::ROUTED_*
+     */
+    public static function routed(string $nextActionKind, ?array $arguments): string
+    {
+        return match (true) {
+            $nextActionKind === RunPolicyEvaluation::KIND_DECISION_REQUIRED => self::ROUTED_HUMAN_DECISION,
+            $nextActionKind === RunPolicyEvaluation::KIND_NONE => self::ROUTED_NOTHING,
+            in_array('--reviewed-report-sha256', $arguments ?? [], true) => self::ROUTED_ACKNOWLEDGEMENT,
+            default => self::ROUTED_OTHER_STEP,
+        };
+    }
+
+    /**
      * The summary `finish` shows while the acknowledgement is pending and when it closes the Run.
      *
-     * @param bool $humanDecisionPending the front door routed `decision_required`, so nothing here may read as
-     *        "no decision needed"
+     * @param self::ROUTED_* $routed what the front door routed next (routed()), so the first line never says
+     *        "agent work" or "no decision needed" against it
      * @return ReviewSummary
      *
      * @throws RuntimeException when there is no Contract. An unreadable Run history or report throws as its store
      *         does; the caller reports either instead of showing an empty reviewer list.
      */
-    public function forFinish(string $taskId, bool $humanDecisionPending): array
+    public function forFinish(string $taskId, string $routed): array
     {
         $contract = (new TaskContractStore($this->rootPath))->find($taskId);
         if ($contract === null) {
@@ -89,7 +116,7 @@ final readonly class ReviewResultSummary
             (new WorkflowReportCommand($this->rootPath))->buildReport($taskId, $diff->changedFiles),
             $diff,
             $this->reviewStages($taskId),
-            $humanDecisionPending,
+            $routed,
         );
 
         return $summary + [
@@ -106,13 +133,22 @@ final readonly class ReviewResultSummary
      * each with its attempt: a later review runs in a fresh context, so its silence does not clear an earlier one
      * (ExecutionState::reviewObservations()), and the Learning step still asks about it.
      *
-     * @return list<ReviewStage>
+     * @return list<ReviewStage>|null an empty list where no execution history holds a reviewer result for the
+     *         current Contract revision (no execution state, as for a Run without a pipeline, or a history that
+     *         belongs to the Run of another revision); null where a history exists but cannot be read by its plan
+     *         (the plan is missing, or the state is bound to another plan)
      */
-    public function reviewStages(string $taskId): array
+    public function reviewStages(string $taskId): ?array
     {
         $plan = (new ExecutionPlanStore($this->rootPath))->find($taskId);
         $state = (new ExecutionStateStore($this->rootPath))->find($taskId);
-        if ($plan === null || $state === null || $state->executionPlanDigest !== $plan->digest()) {
+        if ($state === null) {
+            return [];
+        }
+        if ($plan === null || $state->executionPlanDigest !== $plan->digest()) {
+            return null;
+        }
+        if (!self::isHistoryOfCurrentRevision($this->rootPath, $taskId, $state->runId)) {
             return [];
         }
 
@@ -145,11 +181,25 @@ final readonly class ReviewResultSummary
     }
 
     /**
+     * Whether the execution history of $runId is that of the Run of the current Contract revision. A superseding
+     * revision keeps the earlier Run's plan and state on disk until its own Run is entered; what the reviewers
+     * said about that earlier candidate is no result of the revision now shown.
+     */
+    public static function isHistoryOfCurrentRevision(string $rootPath, string $taskId, string $runId): bool
+    {
+        $contract = (new TaskContractStore($rootPath))->find($taskId);
+        $run = (new GovernedRunStore($rootPath))->find($taskId);
+
+        return $contract !== null && $run !== null && $run->contractRevision === $contract->revision && $run->runId === $runId;
+    }
+
+    /**
      * @param array<string, mixed> $report WorkflowReportCommand::buildReport()
-     * @param list<ReviewStage> $stages
+     * @param list<ReviewStage>|null $stages reviewStages()
+     * @param self::ROUTED_* $routed
      * @return ReviewFacts
      */
-    public function project(array $report, HumanReviewDiff $diff, array $stages, bool $humanDecisionPending): array
+    public function project(array $report, HumanReviewDiff $diff, ?array $stages, string $routed): array
     {
         $review = is_array($report['review'] ?? null) ? $report['review'] : [];
         $acknowledgedBy = is_string($review['acknowledged_by'] ?? null) ? $review['acknowledged_by'] : null;
@@ -177,9 +227,11 @@ final readonly class ReviewResultSummary
         return [
             'acknowledgement' => match (true) {
                 $acknowledgedBy !== null => 'recorded',
-                ($review['status'] ?? null) !== 'unacknowledged' => 'not_recorded',
-                $humanDecisionPending => 'human_decision_pending',
-                default => 'agent_work',
+                // A Run that routes nothing further (retired) takes no acknowledgement.
+                ($review['status'] ?? null) !== 'unacknowledged' || $routed === self::ROUTED_NOTHING => 'not_recorded',
+                $routed === self::ROUTED_HUMAN_DECISION => 'human_decision_pending',
+                $routed === self::ROUTED_ACKNOWLEDGEMENT => 'agent_work',
+                default => 'next_step_first',
             },
             'acknowledged_by' => $acknowledgedBy,
             'audit_status' => is_string($review['report_status'] ?? null) ? $review['report_status'] : null,
@@ -209,14 +261,17 @@ final readonly class ReviewResultSummary
         $this->text($lines, match ($summary['acknowledgement']) {
             'agent_work' => sprintf($this->t('Review of %s: the acknowledgement is agent work. No decision needed.'), $taskId),
             'human_decision_pending' => sprintf($this->t('Review of %s: not acknowledged yet; an open human decision comes first.'), $taskId),
+            'next_step_first' => sprintf($this->t('Review of %s: not acknowledged yet; the current next step comes first. No decision needed.'), $taskId),
             'recorded' => sprintf($this->t('Review of %s: acknowledged by %s.'), $taskId, self::clean($summary['acknowledged_by'] ?? '')),
             'not_recorded' => sprintf($this->t('Review of %s: no acknowledgement is recorded for the current report.'), $taskId),
         });
 
-        if ($summary['review_stages'] === []) {
+        if ($summary['review_stages'] === null) {
+            $this->text($lines, $this->t('Reviewer results: unavailable (the execution plan and state of this Run do not match).'));
+        } elseif ($summary['review_stages'] === []) {
             $this->text($lines, $this->t('Reviewer results: none in the execution history of this Run.'));
         }
-        foreach ($summary['review_stages'] as $stage) {
+        foreach ($summary['review_stages'] ?? [] as $stage) {
             if ($stage['outcome'] === null) {
                 $this->text($lines, sprintf($this->t('%s: no result recorded'), self::clean($stage['stage_id'])));
 
@@ -233,10 +288,13 @@ final readonly class ReviewResultSummary
             if (($stage['summary'] ?? '') !== '') {
                 $this->text($lines, '  ' . $this->t('Summary: ') . self::clean($stage['summary']), self::SUMMARY_ROWS);
             }
-            foreach ($stage['observations'] as $observation) {
+            foreach (array_slice($stage['observations'], 0, self::OBSERVATIONS) as $observation) {
                 // An observation of an earlier attempt is about an earlier candidate; the latest review did not see it.
                 $earlier = $observation['attempt'] === $stage['attempt'] ? '' : sprintf($this->t('(attempt %d)'), $observation['attempt']) . ' ';
                 $this->text($lines, '  - ' . $earlier . self::clean($observation['text']), self::OBSERVATION_ROWS);
+            }
+            if (count($stage['observations']) > self::OBSERVATIONS) {
+                $this->text($lines, '  ' . sprintf($this->t('… (+%d more observations; the full report lists them)'), count($stage['observations']) - self::OBSERVATIONS));
             }
         }
 
@@ -245,8 +303,8 @@ final readonly class ReviewResultSummary
             ? $this->t('Validation: the Contract declares no command.')
             : sprintf($this->t('Validation: %d of %d commands that ran passed'), $validation['passed'], $validation['run'])
                 . ($validation['reused'] === 0 ? '' : sprintf($this->t(' (%d reused, not executed again)'), $validation['reused'])));
-        self::entry($lines, $this->t('Failed'), $validation['failed']);
-        self::entry($lines, $this->t('Not run'), $validation['not_run']);
+        $this->entry($lines, $this->t('Failed'), $validation['failed']);
+        $this->entry($lines, $this->t('Not run'), $validation['not_run']);
 
         $files = $summary['changed_files'];
         $outside = $files['available'] ? $files['outside_contract_scope'] : [];
@@ -256,7 +314,7 @@ final readonly class ReviewResultSummary
             $outside === [] => sprintf($this->t('Changed files: %d, all inside the Contract scope'), $files['total']),
             default => sprintf($this->t('Changed files: %d'), $files['total']),
         });
-        self::entry($lines, $this->t('Outside the Contract scope'), $outside);
+        $this->entry($lines, $this->t('Outside the Contract scope'), $outside);
 
         $this->text($lines, sprintf($this->t('Blind-spot audit: %s'), $summary['audit_status'] ?? $this->t('unavailable')));
         $this->text($lines, $this->t('The acknowledged digest covers the blind-spot audit only, not the reviewer results.'));
@@ -267,67 +325,39 @@ final readonly class ReviewResultSummary
 
     /**
      * `Label: value` for one entry, `Label (N):` and one indented entry per line for more, nothing for none.
-     * The entries are commands and paths: never wrapped.
+     * The entries are commands and paths: a row ends at a space, and one without a space is split at the width, so
+     * every row of the block keeps its width.
      *
      * @param list<string> $lines
      * @param list<string> $entries
      */
-    private static function entry(array &$lines, string $label, array $entries): void
+    private function entry(array &$lines, string $label, array $entries): void
     {
         if (count($entries) > 1) {
             $lines[] = sprintf('%s (%d):', $label, count($entries));
         }
         foreach ($entries as $entry) {
-            $lines[] = count($entries) > 1 ? '  ' . self::clean($entry) : $label . ': ' . self::clean($entry);
+            $this->text($lines, count($entries) > 1 ? '  ' . self::clean($entry) : $label . ': ' . self::clean($entry));
         }
     }
 
     /**
-     * Adds one line as rows of at most WIDTH characters, broken at spaces only; the rows after the first are
-     * indented two more spaces than the line.
+     * Adds one cleaned line as rows of at most WIDTH columns (WorkflowTextRows::wrap()). A word wider than a row is
+     * split, so stage text can neither grow a row past the width nor escape the row limit.
      *
      * @param list<string> $lines
-     * @param int|null $limit the most rows model-written text may take. A cut drops whole words until the marker,
-     *        which names the number of characters left out, fits on the last row.
+     * @param int|null $limit the most rows model-written text may take; the marker of a cut names the number of
+     *        characters left out
      */
     private function text(array &$lines, string $line, ?int $limit = null): void
     {
-        $text = ltrim($line, ' ');
-        $indent = substr($line, 0, strlen($line) - strlen($text));
-        $rows = [];
-        $row = $indent;
-        foreach (explode(' ', $text) as $word) {
-            if (trim($row) !== '' && mb_strlen($row . ' ' . $word) > self::WIDTH) {
-                $rows[] = $row;
-                $row = $indent . '  ' . $word;
-
-                continue;
-            }
-            $row .= (trim($row) === '' ? '' : ' ') . $word;
-        }
-        $rows[] = $row;
-
-        if ($limit !== null && count($rows) > $limit) {
-            $length = static fn (array $rows): int => mb_strlen(implode(' ', array_map(ltrim(...), $rows)));
-            $more = fn (array $kept): string => ' ' . sprintf($this->t('… (+%d characters)'), $length($rows) - $length($kept));
-            $kept = array_slice($rows, 0, $limit);
-            $last = $limit - 1;
-            while (mb_strlen($kept[$last] . $more($kept)) > self::WIDTH && str_contains(ltrim($kept[$last]), ' ')) {
-                $kept[$last] = implode(' ', array_slice(explode(' ', $kept[$last]), 0, -1));
-            }
-            $kept[$last] .= $more($kept);
-            $rows = $kept;
-        }
-
-        array_push($lines, ...$rows);
+        array_push($lines, ...WorkflowTextRows::wrap($line, true, $limit, fn (int $hidden): string => ' ' . sprintf($this->t('… (+%d characters)'), $hidden)));
     }
 
     /** Text as one line: runs of whitespace become one space, control characters are escaped. */
     private static function clean(string $value): string
     {
-        $value = mb_scrub($value, 'UTF-8');
-
-        return InitConfigLoader::oneLine(trim(preg_replace('/\s+/u', ' ', $value) ?? $value));
+        return WorkflowTextRows::clean($value);
     }
 
     private function t(string $english): string

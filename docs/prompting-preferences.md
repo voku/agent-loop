@@ -56,9 +56,10 @@ project, wrong service or failed probe is not a safe reason to launch another
 server or pretend a task URL is available. The CLI decision card remains the
 fallback, and the human must still explicitly approve the exact Contract revision.
 
-The HTML view is optional. The text card is decision first (question, goal,
-what is blocked, the exact choices, then the details) and is always enough to
-decide, on a phone as well; no HTML delivery is required.
+The HTML view is optional. The text output is the decision's brief (the
+question first, then what the answer authorizes and each choice's effect) and
+each choice's command; `--details` adds the full card. It is always enough to
+decide; no HTML delivery is required.
 
 Contract approval cards expose `proposed_outcomes` in JSON and the CLI before
 file scope: declared behavior anchors and acceptance criteria, not observed
@@ -70,8 +71,10 @@ approval choices or the proof required after implementation.
 
 The CLI decision labels currently support English and German;
 unknown configured languages use English labels while preserving exact
-Contract text, commands, paths, and owner evidence. The host agent should still
-follow `prompting.language` for its own explanation and recommendation.
+Contract text, commands, paths, and owner evidence. The host agent writes its own
+lines in the language it relayed the brief in (its own translation when
+`brief.translate_to` is set); the prefix `My advice (not agent-loop's):` stays as
+written.
 A developer may set their own default language for every host session with
 `workflow interaction --default-language=<BCP47>`, and a host session may
 override it for itself only with

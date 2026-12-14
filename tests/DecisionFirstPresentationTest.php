@@ -79,27 +79,51 @@ final class DecisionFirstPresentationTest extends TestCase
         self::assertSame(self::GOAL, $card['goal']);
         self::assertSame('All work on DEMO-1: nothing is edited until a revision is approved.', $card['blocked']);
 
-        $english = $this->enterText();
+        $approve = 'agent-loop workflow approve DEMO-1 --revision 1 --by <named-actor>';
+
+        // Default text: the brief. The question and the goal open it; the rest of the card is not printed.
+        $short = $this->enterText();
+        self::assertSame('Decision: Approve Contract DEMO-1 revision 1?', explode("\n", $short)[4], $short);
+        $this->assertOnFirstScreen($short, [
+            'Decision: Approve Contract DEMO-1 revision 1?',
+            'A developer can understand',
+            'payload stay unchanged.',
+        ]);
+        self::assertStringContainsString("\nBlocked: All work on DEMO-1: nothing is edited until a revision is approved.\n", $short);
+        self::assertStringContainsString("\n  src/Workflow/LongDecisionScopeFile14.php\nOut of scope: No new package.\n", $short, 'a long scope is listed whole, not cut');
+        self::assertStringContainsString("\nCommands:\n  Approve: " . $approve . "\n", $short);
+        self::assertSame(1, substr_count($short, $approve), 'each command prints once');
+        foreach (["\nDetails:\n", 'Decision required:', 'Contract details', 'Approval action:', "\nContext:"] as $detail) {
+            self::assertStringNotContainsString($detail, $short);
+        }
+
+        // --details: the full card follows the brief, decision first (#1185), and drops nothing.
+        $english = $this->cardPart($this->enterText('--details'));
         $this->assertOnFirstScreen($english, [
             'Decision: Approve Contract DEMO-1 revision 1?',
             'A developer can understand',
             'payload stay unchanged.',
             'Blocked: All work on DEMO-1',
-            'agent-loop workflow approve DEMO-1 --revision 1 --by <named-actor>',
+            $approve,
         ]);
         // Nothing the card printed before is dropped: it follows under Details.
         self::assertStringContainsString("\nDetails:\n", $english);
         self::assertStringContainsString("  - src/Workflow/LongDecisionScopeFile14.php\nOut of scope:\n  - No new package.", $english);
-        self::assertStringContainsString('Approval action: agent-loop workflow approve DEMO-1 --revision 1 --by <named-actor>', $english);
+        self::assertStringContainsString('Approval action: ' . $approve, $english);
         self::assertLessThan(strpos($english, "\nDetails:\n"), strpos($english, 'Decision: '));
 
         $this->useGermanSession();
-        $german = $this->enterText();
-        $this->assertOnFirstScreen($german, [
+        $shortGerman = $this->enterText();
+        self::assertSame('Entscheidung: Contract DEMO-1 Revision 1 freigeben?', explode("\n", $shortGerman)[4], $shortGerman);
+        $this->assertOnFirstScreen($shortGerman, ['Entscheidung: Contract DEMO-1 Revision 1 freigeben?', 'A developer can understand']);
+        self::assertStringContainsString("\nBlockiert: Alle Arbeit an DEMO-1", $shortGerman);
+        self::assertStringContainsString("\nBefehle:\n", $shortGerman);
+        self::assertSame(1, substr_count($shortGerman, $approve));
+        $this->assertOnFirstScreen($this->cardPart($this->enterText('--details')), [
             'Entscheidung: Contract DEMO-1 Revision 1 freigeben?',
             'A developer can understand',
             'Blockiert: Alle Arbeit an DEMO-1',
-            'agent-loop workflow approve DEMO-1 --revision 1 --by <named-actor>',
+            $approve,
         ]);
     }
 
@@ -126,12 +150,17 @@ final class DecisionFirstPresentationTest extends TestCase
             self::assertSame('The pipeline of VER-1 stays stopped at the verify stage.', $card['blocked']);
 
             $english = $this->statusText($fixture->root);
+            self::assertStringStartsWith("Decision: How should the stopped verify stage (runner_failed) of VER-1 be resolved?\nGoal: Change Foo.\n", $english);
             $this->assertOnFirstScreen($english, [
                 'Decision: How should the stopped verify stage',
-                "Goal:\n  Change Foo.",
+                'Goal: Change Foo.',
                 'Blocked: The pipeline of VER-1',
-                (string) $status['next_action'],
             ]);
+            // The brief carries no command; each choice's command follows it once, under its label.
+            self::assertSame($status['human_decision']['brief']['lines'], array_slice(explode("\n", $english), 0, count($status['human_decision']['brief']['lines'])));
+            self::assertSame(1, substr_count($english, "\nCommands:\n"));
+            self::assertSame(1, substr_count($english, '  Fix the cause, then resolve: ' . $status['next_action'] . "\n"));
+            self::assertStringNotContainsString("\nDetails:\n", $english);
             // The status lines and the stage's own message follow the decision; none is dropped.
             self::assertLessThan(strpos($english, 'agent-loop pipeline status VER-1'), strpos($english, 'Decision: '));
             self::assertStringContainsString('[ATTENTION] ', $english);
@@ -143,11 +172,13 @@ final class DecisionFirstPresentationTest extends TestCase
             (new WorkflowInteractionCommand())->run(['sess-de', 'collaborative']);
             (new WorkflowInteractionCommand())->run(['sess-de', '--language=de-DE']);
             ob_end_clean();
-            $this->assertOnFirstScreen($this->statusText($fixture->root), [
+            $german = $this->statusText($fixture->root);
+            $this->assertOnFirstScreen($german, [
                 'Entscheidung: Wie soll die angehaltene Stage verify',
                 'Blockiert: Die Pipeline von VER-1',
-                (string) $status['next_action'],
             ]);
+            self::assertStringContainsString("\nBefehle:\n", $german);
+            self::assertStringContainsString(': ' . $status['next_action'] . "\n", $german);
         } finally {
             $fixture->remove();
         }
@@ -223,12 +254,18 @@ final class DecisionFirstPresentationTest extends TestCase
         ob_end_clean();
     }
 
-    /** The card part of `enter` text output, as a host would relay it. */
-    private function enterText(): string
+    /** The `enter` text output; `--details` adds the full card after the brief. */
+    private function enterText(string ...$options): string
     {
         ob_start();
-        (new HostFrontDoorCommand($this->root))->run('enter', ['DEMO-1']);
-        $text = (string) ob_get_clean();
+        (new HostFrontDoorCommand($this->root))->run('enter', ['DEMO-1', ...array_values($options)]);
+
+        return (string) ob_get_clean();
+    }
+
+    /** The full card of an `enter --details` text output, without the rows before it. */
+    private function cardPart(string $text): string
+    {
         $start = strpos($text, 'Decision required:');
         if ($start === false) {
             $start = strpos($text, 'Entscheidung erforderlich:');

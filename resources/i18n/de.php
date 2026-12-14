@@ -26,7 +26,7 @@ return [
     'Change motivation: no separately recorded rationale; the goal is a proposal, not proof of its cause.' => 'Änderungsmotivation: keine separat erfasste Begründung; das Ziel ist ein Vorschlag, kein Nachweis seiner Ursache.',
     'Current behavior: no independently recorded baseline observation; behavior anchors are Contract declarations.' => 'Aktuelles Verhalten: keine separat erfasste Baseline-Beobachtung; Verhaltensanker sind Contract-Angaben.',
     'Interview answers in this Contract: nothing checks that its goal, scope or acceptance criteria state each answer listed under the developer interview. Only what the approved Contract states binds; an answer it leaves out stays non-binding and does not reach execution or review. To adopt one, request changes.' => 'Interview-Antworten in diesem Contract: nichts prüft, ob Ziel, Scope oder Akzeptanzkriterien jede unter dem Entwickler-Interview gelistete Antwort aufnehmen. Bindend ist nur, was der freigegebene Contract festhält; eine nicht aufgenommene Antwort bleibt unverbindlich und erreicht weder Ausführung noch Review. Um eine aufzunehmen, Änderungen anfordern.',
-    'Work may begin within the described scope. The review profile is standard unless another is selected before the first enter.' => 'Die Arbeit darf innerhalb des beschriebenen Scope beginnen. Das Review-Profil ist standard, sofern vor dem ersten enter kein anderes gewählt wird.',
+    'Work may begin within the described scope. The review profile is standard (independent correctness and blindspot reviews; surgical has one fresh review) unless another is selected with `agent-loop workflow execution-profile` before the first enter.' => 'Die Arbeit darf innerhalb des beschriebenen Scope beginnen. Das Review-Profil ist standard (unabhängige Correctness- und Blindspot-Reviews; surgical hat ein Review in frischem Kontext), sofern vor dem ersten enter kein anderes mit `agent-loop workflow execution-profile` gewählt wird.',
     'Work may begin within the described scope. The review profile is standard with the committed review policy unless another profile or reviewer sequence is selected before the first enter; `agent-loop workflow execution-profile` prints the review stages that will run.' => 'Die Arbeit darf innerhalb des beschriebenen Scope beginnen. Das Review-Profil ist standard mit der committeten Review-Policy, sofern vor dem ersten enter kein anderes Profil und keine andere Reviewer-Reihenfolge gewählt wird; `agent-loop workflow execution-profile` zeigt die Review-Stages, die laufen werden.',
     'Compare the self-asserted attribution text with the exact prior and current Contract declarations. If it conflicts with acceptance criteria unchanged from a recorded approval, pause before approval and ask what behavior is intended. Do not choose between them. If the answer changes intent, record it in a revised Contract before approval.' => 'Vergleiche den selbst angegebenen Attributionstext mit den exakten früheren und aktuellen Contract-Angaben. Widerspricht er Abnahmekriterien, die seit einer dokumentierten Freigabe unverändert sind, halte vor der Freigabe an und frage nach dem beabsichtigten Verhalten. Entscheide nicht selbst zwischen den Angaben. Ändert die Antwort die Absicht, halte sie vor der Freigabe in einer neuen Contract-Revision fest.',
     'No contract.focused_test_paths are configured at the Contract base commit; every file added later needs a new approval.' => 'Im Basis-Commit des Contracts sind keine contract.focused_test_paths konfiguriert; jede später hinzugefügte Datei braucht eine neue Freigabe.',
@@ -247,6 +247,7 @@ return [
     'Blocked: ' => 'Blockiert: ',
     'Choices:' => 'Auswahl:',
     'Offline view: ' => 'Offline-Ansicht: ',
+    'Commands:' => 'Befehle:',
     'Developer interview (answers bind only where the Contract states them):' => 'Entwickler-Interview (Antworten binden nur, soweit der Contract sie festhält):',
     '  unreadable: ' => '  nicht lesbar: ',
     '  round waived by %s: %s' => '  Runde verzichtet von %s: %s',
@@ -309,7 +310,7 @@ return [
     'Warning: ' => 'Warnung: ',
     'Proof: validation %s · review %s' => 'Nachweis: Validierung %s · Review %s',
     'agent-loop has no record of what triggered this plan, why the change is wanted, or the current behavior; the goal and the behavior anchors are what the Contract claims.' => 'agent-loop hat nicht festgehalten, was diesen Plan ausgelöst hat, warum die Änderung gewünscht ist und wie das aktuelle Verhalten ist; Ziel und Verhaltensanker sind Angaben des Contracts.',
-    'Next: a human answers. Full card: ' => 'Nächster Schritt: Ein Mensch antwortet. Vollständige Karte: ',
+    'Next: a human answers. Full card: ' => 'Nächster Schritt: Ein Mensch antwortet. Ganze Karte: ',
 
     // Decision explanation pages (ExplanationWording)
     'Decision explanation' => 'Entscheidungserklärung',
@@ -375,7 +376,7 @@ return [
     "control-plane status\x04agent-ui: " => 'agent-ui-Status: ',
     'Start agent-ui manually: ' => 'agent-ui manuell starten: ',
     'Decision overview in agent-ui: ' => 'Entscheidungsübersicht in agent-ui: ',
-    'agent-ui is unavailable; the full decision overview is shown in the CLI.' => 'agent-ui ist nicht verfügbar; die vollständige Entscheidungsübersicht wird in der CLI angezeigt.',
+    'agent-ui is unavailable; the decision is shown in the CLI.' => 'agent-ui ist nicht verfügbar; die Entscheidung wird in der CLI angezeigt.',
 
     // Contract-delta labels and validation policy sources (decision card)
     'Scope' => 'Scope',
@@ -460,6 +461,9 @@ return [
     'Reviewer results' => 'Reviewer-Ergebnisse',
     'Run history, outside the acknowledged digest' => 'Run-Verlauf, außerhalb des bestätigten Digests',
     'No review stage result is recorded in the execution history of this Run.' => 'Im Ausführungsverlauf dieses Runs ist kein Ergebnis einer Review-Stage festgehalten.',
+    'Reviewer results are unavailable: the execution plan and state of this Run do not match.' => 'Reviewer-Ergebnisse sind nicht verfügbar: Ausführungsplan und Ausführungszustand dieses Runs passen nicht zusammen.',
+    'The Run of this Contract revision has no execution history yet.' => 'Der Run dieser Contract-Revision hat noch keinen Ausführungsverlauf.',
+    'The Run history could not be read: %s' => 'Der Run-Verlauf konnte nicht gelesen werden: %s',
     'Stage output that agent-loop did not verify: what each review stage of this Run recorded last. The Review SHA-256 and its acknowledgement cover the blind-spot audit in the next section, not these results.' => 'Stage-Ausgabe, die agent-loop nicht geprüft hat: was jede Review-Stage dieses Runs zuletzt festgehalten hat. Die Review-SHA-256 und ihre Bestätigung decken das Blind-Spot-Audit im nächsten Abschnitt ab, nicht diese Ergebnisse.',
     'No result recorded.' => 'Kein Ergebnis festgehalten.',
     'attempt %d · on the accepted candidate' => 'Versuch %d · auf dem akzeptierten Kandidaten',
@@ -479,9 +483,12 @@ return [
     // Review result summary (ReviewResultSummary): the lines finish prints and review_presentation.summary carries.
     'Review of %s: the acknowledgement is agent work. No decision needed.' => 'Review von %s: Die Bestätigung ist Agentenarbeit. Keine Entscheidung nötig.',
     'Review of %s: not acknowledged yet; an open human decision comes first.' => 'Review von %s: noch nicht bestätigt; eine offene menschliche Entscheidung kommt zuerst.',
+    'Review of %s: not acknowledged yet; the current next step comes first. No decision needed.' => 'Review von %s: noch nicht bestätigt; der aktuelle nächste Schritt kommt zuerst. Keine Entscheidung nötig.',
     'Review of %s: acknowledged by %s.' => 'Review von %s: bestätigt von %s.',
     'Review of %s: no acknowledgement is recorded for the current report.' => 'Review von %s: Für den aktuellen Bericht ist keine Bestätigung festgehalten.',
     'Reviewer results: none in the execution history of this Run.' => 'Reviewer-Ergebnisse: keine im Ausführungsverlauf dieses Runs.',
+    'Reviewer results: unavailable (the execution plan and state of this Run do not match).' => 'Reviewer-Ergebnisse: nicht verfügbar (Ausführungsplan und Ausführungszustand dieses Runs passen nicht zusammen).',
+    '… (+%d more observations; the full report lists them)' => '… (+%d weitere Beobachtungen; der vollständige Bericht führt sie auf)',
     '%s: no result recorded' => '%s: kein Ergebnis festgehalten',
     '%s: %s, attempt %d. Stage output, not verified by agent-loop:' => '%s: %s, Versuch %d. Stage-Ausgabe, von agent-loop nicht geprüft:',
     '%s: %s, attempt %d, on an earlier candidate. Stage output, not verified by agent-loop:' => '%s: %s, Versuch %d, auf einem früheren Kandidaten. Stage-Ausgabe, von agent-loop nicht geprüft:',

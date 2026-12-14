@@ -6,6 +6,7 @@ namespace voku\AgentLoop\Workflow;
 
 use RuntimeException;
 use Throwable;
+use voku\AgentLoop\Execution\ExecutionStateStore;
 use voku\AgentLoop\ProjectLayout;
 use voku\AgentLoop\RecallOutputRoot;
 use voku\AgentRecallCompiler\Review\ReviewReportPaths;
@@ -81,13 +82,24 @@ final readonly class WorkflowHumanReviewCommand
         $review = self::reviewArray($report);
         $findings = $this->findings($task->value, $review);
         $catalog = WorkflowPresentationLanguage::resolve($this->rootPath)->catalog();
-        $html = HumanReviewHtmlRenderer::fromPackageResources($catalog)->render(
-            $report,
-            $findings,
-            $diff,
-            (new ReviewResultSummary($this->rootPath, $catalog))->reviewStages($task->value),
-            (new RunHistoryDiagram($catalog))->forTask($this->rootPath, $task->value),
-        );
+        // The audit sections do not rest on the Run history: where it cannot be read, the page says so in its place.
+        $stages = [];
+        $diagram = null;
+        try {
+            $state = (new ExecutionStateStore($this->rootPath))->find($task->value);
+            $stages = (new ReviewResultSummary($this->rootPath, $catalog))->reviewStages($task->value);
+            $diagram = (new RunHistoryDiagram($catalog))->forTask($this->rootPath, $task->value);
+            $note = match (true) {
+                $stages === null => $catalog->text('Reviewer results are unavailable: the execution plan and state of this Run do not match.'),
+                $state !== null && !ReviewResultSummary::isHistoryOfCurrentRevision($this->rootPath, $task->value, $state->runId) => $catalog->text('The Run of this Contract revision has no execution history yet.'),
+                default => null,
+            };
+        } catch (Throwable $exception) {
+            $stages = [];
+            $diagram = null;
+            $note = sprintf($catalog->text('The Run history could not be read: %s'), $exception->getMessage());
+        }
+        $html = HumanReviewHtmlRenderer::fromPackageResources($catalog)->render($report, $findings, $diff, $stages ?? [], $diagram, $note);
         $this->assertReviewIdentityUnchanged($task->value, $review);
 
         return [$html, $diff];

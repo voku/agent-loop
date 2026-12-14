@@ -1,7 +1,35 @@
 ## [Unreleased]
 
+### Added
+
+- `enter`, `finish`, `workflow plan`, `workflow status <task-id>` and `pipeline status` show a pending human decision as a short brief. agent-loop builds it from the decision card as `human_decision.brief` (`language`, `translate_to`, `width`, `lines`).
+  - Content, in order: the question, the goal, the scope, validation, what is blocked, what is unknown, what an approval authorizes, and each choice with its whole effect. A human-answered interview question prints with its answer.
+  - Layout: rows are at most 92 terminal columns wide, measured by display width. A value the Contract stores whole (a path, a command) prints as stored, and a line break in it shows as `\n`. Planner text cannot start a row of its own or send escape sequences to the terminal. The cards the brief is built from keep this case shown as `\u001b`.
+  - Nothing an answer authorizes is cut. Identifiers, the default policy, the Contract attribution text and exact repeats stay in the full card.
+  - Text output prints the brief, then each choice's command once. `enter`, `finish` and `workflow plan` take `--details` for the previous full output after the brief. A first-revision Contract approval in `enter` is now 29 rows instead of 91 (German 32; with `--details`, 111).
+  - JSON and TOON keep every earlier key and are the same with or without `--details`. `human_decision.card` changes in two effects: the default Approve effect is shorter, and the task-validity "Give the task up" effect drops its follow-up commands, which stay in `why_now.changes` and `next_action`.
+- `workflow status <task-id>` shows the pending decision, and its JSON and TOON carry `human_decision` or `human_decision_error`. `workflow status --all` prints each decision's question and points to `workflow status <task-id>`. Its JSON carries the brief.
+- While a review acknowledgement is pending, `finish` adds `review_presentation.summary`: what each review stage of the Run recorded, as `lines` and typed data (`acknowledgement`, `audit_status`, `review_stages`, `validation`, `changed_files`).
+  - `acknowledgement` is `agent_work`, `human_decision_pending`, `next_step_first`, `recorded` or `not_recorded`. It is `not_recorded` for a retired Run.
+  - `review_stages` is empty when the Run of the current Contract revision has no history yet, and `null` when its execution plan and state do not match.
+  - Reviewer summaries are cut after four rows and observations after two, with at most five observations per stage. The data keeps them whole.
+  - The text prints the block as agent work ("No decision needed"), after any pending decision. The closing `finish` prints the block in text only; its JSON has no `review_presentation`.
+- The human review page (`workflow review`) gains a "Reviewer results" section for the Run of the current Contract revision. It is labelled as Run history outside the acknowledged digest. Long tokens wrap, and control and bidirectional characters are removed. With an unreadable execution state, the page still renders its audit sections and says the Run history could not be read. Before, the whole page failed.
+- The review page draws a Mermaid sequence diagram of the Run, derived from the frozen execution plan and the execution history. Each stage is a column in plan order, each accepted result an arrow, and a note marks where the Run stands. The diagram is left out above 120 results and when the history cannot be read.
+
 ### Changed
 
+- This revises the presentation requirement of #1185, which put the whole decision card in front of the developer. Its authority, scope, evidence and decision-quality requirements are unchanged: every choice, the exact revision and every command remain in the card, in `--details` and in JSON.
+- New host guidance in the managed router block, the `agent-loop-workflow`, `agent-loop-review-close`, `agent-loop-task-start` and `agent-loop-discipline` skills, and `docs/workflow/humans.md`:
+  - Relay `human_decision.brief.lines` and `review_presentation.summary.lines` unchanged in one block.
+  - Add one advice line of the host's own that names its evidence or says `none`.
+  - Run the developer's answer from the result that was shown.
+  - End later messages with the question of each open decision instead of the whole card.
+  - A review acknowledgement or Learning disposition returned as `command_template` is agent work, recorded under the agent's own name.
+  - Run `init sync-instructions` to refresh the managed block. A project that keeps copies of the managed skills, such as voku/agent-ui, needs `init sync-skills`.
+- A regional language tag such as `de-DE` uses the shipped catalog and no longer reports a translation gap.
+- `workflow status --all --format=json` `note` has new wording.
+- The text of `enter`, `finish` and `quick` strips control and escape sequences from the Context block, and shows a line break inside a row as `\n`.
 - With a non-English language resolved, the text output of `workflow report <task-id>` and `workflow history <task-id>` reads in that language, with German shipped: report line labels and detail words (`Workflow report`, `Session … total … active`, `approved by`, `Changed files`, `Validation evidence`, `via`, `exit`, `executed`, `reused, not executed`, `Verification receipt`, `outcome draft`, `Learning … finding(s)`, `Accepted risk`, `recorded at`, `none` and `missing`), and history's heading, note and field labels, which until now stayed English in text. The human review page's "N findings visible" counter reads in that language too, as rendered and after `review.js` filters; `review.js` itself is unchanged and a translated page swaps in its words. Status tokens, ids, commands, paths, times, recorded values, Recall's review findings and the carried-approval phrase stay English. English output and every JSON output are byte-identical (slice L4 of #1699).
 
 ## [0.21.41] - 2026-12-14

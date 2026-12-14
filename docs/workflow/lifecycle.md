@@ -154,6 +154,14 @@ judgment, Recall outcome logging, local commits and closeout inside the same
 Contract may be delegated to the acting agent. Approval itself does **not**
 allocate the governed Run, Session or Recall output.
 
+While that decision (or any other human decision) is pending, the text output of
+`enter`, `finish` and `workflow plan` is short: the header rows (command, Run,
+state), the lines of `human_decision.brief`, and each choice's command once
+under `Commands:`. `--details` adds the full decision card, the Contract
+details, the session question and the context after the brief. JSON output is
+the same with and without `--details`. See
+[humans.md](humans.md#presenting-a-human-decision).
+
 `enter` owns deterministic post-approval preparation/reconciliation. It creates
 or reuses the Run-bound Session, prepares the governed Run, compiles current
 Recall through the Recall owner and returns bounded context. Repeated `enter` is
@@ -1005,11 +1013,15 @@ the deterministic blind-spot audit's, so reviewer text is Run history outside
 it. The summary carries:
 
 - `acknowledgement`: `agent_work` (the returned `command_template` is the
-  agent's step), `human_decision_pending` (the front door returned
-  `decision_required`), `recorded` (with `acknowledged_by`) or `not_recorded`.
+  acknowledgement, the agent's step), `human_decision_pending` (the front door
+  returned `decision_required`), `next_step_first` (another step comes before
+  the acknowledgement), `recorded` (with `acknowledged_by`) or `not_recorded`.
+- `audit_status`: the status of the deterministic blind-spot report.
 - `review_stages`: every review stage of the execution plan with its latest
   accepted result (`attempt`, `outcome`, `summary`, and whether it judged the
-  accepted candidate). A stage without a result has `outcome: null`.
+  accepted candidate). A stage without a result has `outcome: null`. The list
+  is empty when the Run of the current Contract revision has no execution
+  history, and `null` when its execution plan and state do not match.
   `observations` holds those of every passing attempt of that stage, each with
   its attempt: a later review runs in a fresh context, so it does not clear an
   earlier observation.
@@ -1018,14 +1030,18 @@ it. The summary carries:
   without a result for this Contract revision is `not_run`, never passed.
 - `changed_files`: how many files changed against the Contract base, and which
   of them lie outside the Contract scope.
-- `lines`: the same as a text block in `language`, at most `width` characters
-  per row. Reviewer summaries and observations are model-written. The block
-  labels them as stage output that agent-loop did not verify, and cuts a summary
-  after four rows and an observation after two, marked `… (+N characters)`. The
-  data and the review page keep them whole.
+- `lines`: the same as a text block in `language`, at most `width` terminal
+  columns per row; a command, a path or a word longer than a row is continued
+  on the next one. Reviewer summaries and observations are model-written. The
+  block labels them as stage output that agent-loop did not verify, cuts a
+  summary after four rows and an observation after two, marked
+  `… (+N characters)`, and lists at most five observations per stage. The data
+  and the review page keep them whole.
 
 `finish` in text mode prints the lines while the acknowledgement is pending and
-once more when it closes the Run. The review page shows the same results under
+once more when it closes the Run; while a human decision is pending they print
+after the decision's brief and commands. The JSON of the closing `finish`
+carries no `review_presentation`. The review page shows the same results under
 "Reviewer results", before the audit findings, and says there that they are
 outside the acknowledged digest. If the summary cannot be built, `summary` is
 `null` and `summary_error` names the reason; text mode prints that reason in
@@ -1077,6 +1093,11 @@ vendor/bin/agent-loop workflow report <task-id> --format=json
 vendor/bin/agent-loop verify --task-id=<task-id>
 ```
 
+While a human decision is pending, `workflow status <task-id>` carries it as
+`human_decision` (subject, card and brief, as `enter` and `finish` project it)
+and its text view prints the brief; when the decision cannot be read,
+`human_decision_error` names the reason. The command changes nothing.
+
 They are not a second mandatory happy path beside `enter -> host work -> finish`.
 Derived snapshots may provide drift/diagnostic evidence but cannot override fresh
 owner authority.
@@ -1093,9 +1114,9 @@ group, from the same policy that `workflow status <task-id>` reports:
 
 - `human_decision`: `next_action_kind` is `decision_required`; the entry carries
   the owner's whole `human_decision`: subject, card and brief. Before asking a
-  human, relay that task's `human_decision.brief`; this list is not enough to ask
-  from. The text view prints the decision's question and points to
-  `enter <task-id> --format=json` for the brief.
+  human, relay that task's `human_decision.brief`. The text view prints only the
+  decision's question, which is not enough to ask from, and points to
+  `workflow status <task-id>` for the brief.
 - `runnable_or_repairable`: state `incomplete`, `experiment` or `ready_to_close`.
 - `blocked`: state `blocked`.
 - `completed`: state `complete` or `retired`.

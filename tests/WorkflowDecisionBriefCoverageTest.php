@@ -100,7 +100,8 @@ final class WorkflowDecisionBriefCoverageTest extends TestCase
         'subject.workspace.prepare' => self::SHOWN,
         'subject.workspace_error' => self::SHOWN,
         'subject.surfaces' => self::SHOWN,
-        // Counted by status. An answer binds only where the Contract states it, and the Contract is shown whole.
+        // Counted by status, and each answer a human gave with its question. An answer binds only where the Contract
+        // states it, and nothing checks that it does.
         'subject.developer_interview.questions' => self::SHOWN_DERIVED,
         'subject.developer_interview.round_waiver' => self::SHOWN_DERIVED,
         'subject.developer_interview.unreadable' => self::SHOWN,
@@ -131,6 +132,25 @@ final class WorkflowDecisionBriefCoverageTest extends TestCase
         'proposed_outcomes.previous_contract_declaration' => self::REPEAT,
         'proposed_outcomes.criteria_unchanged_since_previous_revision' => self::REPEAT,
         'proposed_outcomes.owner_note_review' => self::HOST,
+    ];
+
+    /** What every Contract approval states as Unknown; the brief says the three in one line. */
+    private const array STANDING_UNKNOWN = [
+        'What led to this revision (the owner records no lifecycle trigger for a plan).',
+        'Change motivation: no separately recorded rationale; the goal is a proposal, not proof of its cause.',
+        'Current behavior: no independently recorded baseline observation; behavior anchors are Contract declarations.',
+    ];
+
+    /** The keys of the records a classified field holds, nested keys as a.b. */
+    private const array RECORDS = [
+        // Self-asserted names; the host compares them with the Contract before it asks.
+        'subject.owner_attributions' => ['revision', 'source', 'status', 'value'],
+        // The brief counts the questions by status and prints each answer a human gave, with its question.
+        'subject.developer_interview.questions' => ['answer', 'answer.at', 'answer.by', 'answer.on_revision', 'answer.text', 'asked_at', 'asked_by', 'asked_by_role', 'asked_on_revision', 'evidence', 'id', 'question', 'status', 'waiver', 'waiver.at', 'waiver.by', 'waiver.on_revision', 'waiver.reason', 'why'],
+        'subject.developer_interview.round_waiver' => ['at', 'by', 'on_revision', 'reason'],
+        'subject.validation_guidance.findings' => ['code', 'command', 'entry', 'executable'],
+        'proposed_outcomes.previous_contract_declaration' => ['acceptance_criteria', 'behavior_anchors', 'recorded_as_approved', 'revision'],
+        'proposed_outcomes.owner_note_review' => ['conflict_detection', 'guidance', 'state'],
     ];
 
     private string $root;
@@ -184,6 +204,59 @@ final class WorkflowDecisionBriefCoverageTest extends TestCase
         self::assertSame([], array_values(array_diff(array_keys(self::FIELDS), array_keys($seen))), 'classified fields no fixture card holds');
     }
 
+    /**
+     * A classified field is not read further, so a new key inside one that holds records would pass unseen. Their
+     * keys are pinned here: a new one fails until the brief shows it or its field's class still holds for it.
+     */
+    public function testTheKeysOfEveryClassifiedRecordArePinned(): void
+    {
+        $keys = [];
+        foreach ($this->decisions() as $decision) {
+            foreach (array_keys(self::RECORDS) as $path) {
+                $value = $decision['card'];
+                foreach (explode('.', $path) as $segment) {
+                    $value = is_array($value) ? $value[$segment] ?? null : null;
+                }
+                foreach (is_array($value) ? (array_is_list($value) ? $value : [$value]) : [] as $record) {
+                    $keys[$path] = [...$keys[$path] ?? [], ...self::keys($record)];
+                }
+            }
+        }
+        $keys = array_map(static function (array $found): array {
+            $found = array_values(array_unique($found));
+            sort($found);
+
+            return $found;
+        }, $keys);
+
+        $pinned = self::RECORDS;
+        ksort($pinned);
+        ksort($keys);
+        self::assertSame($pinned, $keys, 'a new key in a classified record: show it in WorkflowDecisionBrief or check that the class of its field in FIELDS holds for it');
+    }
+
+    /**
+     * Without this, one wrong entry in the factory's standing list would drop a decision-specific Unknown entry
+     * from the brief unseen: the brief folds what the factory marks as standing.
+     */
+    public function testOnlyTheThreeStandingApprovalUnknownsAndTheTranslationNoticeAreFolded(): void
+    {
+        $checked = 0;
+        $decisions = $this->decisions();
+        foreach ($decisions as $name => $decision) {
+            $brief = (string) preg_replace('/\n +/', ' ', implode("\n", $decision['brief']['lines']));
+            foreach ($decision['card']['unknown'] as $entry) {
+                if (in_array($entry, self::STANDING_UNKNOWN, true) || str_starts_with($entry, 'Card text is in ')) {
+                    continue;
+                }
+                self::assertStringContainsString($entry, $brief, $name);
+                ++$checked;
+            }
+        }
+        self::assertGreaterThanOrEqual(3, $checked, 'the fixtures hold an interview notice, an untrusted stage message and an untyped gate');
+        self::assertStringContainsString('Interview answers in this Contract: nothing checks', implode("\n", $decisions['approval: configured project']['card']['unknown']));
+    }
+
     public function testEveryPolicyAProjectChangedAndEveryWarningPrintsInTheApprovalBrief(): void
     {
         $decisions = $this->decisions();
@@ -198,9 +271,21 @@ final class WorkflowDecisionBriefCoverageTest extends TestCase
             'enter runs there once: composer install --no-interaction',
             'Remote acceptance (verify takes a passed run of .github/workflows/ci.yml, events: pull_request, push, on exactly this candidate instead of running the commands locally): - composer ci covered by: - tests: Run tests',
             'Base commit: ' . substr($subject['base_commit'], 0, 12) . ' (HEAD is ' . substr($subject['head_commit'], 0, 12) . '; exported validation starts from the base commit)',
-            'Developer interview: 1 answered, 1 waived, 0 open',
+            // The answer a human gave prints; the waived question is counted only.
+            'Developer interview: 1 answered, 1 waived, 0 open q1: Lowercase or as typed? answer by lars: Lowercase.',
         ], self::between($decisions['approval: configured project']['brief'], 'Validation: composer ci', 'Blocked: '));
         self::assertNotSame($subject['base_commit'], $subject['head_commit']);
+
+        $subject = $decisions['approval: waived interview round']['card']['subject'];
+        self::assertSame([
+            'May join later without a new approval: **/*.php',
+            'Out of scope: none stated',
+            'Acceptance criteria: none stated',
+            'Validation: php -l src/Foo.php',
+            'Developer interview: 0 answered, 0 waived, 0 open; round waived by lars: docs/foo.md settles every rule.',
+            'Warning: ' . $subject['focused_test_paths']['warnings'][0],
+        ], self::between($decisions['approval: waived interview round']['brief'], 'May change: src/Foo.php', 'Blocked: '));
+        self::assertCount(1, $subject['focused_test_paths']['warnings']);
 
         $subject = $decisions['approval: unusable configuration']['card']['subject'];
         self::assertSame([
@@ -272,6 +357,12 @@ final class WorkflowDecisionBriefCoverageTest extends TestCase
         $this->git('add README.md', 'commit -qm later');
         $decisions['approval: configured project'] = $this->enter();
 
+        exec('rm -rf ' . escapeshellarg($this->root) . ' ' . escapeshellarg($this->root . '.agent-loop-runs'));
+        $this->project('{"contract": {"interview": "required", "focused_test_paths": ["**/*.php"]}}');
+        $this->cli(['plan', 'DEMO-1', '--by', 'planner', '--file', 'src/Foo.php', '--goal', 'Add a bar() method to Foo.', '--validation', 'php -l src/Foo.php']);
+        $this->cli(['interview', 'DEMO-1', '--waive', 'all', '--reason', 'docs/foo.md settles every rule.', '--by', 'lars']);
+        $decisions['approval: waived interview round'] = $this->enter();
+
         exec('rm -rf ' . escapeshellarg($this->root));
         $this->project('{"contract": {"workspace": "elsewhere", "validation": {"remote_acceptance": {"provider": "jenkins"}}}, "review": {"reviewers": "all"}}');
         $this->cli(['plan', 'DEMO-1', '--by', 'planner', '--file', 'src/Foo.php', '--goal', 'Add a bar() method to Foo.', '--validation', 'vendor/bin/phpunit']);
@@ -288,6 +379,23 @@ final class WorkflowDecisionBriefCoverageTest extends TestCase
         }
 
         return $decisions;
+    }
+
+    /**
+     * @param array<array-key, mixed> $record
+     * @return list<string>
+     */
+    private static function keys(array $record, string $prefix = ''): array
+    {
+        $keys = [];
+        foreach ($record as $key => $value) {
+            $keys[] = $prefix . $key;
+            if (is_array($value) && !array_is_list($value)) {
+                array_push($keys, ...self::keys($value, $prefix . $key . '.'));
+            }
+        }
+
+        return $keys;
     }
 
     /**

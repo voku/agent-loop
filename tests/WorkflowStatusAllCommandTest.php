@@ -155,7 +155,7 @@ final class WorkflowStatusAllCommandTest extends TestCase
         self::assertStringContainsString('claim: "agent-b" since 2026-01-01T00:00:00+00:00, no expiry', $text);
         self::assertStringContainsString('Host runtime and workspace: unknown.', $text);
         self::assertStringContainsString(
-            "      Decision: Approve Contract KAN-1 revision 1?\n      ask from the brief: agent-loop enter KAN-1 --format=json (human_decision.brief)\n",
+            "      Decision: Approve Contract KAN-1 revision 1?\n      ask from the brief: agent-loop workflow status KAN-1 (--format=json: human_decision.brief)\n",
             $text,
         );
         self::assertStringNotContainsString('Coordinate KAN-1.', $text, 'The list names the question; the rest of the brief is not repeated per task.');
@@ -172,7 +172,7 @@ final class WorkflowStatusAllCommandTest extends TestCase
 
         self::assertSame(['Decision: Approve Contract', '  ' . $taskId . ' revision 1?'], array_slice($lines, 0, 2));
         self::assertStringContainsString(
-            "      Decision: Approve Contract\n        " . $taskId . " revision 1?\n      ask from the brief: agent-loop enter " . $taskId . ' --format=json',
+            "      Decision: Approve Contract\n        " . $taskId . " revision 1?\n      ask from the brief: agent-loop workflow status " . $taskId . ' (--format=json',
             $text,
         );
     }

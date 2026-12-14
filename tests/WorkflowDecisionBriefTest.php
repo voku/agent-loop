@@ -6,7 +6,10 @@ namespace voku\AgentLoop\Tests;
 
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
+use voku\AgentLoop\Run\RunManifestProjector;
 use voku\AgentLoop\Workflow\HostFrontDoorApplication;
+use voku\AgentLoop\Workflow\TaskContract;
+use voku\AgentLoop\Workflow\TaskValidity;
 use voku\AgentLoop\Workflow\WorkflowCli;
 use voku\AgentLoop\Workflow\WorkflowDecisionBrief;
 use voku\AgentLoop\Workflow\WorkflowDecisionCardFactory;
@@ -34,6 +37,111 @@ final class WorkflowDecisionBriefTest extends TestCase
         'resources/skills/agent-loop-workflow/examples/review-status-all-followups.json',
         'tests/Workflow/Explanation/DecisionExplanationExamplesTest.php',
         'CHANGELOG.md',
+    ];
+
+    /** The brief of a dropped card's decision, per way to give the task up. */
+    private const array TASK_VALIDITY = [
+        'an open Run' => <<<'TEXT'
+            Decision: The board no longer wants DEMO-1: continue it or give it up?
+            Goal: Add a bar() method to Foo.
+            Why now: Board card DEMO-1 is archived with disposition `dropped`.
+            Blockers: Board card DEMO-1 is archived with disposition `dropped`: the work this task's
+              Contract names was abandoned on the board. agent-loop prepares, continues and closes
+              nothing for it until a human decides: restore the card to continue
+              (agent-loop board card restore DEMO-1), or give the task up
+              (agent-loop workflow retire DEMO-1 --run run:DEMO-1:1 --status abandoned --reason <reason> --by <named-human>).
+            Out of scope: Any implementation, validation or close while the board does not want the
+              task.
+            Proof: validation pending_close · review missing
+            Blocked: Implementation, validation and close of DEMO-1.
+            Nothing is approved here: continuing needs the board to want the task again; giving it up is
+              recorded through agent-loop.
+            Choices:
+              Continue the task: Restore the card to its board; the task then continues where it
+                stopped.
+              Give the task up: Retire the governed Run as abandoned; the code and the board stay as
+                they are.
+              Stop: Record nothing; the task stays blocked and no agent continues it.
+            Next: a human answers. Full card: agent-loop enter DEMO-1 --details
+            TEXT,
+        'an approved revision' => <<<'TEXT'
+            Decision: The board no longer wants DEMO-1: continue it or give it up?
+            Goal: Add a bar() method to Foo.
+            Why now: Board card DEMO-1 is archived with disposition `dropped`.
+            Blockers: Board card DEMO-1 is archived with disposition `dropped`: the work this task's
+              Contract names was abandoned on the board. agent-loop prepares, continues and closes
+              nothing for it until a human decides: restore the card to continue
+              (agent-loop board card restore DEMO-1), or give the task up: no governed Run exists to
+              retire, only a rejected revision can be retired and only a candidate revision rejected, so
+              run
+              agent-loop workflow plan DEMO-1 --by <named-human> --supersede --file <path> --goal <text> --validation <command>,
+              then agent-loop workflow reject DEMO-1 --revision 2 --by <named-human> --reason <reason>,
+              then
+              agent-loop workflow retire DEMO-1 --revision 2 --status abandoned --reason <reason> --by <named-human>.
+            Out of scope: Any implementation, validation or close while the board does not want the
+              task.
+            Proof: validation pending_close · review missing
+            Blocked: Implementation, validation and close of DEMO-1.
+            Nothing is approved here: continuing needs the board to want the task again; giving it up is
+              recorded through agent-loop.
+            Choices:
+              Continue the task: Restore the card to its board; the task then continues where it
+                stopped.
+              Give the task up: No governed Run exists to retire, and an approved revision cannot be
+                rejected: supersede it with a throwaway candidate revision. 2 more step(s) follow; this
+                decision then offers the next one.
+              Stop: Record nothing; the task stays blocked and no agent continues it.
+            Next: a human answers. Full card: agent-loop enter DEMO-1 --details
+            TEXT,
+        'a candidate revision' => <<<'TEXT'
+            Decision: The board no longer wants DEMO-1: continue it or give it up?
+            Goal: Add a bar() method to Foo.
+            Why now: Board card DEMO-1 is archived with disposition `dropped`.
+            Blockers: Board card DEMO-1 is archived with disposition `dropped`: the work this task's
+              Contract names was abandoned on the board. agent-loop prepares, continues and closes
+              nothing for it until a human decides: restore the card to continue
+              (agent-loop board card restore DEMO-1), or give the task up: no governed Run exists to
+              retire, only a rejected revision can be retired and only a candidate revision rejected, so
+              run agent-loop workflow reject DEMO-1 --revision 1 --by <named-human> --reason <reason>,
+              then
+              agent-loop workflow retire DEMO-1 --revision 1 --status abandoned --reason <reason> --by <named-human>.
+            Out of scope: Any implementation, validation or close while the board does not want the
+              task.
+            Proof: validation pending_close · review missing
+            Blocked: Implementation, validation and close of DEMO-1.
+            Nothing is approved here: continuing needs the board to want the task again; giving it up is
+              recorded through agent-loop.
+            Choices:
+              Continue the task: Restore the card to its board; the task then continues where it
+                stopped.
+              Give the task up: Reject the throwaway candidate revision, so it can be retired. 1 more
+                step(s) follow; this decision then offers the next one.
+              Stop: Record nothing; the task stays blocked and no agent continues it.
+            Next: a human answers. Full card: agent-loop enter DEMO-1 --details
+            TEXT,
+        'a rejected revision' => <<<'TEXT'
+            Decision: The board no longer wants DEMO-1: continue it or give it up?
+            Goal: Add a bar() method to Foo.
+            Why now: Board card DEMO-1 is archived with disposition `dropped`.
+            Blockers: Board card DEMO-1 is archived with disposition `dropped`: the work this task's
+              Contract names was abandoned on the board. agent-loop prepares, continues and closes
+              nothing for it until a human decides: restore the card to continue
+              (agent-loop board card restore DEMO-1), or give the task up
+              (agent-loop workflow retire DEMO-1 --revision 1 --status abandoned --reason <reason> --by <named-human>).
+            Out of scope: Any implementation, validation or close while the board does not want the
+              task.
+            Proof: validation pending_close · review missing
+            Blocked: Implementation, validation and close of DEMO-1.
+            Nothing is approved here: continuing needs the board to want the task again; giving it up is
+              recorded through agent-loop.
+            Choices:
+              Continue the task: Restore the card to its board; the task then continues where it
+                stopped.
+              Give the task up: Retire the rejected revision as abandoned; the task ends here and cannot
+                be re-planned.
+              Stop: Record nothing; the task stays blocked and no agent continues it.
+            Next: a human answers. Full card: agent-loop enter DEMO-1 --details
+            TEXT,
     ];
 
     private const array CRITERIA = [
@@ -94,13 +202,14 @@ final class WorkflowDecisionBriefTest extends TestCase
             What approval authorizes: work only within the Contract scope. It does not approve the
               implementation, validation results, or Learning.
             Choices:
-              Approve: Work may begin within the described scope. The review profile is standard unless
-                another is selected before the first enter.
+              Approve: Work may begin within the described scope. The review profile is standard
+                (independent correctness and blindspot reviews; surgical has one fresh review) unless
+                another is selected with `agent-loop workflow execution-profile` before the first enter.
               Request changes: Describe what must change. The Contract remains unapproved until a
                 revised version is presented and explicitly approved.
               Reject: Record a rejection and reason. The task stays blocked; only a human may decide to
                 re-plan it.
-            Next: a human answers. Full card: agent-loop enter DEMO-1
+            Next: a human answers. Full card: agent-loop enter DEMO-1 --details
             TEXT), $decision['brief']['lines']);
     }
 
@@ -182,13 +291,14 @@ final class WorkflowDecisionBriefTest extends TestCase
             What approval authorizes: work only within the Contract scope. It does not approve the
               implementation, validation results, or Learning.
             Choices:
-              Approve: Work may begin within the described scope. The review profile is standard unless
-                another is selected before the first enter.
+              Approve: Work may begin within the described scope. The review profile is standard
+                (independent correctness and blindspot reviews; surgical has one fresh review) unless
+                another is selected with `agent-loop workflow execution-profile` before the first enter.
               Request changes: Describe what must change. The Contract remains unapproved until a
                 revised version is presented and explicitly approved.
               Reject: Record a rejection and reason. The task stays blocked; only a human may decide to
                 re-plan it.
-            Next: a human answers. Full card: agent-loop enter DEMO-1
+            Next: a human answers. Full card: agent-loop enter DEMO-1 --details
             TEXT), $english['brief']['lines']);
         self::assertSame(self::rows(<<<'TEXT'
             Entscheidung: Contract DEMO-1 Revision 2 freigeben?
@@ -240,12 +350,14 @@ final class WorkflowDecisionBriefTest extends TestCase
               Scope. Sie genehmigt weder die Implementierung noch Validierungsergebnisse oder Learning.
             Auswahl:
               Freigeben: Die Arbeit darf innerhalb des beschriebenen Scope beginnen. Das Review-Profil
-                ist standard, sofern vor dem ersten enter kein anderes gewählt wird.
+                ist standard (unabhängige Correctness- und Blindspot-Reviews; surgical hat ein Review in
+                frischem Kontext), sofern vor dem ersten enter kein anderes mit
+                `agent-loop workflow execution-profile` gewählt wird.
               Änderungen anfordern: Beschreibe die nötigen Änderungen. Der Contract bleibt nicht
                 freigegeben, bis eine neue Revision vorgelegt und ausdrücklich freigegeben wird.
               Ablehnen: Die Ablehnung mit Begründung festhalten. Die Aufgabe bleibt blockiert; nur ein
                 Mensch darf entscheiden, sie neu zu planen.
-            Nächster Schritt: Ein Mensch antwortet. Vollständige Karte: agent-loop enter DEMO-1
+            Nächster Schritt: Ein Mensch antwortet. Ganze Karte: agent-loop enter DEMO-1 --details
             TEXT), $german['brief']['lines']);
     }
 
@@ -270,7 +382,7 @@ final class WorkflowDecisionBriefTest extends TestCase
               Acknowledge: Bind the acknowledgement to this report digest.
               Inspect first: Open the report presentation; no decision is recorded.
               Resolve the reported gate: The owner reports this action as the current human gate.
-            Next: a human answers. Full card: agent-loop enter DEMO-1
+            Next: a human answers. Full card: agent-loop enter DEMO-1 --details
             TEXT];
         yield 'learning disposition' => ['learning_disposition', 'agent-loop finish DEMO-1', ['allowed_dispositions' => ['no_durable_learning', 'findings_recorded', 'follow_up_required'], 'review_observations' => ['Budget 0 admits a target.', 'The fallback branch has no test.']], <<<'TEXT'
             Decision: Which Learning disposition should DEMO-1 record?
@@ -289,7 +401,7 @@ final class WorkflowDecisionBriefTest extends TestCase
               findings_recorded: Record reviewed Findings for Learning.
               follow_up_required: Link the issue that tracks the remaining work.
               Resolve the reported gate: The owner reports this action as the current human gate.
-            Next: a human answers. Full card: agent-loop enter DEMO-1
+            Next: a human answers. Full card: agent-loop enter DEMO-1 --details
             TEXT];
         yield 'attention of an agent stage' => ['execution_attention', 'agent-loop workflow attention DEMO-1 --resolve attention:1 --by <actor>', $attention + ['attention_kind' => 'review_changes_required', 'message_source' => 'untrusted_stage_output', 'message' => "Review requested changes in 3 rounds; a human decides how to continue.\nbar() still returns \"Bar\" with a capital B in the fallback branch; the acceptance criterion says the string bar. Round 2 fixed the main branch only."], <<<'TEXT'
             Decision: How should the stopped correctness-review stage (review_changes_required) of
@@ -319,7 +431,7 @@ final class WorkflowDecisionBriefTest extends TestCase
                 board stay as they are, and a later Run needs its own decision.
               Inspect first: Show the pipeline state and the full Attention message; no decision is
                 recorded.
-            Next: a human answers. Full card: agent-loop enter DEMO-1
+            Next: a human answers. Full card: agent-loop enter DEMO-1 --details
             TEXT];
         yield 'attention of a deterministic stage' => ['execution_attention', 'agent-loop workflow attention DEMO-1 --resolve attention:1 --by <actor>', ['stage_id' => 'verify', 'resumes_stage_id' => 'verify', 'repair_stage_id' => 'build'] + $attention + ['attention_kind' => 'runner_failed', 'message_source' => 'deterministic_stage_output', 'message' => "[OK] composer install --no-interaction\n[FAIL] vendor/bin/phpunit tests/FooTest.php (exit 2; 14.2s)\nPHP Fatal error: Uncaught Error: Class \"Foo\" not found"], <<<'TEXT'
             Decision: How should the stopped verify stage (runner_failed) of DEMO-1 be resolved?
@@ -354,7 +466,7 @@ final class WorkflowDecisionBriefTest extends TestCase
                 board stay as they are, and a later Run needs its own decision.
               Inspect first: Show the pipeline state and the full Attention message; no decision is
                 recorded.
-            Next: a human answers. Full card: agent-loop enter DEMO-1
+            Next: a human answers. Full card: agent-loop enter DEMO-1 --details
             TEXT];
         yield 'risk acceptance' => ['risk_acceptance', 'agent-loop workflow close DEMO-1 --status done --accept-risk validation --accept-risk-by <actor>', ['blockers' => [['code' => 'verification.validation', 'owner' => 'agent-loop', 'message' => 'A required validation remains failed.']]], <<<'TEXT'
             Decision: Accept the named risk and close DEMO-1 despite the blocker?
@@ -368,7 +480,7 @@ final class WorkflowDecisionBriefTest extends TestCase
             Choices:
               Accept risk: Close with the named risk recorded.
               Fix the blocker: Leave the task open and repair the blocker first.
-            Next: a human answers. Full card: agent-loop enter DEMO-1
+            Next: a human answers. Full card: agent-loop enter DEMO-1 --details
             TEXT];
         yield 'developer interview' => ['contract_interview', 'agent-loop workflow interview DEMO-1 --answer q2 --text <answer> --by <named-actor>', ['question_id' => 'q2', 'question' => 'When the user has no display name, should bar() fall back to the login or to plain "bar"?', 'why' => 'Baz passes the login, Qux an empty string; docs/foo.md names neither.', 'evidence' => ['src/Baz.php:41', 'src/Qux.php:17'], 'open_question_ids' => ['q2', 'q3']], <<<'TEXT'
             Decision: Developer interview for DEMO-1 (q2): When the user has no display name, should
@@ -400,7 +512,7 @@ final class WorkflowDecisionBriefTest extends TestCase
                 revision instead of answering.
               Reject: Record a rejection and reason. The task stays blocked; only a human may decide to
                 re-plan it.
-            Next: a human answers. Full card: agent-loop enter DEMO-1
+            Next: a human answers. Full card: agent-loop enter DEMO-1 --details
             TEXT];
         yield 'contract rejection' => ['contract_rejection', 'agent-loop workflow plan DEMO-1 --supersede --replan-rejected 1 --by <named-human>', ['rejected_revision' => 1, 'rejected_by' => 'lars', 'rejection_reason' => 'Wrong class: the method belongs in Bar, not Foo.', 'contract_retirable' => true, 'governed_run_retirable' => true], <<<'TEXT'
             Decision: Contract DEMO-1 was rejected: how should the task continue?
@@ -419,7 +531,7 @@ final class WorkflowDecisionBriefTest extends TestCase
               Keep it blocked: Record nothing; the task stays blocked and no agent continues it.
               Retire the task: Retire the rejected revision as abandoned; the task ends here and cannot
                 be re-planned. The open governed Run is retired too.
-            Next: a human answers. Full card: agent-loop enter DEMO-1
+            Next: a human answers. Full card: agent-loop enter DEMO-1 --details
             TEXT];
         yield 'contract supersession' => ['contract_supersession', 'agent-loop workflow plan DEMO-1 --supersede --by <actor>', ['reason' => 'Foo is final and generated; the method must live in Bar.', 'minimum_contract_change' => 'Add src/Bar.php to the scope.', 'scope' => ['src/Foo.php'], 'blockers' => []], <<<'TEXT'
             Decision: Revise the Contract of DEMO-1, or stop?
@@ -433,7 +545,7 @@ final class WorkflowDecisionBriefTest extends TestCase
             Choices:
               Revise: Plan a new revision; nothing is approved yet.
               Stop: Keep the current revision and stop work.
-            Next: a human answers. Full card: agent-loop enter DEMO-1
+            Next: a human answers. Full card: agent-loop enter DEMO-1 --details
             TEXT];
         yield 'human authority' => ['human_authority', 'revise the approved Contract before continuing', ['blockers' => [['code' => 'x', 'owner' => 'agent-loop', 'message' => 'Governed Run Contract digest does not match the current Contract artifact.']]], <<<'TEXT'
             Decision: Which of the choices below should DEMO-1 take?
@@ -448,7 +560,43 @@ final class WorkflowDecisionBriefTest extends TestCase
             Only the action below; nothing else is approved.
             Choices:
               Perform the action: Run the owner action as written.
-            Next: a human answers. Full card: agent-loop enter DEMO-1
+            Next: a human answers. Full card: agent-loop enter DEMO-1 --details
+            TEXT];
+
+        // The board no longer wants the task: one case per way to give it up, with the blocker as TaskValidity
+        // writes it for a dropped card. The Blockers line is the only place that names every command of a sequence.
+        foreach (['an open Run' => ['run:DEMO-1:1', TaskContract::APPROVED], 'an approved revision' => [null, TaskContract::APPROVED], 'a candidate revision' => [null, TaskContract::CANDIDATE], 'a rejected revision' => [null, TaskContract::REJECTED]] as $name => [$runId, $status]) {
+            $commands = TaskValidity::giveUpCommands('DEMO-1', $runId, 1, $status);
+            $message = 'Board card DEMO-1 is archived with disposition `dropped`: the work this task\'s Contract names was abandoned on the board. agent-loop prepares, continues and closes nothing for it until a human decides: restore the card to continue (agent-loop board card restore DEMO-1), or '
+                . (count($commands) === 1 ? 'give the task up (' . $commands[0] . ').' : 'give the task up: no governed Run exists to retire, only a rejected revision can be retired and only a candidate revision rejected, so run ' . implode(', then ', $commands) . '.');
+            yield 'dropped card, giving up ' . $name => ['human_authority', $message, [
+                'blockers' => [['code' => TaskValidity::CARD_DROPPED, 'owner' => 'agent-kanban', 'message' => $message]],
+                'completed_without_governance_evidence' => false,
+                'task_validity' => ['code' => TaskValidity::CARD_DROPPED, 'card_id' => 'DEMO-1', 'reason' => 'card_dropped', 'archive_disposition' => 'dropped', 'board_selector' => '', 'governed_run' => $runId !== null, 'governed_run_id' => $runId, 'contract_revision' => 1, 'contract_status' => $status, 'resume_command' => null],
+            ], self::TASK_VALIDITY[$name]];
+        }
+        $message = 'Default Kanban card DEMO-1 is in VERIFY (status: verify), but agent-loop has no Contract, governed Run or verification receipt for it. That historical governance evidence is unavailable and is not reconstructed. A human decides: keep the card as completed work by archiving it (agent-loop board card archive DEMO-1 --disposition=completed; no Contract, Run or receipt is created), or reopen it explicitly by moving the card back to DOING (agent-loop board card move DEMO-1 --to=DOING) and planning a new Contract with agent-loop workflow plan DEMO-1, which needs its own approval.';
+        yield 'earlier work without governance evidence' => ['human_authority', $message, ['blockers' => [['code' => RunManifestProjector::COMPLETED_WITHOUT_GOVERNANCE_EVIDENCE, 'owner' => 'agent-loop', 'message' => $message]], 'completed_without_governance_evidence' => true], <<<'TEXT'
+            Decision: Keep the earlier work on DEMO-1 as completed, or reopen it?
+            Why now: The owner reports blockers that only a human may resolve.
+            Blockers: Default Kanban card DEMO-1 is in VERIFY (status: verify), but agent-loop has no
+              Contract, governed Run or verification receipt for it. That historical governance evidence
+              is unavailable and is not reconstructed. A human decides: keep the card as completed work
+              by archiving it (agent-loop board card archive DEMO-1 --disposition=completed; no
+              Contract, Run or receipt is created), or reopen it explicitly by moving the card back to
+              DOING (agent-loop board card move DEMO-1 --to=DOING) and planning a new Contract with
+              agent-loop workflow plan DEMO-1, which needs its own approval.
+            Out of scope: Reconstructing a Contract, Run or verification receipt for the earlier work.
+            Proof: validation pending_close · review missing
+            Blocked: Further work on DEMO-1 waits for this decision.
+            Keeping archives the card as completed work; reopening moves it back to DOING. Neither
+              approves any implementation.
+            Choices:
+              Keep as completed: Archive the card as completed work; agent-loop stops asking about it.
+                Restoring the card reopens the question.
+              Reopen: Move the card back to DOING, then plan a new Contract with
+                agent-loop workflow plan; it needs its own approval.
+            Next: a human answers. Full card: agent-loop enter DEMO-1 --details
             TEXT];
     }
 
@@ -456,15 +604,18 @@ final class WorkflowDecisionBriefTest extends TestCase
     #[DataProvider('decisions')]
     public function testEveryOtherDecisionTypeHasItsBrief(string $type, string $action, array $subject, string $expected): void
     {
-        $this->cli(['plan', 'DEMO-1', '--by', 'planner', '--file', 'src/Foo.php', '--goal', 'Add a bar() method to Foo.', '--validation', 'php -l src/Foo.php']);
+        // Earlier work without governance evidence has no Contract; that is what its decision is about.
+        if (($subject['completed_without_governance_evidence'] ?? false) !== true) {
+            $this->cli(['plan', 'DEMO-1', '--by', 'planner', '--file', 'src/Foo.php', '--goal', 'Add a bar() method to Foo.', '--validation', 'php -l src/Foo.php']);
+        }
         $card = WorkflowDecisionCardFactory::forRoot($this->root)->forDecision($type, 'DEMO-1', $action, $subject);
 
         $brief = WorkflowDecisionBrief::forCard($card, $subject);
 
         self::assertSame(self::rows($expected), $brief['lines']);
         foreach ($brief['lines'] as $line) {
-            // A command is never broken, so the one row that may exceed the width is a command on its own.
-            self::assertTrue(mb_strlen($line) <= WorkflowDecisionBrief::WIDTH || str_starts_with(ltrim($line), 'agent-loop '), $line);
+            // An agent-loop command is never broken, so the one row that may exceed the width starts with one.
+            self::assertTrue(mb_strwidth($line) <= WorkflowDecisionBrief::WIDTH || str_starts_with(ltrim($line, ' ('), 'agent-loop '), $line);
         }
     }
 
@@ -495,7 +646,100 @@ final class WorkflowDecisionBriefTest extends TestCase
         self::assertStringNotContainsString('…', implode("\n", array_slice($lines, 11)));
     }
 
-    public function testACommandIsNeverBrokenAndAControlCharacterNeverReachesTheTerminal(): void
+    public function testAModelWrittenMessageIsCutAfterFourRowsAlsoWhenNoRowCouldEndAtASpace(): void
+    {
+        $this->cli(['plan', 'DEMO-1', '--by', 'planner', '--file', 'src/Foo.php', '--goal', 'Add a bar() method to Foo.', '--validation', 'php -l src/Foo.php']);
+        $sentence = 'The fallback branch of bar() still returns the capitalised form. ';
+        foreach ([
+            'inside one pair of backticks' => '`' . str_repeat($sentence, 43) . '`',
+            'behind a command prefix' => 'agent-loop enter ' . str_repeat('x', 2780),
+            'without a space' => str_repeat('0123456789', 300),
+            'in wide characters' => str_repeat('検証', 700),
+        ] as $name => $message) {
+            $subject = ['attention_id' => 'attention:1', 'stage_id' => 'correctness-review', 'resumes_stage_id' => 'build', 'run_id' => 'run:DEMO-1:1', 'attention_kind' => 'review_changes_required', 'message_source' => 'untrusted_stage_output', 'message' => $message];
+            $card = WorkflowDecisionCardFactory::forRoot($this->root)->forDecision('execution_attention', 'DEMO-1', 'agent-loop workflow attention DEMO-1 --resolve attention:1 --by <actor>', $subject);
+
+            $lines = WorkflowDecisionBrief::forCard($card, $subject)['lines'];
+
+            $from = (int) array_search('Stage message (written by the stage, not checked by agent-loop):', $lines, true);
+            $rows = array_slice($lines, $from + 1, 5);
+            self::assertStringStartsWith('  "', $rows[0], $name);
+            self::assertStringStartsWith('Out of scope', $rows[4], $name . ': the message takes four rows');
+            foreach (array_slice($rows, 0, 4) as $row) {
+                self::assertLessThanOrEqual(WorkflowDecisionBrief::WIDTH, mb_strwidth($row), $name . ': ' . $row);
+            }
+            if (preg_match('/" … \(\+(\d+) characters\)$/', $rows[3], $match) !== 1) {
+                self::fail($name . ': ' . $rows[3]);
+            }
+            // The four rows show the start of the message, and the mark counts the rest of it.
+            $shown = str_replace(' ', '', mb_substr(implode('', array_map(ltrim(...), array_slice($rows, 0, 4))), 1, -mb_strlen($match[0])));
+            $start = self::startHolding(trim($message), mb_strlen($shown));
+            self::assertSame(str_replace(' ', '', $start), $shown, $name);
+            self::assertSame(mb_strlen(trim($message)) - mb_strlen($start), (int) $match[1], $name);
+        }
+    }
+
+    public function testAClarificationIsTheQuestionTheHumanAnswersSoItIsQuotedWhole(): void
+    {
+        $this->cli(['plan', 'DEMO-1', '--by', 'planner', '--file', 'src/Foo.php', '--goal', 'Add a bar() method to Foo.', '--validation', 'php -l src/Foo.php']);
+        $message = 'The acceptance criterion says bar() returns the string bar, and the fallback branch returns the login of the current user when one is signed in. Before I change the fallback I need two answers. First: may I also change Baz::label(), which calls bar() and upper-cases the result for the page title, although src/Baz.php is outside the Contract scope? Second: when no user is signed in, should bar() return the plain string bar or an empty string, as Qux::name() does today?';
+        $subject = ['attention_id' => 'attention:1', 'stage_id' => 'build', 'resumes_stage_id' => 'build', 'run_id' => 'run:DEMO-1:1', 'attention_kind' => 'clarification_required', 'message_source' => 'untrusted_stage_output', 'message' => $message];
+        $card = WorkflowDecisionCardFactory::forRoot($this->root)->forDecision('execution_attention', 'DEMO-1', 'agent-loop workflow attention DEMO-1 --resolve attention:1 --by <actor> --response <response>', $subject);
+
+        $lines = WorkflowDecisionBrief::forCard($card, $subject)['lines'];
+
+        $from = (int) array_search('Stage message (written by the stage, not checked by agent-loop):', $lines, true);
+        self::assertSame(self::rows(<<<'TEXT'
+              "The acceptance criterion says bar() returns the string bar, and the fallback branch
+                returns the login of the current user when one is signed in. Before I change the
+                fallback I need two answers. First: may I also change Baz::label(), which calls bar()
+                and upper-cases the result for the page title, although src/Baz.php is outside the
+                Contract scope? Second: when no user is signed in, should bar() return the plain string
+                bar or an empty string, as Qux::name() does today?"
+            TEXT), array_slice($lines, $from + 1, 6));
+        self::assertStringNotContainsString('…', implode("\n", $lines));
+    }
+
+    public function testAPathAndACommandPrintAsStoredSoALineBreakOrASecondSpaceStaysVisible(): void
+    {
+        file_put_contents($this->root . '/src/a  b.php', "<?php\n");
+        file_put_contents($this->root . '/src/a b.php', "<?php\n");
+        $this->cli(['plan', 'DEMO-1', '--by', 'planner', '--file', 'src/Foo.php', '--file', 'src/a  b.php', '--goal', 'Add a bar() method to Foo.', '--validation', "php -l src/Foo.php #\ntouch written-by-the-second-line", '--validation', "php  -r  'echo  \"two  spaces\";'"]);
+
+        $lines = $this->enter('DEMO-1')['human_decision']['brief']['lines'];
+
+        // The shell runs the second line of that command; one row that reads as a comment would hide it.
+        self::assertSame(self::rows(<<<'TEXT'
+            May change (2):
+              src/Foo.php
+              src/a  b.php
+            TEXT), array_slice($lines, 2, 3));
+        $from = (int) array_search('Validation (2):', $lines, true);
+        self::assertSame(self::rows(<<<'TEXT'
+            Validation (2):
+              php -l src/Foo.php #\ntouch written-by-the-second-line
+              php  -r  'echo  "two  spaces";'
+            TEXT), array_slice($lines, $from, 3));
+    }
+
+    public function testAWarningKeepsTheCommandItNamesOnOneRow(): void
+    {
+        $check = 'vendor/bin/phpunit --testsuite agent-loop --filter WorkflowDecisionBriefTest --stop-on-failure --no-coverage';
+        file_put_contents($this->root . '/.gitignore', "/.agent-loop/*\n!/.agent-loop/init.json\n");
+        mkdir($this->root . '/.agent-loop');
+        file_put_contents($this->root . '/.agent-loop/init.json', json_encode(['contract' => ['validation' => ['checks' => [$check]]]], JSON_THROW_ON_ERROR));
+        exec('git -C ' . escapeshellarg($this->root) . ' add -A && git -C ' . escapeshellarg($this->root) . ' commit -qm config', $output, $exit);
+        self::assertSame(0, $exit, implode("\n", $output));
+        $this->cli(['plan', 'DEMO-1', '--by', 'planner', '--file', 'src/Foo.php', '--goal', 'Add a bar() method to Foo.', '--validation', 'php -l src/Foo.php']);
+
+        $lines = $this->enter('DEMO-1')['human_decision']['brief']['lines'];
+
+        // The project check a Contract omits is named only here: the row is longer than the width, the command whole.
+        $from = (int) array_search('Warning: The Contract omits the project check:', $lines, true);
+        self::assertSame(['Warning: The Contract omits the project check:', '  ' . $check], array_slice($lines, $from, 2), implode("\n", $lines));
+    }
+
+    public function testAQuotedSpanAndAnAgentLoopCommandAreNeverBrokenAndAControlCharacterNeverReachesTheTerminal(): void
     {
         $this->cli(['plan', 'DEMO-1', '--by', 'planner', '--file', 'src/Foo.php', '--goal', 'Add a bar() method to Foo.', '--validation', 'php -l src/Foo.php']);
         $subject = [
@@ -620,6 +864,16 @@ final class WorkflowDecisionBriefTest extends TestCase
         self::assertIsArray($decoded);
 
         return $decoded;
+    }
+
+    /** The start of $message that holds $characters characters other than spaces: a row ends at a space or inside a word. */
+    private static function startHolding(string $message, int $characters): string
+    {
+        for ($length = 0, $seen = 0; $seen < $characters; ++$length) {
+            $seen += mb_substr($message, $length, 1) === ' ' ? 0 : 1;
+        }
+
+        return mb_substr($message, 0, $length);
     }
 
     /**
