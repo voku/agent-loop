@@ -148,6 +148,41 @@ final class CandidateWorkspaceIdentityStateConfigTest extends TestCase
         }
     }
 
+    public function testConfigurationTrackedOnlyInTheIndexJoinsTheCandidateAndItsUntrackedSiblingStaysOut(): void
+    {
+        // Real Git, no stubs: init.json is not at the base, only force-added to the index of an ignored state root;
+        // githooks.json next to it is never tracked. Both paths are asked about together.
+        $root = sys_get_temp_dir() . '/agent-loop-identity-index-' . bin2hex(random_bytes(6));
+        mkdir($root . '/.agent-loop', 0777, true);
+        file_put_contents($root . '/.gitignore', "/.agent-loop/\n");
+        $git = static function (string ...$arguments) use ($root): string {
+            exec('git -C ' . escapeshellarg($root) . ' ' . implode(' ', array_map('escapeshellarg', $arguments)) . ' 2>&1', $output, $exit);
+            self::assertSame(0, $exit, implode("\n", $output));
+
+            return trim(implode("\n", $output));
+        };
+        try {
+            $git('init', '-q');
+            $git('add', '.gitignore');
+            $git('-c', 'user.name=t', '-c', 'user.email=t@example.org', 'commit', '-q', '-m', 'base');
+            $base = $git('rev-parse', 'HEAD');
+            $baseTree = $git('rev-parse', $base . '^{tree}');
+            file_put_contents($root . '/.agent-loop/init.json', "{\"indexed\": true}\n");
+            file_put_contents($root . '/.agent-loop/githooks.json', "{\"untracked\": true}\n");
+
+            self::assertSame('git-tree-v1:' . $base . ':' . $baseTree, $this->identity->observe($root, $base, self::STATE), 'neither file is tracked yet');
+
+            $git('add', '-f', '.agent-loop/init.json');
+            $candidate = $this->identity->observe($root, $base, self::STATE);
+            $tree = substr($candidate, strlen('git-tree-v1:' . $base . ':'));
+            self::assertSame(".agent-loop/init.json\n.gitignore", $git('ls-tree', '-r', '--name-only', $tree));
+            self::assertSame("{\"indexed\": true}", $git('cat-file', 'blob', $tree . ':.agent-loop/init.json'));
+            self::assertSame($candidate, $this->identity->observe($root, $base, self::STATE, ['.agent-loop']), 'a scope over the state root binds the same change');
+        } finally {
+            exec('rm -rf ' . escapeshellarg($root));
+        }
+    }
+
     private function expectMismatch(callable $check): void
     {
         try {
