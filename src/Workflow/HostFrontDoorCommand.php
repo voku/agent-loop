@@ -23,6 +23,8 @@ use voku\AgentLoop\GitWorkTree;
 use voku\AgentLoop\Init\InitContractSettings;
 use voku\AgentLoop\Init\RepositorySetupService;
 use voku\AgentLoop\PathResolver;
+use voku\AgentLoop\Presentation\MessageCatalog;
+use voku\AgentLoop\Presentation\TerminalText;
 use voku\AgentLoop\ProjectLayout;
 use voku\AgentLoop\Run\RunCommandInvocation;
 use voku\AgentLoop\Run\ClosedRunRecord;
@@ -55,6 +57,8 @@ use voku\AgentSession\ValidationStatus;
  */
 final readonly class HostFrontDoorCommand
 {
+    private const string DETAILS_HELP = "--details: while a human decision is pending, the text output is the decision brief and each choice's command; --details adds the full decision card and the context. JSON output is the same with and without it.\n";
+
     private string $rootPath;
 
     private ?Closure $recallCompiler;
@@ -311,8 +315,9 @@ final readonly class HostFrontDoorCommand
     private function enter(array $args, bool $showDecisionPresentation): int
     {
         if ($this->helpRequested($args)) {
-            echo "Usage: agent-loop enter <task-id> [--visual] [--request TEXT] [--target SYMBOL ...] [--format text|json] [--max-lines N] [--max-bytes N]\n";
+            echo "Usage: agent-loop enter <task-id> [--details] [--visual] [--request TEXT] [--target SYMBOL ...] [--format text|json] [--max-lines N] [--max-bytes N]\n";
             echo "Prepare deterministic post-approval workflow state and project bounded context before host mutation.\n";
+            echo self::DETAILS_HELP;
             echo "On the initial PLAN path, --request may project existing current Map/Search evidence; it never builds indexes or chooses scope.\n";
             echo "--visual writes a local offline HTML snapshot when a human decision is pending. JSON exposes decision_visual.path.\n";
             echo "--target (Class, Class::method, Class::\$property or function; repeatable) lists files that structurally reference it in the current Map; evidence only, never scope.\n";
@@ -459,12 +464,18 @@ final readonly class HostFrontDoorCommand
         } else {
             // The labels follow the resolved language; values, tokens and the agent-facing lines stay English.
             $catalog = WorkflowPresentationLanguage::resolve($this->rootPath)->catalog();
+            // While a human decision is pending the text is its brief; --details gives the full output.
+            $short = $policy->nextActionKind === RunPolicyEvaluation::KIND_DECISION_REQUIRED && !OptionTokens::hasFlag($tokens, 'details');
             echo 'agent-loop enter ' . $taskId->value . "\n";
             echo $catalog->text('Run: ') . $manifest->runId . "\n";
-            echo $catalog->text('Mode: ') . $manifest->mode . "\n";
+            if (!$short) {
+                echo $catalog->text('Mode: ') . $manifest->mode . "\n";
+            }
             echo $catalog->text('State: ') . $policy->state . "\n";
-            echo $catalog->text('Mutation: ') . ($policy->mutationAllowed ? 'ready' : 'not_ready') . "\n";
-            if ($boundWorkspace !== null) {
+            if (!$short) {
+                echo $catalog->text('Mutation: ') . ($policy->mutationAllowed ? 'ready' : 'not_ready') . "\n";
+            }
+            if ($boundWorkspace !== null && !$short) {
                 echo $catalog->text('Workspace: ') . $boundWorkspace . " (this Run's own worktree: make every edit and run the project's commands there; run agent-loop itself from this checkout)\n";
             }
             $continuation = $preparationResult?->transition === WorkflowRunPreparationResult::CONTINUED
@@ -481,7 +492,7 @@ final readonly class HostFrontDoorCommand
                     isset($continuation['approval']['approval_policy']) ? ' under the delegated policy' : '',
                 );
             }
-            $this->printHumanDecision($taskId->value, $policy, $showDecisionPresentation);
+            $briefShown = $this->printHumanDecision($taskId->value, $policy, $showDecisionPresentation, !$short);
             if ($policy->nextActionKind === RunPolicyEvaluation::KIND_DECISION_REQUIRED && OptionTokens::hasFlag($tokens, 'visual')) {
                 // Optional presentation failure must never replace the policy exit code or canonical action.
                 (new WorkflowExplainCommand($this->rootPath))->run([$taskId->value, '--card']);
@@ -489,9 +500,13 @@ final readonly class HostFrontDoorCommand
             if ($learningPrecedents !== null) {
                 echo (new WorkflowLearningPrecedentProjector($this->rootPath))->renderText($learningPrecedents);
             }
-            echo ($policy->nextActionKind === RunPolicyEvaluation::KIND_HOST_WORK ? $catalog->text('Next (your change): ') : $catalog->text('Next: '))
-                . $policy->nextAction . "\n";
-            if ($context['interaction']['question'] !== null) {
+            // The brief ends with its own Next line and the commands follow it: the action is not printed twice.
+            if (!$short || !$briefShown) {
+                echo ($policy->nextActionKind === RunPolicyEvaluation::KIND_HOST_WORK ? $catalog->text('Next (your change): ') : $catalog->text('Next: '))
+                    . $policy->nextAction . "\n";
+            }
+            // The session question waits until the pending decision is answered; the JSON keeps it.
+            if ($context['interaction']['question'] !== null && !$short) {
                 echo WorkflowContextCommand::questionLine($context['interaction']['question']) . "\n";
             }
             if ($discovery !== null) {
@@ -530,8 +545,10 @@ final readonly class HostFrontDoorCommand
             if ($manifest->disagreements !== []) {
                 echo $catalog->text('Disagreements: ') . count($manifest->disagreements) . "\n";
             }
-            echo "\nContext:\n";
-            echo implode("\n", $context['lines']) . "\n";
+            if (!$short) {
+                echo "\nContext:\n";
+                echo self::terminalLines($context['lines']);
+            }
         }
 
         return self::exitCode(
@@ -539,6 +556,23 @@ final readonly class HostFrontDoorCommand
             $preparationFailure !== null,
             $policy->mutationAllowed || in_array($policy->state, ['ready_to_close', 'complete'], true),
         );
+    }
+
+    /**
+     * Context rows carry planner-written text (goal, validation commands):
+     * strip control and escape sequences and show a line break inside a row
+     * as `\n`, so no value can forge a row of its own.
+     *
+     * @param list<string> $lines
+     */
+    private static function terminalLines(array $lines): string
+    {
+        $out = '';
+        foreach ($lines as $line) {
+            $out .= str_replace("\n", '\n', TerminalText::sanitize($line)) . "\n";
+        }
+
+        return $out;
     }
 
     /**
@@ -739,55 +773,58 @@ final readonly class HostFrontDoorCommand
             && ($invocation->arguments[1] ?? null) === 'plan';
     }
 
+    /**
+     * The pending human decision as text: the owner's brief with each choice's command, and with $details the
+     * full card after it. Returns whether the brief was printed, so the caller does not repeat the action.
+     */
     private function printHumanDecision(
         string $taskId,
         RunPolicyEvaluation $policy,
         bool $showDecisionPresentation,
-    ): void {
+        bool $details,
+    ): bool {
         if (!$showDecisionPresentation || $policy->nextActionKind !== RunPolicyEvaluation::KIND_DECISION_REQUIRED) {
-            return;
+            return false;
         }
 
-        // #1479: while the board or the issue no longer wants the task, its decision stays in front of an
-        // approval card, as in the JSON human_decision.
-        $decision = TaskValidity::blocks($policy->blockers)
-            ? null
-            : (new WorkflowHumanDecisionProjector($this->rootPath))->projectContractApprovalPresentation(
-                $taskId,
-                $policy->nextAction,
-                $policy->nextActionKind,
-            );
-        if ($decision === null) {
-            $projection = (new WorkflowHumanDecisionProjector($this->rootPath))->project(
-                $taskId,
-                $policy->nextAction,
-                $policy->nextActionKind,
-                $policy->blockers,
-            );
-            if ($projection !== null) {
-                $card = WorkflowDecisionCardFactory::forRoot($this->rootPath)->forDecision(
-                    (string) $projection['type'],
-                    $taskId,
-                    $policy->nextAction,
-                    is_array($projection['subject'] ?? null) ? $projection['subject'] : [],
-                );
-                echo "\n" . (new WorkflowHumanDecisionTextRenderer($this->rootPath))->renderCard($card);
-            }
-
-            return;
+        // The projection the JSON carries as human_decision: #1479 keeps a task-validity decision in front of
+        // an approval card there, and the text follows it.
+        $projector = new WorkflowHumanDecisionProjector($this->rootPath);
+        $projection = $projector->project($taskId, $policy->nextAction, $policy->nextActionKind, $policy->blockers);
+        if ($projection === null) {
+            return false;
+        }
+        $card = $details && is_array($projection['card'] ?? null);
+        echo "\n" . WorkflowHumanDecisionTextRenderer::renderBrief($projection, !$card);
+        if (!$card) {
+            return true;
         }
 
-        echo "\n" . (new WorkflowHumanDecisionTextRenderer($this->rootPath))->renderContractApproval($decision);
+        $renderer = new WorkflowHumanDecisionTextRenderer($this->rootPath);
+        $approval = $projection['type'] === 'contract_approval'
+            ? $projector->projectContractApprovalPresentation($taskId, $policy->nextAction, $policy->nextActionKind)
+            : null;
+        echo "\n" . ($approval !== null
+            ? $renderer->renderContractApproval($approval)
+            : $renderer->renderCard(WorkflowDecisionCardFactory::forRoot($this->rootPath)->forDecision(
+                (string) $projection['type'],
+                $taskId,
+                $policy->nextAction,
+                is_array($projection['subject'] ?? null) ? $projection['subject'] : [],
+            )));
+
+        return true;
     }
 
     /** @param list<string> $args */
     private function finish(array $args, bool $showDecisionPresentation): int
     {
         if ($this->helpRequested($args)) {
-            echo "Usage: agent-loop finish <task-id> [--format text|json] [--reviewed-report-sha256 SHA --by ACTOR [--recorded-by ACTOR]] [--learning no_durable_learning --by ACTOR] [--learning-reason TEXT] [--finding-observation TEXT --finding-hypothesis TEXT --finding-conclusion TEXT --finding-confidence LEVEL --finding-sensitivity VALUE] [--follow-up-ref REF] [--recall-outcome-draft PATH --by ACTOR --commit COMMIT] [--revalidate] [--workspace <registered worktree>]\n";
+            echo "Usage: agent-loop finish <task-id> [--details] [--format text|json] [--reviewed-report-sha256 SHA --by ACTOR [--recorded-by ACTOR]] [--learning no_durable_learning --by ACTOR] [--learning-reason TEXT] [--finding-observation TEXT --finding-hypothesis TEXT --finding-conclusion TEXT --finding-confidence LEVEL --finding-sensitivity VALUE] [--follow-up-ref REF] [--recall-outcome-draft PATH --by ACTOR --commit COMMIT] [--revalidate] [--workspace <registered worktree>]\n";
             echo "Reconcile deterministic validation/review evidence, bind explicit judgments, create Learning Findings through their owner, and close when canonical policy permits.\n";
             echo "Finding input or --finding implies findings_recorded and --follow-up-ref implies follow_up_required; --learning-reason is optional context, except that no_durable_learning needs it when the reviews recorded observations.\n";
             echo "--revalidate re-runs the Contract's declared validation for the current implementation after a failure whose cause was not the code (environment, missing tool); without it a failed result is not re-run.\n";
+            echo self::DETAILS_HELP;
             echo "--workspace observes the reviewed content in a registered worktree (snapshot, declared validation, close-gate drift) while every record stays in this checkout, so a squash-merged checkout is never switched; it is refused unless that worktree holds exactly the reviewed candidate. An isolated Run (contract.workspace) observes its own worktree when --workspace is omitted.\n";
 
             return 0;
@@ -972,11 +1009,12 @@ final readonly class HostFrontDoorCommand
 
         $manifest = $this->withRemoteTaskValidity((new RunManifestProjector($this->rootPath))->project($taskId->value));
         $policy = (new RunPolicyEvaluator())->evaluateManifest($manifest);
+        $terminalBefore = in_array($policy->state, ['complete', 'retired'], true);
 
         // #1478: while the board no longer wants the task, finish validates, prepares no review, records no
         // judgment and closes nothing; the human decision comes first.
         // A retired task is terminal like a closed one (#1482): finish validates, drafts, records and closes nothing.
-        if (!in_array($policy->state, ['complete', 'retired'], true) && !TaskValidity::blocks($manifest->disagreements)) {
+        if (!$terminalBefore && !TaskValidity::blocks($manifest->disagreements)) {
             try {
                 // A failed result for the current snapshot is not re-run on every finish, so
                 // finish stays idempotent. --revalidate is the explicit re-run after a failure
@@ -1254,15 +1292,37 @@ final readonly class HostFrontDoorCommand
         }
 
         if ($format === 'json') {
+            if ($complete && !$terminalBefore) {
+                // The finish that closes the Run carries the review summary its text prints.
+                try {
+                    $payload['review_presentation'] = ['schema_version' => '1.0', 'summary' => (new ReviewResultSummary($this->rootPath))
+                        ->forFinish($taskId->value, ReviewResultSummary::routed($policy->nextActionKind, $policy->nextActionInvocation?->arguments))];
+                } catch (Throwable $exception) {
+                    $payload['review_presentation'] = ['schema_version' => '1.0', 'summary' => null, 'summary_error' => $exception->getMessage()];
+                }
+            }
             echo json_encode($payload, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE | JSON_THROW_ON_ERROR) . "\n";
         } else {
             // The labels follow the resolved language; values, tokens and the agent-facing lines stay English.
             $catalog = WorkflowPresentationLanguage::resolve($this->rootPath)->catalog();
+            // While a human decision is pending the text is its brief; --details gives the full output.
+            $short = $policy->nextActionKind === RunPolicyEvaluation::KIND_DECISION_REQUIRED && !OptionTokens::hasFlag($tokens, 'details');
             echo 'agent-loop finish ' . $taskId->value . "\n";
             echo $catalog->text('Run: ') . $manifest->runId . "\n";
             echo $catalog->text('State: ') . $policy->state . "\n";
-            echo $catalog->text('Complete: ') . ($complete ? 'yes' : 'no') . "\n";
-            $this->printHumanDecision($taskId->value, $policy, $showDecisionPresentation);
+            if (!$short) {
+                echo $catalog->text('Complete: ') . ($complete ? 'yes' : 'no') . "\n";
+            }
+            $reviewLines = $terminalBefore ? [] : $this->reviewResultLines($taskId->value, $policy, $complete, $catalog);
+            $decisionPending = $policy->nextActionKind === RunPolicyEvaluation::KIND_DECISION_REQUIRED;
+            if ($reviewLines !== [] && !$decisionPending) {
+                echo "\n" . implode("\n", $reviewLines) . "\n\n";
+            }
+            $briefShown = $this->printHumanDecision($taskId->value, $policy, $showDecisionPresentation, !$short);
+            if ($reviewLines !== [] && $decisionPending) {
+                // The decision comes first; what the reviewers recorded is the evidence under it.
+                echo "\n" . implode("\n", $reviewLines) . "\n";
+            }
             foreach (WorkflowCloseCommand::boardLines($taskId->value, $board) as $line) {
                 echo $line . "\n";
             }
@@ -1276,7 +1336,8 @@ final readonly class HostFrontDoorCommand
                 echo implode("\n", $verifyRecovery->textLines()) . "\n";
             } elseif ($boardRepair !== null) {
                 echo $catalog->text('Next: ') . $boardRepair . "\n";
-            } else {
+            } elseif (!$short || !$briefShown) {
+                // The brief ends with its own Next line and the commands follow it: the action is not printed twice.
                 echo ($policy->nextActionKind === RunPolicyEvaluation::KIND_HOST_WORK ? $catalog->text('Next (your change): ') : $catalog->text('Next: '))
                     . $policy->nextAction . "\n";
             }
@@ -1299,6 +1360,33 @@ final readonly class HostFrontDoorCommand
         }
 
         return self::exitCode($policy, $closeoutFailure !== null, $complete);
+    }
+
+    /**
+     * The review result block of the text output (ReviewResultSummary): while the acknowledgement is pending, and
+     * once more on the finish that closes the Run. A Run that was already complete or retired prints none. The
+     * JSON carries the same lines in review_presentation.summary, while the acknowledgement is pending and on the
+     * finish that closes the Run.
+     *
+     * @return list<string>
+     */
+    private function reviewResultLines(string $taskId, RunPolicyEvaluation $policy, bool $closedNow, MessageCatalog $catalog): array
+    {
+        if (
+            !$closedNow
+            && !(new WorkflowHumanDecisionService($this->rootPath))->availableActions($taskId)->allows(WorkflowHumanDecisionProjection::ACKNOWLEDGE_REVIEW)
+        ) {
+            return [];
+        }
+
+        try {
+            return (new ReviewResultSummary($this->rootPath, $catalog))
+                ->forFinish($taskId, ReviewResultSummary::routed($policy->nextActionKind, $policy->nextActionInvocation?->arguments))['lines'];
+        } catch (Throwable $exception) {
+            // Presentation never fails a finish that already recorded its step; the failure is named, not shown
+            // as a review without reviewer results.
+            return [$catalog->text('Review result summary unavailable: ') . $exception->getMessage()];
+        }
     }
 
     /**
@@ -2042,7 +2130,7 @@ final readonly class HostFrontDoorCommand
     /** @param list<string> $tokens */
     private function validateEnterTokens(array $tokens): void
     {
-        $this->validateTokens($tokens, ['format', 'max-lines', 'max-bytes', 'request', 'target'], ['json', 'visual']);
+        $this->validateTokens($tokens, ['format', 'max-lines', 'max-bytes', 'request', 'target'], ['json', 'visual', 'details']);
     }
 
     /** @param list<string> $tokens */
@@ -2065,7 +2153,7 @@ final readonly class HostFrontDoorCommand
             'recall-outcome-draft',
             'commit',
             'workspace',
-        ], ['json', 'revalidate']);
+        ], ['json', 'revalidate', 'details']);
     }
 
     /**
@@ -2087,8 +2175,8 @@ final readonly class HostFrontDoorCommand
                 throw new InvalidArgumentException('Unknown option: --' . (is_string($name) ? $name : ''));
             }
 
-            if ($name === 'visual' && $token !== '--visual') {
-                throw new InvalidArgumentException('--visual takes no value.');
+            if (in_array($name, ['visual', 'details'], true) && $token !== '--' . $name) {
+                throw new InvalidArgumentException('--' . $name . ' takes no value.');
             }
             if (in_array($name, $flagOptions, true)) {
                 continue;
@@ -2303,7 +2391,7 @@ final readonly class HostFrontDoorCommand
                 echo '[WARN] ' . $warning['message'] . "\n";
             }
             echo "\nContext:\n";
-            echo implode("\n", $context['lines']) . "\n";
+            echo self::terminalLines($context['lines']);
         }
 
         return $policy->mutationAllowed ? 0 : 1;

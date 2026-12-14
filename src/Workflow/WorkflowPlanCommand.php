@@ -349,15 +349,20 @@ final readonly class WorkflowPlanCommand
         }
         $presentation = $projector->projectContractApprovalPresentation($taskId->value, $nextAction, $decisionKind);
         $validity = $presentation === null ? $this->taskValidityDecision($taskId->value, $contract) : null;
+        // The text is the decision's brief and each choice's command; --details adds the full card.
+        $details = $options['details'];
         if ($validity !== null) {
-            $subject = $validity['human_decision']['subject'] ?? null;
-            echo "\n" . (new WorkflowHumanDecisionTextRenderer($this->rootPath))->renderCard(WorkflowDecisionCardFactory::forRoot($this->rootPath)->forDecision(
-                'human_authority',
-                $taskId->value,
-                $validity['next_action'],
-                is_array($subject) ? $subject : [],
-            ));
-            echo "Next:\n  " . $validity['next_action'] . "\n";
+            echo "\n" . WorkflowHumanDecisionTextRenderer::renderBrief($validity['human_decision'], !$details);
+            if ($details) {
+                $subject = $validity['human_decision']['subject'] ?? null;
+                echo "\n" . (new WorkflowHumanDecisionTextRenderer($this->rootPath))->renderCard(WorkflowDecisionCardFactory::forRoot($this->rootPath)->forDecision(
+                    'human_authority',
+                    $taskId->value,
+                    $validity['next_action'],
+                    is_array($subject) ? $subject : [],
+                ));
+                echo "Next:\n  " . $validity['next_action'] . "\n";
+            }
 
             return 0;
         }
@@ -370,11 +375,20 @@ final readonly class WorkflowPlanCommand
 
             return 1;
         }
-        echo (new WorkflowHumanDecisionTextRenderer($this->rootPath))->renderContractApproval($presentation);
+        $decision = $projector->project($taskId->value, $nextAction, $decisionKind);
+        if ($decision !== null) {
+            echo "\n" . WorkflowHumanDecisionTextRenderer::renderBrief($decision, !$details);
+        }
+        if ($details || $decision === null) {
+            echo "\n" . (new WorkflowHumanDecisionTextRenderer($this->rootPath))->renderContractApproval($presentation);
+        }
         if ($learningPrecedents !== null) {
             echo $learningPrecedentProjector->renderText($learningPrecedents);
         }
-        echo "Next:\n  " . $nextAction . "\n";
+        // The brief ends with its own Next line and the commands follow it: the action is not printed twice.
+        if ($details || $decision === null) {
+            echo "Next:\n  " . $nextAction . "\n";
+        }
 
         return 0;
     }
@@ -772,7 +786,7 @@ final readonly class WorkflowPlanCommand
 
     /**
      * @param list<string> $tokens
-     * @return array{by: string, files: list<string>, goal: string, scope: list<string>, scopeOnly: bool, coverageClaims: list<string>, nonGoals: list<string>, validation: list<string>, preReviewValidation: list<string>, noPreReviewValidation: bool, acceptanceCriteria: list<string>, acceptanceObservations: list<array{acceptance: string, validations: list<string>}>, tags: list<string>, surfaces: list<string>, clearSurfaces: bool, behaviorAnchors: list<string>, operatingPromptManifest: string|null, operatingPrompts: list<array{id: string, arguments: array<string, bool|int|string>}>, baseCommit: string|null, supersede: bool, replanRejected: int|null, format: string}
+     * @return array{by: string, files: list<string>, goal: string, scope: list<string>, scopeOnly: bool, coverageClaims: list<string>, nonGoals: list<string>, validation: list<string>, preReviewValidation: list<string>, noPreReviewValidation: bool, acceptanceCriteria: list<string>, acceptanceObservations: list<array{acceptance: string, validations: list<string>}>, tags: list<string>, surfaces: list<string>, clearSurfaces: bool, behaviorAnchors: list<string>, operatingPromptManifest: string|null, operatingPrompts: list<array{id: string, arguments: array<string, bool|int|string>}>, baseCommit: string|null, supersede: bool, replanRejected: int|null, format: string, details: bool}
      */
     private function parse(array $tokens): array
     {
@@ -799,6 +813,7 @@ final readonly class WorkflowPlanCommand
         $supersede = false;
         $replanRejected = null;
         $format = 'text';
+        $details = false;
 
         for ($i = 0, $count = count($tokens); $i < $count; ++$i) {
             $token = $tokens[$i];
@@ -834,6 +849,10 @@ final readonly class WorkflowPlanCommand
             }
             if ($token === '--json') {
                 $format = 'json';
+                continue;
+            }
+            if ($token === '--details') {
+                $details = true;
                 continue;
             }
             if ($token === '--format=json' || $token === '--format=text') {
@@ -1003,6 +1022,7 @@ final readonly class WorkflowPlanCommand
             'supersede' => $supersede,
             'replanRejected' => $replanRejected,
             'format' => $format,
+            'details' => $details,
         ];
     }
 

@@ -157,6 +157,14 @@ judgment, Recall outcome logging, local commits and closeout inside the same
 Contract may be delegated to the acting agent. Approval itself does **not**
 allocate the governed Run, Session or Recall output.
 
+While that decision (or any other human decision) is pending, the text output of
+`enter`, `finish` and `workflow plan` is short: the header rows (command, Run,
+state), the lines of `human_decision.brief`, and each choice's command once
+under `Commands:`. `--details` adds the full decision card, the Contract
+details, the session question and the context after the brief. JSON output is
+the same with and without `--details`. See
+[humans.md](humans.md#presenting-a-human-decision).
+
 `enter` owns deterministic post-approval preparation/reconciliation. It creates
 or reuses the Run-bound Session, prepares the governed Run, compiles current
 Recall through the Recall owner and returns bounded context. Repeated `enter` is
@@ -1002,6 +1010,74 @@ approved. The returned `command_template` records the acting agent and exact
 report identity. Hosts that explicitly require a second manual acknowledgement
 may use the typed `WorkflowHumanDecisionService` as a stricter policy.
 
+`review_presentation.summary` adds what that report does not hold: the result
+each review stage of the Run recorded. The SHA-256 an acknowledgement binds is
+the deterministic blind-spot audit's, so reviewer text is Run history outside
+it. The summary carries:
+
+- `acknowledgement`: `agent_work` (the returned `command_template` is the
+  acknowledgement, the agent's step), `human_decision_pending` (the front door
+  returned `decision_required`), `next_step_first` (another step comes before
+  the acknowledgement), `recorded` (with `acknowledged_by`) or `not_recorded`.
+- `audit_status`: the status of the deterministic blind-spot report.
+- `review_stages`: every review stage of the execution plan with its latest
+  accepted result (`attempt`, `outcome`, `summary`, and whether it judged the
+  accepted candidate). A stage without a result has `outcome: null`, so a
+  current Run with no history yet lists every planned stage that way. The list
+  is empty when there is no execution state or the state on disk belongs to
+  the Run of another Contract revision, and `null` when the execution plan and
+  state do not match.
+  `observations` holds those of every passing attempt of that stage, each with
+  its attempt: a later review runs in a fresh context, so it does not clear an
+  earlier observation.
+- `validation`: how many commands the Contract declares, how many results were
+  executed for this report rather than reused (`run`), how many passed, and how
+  many of those passes reuse earlier evidence without executing again
+  (`reused`; that evidence may come from `verify` in the same Run), and the
+  `failed` and
+  `not_run` commands by name. A command
+  without a result for this Contract revision is `not_run`, never passed.
+- `changed_files`: how many files changed against the Contract base, and which
+  of them lie outside the Contract scope.
+- `lines`: the same as a text block in `language`, at most `width` terminal
+  columns per row; a command, a path or a word longer than a row is continued
+  on the next one. Reviewer summaries and observations are model-written. The
+  block labels them as stage output that agent-loop did not verify, cuts a
+  summary after four rows and an observation after two, marked
+  `… (+N characters)`, and lists at most five observations per stage. The data
+  and the review page keep them whole.
+
+`finish` in text mode prints the lines while the acknowledgement is pending and
+once more when it closes the Run; while a human decision is pending they print
+after the decision's brief and commands. The JSON of the closing `finish`
+carries the same summary as `review_presentation.summary`, without the HTML
+fields. The review page shows the same results under
+"Reviewer results", before the audit findings, and says there that they are
+outside the acknowledged digest. If the summary cannot be built, `summary` is
+`null` and `summary_error` names the reason; text mode prints that reason in
+place of the lines.
+
+Under "Change overview" the review page draws the Run as one sequence diagram.
+agent-loop derives it from the frozen execution plan and the Run's execution
+history each time the page is rendered; nothing is stored for it.
+
+- A column is a stage, in plan order.
+- An arrow is one accepted stage result, in the order agent-loop accepted them.
+  Its label is the outcome token. It points at the stage the plan routes that
+  outcome to: the end of the plan for a final route, its own stage for an
+  outcome the plan routes nowhere. A repair is an arrow back to an earlier
+  column.
+- A note marks where the Run stands. While the Run waits for a human, the note
+  names the Attention kind.
+
+Reviewer summaries, observations, Attention messages and times are not in the
+diagram. Like the reviewer results it is Run history outside the acknowledged
+digest, and the page says so. The page shows the diagram's text version without
+JavaScript and embeds the [diagram renderer](decision-explanations.md#diagram-subset)
+with its license notices to draw it. A task without an accepted stage result
+gets no diagram, and neither does a state the plan does not explain or a history
+of more than 120 results. The rest of the page is the same then.
+
 Learning decisions stay explicit, attributable and evidence-backed, but ordinary
 post-approval disposition is likewise delegated to the acting agent. Recall
 selection is not proof that guidance was useful; unused/irrelevant outcomes
@@ -1027,6 +1103,11 @@ vendor/bin/agent-loop workflow report <task-id> --format=json
 vendor/bin/agent-loop verify --task-id=<task-id>
 ```
 
+While a human decision is pending, `workflow status <task-id>` carries it as
+`human_decision` (subject, card and brief, as `enter` and `finish` project it)
+and its text view prints the brief; when the decision cannot be read,
+`human_decision_error` names the reason. The command changes nothing.
+
 They are not a second mandatory happy path beside `enter -> host work -> finish`.
 Derived snapshots may provide drift/diagnostic evidence but cannot override fresh
 owner authority.
@@ -1042,9 +1123,10 @@ Contract, a Run, a readable Session or a card on any configured board. It puts e
 group, from the same policy that `workflow status <task-id>` reports:
 
 - `human_decision`: `next_action_kind` is `decision_required`; the entry carries
-  the owner's whole `human_decision`, subject and card. Present every card field
-  before asking; the text view prints only the type and title and points to
-  `enter <task-id> --format=json` for the card.
+  the owner's whole `human_decision`: subject, card and brief. Before asking a
+  human, relay that task's `human_decision.brief`. The text view prints only the
+  decision's question, which is not enough to ask from, and points to
+  `workflow status <task-id>` for the brief.
 - `runnable_or_repairable`: state `incomplete`, `experiment` or `ready_to_close`.
 - `blocked`: state `blocked`.
 - `completed`: state `complete` or `retired`.

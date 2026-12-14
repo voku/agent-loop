@@ -44,21 +44,24 @@ final readonly class WorkflowStatusCommand
             $manifest = (new RunManifestProjector($this->rootPath))->project($taskId->value);
             $policy = (new RunPolicyEvaluator())->evaluateManifest($manifest);
             $storage = (new RunManifestStore($this->rootPath))->status($manifest);
+            $decision = $this->pendingDecision($manifest);
 
             if ($options['format'] === 'json') {
                 echo CanonicalJson::pretty([
                     'policy' => $this->policyArray($policy),
                     'manifest' => $manifest->toArray(),
                     'storage' => $storage,
+                    ...$decision,
                 ]);
             } elseif ($options['format'] === 'toon') {
                 echo AgentOutput::toon([
                     'policy' => $this->policyArray($policy),
                     'manifest' => $manifest->toArray(),
                     'storage' => $storage,
+                    ...$decision,
                 ]);
             } else {
-                $this->renderText($manifest, $policy, $storage);
+                $this->renderText($manifest, $policy, $storage, $decision);
             }
 
             if ($options['expect'] !== null && $manifest->state !== $options['expect']) {
@@ -209,10 +212,16 @@ final readonly class WorkflowStatusCommand
         }
         $decision = $entry['human_decision'] ?? null;
         if (is_array($decision)) {
-            $card = is_array($decision['card'] ?? null) ? $decision['card'] : [];
-            echo '      ' . sprintf($catalog->text('decision %s: %s'), $this->scalar($decision['type'] ?? null), $this->scalar($card['title'] ?? null)) . "\n";
-            // The choices stay off this summary: they are only valid next to the full card. This line is for the agent.
-            echo '      present the full card first: agent-loop enter ' . $this->scalar($entry['task_id'] ?? null) . " --format=json (human_decision.card)\n";
+            // Only the question, with the rows it wraps to: the next brief line that is not indented starts another field.
+            foreach ($this->briefLines($decision) as $index => $line) {
+                if ($index > 0 && !str_starts_with($line, ' ')) {
+                    break;
+                }
+                echo '      ' . $line . "\n";
+            }
+            // The choices stay off this summary: they are only valid next to the rest of the brief.
+            // The read-only view of one task prints the same brief; its JSON carries it as human_decision.brief.
+            echo '      ask from the brief: agent-loop workflow status ' . $this->scalar($entry['task_id'] ?? null) . " (--format=json: human_decision.brief)\n";
         }
         $claim = $entry['claim'] ?? null;
         if (is_array($claim)) {
@@ -239,9 +248,42 @@ final readonly class WorkflowStatusCommand
     }
 
     /**
-     * @param array{state: 'missing'|'current'|'stale', path: string, current_sha256: string, stored_sha256: string|null, reason?: string, reference_drift?: non-empty-list<string>} $storage
+     * The decision a human has to answer next, as `enter`, `finish` and `workflow status --all` project it, brief
+     * included; empty when no human decides next. A decision that cannot be read is named instead of guessed, and
+     * the status itself still prints.
+     *
+     * @return array{human_decision?: array<string, mixed>, human_decision_error?: string}
      */
-    private function renderText(RunManifest $manifest, RunPolicyEvaluation $policy, array $storage): void
+    private function pendingDecision(RunManifest $manifest): array
+    {
+        try {
+            $decision = (new WorkflowHumanDecisionProjector($this->rootPath))->projectManifest($manifest);
+        } catch (Throwable $exception) {
+            return ['human_decision_error' => $exception->getMessage()];
+        }
+
+        return $decision === null ? [] : ['human_decision' => $decision];
+    }
+
+    /**
+     * The owner's brief of a projected decision, row by row: printed as it is, never rebuilt here.
+     *
+     * @param array<mixed> $decision
+     * @return list<string>
+     */
+    private function briefLines(array $decision): array
+    {
+        $brief = $decision['brief'] ?? null;
+        $lines = is_array($brief) ? $brief['lines'] ?? null : null;
+
+        return is_array($lines) ? array_values(array_filter($lines, is_string(...))) : [];
+    }
+
+    /**
+     * @param array{state: 'missing'|'current'|'stale', path: string, current_sha256: string, stored_sha256: string|null, reason?: string, reference_drift?: non-empty-list<string>} $storage
+     * @param array{human_decision?: array<string, mixed>, human_decision_error?: string} $decision
+     */
+    private function renderText(RunManifest $manifest, RunPolicyEvaluation $policy, array $storage, array $decision): void
     {
         // Labels and detail words follow the resolved language; states, tokens and the Next action stay English.
         $catalog = WorkflowPresentationLanguage::resolve($this->rootPath)->catalog();
@@ -253,7 +295,18 @@ final readonly class WorkflowStatusCommand
             echo '  ' . $this->pad('', 19) . ' ' . $catalog->text('moved after close: ') . implode(', ', $storage['reference_drift']) . "\n";
         }
 
-        $this->renderContractSubject($manifest, $catalog);
+        $pending = $decision['human_decision'] ?? [];
+        $brief = $this->briefLines($pending);
+        if ($brief !== []) {
+            echo "\n" . implode("\n", $brief) . "\n";
+        }
+        if (isset($decision['human_decision_error'])) {
+            echo "\n" . $catalog->text('The pending decision could not be read: ') . $decision['human_decision_error'] . "\n";
+        }
+        // The brief of a Contract approval states the goal and every acceptance criterion: the section would repeat both.
+        if (($pending['type'] ?? null) !== 'contract_approval' || !is_array($pending['card'] ?? null)) {
+            $this->renderContractSubject($manifest, $catalog);
+        }
 
         echo "\n" . $catalog->text('Policy:') . "\n";
         echo '  ' . $this->pad($catalog->text('Mutation:'), 19) . ' ' . ($policy->mutationAllowed ? 'allowed' : 'not_allowed') . "\n";

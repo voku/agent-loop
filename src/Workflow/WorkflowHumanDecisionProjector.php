@@ -512,6 +512,8 @@ final readonly class WorkflowHumanDecisionProjector
             'subject' => $subject,
             // Show this card verbatim before asking; it is presentation, never authority.
             'card' => $card?->toArray(),
+            // The owner's short form of the card, built once here so that every command carries the same lines.
+            'brief' => $card === null ? WorkflowDecisionBrief::withoutCard($taskId, $nextAction) : WorkflowDecisionBrief::forCard($card, $subject),
         ];
     }
 }
