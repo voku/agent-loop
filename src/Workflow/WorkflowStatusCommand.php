@@ -8,6 +8,7 @@ use DateTimeImmutable;
 use InvalidArgumentException;
 use Throwable;
 use voku\AgentLoop\AgentOutput;
+use voku\AgentLoop\Presentation\MessageCatalog;
 use voku\AgentLoop\Run\CanonicalJson;
 use voku\AgentLoop\Run\RunManifest;
 use voku\AgentLoop\Run\RunManifestProjector;
@@ -233,23 +234,25 @@ final readonly class WorkflowStatusCommand
      */
     private function renderText(RunManifest $manifest, RunPolicyEvaluation $policy, array $storage): void
     {
+        // Labels and detail words follow the resolved language; states, tokens and the Next action stay English.
+        $catalog = WorkflowPresentationLanguage::resolve($this->rootPath)->catalog();
         echo 'Task ' . $manifest->taskId . "\n";
-        printf("  %-19s %-22s %s\n", 'Run:', $manifest->runId, $manifest->mode);
-        printf("  %-19s %-22s %s\n", 'Overall:', $policy->state, 'lifecycle policy result');
-        printf("  %-19s %-22s %s\n", 'Manifest:', $storage['state'], $storage['path']);
+        echo '  ' . $this->pad($catalog->text('Run:'), 19) . ' ' . $this->pad($manifest->runId, 22) . ' ' . $manifest->mode . "\n";
+        echo '  ' . $this->pad($catalog->text('Overall:'), 19) . ' ' . $this->pad($policy->state, 22) . ' ' . $catalog->text('lifecycle policy result') . "\n";
+        echo '  ' . $this->pad($catalog->text('Manifest:'), 19) . ' ' . $this->pad($storage['state'], 22) . ' ' . $storage['path'] . "\n";
         if (isset($storage['reference_drift'])) {
-            printf("  %-19s %s\n", '', 'moved after close: ' . implode(', ', $storage['reference_drift']));
+            echo '  ' . $this->pad('', 19) . ' ' . $catalog->text('moved after close: ') . implode(', ', $storage['reference_drift']) . "\n";
         }
 
-        $this->renderContractSubject($manifest);
+        $this->renderContractSubject($manifest, $catalog);
 
-        echo "\nPolicy:\n";
-        printf("  %-19s %s\n", 'Mutation:', $policy->mutationAllowed ? 'allowed' : 'not_allowed');
-        printf("  %-19s %s\n", 'Ordinary close:', $policy->ordinaryCloseAllowed ? 'allowed' : 'not_allowed');
-        printf("  %-19s %s\n", 'Next kind:', $policy->nextActionKind);
+        echo "\n" . $catalog->text('Policy:') . "\n";
+        echo '  ' . $this->pad($catalog->text('Mutation:'), 19) . ' ' . ($policy->mutationAllowed ? 'allowed' : 'not_allowed') . "\n";
+        echo '  ' . $this->pad($catalog->text('Ordinary close:'), 19) . ' ' . ($policy->ordinaryCloseAllowed ? 'allowed' : 'not_allowed') . "\n";
+        echo '  ' . $this->pad($catalog->text('Next kind:'), 19) . ' ' . $policy->nextActionKind . "\n";
 
         if ($policy->blockers !== []) {
-            echo "  Blockers:\n";
+            echo '  ' . $catalog->text('Blockers:') . "\n";
             foreach ($policy->blockers as $blocker) {
                 echo sprintf(
                     "    - %s [%s]: %s\n",
@@ -260,19 +263,14 @@ final readonly class WorkflowStatusCommand
             }
         }
 
-        echo "\nLifecycle:\n";
+        echo "\n" . $catalog->text('Lifecycle:') . "\n";
         foreach ($this->orderedReferences($manifest) as $name => $reference) {
             $state = is_string($reference['state'] ?? null) ? $reference['state'] : 'unknown';
-            printf(
-                "  %-19s %-22s %s\n",
-                $this->label($name) . ':',
-                $state,
-                $this->detail($name, $reference),
-            );
+            echo '  ' . $this->pad($this->label($name, $catalog), 19) . ' ' . $this->pad($state, 22) . ' ' . $this->detail($name, $reference, $catalog) . "\n";
         }
 
         if ($manifest->disagreements !== []) {
-            echo "\nDisagreements:\n";
+            echo "\n" . $catalog->text('Disagreements:') . "\n";
             foreach ($manifest->disagreements as $disagreement) {
                 echo sprintf(
                     "  - %s [%s]: %s\n",
@@ -283,12 +281,18 @@ final readonly class WorkflowStatusCommand
             }
         }
 
-        echo "\nNext:\n  " . $policy->nextAction . "\n";
+        echo "\n" . $catalog->text('Next:') . "\n  " . $policy->nextAction . "\n";
         // A closed Run is frozen; changing it again needs the owner-projected amendment (#1237).
         $amendment = $manifest->references['closure']['amendment_action'] ?? null;
         if (is_string($amendment)) {
-            echo "\nAmend (closed Run):\n  " . $amendment . "\n";
+            echo "\n" . $catalog->text('Amend (closed Run):') . "\n  " . $amendment . "\n";
         }
+    }
+
+    /** Pads by characters, not bytes, so a translated label with umlauts keeps the columns aligned. */
+    private function pad(string $text, int $width): string
+    {
+        return $text . str_repeat(' ', max(0, $width - mb_strlen($text, 'UTF-8')));
     }
 
     /**
@@ -344,30 +348,43 @@ final readonly class WorkflowStatusCommand
         return $ordered;
     }
 
-    private function label(string $name): string
+    /** Each row label is a literal, so the catalog guard sees every one. */
+    private function label(string $name, MessageCatalog $catalog): string
     {
         return match ($name) {
-            'search_index' => 'Search index',
-            'execution_contract' => 'Execution contract',
-            'outcome_lineage' => 'Outcome lineage',
-            default => ucfirst($name),
+            'board' => $catalog->text('Board:'),
+            'session' => $catalog->text('Session:'),
+            'contract' => $catalog->text('Contract:'),
+            'approval' => $catalog->text('Approval:'),
+            'interview' => $catalog->text('Interview:'),
+            'map' => $catalog->text('Map:'),
+            'search_index' => $catalog->text('Search index:'),
+            'recall' => $catalog->text('Recall:'),
+            'execution_contract' => $catalog->text('Execution contract:'),
+            'edit' => $catalog->text('Edit:'),
+            'verification' => $catalog->text('Verification:'),
+            'review' => $catalog->text('Review:'),
+            'learning' => $catalog->text('Learning:'),
+            'outcome_lineage' => $catalog->text('Outcome lineage:'),
+            'retirement' => $catalog->text('Retirement:'),
+            default => ucfirst($name) . ':',
         };
     }
 
     /** @param array<string, mixed> $reference */
-    private function detail(string $name, array $reference): string
+    private function detail(string $name, array $reference, MessageCatalog $catalog): string
     {
         return match ($name) {
-            'board' => $this->boardDetail($reference),
+            'board' => $this->boardDetail($reference, $catalog),
             'session' => $this->value($reference, 'session_id', 'agent-session'),
-            'contract' => $this->revisionDetail($reference),
-            'approval' => $this->approvalDetail($reference),
+            'contract' => $this->revisionDetail($reference, $catalog),
+            'approval' => $this->approvalDetail($reference, $catalog),
             'interview' => $this->interviewDetail($reference),
-            'recall' => $this->value($reference, 'compilation_id', $this->pathOrOwner($reference)),
-            'execution_contract' => $this->executionContractDetail($reference),
-            'learning' => $this->learningDetail($reference),
-            'retirement' => $this->retirementDetail($reference),
-            default => $this->pathOrOwner($reference),
+            'recall' => $this->value($reference, 'compilation_id', $this->pathOrOwner($reference, $catalog)),
+            'execution_contract' => $this->executionContractDetail($reference, $catalog),
+            'learning' => $this->learningDetail($reference, $catalog),
+            'retirement' => $this->retirementDetail($reference, $catalog),
+            default => $this->pathOrOwner($reference, $catalog),
         };
     }
 
@@ -388,14 +405,14 @@ final readonly class WorkflowStatusCommand
     }
 
     /** @param array<string, mixed> $reference */
-    private function retirementDetail(array $reference): string
+    private function retirementDetail(array $reference, MessageCatalog $catalog): string
     {
         $status = is_string($reference['status'] ?? null) ? $reference['status'] : 'unknown';
         $actor = is_string($reference['retired_by'] ?? null) ? $reference['retired_by'] : 'unknown';
         $reason = is_string($reference['reason'] ?? null) ? $reference['reason'] : 'unknown';
 
         return sprintf(
-            '%s by %s; reason: %s',
+            $catalog->text('%s by %s; reason: %s'),
             $status,
             json_encode($actor, JSON_UNESCAPED_UNICODE | JSON_THROW_ON_ERROR),
             json_encode($reason, JSON_UNESCAPED_UNICODE | JSON_THROW_ON_ERROR),
@@ -403,7 +420,7 @@ final readonly class WorkflowStatusCommand
     }
 
     /** @param array<string, mixed> $reference */
-    private function executionContractDetail(array $reference): string
+    private function executionContractDetail(array $reference, MessageCatalog $catalog): string
     {
         $promptIds = $reference['prompt_ids'] ?? null;
         if (is_array($promptIds)) {
@@ -413,7 +430,7 @@ final readonly class WorkflowStatusCommand
             }
         }
 
-        return $this->pathOrOwner($reference);
+        return $this->pathOrOwner($reference, $catalog);
     }
 
     /**
@@ -423,7 +440,7 @@ final readonly class WorkflowStatusCommand
      * approved belong in the same view rather than one command away. The projector
      * already carries both; only this renderer used to drop them.
      */
-    private function renderContractSubject(RunManifest $manifest): void
+    private function renderContractSubject(RunManifest $manifest, MessageCatalog $catalog): void
     {
         $contract = $manifest->references['contract'] ?? null;
         if (!is_array($contract)) {
@@ -435,8 +452,8 @@ final readonly class WorkflowStatusCommand
             return;
         }
 
-        echo "\nContract:\n";
-        echo "  Goal:\n";
+        echo "\n" . $catalog->text('Contract:') . "\n";
+        echo '  ' . $catalog->text('Goal:') . "\n";
         foreach ($this->wrap(trim($goal)) as $line) {
             echo '    ' . $line . "\n";
         }
@@ -454,7 +471,7 @@ final readonly class WorkflowStatusCommand
             return;
         }
 
-        echo "  Acceptance criteria:\n";
+        echo '  ' . $catalog->text('Acceptance criteria:') . "\n";
         foreach ($criteria as $one) {
             $lines = $this->wrap($one, 74);
             echo '    - ' . array_shift($lines) . "\n";
@@ -471,56 +488,56 @@ final readonly class WorkflowStatusCommand
     }
 
     /** @param array<string, mixed> $reference */
-    private function revisionDetail(array $reference): string
+    private function revisionDetail(array $reference, MessageCatalog $catalog): string
     {
         $revision = $reference['revision'] ?? $reference['contract_revision'] ?? null;
         if (!is_int($revision) && !is_string($revision)) {
-            return $this->pathOrOwner($reference);
+            return $this->pathOrOwner($reference, $catalog);
         }
 
-        return 'revision ' . $revision . $this->sourceSuffix($reference);
+        return sprintf($catalog->text('revision %s'), $revision) . $this->sourceSuffix($reference);
     }
 
     /** @param array<string, mixed> $reference */
-    private function approvalDetail(array $reference): string
+    private function approvalDetail(array $reference, MessageCatalog $catalog): string
     {
         $actor = $reference['approved_by'] ?? null;
         $revision = $reference['contract_revision'] ?? null;
         if (!is_string($actor) || (!is_int($revision) && !is_string($revision))) {
-            return $this->pathOrOwner($reference);
+            return $this->pathOrOwner($reference, $catalog);
         }
 
         $recordedBy = $reference['recorded_by'] ?? null;
         $recorder = is_string($recordedBy)
             // Attribution only: nothing authenticated the decision-maker or the recorder.
             // Encoded like retirementDetail(), so a control character cannot fake a status row.
-            ? ', recorded by ' . json_encode($recordedBy, JSON_UNESCAPED_UNICODE | JSON_THROW_ON_ERROR) . ' (self-asserted, not verified)'
+            ? sprintf($catalog->text(', recorded by %s (self-asserted, not verified)'), json_encode($recordedBy, JSON_UNESCAPED_UNICODE | JSON_THROW_ON_ERROR))
             : '';
 
         $carriedFrom = $reference['approval_carried_from_revision'] ?? null;
-        $carried = is_int($carriedFrom) ? ' (carried from revision ' . $carriedFrom . ')' : '';
+        $carried = is_int($carriedFrom) ? sprintf($catalog->text(' (carried from revision %d)'), $carriedFrom) : '';
 
-        return 'revision ' . $revision . ' by ' . $actor . $carried . $recorder;
+        return sprintf($catalog->text('revision %s by %s'), $revision, $actor) . $carried . $recorder;
     }
 
     /** @param array<string, mixed> $reference */
-    private function learningDetail(array $reference): string
+    private function learningDetail(array $reference, MessageCatalog $catalog): string
     {
         $decision = $reference['decision'] ?? null;
         $actor = $reference['decided_by'] ?? null;
         if (is_string($decision) && is_string($actor)) {
-            return $decision . ' by ' . $actor;
+            return sprintf($catalog->text('%s by %s'), $decision, $actor);
         }
 
-        return $this->pathOrOwner($reference);
+        return $this->pathOrOwner($reference, $catalog);
     }
 
     /** @param array<string, mixed> $reference */
-    private function boardDetail(array $reference): string
+    private function boardDetail(array $reference, MessageCatalog $catalog): string
     {
         $cardId = $reference['card_id'] ?? null;
         if (!is_string($cardId)) {
-            return $this->pathOrOwner($reference);
+            return $this->pathOrOwner($reference, $catalog);
         }
 
         $parts = [$cardId];
@@ -543,7 +560,7 @@ final readonly class WorkflowStatusCommand
     }
 
     /** @param array<string, mixed> $reference */
-    private function pathOrOwner(array $reference): string
+    private function pathOrOwner(array $reference, MessageCatalog $catalog): string
     {
         $sourcePath = $this->sourcePath($reference);
         if ($sourcePath !== null) {
@@ -556,7 +573,7 @@ final readonly class WorkflowStatusCommand
             return $reference['reason'];
         }
 
-        return is_string($reference['owner'] ?? null) ? $reference['owner'] : 'no detail';
+        return is_string($reference['owner'] ?? null) ? $reference['owner'] : $catalog->text('no detail');
     }
 
     /** @param array<string, mixed> $reference */

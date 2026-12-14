@@ -31,6 +31,8 @@ final class MessageCatalogTest extends TestCase
         'src/Workflow/WorkflowHistoryCommand.php',
         'src/Presentation/HtmlPage.php',
         'src/Init/InitWizardInteractive.php',
+        'src/Workflow/HostFrontDoorCommand.php',
+        'src/Workflow/WorkflowStatusCommand.php',
     ];
 
     private string $directory;
