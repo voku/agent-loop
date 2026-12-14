@@ -9,12 +9,15 @@ use RecursiveDirectoryIterator;
 use RecursiveIteratorIterator;
 use RuntimeException;
 use voku\AgentLoop\Init\AgentAssetSourcePaths;
+use voku\AgentLoop\Init\InitSyncManifest;
 use voku\AgentLoop\Init\InitSyncSkillsCommand;
 use voku\AgentLoop\Init\InitSyncSubagentsCommand;
 use voku\AgentLoop\Init\ManagedAssetChangePlan;
 use voku\AgentLoop\Init\ManagedAssetKind;
 use voku\AgentLoop\Init\ManagedAssetOperation;
 use voku\AgentLoop\Init\ManagedAssetOperationKind;
+use voku\AgentLoop\Init\ManagedAssetPlanner;
+use voku\AgentLoop\Init\ManagedAssetTarget;
 use voku\AgentLoop\Init\RepositorySetupService;
 
 /**
@@ -85,6 +88,41 @@ final class ManagedAssetUnchangedPlanTest extends TestCase
         self::assertCount(1, $this->assetOperations($plan));
     }
 
+    public function testASourceMovedToAnIdenticalCopyIsUpdatedSoTheManifestRecordsTheNewSource(): void
+    {
+        $service = new RepositorySetupService($this->root);
+        $first = $service->planInstall('claude', false, $this->paths());
+        self::assertTrue($service->install($first, $first->expectedState->value, $this->paths())->succeeded);
+        $moved = $this->movedSkillCopy();
+
+        $plan = $service->planInstall('claude', false, $this->paths('fixture/skills-moved'));
+
+        self::assertSame(ManagedAssetOperationKind::UPDATE, $this->operation($plan, 'managed-skill')?->operation);
+        self::assertCount(1, $this->assetOperations($plan), 'Only the skill whose source moved is a change.');
+        self::assertTrue($service->install($plan, $plan->expectedState->value, $this->paths('fixture/skills-moved'))->succeeded);
+        $record = InitSyncManifest::load($this->root . '/.claude/skills', 'skills', 'claude')->entry('managed-skill');
+        self::assertSame(realpath($moved), realpath((string) ($record['source_path'] ?? '')));
+        self::assertSame([], $this->assetOperations($service->planInstall('claude', false, $this->paths('fixture/skills-moved'))));
+    }
+
+    public function testWithoutADesiredSourceProviderTheRecordedSourceIsTrusted(): void
+    {
+        $service = new RepositorySetupService($this->root);
+        $first = $service->planInstall('claude', false, $this->paths());
+        self::assertTrue($service->install($first, $first->expectedState->value, $this->paths())->succeeded);
+        $moved = $this->movedSkillCopy();
+        $movedDigest = (new InitSyncSkillsCommand($this->root))->projectedDigest($moved);
+        $digest = static fn (ManagedAssetTarget $target, string $entry): ?string => $target->kind === ManagedAssetKind::SKILLS && $entry === 'managed-skill'
+            ? $movedDigest
+            : null;
+
+        $plan = (new ManagedAssetPlanner($this->root, $digest))
+            ->planInstall('claude', false, $service->managedAssetDrift($this->paths('fixture/skills-moved')));
+
+        self::assertNull($this->operation($plan, 'managed-skill'));
+        self::assertNull($this->operation($plan, 'managed-skill', true));
+    }
+
     public function testSkillDryRunSaysUnchangedUntilTheSourceChanges(): void
     {
         self::assertSame(0, $this->runCommand(new InitSyncSkillsCommand($this->root), ['--agent=claude'])['exit']);
@@ -111,11 +149,23 @@ final class ManagedAssetUnchangedPlanTest extends TestCase
         self::assertStringContainsString('[DRY-RUN] sync subagents: update demo-role.md', $changed['output']);
     }
 
-    private function paths(): AgentAssetSourcePaths
+    /** An identical copy of managed-skill's source under another skills root; the original stays in place. */
+    private function movedSkillCopy(): string
+    {
+        $moved = $this->root . '/fixture/skills-moved/managed-skill';
+        if (!mkdir($moved, 0o775, true) && !is_dir($moved)) {
+            throw new RuntimeException('Unable to create the moved skill source.');
+        }
+        copy($this->root . '/fixture/skills/managed-skill/SKILL.md', $moved . '/SKILL.md');
+
+        return $moved;
+    }
+
+    private function paths(string $skillsRoot = 'fixture/skills'): AgentAssetSourcePaths
     {
         return new AgentAssetSourcePaths(
             $this->root,
-            'fixture/skills',
+            $skillsRoot,
             'fixture/subagents',
             'fixture/hooks',
             'fixture/tools',

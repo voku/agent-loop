@@ -33,6 +33,10 @@
 - The text of `workflow status --all` shows each pending decision's question in the language of its brief, where 0.21.42 showed the card title, and points to `workflow status <task-id>` for the brief.
 - The text of `enter`, `finish` and `quick` strips control and escape sequences from the Context block, and shows a line break inside a row as `\n`.
 
+### Fixed
+
+- Setup again re-records a managed skill or subagent whose source moved to an identical copy elsewhere (for example a package skill replaced by the same skill in the project's own `skills_root`): the install plan leaves an unchanged entry out only while its manifest records the source this project resolves now. Since 0.21.41 such an entry was skipped and kept its old source, which blocked as unverifiable once that source went away (#1809 review follow-up).
+
 ## [0.21.42] - 2026-12-14
 
 ### Fixed
