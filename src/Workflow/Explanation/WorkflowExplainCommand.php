@@ -152,6 +152,7 @@ final readonly class WorkflowExplainCommand
         echo '[OK] workflow explain: wrote ' . RecallOutputRoot::relativeTo($this->rootPath, $path) . "\n";
         $absolute = realpath($path);
         echo '      open: file://' . str_replace(' ', '%20', $absolute === false ? $path : $absolute) . "\n";
+        echo '      This file:// link is local to the machine running agent-loop. From another environment (a container, Windows with WSL) open the relative path above in your own checkout.' . "\n";
         echo '      The page is presentation only; decide through the commands it shows from agent-loop.' . "\n";
 
         return 0;
