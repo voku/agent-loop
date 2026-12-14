@@ -288,6 +288,7 @@ final readonly class WorkflowCoordinationProjector
     }
 
     /**
+     * @SuppressWarnings("PHPMD.StaticAccess")
      * @param list<array{source: string, error: string}> $unreadable
      * @param array<string, string> $failedCardIds card id => failure message
      * @return list<array{0: string, 1: Card}> each card with the key of its board
@@ -331,7 +332,7 @@ final readonly class WorkflowCoordinationProjector
      */
     private function contractTaskIds(string $root, array &$unreadable): array
     {
-        $entries = ContractDirectoryScan::directoryNames($root, 'Cannot read the Contract directory ' . $root . '.');
+        $entries = (new ContractDirectoryScan())->directoryNames($root, 'Cannot read the Contract directory ' . $root . '.');
         $taskIds = [];
         foreach ($entries as $entry) {
             if (!mb_check_encoding($entry, 'UTF-8')) {

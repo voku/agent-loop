@@ -17,7 +17,7 @@ final class ContractDirectoryScan
      * @return list<string> names of the visible task directories, in directory order; empty when there is no directory
      * @throws RuntimeException when the directory exists but cannot be listed: that must never read as "no tasks"
      */
-    public static function directoryNames(string $root, string $failureMessage): array
+    public function directoryNames(string $root, string $failureMessage): array
     {
         if (!file_exists($root) && !is_link($root)) {
             return [];
@@ -27,14 +27,9 @@ final class ContractDirectoryScan
             throw new RuntimeException($failureMessage);
         }
 
-        $names = [];
-        foreach ($entries as $entry) {
-            if ($entry === '.' || $entry === '..' || str_starts_with($entry, '.') || !is_dir($root . '/' . $entry)) {
-                continue;
-            }
-            $names[] = (string) $entry;
-        }
-
-        return $names;
+        return array_values(array_filter(
+            array_map('strval', $entries),
+            static fn (string $entry): bool => !str_starts_with($entry, '.') && is_dir($root . '/' . $entry),
+        ));
     }
 }

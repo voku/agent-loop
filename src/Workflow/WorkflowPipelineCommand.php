@@ -247,7 +247,7 @@ final readonly class WorkflowPipelineCommand
     {
         $root = (new ProjectLayout($this->rootPath))->contractsRoot();
         // An unreadable task list must fail, not read as "no pipelines".
-        $entries = ContractDirectoryScan::directoryNames($root, "pipeline status --all cannot read the Contract directory " . $root . "; no task list is reported.");
+        $entries = (new ContractDirectoryScan())->directoryNames($root, "pipeline status --all cannot read the Contract directory " . $root . "; no task list is reported.");
         $taskIds = [];
         foreach ($entries as $entry) {
             try {
