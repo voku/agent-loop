@@ -94,7 +94,7 @@ The runner performs this sequence against the real diff from the merge-base to `
 5. PLAN the actual changed files with explicit goal, non-goal, base commit, validation contract, and behavior anchor;
 6. APPROVE with the distinct CI approval fixture and checkpoint that this exercises mechanics rather than proving independent human review;
 7. render bounded context;
-8. run `composer ci`, measure elapsed wall-clock milliseconds, and record that observed duration with the validation result;
+8. run `composer validate --strict`, measure elapsed wall-clock milliseconds, and record that observed duration with the validation result. This proves the observe-and-record mechanics. The repository gate `composer ci` runs in the `tests` jobs of the same workflow run, on the same exact head; running it here again on PHP 8.3 repeated the `tests (8.3)` job without adding evidence;
 9. run an exploratory deterministic blind-spot review;
 10. run `recall log-outcome`;
 11. record a checkpoint explicitly evidencing both `log-outcome` and `review blindspots` close-out;
