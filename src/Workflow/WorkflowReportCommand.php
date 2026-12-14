@@ -202,7 +202,7 @@ final readonly class WorkflowReportCommand
     }
 
     /**
-     * @return array{status: string, revision: int|null, goal: string|null, acceptance_criteria: list<string>, behavior_anchors: list<string>, scope: list<string>, non_goals: list<string>, path: string|null, approval: array{revision: int|null, by: string|null, at: string|null, approval_carried_from_revision: int|null, approval_carry_kind: string|null}}
+     * @return array{status: string, revision: int|null, goal: string|null, acceptance_criteria: list<string>, behavior_anchors: list<string>, scope: list<string>, non_goals: list<string>, path: string|null, approval: array{revision: int|null, by: string|null, at: string|null, approval_carried_from_revision: int|null, approval_carry_kind: string|null, policy?: 'delegated'}}
      */
     private function contractReport(?TaskContract $contract): array
     {
@@ -235,7 +235,7 @@ final readonly class WorkflowReportCommand
                 'at' => $contract->approvedAt,
                 'approval_carried_from_revision' => $contract->approvalCarriedFromRevision,
                 'approval_carry_kind' => $contract->approvalCarryKind(),
-            ],
+            ] + ($contract->isDelegatedApproval() ? ['policy' => TaskContract::APPROVAL_POLICY_DELEGATED] : []),
         ];
     }
 
@@ -544,6 +544,9 @@ final readonly class WorkflowReportCommand
             echo sprintf($catalog->text('Contract: %s'), $missing) . "\n";
         } else {
             $approval = $contract['approval']['by'] === null ? $catalog->text('not approved') : sprintf($catalog->text('approved by %s'), $contract['approval']['by']);
+            if (($contract['approval']['policy'] ?? null) === TaskContract::APPROVAL_POLICY_DELEGATED) {
+                $approval .= $catalog->text(' (delegated approval, not a human approval)');
+            }
             if (is_int($contract['approval']['approval_carried_from_revision'] ?? null)) {
                 $approval .= ', ' . TaskContract::carriedApprovalLabel($contract['approval']['approval_carried_from_revision'], $contract['approval']['approval_carry_kind'] ?? null);
             }

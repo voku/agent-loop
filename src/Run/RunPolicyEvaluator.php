@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace voku\AgentLoop\Run;
 
+use voku\AgentLoop\Workflow\ContractApprovalPolicy;
 use voku\AgentLoop\Workflow\TaskContract;
 use voku\AgentLoop\Workflow\TaskValidity;
 
@@ -533,17 +534,19 @@ final readonly class RunPolicyEvaluator
     private function isHumanDecisionAction(string $action): bool
     {
         if (str_starts_with($action, 'agent-loop workflow approve ')) {
-            return true;
+            // A delegated approval is the agent's own step under the committed policy.
+            return !str_contains($action, ' --delegated ');
         }
         // The developer interview answer is the human's, like the approval it precedes.
         if (str_starts_with($action, 'agent-loop workflow interview ') && str_contains($action, ' --answer ')) {
             return true;
         }
 
-        // Once a human has approved the exact Contract, ordinary review
-        // acknowledgement and Learning disposition are delegated task work. They
-        // remain explicit, attributable and auditable, but their model-owned
-        // actor/status/reason placeholders must not create another human gate.
+        // Once the exact Contract is approved (by a named human, or by the agent
+        // under the committed delegated policy), ordinary review acknowledgement
+        // and Learning disposition are delegated task work. They remain explicit,
+        // attributable and auditable, but their model-owned actor/status/reason
+        // placeholders must not create another human gate.
         return str_contains($action, '--accept-risk ')
             || str_contains($action, '--accept-risk-by ');
     }
@@ -609,6 +612,11 @@ final readonly class RunPolicyEvaluator
             if ($interview !== null) {
                 return $interview;
             }
+            $revision = RunApprovalRevisionArgument::fromContractReference($references['contract'] ?? []);
+            if (($references['approval']['delegated_approval'] ?? null) === ContractApprovalPolicy::AVAILABLE) {
+                // The committed delegated policy lets the acting agent approve this first revision under its own name.
+                return $this->command('agent-loop', ['workflow', 'approve', $taskId, '--revision', $revision, '--delegated', '--by', '<actor>'], true);
+            }
 
             return $this->command(
                 'agent-loop',
@@ -617,7 +625,7 @@ final readonly class RunPolicyEvaluator
                     'approve',
                     $taskId,
                     '--revision',
-                    RunApprovalRevisionArgument::fromContractReference($references['contract'] ?? []),
+                    $revision,
                     '--by',
                     '<named-actor>',
                 ],

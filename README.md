@@ -16,8 +16,9 @@ You get:
   `next_action_kind` (one of five values) and one `next_action`; the agent does
   what the last result says instead of inventing a phase order.
 - **No edits before approval, no self-certified “done”.** `enter` does not
-  authorize mutation until a named human approves the exact Contract revision,
-  and only `finish` reports completion: its close gates check validation, review
+  authorize mutation until the exact Contract revision is approved: by a named
+  human, or by the agent under its own name when the project committed
+  `contract.approval: delegated`. Only `finish` reports completion: its close gates check validation, review
   and the Learning decision instead of taking the agent's word.
 - **Local and provider-independent.** A PHP CLI around the agent you already use
   (Codex, Claude Code, OpenCode, Copilot, Gemini CLI, Antigravity, Cursor). It

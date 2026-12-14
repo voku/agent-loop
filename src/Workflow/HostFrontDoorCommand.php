@@ -483,12 +483,13 @@ final readonly class HostFrontDoorCommand
                 : null;
             if ($continuation !== null) {
                 echo sprintf(
-                    "Governed Run %s continues under revision %d; approval carried from revision %d (by %s at %s); no new human approval was recorded\n",
+                    "Governed Run %s continues under revision %d; approval carried from revision %d (by %s at %s%s); no new human approval was recorded\n",
                     $preparationResult->run->runId,
                     $continuation['to_contract_revision'],
                     $continuation['approval']['revision'],
                     $continuation['approval']['approved_by'],
                     $continuation['approval']['approved_at'],
+                    isset($continuation['approval']['approval_policy']) ? ' under the delegated policy' : '',
                 );
             }
             $briefShown = $this->printHumanDecision($taskId->value, $policy, $showDecisionPresentation, !$short);

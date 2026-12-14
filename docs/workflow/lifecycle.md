@@ -145,10 +145,13 @@ changes; focused implementation/test paths are appropriate when the requested
 behavior is structurally multi-file. Repository-wide scope is not a shortcut for
 avoiding future approvals.
 
-Approval is an authority boundary. A named human approves the exact Contract
-revision. Before asking, the host presents that exact candidate Contract: goal,
-scope, non-goals, acceptance criteria, validation and relevant selected policy.
-That approval is the ordinary human task-authority gate. Once it exists, normal
+Approval is an authority boundary. By default a named human approves the exact
+Contract revision. A project that committed `contract.approval: delegated` lets
+the acting agent approve a task's first revision under its own name; the record
+then says `approval_policy: delegated`. Before asking, the host presents that
+exact candidate Contract: goal, scope, non-goals, acceptance criteria,
+validation and relevant selected policy. That approval is the ordinary
+task-authority gate. Once it exists, normal
 implementation, deterministic validation, review acknowledgement, Learning
 judgment, Recall outcome logging, local commits and closeout inside the same
 Contract may be delegated to the acting agent. Approval itself does **not**

@@ -12,7 +12,7 @@ namespace voku\AgentLoop\Run;
  *     from_contract_source: ContractSource,
  *     to_contract_revision: int,
  *     to_contract_source: ContractSource,
- *     approval: array{revision: int, approved_by: string, approved_at: string, recorded_by: string|null},
+ *     approval: array{revision: int, approved_by: string, approved_at: string, recorded_by: string|null, approval_policy?: 'delegated'},
  *     scope_added: list<string>,
  *     patterns: list<string>,
  *     added_by: string,

@@ -110,6 +110,10 @@ final readonly class WorkflowHumanDecisionTextRenderer
             if (is_array($surfaces) && $surfaces !== []) {
                 $lines[] = $catalog->text('Surfaces: ') . implode(', ', array_filter($surfaces, is_string(...)));
             }
+            $delegatedReason = $card->subject['delegated_approval_reason'] ?? null;
+            if (is_string($delegatedReason)) {
+                $lines[] = sprintf($catalog->text('Delegated approval: committed at the base commit, but a named human approves this revision (%s).'), $delegatedReason);
+            }
         }
         $lines[] = $catalog->text('Why now: ') . $card->whyNow['summary'];
         foreach ($card->whyNow['changes'] as $change) {
@@ -573,7 +577,8 @@ final readonly class WorkflowHumanDecisionTextRenderer
 
         $lines[] = sprintf($catalog->text('Changes since revision %d (new revision %d):'), $delta['from_revision'], $delta['to_revision']);
         if ($delta['previous_approved_by'] !== null) {
-            $lines[] = '  ' . $catalog->text('Previous revision approved by: ') . $delta['previous_approved_by'];
+            $lines[] = '  ' . $catalog->text('Previous revision approved by: ') . $delta['previous_approved_by']
+                . (isset($delta['previous_approval_policy']) ? $catalog->text(' (delegated approval, not a human approval)') : '');
         }
         if ($delta['previous_approved_at'] !== null) {
             $lines[] = '  ' . $catalog->text('Previous approval at: ') . $delta['previous_approved_at'];

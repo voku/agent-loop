@@ -27,6 +27,7 @@ use voku\AgentLoop\PathResolver;
 use voku\AgentLoop\ProjectLayout;
 use voku\AgentLoop\RecallOutputRoot;
 use voku\AgentLoop\Workflow\BoardRunSync;
+use voku\AgentLoop\Workflow\ContractApprovalPolicy;
 use voku\AgentLoop\Workflow\ContractInterviewGate;
 use voku\AgentLoop\Workflow\ContractInterviewQuestion;
 use voku\AgentLoop\Workflow\ContractInterviewStore;
@@ -882,13 +883,15 @@ final class RunManifestProjector
             ];
         }
         if ($contract->status !== TaskContract::APPROVED || $contract->approvedBy === null || $contract->approvedAt === null) {
-            $reference = [
+            // A candidate whose base commit says `delegated` also says whether the agent may approve it, or why not.
+            return [
                 'owner' => 'agent-loop',
                 'state' => 'missing',
                 'observation_mode' => 'checked',
                 'contract_revision' => $contract->revision,
-            ];
-            return $reference;
+            ] + ($contract->status === TaskContract::CANDIDATE
+                ? ContractApprovalPolicy::fields((new ContractApprovalPolicy($this->rootPath))->evaluate($contract))
+                : []);
         }
 
         return [
@@ -901,7 +904,8 @@ final class RunManifestProjector
             // A carried approval repeats an earlier human decision; null means this revision was approved itself.
             'approval_carried_from_revision' => $contract->approvalCarriedFromRevision,
             'source' => $this->artifact($contract->path),
-        ] + WorkflowActorAttribution::recorderFields($contract->recordedBy);
+        ] + WorkflowActorAttribution::recorderFields($contract->recordedBy)
+            + ($contract->isDelegatedApproval() ? ['approval_policy' => TaskContract::APPROVAL_POLICY_DELEGATED] : []);
     }
 
     /**
@@ -1896,7 +1900,7 @@ final class RunManifestProjector
      * stays bound to the anchor revision; the evidence bound to the Contract revision and implementation
      * snapshot is gathered again for the grown scope.
      *
-     * @param array{from_contract_revision: int, to_contract_revision: int, approval: array{revision: int, approved_by: string, approved_at: string, recorded_by: string|null}, scope_added: list<string>, session_id: string, continued_at: string} $continuation
+     * @param array{from_contract_revision: int, to_contract_revision: int, approval: array{revision: int, approved_by: string, approved_at: string, recorded_by: string|null, approval_policy?: 'delegated'}, scope_added: list<string>, session_id: string, continued_at: string} $continuation
      * @return array<string, mixed>
      */
     private function runContinuationReference(GovernedRun $run, array $continuation): array
@@ -1914,6 +1918,7 @@ final class RunManifestProjector
                 'carried_from_revision' => $continuation['approval']['revision'],
                 'approved_by' => $continuation['approval']['approved_by'],
                 'approved_at' => $continuation['approval']['approved_at'],
+                ...(isset($continuation['approval']['approval_policy']) ? ['approval_policy' => $continuation['approval']['approval_policy']] : []),
                 'new_human_approval' => false,
             ],
             'scope_added' => $continuation['scope_added'],

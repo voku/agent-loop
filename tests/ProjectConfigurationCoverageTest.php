@@ -55,6 +55,7 @@ final class ProjectConfigurationCoverageTest extends TestCase
         'contract.interview' => self::WIZARD,
         'contract.interview_context' => self::WIZARD,
         'contract.workspace' => self::WIZARD,
+        'contract.approval' => self::WIZARD,
         'prompting.language' => self::WIZARD,
         'prompting.blindspots.tone' => self::WIZARD,
         'interaction.human_explanations' => self::WIZARD,
@@ -135,6 +136,7 @@ final class ProjectConfigurationCoverageTest extends TestCase
             'host_policy.reason',
             'validation.reuse.git_independent_commands',
         ],
+        'contract.approval' => 'contract.approval',
     ];
 
     /** Loader output that reports on the config instead of carrying a setting. */
@@ -193,6 +195,7 @@ final class ProjectConfigurationCoverageTest extends TestCase
         $owned[] = 'contract.interview';
         $owned[] = 'contract.interview_context';
         $owned[] = 'contract.workspace';
+        $owned[] = 'contract.approval';
         $owned[] = InitValidationReuseSettings::KEY;
 
         $owned = array_values(array_unique($owned));
@@ -230,6 +233,7 @@ final class ProjectConfigurationCoverageTest extends TestCase
                 'interview' => 'required',
                 'interview_context' => ['docs'],
                 'workspace' => 'isolated',
+                'approval' => 'delegated',
             ],
             'prompting' => ['language' => 'de', 'blindspots' => ['tone' => 'direct']],
             'interaction' => [
@@ -289,6 +293,7 @@ final class ProjectConfigurationCoverageTest extends TestCase
         $read['contract']['interview'] = $interview['mode'];
         $read['contract']['interview_context'] = $interview['context'];
         $read['contract']['workspace'] = (new InitContractSettings($root))->committedWorkspace($commit);
+        $read['contract']['approval'] = (new InitContractSettings($root))->committedApproval($commit)['mode'];
 
         $expected = $config;
         unset($expected['agent_skills']);

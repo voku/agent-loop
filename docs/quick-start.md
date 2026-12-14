@@ -89,7 +89,8 @@ When the agent records a decision the human made, it also names itself with
 `--recorded-by <recorder>`, as in the observed run.
 
 This was the only human decision in the run. Never record an approval nobody
-made. Review acknowledgement and Learning disposition later in the run were
+made. A project that committed `contract.approval: delegated` has no human
+decision here: the agent approves as itself with `--delegated`. Review acknowledgement and Learning disposition later in the run were
 ordinary `command_template` steps for the agent.
 
 ### Run the governed pipeline
@@ -352,15 +353,15 @@ every file (`**`, `tests/*`, `src/**`, `**/*.*`) are warned about and ignored; a
 that is only a wildcard and an extension (`**/*.php`) is kept with a warning,
 because it admits every PHP file, not only tests. When every
 `--add-scope` path is a file (not an existing directory) matching one of these
-globs, the new revision carries the current revision's human approval instead
+globs, the new revision carries the current revision's approval instead
 of waiting for a new one. The record keeps the original `approved_by` and
 `approved_at` and adds `approval_carried_from_revision` and `scope_extension`
-(every focused test file added since the human approval, the matching globs and
+(every focused test file added since the approval, the matching globs and
 who added them). Nothing records it as a new human approval. `workflow plan`
 says so and routes to `enter`. Each such path is approved as one file: the
 implementation snapshot refuses a directory created there later, so validation
 and `finish` cannot pass with one. The next human approval card compares with
-the last human-approved revision, so it still lists the carried test files.
+the last revision that was approved itself, so it still lists the carried test files.
 
 The globs are read from `init.json` as committed at the Contract's base commit
 (the project's own file, also when the project is a repository subdirectory),

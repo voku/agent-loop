@@ -39,11 +39,11 @@ use voku\AgentMap\IO\SourceLanguage;
 final readonly class InitWizardCommand
 {
     public const string SCHEMA = 'agent-loop.setup-wizard';
-    /** Version 11 adds the container runtime (#1632). */
-    public const int VERSION = 12;
+    /** Version 11 adds the container runtime (#1632); version 13 adds contract.approval. */
+    public const int VERSION = 13;
 
     /** Answers files of every version share one shape. */
-    private const array ANSWERS_VERSIONS = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12];
+    private const array ANSWERS_VERSIONS = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13];
 
     /** What answering a question touches; nothing runs without confirmation. */
     private const array CONSEQUENCES = [
@@ -73,6 +73,7 @@ final readonly class InitWizardCommand
         'contract.focused_test_paths' => 'After maintainer review and commit, matching test files may enter approved scope without another approval. Use narrow test globs.',
         'project.advanced' => 'Review each named setting manually. Paths require migration, disabling packaged assets can remove workflow support, aliases redirect hosts, extra roots and manifests add trusted inputs, PHPStan config can execute code, the UI needs a trusted loopback endpoint, host-managed publication relaxes projected restrictions and incorrect Git independence can reuse stale checks. No permission is granted.',
         'runtime.container' => 'Generated hooks target the configured container after sync. If it is unavailable they fall back to the host. This proposal starts no container and changes no hooks.',
+        'contract.approval' => 'Once committed at the Contract base and at HEAD, delegated lets the acting agent approve the first revision of a task under its own name. The record says delegated, never human. Later revisions, open questions, Attention, risk acceptance and Git permissions stay with you. To keep reviews mandatory, commit review.required_reviewers; to keep a human look at requirements, commit contract.interview: required. Invalid values read as human. A workflow preference, not a security boundary.',
     ];
 
     private const string GIT_ACTION_CONSEQUENCE = 'Proposes this git_actions key for .agent-loop/init.json (manual review); agents read it as guidance. It grants no permission: pipeline commit_authority, approval, CI and merge gates and host rules still win, and host_policy deny rules are unchanged.';
@@ -131,6 +132,7 @@ final readonly class InitWizardCommand
         'contract.focused_test_paths',
         'runtime.container',
         'project.advanced',
+        'contract.approval',
     ];
 
     /** How a skipped optional question is recorded in the normalized answers. */
@@ -270,6 +272,7 @@ final readonly class InitWizardCommand
             ...($runtimeWarnings === [] ? [] : ['diagnostic' => implode(' ', $runtimeWarnings)]),
         ]);
         $policyQuestions[] = $this->advancedQuestion($reviewPolicy['committed']['commit']);
+        $policyQuestions[] = $this->choiceQuestion(self::configRoot($this->rootPath), $configUnreadable, $reviewPolicy['committed']['commit'], 'contract.approval', 'Who approves a new Contract: a named human, or the acting agent under its own name?', [InitContractSettings::APPROVAL_HUMAN, InitContractSettings::APPROVAL_DELEGATED], InitContractSettings::APPROVAL_HUMAN);
         $allQuestions = [
             ...$this->questions($evidence, $config, $configUnreadable, $preference, $defaultLanguage),
             ...$this->reviewQuestions($reviewPolicy['working_tree'], $reviewPolicy['committed']),
@@ -1500,13 +1503,69 @@ final readonly class InitWizardCommand
         ];
     }
 
+    /** The working-tree init.json as an object; null when it is not one. Read for the current values only. */
+    private static function configRoot(string $rootPath): ?stdClass
+    {
+        $path = (new ProjectLayout($rootPath))->configPath();
+        $contents = is_file($path) ? file_get_contents($path) : false;
+        $root = is_string($contents) ? json_decode($contents) : new stdClass();
+
+        return $root instanceof stdClass ? $root : null;
+    }
+
+    /**
+     * @param list<string> $options
+     * @return array<string, mixed>
+     */
+    private function choiceQuestion(?stdClass $root, bool $unreadable, ?string $head, string $id, string $prompt, array $options, string $default): array
+    {
+        [$stored, $missing] = self::storedPolicy($root, $id);
+        $current = $missing ? $default : $stored;
+        if ($id === 'workflow.future_work.mode' && is_string($current)) {
+            $current = InitConfigLoader::futureWorkMode($current)?->value;
+        }
+        $invalid = $unreadable || !in_array($current, $options, true);
+        $source = $missing ? 'agent-loop default' : ProjectLayout::CONFIG_RELATIVE;
+        $fields = [
+            'options' => $options,
+            'current' => $invalid ? null : $current,
+            'current_source' => $invalid ? 'invalid_config' : $source,
+            'default' => $default,
+            'default_source' => 'agent-loop default',
+        ];
+        if ($invalid) {
+            $fields['invalid_value'] = $missing || $stored === null ? null : (is_string($stored) ? $stored : json_encode($stored));
+            if ($id === 'contract.interview') {
+                $fields['default'] = InitContractSettings::INTERVIEW_REQUIRED;
+                $fields['default_source'] = 'fail-closed interview policy';
+            }
+        } elseif (!$missing && !in_array($id, ['prompting.blindspots.tone', 'contract.approval'], true)) {
+            // The tone and the approval policy always recommend their default: a working tree that says delegated
+            // must never make the wizard recommend delegating approval.
+            $fields['default'] = $current;
+            $fields['default_source'] = $source;
+        }
+        if (in_array($id, ['contract.workspace', 'contract.approval'], true) && $head !== null) {
+            $warnings = [];
+            $settings = new InitContractSettings($this->rootPath);
+            if ($id === 'contract.workspace') {
+                $fields['committed'] = $settings->committedWorkspace($head, $warnings);
+            } else {
+                ['mode' => $fields['committed'], 'warnings' => $warnings] = $settings->committedApproval($head);
+            }
+            $fields['committed_source'] = $warnings === [] ? $head : 'invalid_config';
+            if ($warnings !== []) {
+                $fields['diagnostic'] = implode(' ', $warnings);
+            }
+        }
+
+        return $this->question($id, 'project', 'single_choice', false, $prompt, $fields);
+    }
+
     /** @return list<array<string, mixed>> */
     private function policyQuestions(bool $unreadable, ?string $head): array
     {
-        $path = (new ProjectLayout($this->rootPath))->configPath();
-        $contents = is_file($path) ? file_get_contents($path) : false;
-        $root = is_string($contents) ? json_decode($contents) : new stdClass();
-        $root = $root instanceof stdClass ? $root : null;
+        $root = self::configRoot($this->rootPath);
         $questions = [];
         foreach ([
             'prompting.blindspots.tone' => ['How should blind-spot reviews phrase criticism?', InitConfigLoader::BLINDSPOT_TONES, InitConfigLoader::BLINDSPOT_TONES[0]],
@@ -1514,40 +1573,7 @@ final readonly class InitWizardCommand
             'contract.interview' => ['Require the developer interview before Contract approval?', [InitContractSettings::INTERVIEW_OFF, InitContractSettings::INTERVIEW_REQUIRED], InitContractSettings::INTERVIEW_OFF],
             'contract.workspace' => ['Where should a Run work?', [InitContractSettings::WORKSPACE_SHARED, InitContractSettings::WORKSPACE_ISOLATED], InitContractSettings::WORKSPACE_SHARED],
         ] as $id => [$prompt, $options, $default]) {
-            [$stored, $missing] = self::storedPolicy($root, $id);
-            $current = $missing ? $default : $stored;
-            if ($id === 'workflow.future_work.mode' && is_string($current)) {
-                $current = InitConfigLoader::futureWorkMode($current)?->value;
-            }
-            $invalid = $unreadable || !in_array($current, $options, true);
-            $source = $missing ? 'agent-loop default' : ProjectLayout::CONFIG_RELATIVE;
-            $interview = $id === 'contract.interview';
-            $fields = [
-                'options' => $options,
-                'current' => $invalid ? null : $current,
-                'current_source' => $invalid ? 'invalid_config' : $source,
-                'default' => $default,
-                'default_source' => 'agent-loop default',
-            ];
-            if ($invalid) {
-                $fields['invalid_value'] = $missing || $stored === null ? null : (is_string($stored) ? $stored : json_encode($stored));
-                if ($interview) {
-                    $fields['default'] = InitContractSettings::INTERVIEW_REQUIRED;
-                    $fields['default_source'] = 'fail-closed interview policy';
-                }
-            } elseif (!$missing && $id !== 'prompting.blindspots.tone') {
-                $fields['default'] = $current;
-                $fields['default_source'] = $source;
-            }
-            if ($id === 'contract.workspace' && $head !== null) {
-                $warnings = [];
-                $fields['committed'] = (new InitContractSettings($this->rootPath))->committedWorkspace($head, $warnings);
-                $fields['committed_source'] = $warnings === [] ? $head : 'invalid_config';
-                if ($warnings !== []) {
-                    $fields['diagnostic'] = implode(' ', $warnings);
-                }
-            }
-            $questions[] = $this->question($id, 'project', 'single_choice', false, $prompt, $fields);
+            $questions[] = $this->choiceQuestion($root, $unreadable, $head, $id, $prompt, $options, $default);
         }
 
         $validation = $root->contract->validation ?? null;

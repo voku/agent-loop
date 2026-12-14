@@ -33,7 +33,7 @@ use voku\AgentLoop\Workflow\FocusedTestPathPattern;
  *
  * `validation.pre_review` is the one list `workflow plan` uses (#1518): it copies it into a new candidate Contract
  * that names no pre-review list. It still executes nothing by itself: the copied list is shown on the approval card
- * and only runs once a human approves that revision. It is read from the committed file at the Contract base
+ * and only runs once that revision is approved. It is read from the committed file at the Contract base
  * (`committedPreReviewValidation()`), and an invalid entry refuses planning instead of being dropped.
  *
  * `interview` (`off` by default, or `required`) opts a project into the developer interview round: while it is
@@ -46,13 +46,18 @@ use voku\AgentLoop\Workflow\FocusedTestPathPattern;
  * `validation.remote_acceptance` opts a project into remote acceptance (#1724): the trusted GitHub Actions workflow, the
  * events that may trigger it, and for each acceptance command the CI jobs and step names that run it. The execution
  * plan of a Contract with a pre-review list freezes it from the file as committed at the base commit
- * (`committedRemoteAcceptance()`), so the Contract approval is the human authority for that coverage; verify then takes
+ * (`committedRemoteAcceptance()`), so the Contract approval is the authority for that coverage; verify then takes
  * a trusted CI run of the exact candidate instead of running the acceptance list locally.
  *
  * `workspace` (`shared` by default, or `isolated`) chooses where a Run works (#1724): `isolated` makes `enter` create one
  * registered worktree for the Run at the Contract base, outside the owner checkout, and prepare it with
  * `validation.prepare`. The execution plan freezes it from the file as committed at the base commit
  * (`committedWorkspace()`), so the Contract approval covers those prepare commands.
+ *
+ * `approval` (`human` by default, or `delegated`) decides who records a task's first Contract approval: under
+ * `delegated` the acting agent may approve it under its own name with `workflow approve --delegated`, and the record
+ * says `approval_policy: delegated`. It is read from the file as committed at the Contract base commit and at HEAD
+ * (`committedApproval()`); `ContractApprovalPolicy` decides each candidate.
  *
  * @phpstan-import-type RemoteAcceptance from ExecutionPlan
  */
@@ -352,6 +357,38 @@ final readonly class InitContractSettings
         );
 
         return self::WORKSPACE_SHARED;
+    }
+
+    public const string APPROVAL_HUMAN = 'human';
+    public const string APPROVAL_DELEGATED = 'delegated';
+
+    /**
+     * The `contract.approval` policy declared in `.agent-loop/init.json` as committed at $commit. Only the exact string
+     * `delegated` delegates. An unknown commit, an uncommitted file or an absent key is `human` without a warning; a file
+     * that is not a JSON object, or any other value, is `human` with one: a broken setting never delegates.
+     *
+     * @return array{mode: self::APPROVAL_HUMAN|self::APPROVAL_DELEGATED, warnings: list<string>}
+     */
+    public function committedApproval(?string $commit): array
+    {
+        $human = ['mode' => self::APPROVAL_HUMAN, 'warnings' => []];
+        $content = $commit === null ? null : GitWorkTree::fileAt($this->rootPath, $commit, ProjectLayout::CONFIG_RELATIVE);
+        if ($content === null) {
+            return $human;
+        }
+        $shape = json_decode($content);
+        if (!$shape instanceof stdClass) {
+            return ['mode' => self::APPROVAL_HUMAN, 'warnings' => ['[WARN] init config: invalid JSON; contract.approval cannot be read, so a named human approves the Contract']];
+        }
+        $contract = $shape->contract ?? null;
+        if (!$contract instanceof stdClass || !property_exists($contract, 'approval') || $contract->approval === self::APPROVAL_HUMAN) {
+            return $human;
+        }
+        if ($contract->approval === self::APPROVAL_DELEGATED) {
+            return ['mode' => self::APPROVAL_DELEGATED, 'warnings' => []];
+        }
+
+        return ['mode' => self::APPROVAL_HUMAN, 'warnings' => ['[WARN] init config: contract.approval must be "human" or "delegated"; a named human approves the Contract until it is fixed']];
     }
 
     public const string INTERVIEW_OFF = 'off';

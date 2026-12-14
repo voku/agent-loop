@@ -40,8 +40,15 @@ final readonly class DecisionHistory
                 'goal' => $contract->goal,
                 'base_commit' => $contract->baseCommit,
                 'status' => $contract->status,
-                'outcome' => $contract->rejectionKind ?? ($contract->approvedBy === null ? 'unrecorded' : ($contract->hasCarriedApproval() ? 'carried' : 'approved')),
+                'outcome' => $contract->rejectionKind ?? match (true) {
+                    $contract->approvedBy === null => 'unrecorded',
+                    $contract->hasCarriedApproval() => 'carried',
+                    // An agent approval under the committed policy, never counted as an approval a human recorded.
+                    $contract->isDelegatedApproval() => TaskContract::APPROVAL_POLICY_DELEGATED,
+                    default => 'approved',
+                },
                 'carried_from' => $contract->approvalCarriedFromRevision,
+                ...($contract->isDelegatedApproval() ? ['approval_policy' => TaskContract::APPROVAL_POLICY_DELEGATED] : []),
                 'actor' => $contract->approvedBy ?? $contract->rejectedBy,
                 'recorded_by' => $contract->recordedBy,
                 'at' => $contract->approvedAt ?? $contract->rejectedAt,

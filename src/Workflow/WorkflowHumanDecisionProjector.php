@@ -160,7 +160,13 @@ final readonly class WorkflowHumanDecisionProjector
             ? \voku\AgentLoop\GitWorkTree::headCommit($this->rootPath)
             : ($this->headCommitReader)();
 
-        return new WorkflowContractApprovalPresentation($contract, $previous, $nextAction, $headCommit);
+        return new WorkflowContractApprovalPresentation(
+            $contract,
+            $previous,
+            $nextAction,
+            $headCommit,
+            $contract->status === TaskContract::CANDIDATE ? ContractApprovalPolicy::fields((new ContractApprovalPolicy($this->rootPath))->evaluate($contract)) : [],
+        );
     }
 
     /** @return array<string, mixed> */

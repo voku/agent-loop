@@ -13,6 +13,8 @@ use voku\AgentLoop\Run\GovernedRunStore;
 
 final readonly class WorkflowApproveCommand
 {
+    private const string DELEGATED_REFUSAL = 'DELEGATED_APPROVAL_REFUSED';
+
     public function __construct(private string $rootPath)
     {
     }
@@ -43,28 +45,49 @@ final readonly class WorkflowApproveCommand
             $notes = [];
             $profileChoice = null;
             $wasAlreadyApproved = $contract->status === TaskContract::APPROVED;
-            $contract = (new WorkflowHumanDecisionService($this->rootPath))
-                ->approveContract($taskId->value, $options['by'], $options['revision'], $options['head'], $options['recordedBy'], $options['explanation']);
+            try {
+                $contract = (new WorkflowHumanDecisionService($this->rootPath))
+                    ->approveContract($taskId->value, $options['by'], $options['revision'], $options['head'], $options['recordedBy'], $options['explanation'], $options['delegated']);
+            } catch (RuntimeException $refused) {
+                if (!str_starts_with($refused->getMessage(), self::DELEGATED_REFUSAL)) {
+                    throw $refused;
+                }
+
+                return $this->renderDelegatedRefusal($taskId->value, $options['revision'], $options['format'], $refused->getMessage());
+            }
             if (!$wasAlreadyApproved) {
                 // Approval records authority and nothing else. Map discovery is
                 // deterministic preparation, so `enter` reconciles it rather
                 // than the host being told to run agent-map first.
                 (new WorkflowHookRunner($this->rootPath))->run('approve', $taskId->value);
-                $message = ['Contract revision %d approved for %s', [$contract->revision, $taskId->value]];
+                $message = $contract->isDelegatedApproval()
+                    ? ['Contract revision %d approved for %s by %s under the delegated approval policy (an agent approval, not a human approval)', [$contract->revision, $taskId->value, $contract->approvedBy ?? 'unknown']]
+                    : ['Contract revision %d approved for %s', [$contract->revision, $taskId->value]];
             } elseif ($contract->hasCarriedApproval()) {
-                // A carried approval repeats an earlier human decision. Approving again records nothing,
+                // A carried approval repeats an earlier decision. Approving again records nothing,
                 // so say that instead of calling this revision approved.
                 $status = 'approval_carried';
-                $notes[] = ['Contract revision %d carries the approval of revision %d (approved by %s at %s); no approval was recorded.', [
-                    $contract->revision,
-                    $contract->approvalCarriedFromRevision ?? 0,
-                    $contract->approvedBy ?? 'unknown',
-                    $contract->approvedAt ?? 'unknown',
-                ]];
+                $notes[] = [
+                    $contract->isDelegatedApproval()
+                        ? 'Contract revision %d carries the approval of revision %d (approved by %s at %s under the delegated policy); no approval was recorded.'
+                        : 'Contract revision %d carries the approval of revision %d (approved by %s at %s); no approval was recorded.',
+                    [
+                        $contract->revision,
+                        $contract->approvalCarriedFromRevision ?? 0,
+                        $contract->approvedBy ?? 'unknown',
+                        $contract->approvedAt ?? 'unknown',
+                    ],
+                ];
                 $message = ['current Contract revision carries an earlier approval; no approval was recorded', []];
             } else {
                 $status = 'already_approved';
                 $message = ['current Contract revision is already approved', []];
+                // Re-approval never relabels a record: say which approval exists.
+                if ($contract->isDelegatedApproval() && !$options['delegated']) {
+                    $notes[] = ['Contract revision %d was approved by %s under the delegated policy; no human approval was recorded. Supersede the revision to record one.', [$contract->revision, $contract->approvedBy ?? 'unknown']];
+                } elseif (!$contract->isDelegatedApproval() && $options['delegated']) {
+                    $notes[] = ['Contract revision %d is already approved by %s; nothing was recorded.', [$contract->revision, $contract->approvedBy ?? 'unknown']];
+                }
             }
 
             $profileChoiceError = null;
@@ -91,6 +114,7 @@ final readonly class WorkflowApproveCommand
                     'task_id' => $taskId->value,
                     'status' => $status,
                     'revision' => $contract->revision,
+                    ...($contract->isDelegatedApproval() ? ['approval_policy' => TaskContract::APPROVAL_POLICY_DELEGATED] : []),
                     'next_action' => $nextAction,
                     'next_action_kind' => 'command',
                 ];
@@ -149,6 +173,32 @@ final readonly class WorkflowApproveCommand
     }
 
     /**
+     * A refused `--delegated` approval wrote nothing; the approval is a human decision again, so say so in the
+     * same shape the lifecycle uses for one.
+     */
+    private function renderDelegatedRefusal(string $taskId, int $revision, string $format, string $message): int
+    {
+        $humanCommand = 'agent-loop workflow approve ' . $taskId . ' --revision ' . $revision . ' --by <named-actor>';
+        if ($format === 'json') {
+            echo json_encode([
+                'schema_version' => '1.0',
+                'command' => 'workflow approve',
+                'task_id' => $taskId,
+                'status' => 'error',
+                'error' => $message,
+                'delegated_approval_reason' => preg_match('/\A' . self::DELEGATED_REFUSAL . ' \(([a-z_]+)\)/', $message, $match) === 1 ? $match[1] : null,
+                'next_action' => $humanCommand,
+                'next_action_kind' => 'decision_required',
+            ], JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE | JSON_THROW_ON_ERROR) . "\n";
+
+            return 1;
+        }
+        fwrite(STDERR, '[FAIL] workflow approve: ' . $message . "\n[NEXT] decision required: " . $humanCommand . "\n");
+
+        return 1;
+    }
+
+    /**
      * Informational only: the profile stays selectable until the first `enter`
      * prepares the governed Run. It never changes the canonical next action.
      *
@@ -185,10 +235,11 @@ final readonly class WorkflowApproveCommand
 
     /**
      * @param list<string> $tokens
-     * @return array{by: string, format: string, revision: int, head: ?string, recordedBy: ?string, explanation: ?string}
+     * @return array{by: string, format: string, revision: int, head: ?string, recordedBy: ?string, explanation: ?string, delegated: bool}
      */
     private function parse(array $tokens): array
     {
+        $delegated = false;
         $by = null;
         $revision = null;
         $head = null;
@@ -199,6 +250,10 @@ final readonly class WorkflowApproveCommand
             $token = $tokens[$index];
             if ($token === '--json') {
                 $format = 'json';
+                continue;
+            }
+            if ($token === '--delegated') {
+                $delegated = true;
                 continue;
             }
             if ($token === '--format=json' || $token === '--format=text') {
@@ -257,6 +312,6 @@ final readonly class WorkflowApproveCommand
             throw new InvalidArgumentException('--revision is required; re-read the current Contract revision before approving.');
         }
 
-        return ['by' => $by, 'format' => $format, 'revision' => $revision, 'head' => $head, 'recordedBy' => $recordedBy, 'explanation' => $explanation];
+        return ['by' => $by, 'format' => $format, 'revision' => $revision, 'head' => $head, 'recordedBy' => $recordedBy, 'explanation' => $explanation, 'delegated' => $delegated];
     }
 }
