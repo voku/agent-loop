@@ -100,12 +100,13 @@ final readonly class WorkflowDecisionBrief
             $this->entry($lines, $this->t('Acceptance criteria'), $criteria === [] ? $noneStated : $criteria);
             $this->entry($lines, $this->t('Validation'), $card->proof['validation']['planned'], true);
             foreach (self::strings($card->proof['validation']['planned']) as $index => $command) {
-                // Shown as stored, with a visible \n; the shell does not run it as one command.
+                // Shown as stored, with a visible \n: the shell gets the whole entry as one multi-line script.
                 $breaks = substr_count(str_replace(["\r\n", "\r"], "\n", trim($command)), "\n");
                 if ($breaks > 0) {
-                    $this->text($lines, sprintf($this->t('Warning: validation #%d spans %d lines; the shell runs each line as a separate command.'), $index + 1, $breaks + 1));
+                    $this->text($lines, sprintf($this->t('Warning: validation #%d spans %d lines; the shell runs them as one multi-line script.'), $index + 1, $breaks + 1));
                 }
             }
+            $this->operatingPrompts($lines, $subject);
             $this->attribution($lines, $card);
             $this->policy($lines, $card->subject);
         }
@@ -141,6 +142,32 @@ final readonly class WorkflowDecisionBrief
         array_push($lines, ...$this->rows($this->t('Next: a human answers. Full card: ') . 'agent-loop enter ' . (is_string($taskId) ? self::clean($taskId) : '<task-id>') . ' --details'));
 
         return $lines;
+    }
+
+    /**
+     * The operating prompts the revision selects, with their arguments, and their manifest: the approval decides
+     * them as much as the scope. Nothing prints when the revision selects none.
+     *
+     * @param list<string> $lines
+     * @param array<string, mixed> $subject
+     */
+    private function operatingPrompts(array &$lines, array $subject): void
+    {
+        $prompts = [];
+        foreach (is_array($subject['operating_prompts'] ?? null) ? $subject['operating_prompts'] : [] as $prompt) {
+            if (is_array($prompt) && is_string($prompt['id'] ?? null)) {
+                $arguments = is_array($prompt['arguments'] ?? null) ? $prompt['arguments'] : [];
+                ksort($arguments, SORT_STRING);
+                $prompts[] = $prompt['id'] . ($arguments === [] ? '' : ' ' . json_encode($arguments, JSON_THROW_ON_ERROR | JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE));
+            }
+        }
+        if ($prompts === []) {
+            return;
+        }
+        $this->entry($lines, $this->t('Operating prompts'), $prompts, true);
+        if (is_string($subject['operating_prompt_manifest'] ?? null)) {
+            $this->entry($lines, $this->t('Operating prompt manifest'), [$subject['operating_prompt_manifest']], true);
+        }
     }
 
     /**

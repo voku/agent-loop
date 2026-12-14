@@ -58,8 +58,11 @@ fallback, and the human must still explicitly approve the exact Contract revisio
 
 The HTML view is optional. The text output is the decision's brief (the
 question first, then what the answer authorizes and each choice's effect) and
-each choice's command; `--details` adds the full card. It is always enough to
-decide; no HTML delivery is required.
+each choice's command; `--details` adds the full card. In the CLI presentation
+it is always enough to decide; no HTML delivery is required. When the HTML
+presentation is selected and agent-ui is ready in the same language, `enter`
+prints the agent-ui link instead; `enter <task-id> --details` prints the brief
+and the full card in the CLI.
 
 Contract approval cards expose `proposed_outcomes` in JSON and the CLI before
 file scope: declared behavior anchors and acceptance criteria, not observed

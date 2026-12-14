@@ -81,6 +81,10 @@ final readonly class WorkflowHumanDecisionTextRenderer
             $language = is_string($brief['language'] ?? null) ? $brief['language'] : MessageCatalog::SOURCE_LANGUAGE;
             array_push($lines, '', MessageCatalog::forLanguage($language)->text('Commands:'), ...$runnable);
         }
+        // JSON names the gap in brief.translate_to; the text says it below the brief, outside the lines to relay.
+        if (is_string($brief['translate_to'] ?? null) && is_string($brief['language'] ?? null)) {
+            array_push($lines, '', sprintf('Translate: this text is in %s; %s was requested. Translate the explanatory text for the human; keep commands and identifiers verbatim.', $brief['language'], $brief['translate_to']));
+        }
 
         return implode("\n", $lines) . "\n";
     }

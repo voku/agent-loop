@@ -222,7 +222,7 @@ final readonly class ReviewResultSummary
                 $validation['not_run'][] = $row['command'];
             }
         }
-        // Executed in this Run: a reused result passed earlier and was not run again.
+        // Executed by this finish: a reused result passed earlier and was not run again.
         $validation['run'] = $validation['passed'] - $validation['reused'] + count($validation['failed']);
 
         return [
@@ -303,7 +303,7 @@ final readonly class ReviewResultSummary
         $this->text($lines, $validation['declared'] === 0
             ? $this->t('Validation: the Contract declares no command.')
             : sprintf($this->t('Validation: %d of %d declared commands passed'), $validation['passed'], $validation['declared'])
-                . ($validation['reused'] === 0 ? '' : sprintf($this->t(' (%d reused, not executed in this Run)'), $validation['reused'])));
+                . ($validation['reused'] === 0 ? '' : sprintf($this->t(' (%d reused from earlier evidence, not run again)'), $validation['reused'])));
         $this->entry($lines, $this->t('Failed'), $validation['failed']);
         $this->entry($lines, $this->t('Not run'), $validation['not_run']);
 
@@ -319,7 +319,7 @@ final readonly class ReviewResultSummary
 
         $this->text($lines, sprintf($this->t('Blind-spot audit: %s'), $summary['audit_status'] ?? $this->t('unavailable')));
         $this->text($lines, $this->t('The acknowledged digest covers the blind-spot audit only, not the reviewer results.'));
-        $lines[] = $this->t('Full report: ') . 'agent-loop workflow review ' . $taskId;
+        $this->text($lines, $this->t('Full report: ') . 'agent-loop workflow review ' . $taskId);
 
         return $lines;
     }

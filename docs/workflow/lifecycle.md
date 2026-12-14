@@ -1019,9 +1019,11 @@ it. The summary carries:
 - `audit_status`: the status of the deterministic blind-spot report.
 - `review_stages`: every review stage of the execution plan with its latest
   accepted result (`attempt`, `outcome`, `summary`, and whether it judged the
-  accepted candidate). A stage without a result has `outcome: null`. The list
-  is empty when the Run of the current Contract revision has no execution
-  history, and `null` when its execution plan and state do not match.
+  accepted candidate). A stage without a result has `outcome: null`, so a
+  current Run with no history yet lists every planned stage that way. The list
+  is empty when there is no execution state or the state on disk belongs to
+  the Run of another Contract revision, and `null` when the execution plan and
+  state do not match.
   `observations` holds those of every passing attempt of that stage, each with
   its attempt: a later review runs in a fresh context, so it does not clear an
   earlier observation.

@@ -127,7 +127,7 @@ final class ReviewResultSummaryTest extends TestCase
             '  - (attempt 1) ' . self::OBSERVATION,
             'blindspot-review: pass, attempt 2. Stage output, not verified by agent-loop:',
             '  Summary: No behaviour change beyond <b>LIMIT</b>.',
-            'Validation: 1 of 1 declared commands passed (1 reused, not executed in this Run)',
+            'Validation: 1 of 1 declared commands passed (1 reused from earlier evidence, not run again)',
             'Changed files: 1, all inside the Contract scope',
             'Blind-spot audit: ok',
             'The acknowledged digest covers the blind-spot audit only, not the reviewer results.',

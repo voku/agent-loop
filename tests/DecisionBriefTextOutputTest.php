@@ -114,7 +114,7 @@ final class DecisionBriefTextOutputTest extends TestCase
         self::assertStringContainsString('Add bye().\u001b[2J\u001b[31m', $text);
         self::assertSame(0, preg_match('/^Decision: forged$/m', $text), $text);
         self::assertStringContainsString('php -l src/Foo.php\nDecision: forged', $text, 'the line break of the command is shown, not printed');
-        self::assertStringContainsString("\nWarning: validation #1 spans 2 lines; the shell runs each line as a separate command.\n", $text, 'the approver is told what the line break means');
+        self::assertStringContainsString("\nWarning: validation #1 spans 2 lines; the shell runs them as one multi-line script.\n", $text, 'the approver is told what the line break means');
         self::assertSame(2, preg_match_all('/^Choices:$/m', $text), 'once in the brief and once in the card, none from the acceptance criterion');
 
         // The Context block prints the same planner text: no escape sequence, no row of its own.
@@ -143,6 +143,24 @@ final class DecisionBriefTextOutputTest extends TestCase
             '  Retry / Retry with exact-candidate CI: agent-loop pipeline resolve T-1 --response <text> --by <named-actor>',
             '  Repair: agent-loop pipeline resolve T-1 --repair --by <named-actor>',
         ]) . "\n", $text);
+    }
+
+    public function testATranslationGapIsNamedBelowTheBrief(): void
+    {
+        $text = WorkflowHumanDecisionTextRenderer::renderBrief([
+            'brief' => ['language' => 'en', 'translate_to' => 'fr-fr', 'lines' => ['Decision: Approve Contract T-1 revision 1?']],
+            'card' => ['choices' => []],
+        ]);
+
+        self::assertSame(implode("\n", [
+            'Decision: Approve Contract T-1 revision 1?',
+            '',
+            'Translate: this text is in en; fr-fr was requested. Translate the explanatory text for the human; keep commands and identifiers verbatim.',
+        ]) . "\n", $text);
+        self::assertStringNotContainsString('Translate:', WorkflowHumanDecisionTextRenderer::renderBrief([
+            'brief' => ['language' => 'de', 'translate_to' => null, 'lines' => ['Entscheidung: ?']],
+            'card' => ['choices' => []],
+        ]));
     }
 
     public function testFinishPrintsTheSameBriefAndCommands(): void
