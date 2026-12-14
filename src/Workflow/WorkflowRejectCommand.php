@@ -47,12 +47,13 @@ final readonly class WorkflowRejectCommand
                 ? $decisions->requestContractChanges(...)
                 : $decisions->rejectContract(...);
             $record($taskId, $options['--by'], $revision, $options['--reason'], $options['--head'] ?? null, $options['--recorded-by'] ?? null, $options['--explanation'] ?? null);
+            $catalog = WorkflowPresentationLanguage::resolve($this->rootPath)->catalog();
             if ($this->kind === TaskContract::REJECTION) {
-                echo sprintf("[OK] workflow reject: Contract revision %1\$d rejected for %2\$s; the task stays blocked until a named human decides to re-plan it (workflow plan %2\$s --supersede --replan-rejected %1\$d --by <named-human> ...).\n", $revision, $taskId);
+                echo '[OK] workflow reject: ' . sprintf($catalog->text('Contract revision %1$d rejected for %2$s; the task stays blocked until a named human decides to re-plan it (workflow plan %2$s --supersede --replan-rejected %1$d --by <named-human> ...).'), $revision, $taskId) . "\n";
 
                 return 0;
             }
-            echo sprintf("[OK] workflow request-changes: changes requested for %s Contract revision %d; it stays unapproved until a revised revision is approved.\n", $taskId, $revision);
+            echo '[OK] workflow request-changes: ' . sprintf($catalog->text('changes requested for %s Contract revision %d; it stays unapproved until a revised revision is approved.'), $taskId, $revision) . "\n";
 
             return 0;
         } catch (Throwable $exception) {
