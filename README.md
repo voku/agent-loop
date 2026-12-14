@@ -147,6 +147,7 @@ init          repository setup and managed agent assets
 | Set up Codex, Claude Code, Cursor or another host | [Agent assets and host integration](docs/reference/agent-assets.md) |
 | See the commands, or record a human Finding | [CLI overview](docs/cli.md) |
 | Understand the commit rules in Git hooks | [Git hooks](docs/reference/git-hooks.md) |
+| Connect a checker or validate a mixed-language project | [Project commands](docs/reference/project-commands.md) |
 | Use it in a TypeScript/JavaScript project | [Non-PHP projects](docs/reference/non-php-projects.md) |
 | Run it without local PHP | [Standalone distribution](docs/standalone.md) or [Docker setup](docs/docker.md) |
 | Know what becomes durable memory | [Learning and durable-memory boundary](docs/workflow/learning-boundary.md) |

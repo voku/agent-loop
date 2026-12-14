@@ -4,10 +4,21 @@ agent-loop writes its human-facing decision text in English and translates it
 through message catalogs. Decision cards, their text rendering, the offline
 card snapshot, decision explanation pages and the host front door's agent-ui
 lines use them, and so do the line labels, headings and detail words of the
-text output of `enter`, `finish`, `quick` and `workflow status <task-id>`.
+text output of `enter`, `finish`, `quick`, `workflow status <task-id>`,
+`workflow status --all`, `workflow report <task-id>` and
+`workflow history <task-id>`, and the human review page with its findings
+counter. The confirmation sentence of `workflow approve`, `workflow reject` and
+`workflow request-changes` and the execution-profile notes after an approval
+are translated in text output, and so is the reason `setup wizard --interactive`
+gives when it asks a question again after an invalid answer.
 Commands, identifiers, recorded decisions and machine-readable tokens are never
-translated; the values after those labels stay English, and so does
-`workflow status --all`.
+translated; the values after those labels stay English, and so does the line
+of `workflow status --all` that sends the agent to a task's full decision card.
+The `[OK]`, `[NOTE]` and `[NEXT]` prefixes, the commands in a confirmation, the
+JSON of the decision commands (its `notes` included), the setup wizard's
+exception messages and its non-interactive output stay English.
+A decision card's own text, such as the title that `workflow status --all`
+shows, is in the card's language.
 
 ## Which language is rendered
 

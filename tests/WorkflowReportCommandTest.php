@@ -223,7 +223,7 @@ final class WorkflowReportCommandTest extends TestCase
         self::assertStringContainsString('&lt;img src=x&gt;', $report['output']);
     }
 
-    public function testReportAndHistoryPagesFollowTheSessionLanguageWhileHistoryTextStaysEnglish(): void
+    public function testReportAndHistoryFollowTheSessionLanguageInHtmlAndText(): void
     {
         $this->writeApprovedContract();
         $this->writeValidation(1, 'vendor/bin/phpunit tests/FooTest.php', ValidationStatus::PASSED, 0);
@@ -251,10 +251,38 @@ final class WorkflowReportCommandTest extends TestCase
         self::assertStringContainsString('<small>Akteur</small> lars', $html);
         self::assertStringNotContainsString('<small>Actor</small>', $html);
 
+        // The text output a person reads in a terminal follows the same language; recorded values stay as recorded.
         $text = $this->runHistory(['ABC-123']);
-        self::assertStringStartsWith('Decision history · ABC-123', $text);
-        self::assertStringContainsString('| Actor: lars', $text);
-        self::assertStringNotContainsString('Akteur', $text);
+        self::assertStringStartsWith('Entscheidungsverlauf · ABC-123', $text);
+        self::assertStringContainsString('Nur historische Belege.', $text);
+        self::assertStringContainsString('+ r1 · approved · Keep the task scope reviewable.', $text);
+        self::assertStringContainsString('| Akteur: lars', $text);
+        self::assertStringNotContainsString('| Actor:', $text);
+
+        $this->write('.agent-loop/risks/ABC-123.accepted-risk.md', "# Accepted risk\n");
+        $report = $this->runReport(['ABC-123', '--changed-file', 'src/Foo.php', '--changed-file', 'docs/Outside.md']);
+        self::assertSame(0, $report['exit']);
+        foreach ([
+            "Workflow-Bericht: ABC-123\n\nRun: fehlt\n",
+            'Contract: approved, Revision 1 (freigegeben von lars)',
+            'Verhaltensanker: request -> FooService -> persisted state',
+            'Contract-Scope: src/Foo.php',
+            'Geänderte Dateien außerhalb des Contract-Scope: docs/Outside.md',
+            "Validierungsbelege:\n  - [passed] vendor/bin/phpunit tests/FooTest.php über session (Exit 0, ausgeführt ",
+            'Verifikationsbeleg: missing',
+            'Recall: missing, Outcome-Entwurf fehlt, 0 protokollierte(s) Outcome(s)',
+            'Review: fehlt',
+            'Akzeptiertes Risiko: festgehalten unter .agent-loop/risks/ABC-123.accepted-risk.md',
+        ] as $german) {
+            self::assertStringContainsString($german, $report['output']);
+        }
+        self::assertMatchesRegularExpression('/^Learning: \S+, 0 Finding\(s\), 0 Proposal\(s\), 0 Outcome\(s\), Run-Entscheidung fehlt$/m', $report['output']);
+        self::assertStringNotContainsString('Workflow report', $report['output']);
+
+        // JSON stays the same in every language.
+        $json = $this->runReport(['ABC-123', '--format', 'json'])['output'];
+        putenv('AGENT_LOOP_HOST_SESSION_ID');
+        self::assertSame($json, $this->runReport(['ABC-123', '--format', 'json'])['output']);
     }
 
     public function testInvalidInputDoesNotWriteArtifacts(): void

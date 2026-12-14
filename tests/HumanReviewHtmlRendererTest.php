@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace voku\AgentLoop\Tests;
 
 use PHPUnit\Framework\TestCase;
+use voku\AgentLoop\PackageResources;
 use voku\AgentLoop\Presentation\MessageCatalog;
 use voku\AgentLoop\Workflow\HumanReviewDiff;
 use voku\AgentLoop\Workflow\HumanReviewHtmlRenderer;
@@ -75,6 +76,30 @@ final class HumanReviewHtmlRendererTest extends TestCase
         self::assertStringContainsString('<strong>Zeilen im Scope: +1 -1 [+-]</strong>', $renderer->render($report, $findings, $hunk));
         $unavailable = $renderer->render($report, $findings, HumanReviewDiff::unavailable(null, 'Project root is unavailable.'));
         self::assertStringContainsString('<p class="callout">Das Projektverzeichnis ist nicht verfügbar.</p>', $unavailable);
+    }
+
+    public function testTheFindingsCounterReadsGermanAsRenderedAndAfterReviewJsFilters(): void
+    {
+        $javascript = (string) file_get_contents(PackageResources::reviewRoot() . '/review.js');
+        self::assertSame(1, substr_count($javascript, HumanReviewHtmlRenderer::JAVASCRIPT_COUNTER), 'review.js rewrites its counter elsewhere; update the renderer.');
+        [$report, $findings, $diff] = self::fixture();
+
+        $english = HumanReviewHtmlRenderer::fromPackageResources()->render($report, $findings, $diff);
+        self::assertStringContainsString('<span class="meta" data-result-count>1 findings visible</span>', $english);
+        self::assertStringContainsString(HumanReviewHtmlRenderer::JAVASCRIPT_COUNTER, $english);
+
+        $german = HumanReviewHtmlRenderer::fromPackageResources(MessageCatalog::forLanguage('de-DE'))->render($report, $findings, $diff);
+        self::assertStringContainsString('<span class="meta" data-result-count>1 Befund sichtbar</span>', $german);
+        self::assertStringNotContainsString(HumanReviewHtmlRenderer::JAVASCRIPT_COUNTER, $german);
+        self::assertStringContainsString('(visible === 1 ? "%d Befund sichtbar" : "%d Befunde sichtbar").replace(\'%d\', String(visible))', $german);
+        // The page's script-src hash covers the translated script, so the browser still runs it.
+        if (preg_match('/<script>(.*)<\/script>/s', $german, $script) !== 1) {
+            self::fail('The review page has no inline script.');
+        }
+        self::assertStringContainsString("script-src &#039;sha256-" . base64_encode(hash('sha256', $script[1], true)) . '&#039;', $german);
+
+        $two = [...$findings, ['id' => 'second', 'severity' => 'INFO', 'message' => 'Second.', 'evidence' => []]];
+        self::assertStringContainsString('<span class="meta" data-result-count>2 Befunde sichtbar</span>', HumanReviewHtmlRenderer::fromPackageResources(MessageCatalog::forLanguage('de'))->render($report, $two, $diff));
     }
 
     /**
