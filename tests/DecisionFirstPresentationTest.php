@@ -159,7 +159,10 @@ final class DecisionFirstPresentationTest extends TestCase
             // The brief carries no command; each choice's command follows it once, under its label.
             self::assertSame($status['human_decision']['brief']['lines'], array_slice(explode("\n", $english), 0, count($status['human_decision']['brief']['lines'])));
             self::assertSame(1, substr_count($english, "\nCommands:\n"));
-            self::assertSame(1, substr_count($english, '  Fix the cause, then resolve: ' . $status['next_action'] . "\n"));
+            // Choices that share the resolve command print it once, under all their labels.
+            $sharing = array_column(array_filter($card['choices'], static fn (array $choice): bool => $choice['command'] === $status['next_action']), 'label');
+            self::assertContains('Fix the cause, then resolve', $sharing);
+            self::assertSame(1, substr_count($english, '  ' . implode(' / ', $sharing) . ': ' . $status['next_action'] . "\n"));
             self::assertStringNotContainsString("\nDetails:\n", $english);
             // The status lines and the stage's own message follow the decision; none is dropped.
             self::assertLessThan(strpos($english, 'agent-loop pipeline status VER-1'), strpos($english, 'Decision: '));

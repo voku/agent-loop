@@ -283,6 +283,14 @@ final class WorkflowDecisionBriefTest extends TestCase
             Validation (2):
               php -l src/Workflow/HumanReviewHtmlRenderer.php
               vendor/bin/phpunit tests/HumanReviewHtmlRendererTest.php
+            Contract attribution text (self-asserted, not authenticated) (2):
+              revision 1 planned_by: planner
+              revision 2 planned_by: planner
+            Clarify before approval: Compare the self-asserted attribution text with the exact prior and
+              current Contract declarations. If it conflicts with acceptance criteria unchanged from a
+              recorded approval, pause before approval and ask what behavior is intended. Do not choose
+              between them. If the answer changes intent, record it in a revised Contract before
+              approval.
             Warning: Validation #2 does not start with a runnable command (vendor/bin/phpunit):
               vendor/bin/phpunit tests/HumanReviewHtmlRendererTest.php
             Blocked: All work on DEMO-1: nothing is edited until a revision is approved.
@@ -339,6 +347,14 @@ final class WorkflowDecisionBriefTest extends TestCase
             Validierung (2):
               php -l src/Workflow/HumanReviewHtmlRenderer.php
               vendor/bin/phpunit tests/HumanReviewHtmlRendererTest.php
+            Contract-Attributionstext (selbst angegeben, nicht authentifiziert) (2):
+              Revision 1 planned_by: planner
+              Revision 2 planned_by: planner
+            Vor der Freigabe klären: Vergleiche den selbst angegebenen Attributionstext mit den exakten
+              früheren und aktuellen Contract-Angaben. Widerspricht er Abnahmekriterien, die seit einer
+              dokumentierten Freigabe unverändert sind, halte vor der Freigabe an und frage nach dem
+              beabsichtigten Verhalten. Entscheide nicht selbst zwischen den Angaben. Ändert die Antwort
+              die Absicht, halte sie vor der Freigabe in einer neuen Contract-Revision fest.
             Warnung: Validierung #2 beginnt nicht mit einem ausführbaren Befehl (vendor/bin/phpunit):
               vendor/bin/phpunit tests/HumanReviewHtmlRendererTest.php
             Blockiert: Alle Arbeit an DEMO-1: nichts wird bearbeitet, bevor eine Revision freigegeben

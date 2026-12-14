@@ -116,7 +116,7 @@ final class ReviewResultSummaryTest extends TestCase
         self::assertSame('ok', $summary['audit_status']);
         self::assertSame(['correctness-review' => 'pass', 'blindspot-review' => 'pass'], array_column($summary['review_stages'], 'outcome', 'stage_id'));
         self::assertSame([['attempt' => 1, 'text' => self::OBSERVATION]], $summary['review_stages'][0]['observations']);
-        self::assertSame(['declared' => 1, 'run' => 1, 'passed' => 1, 'reused' => 1, 'failed' => [], 'not_run' => []], $summary['validation']);
+        self::assertSame(['declared' => 1, 'run' => 0, 'passed' => 1, 'reused' => 1, 'failed' => [], 'not_run' => []], $summary['validation']);
         self::assertSame(['available' => true, 'unavailable_reason' => null, 'total' => 1, 'outside_contract_scope' => []], $summary['changed_files']);
         self::assertSame('en', $summary['language']);
         self::assertSame(ReviewResultSummary::WIDTH, $summary['width']);
@@ -127,7 +127,7 @@ final class ReviewResultSummaryTest extends TestCase
             '  - (attempt 1) ' . self::OBSERVATION,
             'blindspot-review: pass, attempt 2. Stage output, not verified by agent-loop:',
             '  Summary: No behaviour change beyond <b>LIMIT</b>.',
-            'Validation: 1 of 1 commands that ran passed (1 reused, not executed again)',
+            'Validation: 1 of 1 declared commands passed (1 reused, not executed in this Run)',
             'Changed files: 1, all inside the Contract scope',
             'Blind-spot audit: ok',
             'The acknowledged digest covers the blind-spot audit only, not the reviewer results.',
@@ -155,12 +155,24 @@ final class ReviewResultSummaryTest extends TestCase
         self::assertStringNotContainsString('Review of RVW-1', $text);
         self::assertStringContainsString('--learning ', $text);
 
-        // The finish that closes the Run prints the block once more, now naming who acknowledged.
-        [$exit, $text] = $this->finish(['--learning', 'no_durable_learning', '--learning-reason', 'The observation is local to this fixture.', '--by', 'claude']);
+        // The finish that closes the Run prints the block once more, now naming who acknowledged; its JSON carries it too.
+        $closing = ['--learning', 'no_durable_learning', '--learning-reason', 'The observation is local to this fixture.', '--by', 'claude'];
+        $state = $this->root . '/.agent-loop';
+        $copy = $this->root . '-before-close';
+        exec('cp -a ' . escapeshellarg($state) . ' ' . escapeshellarg($copy));
+        [$exit, $text] = $this->finish($closing);
         self::assertSame(0, $exit, $text);
         $closed = ['Review of RVW-1: acknowledged by claude.', ...array_slice($summary['lines'], 1)];
         self::assertStringContainsString("Complete: yes\n\n" . implode("\n", $closed) . "\n\nNext: none\n", $text);
         self::assertStringNotContainsString('No decision needed', $text);
+
+        exec('rm -rf ' . escapeshellarg($state) . ' && mv ' . escapeshellarg($copy) . ' ' . escapeshellarg($state));
+        [$exit, $json] = $this->finish([...$closing, '--format=json']);
+        self::assertSame(0, $exit, $json);
+        $payload = json_decode($json, true, 512, JSON_THROW_ON_ERROR);
+        self::assertTrue($payload['complete'], $json);
+        self::assertSame($closed, $payload['review_presentation']['summary']['lines'] ?? null, $json);
+        self::assertSame('recorded', $payload['review_presentation']['summary']['acknowledgement']);
 
         [$exit, $text] = $this->finish([]);
         self::assertSame(0, $exit, $text);
@@ -196,7 +208,7 @@ final class ReviewResultSummaryTest extends TestCase
         self::assertStringNotContainsString('No decision needed', implode("\n", $lines));
         self::assertSame([
             'blindspot-review: no result recorded',
-            'Validation: 1 of 2 commands that ran passed',
+            'Validation: 1 of 4 declared commands passed',
             'Failed: composer phpstan',
             'Not run (2):',
             '  composer ci',

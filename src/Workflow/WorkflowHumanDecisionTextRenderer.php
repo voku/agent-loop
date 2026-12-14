@@ -66,11 +66,16 @@ final readonly class WorkflowHumanDecisionTextRenderer
         $brief = is_array($decision['brief'] ?? null) ? $decision['brief'] : [];
         $lines = array_values(array_filter(is_array($brief['lines'] ?? null) ? $brief['lines'] : [], is_string(...)));
         $card = is_array($decision['card'] ?? null) ? $decision['card'] : [];
-        $runnable = [];
+        // Choices that share one command print it once, under all their labels.
+        $labels = [];
         foreach ($commands && is_array($card['choices'] ?? null) ? $card['choices'] : [] as $choice) {
             if (is_array($choice) && is_string($choice['label'] ?? null) && is_string($choice['command'] ?? null)) {
-                $runnable[] = '  ' . $choice['label'] . ': ' . $choice['command'];
+                $labels[$choice['command']][] = $choice['label'];
             }
+        }
+        $runnable = [];
+        foreach ($labels as $command => $names) {
+            $runnable[] = '  ' . implode(' / ', $names) . ': ' . $command;
         }
         if ($runnable !== []) {
             $language = is_string($brief['language'] ?? null) ? $brief['language'] : MessageCatalog::SOURCE_LANGUAGE;

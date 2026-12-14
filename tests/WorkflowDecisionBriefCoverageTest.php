@@ -58,8 +58,8 @@ final class WorkflowDecisionBriefCoverageTest extends TestCase
         'subject.base_commit' => self::SHOWN_DERIVED,
         'subject.head_commit' => self::SHOWN_DERIVED,
         'subject.contract_path' => self::IDENTIFIER,
-        // Self-asserted names the host compares with the Contract (owner_note_review) before it asks.
-        'subject.owner_attributions' => self::HOST,
+        // Self-asserted text that bears on the approval: printed with its revision and source.
+        'subject.owner_attributions' => self::SHOWN_DERIVED,
         'subject.focused_test_paths.base_commit' => self::IDENTIFIER,
         'subject.focused_test_paths.patterns' => self::SHOWN,
         'subject.focused_test_paths.warnings' => self::SHOWN,
@@ -131,7 +131,7 @@ final class WorkflowDecisionBriefCoverageTest extends TestCase
         // why_now.changes lists every difference to it.
         'proposed_outcomes.previous_contract_declaration' => self::REPEAT,
         'proposed_outcomes.criteria_unchanged_since_previous_revision' => self::REPEAT,
-        'proposed_outcomes.owner_note_review' => self::HOST,
+        'proposed_outcomes.owner_note_review' => self::SHOWN_DERIVED,
     ];
 
     /** What every Contract approval states as Unknown; the brief says the three in one line. */
@@ -263,6 +263,9 @@ final class WorkflowDecisionBriefCoverageTest extends TestCase
 
         $subject = $decisions['approval: configured project']['card']['subject'];
         self::assertSame([
+            // A superseding revision: the self-asserted attribution and the note to clarify a conflict first.
+            'Contract attribution text (self-asserted, not authenticated) (2): revision 1 planned_by: planner revision 2 planned_by: planner',
+            'Clarify before approval: ' . $decisions['approval: configured project']['card']['proposed_outcomes']['owner_note_review']['guidance'],
             'Runs before each review: php -l src/Foo.php',
             'Validation policy: Matches project default at Contract base',
             'Surfaces: cli',

@@ -1291,6 +1291,15 @@ final readonly class HostFrontDoorCommand
         }
 
         if ($format === 'json') {
+            if ($complete && !$terminalBefore) {
+                // The finish that closes the Run carries the review summary its text prints.
+                try {
+                    $payload['review_presentation'] = ['schema_version' => '1.0', 'summary' => (new ReviewResultSummary($this->rootPath))
+                        ->forFinish($taskId->value, ReviewResultSummary::routed($policy->nextActionKind, $policy->nextActionInvocation?->arguments))];
+                } catch (Throwable $exception) {
+                    $payload['review_presentation'] = ['schema_version' => '1.0', 'summary' => null, 'summary_error' => $exception->getMessage()];
+                }
+            }
             echo json_encode($payload, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE | JSON_THROW_ON_ERROR) . "\n";
         } else {
             // The labels follow the resolved language; values, tokens and the agent-facing lines stay English.
@@ -1355,8 +1364,8 @@ final readonly class HostFrontDoorCommand
     /**
      * The review result block of the text output (ReviewResultSummary): while the acknowledgement is pending, and
      * once more on the finish that closes the Run. A Run that was already complete or retired prints none. The
-     * JSON carries the same lines in review_presentation.summary while the acknowledgement is pending; the JSON of
-     * the closing finish has no review_presentation.
+     * JSON carries the same lines in review_presentation.summary, while the acknowledgement is pending and on the
+     * finish that closes the Run.
      *
      * @return list<string>
      */

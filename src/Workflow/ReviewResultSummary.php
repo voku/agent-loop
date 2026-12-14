@@ -222,7 +222,8 @@ final readonly class ReviewResultSummary
                 $validation['not_run'][] = $row['command'];
             }
         }
-        $validation['run'] = $validation['passed'] + count($validation['failed']);
+        // Executed in this Run: a reused result passed earlier and was not run again.
+        $validation['run'] = $validation['passed'] - $validation['reused'] + count($validation['failed']);
 
         return [
             'acknowledgement' => match (true) {
@@ -301,8 +302,8 @@ final readonly class ReviewResultSummary
         $validation = $summary['validation'];
         $this->text($lines, $validation['declared'] === 0
             ? $this->t('Validation: the Contract declares no command.')
-            : sprintf($this->t('Validation: %d of %d commands that ran passed'), $validation['passed'], $validation['run'])
-                . ($validation['reused'] === 0 ? '' : sprintf($this->t(' (%d reused, not executed again)'), $validation['reused'])));
+            : sprintf($this->t('Validation: %d of %d declared commands passed'), $validation['passed'], $validation['declared'])
+                . ($validation['reused'] === 0 ? '' : sprintf($this->t(' (%d reused, not executed in this Run)'), $validation['reused'])));
         $this->entry($lines, $this->t('Failed'), $validation['failed']);
         $this->entry($lines, $this->t('Not run'), $validation['not_run']);
 

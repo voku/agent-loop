@@ -1025,8 +1025,10 @@ it. The summary carries:
   `observations` holds those of every passing attempt of that stage, each with
   its attempt: a later review runs in a fresh context, so it does not clear an
   earlier observation.
-- `validation`: how many commands the Contract declares, how many ran, passed
-  and were reused, and the `failed` and `not_run` commands by name. A command
+- `validation`: how many commands the Contract declares, how many were executed
+  in this Run (`run`), how many passed, and how many of those passes reuse
+  earlier evidence without executing again (`reused`), and the `failed` and
+  `not_run` commands by name. A command
   without a result for this Contract revision is `not_run`, never passed.
 - `changed_files`: how many files changed against the Contract base, and which
   of them lie outside the Contract scope.
@@ -1041,7 +1043,8 @@ it. The summary carries:
 `finish` in text mode prints the lines while the acknowledgement is pending and
 once more when it closes the Run; while a human decision is pending they print
 after the decision's brief and commands. The JSON of the closing `finish`
-carries no `review_presentation`. The review page shows the same results under
+carries the same summary as `review_presentation.summary`, without the HTML
+fields. The review page shows the same results under
 "Reviewer results", before the audit findings, and says there that they are
 outside the acknowledged digest. If the summary cannot be built, `summary` is
 `null` and `summary_error` names the reason; text mode prints that reason in

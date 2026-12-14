@@ -99,6 +99,14 @@ final readonly class WorkflowDecisionBrief
             $criteria = $card->proposedOutcomes['acceptance_criteria'] ?? [];
             $this->entry($lines, $this->t('Acceptance criteria'), $criteria === [] ? $noneStated : $criteria);
             $this->entry($lines, $this->t('Validation'), $card->proof['validation']['planned'], true);
+            foreach (self::strings($card->proof['validation']['planned']) as $index => $command) {
+                // Shown as stored, with a visible \n; the shell does not run it as one command.
+                $breaks = substr_count(str_replace(["\r\n", "\r"], "\n", trim($command)), "\n");
+                if ($breaks > 0) {
+                    $this->text($lines, sprintf($this->t('Warning: validation #%d spans %d lines; the shell runs each line as a separate command.'), $index + 1, $breaks + 1));
+                }
+            }
+            $this->attribution($lines, $card);
             $this->policy($lines, $card->subject);
         }
 
@@ -133,6 +141,30 @@ final readonly class WorkflowDecisionBrief
         array_push($lines, ...$this->rows($this->t('Next: a human answers. Full card: ') . 'agent-loop enter ' . (is_string($taskId) ? self::clean($taskId) : '<task-id>') . ' --details'));
 
         return $lines;
+    }
+
+    /**
+     * The Contract's self-asserted attribution text and, when it may conflict with criteria a human approved
+     * before, the owner's note to clarify first: both bear on whether to approve, so they are not left to the
+     * full card.
+     *
+     * @param list<string> $lines
+     */
+    private function attribution(array &$lines, WorkflowDecisionCard $card): void
+    {
+        $attributions = [];
+        foreach (is_array($card->subject['owner_attributions'] ?? null) ? $card->subject['owner_attributions'] : [] as $attribution) {
+            if (is_array($attribution) && is_string($attribution['value'] ?? null)) {
+                $revision = is_int($attribution['revision'] ?? null) ? $attribution['revision'] : '?';
+                $source = is_string($attribution['source'] ?? null) ? self::clean($attribution['source']) : $this->t('unknown source');
+                $attributions[] = sprintf($this->t('revision %s %s: %s'), $revision, $source, $attribution['value']);
+            }
+        }
+        $this->entry($lines, $this->t('Contract attribution text (self-asserted, not authenticated)'), $attributions);
+        $review = $card->proposedOutcomes['owner_note_review'] ?? null;
+        if ($review !== null) {
+            $this->text($lines, $this->t('Clarify before approval: ') . $review['guidance']);
+        }
     }
 
     /**

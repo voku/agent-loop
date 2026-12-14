@@ -9,6 +9,7 @@ use PHPUnit\Framework\TestCase;
 use voku\AgentLoop\Cli\CommandCatalog;
 use voku\AgentLoop\Cli\CommandId;
 use voku\AgentLoop\Workflow\HostFrontDoorApplication;
+use voku\AgentLoop\Workflow\WorkflowHumanDecisionTextRenderer;
 use voku\AgentLoop\Workflow\WorkflowCli;
 use voku\AgentLoop\Workflow\WorkflowInteractionCommand;
 use voku\AgentLoop\Workflow\WorkflowPlanCommand;
@@ -113,6 +114,7 @@ final class DecisionBriefTextOutputTest extends TestCase
         self::assertStringContainsString('Add bye().\u001b[2J\u001b[31m', $text);
         self::assertSame(0, preg_match('/^Decision: forged$/m', $text), $text);
         self::assertStringContainsString('php -l src/Foo.php\nDecision: forged', $text, 'the line break of the command is shown, not printed');
+        self::assertStringContainsString("\nWarning: validation #1 spans 2 lines; the shell runs each line as a separate command.\n", $text, 'the approver is told what the line break means');
         self::assertSame(2, preg_match_all('/^Choices:$/m', $text), 'once in the brief and once in the card, none from the acceptance criterion');
 
         // The Context block prints the same planner text: no escape sequence, no row of its own.
@@ -120,6 +122,27 @@ final class DecisionBriefTextOutputTest extends TestCase
         self::assertStringContainsString("\nContext:\n", $whole);
         self::assertStringNotContainsString("\e", $whole);
         self::assertSame(0, preg_match('/^Decision: forged$/m', $whole), $whole);
+    }
+
+    public function testChoicesThatShareACommandPrintItOnceUnderEveryLabel(): void
+    {
+        $text = WorkflowHumanDecisionTextRenderer::renderBrief([
+            'brief' => ['language' => 'en', 'lines' => ['Decision: Resolve the stop?']],
+            'card' => ['choices' => [
+                ['label' => 'Retry', 'command' => 'agent-loop pipeline resolve T-1 --response <text> --by <named-actor>'],
+                ['label' => 'Repair', 'command' => 'agent-loop pipeline resolve T-1 --repair --by <named-actor>'],
+                ['label' => 'Retry with exact-candidate CI', 'command' => 'agent-loop pipeline resolve T-1 --response <text> --by <named-actor>'],
+                ['label' => 'Keep it blocked', 'command' => null],
+            ]],
+        ]);
+
+        self::assertSame(implode("\n", [
+            'Decision: Resolve the stop?',
+            '',
+            'Commands:',
+            '  Retry / Retry with exact-candidate CI: agent-loop pipeline resolve T-1 --response <text> --by <named-actor>',
+            '  Repair: agent-loop pipeline resolve T-1 --repair --by <named-actor>',
+        ]) . "\n", $text);
     }
 
     public function testFinishPrintsTheSameBriefAndCommands(): void
