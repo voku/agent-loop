@@ -217,6 +217,7 @@ final readonly class HostFrontDoorApplication
             $controlPlane = $this->controlPlane->project($taskId);
             if ($controlPlane !== null) {
                 $payload['control_plane_presentation'] = $controlPlane;
+                $payload = self::withServedDecisionVisual($payload, $controlPlane);
             }
         }
 
@@ -272,6 +273,37 @@ final readonly class HostFrontDoorApplication
         }
 
         return true;
+    }
+
+    /**
+     * Adds the page agent-ui serves for a ready decision view. decision_visual.path is relative to the
+     * project root of the process that ran agent-loop, which a developer in another environment (a
+     * container, a WSL distribution seen from Windows) may not be able to open. The URL names the same
+     * archived document by its digest, so it shows exactly the view the path points at.
+     *
+     * @param array<string, mixed> $payload
+     * @param array<string, mixed> $controlPlane
+     * @return array<string, mixed>
+     */
+    private static function withServedDecisionVisual(array $payload, array $controlPlane): array
+    {
+        $visual = $payload['decision_visual'] ?? null;
+        $taskUrl = $controlPlane['url'] ?? null;
+        if (
+            !is_array($visual)
+            || ($visual['status'] ?? null) !== 'ready'
+            || ($visual['reference_status'] ?? null) !== 'archived'
+            || !is_string($visual['explanation_digest'] ?? null)
+            || ($controlPlane['status'] ?? null) !== 'ready'
+            || !is_string($taskUrl)
+        ) {
+            return $payload;
+        }
+
+        $visual['url'] = $taskUrl . '/explanation.html?digest=' . rawurlencode($visual['explanation_digest']);
+        $payload['decision_visual'] = $visual;
+
+        return $payload;
     }
 
     /** @param list<string> $args */

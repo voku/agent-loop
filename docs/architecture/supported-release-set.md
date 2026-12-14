@@ -19,10 +19,11 @@ page links to instead of copying.
 `voku/agent-loop` now requires `voku/agent-skills` and projects the skills its
 guidance references by default (`FirstPartyPackageCatalog::AGENT_SKILLS_EXPORTS`,
 #1423). The rest of the catalog is opt-in through the setup wizard (`init.json`
-`agent_skills`). The release-set dogfood now requires and expects `v0.3.0`
-(`ce6e991d01ca74f21aeffbb16748a10a4018da93`), which adds `simulated-user-testing`
-(#1511); the paragraph below is the earlier
-`v0.1.0` evidence for the optional setup.
+`agent_skills`). The clean consumer requests the exact stable skills version in
+[Loop's lockfile](../../composer.lock) from Packagist. The gate checks the
+independently resolved commit against that lock and rejects path packages.
+Other consumer dependencies still resolve through Composer. The evidence
+below predates required skills.
 
 The installed release-set dogfood now resolves optional `voku/agent-skills`
 through Packagist as a real stable package. The consumer configures
