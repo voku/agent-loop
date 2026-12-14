@@ -183,9 +183,9 @@ The wizard is optional. It only proposes changes, so you can make the same chang
 
 - **Project settings** are the tracked file `.agent-loop/init.json`. Edit `map.languages`, `map.paths`, `prompting.language`, `review`, `interaction` and `git_actions` there directly, using the same keys and values the wizard's `map`, `review`, `interaction` and `git_actions` fragments and `setup apply` would write. Review and commit the file like any other change.
 - **Your personal default language** is not in the repository. Set it with `vendor/bin/agent-loop workflow interaction --default-language=<BCP47>`, which stores it in your user state directory.
-- **Validation checks** are not stored by the wizard at all. They are the `--validation` commands of each Contract (`workflow plan`).
+- **Validation checks** in `contract.validation.checks` guide planning. The wizard proposes a reviewed fragment. Each Contract declares its own [executable commands](project-commands.md) with `workflow plan --validation`.
 
-[Project configuration coverage](configuration-coverage.md) lists every `init.json` setting, whether the wizard asks about it, and why some are left to a hand edit.
+[Project configuration coverage](configuration-coverage.md) lists every `init.json` setting, its wizard coverage and the consequences of changing it.
 
 After a manual edit, run `vendor/bin/agent-loop setup status`. It loads `init.json` through the same loader as the other setup commands and prints any problem as a warning. To compare your edit with what the wizard would propose, run it with your answers (`setup wizard --answers=<answers.json> --format=json`, or `--interactive`); without answers it prints only the questions. An empty `changes` list means every answered project or personal setting is already stored as answered, or was answered with `keep` or `recommended`; skipped questions never produce a change. An explicit value that equals a default-supplied current value, such as `php` for an unconfigured `map.languages`, is proposed.
 
