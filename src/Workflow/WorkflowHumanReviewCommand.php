@@ -80,7 +80,8 @@ final readonly class WorkflowHumanReviewCommand
         $report = (new WorkflowReportCommand($this->rootPath))->buildReport($task->value, $diff->changedFiles);
         $review = self::reviewArray($report);
         $findings = $this->findings($task->value, $review);
-        $html = HumanReviewHtmlRenderer::fromPackageResources()->render($report, $findings, $diff);
+        $html = HumanReviewHtmlRenderer::fromPackageResources(WorkflowPresentationLanguage::resolve($this->rootPath)->catalog())
+            ->render($report, $findings, $diff);
         $this->assertReviewIdentityUnchanged($task->value, $review);
 
         return [$html, $diff];

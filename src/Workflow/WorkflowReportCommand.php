@@ -58,7 +58,7 @@ final readonly class WorkflowReportCommand
                         // A damaged archive must not hide the report's current owner records.
                     }
                 }
-                echo WorkflowReportHtmlRenderer::render($report, $history);
+                echo WorkflowReportHtmlRenderer::render($report, $history, WorkflowPresentationLanguage::resolve($this->rootPath)->catalog());
 
                 return 0;
             }

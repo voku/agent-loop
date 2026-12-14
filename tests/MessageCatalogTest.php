@@ -24,6 +24,10 @@ final class MessageCatalogTest extends TestCase
         'src/Workflow/WorkflowHumanDecisionTextRenderer.php',
         'src/Workflow/Explanation/DecisionCardSnapshot.php',
         'src/Workflow/HostFrontDoorApplication.php',
+        'src/Workflow/HumanReviewHtmlRenderer.php',
+        'src/Workflow/WorkflowReportHtmlRenderer.php',
+        'src/Workflow/WorkflowHistoryCommand.php',
+        'src/Presentation/HtmlPage.php',
     ];
 
     private string $directory;
@@ -83,6 +87,26 @@ final class MessageCatalogTest extends TestCase
             }
         }
         $english[] = "Workspace: the Run's own worktree: ";
+        // The card's validation policy source is an English label that the text renderer translates on display.
+        $factory = (string) file_get_contents(dirname(__DIR__) . '/src/Workflow/WorkflowDecisionCardFactory.php');
+        if (preg_match('/\$source = match \(true\) \{(.*?)\};/s', $factory, $policy) !== 1) {
+            self::fail('The validation policy source match moved; update this test.');
+        }
+        self::assertSame(5, preg_match_all("/=> '([^']+)',/", $policy[1], $sources));
+        array_push($english, ...$sources[1]);
+        // Contract-delta labels reach the catalog as a variable: the keys of the approval presentation's list comparison.
+        $presentation = (string) file_get_contents(dirname(__DIR__) . '/src/Workflow/WorkflowContractApprovalPresentation.php');
+        if (preg_match('/\$comparisons = \[(.*?)\n        \];/s', $presentation, $comparisons) !== 1) {
+            self::fail('The Contract-delta list comparison moved; update this test.');
+        }
+        self::assertSame(9, preg_match_all("/^            '([^']+)' => \\[/m", $comparisons[1], $labels));
+        array_push($english, ...$labels[1]);
+        self::assertStringContainsString("\$changes['Operating prompt order']", $presentation);
+        $english[] = 'Operating prompt order';
+        // The workbench translates the diff collector's reasons on display.
+        $collector = (string) file_get_contents(dirname(__DIR__) . '/src/Workflow/HumanReviewDiffCollector.php');
+        self::assertSame(6, preg_match_all("/HumanReviewDiff::unavailable\(\s*[^,]+,\s*'([^']+)',?\s*\)/", $collector, $reasons));
+        array_push($english, ...$reasons[1]);
 
         foreach (array_unique($english) as $text) {
             self::assertArrayHasKey($text, $catalog, 'German is missing for: ' . $text);
