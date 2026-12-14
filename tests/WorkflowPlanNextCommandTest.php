@@ -44,8 +44,25 @@ final class WorkflowPlanNextCommandTest extends TestCase
             $output = (string) ob_get_clean();
 
             self::assertSame(0, $exit, $output);
-            self::assertStringContainsString("Next:\n  agent-loop workflow approve ABC-123 --revision 1 --by <named-actor>\n", $output);
+            // Default text: the approve command prints once, under its label, and never names the planner.
+            self::assertStringContainsString("\nCommands:\n  Approve: agent-loop workflow approve ABC-123 --revision 1 --by <named-actor>\n", $output);
+            self::assertSame(1, substr_count($output, 'agent-loop workflow approve '), $output);
             self::assertStringNotContainsString($actor, substr($output, (int) strpos($output, 'Next:')));
+
+            // --details keeps the closing Next block of the full output.
+            ob_start();
+            $exit = (new WorkflowPlanCommand($root))->run([
+                'ABC-124',
+                '--by', $actor,
+                '--file', 'src/Foo.php',
+                '--goal', 'Planning and approval are separate authorities.',
+                '--validation', 'vendor/bin/phpunit',
+                '--details',
+            ]);
+            $details = (string) ob_get_clean();
+            self::assertSame(0, $exit, $details);
+            self::assertStringContainsString("Next:\n  agent-loop workflow approve ABC-124 --revision 1 --by <named-actor>\n", $details);
+            self::assertStringNotContainsString($actor, substr($details, (int) strpos($details, "Next:\n")));
 
             $contract = (new TaskContractStore($root))->load('ABC-123');
             self::assertSame($actor, $contract->plannedBy, 'The planner stays recorded as provenance.');

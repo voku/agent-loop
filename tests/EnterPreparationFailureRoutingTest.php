@@ -8,6 +8,7 @@ use PHPUnit\Framework\TestCase;
 use RecursiveDirectoryIterator;
 use RecursiveIteratorIterator;
 use voku\AgentLoop\Dispatcher;
+use voku\AgentLoop\Workflow\HostFrontDoorApplication;
 use voku\AgentLoop\Workflow\HostFrontDoorCommand;
 use PHPUnit\Framework\Attributes\Group;
 
@@ -110,6 +111,22 @@ final class EnterPreparationFailureRoutingTest extends TestCase
      * #1082: workflow plan asks Recall's catalog before writing, so an unknown id or a missing
      * argument is refused at plan time, with Recall's own reason, and no Contract exists.
      */
+    public function testTheApprovalBriefNamesTheSelectedOperatingPrompts(): void
+    {
+        self::assertSame(0, $this->plan(self::SCOPED)[0], 'plan');
+
+        ob_start();
+        try {
+            (new HostFrontDoorApplication($this->root))->run('enter', ['PREP-001', '--format=json']);
+        } finally {
+            $output = (string) ob_get_clean();
+        }
+        $lines = json_decode($output, true, 512, JSON_THROW_ON_ERROR)['human_decision']['brief']['lines'];
+
+        self::assertContains('Operating prompts: scoped-review {"minimum_failure_modes":3}', $lines, implode("\n", $lines));
+        self::assertNotSame([], array_filter($lines, static fn (string $line): bool => str_starts_with($line, 'Operating prompt manifest: ')));
+    }
+
     public function testPlanRefusesASelectionTheManifestCannotResolve(): void
     {
         foreach ([

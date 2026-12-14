@@ -112,7 +112,7 @@ final readonly class HostFinishFindingIdAdapter
                 );
             }
 
-            return $command->run('finish', $this->finalArgs($taskId->value, $format));
+            return $command->run('finish', [...$this->finalArgs($taskId->value, $format), ...(OptionTokens::hasFlag($tokens, 'details') ? ['--details'] : [])]);
         } catch (Throwable $exception) {
             // One guarded projection feeds both the exit code and the printed next action (#1530), so they cannot
             // disagree, and a manifest that cannot be projected refuses with exit 1 instead of escaping run().

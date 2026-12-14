@@ -113,7 +113,26 @@ final class HostFrontDoorCommandTest extends TestCase
             'fixture-planner',
         );
 
-        $result = $this->runBinary(['enter', 'TEXT-1']);
+        // Default text: the brief states the goal, the scope and the approval boundary before the choices'
+        // commands, and each command prints once.
+        $short = $this->runBinary(['enter', 'TEXT-1']);
+        self::assertSame(2, $short['exit'], $short['stderr']);
+        $approve = 'agent-loop workflow approve TEXT-1 --revision 1 --by <named-actor>';
+        self::assertStringStartsWith("agent-loop enter TEXT-1\nRun: task:TEXT-1:planned\nState: incomplete\n\nDecision: Approve Contract TEXT-1 revision 1?\nGoal: " . $goal . "\nMay change: src/Foo.php\n", $short['stdout']);
+        $shortAuthority = strpos($short['stdout'], "What approval authorizes: work only within the Contract scope. It does not approve the\n  implementation, validation results, or Learning.");
+        $shortNext = strpos($short['stdout'], "\nNext: a human answers. Full card: agent-loop enter TEXT-1 --details\n\nCommands:\n  Approve: " . $approve . "\n");
+        self::assertNotFalse($shortAuthority, $short['stdout']);
+        self::assertNotFalse($shortNext, $short['stdout']);
+        self::assertLessThan($shortNext, $shortAuthority, $short['stdout']);
+        self::assertSame(1, substr_count($short['stdout'], $approve), $short['stdout']);
+        self::assertStringContainsString('Request changes: Describe what must change.', $short['stdout']);
+        self::assertStringContainsString('Reject: Record a rejection and reason.', $short['stdout']);
+        foreach (['Decision required:', "\nDetails:\n", 'Contract details:', "\nContext:\n", 'Next: agent-loop workflow approve'] as $detail) {
+            self::assertStringNotContainsString($detail, $short['stdout']);
+        }
+
+        // --details: the full card follows the brief, before the Next action.
+        $result = $this->runBinary(['enter', 'TEXT-1', '--details']);
 
         self::assertSame(2, $result['exit'], $result['stderr']);
         $goalOffset = strpos($result['stdout'], "Decision required: Contract approval\nTask: TEXT-1\nRevision: 1\nGoal:\n  " . $goal);
@@ -159,7 +178,7 @@ final class HostFrontDoorCommandTest extends TestCase
             acceptanceCriteria: ['While listening, the camera stops and the view closes after RECOGNISE_IDLE_MS without a hand seen; a hand seen restarts the wait'],
         );
 
-        $result = $this->runBinary(['enter', 'CARD-CONFLICT']);
+        $result = $this->runBinary(['enter', 'CARD-CONFLICT', '--details']);
 
         self::assertSame(2, $result['exit'], $result['stderr']);
         $previous = strpos($result['stdout'], 'Previous acceptance criteria:');

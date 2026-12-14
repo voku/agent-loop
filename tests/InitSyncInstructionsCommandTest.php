@@ -56,9 +56,15 @@ final class InitSyncInstructionsCommandTest extends TestCase
         }
         self::assertStringContainsString('genuine human-authority decision', $agents);
         self::assertStringContainsString('exact current decision subject', $agents);
+        // The host relays the owner's brief instead of retelling the card, and labels its own line as its own.
+        self::assertStringContainsString('relay `human_decision.brief.lines` unchanged in one fenced text block, without rewording, reordering, cutting, merging or translating it, and write no card of your own', $agents);
+        self::assertStringContainsString('translate its prose only when `brief.translate_to` is set, and say the translation is yours', $agents);
+        self::assertStringContainsString("After the block add one line that starts `My advice (not agent-loop's):` and names its evidence, or says `none`;", $agents);
+        // Agent work is recorded under the agent's name, not the developer's.
+        self::assertStringContainsString('A review acknowledgement or Learning disposition returned as `command_template` is your work: record it with `--by <your own actor name>`, then tell the developer what you recorded.', $agents);
         // An open decision closes every message, so the developer (and a host's reply suggestion) sees what an
         // answer would decide even when the message reports other work.
-        self::assertStringContainsString("While a decision stays open, end each message to the developer with its card's `question` in a final paragraph of its own, even when the message is about other work; while several are open, put the `question` of every open decision in that paragraph.", $agents);
+        self::assertStringContainsString('While a decision stays open, end each message to the developer with the question of every open decision (its first brief line joined with that line\'s indented rows), one line each, in a final paragraph of its own; leave out only a decision whose brief is the last block of that same message.', $agents);
         self::assertStringContainsString('Do not pre-build Map/Search', $agents);
         self::assertStringContainsString('map plan-capabilities', $agents);
         self::assertStringContainsString('edit refactor <plan>', $agents);

@@ -97,7 +97,7 @@ final class HostHumanDecisionProjectionTest extends TestCase
             'skills/operational-prompting/operating-prompts.json',
             $payload['human_decision']['subject']['operating_prompt_manifest'] ?? null,
         );
-        $text = $this->runBinary(['enter', 'DECISION-1']);
+        $text = $this->runBinary(['enter', 'DECISION-1', '--details']);
         self::assertSame(2, $text['exit'], $text['stderr']);
         self::assertStringContainsString('Operating prompt manifest:', $text['stdout']);
         self::assertStringContainsString('skills/operational-prompting/operating-prompts.json', $text['stdout']);
@@ -132,7 +132,7 @@ final class HostHumanDecisionProjectionTest extends TestCase
         $before = $this->json($this->runBinary(['enter', 'VISUAL-1', '--format=json'])['stdout']);
         self::assertSame('decision_required', $before['next_action_kind']);
         self::assertSame('always', $before['context']['interaction']['human_explanations']);
-        $plain = $this->runBinary(['enter', 'VISUAL-1']);
+        $plain = $this->runBinary(['enter', 'VISUAL-1', '--details']);
         self::assertStringContainsString('|-- Approve', $plain['stdout']);
         self::assertStringContainsString('workflow explain VISUAL-1 --card', $plain['stdout']);
         self::assertSame('ready', $before['decision_visual']['status']);
@@ -248,7 +248,18 @@ final class HostHumanDecisionProjectionTest extends TestCase
             acceptanceCriteria: ['Die Freigabe gilt nur für diesen Scope.'],
         );
 
-        $result = $this->runBinary(['enter', 'DECISION-DE']);
+        // Default text: the German brief under the short header, then each choice's command once.
+        $short = $this->runBinary(['enter', 'DECISION-DE']);
+        self::assertSame(2, $short['exit'], $short['stderr']);
+        self::assertStringStartsWith("agent-loop enter DECISION-DE\nRun: task:DECISION-DE:planned\nZustand: incomplete\n\nEntscheidung: Contract DECISION-DE Revision 1 freigeben?\nZiel: ", $short['stdout']);
+        self::assertStringContainsString("\nNächster Schritt: Ein Mensch antwortet. Ganze Karte: agent-loop enter DECISION-DE --details\n\nBefehle:\n  Freigeben: agent-loop workflow approve DECISION-DE --revision 1 --by <named-actor>\n", $short['stdout']);
+        self::assertSame(1, substr_count($short['stdout'], 'agent-loop workflow approve DECISION-DE --revision 1 --by <named-actor>'));
+        foreach (['Entscheidung erforderlich:', "\nDetails:\n", 'Freigabeaktion:', "\nModus: ", "\nSchreibzugriff: ", "\nKontext:\n"] as $detail) {
+            self::assertStringNotContainsString($detail, $short['stdout']);
+        }
+
+        // --details: the full German card and the front door's own rows.
+        $result = $this->runBinary(['enter', 'DECISION-DE', '--details']);
 
         self::assertSame(2, $result['exit'], $result['stderr']);
         self::assertStringContainsString('Entscheidung erforderlich: Contract-Freigabe', $result['stdout']);
@@ -302,7 +313,7 @@ final class HostHumanDecisionProjectionTest extends TestCase
         self::assertSame(['Do not change tests.'], $delta['lists']['Non-goals']['removed'] ?? null);
         self::assertSame(['Do not add dependencies.'], $delta['lists']['Non-goals']['added'] ?? null);
 
-        $text = $this->runBinary(['enter', 'DECISION-REVISION']);
+        $text = $this->runBinary(['enter', 'DECISION-REVISION', '--details']);
 
         self::assertSame(2, $text['exit'], $text['stderr']);
         self::assertStringContainsString('Changes since revision 1 (new revision 2):', $text['stdout']);
@@ -353,7 +364,7 @@ final class HostHumanDecisionProjectionTest extends TestCase
         self::assertSame('Original approved goal.', $delta['previous_goal'] ?? null);
         self::assertSame(['src/B.php', 'tests/CTest.php'], $delta['lists']['Scope']['added'] ?? null);
 
-        $text = $this->runBinary(['enter', 'DECISION-MULTI']);
+        $text = $this->runBinary(['enter', 'DECISION-MULTI', '--details']);
         self::assertSame(2, $text['exit'], $text['stderr']);
         self::assertStringContainsString('Changes since revision 1 (new revision 3):', $text['stdout']);
     }
@@ -615,8 +626,9 @@ final class HostHumanDecisionProjectionTest extends TestCase
         self::assertSame('First unapproved revision.', $delta['previous_goal'] ?? null);
         self::assertSame(['src/B.php'], $delta['lists']['Scope']['added'] ?? null);
 
-        $text = $this->runBinary(['enter', $taskId]);
+        $text = $this->runBinary(['enter', $taskId, '--details']);
         self::assertSame(2, $text['exit'], $text['stderr']);
+        self::assertStringContainsString("\nContract details:\n", $text['stdout']);
         self::assertStringNotContainsString('Previous revision approved by:', $text['stdout']);
     }
 
@@ -716,7 +728,16 @@ final class HostHumanDecisionProjectionTest extends TestCase
             $result['stdout'],
         );
         self::assertStringNotContainsString('Decision required: Contract approval', $result['stdout']);
+        self::assertStringNotContainsString('Decision: Approve Contract', $result['stdout'], 'agent-ui shows the decision; the CLI prints neither the brief nor the card');
+        self::assertStringNotContainsString("\nContext:\n", $result['stdout']);
         self::assertStringContainsString('Next: agent-loop workflow approve DECISION-HTML --revision 1 --by <named-actor>', $result['stdout']);
+
+        // --details asks for the full card in the CLI, whatever the presentation preference is.
+        $details = $this->runBinary(['enter', 'DECISION-HTML', '--details']);
+        self::assertSame(2, $details['exit'], $details['stderr']);
+        self::assertStringContainsString("\nDecision: Approve Contract DECISION-HTML revision 1?\n", $details['stdout']);
+        self::assertStringContainsString('Decision required: Contract approval', $details['stdout']);
+        self::assertStringContainsString('Decision overview in agent-ui: http://localhost:8123/task/DECISION-HTML', $details['stdout']);
     }
 
     public function testHtmlPreferenceKeepsGermanDecisionInCliWhileAgentUiRendersEnglish(): void
@@ -729,7 +750,9 @@ final class HostHumanDecisionProjectionTest extends TestCase
         $result = $this->runBinary(['enter', 'DECISION-DE-HTML']);
 
         self::assertSame(2, $result['exit'], $result['stderr']);
-        self::assertStringContainsString('Entscheidung erforderlich: Contract-Freigabe', $result['stdout']);
+        self::assertStringContainsString("\nEntscheidung: Contract DECISION-DE-HTML Revision 1 freigeben?\n", $result['stdout']);
+        self::assertStringContainsString("\nBefehle:\n", $result['stdout']);
+        self::assertStringContainsString('Entscheidung erforderlich: Contract-Freigabe', $this->runBinary(['enter', 'DECISION-DE-HTML', '--details'])['stdout']);
         self::assertStringContainsString('agent-ui zeigt diese Entscheidung in „en“, nicht in „de“; die CLI zeigt die Übersicht.', $result['stdout']);
         self::assertStringContainsString('agent-ui-Ansicht (en): http://localhost:8123/task/DECISION-DE-HTML', $result['stdout']);
     }
@@ -745,6 +768,7 @@ final class HostHumanDecisionProjectionTest extends TestCase
         self::assertSame(2, $result['exit'], $result['stderr']);
         self::assertStringContainsString('Entscheidungsübersicht in agent-ui: http://localhost:8123/task/DECISION-DE-UI', $result['stdout']);
         self::assertStringNotContainsString('Entscheidung erforderlich: Contract-Freigabe', $result['stdout']);
+        self::assertStringNotContainsString('Entscheidung: Contract', $result['stdout']);
     }
 
     public function testHtmlPreferenceFollowsTheHostSessionLanguageOverTheProjectLanguage(): void
@@ -765,6 +789,7 @@ final class HostHumanDecisionProjectionTest extends TestCase
             ob_end_clean();
 
             $result = $this->runBinary(['enter', 'DECISION-SESSION-DE']);
+            $details = $this->runBinary(['enter', 'DECISION-SESSION-DE', '--details']);
         } finally {
             foreach ($saved as $name => $value) {
                 putenv($value === false ? $name : $name . '=' . $value);
@@ -772,12 +797,13 @@ final class HostHumanDecisionProjectionTest extends TestCase
         }
 
         self::assertSame(2, $result['exit'], $result['stderr']);
-        self::assertStringContainsString('Entscheidung erforderlich: Contract-Freigabe', $result['stdout']);
+        self::assertStringContainsString("\nEntscheidung: Contract DECISION-SESSION-DE Revision 1 freigeben?\n", $result['stdout']);
+        self::assertStringContainsString('Entscheidung erforderlich: Contract-Freigabe', $details['stdout']);
         self::assertStringContainsString('agent-ui zeigt diese Entscheidung in „en“, nicht in „de“; die CLI zeigt die Übersicht.', $result['stdout']);
         self::assertStringContainsString('agent-ui-Ansicht (en): http://localhost:8123/task/DECISION-SESSION-DE', $result['stdout']);
     }
 
-    public function testHtmlPreferenceFallsBackToFullCliDecisionWhenControlPlaneIsUnavailable(): void
+    public function testHtmlPreferenceFallsBackToTheCliDecisionWhenControlPlaneIsUnavailable(): void
     {
         $this->writeConfig(['interaction' => ['decision_presentation' => 'html']]);
         (new TaskContractStore($this->root))->create(
@@ -792,9 +818,10 @@ final class HostHumanDecisionProjectionTest extends TestCase
         $result = $this->runBinary(['enter', 'DECISION-FALLBACK']);
 
         self::assertSame(2, $result['exit'], $result['stderr']);
-        self::assertStringContainsString('Decision required: Contract approval', $result['stdout']);
-        self::assertStringContainsString('agent-ui is unavailable; the full decision overview is shown in the CLI.', $result['stdout']);
-        self::assertStringContainsString('Request changes:', $result['stdout']);
+        self::assertStringContainsString("\nDecision: Approve Contract DECISION-FALLBACK revision 1?\n", $result['stdout']);
+        self::assertStringContainsString('agent-ui is unavailable; the decision is shown in the CLI.', $result['stdout']);
+        self::assertStringContainsString('  Request changes: agent-loop workflow request-changes DECISION-FALLBACK --revision 1 --by <actor> --reason <reason>', $result['stdout']);
+        self::assertStringContainsString('Decision required: Contract approval', $this->runBinary(['enter', 'DECISION-FALLBACK', '--details'])['stdout']);
     }
 
     public function testUnreachableHtmlDecisionShowsSafeManualLaunchWithoutSkippingApproval(): void
@@ -823,9 +850,10 @@ final class HostHumanDecisionProjectionTest extends TestCase
 
         $result = $this->runBinary(['enter', 'DECISION-START']);
         self::assertSame(2, $result['exit'], $result['stderr']);
-        self::assertStringContainsString('Decision required: Contract approval', $result['stdout']);
-        self::assertStringContainsString('agent-ui is unavailable; the full decision overview is shown in the CLI.', $result['stdout']);
+        self::assertStringContainsString("\nDecision: Approve Contract DECISION-START revision 1?\n", $result['stdout']);
+        self::assertStringContainsString('agent-ui is unavailable; the decision is shown in the CLI.', $result['stdout']);
         self::assertStringContainsString('Start agent-ui manually: ', $result['stdout']);
+        self::assertStringContainsString('Decision required: Contract approval', $this->runBinary(['enter', 'DECISION-START', '--details'])['stdout']);
         self::assertStringContainsString(escapeshellarg('--port=8123'), $result['stdout']);
         self::assertStringNotContainsString('Decision overview in agent-ui: http', $result['stdout']);
 

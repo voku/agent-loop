@@ -9,6 +9,8 @@ use RecursiveDirectoryIterator;
 use RecursiveIteratorIterator;
 use RuntimeException;
 use voku\AgentLoop\Workflow\TaskContractStore;
+use voku\AgentLoop\Workflow\WorkflowApproveCommand;
+use voku\AgentLoop\Workflow\WorkflowRejectCommand;
 use voku\AgentLoop\Workflow\WorkflowStatusCommand;
 
 /**
@@ -19,6 +21,9 @@ use voku\AgentLoop\Workflow\WorkflowStatusCommand;
  * renderer used to drop both and show only `revision N (<path>)`. A human told
  * `Next: agent-loop workflow approve ... --revision <current-revision> --by <named-actor>` was then given the
  * command and not the decision. Reported as #413.
+ *
+ * A pending human decision is now shown as the owner's brief (`human_decision.brief`), the lines every other
+ * command carries; the Contract section stays for every state whose brief does not already state it.
  */
 final class WorkflowStatusShowsTheDecisionSubjectTest extends TestCase
 {
@@ -93,10 +98,94 @@ final class WorkflowStatusShowsTheDecisionSubjectTest extends TestCase
             'claude',
         );
 
-        $output = $this->render();
+        $pending = $this->render();
+        ob_start();
+        (new WorkflowApproveCommand($this->root))->run(['ABC-404', '--revision', '1', '--by', 'lars']);
+        ob_end_clean();
+        $approved = $this->render();
 
-        self::assertStringContainsString('Render the decision subject in status output.', $output);
-        self::assertStringNotContainsString('Acceptance criteria:', $output);
+        self::assertStringContainsString('Goal: Render the decision subject in status output.', $pending);
+        self::assertStringContainsString("\nAcceptance criteria: none stated\n", $pending, 'The approval being asked for says that the Contract states none.');
+        self::assertStringContainsString("  Goal:\n    Render the decision subject in status output.\n", $approved);
+        self::assertStringNotContainsString('Acceptance criteria', $approved);
+    }
+
+    public function testAPendingDecisionIsShownAsTheOwnersBriefInEveryFormat(): void
+    {
+        $this->planContract();
+
+        $text = $this->render();
+        $status = json_decode($this->render('json'), true, 512, JSON_THROW_ON_ERROR);
+        $toon = $this->render('toon');
+
+        self::assertSame(['human_decision', 'manifest', 'policy', 'storage'], array_keys($status));
+        $decision = $status['human_decision'];
+        self::assertSame(['contract_approval', 'ABC-404', $status['policy']['next_action']], [$decision['type'], $decision['task_id'], $decision['action']]);
+        $lines = $decision['brief']['lines'];
+        self::assertSame('Decision: Approve Contract ABC-404 revision 1?', $lines[0]);
+        self::assertContains('  The goal is visible without a second command.', $lines);
+        self::assertStringContainsString(
+            "  Manifest:           missing                .agent-loop/runs/ABC-404/manifest.json\n\n" . implode("\n", $lines) . "\n\nPolicy:\n",
+            $text,
+            'The text view prints the brief unchanged, in place of the Contract section it would repeat.',
+        );
+        self::assertSame(1, substr_count($text, 'Render the decision subject in status output.'), 'The goal is stated once.');
+        self::assertStringContainsString("\nhuman_decision:\n", $toon);
+        self::assertStringContainsString('"Decision: Approve Contract ABC-404 revision 1?"', $toon);
+    }
+
+    public function testADecisionThatIsNotAnApprovalKeepsTheContractSectionBelowItsBrief(): void
+    {
+        $this->planContract();
+        ob_start();
+        (new WorkflowRejectCommand($this->root))->run(['ABC-404', '--revision', '1', '--by', 'lars', '--reason', 'Not wanted.']);
+        ob_end_clean();
+
+        $text = $this->render();
+        $decision = json_decode($this->render('json'), true, 512, JSON_THROW_ON_ERROR)['human_decision'];
+
+        self::assertSame('contract_rejection', $decision['type']);
+        self::assertStringStartsWith('Decision: Contract ABC-404 was rejected', $decision['brief']['lines'][0]);
+        // This brief names no acceptance criterion, so the Contract section still does.
+        self::assertStringContainsString(
+            implode("\n", $decision['brief']['lines']) . "\n\nContract:\n  Goal:\n    Render the decision subject in status output.\n  Acceptance criteria:\n",
+            $text,
+        );
+    }
+
+    public function testNoDecisionIsShownWhenNoHumanDecidesNext(): void
+    {
+        $this->planContract();
+        ob_start();
+        (new WorkflowApproveCommand($this->root))->run(['ABC-404', '--revision', '1', '--by', 'lars']);
+        ob_end_clean();
+
+        $status = json_decode($this->render('json'), true, 512, JSON_THROW_ON_ERROR);
+
+        self::assertNotSame('decision_required', $status['policy']['next_action_kind']);
+        self::assertSame(['manifest', 'policy', 'storage'], array_keys($status));
+        self::assertStringNotContainsString('Decision:', $this->render());
+    }
+
+    public function testADecisionThatCannotBeReadIsNamedAndTheStatusStillPrints(): void
+    {
+        $this->planContract();
+        // The approval's delta reads the archived revisions; the lifecycle state does not.
+        mkdir($this->root . '/.agent-loop/contracts/ABC-404/history');
+        file_put_contents($this->root . '/.agent-loop/contracts/ABC-404/history/contract.001.json', '{');
+
+        ob_start();
+        $exit = (new WorkflowStatusCommand($this->root))->run(['ABC-404']);
+        $text = (string) ob_get_clean();
+        $status = json_decode($this->render('json'), true, 512, JSON_THROW_ON_ERROR);
+
+        self::assertSame(0, $exit, $text);
+        self::assertSame('decision_required', $status['policy']['next_action_kind']);
+        self::assertArrayNotHasKey('human_decision', $status, 'An unreadable decision is not guessed.');
+        self::assertStringContainsString('Invalid Contract JSON', $status['human_decision_error']);
+        self::assertStringContainsString("\nThe pending decision could not be read: " . $status['human_decision_error'] . "\n", $text);
+        self::assertStringContainsString("  Goal:\n    Render the decision subject in status output.\n", $text, 'The Contract section still names the subject.');
+        self::assertStringContainsString('agent-loop workflow approve ABC-404', $text);
     }
 
     private function planContract(): void
@@ -115,10 +204,10 @@ final class WorkflowStatusShowsTheDecisionSubjectTest extends TestCase
         );
     }
 
-    private function render(): string
+    private function render(string $format = 'text'): string
     {
         ob_start();
-        (new WorkflowStatusCommand($this->root))->run(['ABC-404']);
+        (new WorkflowStatusCommand($this->root))->run(['ABC-404', '--format=' . $format]);
 
         return (string) ob_get_clean();
     }

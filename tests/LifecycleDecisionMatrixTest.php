@@ -113,7 +113,7 @@ final class LifecycleDecisionMatrixTest extends TestCase
         self::assertSame($status['kind'], $statusPayload['policy']['next_action_kind']);
         self::assertSame($status['action'], $statusPayload['manifest']['next_action']);
         self::assertSame($status['action'], $statusPayload['policy']['next_action'], 'manifest and policy name one next action');
-        self::assertArrayNotHasKey('human_decision', $statusPayload, 'workflow status attaches no decision card');
+        self::assertSame($enter['decision'], $statusPayload['human_decision']['type'] ?? null, 'workflow status carries the pending decision, and only that');
 
         [$enterExit, $enterPayload] = $this->enter();
         $runAfter = $fixture->run()?->runId;
@@ -121,6 +121,8 @@ final class LifecycleDecisionMatrixTest extends TestCase
         self::assertSame($enter['exit'], $enterExit);
         self::assertSame($enter['ready'], $enterPayload['mutation_ready']);
         self::assertSame($enter['decision'], $enterPayload['human_decision']['type'] ?? null);
+        // workflow status writes its JSON with sorted keys: the same brief, its rows in the same order.
+        self::assertEquals($enterPayload['human_decision']['brief'] ?? null, $statusPayload['human_decision']['brief'] ?? null, 'status and enter carry one brief');
         if ($enter['prepares']) {
             self::assertNotNull($runAfter);
             self::assertNotSame($runBefore, $runAfter, 'enter prepared a new Run for the approved revision');

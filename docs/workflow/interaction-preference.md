@@ -18,7 +18,10 @@ next source.
 `known`), `mode` and `mode_source`. When the session is bound and no preference is saved,
 `interaction.question` holds one non-blocking question with a command per answer, and
 `enter` repeats it as top-level `session_question`. Ask it once before host work and run
-the chosen command; skip it when nobody is attending. Once a session default, a task
+the chosen command; skip it when nobody is attending, and while a human decision is
+pending ask it only after that decision is answered. The text output of `enter` leaves the
+question out while a human decision is pending (`enter --details` prints it); the JSON
+carries it either way. Once a session default, a task
 override or a shared default from an earlier session exists, there is no question. Reading
 never writes a preference, and the question changes no `next_action`. It is rendered
 outside the context budget, so it never displaces Contract content. A session without its
@@ -47,7 +50,7 @@ agent-loop workflow interaction --default-language=inherit
 
 A session language applies to that session only. The default language is stored with the shared default in the same user-owned directory, so every session of that user uses it, including new ones and processes without a session identity, until a session sets its own language. The order is: session language, then default language, then the project's `prompting.language`. Changing the shared default mode keeps the default language. A default language needs a shared default mode, because a language is not a mode and must not bind new sessions to one.
 
-The session language and the default language are presentation only. In a bound session, `enter`, `finish`, `workflow plan` and `workflow context` render `human_decision.card` and the response-language line in it; the project's `prompting.language` in `.agent-loop/init.json` is never written. A language needs an existing session preference (set a mode first), and an invalid tag such as `DE_de` is refused. Card text exists in English and German; for other languages the card stays English, `requested_language` names the asked-for tag, and `unknown` tells the host to translate the prose.
+The session language and the default language are presentation only. In a bound session, `enter`, `finish`, `workflow plan` and `workflow context` render `human_decision.card` and the response-language line in it; the project's `prompting.language` in `.agent-loop/init.json` is never written. A language needs an existing session preference (set a mode first), and an invalid tag such as `DE_de` is refused. Card text exists in English and German; for other languages the card stays English, `requested_language` names the asked-for tag, and `human_decision.brief.translate_to` names the language the host translates the prose into. A host translates for no other reason, the chat language included.
 
 SessionStart exposes the host hook's `session_id` when it is a safe identifier. For task context, a host without
 a recognized session variable must set `AGENT_LOOP_HOST_SESSION_ID` to that same identity. SessionStart binds a new session to the last default stored in that host-owned directory; task overrides remain session-specific. With no preference (and no answer to the question) the
