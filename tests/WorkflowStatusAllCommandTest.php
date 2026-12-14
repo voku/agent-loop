@@ -115,16 +115,23 @@ final class WorkflowStatusAllCommandTest extends TestCase
 
         foreach (['KAN-1', 'KAN-2', 'KAN-3', 'KAN-4'] as $taskId) {
             [, $single] = $this->workflowStatus([$taskId, '--format=json']);
-            $policy = json_decode($single, true, 512, JSON_THROW_ON_ERROR)['policy'];
+            $single = json_decode($single, true, 512, JSON_THROW_ON_ERROR);
+            $policy = $single['policy'];
             self::assertSame(
                 [$policy['state'], $policy['next_action_kind'], $policy['next_action'], $policy['blockers']],
                 [$entries[$taskId]['state'], $entries[$taskId]['next_action_kind'], $entries[$taskId]['next_action'], $entries[$taskId]['blockers']],
                 $taskId . ': the project view repeats the task view',
             );
+            self::assertSame($single['human_decision'] ?? null, $entries[$taskId]['human_decision'], $taskId . ': both views carry the same decision, or none');
         }
+        self::assertSame($before, $this->agentLoopFiles(), 'workflow status <task-id> must not write anything either');
 
         $decision = $entries['KAN-1']['human_decision'];
         self::assertSame('contract_approval', $decision['type']);
+        self::assertSame('Decision: Approve Contract KAN-1 revision 1?', $decision['brief']['lines'][0], 'A host asks from this view without another call.');
+        self::assertContains('Goal: Coordinate KAN-1.', $decision['brief']['lines']);
+        self::assertStringContainsString('it grants no authority', $view['note']);
+        self::assertStringContainsString('relay the lines of that task\'s human_decision.brief unchanged', $view['note']);
         self::assertContains('approve', array_column($decision['card']['choices'], 'id'));
         self::assertSame(1, $decision['subject']['contract_revision'], 'The decision subject is shown, not only its commands.');
         self::assertSame(1, $entries['KAN-1']['contract_revision']);
@@ -147,8 +154,45 @@ final class WorkflowStatusAllCommandTest extends TestCase
         self::assertStringContainsString('claim: "agent-a" since 2026-01-01T00:00:00+00:00, expires 2026-01-02T00:00:00+00:00 (expired)', $text);
         self::assertStringContainsString('claim: "agent-b" since 2026-01-01T00:00:00+00:00, no expiry', $text);
         self::assertStringContainsString('Host runtime and workspace: unknown.', $text);
-        self::assertStringContainsString('present the full card first: agent-loop enter KAN-1 --format=json', $text);
-        self::assertStringNotContainsString('choice approve', $text, 'Choices are only shown with the full card.');
+        self::assertStringContainsString(
+            "      Decision: Approve Contract KAN-1 revision 1?\n      ask from the brief: agent-loop enter KAN-1 --format=json (human_decision.brief)\n",
+            $text,
+        );
+        self::assertStringNotContainsString('Coordinate KAN-1.', $text, 'The list names the question; the rest of the brief is not repeated per task.');
+        self::assertStringNotContainsString('Approve: ', $text, 'Choices are only shown with the rest of the brief.');
+    }
+
+    public function testAQuestionThatWrapsIsListedWithAllItsRows(): void
+    {
+        $taskId = 'KAN-' . str_repeat('long-', 13) . 'id';
+        $this->plan($taskId);
+
+        $lines = $this->entries($this->statusView())[$taskId]['human_decision']['brief']['lines'];
+        [, $text] = $this->workflowStatus(['--all']);
+
+        self::assertSame(['Decision: Approve Contract', '  ' . $taskId . ' revision 1?'], array_slice($lines, 0, 2));
+        self::assertStringContainsString(
+            "      Decision: Approve Contract\n        " . $taskId . " revision 1?\n      ask from the brief: agent-loop enter " . $taskId . ' --format=json',
+            $text,
+        );
+    }
+
+    public function testATaskWhoseDecisionCannotBeReadIsUnknownInTheListAndNamedInItsOwnView(): void
+    {
+        // Without a board, only the approval's delta reads the archived revisions; the lifecycle state does not.
+        unlink($this->root . '/.agent-loop/todo/kanban.config.json');
+        $this->plan('KAN-1');
+        mkdir($this->root . '/.agent-loop/contracts/KAN-1/history');
+        file_put_contents($this->root . '/.agent-loop/contracts/KAN-1/history/contract.001.json', '{');
+
+        $view = $this->statusView();
+        [$exit, $single] = $this->workflowStatus(['KAN-1', '--format=json']);
+
+        self::assertSame(['KAN-1'], array_column($view['groups'][WorkflowCoordinationProjector::UNKNOWN], 'task_id'));
+        $entry = $view['groups'][WorkflowCoordinationProjector::UNKNOWN][0];
+        self::assertNull($entry['human_decision']);
+        self::assertSame(0, $exit, $single);
+        self::assertSame($entry['error'], 'The pending decision could not be read: ' . json_decode($single, true, 512, JSON_THROW_ON_ERROR)['human_decision_error']);
     }
 
     public function testTheViewAsksGitForHeadOnceForAllPendingApprovals(): void

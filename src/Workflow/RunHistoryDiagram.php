@@ -1,0 +1,104 @@
+<?php
+
+declare(strict_types=1);
+
+namespace voku\AgentLoop\Workflow;
+
+use voku\AgentLoop\Execution\ExecutionPlan;
+use voku\AgentLoop\Execution\ExecutionPlanStore;
+use voku\AgentLoop\Execution\ExecutionState;
+use voku\AgentLoop\Execution\ExecutionStateStore;
+use voku\AgentLoop\Presentation\Mermaid\MermaidDiagram;
+use voku\AgentLoop\Presentation\Mermaid\MermaidSubsetValidator;
+use voku\AgentLoop\Presentation\MessageCatalog;
+
+/**
+ * One sequence diagram of a governed Run, derived from typed state agent-loop already holds: the frozen execution
+ * plan (its stages and the route it declares per outcome) and the Run's execution history (its accepted stage
+ * results). Nothing is stored for it, and the same plan and state give the same source.
+ *
+ * A column is a stage, in plan order. An arrow is one accepted result, in the order agent-loop accepted them,
+ * labelled with its outcome and pointing at the stage the plan routes that outcome to: the end of the plan for a
+ * final route, its own stage for an outcome the plan routes nowhere. A repair is an arrow back to an earlier column.
+ * The note marks where the Run stands. No outcome has a notation of its own, so a new token draws like every other.
+ *
+ * Stage ids, outcome tokens and the Attention kind appear as recorded. Model-written text (summaries, observations,
+ * Attention messages) and times never enter the source. Presentation only: the diagram records nothing and grants
+ * nothing.
+ */
+final readonly class RunHistoryDiagram
+{
+    private const string END = 'done';
+
+    public function __construct(private MessageCatalog $catalog)
+    {
+    }
+
+    /** The diagram of the task's current Run; null as diagram() says, and when the task has no plan or no state. */
+    public function forTask(string $rootPath, string $taskId): ?MermaidDiagram
+    {
+        $plan = (new ExecutionPlanStore($rootPath))->find($taskId);
+        $state = (new ExecutionStateStore($rootPath))->find($taskId);
+
+        return $plan === null || $state === null ? null : $this->diagram($plan, $state);
+    }
+
+    /**
+     * Null rather than a guess: without an accepted result, for a state bound to another plan, for a result or a
+     * current stage the plan does not name, and when the source leaves the subset the renderer draws faithfully
+     * (MermaidSubsetValidator, which also bounds its size: 120 arrows).
+     */
+    public function diagram(ExecutionPlan $plan, ExecutionState $state): ?MermaidDiagram
+    {
+        if ($state->history === [] || $state->executionPlanDigest !== $plan->digest()) {
+            return null;
+        }
+
+        // A stage id may be a Mermaid keyword ("end") and contains "-", so a column is named by its place in the plan.
+        $columns = [];
+        $stages = [];
+        $lines = ['sequenceDiagram'];
+        foreach ($plan->stages as $index => $stage) {
+            $columns[$stage->id] = 's' . ($index + 1);
+            $stages[$stage->id] = $stage;
+            $lines[] = sprintf('participant %s as %s', $columns[$stage->id], $stage->id);
+        }
+        if ($state->currentStageId !== null && !isset($columns[$state->currentStageId])) {
+            return null;
+        }
+        $position = $state->currentStageId === null ? self::END : $columns[$state->currentStageId];
+
+        $arrows = [];
+        $targets = [$position];
+        foreach ($state->history as $accepted) {
+            $stage = $stages[$accepted->result->stageId] ?? null;
+            if ($stage === null) {
+                return null;
+            }
+            $outcome = $accepted->result->outcome->value;
+            $targets[] = $target = match (true) {
+                !array_key_exists($outcome, $stage->transitions) => $columns[$stage->id],
+                $stage->transitions[$outcome] === null => self::END,
+                default => $columns[$stage->transitions[$outcome]],
+            };
+            $arrows[] = sprintf('%s ->> %s: %s', $columns[$stage->id], $target, $outcome);
+        }
+        if (in_array(self::END, $targets, true)) {
+            $lines[] = sprintf('participant %s as %s', self::END, $this->t('end of the plan'));
+        }
+
+        $lines = [...$lines, ...$arrows, sprintf('Note over %s: %s', $position, match (true) {
+            $state->attention !== null => sprintf($this->t('Run waits here for a human: %s'), $state->attention->kind->value),
+            $state->currentStageId === null => $this->t('Run is here: the plan is complete'),
+            default => sprintf($this->t('Run is here, attempt %d'), $state->currentAttempt),
+        })];
+        $diagram = (new MermaidSubsetValidator())->validate(implode("\n    ", $lines) . "\n");
+
+        return $diagram->isValid() ? $diagram : null;
+    }
+
+    private function t(string $english): string
+    {
+        return $this->catalog->text($english);
+    }
+}

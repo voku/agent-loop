@@ -192,6 +192,18 @@ final readonly class HostFrontDoorApplication
                 'implementation_snapshot' => $review->implementationSnapshot,
                 'findings' => array_map(static fn ($finding): array => $finding->toArray(), $review->findings),
             ];
+            // What the reviewers recorded is Run history outside review_sha256; `lines` is the block to relay.
+            try {
+                $payload['review_presentation']['summary'] = (new ReviewResultSummary($this->rootPath))->forFinish(
+                    $taskId,
+                    $nextActionKind === RunPolicyEvaluation::KIND_DECISION_REQUIRED,
+                );
+            } catch (Throwable $exception) {
+                // Presentation never costs the payload of a finish that already ran; the failure is named, not
+                // shown as a review without reviewer results.
+                $payload['review_presentation']['summary'] = null;
+                $payload['review_presentation']['summary_error'] = $exception->getMessage();
+            }
         }
         if (
             is_string($taskId)

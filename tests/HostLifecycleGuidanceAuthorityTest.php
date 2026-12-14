@@ -161,6 +161,50 @@ final class HostLifecycleGuidanceAuthorityTest extends TestCase
         }
     }
 
+    /**
+     * The owner writes the short form of a decision once (`human_decision.brief`) and the host relays it.
+     * Guidance that tells the host to lay the card out again, field by field, is the retelling this replaced.
+     */
+    public function testDecisionGuidanceRelaysTheOwnerBriefInsteadOfRetellingTheCard(): void
+    {
+        $root = dirname(__DIR__);
+        $workflow = file_get_contents($root . '/resources/skills/agent-loop-workflow/SKILL.md');
+
+        self::assertIsString($workflow);
+        self::assertStringContainsString('print `human_decision.brief.lines` unchanged in one fenced text block and write no card of your own', $workflow);
+        self::assertStringContainsString('`developer-communication` shapes only your own lines; it never shortens the brief.', $workflow);
+        self::assertStringContainsString("- Advice: the one `My advice (not agent-loop's):` line, only when verified evidence favors a choice.", $workflow);
+        self::assertStringContainsString('When task, revision or decision type differ from the brief you showed, or the owner refuses, present the current decision instead.', $workflow);
+        self::assertStringContainsString('Record under your own actor name; use the developer\'s only for a step they explicitly decided in this conversation.', $workflow);
+        self::assertStringContainsString('An acknowledgement waives nothing and approves nothing.', $workflow);
+
+        foreach ([
+            'resources/instructions/project-instructions.md',
+            'resources/skills/agent-loop-workflow/SKILL.md',
+            'resources/skills/agent-loop-discipline/SKILL.md',
+            'resources/skills/agent-loop-review-close/SKILL.md',
+            'resources/skills/agent-loop-task-start/SKILL.md',
+            'docs/workflow/humans.md',
+            'docs/workflow/lifecycle.md',
+            'docs/quick-start.md',
+            'docs/architecture/first-party-capability-matrix.md',
+        ] as $path) {
+            $contents = file_get_contents($root . '/' . $path);
+            self::assertIsString($contents);
+            foreach ([
+                'complete as details',
+                'complete, as details',
+                'every card field',
+                'every field of that card',
+                'Decision first, by default',
+                'When you must compose the card yourself',
+                'never let it shorten',
+            ] as $retiredRule) {
+                self::assertStringNotContainsString($retiredRule, $contents, $path . ' must not tell a host to retell the card');
+            }
+        }
+    }
+
     public function testTaskStartDoesNotClaimApprovalCreatesPreparedWorkingState(): void
     {
         $path = dirname(__DIR__) . '/resources/skills/agent-loop-task-start/SKILL.md';

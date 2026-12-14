@@ -141,8 +141,12 @@ final class TaskValidityTest extends TestCase
         foreach ($giveUp as $command) {
             self::assertStringContainsString($command, $payload['next_action']);
         }
-        self::assertStringContainsString($giveUp[1], $decision['card']['choices'][1]['effect']);
-        self::assertStringContainsString($giveUp[2], $decision['card']['choices'][1]['effect']);
+        // The blocker names every command of the sequence; the choice counts the later steps instead of repeating them.
+        self::assertStringContainsString('2 more step(s) follow', $decision['card']['choices'][1]['effect']);
+        self::assertStringNotContainsString('agent-loop workflow', $decision['card']['choices'][1]['effect']);
+        foreach ($giveUp as $command) {
+            self::assertStringContainsString($command, implode("\n", $decision['card']['why_now']['changes']));
+        }
     }
 
     public function testWithoutARunTheDecisionStaysInFrontWithOnlyTheRemainingGiveUpSteps(): void

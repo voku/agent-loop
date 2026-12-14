@@ -91,9 +91,11 @@ Present, in this order:
 
 Do not replace the subject with a generic question such as "continue?" or "approve?". Do not include routine agent-owned commands as choices merely because they happen next mechanically.
 
-Every decision card leads with three owner facts: `question` (the decision in one line), `goal` (the Contract goal, `null` when the owner holds none) and `blocked` (what waits on your answer). The text the CLI prints (`enter`, `workflow plan`, and `pipeline status` while a pipeline waits on Attention) puts them first, followed by each choice with its exact command, so the first phone screen is enough to decide. Everything else the card holds follows under `Details:`, complete. A presenting agent may add its own recommendation, labelled as advice; benefit, cost and risks appear only where evidence supports them. The owner card never carries a recommendation, a benefit or a cost estimate.
+Every decision card leads with three owner facts: `question` (the decision in one line), `goal` (the Contract goal, `null` when the owner holds none) and `blocked` (what waits on your answer). The text the CLI prints (`enter`, `workflow plan`, and `pipeline status` while a pipeline waits on Attention) puts them first, followed by each choice with its exact command, so the first phone screen is enough to decide. Everything else the card holds follows under `Details:`, complete. The owner card never carries a recommendation, a benefit or a cost estimate.
 
-You never need to type a card's command. Answer the agent in chat, with a choice's label or in your own words: an agent shows you the choices without commands, runs the one you chose and records you with `--by` and itself with `--recorded-by` where the command supports it. That also works from a phone or a remote session, where a command cannot run. Ask the agent when you want to see the exact command.
+agent-loop also writes the short form of each decision once, as `human_decision.brief`: the question first, then what your answer authorizes and each choice with its whole effect, wrapped for a terminal. Only identifiers, default policy and exact repeats are left out, and the last line names the command that prints the full card. An agent relays these lines unchanged in one block, in the language agent-loop resolved; the chat language does not change it. It translates the prose only when `brief.translate_to` names a language agent-loop has no catalog for, and then says the translation is its own. Below the block the agent may add one line of its own that starts `My advice (not agent-loop's):` and names its evidence. While a decision stays open, the agent ends each message with the first brief line of every open decision.
+
+You never need to type a card's command. Answer the agent in chat, with a choice's label or in your own words: an agent shows you the choices without commands, reads the decision again, runs the choice you made and records you with `--by` and itself with `--recorded-by` where the command supports it. That also works from a phone or a remote session, where a command cannot run. Ask the agent when you want to see the exact command. When several decisions are open, name the task in your answer.
 
 When the decision needs more than the card, an agent can write a decision explanation: verified facts, assumptions, unknowns, alternatives, diagrams and an optional advisory preference. `agent-loop workflow explain <task-id> --from <file>` shows it next to the authoritative card as offline HTML, terminal text or JSON, and marks it stale or unlinked when it no longer matches the pending decision. With `--save` it is kept for the task, so a host such as agent-ui can show it next to the decision card. See [decision-explanations.md](decision-explanations.md).
 
@@ -228,9 +230,11 @@ missing, or unreachable, the CLI also shows the full decision overview. This
 preference changes only Contract approval presentation.
 `interaction.control_plane` continues to configure the local agent-ui endpoint.
 
+The examples below sketch what a decision request carries. An agent does not write this text itself: it relays the `human_decision.brief` lines agent-loop wrote for the decision.
+
 ### Example: approve durable task intent
 
-If the current decision is approval of a new or revised Contract, show the proposed authority-bearing intent rather than a shell command:
+If the current decision is approval of a new or revised Contract, the request shows the proposed authority-bearing intent rather than a shell command:
 
 ```text
 Decision required: approve Contract revision 3 for TASK-123.

@@ -23,6 +23,7 @@ use voku\AgentLoop\GitWorkTree;
 use voku\AgentLoop\Init\InitContractSettings;
 use voku\AgentLoop\Init\RepositorySetupService;
 use voku\AgentLoop\PathResolver;
+use voku\AgentLoop\Presentation\MessageCatalog;
 use voku\AgentLoop\ProjectLayout;
 use voku\AgentLoop\Run\RunCommandInvocation;
 use voku\AgentLoop\Run\ClosedRunRecord;
@@ -971,11 +972,12 @@ final readonly class HostFrontDoorCommand
 
         $manifest = $this->withRemoteTaskValidity((new RunManifestProjector($this->rootPath))->project($taskId->value));
         $policy = (new RunPolicyEvaluator())->evaluateManifest($manifest);
+        $terminalBefore = in_array($policy->state, ['complete', 'retired'], true);
 
         // #1478: while the board no longer wants the task, finish validates, prepares no review, records no
         // judgment and closes nothing; the human decision comes first.
         // A retired task is terminal like a closed one (#1482): finish validates, drafts, records and closes nothing.
-        if (!in_array($policy->state, ['complete', 'retired'], true) && !TaskValidity::blocks($manifest->disagreements)) {
+        if (!$terminalBefore && !TaskValidity::blocks($manifest->disagreements)) {
             try {
                 // A failed result for the current snapshot is not re-run on every finish, so
                 // finish stays idempotent. --revalidate is the explicit re-run after a failure
@@ -1261,6 +1263,10 @@ final readonly class HostFrontDoorCommand
             echo $catalog->text('Run: ') . $manifest->runId . "\n";
             echo $catalog->text('State: ') . $policy->state . "\n";
             echo $catalog->text('Complete: ') . ($complete ? 'yes' : 'no') . "\n";
+            $reviewLines = $this->reviewResultLines($taskId->value, $policy, $complete && !$terminalBefore, $catalog);
+            if ($reviewLines !== []) {
+                echo "\n" . implode("\n", $reviewLines) . "\n\n";
+            }
             $this->printHumanDecision($taskId->value, $policy, $showDecisionPresentation);
             foreach (WorkflowCloseCommand::boardLines($taskId->value, $board) as $line) {
                 echo $line . "\n";
@@ -1298,6 +1304,31 @@ final readonly class HostFrontDoorCommand
         }
 
         return self::exitCode($policy, $closeoutFailure !== null, $complete);
+    }
+
+    /**
+     * The review result block of the text output (ReviewResultSummary): while the acknowledgement is pending, and
+     * once more on the finish that closes the Run. The JSON carries the same lines in review_presentation.summary.
+     *
+     * @return list<string>
+     */
+    private function reviewResultLines(string $taskId, RunPolicyEvaluation $policy, bool $closedNow, MessageCatalog $catalog): array
+    {
+        if (
+            !$closedNow
+            && !(new WorkflowHumanDecisionService($this->rootPath))->availableActions($taskId)->allows(WorkflowHumanDecisionProjection::ACKNOWLEDGE_REVIEW)
+        ) {
+            return [];
+        }
+
+        try {
+            return (new ReviewResultSummary($this->rootPath, $catalog))
+                ->forFinish($taskId, $policy->nextActionKind === RunPolicyEvaluation::KIND_DECISION_REQUIRED)['lines'];
+        } catch (Throwable $exception) {
+            // Presentation never fails a finish that already recorded its step; the failure is named, not shown
+            // as a review without reviewer results.
+            return [$catalog->text('Review result summary unavailable: ') . $exception->getMessage()];
+        }
     }
 
     /**

@@ -74,9 +74,10 @@ human decision (see [What the run showed](#what-the-run-showed)).
 
 ### The one human decision
 
-The host showed every field of that card (goal, scope, out-of-scope, planned
-validation, choices) to the developer, who approved it. Only then did the host
-record it:
+The host showed that decision (goal, scope, out-of-scope, planned validation,
+choices) to the developer, who approved it; a host now relays
+`human_decision.brief.lines` for this, unchanged. Only then did the host record
+it:
 
 ```bash
 vendor/bin/agent-loop workflow approve EMAIL-1 --revision 1 --by "<the approving human>"

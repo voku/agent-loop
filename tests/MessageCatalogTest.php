@@ -23,10 +23,13 @@ final class MessageCatalogTest extends TestCase
     /** The decision-path files whose English text the German catalog translates. */
     private const array TRANSLATED_SOURCES = [
         'src/Workflow/WorkflowDecisionCardFactory.php',
+        'src/Workflow/WorkflowDecisionBrief.php',
         'src/Workflow/WorkflowHumanDecisionTextRenderer.php',
         'src/Workflow/Explanation/DecisionCardSnapshot.php',
         'src/Workflow/HostFrontDoorApplication.php',
         'src/Workflow/HumanReviewHtmlRenderer.php',
+        'src/Workflow/ReviewResultSummary.php',
+        'src/Workflow/RunHistoryDiagram.php',
         'src/Workflow/WorkflowReportHtmlRenderer.php',
         'src/Workflow/WorkflowHistoryCommand.php',
         'src/Presentation/HtmlPage.php',

@@ -1,7 +1,8 @@
 # Translations
 
 agent-loop writes its human-facing decision text in English and translates it
-through message catalogs. Decision cards, their text rendering, the offline
+through message catalogs. Decision cards and their brief
+(`human_decision.brief`), their text rendering, the offline
 card snapshot, decision explanation pages and the host front door's agent-ui
 lines use them, and so do the line labels, headings and detail words of the
 text output of `enter`, `finish`, `quick`, `workflow status <task-id>`,
@@ -20,6 +21,12 @@ default language, else the project's `prompting.language`
 language the text is actually in: the requested one when a catalog exists for
 it, else English. A decision card states both as `language` and
 `requested_language`, and lists a translation gap under `unknown`.
+`requested_language` is the requested tag, or the catalog's tag when a shipped
+catalog serves it (`de` for `de-DE`); the two differ exactly when the text is
+not in the requested language. The brief states the same gap as
+`brief.translate_to`: the requested tag, or `null` when the text already is in
+the requested language. A host relays the brief as written and translates its
+prose only when `translate_to` is set.
 
 ## Catalogs
 
