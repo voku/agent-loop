@@ -40,10 +40,10 @@ final readonly class InitWizardCommand
 {
     public const string SCHEMA = 'agent-loop.setup-wizard';
     /** Version 11 adds the container runtime (#1632). */
-    public const int VERSION = 11;
+    public const int VERSION = 12;
 
     /** Answers files of every version share one shape. */
-    private const array ANSWERS_VERSIONS = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11];
+    private const array ANSWERS_VERSIONS = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12];
 
     /** What answering a question touches; nothing runs without confirmation. */
     private const array CONSEQUENCES = [
@@ -71,6 +71,7 @@ final readonly class InitWizardCommand
         'workflow.future_work.max_follow_up_slices' => 'Only invest uses this limit. Preparing candidates grants no execution authority.',
         'contract.interview_context' => 'Replaces the Markdown sources searched for project rules during interviews. An empty list clears them.',
         'contract.focused_test_paths' => 'After maintainer review and commit, matching test files may enter approved scope without another approval. Use narrow test globs.',
+        'project.advanced' => 'Review each named setting manually. Paths require migration, disabling packaged assets can remove workflow support, aliases redirect hosts, extra roots and manifests add trusted inputs, PHPStan config can execute code, the UI needs a trusted loopback endpoint, host-managed publication relaxes projected restrictions and incorrect Git independence can reuse stale checks. No permission is granted.',
         'runtime.container' => 'Generated hooks target the configured container after sync. If it is unavailable they fall back to the host. This proposal starts no container and changes no hooks.',
     ];
 
@@ -118,6 +119,7 @@ final readonly class InitWizardCommand
         'contract.interview_context',
         'contract.focused_test_paths',
         'runtime.container',
+        'project.advanced',
     ];
 
     /** How a skipped optional question is recorded in the normalized answers. */
@@ -255,6 +257,7 @@ final readonly class InitWizardCommand
             'default_source' => 'no changes',
             ...($runtimeWarnings === [] ? [] : ['diagnostic' => implode(' ', $runtimeWarnings)]),
         ]);
+        $policyQuestions[] = $this->advancedQuestion($reviewPolicy['committed']['commit']);
         $allQuestions = [
             ...$this->questions($evidence, $config, $configUnreadable, $preference, $defaultLanguage),
             ...$this->reviewQuestions($reviewPolicy['working_tree'], $reviewPolicy['committed']),
@@ -306,6 +309,15 @@ final readonly class InitWizardCommand
                 }
                 $pinDefault = isset($explicit[$id]) && self::defaultSourced($question);
                 if ($value === $question['current'] && !$pinDefault) {
+                    continue;
+                }
+                if ($id === 'project.advanced') {
+                    if (isset($explicit[$id])) {
+                        $change = $this->advancedChange($value, $question['current'], $question['current_source'], array_keys($question['setting_defaults']));
+                        if ($change !== null) {
+                            $result['changes'][] = $change;
+                        }
+                    }
                     continue;
                 }
                 $fragment = $value;
@@ -990,7 +1002,7 @@ final readonly class InitWizardCommand
 
             return $this->advancedPolicyValue($id, $value);
         }
-        if ($id === 'contract.validation' || $id === 'runtime.container') {
+        if (in_array($id, ['project.advanced', 'contract.validation', 'runtime.container'], true)) {
             if (is_array($value) && !array_is_list($value)) {
                 return json_encode($value, JSON_THROW_ON_ERROR | JSON_UNESCAPED_SLASHES);
             }
@@ -1332,6 +1344,145 @@ final readonly class InitWizardCommand
         return $paths;
     }
 
+    /** @return array<string, mixed> */
+    private function advancedQuestion(?string $head): array
+    {
+        $path = (new ProjectLayout($this->rootPath))->configPath();
+        $bytes = is_file($path) ? file_get_contents($path) : '{}';
+        $root = is_string($bytes) ? json_decode($bytes) : null;
+        $loader = new InitConfigLoader($this->rootPath);
+        $defaults = $loader->load(null);
+        $keys = [
+            ...array_map(static fn (string $key): string => 'paths.' . $key, InitWorkflowPaths::KEYS),
+            'agents', 'package_skills', 'package_subagents', 'extra_skills_roots',
+            'recall.document_manifests', 'map.phpstan_config', 'interaction.control_plane.enabled',
+            'interaction.control_plane.host', 'interaction.control_plane.port',
+            'host_policy.publication', 'host_policy.reason', InitValidationReuseSettings::KEY,
+        ];
+        $current = [];
+        $fallback = [];
+        foreach ($keys as $key) {
+            $value = $defaults;
+            foreach (explode('.', $key) as $part) {
+                $value = $value[$part] ?? null;
+            }
+            $fallback[$key] = $key === InitValidationReuseSettings::KEY ? [] : $value;
+            if ($root instanceof stdClass) {
+                [$stored, $missing] = self::storedPolicy($root, $key);
+                if (!$missing) {
+                    $current[$key] = $key === 'agents' ? $loader->load($path)['agents'] : $stored;
+                }
+            }
+        }
+        $reuse = (new InitValidationReuseSettings($this->rootPath))->committedGitIndependentCommands($head);
+
+        return $this->question('project.advanced', 'project', 'advanced_json', false, 'Advanced: change individual settings as a JSON object with dotted keys. Omit unchanged settings. agents replaces the alias map (status, maps_to). Null defaults mean inherited or unset. Defaults: ' . json_encode($fallback, JSON_THROW_ON_ERROR) . '. Git-independent commands committed at HEAD: ' . json_encode($reuse['commands'], JSON_THROW_ON_ERROR), [
+            'current' => json_encode($current === [] ? new stdClass() : $current, JSON_THROW_ON_ERROR | JSON_UNESCAPED_SLASHES),
+            'current_source' => $root instanceof stdClass ? ProjectLayout::CONFIG_RELATIVE : 'invalid_config',
+            'default' => '{}',
+            'default_source' => 'no changes',
+            'setting_defaults' => $fallback,
+            'committed_reuse' => $reuse,
+        ]);
+    }
+
+    /**
+     * @param list<int|string> $keys
+     * @return array<string, mixed>|null
+     */
+    private function advancedChange(string $json, string $current, string $source, array $keys): ?array
+    {
+        $patch = json_decode($json);
+        if (!$patch instanceof stdClass) {
+            throw new InvalidArgumentException('project.advanced expects a JSON object.');
+        }
+        $before = json_decode($current, true, 16, JSON_THROW_ON_ERROR);
+        $fragment = [];
+        $after = $before;
+        foreach (get_object_vars($patch) as $key => $value) {
+            if (!in_array($key, $keys, true) || $value === null) {
+                throw new InvalidArgumentException('Unknown advanced setting or null value.');
+            }
+            if ($key === 'agents') {
+                if (!$value instanceof stdClass) {
+                    throw new InvalidArgumentException('agents requires an alias map.');
+                }
+                $aliases = [];
+                foreach (get_object_vars($value) as $alias => $definition) {
+                    if (!$definition instanceof stdClass || !in_array($definition->maps_to ?? null, InitAgent::canonicalNames(), true) || ($definition->status ?? 'legacy_alias') !== 'legacy_alias') {
+                        throw new InvalidArgumentException('Each alias needs a canonical maps_to host and optional legacy_alias status.');
+                    }
+                    $properties = get_object_vars($definition);
+                    if (array_diff(array_keys($properties), ['status', 'maps_to']) !== []) {
+                        throw new InvalidArgumentException('Unsupported alias field.');
+                    }
+                    $aliases[$alias] = isset($definition->status) ? ['status' => $definition->status, 'maps_to' => $definition->maps_to] : ['maps_to' => $definition->maps_to];
+                }
+                $value = $aliases;
+            } elseif ($value instanceof stdClass) {
+                throw new InvalidArgumentException($key . ' cannot be an object.');
+            }
+            if (($before[$key] ?? null) === $value) {
+                continue;
+            }
+            $after[$key] = $value;
+            $leaf = $key === 'agents' && $value === [] ? new stdClass() : $value;
+            foreach (array_reverse(explode('.', $key)) as $part) {
+                $leaf = [$part => $leaf];
+            }
+            $fragment = array_replace_recursive($fragment, $leaf);
+        }
+        if ($fragment === []) {
+            return null;
+        }
+        $path = (new ProjectLayout($this->rootPath))->configPath();
+        $stored = is_file($path) ? file_get_contents($path) : '{}';
+        $root = is_string($stored) ? json_decode($stored) : null;
+        if (!$root instanceof stdClass) {
+            throw new InvalidArgumentException('Repair init.json before changing advanced settings.');
+        }
+        foreach (get_object_vars($patch) as $key => $value) {
+            $node = $root;
+            $parts = explode('.', $key);
+            $last = array_pop($parts);
+            foreach ($parts as $part) {
+                $node->{$part} ??= new stdClass();
+                $node = $node->{$part};
+                if (!$node instanceof stdClass) {
+                    throw new InvalidArgumentException('Invalid parent for ' . $key);
+                }
+            }
+            $node->{$last} = $value;
+        }
+        $content = json_encode($root, JSON_THROW_ON_ERROR);
+        $config = (new InitConfigLoader($this->rootPath))->load($path, $content);
+        $reuse = InitValidationReuseSettings::fromContent($content);
+        $warnings = [...$config['warnings'], ...$reuse['warnings']];
+        if ($warnings !== []) {
+            throw new InvalidArgumentException(implode(' ', $warnings));
+        }
+        $config['validation']['reuse']['git_independent_commands'] = $reuse['commands'];
+        foreach (get_object_vars($patch) as $key => $_) {
+            $effective = $config;
+            foreach (explode('.', $key) as $part) {
+                $effective = $effective[$part] ?? null;
+            }
+            if ($effective !== $after[$key]) {
+                throw new InvalidArgumentException('Unsupported or noncanonical value for ' . $key);
+            }
+        }
+
+        return [
+            'id' => 'project.advanced',
+            'target' => ProjectLayout::CONFIG_RELATIVE,
+            'pointer' => '',
+            'before' => $before,
+            'before_source' => $source,
+            'after' => $after,
+            'apply' => ['status' => 'manual_review', 'fragment' => $fragment, 'instruction' => 'Replace only the named settings, preserving siblings. Review migrations, trusted inputs, publication authority and reuse independently.'],
+        ];
+    }
+
     /** @return list<array<string, mixed>> */
     private function policyQuestions(bool $unreadable, ?string $head): array
     {
@@ -1472,7 +1623,7 @@ final readonly class InitWizardCommand
             }
             // Associative decoding loses the distinction between an empty object and a list.
             // Keep the original JSON shape for object patches, including nested command lists.
-            if (in_array($id, ['runtime.container', 'contract.validation'], true) && is_array($value['value'] ?? null)) {
+            if (in_array($id, ['runtime.container', 'contract.validation', 'project.advanced'], true) && is_array($value['value'] ?? null)) {
                 $document ??= json_decode($contents, false, 16, JSON_THROW_ON_ERROR);
                 $value['value'] = json_encode($document->answers->{$id}->value, JSON_THROW_ON_ERROR | JSON_UNESCAPED_SLASHES);
             }

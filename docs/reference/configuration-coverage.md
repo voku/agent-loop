@@ -5,33 +5,33 @@ This page lists every setting a reader accepts in `.agent-loop/init.json`, and w
 The classes:
 
 - `wizard`: a wizard question proposes it. The wizard writes nothing; `setup apply` applies a reviewed fragment after confirmation.
-- `direct_edit`: deliberately left to a reviewed edit of `init.json`, for the reason given.
+The optional `project.advanced` question covers settings previously requiring direct edits. Its fragments still need manual review and merging into `init.json`.
 
 ## Settings
 
 | Setting | Read by | Default | Class | Reason |
 | --- | --- | --- | --- | --- |
-| `paths.skills_root` | `InitWorkflowPaths` | host default | `direct_edit` | Moves where assets are projected. Existing projections are not moved, so it needs a deliberate migration. |
-| `paths.subagents_root` | `InitWorkflowPaths` | host default | `direct_edit` | Same as `paths.skills_root`. |
-| `paths.codex_hooks_root` | `InitWorkflowPaths` | host default | `direct_edit` | Same as `paths.skills_root`. |
-| `paths.claude_hooks_root` | `InitWorkflowPaths` | host default | `direct_edit` | Same as `paths.skills_root`. |
-| `paths.tools_root` | `InitWorkflowPaths` | `setup sync-tools` default | `direct_edit` | Same as `paths.skills_root`. |
-| `paths.state_root` | `InitWorkflowPaths` | `.agent-loop` | `direct_edit` | Moves workflow state. Existing Contracts, Runs and Sessions are not moved with it. |
-| `paths.board_root` | `InitWorkflowPaths` | under `state_root` | `direct_edit` | Same as `paths.state_root`, for the board. |
-| `paths.sessions_root` | `InitWorkflowPaths` | under `state_root` | `direct_edit` | Same as `paths.state_root`, for Sessions. |
-| `paths.learning_root` | `InitWorkflowPaths` | under `state_root` | `direct_edit` | Same as `paths.state_root`, for Learning. |
-| `paths.recall_root` | `InitWorkflowPaths` | under `state_root` | `direct_edit` | Same as `paths.state_root`, for Recall. |
-| `paths.map_root` | `InitWorkflowPaths` | under `state_root` | `direct_edit` | Same as `paths.state_root`, for the map. |
-| `agents.<agent>.status` | `InitConfigLoader`, `InitAgent` | none | `direct_edit` | Marks a host name as a legacy alias. Only needed by projects that still call a host by an old name. |
-| `agents.<agent>.maps_to` | `InitConfigLoader`, `InitAgent` | none | `direct_edit` | Same as `agents.<agent>.status`: the canonical host the alias stands for. |
-| `package_skills` | `InitConfigLoader` | `true` | `direct_edit` | Turning it off removes the shipped workflow skills the governed lifecycle relies on. |
-| `package_subagents` | `InitConfigLoader` | `true` | `direct_edit` | Same as `package_skills`, for subagent definitions. |
-| `extra_skills_roots` | `InitConfigLoader` | `[]` | `direct_edit` | Project-local directories; there is nothing to detect, and a duplicate skill source fails `install-assets`. |
+| `paths.skills_root` | `InitWorkflowPaths` | host default | `wizard` | Moves where assets are projected. Existing projections are not moved, so it needs a deliberate migration. |
+| `paths.subagents_root` | `InitWorkflowPaths` | host default | `wizard` | Same as `paths.skills_root`. |
+| `paths.codex_hooks_root` | `InitWorkflowPaths` | host default | `wizard` | Same as `paths.skills_root`. |
+| `paths.claude_hooks_root` | `InitWorkflowPaths` | host default | `wizard` | Same as `paths.skills_root`. |
+| `paths.tools_root` | `InitWorkflowPaths` | `setup sync-tools` default | `wizard` | Same as `paths.skills_root`. |
+| `paths.state_root` | `InitWorkflowPaths` | `.agent-loop` | `wizard` | Moves workflow state. Existing Contracts, Runs and Sessions are not moved with it. |
+| `paths.board_root` | `InitWorkflowPaths` | under `state_root` | `wizard` | Same as `paths.state_root`, for the board. |
+| `paths.sessions_root` | `InitWorkflowPaths` | under `state_root` | `wizard` | Same as `paths.state_root`, for Sessions. |
+| `paths.learning_root` | `InitWorkflowPaths` | under `state_root` | `wizard` | Same as `paths.state_root`, for Learning. |
+| `paths.recall_root` | `InitWorkflowPaths` | under `state_root` | `wizard` | Same as `paths.state_root`, for Recall. |
+| `paths.map_root` | `InitWorkflowPaths` | under `state_root` | `wizard` | Same as `paths.state_root`, for the map. |
+| `agents.<agent>.status` | `InitConfigLoader`, `InitAgent` | none | `wizard` | Marks a host name as a legacy alias. Only needed by projects that still call a host by an old name. |
+| `agents.<agent>.maps_to` | `InitConfigLoader`, `InitAgent` | none | `wizard` | Same as `agents.<agent>.status`: the canonical host the alias stands for. |
+| `package_skills` | `InitConfigLoader` | `true` | `wizard` | Turning it off removes the shipped workflow skills the governed lifecycle relies on. |
+| `package_subagents` | `InitConfigLoader` | `true` | `wizard` | Same as `package_skills`, for subagent definitions. |
+| `extra_skills_roots` | `InitConfigLoader` | `[]` | `wizard` | Project-local directories; there is nothing to detect, and a duplicate skill source fails `install-assets`. |
 | `agent_skills` | `InitConfigLoader` | `[]` | `wizard` | Question `agent_skills.optional`. |
-| `recall.document_manifests` | `InitConfigLoader` | `[]` | `direct_edit` | Points Recall at project document manifests the project writes itself; there is no manifest to detect. |
+| `recall.document_manifests` | `InitConfigLoader` | `[]` | `wizard` | Points Recall at project document manifests the project writes itself; there is no manifest to detect. |
 | `map.languages` | `InitMapSettings` | detected | `wizard` | Question `map.languages`. |
 | `map.paths` | `InitMapSettings` | detected | `wizard` | Question `map.paths`. |
-| `map.phpstan_config` | `InitMapSettings` | none | `direct_edit` | A PHPStan configuration is executable project input (bootstrap files, extensions); agent-map never picks one, so a maintainer names it ([non-PHP projects](non-php-projects.md)). |
+| `map.phpstan_config` | `InitMapSettings` | none | `wizard` | A PHPStan configuration is executable project input (bootstrap files, extensions); agent-map never picks one, so a maintainer names it ([non-PHP projects](non-php-projects.md)). |
 | `contract.focused_test_paths` | `InitContractSettings` | `[]` | `wizard` | Lets agents add matching test files to an approved Contract without a new approval, so only maintainers choose the globs ([project-aware init](project-aware-init.md)). |
 | `contract.validation.prepare` | `InitContractSettings` | `[]` | `wizard` | Review preparation commands in the optional validation question. Script candidates are never promoted automatically. |
 | `contract.validation.checks` | `InitContractSettings` | `[]` | `wizard` | Same as `contract.validation.prepare`. |
@@ -44,17 +44,17 @@ The classes:
 | `prompting.blindspots.tone` | `InitConfigLoader` | `measured` | `wizard` | `measured`, `direct` or `unflinching`, with a safe default ([prompting preferences](../prompting-preferences.md)). |
 | `interaction.human_explanations` | `InitConfigLoader` | `ask` | `wizard` | Question `interaction.human_explanations`. |
 | `interaction.decision_presentation` | `InitConfigLoader` | `cli` | `wizard` | Question `interaction.decision_presentation`. |
-| `interaction.control_plane.enabled` | `InitConfigLoader` | `false` | `direct_edit` | Needs `voku/agent-ui` installed and a chosen local port; the wizard cannot check that the endpoint is the project's own. |
-| `interaction.control_plane.host` | `InitConfigLoader` | `127.0.0.1` | `direct_edit` | Only loopback hosts are accepted, so there is nothing to choose in practice. |
-| `interaction.control_plane.port` | `InitConfigLoader` | `8088` | `direct_edit` | Same as `interaction.control_plane.enabled`. |
+| `interaction.control_plane.enabled` | `InitConfigLoader` | `false` | `wizard` | Needs `voku/agent-ui` installed and a chosen local port; the wizard cannot check that the endpoint is the project's own. |
+| `interaction.control_plane.host` | `InitConfigLoader` | `127.0.0.1` | `wizard` | Only loopback hosts are accepted, so there is nothing to choose in practice. |
+| `interaction.control_plane.port` | `InitConfigLoader` | `8088` | `wizard` | Same as `interaction.control_plane.enabled`. |
 | `workflow.future_work.mode` | `InitConfigLoader` | `focus` | `wizard` | `focus`, `discover` or `invest`, with a safe default ([future-work policy](../future-work-policy.md)). |
 | `workflow.future_work.max_follow_up_slices` | `InitConfigLoader` | `1` | `wizard` | Bounds candidate preparation in `invest` mode without granting execution authority. |
 | `runtime.container.service` | `InitConfigLoader` | none | `wizard` | Optional runtime question. Generated hooks can fall back to host execution. |
 | `runtime.container.image` | `InitConfigLoader` | none | `wizard` | Same as `runtime.container.service`. |
 | `runtime.container.workdir` | `InitConfigLoader` | none | `wizard` | Same as `runtime.container.service`. |
 | `runtime.container.user` | `InitConfigLoader` | none | `wizard` | Same as `runtime.container.service`. |
-| `host_policy.publication` | `InitConfigLoader`, `HostPolicyProjector` | `projected` | `direct_edit` | `host_managed` waives the projected push, PR and merge deny rules. A waiver needs a written human reason, not a menu choice. |
-| `host_policy.reason` | `InitConfigLoader` | none | `direct_edit` | Same as `host_policy.publication`. |
+| `host_policy.publication` | `InitConfigLoader`, `HostPolicyProjector` | `projected` | `wizard` | `host_managed` waives the projected push, PR and merge deny rules. A waiver needs a written human reason, not a menu choice. |
+| `host_policy.reason` | `InitConfigLoader` | none | `wizard` | Same as `host_policy.publication`. |
 | `git_actions.commit` | `InitConfigLoader`, `GitActionPolicy` | derived | `wizard` | Question `git_actions.commit`. |
 | `git_actions.push` | `InitConfigLoader`, `GitActionPolicy` | derived | `wizard` | Question `git_actions.push`. |
 | `git_actions.pull_request` | `InitConfigLoader`, `GitActionPolicy` | derived | `wizard` | Question `git_actions.pull_request`. |
@@ -62,7 +62,7 @@ The classes:
 | `review.attention_every_changes_required` | `InitReviewPolicySettings` | `3` | `wizard` | Question `review.attention_every_changes_required`. |
 | `review.reviewers` | `InitReviewPolicySettings` | profile preset | `wizard` | Question `review.reviewers`. |
 | `review.required_reviewers` | `InitReviewPolicySettings` | none | `wizard` | Question `review.required_reviewers`. |
-| `validation.reuse.git_independent_commands` | `InitValidationReuseSettings` | `[]` | `direct_edit` | Declares results reusable across commits; a wrong entry lets stale evidence pass. `init recommend` never proposes it. |
+| `validation.reuse.git_independent_commands` | `InitValidationReuseSettings` | `[]` | `wizard` | Declares results reusable across commits; a wrong entry lets stale evidence pass. `init recommend` never proposes it. |
 
 Three wizard questions propose no `init.json` setting:
 
