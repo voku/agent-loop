@@ -3,6 +3,7 @@
 ### Added
 
 - JSON `enter` and `finish` add `decision_visual.url` when agent-ui is reachable and the decision view was archived: the page agent-ui serves for the same digest (`/task/<id>/explanation.html?digest=…`). A developer whose agent-loop runs in a container, or who opens files from Windows while it runs in WSL, can open it, unlike `decision_visual.path`. The `agent-loop-workflow` skill tells hosts to prefer the URL and otherwise to resolve the relative path against the developer's own checkout (on WSL with `wslpath -w`); `workflow explain` says its `file://` line is local to the machine running agent-loop.
+- The `agent-loop-blindspot-review` skill gains the review shape that projects had kept in their own copies: three more seams (irreversible external writes, an audit trail before them, evidence for a new abstraction), exactly one verdict and one resolution with at most one specialist handoff for a review outside a governed stage, an output template, and a note that project-specific seams belong in a thin overlay skill.
 - The `agent-loop-workflow` skill ships three reviewed decision explanations with Mermaid diagrams, taken from decided issues (a refactor gate, an ownership boundary and a dependency direction), and a test that keeps them valid. Agents read one before drawing a diagram for an open decision, and the skill says how to draw for both the HTML page and the terminal text version (#1798).
 
 ### Changed
