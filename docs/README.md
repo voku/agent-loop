@@ -22,6 +22,7 @@ The README is a short front door. Its longer reference sections live here:
 
 - [Human authority: what needs your decision](workflow/humans.md) and the [Coding-agent field guide](workflow/ai.md)
 - [Cross-package lifecycle and ownership](workflow/lifecycle.md) and the [Learning and durable-memory boundary](workflow/learning-boundary.md)
+- [Connect project commands and test a mixed-language workflow](reference/project-commands.md)
 - [Git hooks: where the commit rules live](reference/git-hooks.md) and [TypeScript/JavaScript (non-PHP) projects](reference/non-php-projects.md)
 - [Docker setup](docker.md) and [Pre-1.0 compatibility and durable-state contract](compatibility.md)
 - [Real-issue acceptance model](dogfood/real-issue-acceptance.md), [First-party discipline dogfood](dogfood/2026-08-07-first-party-discipline.md) and [Third-party mechanism mapping and notices](reference/third-party-notices.md)
