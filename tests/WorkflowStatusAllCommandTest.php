@@ -55,6 +55,50 @@ final class WorkflowStatusAllCommandTest extends TestCase
         exec('rm -rf ' . escapeshellarg($this->root));
     }
 
+    public function testTheTextViewReadsGermanWhileTokensAndTheAgentLineStayEnglish(): void
+    {
+        $this->card('KAN-3', 'READY', 'agent-a|claimed=2026-01-01T00:00:00+00:00|expires=2026-01-02T00:00:00+00:00|rev=' . self::REVISION);
+        $this->card('KAN-4', 'READY', null);
+        $this->plan('KAN-4');
+        $this->approveAndEnter('KAN-4');
+        $this->card('KAN-4', 'DOING', 'agent-b|claimed=2026-01-01T00:00:00+00:00|expires=-|rev=' . self::REVISION);
+        [, $englishJson] = $this->workflowStatus(['--all', '--format=json']);
+        [, $englishText] = $this->workflowStatus(['--all']);
+        file_put_contents($this->root . '/.agent-loop/init.json', json_encode(['prompting' => ['language' => 'de']], JSON_THROW_ON_ERROR));
+        $this->plan('KAN-1');
+
+        [$exit, $text] = $this->workflowStatus(['--all']);
+
+        self::assertSame(0, $exit, $text);
+        self::assertMatchesRegularExpression('/^Koordination im Arbeitsbereich \(beobachtet \S+\)\n  Host-Laufzeit und Arbeitsbereich: unbekannt\. /', $text);
+        foreach ([
+            "\nMenschliche Entscheidung erforderlich (1):\n  - KAN-1 (Run task:KAN-1:planned, Revision 1)\n      nächster Schritt [decision_required]: agent-loop workflow approve KAN-1 ",
+            // The line that sends the agent to the full card stays English, like the next action and every token.
+            "\n      Entscheidung contract_approval: Entscheidung erforderlich: Contract-Freigabe\n      present the full card first: agent-loop enter KAN-1 --format=json (human_decision.card)\n",
+            "\nAusführbar oder reparierbar (2):\n",
+            '  - KAN-3 (Run task:KAN-3:legacy, Karte READY)',
+            'Claim: "agent-a" seit 2026-01-01T00:00:00+00:00, läuft ab 2026-01-02T00:00:00+00:00 (abgelaufen)',
+            'Claim: "agent-b" seit 2026-01-01T00:00:00+00:00, ohne Ablauf',
+            "\nBlockiert (0):\n",
+            "\nAbgeschlossen (0):\n",
+            "\nUnbekannt (0):\n",
+        ] as $german) {
+            self::assertStringContainsString($german, $text);
+        }
+        self::assertMatchesRegularExpression('/  - KAN-4 \(Run run:KAN-4:\S+, Revision 1, Karte DOING\)\n/', $text);
+        self::assertMatchesRegularExpression('/      Session \S+: active, beansprucht von "lars", aktualisiert \S+\n/', $text);
+        self::assertStringNotContainsString('Human decision required', $text);
+        self::assertStringNotContainsString(', no expiry', $text);
+
+        // Without KAN-1's decision card, which carries its own language, the JSON view is the same in German.
+        exec('rm -rf ' . escapeshellarg($this->root . '/.agent-loop/contracts/KAN-1'));
+        [, $germanJson] = $this->workflowStatus(['--all', '--format=json']);
+        $withoutTime = static fn (string $json): string => (string) preg_replace('/"observed_at": "[^"]+"/', '', $json);
+        self::assertSame($withoutTime($englishJson), $withoutTime($germanJson));
+        self::assertStringStartsWith('Workspace coordination (observed ', $englishText);
+        self::assertStringContainsString(', no expiry', $englishText);
+    }
+
     public function testEveryKnownTaskLandsInOneGroupAgreeingWithItsTaskViewAndNothingIsWritten(): void
     {
         // KAN-1: planned, not approved: the human decides.
