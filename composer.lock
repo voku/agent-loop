@@ -1037,16 +1037,16 @@
         },
         {
             "name": "voku/agent-kanban",
-            "version": "0.5.5",
+            "version": "0.5.6",
             "source": {
                 "type": "git",
                 "url": "https://github.com/voku/agent-kanban.git",
-                "reference": "8236e0cd1420cf75a9a357cbc264486a32350bed"
+                "reference": "f582e5919217e1e6acaf9dbfdb1fe657ac004889"
             },
             "dist": {
                 "type": "zip",
-                "url": "https://api.github.com/repos/voku/agent-kanban/zipball/8236e0cd1420cf75a9a357cbc264486a32350bed",
-                "reference": "8236e0cd1420cf75a9a357cbc264486a32350bed",
+                "url": "https://api.github.com/repos/voku/agent-kanban/zipball/f582e5919217e1e6acaf9dbfdb1fe657ac004889",
+                "reference": "f582e5919217e1e6acaf9dbfdb1fe657ac004889",
                 "shasum": ""
             },
             "require": {
@@ -1102,7 +1102,8 @@
                     "type": "github"
                 }
             ],
-            "time": "2026-12-10T18:19:06+00:00"
+            "time": "2026-12-14T17:47:39+00:00",
+            "published-time": "2026-12-14T20:34:46+00:00"
         },
         {
             "name": "voku/agent-learning",
@@ -2108,16 +2109,16 @@
         },
         {
             "name": "composer/semver",
-            "version": "3.6.0",
+            "version": "3.6.1",
             "source": {
                 "type": "git",
                 "url": "https://github.com/composer/semver.git",
-                "reference": "d92543b7ede9c4ec6b59853cefb061e39866d2cf"
+                "reference": "043e838aba4411bd027634927a363aede5cf6c0e"
             },
             "dist": {
                 "type": "zip",
-                "url": "https://api.github.com/repos/composer/semver/zipball/d92543b7ede9c4ec6b59853cefb061e39866d2cf",
-                "reference": "d92543b7ede9c4ec6b59853cefb061e39866d2cf",
+                "url": "https://api.github.com/repos/composer/semver/zipball/043e838aba4411bd027634927a363aede5cf6c0e",
+                "reference": "043e838aba4411bd027634927a363aede5cf6c0e",
                 "shasum": ""
             },
             "require": {
@@ -2169,7 +2170,7 @@
             "support": {
                 "irc": "ircs://irc.libera.chat:6697/composer",
                 "issues": "https://github.com/composer/semver/issues",
-                "source": "https://github.com/composer/semver/tree/3.6.0"
+                "source": "https://github.com/composer/semver/tree/3.6.1"
             },
             "funding": [
                 {
@@ -2181,7 +2182,8 @@
                     "type": "github"
                 }
             ],
-            "time": "2026-10-29T09:13:34+00:00"
+            "time": "2026-12-14T15:35:00+00:00",
+            "published-time": "2026-12-14T15:37:02+00:00"
         },
         {
             "name": "composer/xdebug-handler",
