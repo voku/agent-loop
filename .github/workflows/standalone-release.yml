@@ -107,7 +107,33 @@ jobs:
       # spc resolves source versions through the GitHub API; unauthenticated calls hit rate limits.
       GITHUB_TOKEN: ${{ github.token }}
     steps:
+      # Pull requests and main pushes reuse a runtime built from the same workflow file in the same
+      # ISO week; the week bounds drift in the library sources spc resolves. Release tags and
+      # dispatches never use the cache, so published runtimes are always built fresh.
+      - name: Fetch this workflow file for the runtime cache key
+        if: github.event_name == 'pull_request' || (github.event_name == 'push' && github.ref == 'refs/heads/main')
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          sparse-checkout: .github/workflows/standalone-release.yml
+          sparse-checkout-cone-mode: false
+          persist-credentials: false
+      - name: Runtime cache key
+        id: key
+        if: github.event_name == 'pull_request' || (github.event_name == 'push' && github.ref == 'refs/heads/main')
+        run: |
+          set -euo pipefail
+          # The workflow file holds every pinned input (spc version and checksums, PHP version, extensions).
+          recipe=$(shasum -a 256 .github/workflows/standalone-release.yml | cut -c1-16)
+          echo "key=static-php-${{ matrix.platform }}-$(date -u +%G-W%V)-$recipe" >>"$GITHUB_OUTPUT"
+      - name: Restore the runtime from the cache
+        id: cache
+        if: steps.key.outputs.key
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/out
+          key: ${{ steps.key.outputs.key }}
       - name: Download and verify spc ${{ env.SPC_VERSION }}
+        if: steps.cache.outputs.cache-hit != 'true'
         run: |
           set -euo pipefail
           mkdir "$RUNNER_TEMP/spc" && cd "$RUNNER_TEMP/spc"
@@ -121,9 +147,11 @@ jobs:
           CHECKSUM: ${{ matrix.checksum_env }}
       # Both steps download from the network; retry them a bounded number of times.
       - name: Doctor
+        if: steps.cache.outputs.cache-hit != 'true'
         working-directory: ${{ runner.temp }}/spc
         run: for attempt in 1 2 3; do ./spc doctor --auto-fix && exit 0; sleep $((attempt * 20)); done; exit 1
       - name: Download PHP ${{ env.PHP_VERSION }} and library sources
+        if: steps.cache.outputs.cache-hit != 'true'
         working-directory: ${{ runner.temp }}/spc
         run: |
           for attempt in 1 2 3; do
@@ -132,13 +160,18 @@ jobs:
           done
           exit 1
       - name: Build CLI
+        if: steps.cache.outputs.cache-hit != 'true'
         working-directory: ${{ runner.temp }}/spc
         run: ./spc build "$SPC_EXTENSIONS" --build-cli
+      # Runs on a cache hit too: a restored runtime is checked like a fresh one.
       - name: Check the build
-        working-directory: ${{ runner.temp }}/spc
         run: |
           set -euo pipefail
-          php=buildroot/bin/php
+          php="$RUNNER_TEMP/out/php"
+          if [ "${{ steps.cache.outputs.cache-hit }}" != true ]; then
+            mkdir -p "$RUNNER_TEMP/out"
+            cp "$RUNNER_TEMP/spc/buildroot/bin/php" "$php"
+          fi
           version=$("$php" -n -r 'echo PHP_VERSION;')
           [ "$version" = "$PHP_VERSION" ] || { echo "Built PHP $version, expected $PHP_VERSION" >&2; exit 1; }
           if [ "$(uname -s)" = Darwin ]; then
@@ -157,10 +190,9 @@ jobs:
             [[ "$linkage" == *"static-pie linked"* || "$linkage" == *"statically linked"* ]] \
               || { echo "runtime/php is dynamically linked" >&2; exit 1; }
           fi
-          mkdir -p "$RUNNER_TEMP/out"
-          cp "$php" "$RUNNER_TEMP/out/php"
-          { echo "spc $SPC_VERSION, PHP $version, ${{ matrix.platform }}"; shasum -a 256 "$php"; } | tee -a "$GITHUB_STEP_SUMMARY"
+          { echo "spc $SPC_VERSION, PHP $version, ${{ matrix.platform }}, cache hit: ${{ steps.cache.outputs.cache-hit == 'true' }}"; shasum -a 256 "$php"; } | tee -a "$GITHUB_STEP_SUMMARY"
       - name: Runtime licences
+        if: steps.cache.outputs.cache-hit != 'true'
         working-directory: ${{ runner.temp }}/spc
         run: |
           set -euo pipefail
