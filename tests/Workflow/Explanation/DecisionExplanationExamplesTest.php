@@ -52,6 +52,11 @@ final class DecisionExplanationExamplesTest extends TestCase
                 ++$diagrams;
                 self::assertStringContainsString('Solid arrows', (string) $block['caption'], 'caption must state the arrow convention');
                 self::assertNotSame([], $block['evidence'] ?? [], 'a diagram must cite evidence');
+                foreach (explode("\n", (string) $block['mermaid']) as $line) {
+                    if (preg_match('/-->|-\.->/', $line) === 1) {
+                        self::assertMatchesRegularExpression('/\|[^|]+\|/', $line, 'every arrow must carry a label: ' . $line);
+                    }
+                }
             }
             if ($block['kind'] === 'facts') {
                 foreach ($block['items'] as $item) {

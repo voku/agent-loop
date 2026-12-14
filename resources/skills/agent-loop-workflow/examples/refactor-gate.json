@@ -50,12 +50,24 @@
   },
   {
    "kind": "diagram",
-   "title": "Where the gate sits for a symbol refactor",
-   "mermaid": "flowchart TB\n  agent([Coding agent])\n  plan[agent-map refactor plan file]\n  facade[agent-loop edit refactor]\n  edit[agent-edit apply]\n  refuse[Refused until the Contract is ready]\n  agent -.->|builds| plan\n  plan -.->|passed to| facade\n  facade -->|Contract ready or none for this id| edit\n  facade -->|Contract exists but not ready| refuse",
-   "caption": "Solid arrows: calls and gates. Dotted arrows: data produced or read. A governed task id hits the Contract check; a local label has no Contract and passes. The plan is evidence, never authorization.",
+   "title": "Before: every rename was routed into the governed route",
+   "mermaid": "flowchart TB\n  dev([Developer asks for one class rename])\n  subgraph host [Coding agent]\n    router[Generated router line: always --task task-id]\n    plan[agent-map class-rename-plan]\n  end\n  card[Card and Contract revision must exist and be approved]\n  subgraph loopown [agent-loop]\n    facade[edit refactor facade]\n    store[ExecutionContractStore]\n  end\n  edit[agent-edit apply]\n  dev -->|asks for one rename| router\n  router -->|needs a task id first| card\n  card -->|supplies the id| facade\n  plan -.->|passed to| facade\n  facade -->|passes the authorization hook| edit\n  edit -->|calls the hook with the id| store\n  store -->|ready| edit",
+   "caption": "Solid arrows: calls and gates. Dotted arrows: data passed or read. The incident: one directly authorized rename had to enter the ticket and Contract workflow, although agent-edit itself does not require Loop.",
+   "evidence": [
+    "voku/agent-loop#1709 problem statement",
+    "src/Edit/Refactor/RefactorEditCommand.php:50-54"
+   ]
+  },
+  {
+   "kind": "diagram",
+   "title": "After: a governed id and a local label take different paths through the same facade",
+   "mermaid": "flowchart TB\n  dev([Developer asks for one class rename])\n  subgraph host [Coding agent]\n    router[Router line: the task id, or a short local label]\n    plan[agent-map class-rename-plan]\n  end\n  governed[Governed task id that has a Contract]\n  local[Short local label without a Contract]\n  subgraph loopown [agent-loop]\n    facade[edit refactor facade]\n    store[ExecutionContractStore]\n    overlap[(Overlap record, not enforced)]\n  end\n  subgraph editown [agent-edit]\n    apply[apply with authorization hook]\n    receipt[(Receipt bundle)]\n  end\n  refused[Refused before any file changes]\n  dev -->|asks for one rename| router\n  router -->|inside a governed task| governed\n  router -->|directly authorized work| local\n  governed -->|--task id| facade\n  local -->|--task label| facade\n  plan -.->|passed to| facade\n  facade -->|passes plan and hook| apply\n  apply -->|calls the hook with the id| store\n  store -->|ready, or no Contract exists| apply\n  store -->|Contract exists but is not ready| refused\n  apply -.->|writes| receipt\n  facade -.->|records files other Contracts scope| overlap\n  host -.->|verify with the printed bundle path| receipt",
+   "caption": "Solid arrows: calls and gates. Dotted arrows: data written, passed or read. The gate is unchanged for governed ids; a label has no Contract and passes. A plan or receipt is evidence, never authorization.",
    "evidence": [
     "src/Edit/Refactor/RefactorEditCommand.php:50-54",
-    "src/Workflow/ExecutionContractStore.php:221-247"
+    "src/Edit/Refactor/RefactorEditCommand.php:79-93",
+    "src/Workflow/ExecutionContractStore.php:221-247",
+    "agent-edit src/Cli/ApplyCommand.php:25"
    ]
   },
   {
@@ -99,14 +111,6 @@
       "voku/agent-loop#1709 acceptance criteria"
      ]
     }
-   ]
-  },
-  {
-   "kind": "preference",
-   "alternative": "label-allowed",
-   "reason": "Recorded outcome, not new advice: the maintainer fixed the router line (#1713) and the published-release check passed. The governed gate is untouched and standalone is explicitly not a bypass.",
-   "evidence": [
-    "voku/agent-loop#1709 comments 2026-12-11"
    ]
   }
  ]
