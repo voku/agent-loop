@@ -126,6 +126,9 @@ before otherwise:
 - the identity receipt that the pass recorded for this command (owner evidence of
   kind `validation_identity`) equals the identity observed now. It binds:
   - the command and the whole-tree observation of the checkout;
+  - the canonical real path of the checkout or worktree the command runs in, so
+    a receipt never stands for another directory with the same content (a
+    `Makefile` or a script may depend on where it runs);
   - every tracked file under the state root except `runs/` (board cards,
     Learning records), which the whole-tree observation resets to the base;
   - `vendor/composer/installed.json` and `node_modules/.package-lock.json`, each
@@ -143,7 +146,8 @@ before otherwise:
   editing a tracked board card, records nothing and `verify` executes.
 
   A part that cannot be observed makes the identity unknown, and an unknown
-  identity is never reused;
+  identity is never reused. Receipts written before the path was bound use an
+  older identity schema, so they never match and the command executes;
 - every earlier command of this `verify` run was reused too. Once one command
   executes, the rest execute.
 
@@ -170,6 +174,22 @@ interrupted `finish`, disables reuse for the commands after it. When `finish` al
 pass on the current snapshot, such as a failure before `finish --revalidate`,
 nothing is reused in that run: the commands execute again and their real
 results are recorded.
+
+`verify` that runs in a registered candidate worktree without an export also
+records `validation_identity` receipts for its commands, when the plan has a
+frozen validation policy; they bind that worktree's path. `finish --workspace`
+bound to the same worktree may then reuse a command, by the rules above, but
+only from the accepted `verify` attempt's receipt: never from a pre-review pass
+or the Git-independent declaration. A remote run that stood in for `verify`
+(see [Remote acceptance](#remote-acceptance)) is bound to the candidate tree,
+not to a path, so `finish` reuses it in the owner checkout and under
+`--workspace` alike while that checkout holds exactly the candidate with no
+changes outside the scope. Otherwise any difference executes
+the command, including another worktree or the owner checkout with the same
+content, changed dependencies or tracked state-root files, a Git change, a
+missing or older receipt, or a plan without a validation policy. Pre-review in a
+worktree records no receipts, and reuse between pipeline stages stays in place
+only.
 
 A reused `finish` pass is recorded with `recorded_by: agent-loop.finish.reused`
 and no duration. `workflow report` (text and the `reused` field of each JSON
@@ -306,6 +326,53 @@ causes `CANDIDATE_MISMATCH`.
   task-level `finish` gate is where the adopted work is checked in the checkout.
 - Recovery, explicit candidate worktrees and Runner flows keep the exact
   whole-tree identity.
+
+### Remote acceptance
+
+A project may opt in with `contract.validation.remote_acceptance` in
+`.agent-loop/init.json` (#1724; shape in
+[Remote acceptance](reference/project-aware-init.md#remote-acceptance)). Loop
+reads it as committed at the plan's base commit whenever `verify` needs it, for
+every Contract, with or without a pre-review list; the Contract approval card
+shows it. Plans written by 0.21.35 may still hold a copy in
+`validation_policy.remote_acceptance`; it is kept for their digest and not
+read. Without the opt-in nothing changes: `verify` runs
+locally and an attested remote run (#1602) still needs `--by <named-human>`.
+
+For an opted-in plan, `pipeline run` and `pipeline submit --auto-verify` do not
+run the acceptance list on the host. They stop at `verify` with `host_work`:
+commit exactly the candidate tree with the base as its only parent, push that
+commit fast-forward without force, and wait for the trusted workflow.
+`commit_authority` is then `publish_candidate_only` with reason
+`remote_acceptance_publication`, the base and the candidate revision, in
+`pipeline status`, `status --all` and the transition output alike. It allows
+that one commit and push and nothing else, only while the Run is in progress,
+the stage is `verify`, no Attention is open and the checkout still holds the
+candidate; any drift returns the usual `denied`.
+
+`pipeline remote-validation <task-id> --run <url>` without `--by` then accepts
+the run only when all of these hold, and otherwise refuses and writes nothing:
+
+- the run is completed, in the plan's repository, from the frozen workflow file
+  and one of the frozen events;
+- its head commit's tree is exactly the candidate tree on exactly the base, and
+  the checkout still holds the candidate;
+- the trusted workflow file is tracked at the base and unchanged between the
+  base and the run's head, so a candidate cannot edit what judges it;
+- Loop reads the jobs of that exact run attempt from GitHub, every covered job
+  ran on the run's head commit, and every covered job and step concluded
+  `success`. A missing, skipped or cancelled job or step is a coverage gap and
+  is refused.
+
+A covered job or step that concluded `failure` or `timed_out` on the exact
+candidate stops `verify` like a local failure: Loop records a `BLOCKED` verify
+result naming the job and step, and the Run stops at Attention, where a human
+chooses retry, one source repair or retire. A pass records a
+declared attestation (`coverage: declared`, `attested_by: null`) with the
+observed jobs and the config blob at the base, and `remote_validation` evidence
+per covered command; `finish` reuses it as described above. A named human can
+still attest with `--by`. When CI is unavailable,
+`pipeline run <task-id> --local-verify` runs the acceptance list on the host.
 
 ## Typed consumer API
 
@@ -546,6 +613,11 @@ accepted execution state live under the current governed Run.
 
 Runner-private process state, logs, worktrees and provider configuration do not
 belong in `agent-loop` and must stay in the runner package/project namespace.
+The one worktree Loop itself creates is the isolated Run's own worktree
+(`contract.workspace: "isolated"`, #1724): `enter` registers it at the Contract
+base next to the owner checkout and the execution plan binds its path. When Loop
+runs in a linked worktree that a Runner or host already created, it creates no
+nested or competing one.
 Environment observations are transient dispatch evidence and do not move those
 runner-owned details into Loop persistence.
 
@@ -554,7 +626,9 @@ runner-owned details into Loop persistence.
 This boundary does not add process launching, provider/model selection, tmux,
 parallel mutation, Git push/merge, a dashboard, another Session store, another
 Kanban, transcript-derived workflow state, a general-purpose DAG engine, or an
-environment snapshot store to `agent-loop`.
+environment snapshot store to `agent-loop`. The isolated Run worktree is no such
+store: it is a plain registered worktree whose path the execution plan binds, and
+removing it stays host work.
 
 The guiding invariant is simple: an external runner may execute work and report
 bounded current host facts, but only `agent-loop` can compile those facts into

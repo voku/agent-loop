@@ -271,17 +271,61 @@ final class AgentFacingPathGuidanceTest extends TestCase
         self::assertIsArray($composer['require'] ?? null);
         $constraint = $composer['require']['voku/agent-recall-compiler'] ?? null;
         self::assertIsString($constraint);
+        // The workflows derive the release from this shape and fail on any other.
         self::assertMatchesRegularExpression('/^\^\d+\.\d+\.\d+$/', $constraint);
-        $minimumRelease = substr($constraint, 1);
 
         foreach (['acceptance-criteria-candidate.yml', 'prompt-primitives-candidate.yml'] as $workflow) {
-            $contents = (string) file_get_contents($root . '/.github/workflows/' . $workflow);
-            self::assertStringContainsString(
-                'ref: ' . $minimumRelease,
-                $contents,
-                $workflow . ' must dogfood the minimum released Recall version declared by composer.json.',
+            $steps = $this->workflowSteps($root . '/.github/workflows/' . $workflow);
+            $resolve = $this->stepWithId($steps, 'recall-release', $workflow);
+            self::assertStringContainsString('.require["voku/agent-recall-compiler"]', (string) ($resolve['run'] ?? ''), $workflow . ' must read the Recall constraint from composer.json.');
+
+            $checkouts = array_values(array_filter(
+                $steps,
+                static fn (array $step): bool => ($step['with']['repository'] ?? null) === 'voku/agent-recall-compiler',
+            ));
+            self::assertCount(1, $checkouts, $workflow . ' must check out Recall exactly once.');
+            self::assertSame(
+                '${{ steps.recall-release.outputs.version }}',
+                $checkouts[0]['with']['ref'] ?? null,
+                $workflow . ' must check out the minimum Recall release derived from composer.json, not a hard-coded one.',
             );
+
+            $proof = implode("\n", array_map(
+                static fn (array $step): string => is_string($step['run'] ?? null) ? $step['run'] : '',
+                $steps,
+            ));
+            self::assertStringContainsString('.release/${RECALL_VERSION}.json', $proof, $workflow . ' must prove the checked-out commit against Recall\'s release marker.');
+            self::assertDoesNotMatchRegularExpression('/[0-9a-f]{40}/', $proof, $workflow . ' must not hard-code the Recall commit.');
         }
+    }
+
+    /**
+     * @return list<array<string, mixed>>
+     */
+    private function workflowSteps(string $path): array
+    {
+        $workflow = \Symfony\Component\Yaml\Yaml::parse((string) file_get_contents($path));
+        self::assertIsArray($workflow);
+        $steps = $workflow['jobs']['candidate']['steps'] ?? null;
+        self::assertIsArray($steps, basename($path) . ' has no candidate job steps.');
+
+        return array_values(array_filter($steps, 'is_array'));
+    }
+
+    /**
+     * @param list<array<string, mixed>> $steps
+     *
+     * @return array<string, mixed>
+     */
+    private function stepWithId(array $steps, string $id, string $workflow): array
+    {
+        foreach ($steps as $step) {
+            if (($step['id'] ?? null) === $id) {
+                return $step;
+            }
+        }
+
+        self::fail($workflow . ' has no step with id "' . $id . '".');
     }
 
     public function testSelfShapeEvidenceUploadCoversPathsTheHarnessActuallyWrites(): void

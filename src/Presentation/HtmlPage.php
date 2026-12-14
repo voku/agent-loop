@@ -75,7 +75,9 @@ final readonly class HtmlPage
             . '  <style>' . $css . "</style>\n"
             . "</head>\n<body>\n" . $bodyHtml . "\n";
         if ($renderer !== null) {
-            $html .= '<footer class="page-foot"><details><summary>Third-party licenses of the embedded diagram renderer</summary><pre>'
+            $catalog = MessageCatalog::forLanguage($language);
+            $html .= '<footer class="page-foot"><details><summary>'
+                . self::escape($catalog->text('Third-party licenses of the embedded diagram renderer')) . '</summary><pre>'
                 . self::escape($renderer->notices) . "</pre></details></footer>\n";
         }
         foreach ($scripts as $script) {

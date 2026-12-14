@@ -5,13 +5,16 @@ declare(strict_types=1);
 namespace voku\AgentLoop\Workflow;
 
 use voku\AgentLoop\Init\InitReviewPolicySettings;
+use voku\AgentLoop\Workflow\Explanation\WorkflowExplainCommand;
 use Closure;
 use InvalidArgumentException;
 use RuntimeException;
 use Throwable;
 use voku\AgentKanban\ExternalIssue\ExternalIssueProvider;
 use voku\AgentLoop\AgentLoopVerifier;
+use voku\AgentLoop\Execution\CandidateWorkspaceIdentity;
 use voku\AgentLoop\Execution\ExecutionGateway;
+use voku\AgentLoop\Execution\ExecutionPlanStore;
 use voku\AgentLoop\Execution\ExecutionProfileName;
 use voku\AgentLoop\Execution\ExecutionProfileSelectionStore;
 use voku\AgentLearning\RunLearningDecisionStore;
@@ -131,8 +134,11 @@ final readonly class HostFrontDoorCommand
     {
         try {
             $taskId = new WorkflowTaskId($args[0] ?? '');
-            $workspace = OptionTokens::value(array_slice($args, 1), 'workspace');
+            $workspace = $this->finishWorkspace($taskId->value, array_slice($args, 1));
             if ($workspace === null || ClosedRunRecord::find($this->rootPath, $taskId->value) !== null) {
+                return null;
+            }
+            if ($this->boundRunAcceptedNoCandidate($taskId->value, $workspace)) {
                 return null;
             }
             $this->assertFinishWorkspaceHoldsReviewedCandidate($taskId->value, $workspace);
@@ -305,9 +311,10 @@ final readonly class HostFrontDoorCommand
     private function enter(array $args, bool $showDecisionPresentation): int
     {
         if ($this->helpRequested($args)) {
-            echo "Usage: agent-loop enter <task-id> [--request TEXT] [--target SYMBOL ...] [--format text|json] [--max-lines N] [--max-bytes N]\n";
+            echo "Usage: agent-loop enter <task-id> [--visual] [--request TEXT] [--target SYMBOL ...] [--format text|json] [--max-lines N] [--max-bytes N]\n";
             echo "Prepare deterministic post-approval workflow state and project bounded context before host mutation.\n";
             echo "On the initial PLAN path, --request may project existing current Map/Search evidence; it never builds indexes or chooses scope.\n";
+            echo "--visual writes a local offline HTML snapshot when a human decision is pending. JSON exposes decision_visual.path.\n";
             echo "--target (Class, Class::method, Class::\$property or function; repeatable) lists files that structurally reference it in the current Map; evidence only, never scope.\n";
 
             return 0;
@@ -334,6 +341,16 @@ final readonly class HostFrontDoorCommand
                 (new BoardArchiveSettlement($this->rootPath))->settle($taskId->value);
             }
             $manifest = (new RunManifestProjector($this->rootPath))->project($taskId->value);
+        } elseif ($this->ownsPreparedRun($manifest)) {
+            // A Run prepared earlier keeps its isolated worktree (#1724): one removed meanwhile is created again.
+            try {
+                (new WorkflowRunPreparer($this->rootPath, $this->recallCompiler))->prepareIsolatedWorkspace($taskId->value);
+            } catch (Throwable $exception) {
+                if ($format !== 'json') {
+                    throw $exception;
+                }
+                $preparationFailure = $exception;
+            }
         }
 
         if ($preparationFailure !== null) {
@@ -405,6 +422,11 @@ final readonly class HostFrontDoorCommand
         if ($preparationResult !== null) {
             $payload['run_transition'] = $preparationResult->transition;
         }
+        // An isolated Run (#1724): every edit and command of this Run belongs in its own worktree.
+        $boundWorkspace = (new ExecutionPlanStore($this->rootPath))->boundWorkspace($taskId->value);
+        if ($boundWorkspace !== null) {
+            $payload['workspace'] = $boundWorkspace;
+        }
         if ($context['interaction']['question'] !== null) {
             $payload['session_question'] = $context['interaction']['question'];
         }
@@ -435,11 +457,16 @@ final readonly class HostFrontDoorCommand
         if ($format === 'json') {
             echo json_encode($payload, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE | JSON_THROW_ON_ERROR) . "\n";
         } else {
+            // The labels follow the resolved language; values, tokens and the agent-facing lines stay English.
+            $catalog = WorkflowPresentationLanguage::resolve($this->rootPath)->catalog();
             echo 'agent-loop enter ' . $taskId->value . "\n";
-            echo 'Run: ' . $manifest->runId . "\n";
-            echo 'Mode: ' . $manifest->mode . "\n";
-            echo 'State: ' . $policy->state . "\n";
-            echo 'Mutation: ' . ($policy->mutationAllowed ? 'ready' : 'not_ready') . "\n";
+            echo $catalog->text('Run: ') . $manifest->runId . "\n";
+            echo $catalog->text('Mode: ') . $manifest->mode . "\n";
+            echo $catalog->text('State: ') . $policy->state . "\n";
+            echo $catalog->text('Mutation: ') . ($policy->mutationAllowed ? 'ready' : 'not_ready') . "\n";
+            if ($boundWorkspace !== null) {
+                echo $catalog->text('Workspace: ') . $boundWorkspace . " (this Run's own worktree: make every edit and run the project's commands there; run agent-loop itself from this checkout)\n";
+            }
             $continuation = $preparationResult?->transition === WorkflowRunPreparationResult::CONTINUED
                 ? $preparationResult->run->currentContinuation()
                 : null;
@@ -454,16 +481,20 @@ final readonly class HostFrontDoorCommand
                 );
             }
             $this->printHumanDecision($taskId->value, $policy, $showDecisionPresentation);
+            if ($policy->nextActionKind === RunPolicyEvaluation::KIND_DECISION_REQUIRED && OptionTokens::hasFlag($tokens, 'visual')) {
+                // Optional presentation failure must never replace the policy exit code or canonical action.
+                (new WorkflowExplainCommand($this->rootPath))->run([$taskId->value, '--card']);
+            }
             if ($learningPrecedents !== null) {
                 echo (new WorkflowLearningPrecedentProjector($this->rootPath))->renderText($learningPrecedents);
             }
-            echo ($policy->nextActionKind === RunPolicyEvaluation::KIND_HOST_WORK ? 'Next (your change): ' : 'Next: ')
+            echo ($policy->nextActionKind === RunPolicyEvaluation::KIND_HOST_WORK ? $catalog->text('Next (your change): ') : $catalog->text('Next: '))
                 . $policy->nextAction . "\n";
             if ($context['interaction']['question'] !== null) {
                 echo WorkflowContextCommand::questionLine($context['interaction']['question']) . "\n";
             }
             if ($discovery !== null) {
-                echo 'Pre-PLAN discovery (agent-map, ' . $discovery['status'] . "):\n";
+                echo sprintf($catalog->text('Pre-PLAN discovery (agent-map, %s):'), $discovery['status']) . "\n";
                 if (($discovery['status'] ?? null) === 'ready') {
                     foreach ($discovery['candidates'] ?? [] as $candidate) {
                         if (!is_array($candidate)) {
@@ -483,7 +514,7 @@ final readonly class HostFrontDoorCommand
                         );
                     }
                 } else {
-                    echo '  Abstained: ' . (is_string($discovery['reason'] ?? null) ? $discovery['reason'] : 'unavailable') . "\n";
+                    echo '  ' . $catalog->text('Abstained: ') . (is_string($discovery['reason'] ?? null) ? $discovery['reason'] : 'unavailable') . "\n";
                 }
             }
             if ($targetEvidence !== null) {
@@ -496,7 +527,7 @@ final readonly class HostFrontDoorCommand
                 echo '[HOOK] ' . $hookResult['hook'] . ': exit ' . $hookResult['exit_code'] . "\n";
             }
             if ($manifest->disagreements !== []) {
-                echo 'Disagreements: ' . count($manifest->disagreements) . "\n";
+                echo $catalog->text('Disagreements: ') . count($manifest->disagreements) . "\n";
             }
             echo "\nContext:\n";
             echo implode("\n", $context['lines']) . "\n";
@@ -756,7 +787,7 @@ final readonly class HostFrontDoorCommand
             echo "Reconcile deterministic validation/review evidence, bind explicit judgments, create Learning Findings through their owner, and close when canonical policy permits.\n";
             echo "Finding input or --finding implies findings_recorded and --follow-up-ref implies follow_up_required; --learning-reason is optional context, except that no_durable_learning needs it when the reviews recorded observations.\n";
             echo "--revalidate re-runs the Contract's declared validation for the current implementation after a failure whose cause was not the code (environment, missing tool); without it a failed result is not re-run.\n";
-            echo "--workspace observes the reviewed content in a registered worktree (snapshot, declared validation, close-gate drift) while every record stays in this checkout, so a squash-merged checkout is never switched; it is refused unless that worktree holds exactly the reviewed candidate.\n";
+            echo "--workspace observes the reviewed content in a registered worktree (snapshot, declared validation, close-gate drift) while every record stays in this checkout, so a squash-merged checkout is never switched; it is refused unless that worktree holds exactly the reviewed candidate. An isolated Run (contract.workspace) observes its own worktree when --workspace is omitted.\n";
 
             return 0;
         }
@@ -764,7 +795,7 @@ final readonly class HostFrontDoorCommand
         [$taskId, $tokens, $format, $options] = $this->finishArguments($args);
         // The board wins (#1406): the board and the open Run are brought in step before anything else reads them.
         (new BoardRunSync($this->rootPath))->beforeCommand($taskId->value);
-        $workspace = OptionTokens::value($tokens, 'workspace');
+        $workspace = $this->finishWorkspace($taskId->value, $tokens);
         if ($workspace === null) {
             return $this->finishTask($taskId, $tokens, $format, $options, $showDecisionPresentation);
         }
@@ -775,13 +806,74 @@ final readonly class HostFrontDoorCommand
         }
         // #1487: finish observes the reviewed content in a registered worktree instead of the owner checkout,
         // which keeps its HEAD; every store stays at the owner checkout.
-        $this->assertFinishWorkspaceHoldsReviewedCandidate($taskId->value, $workspace);
+        if (!$this->boundRunAcceptedNoCandidate($taskId->value, $workspace)) {
+            $this->assertFinishWorkspaceHoldsReviewedCandidate($taskId->value, $workspace);
+        }
 
         return ObservedWorkspace::during(
             $this->rootPath,
             $workspace,
             fn (): int => $this->finishTask($taskId, $tokens, $format, $options, $showDecisionPresentation),
         );
+    }
+
+    /**
+     * True when finish observes an isolated Run's own worktree (#1724) for a Run that has accepted no candidate:
+     * a manual profile, or a pipeline before its first submit. There is no reviewed candidate to hold, but the
+     * declared validation and the implementation snapshot still belong to that worktree, never the owner checkout.
+     * finishWorkspace() has already refused a --workspace other than the bound one, so finish's own follow-up
+     * actions, which name the bound worktree, take this path too.
+     */
+    private function boundRunAcceptedNoCandidate(string $taskId, string $workspace): bool
+    {
+        if ((new ExecutionPlanStore($this->rootPath))->boundWorkspace($taskId) === null
+            || (new ExecutionGateway($this->rootPath))->observeCandidateDrift($taskId, $workspace)[0] !== 'none') {
+            return false;
+        }
+        (new CandidateWorkspaceIdentity())->assertSameRepository($this->rootPath, $workspace);
+
+        return true;
+    }
+
+    /**
+     * The workspace finish observes: `--workspace`, or else the worktree an isolated Run is bound to (#1724), which
+     * also refuses any other --workspace so finish sees what the Run built, reviewed and verified.
+     *
+     * @param list<string> $tokens
+     */
+    private function finishWorkspace(string $taskId, array $tokens): ?string
+    {
+        $named = OptionTokens::value($tokens, 'workspace');
+        $bound = (new ExecutionPlanStore($this->rootPath))->boundWorkspace($taskId);
+        if ($bound === null || $named === null) {
+            return $named ?? $bound;
+        }
+        if (realpath($named) === false || realpath($named) !== realpath($bound)) {
+            throw new InvalidArgumentException(sprintf(
+                'WORKSPACE_BOUND: the isolated Run of %s works in %s; omit --workspace or name that worktree.',
+                $taskId,
+                $bound,
+            ));
+        }
+
+        return $named;
+    }
+
+    /**
+     * The worktree that holds a closed isolated Run's result (#1724), while it still exists: agent-loop never commits
+     * or removes it, so the host is told where the reviewed change is; whether the host already integrated it is
+     * not agent-loop's to know. Null for a Run in the owner checkout.
+     */
+    private function isolatedRunResult(string $taskId): ?string
+    {
+        $path = (new ExecutionPlanStore($this->rootPath))->find($taskId)?->boundWorkspace();
+
+        return $path !== null && is_dir($path) ? $path : null;
+    }
+
+    private function isolatedResultHostWork(string $worktree): string
+    {
+        return 'the Run worktree ' . $worktree . ' holds the reviewed change, which agent-loop never commits; integrate it, then remove the worktree (git worktree remove ' . escapeshellarg($worktree) . ').';
     }
 
     private function currentRunIsRetired(string $taskId): bool
@@ -809,6 +901,14 @@ final readonly class HostFrontDoorCommand
             throw new RuntimeException(sprintf(
                 'STALE_CANDIDATE: finish --workspace %s has no reviewed candidate to observe: this Run has accepted no candidate (no execution has started, or its plan has no mutating agent stage); finish without --workspace.',
                 $workspace,
+            ));
+        }
+        if ($kind !== 'unchanged' && (new ExecutionPlanStore($this->rootPath))->boundWorkspace($taskId) !== null) {
+            throw new RuntimeException(sprintf(
+                'STALE_CANDIDATE: the Run worktree %s no longer holds the last accepted candidate (%s); submit the current stage first (agent-loop pipeline stage %s), then finish.',
+                $workspace,
+                $kind,
+                $taskId,
             ));
         }
         if ($kind !== 'unchanged') {
@@ -1117,6 +1217,10 @@ final readonly class HostFrontDoorCommand
         if ($hookResults !== []) {
             $payload['hooks'] = $hookResults;
         }
+        $isolatedResult = $complete ? $this->isolatedRunResult($taskId->value) : null;
+        if ($isolatedResult !== null) {
+            $payload['isolated_workspace'] = ['path' => $isolatedResult, 'host_work' => $this->isolatedResultHostWork($isolatedResult)];
+        }
         // Advisory only (#1492): read after every routing field above is final and never fed back into them.
         $developerHints = $complete ? $this->developerHints($taskId->value) : [];
         if ($developerHints !== []) {
@@ -1151,16 +1255,18 @@ final readonly class HostFrontDoorCommand
         if ($format === 'json') {
             echo json_encode($payload, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE | JSON_THROW_ON_ERROR) . "\n";
         } else {
+            // The labels follow the resolved language; values, tokens and the agent-facing lines stay English.
+            $catalog = WorkflowPresentationLanguage::resolve($this->rootPath)->catalog();
             echo 'agent-loop finish ' . $taskId->value . "\n";
-            echo 'Run: ' . $manifest->runId . "\n";
-            echo 'State: ' . $policy->state . "\n";
-            echo 'Complete: ' . ($complete ? 'yes' : 'no') . "\n";
+            echo $catalog->text('Run: ') . $manifest->runId . "\n";
+            echo $catalog->text('State: ') . $policy->state . "\n";
+            echo $catalog->text('Complete: ') . ($complete ? 'yes' : 'no') . "\n";
             $this->printHumanDecision($taskId->value, $policy, $showDecisionPresentation);
             foreach (WorkflowCloseCommand::boardLines($taskId->value, $board) as $line) {
                 echo $line . "\n";
             }
             if ($developerHints !== []) {
-                echo "Developer hints (advisory; not run, not required, not evidence):\n";
+                echo $catalog->text('Developer hints (advisory; not run, not required, not evidence):') . "\n";
                 foreach ($developerHints as $hint) {
                     echo '  - ' . $hint['surface'] . ': ' . $hint['activity'] . ' (entry points: ' . implode(', ', $hint['entry_points']) . ")\n";
                 }
@@ -1168,10 +1274,13 @@ final readonly class HostFrontDoorCommand
             if ($verifyRecovery !== null) {
                 echo implode("\n", $verifyRecovery->textLines()) . "\n";
             } elseif ($boardRepair !== null) {
-                echo 'Next: ' . $boardRepair . "\n";
+                echo $catalog->text('Next: ') . $boardRepair . "\n";
             } else {
-                echo ($policy->nextActionKind === RunPolicyEvaluation::KIND_HOST_WORK ? 'Next (your change): ' : 'Next: ')
+                echo ($policy->nextActionKind === RunPolicyEvaluation::KIND_HOST_WORK ? $catalog->text('Next (your change): ') : $catalog->text('Next: '))
                     . $policy->nextAction . "\n";
+            }
+            if ($isolatedResult !== null) {
+                echo $catalog->text('Result: ') . $this->isolatedResultHostWork($isolatedResult) . "\n";
             }
             foreach ($hookResults as $hookResult) {
                 echo '[HOOK] ' . $hookResult['hook'] . ': exit ' . $hookResult['exit_code'] . "\n";
@@ -1180,11 +1289,11 @@ final readonly class HostFrontDoorCommand
                 // Human-facing only. In the JSON contract an optional prompt reads
                 // as a required step, and agents dutifully answered it with Findings
                 // that almost never became guidance.
-                echo "\nOptional: if this run exposed a reusable lesson, record a Finding:\n  "
+                echo "\n" . $catalog->text('Optional: if this run exposed a reusable lesson, record a Finding:') . "\n  "
                     . 'agent-loop learn capture --task ' . $taskId->value . ' --by <actor> --observation TEXT --hypothesis TEXT --evidence TEXT [--scope PATH]' . "\n";
             }
             foreach ($learningMaintenance as $item) {
-                echo "\nLearning maintenance (advisory): " . $item['message'] . "\n  " . $item['review_command'] . "\n";
+                echo "\n" . $catalog->text('Learning maintenance (advisory): ') . $item['message'] . "\n  " . $item['review_command'] . "\n";
             }
         }
 
@@ -1201,7 +1310,7 @@ final readonly class HostFrontDoorCommand
      * judge whether the lesson still holds. This is advisory only: it changes
      * no lifecycle state and carries no authority to republish or retire.
      *
-     * @return list<array{note_id: string, pattern_key: string|null, evidence_state: string, matching_task_files: list<string>, message: string, review_command: string}>
+     * @return list<array{note_id: string, pattern_key: string|null, evidence_state: string, matching_task_files: list<string>, note_scope: list<string>, matching_note_scope: list<string>, message: string, review_command: string}>
      */
     private function learningMaintenance(string $taskId): array
     {
@@ -1227,6 +1336,8 @@ final readonly class HostFrontDoorCommand
                 'pattern_key' => $precedent->patternKey,
                 'evidence_state' => $precedent->evidenceState,
                 'matching_task_files' => $precedent->matchingTaskFiles,
+                'note_scope' => $precedent->noteScope,
+                'matching_note_scope' => $precedent->matchingNoteScope,
                 'message' => sprintf(
                     'LearningNote %s matched %s but was withheld from Recall (%s). If you know whether its lesson still holds after this change, republish it with current evidence or retire it through the Learning owner.',
                     $precedent->noteId,
@@ -1278,6 +1389,12 @@ final readonly class HostFrontDoorCommand
         }
 
         return false;
+    }
+
+    /** An open governed Run that enter prepared earlier and that still builds, reviews or validates its candidate. */
+    private function ownsPreparedRun(RunManifest $manifest): bool
+    {
+        return $manifest->mode === 'governed' && !in_array($manifest->state, ['ready_to_close', 'complete', 'retired'], true);
     }
 
     private function needsPreparation(RunManifest $manifest): bool
@@ -1924,7 +2041,7 @@ final readonly class HostFrontDoorCommand
     /** @param list<string> $tokens */
     private function validateEnterTokens(array $tokens): void
     {
-        $this->validateTokens($tokens, ['format', 'max-lines', 'max-bytes', 'request', 'target'], ['json']);
+        $this->validateTokens($tokens, ['format', 'max-lines', 'max-bytes', 'request', 'target'], ['json', 'visual']);
     }
 
     /** @param list<string> $tokens */
@@ -1969,6 +2086,9 @@ final readonly class HostFrontDoorCommand
                 throw new InvalidArgumentException('Unknown option: --' . (is_string($name) ? $name : ''));
             }
 
+            if ($name === 'visual' && $token !== '--visual') {
+                throw new InvalidArgumentException('--visual takes no value.');
+            }
             if (in_array($name, $flagOptions, true)) {
                 continue;
             }
@@ -2170,12 +2290,14 @@ final readonly class HostFrontDoorCommand
         if ($format === 'json') {
             echo json_encode($payload, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE | JSON_THROW_ON_ERROR) . "\n";
         } else {
+            // The labels follow the resolved language, as for enter and finish; values and the Context block stay English.
+            $catalog = WorkflowPresentationLanguage::resolve($this->rootPath)->catalog();
             echo 'agent-loop quick ' . $taskId->value . "\n";
-            echo 'Goal: ' . $goal . "\n";
-            echo 'Scope: ' . implode(', ', $resolvedFiles) . "\n";
-            echo 'Validation: ' . implode('; ', $validations) . "\n";
-            echo 'Mutation: ' . ($policy->mutationAllowed ? 'ready' : 'not_ready') . "\n";
-            echo ($policy->mutationAllowed ? 'Next (your change): ' : 'Next: ') . $nextAction . "\n";
+            echo $catalog->text('Goal: ') . $goal . "\n";
+            echo $catalog->text('Scope: ') . implode(', ', $resolvedFiles) . "\n";
+            echo $catalog->text('Validation: ') . implode('; ', $validations) . "\n";
+            echo $catalog->text('Mutation: ') . ($policy->mutationAllowed ? 'ready' : 'not_ready') . "\n";
+            echo ($policy->mutationAllowed ? $catalog->text('Next (your change): ') : $catalog->text('Next: ')) . $nextAction . "\n";
             foreach ($warnings as $warning) {
                 echo '[WARN] ' . $warning['message'] . "\n";
             }

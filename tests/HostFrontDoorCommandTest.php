@@ -286,12 +286,14 @@ final class HostFrontDoorCommandTest extends TestCase
         $precedent = static fn (string $noteId, string $state, bool $render): array => [
             'type' => 'learning_precedent',
             'source_ref' => 'agent-learning:' . $noteId,
+            'scope' => ['./src', 'docs/roles.md'],
             'payload' => [
                 'note_id' => $noteId,
                 'pattern_key' => 'roles.desired_state',
                 'title' => 'Store member-scoped rights as desired state',
                 'evidence_state' => $state,
                 'matching_task_files' => ['src/Foo.php'],
+                'matching_note_scope' => ['./src'],
                 'render' => $render,
             ],
         ];
@@ -318,6 +320,8 @@ final class HostFrontDoorCommandTest extends TestCase
                 'pattern_key' => 'roles.desired_state',
                 'evidence_state' => 'review_needed',
                 'matching_task_files' => ['src/Foo.php'],
+                'note_scope' => ['./src', 'docs/roles.md'],
+                'matching_note_scope' => ['./src'],
                 'message' => 'LearningNote learning-note.2026-09-10.170d09 matched src/Foo.php but was withheld from Recall (review_needed). If you know whether its lesson still holds after this change, republish it with current evidence or retire it through the Learning owner.',
                 'review_command' => 'agent-learning-note review learning-note.2026-09-10.170d09',
             ]],

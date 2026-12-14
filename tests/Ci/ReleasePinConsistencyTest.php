@@ -42,7 +42,8 @@ final class ReleasePinConsistencyTest extends TestCase
         }
 
         self::assertArrayHasKey('agent-map', $owners);
-        self::assertArrayHasKey('agent-recall-compiler', $owners);
+        // The Recall candidate workflows derive their ref from composer.json and prove the commit
+        // against Recall's release marker (AgentFacingPathGuidanceTest), so no Recall pin is expected here.
     }
 
     public function testARefOutsideTheComposerConstraintIsReported(): void

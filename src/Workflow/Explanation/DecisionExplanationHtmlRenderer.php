@@ -5,6 +5,8 @@ declare(strict_types=1);
 namespace voku\AgentLoop\Workflow\Explanation;
 
 use voku\AgentLoop\Presentation\HtmlPage;
+use voku\AgentLoop\Presentation\MessageCatalog;
+use voku\AgentLoop\Workflow\WorkflowHumanDecisionTextRenderer;
 use voku\AgentLoop\Presentation\Mermaid\MermaidDiagram;
 use voku\AgentLoop\Presentation\Mermaid\MermaidRendererBundle;
 
@@ -28,7 +30,7 @@ final readonly class DecisionExplanationHtmlRenderer
         return new self(HtmlPage::fromPackageResources());
     }
 
-    public function render(string $taskId, DecisionExplanation $explanation, DecisionBinding $binding, string $generatedAt): string
+    public function render(string $taskId, DecisionExplanation $explanation, DecisionBinding $binding, ?string $generatedAt, bool $snapshot = false): string
     {
         $w = ExplanationWording::for($explanation);
         $renderer = $this->renderer($explanation);
@@ -44,14 +46,14 @@ final readonly class DecisionExplanationHtmlRenderer
             $explanationHtml = '<details class="stale-explanation"><summary>' . self::e($w->text('explanation.stale')) . '</summary>' . $explanationHtml . '</details>';
         }
         $body .= '<section class="section section--explanation" aria-labelledby="explanation-label"><p class="section-label" id="explanation-label">'
-            . self::e($w->text('explanation.label')) . '</p>' . $explanationHtml . "</section>\n";
+            . self::e($w->text($snapshot ? 'snapshot.label' : 'explanation.label')) . '</p>' . $explanationHtml . "</section>\n";
         if (!$binding->isCurrent()) {
             $body .= $this->banner($w, $binding, $taskId);
         }
 
         $subject = $binding->pendingSubjectDigest();
         $body .= '<footer class="page-foot"><p>' . self::e($w->text('foot')) . '</p><p>'
-            . self::e($w->text('generated')) . ': <code>' . self::e($generatedAt) . '</code> · '
+            . ($generatedAt === null ? '' : self::e($w->text('generated')) . ': <code>' . self::e($generatedAt) . '</code> · ')
             . self::e($w->text('explanation.digest')) . ': <code>' . self::e($explanation->digest()) . '</code>'
             . ($subject === null ? '' : ' · ' . self::e($w->text('subject.digest')) . ': <code>' . self::e($subject) . '</code>')
             . "</p></footer>\n";
@@ -92,9 +94,28 @@ final readonly class DecisionExplanationHtmlRenderer
             return $html . '<p>' . self::e($w->text('authority.action')) . ': <code>' . self::e($pending->text('action')) . "</code></p></section>\n";
         }
         $html .= '<h2>' . self::e($card->text('title')) . '</h2>';
+        $goal = $card->optional('goal');
+        if ($goal !== null) {
+            $html .= '<p><strong>' . self::e($goal) . '</strong></p>';
+        }
+        $scope = $card->strings('may_change');
+        if ($scope !== []) {
+            $html .= '<details><summary>Scope (' . count($scope) . ')</summary><ul>';
+            foreach ($scope as $entry) {
+                $html .= '<li><code>' . self::e($entry) . '</code></li>';
+            }
+            $html .= '</ul></details>';
+        }
         $authorizes = $card->optional('authorizes');
         if ($authorizes !== null) {
             $html .= '<p>' . self::e($authorizes) . '</p>';
+        }
+        $subject = $binding->pending['card']['subject'] ?? null;
+        if (is_array($subject)) {
+            $coverage = WorkflowHumanDecisionTextRenderer::remoteAcceptanceLines($subject, MessageCatalog::forLanguage($card->text('language')));
+            if ($coverage !== []) {
+                $html .= '<pre>' . self::e(implode("\n", $coverage)) . '</pre>';
+            }
         }
         $choices = $card->items('choices');
         if ($choices !== []) {
@@ -116,7 +137,9 @@ final readonly class DecisionExplanationHtmlRenderer
             . ($explanation->summary === null ? '' : '<p>' . self::paragraphs($explanation->summary) . '</p>');
         foreach ($explanation->views() as $index => $block) {
             $html .= '<div class="block">' . match ($block->kind()) {
-                'text' => self::heading($block->optional('title')) . '<p>' . self::paragraphs($block->text('body')) . '</p>',
+                'text' => $block->optional('title') === null
+                    ? '<p>' . self::paragraphs($block->text('body')) . '</p>'
+                    : '<details open><summary>' . self::e($block->text('title')) . '</summary><p>' . self::paragraphs($block->text('body')) . '</p></details>',
                 'facts' => $this->facts($w, $block),
                 'assumptions', 'unknowns' => $this->statements($w, $block),
                 'diagram' => $this->diagram($w, $block, $explanation->diagrams[$index] ?? null, $index, $drawable),

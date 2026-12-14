@@ -39,6 +39,8 @@ final readonly class WorkflowCli
             'retention' => (new WorkflowRetentionCommand($this->rootPath))->run($rest),
             'transparency' => (new WorkflowTransparencyCommand($this->rootPath))->run($rest),
             'review' => (new WorkflowHumanReviewCommand($this->rootPath))->run($rest),
+            'process-review' => (new ProcessReviewCommand($this->rootPath))->run($rest),
+            'history' => (new WorkflowHistoryCommand($this->rootPath))->run($rest),
             'explain' => (new WorkflowExplainCommand($this->rootPath))->run($rest),
             'reflect' => (new WorkflowReflectCommand($this->rootPath))->run($rest),
             'handoff' => (new WorkflowHandoffCommand($this->rootPath))->run($rest),
@@ -75,10 +77,15 @@ Usage:
   agent-loop workflow status --all [--format text|json]
   agent-loop workflow manifest <task-id> [--write] [--format text|json]
   agent-loop workflow context <task-id> [--max-lines N] [--max-bytes N] [--format text|json]
-  agent-loop workflow report <task-id> [--format text|json] [--changed-file <path> ...]
+  agent-loop workflow report <task-id> [--format text|json|html] [--changed-file <path> ...]
   agent-loop workflow retention report [--older-than-days=90] [--format=text|json]
   agent-loop workflow transparency <task-id> [--format text|json]
   agent-loop workflow review <task-id>
+  agent-loop workflow history <task-id> [--format text|json|html|bundle]
+  agent-loop workflow history --verify <bundle-file>
+  agent-loop workflow process-review <task-id> [--format json]
+  agent-loop workflow history --file <path> | --symbol <Class::method> | --commit <hash>
+  agent-loop workflow explain <task-id> --card [--format html|text|json]
   agent-loop workflow explain <task-id> --template
   agent-loop workflow explain <task-id> --from <file|-> [--save] [--format html|text|json] [--width N] [--diagrams auto|text]
   agent-loop workflow reflect <task-id> [--scope project|task]

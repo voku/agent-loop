@@ -186,6 +186,57 @@ This is a separate top-level `validation` section. `contract.validation.prepare`
 
 Without the key, nothing changes: no Contract gets a pre-review list unless it declares one.
 
+## Remote acceptance
+
+`init recommend` never proposes `contract.validation.remote_acceptance`. A maintainer may add it by hand (#1724) so that `verify` takes a trusted CI run of the exact candidate instead of running the acceptance list on the host:
+
+```json
+{
+  "contract": {
+    "validation": {
+      "checks": ["composer ci"],
+      "remote_acceptance": {
+        "provider": "github_actions",
+        "workflow": ".github/workflows/ci.yml",
+        "events": ["pull_request", "push"],
+        "covers": {
+          "composer ci": {"tests": ["Run composer ci"]}
+        }
+      }
+    }
+  }
+}
+```
+
+- **The run must test the candidate itself.** Loop binds the run's head commit and the unchanged workflow file, not the tree the job checked out. On `pull_request`, `actions/checkout` checks out the merge with the target branch by default; let the covered jobs check out `github.event.pull_request.head.sha` (or assert `git rev-parse HEAD` against it), or list only `push`.
+- **Exactly these keys.** `provider` is `github_actions`; `workflow` names a file `.github/workflows/<name>.yml` or `.yaml`; `events` lists the GitHub events whose runs count; `covers` maps every acceptance command of the plan, and only those, to the CI jobs and the names of the steps in them that run it.
+- **Read at the Contract base only.** Loop reads the declaration from `.agent-loop/init.json` as committed at the Contract's base commit, never from the working tree. A missing file, a file not committed at the base, or no declaration means no remote acceptance: `verify` runs locally as before.
+- **Independent of pre-review validation.** It applies to every Contract whose base declares it, with or without a pre-review list. The plan stores no copy: the base commit already fixes it, so a later edit of the file never changes an existing Run. The Contract approval card shows the coverage as `subject.remote_acceptance`; approving the Contract approves that coverage.
+- **Fails closed.** A declaration that is not valid against the Contract's acceptance list (an unknown key, another provider, a workflow outside `.github/workflows/`, a command not covered or not in the list, an empty job or step list) refuses `enter` with `REMOTE_ACCEPTANCE_CONFIG` before any execution plan is written, and the card shows the error as `remote_acceptance_error` in its subject. A committed `init.json` at the base that is not a JSON object (or whose `contract` or `contract.validation` is not one) is not taken for an unconfigured project: `verify` runs locally, and the card names the problem as `remote_acceptance_error`.
+- **What it changes.** `pipeline run` and `pipeline submit --auto-verify` stop at `verify` with host work to publish the candidate and attach the run; `commit_authority` becomes `publish_candidate_only`. `pipeline remote-validation <task-id> --run <url>` then needs no `--by`. `pipeline run <task-id> --local-verify` runs the list locally instead. The evidence rule and the full flow are in [Remote acceptance](../workflow/lifecycle.md#remote-acceptance).
+
+## Isolated Run workspace
+
+`init recommend` never proposes `contract.workspace`. A maintainer may set it to `isolated` (#1724) so that each Run works in its own worktree instead of the owner checkout:
+
+```json
+{
+  "contract": {
+    "workspace": "isolated",
+    "validation": {
+      "prepare": ["composer install --no-interaction --no-progress"]
+    }
+  }
+}
+```
+
+- **One worktree per Run.** `enter` registers a linked worktree, detached at the Contract base, at `<parent>/<checkout>.agent-loop-runs/<task-id>-<run>`: next to the owner checkout, never inside it. It runs the `contract.validation.prepare` commands there once, so installed dependencies are ready before the build starts. `enter` prints the path (`workspace` in its JSON). Edits and the project's own commands belong in that worktree; agent-loop itself keeps running from the owner checkout, where its records are.
+- **Used throughout the Run.** `pipeline stage`, `submit`, `run`, `status` and `recover`, `workflow attention --repair` and `finish` use the bound worktree when `--workspace` is omitted, and the pipeline commands and `finish` refuse any other `--workspace` (`WORKSPACE_BOUND`). Build, review, repair, candidate validation, verify and finish therefore all see the same content, validation runs there without an export, and the whole worktree is the candidate: an unrelated change in it is part of what review and validation see, and one in the owner checkout is never part of it.
+- **Read at the Contract base, frozen in the plan.** Loop reads the value from `.agent-loop/init.json` as committed at the base commit. The execution plan freezes the worktree path and the prepare commands as `workspace`, and the Contract approval card shows them, so approving the Contract approves running those commands. `shared` or no key keeps today's behaviour, and those plans keep their bytes.
+- **Resume, and failures.** A later `enter` reuses the worktree and leaves its edits alone; it creates a worktree removed with `git worktree remove` again at the base (after deleting its directory by hand, run `git worktree prune` first), and refuses a path that holds something else. A missing or foreign worktree stops the pipeline commands with `STALE_CANDIDATE`, and a worktree that no longer holds the accepted candidate takes the usual drift route. A failing prepare command fails `enter` with `WORKSPACE_PREPARE_FAILED`, its exit code and the end of its output; `enter` retries it in the same worktree. So does prepare output that Git does not ignore (`WORKSPACE_PREPARE_DIRTY`, naming the paths), because it would otherwise join the candidate: ignore or remove it, or fix the prepare command. A retired Run no longer claims its worktree: the pipeline commands report the retired Run, and `enter` neither names nor recreates the worktree.
+- **No nested worktree.** When the project root is already a linked worktree, for example one a Runner or host created, the Run stays in it and no further worktree is created. An execution consumer that keeps its own Run worktree and passes it as `--workspace` from the owner checkout does not combine with `isolated`: the bound worktree wins and its `--workspace` is refused, so keep such a project `shared`.
+- **What stays the same.** Every record stays in the owner checkout. `commit_authority` and exact-candidate validation are unchanged. agent-loop never commits or removes the worktree: once the Run is closed, `finish` names it as the place of the uncommitted result (`isolated_workspace.path` and `.host_work` in its JSON, a `Result:` line in text) while it exists, without knowing whether the host already integrated it, and integrating that change and then running `git worktree remove <path>` is host work. An unreadable value keeps the Run in the owner checkout and the approval card names it as `workspace_error`.
+
 ## Next slices
 
 An LLM can use this bounded JSON and the read-only candidate plan as context. It cannot treat a proposal as an approved configuration. [#947](https://github.com/voku/agent-loop/issues/947) tracks the typed proposal/diff/approval step, optional host-backed guidance, per-tool ignore translation with explicit confirmation, and installed-consumer CI.

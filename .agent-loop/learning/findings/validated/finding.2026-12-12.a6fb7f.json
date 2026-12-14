@@ -1,0 +1,29 @@
+{
+    "id": "finding.2026-12-12.a6fb7f",
+    "task_id": "GH-1716-learning-0.26",
+    "session": "2026-12-12-gh-1716-learning-0-26-r1-95ca5f25",
+    "created_at": "2026-12-12T20:32:06+00:00",
+    "created_by": "claude",
+    "scope": [],
+    "observation": "For a genuine owner constraint bump (agent-learning 0.26.0, maintainer brief without the doc), workflow plan JSON lists the release-set coupling LearningNote in learning_precedents (source candidate_contract) before approval, even when the planned scope is only composer.json. The contract_approval card the human approves from does not mention it, and workflow status / workflow context for the candidate do not either.",
+    "evidence": [
+        {
+            "type": "manual_verification",
+            "summary": "Probe at base 114ceee in a disposable worktree: workflow plan PROBE-bump --file composer.json --format=json returned learning_precedents {source: candidate_contract, status: selected} with learning-note.2026-12-11.9614c0 (matching_task_files [composer.json]); its human_decision.card JSON does not contain the note id."
+        },
+        {
+            "type": "manual_verification",
+            "summary": "WorkflowLearningPrecedentProjector::project() serves candidate Contracts (source candidate_contract) and WorkflowPlanCommand adds learning_precedents to plan JSON output (src/Workflow/WorkflowPlanCommand.php:271,331); the projector docblock states the planner and approving human should see the precedent before approval."
+        },
+        {
+            "type": "manual_verification",
+            "summary": "GH-1716-learning-0.26 planning: the host printed only selected plan fields and missed learning_precedents; workflow status and workflow context outputs contained no note id (grep count 0)."
+        }
+    ],
+    "hypothesis": "Learning precedents reach the planner at plan time but not the approving human: the card omits them, so a reviewer cannot see that a precedent names a file missing from the scope.",
+    "validated_conclusion": "The planner path already meets the #1716 signal (the note is shown before approval through plan output); the approval card is the gap. Supersedes finding.2026-12-12.eebfad, which wrongly said nothing was shown before approval because only selected plan fields were inspected. Causal benefit is not measured: the planner was contaminated.",
+    "confidence": "high",
+    "validation_status": "validated",
+    "status": "validated",
+    "sensitivity": "internal"
+}

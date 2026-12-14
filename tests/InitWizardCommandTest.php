@@ -65,7 +65,7 @@ final class InitWizardCommandTest extends TestCase
         self::assertSame($first, $second);
         $payload = json_decode($first, true, 512, JSON_THROW_ON_ERROR);
         self::assertSame(InitWizardCommand::SCHEMA, $payload['schema']);
-        self::assertSame(7, $payload['version']);
+        self::assertSame(12, $payload['version']);
         $order = array_merge(array_column($payload['questions'], 'order', 'id'), array_column($payload['skipped'], 'order', 'id'));
         asort($order);
         self::assertSame(InitWizardCommand::QUESTION_IDS, array_keys($order), 'Asked and skipped questions keep their fixed positions.');
@@ -106,7 +106,7 @@ final class InitWizardCommandTest extends TestCase
 
         $wizard = (new InitWizardCommand($this->root))->inspect();
 
-        self::assertSame(['map.languages', 'map.paths', 'checks.composer_scripts', 'prompting.language', 'personal.language', 'agent_skills.optional', ...self::REVIEW_IDS, ...self::INTERACTION_IDS, ...self::GIT_ACTION_IDS], array_column($wizard['questions'], 'id'));
+        self::assertSame(['map.languages', 'map.paths', 'checks.composer_scripts', 'prompting.language', 'personal.language', 'agent_skills.optional', ...self::REVIEW_IDS, ...self::INTERACTION_IDS, ...self::GIT_ACTION_IDS, 'prompting.blindspots.tone', 'workflow.future_work.mode', 'contract.interview', 'contract.workspace', 'contract.validation', 'workflow.future_work.max_follow_up_slices', 'contract.interview_context', 'contract.focused_test_paths', 'runtime.container', 'project.advanced'], array_column($wizard['questions'], 'id'));
         self::assertSame([['id' => 'checks.package_scripts', 'order' => 4, 'reason' => 'no package.json']], $wizard['skipped']);
         $questions = array_column($wizard['questions'], null, 'id');
         self::assertSame(['php'], $questions['map.languages']['default']);
@@ -151,7 +151,7 @@ final class InitWizardCommandTest extends TestCase
     {
         $wizard = (new InitWizardCommand($this->root))->inspect();
 
-        self::assertSame(['map.languages', 'map.paths', 'prompting.language', 'personal.language', 'agent_skills.optional', ...self::REVIEW_IDS, ...self::INTERACTION_IDS, ...self::GIT_ACTION_IDS], array_column($wizard['questions'], 'id'));
+        self::assertSame(['map.languages', 'map.paths', 'prompting.language', 'personal.language', 'agent_skills.optional', ...self::REVIEW_IDS, ...self::INTERACTION_IDS, ...self::GIT_ACTION_IDS, 'prompting.blindspots.tone', 'workflow.future_work.mode', 'contract.interview', 'contract.workspace', 'contract.validation', 'workflow.future_work.max_follow_up_slices', 'contract.interview_context', 'contract.focused_test_paths', 'runtime.container', 'project.advanced'], array_column($wizard['questions'], 'id'));
         self::assertSame(['no composer.json', 'no package.json'], array_column($wizard['skipped'], 'reason'));
         $questions = array_column($wizard['questions'], null, 'id');
         self::assertSame([], $questions['map.paths']['default']);
@@ -187,18 +187,43 @@ final class InitWizardCommandTest extends TestCase
         self::assertSame([], $proposal['file_changes']);
     }
 
-    public function testAnswersEqualToCurrentValuesProduceNoChanges(): void
+    public function testAnExplicitAnswerEqualToTheDefaultIsPinnedWhileKeepAndRecommendedFollowIt(): void
     {
         $this->writePhpProject();
-
-        $wizard = (new InitWizardCommand($this->root))->inspect([
-            'prompting.language' => 'en',
-            'personal.language' => 'inherit',
+        $wizard = new InitWizardCommand($this->root);
+        $defaults = [
             'map.languages' => ['php'],
-        ]);
+            'prompting.language' => 'en',
+            'interaction.human_explanations' => 'ask',
+            'git_actions.push' => 'denied',
+        ];
 
-        self::assertSame([], $wizard['changes']);
-        self::assertSame([], $wizard['file_changes']);
+        // Default: each value equals what is in force, but only a default supplies it, so the choice is stored (#1632).
+        $pinned = $wizard->inspect([...$defaults, 'personal.language' => 'inherit']);
+        self::assertSame(['map.languages', 'prompting.language', 'interaction.human_explanations', 'git_actions.push'], array_column($pinned['changes'], 'id'));
+        foreach ($pinned['changes'] as $change) {
+            self::assertSame($defaults[$change['id']], $change['after'], $change['id']);
+        }
+        self::assertSame(['not_configured', 'agent-loop default', 'agent-loop default', 'host_policy.publication=projected'], array_column($pinned['changes'], 'before_source'));
+        self::assertSame(['status' => 'manual_review', 'fragment' => ['prompting' => ['language' => 'en']]], $pinned['changes'][1]['apply'], 'setup apply would store nothing for a language equal to the default.');
+
+        // keep and recommended on a default keep following it: nothing is proposed.
+        $following = $wizard->inspect([
+            'map.languages' => ['action' => 'recommended'],
+            'prompting.language' => ['action' => 'keep'],
+            'interaction.human_explanations' => ['action' => 'keep'],
+            'git_actions.push' => ['action' => 'recommended'],
+        ]);
+        self::assertSame([], $following['changes']);
+        self::assertSame([], $following['file_changes']);
+
+        // Unchanged: the same values already stored propose nothing.
+        $this->writeConfig(['map' => ['languages' => ['php']], 'prompting' => ['language' => 'en'], 'interaction' => ['human_explanations' => 'ask'], 'git_actions' => ['push' => 'denied']]);
+        $stored = (new InitWizardCommand($this->root))->inspect($defaults);
+        self::assertSame([], $stored['changes']);
+
+        // Changed: a different value is proposed, as before.
+        self::assertSame(['git_actions.push'], array_column((new InitWizardCommand($this->root))->inspect(['git_actions.push' => 'ask'])['changes'], 'id'));
     }
 
     public function testProjectLanguageChangeRoutesToTheEvidenceGuardedApplyCommand(): void
@@ -603,6 +628,10 @@ final class InitWizardCommandTest extends TestCase
         $recommended = $wizard->inspect(array_fill_keys(self::REVIEW_IDS, ['action' => 'recommended']));
         self::assertSame([], $recommended['changes'], 'The default budget and the presets are what an unconfigured project already runs.');
         self::assertNull($recommended['review_policy']['proposed'] ?? null);
+        foreach ([3, ['action' => 'change', 'value' => 3]] as $answer) {
+            $pinned = $wizard->inspect(['review.attention_every_changes_required' => $answer]);
+            self::assertSame(['review' => ['attention_every_changes_required' => 3]], $pinned['changes'][0]['apply']['fragment']);
+        }
         $earlier = ['map.languages' => ['php'], 'map.paths' => ['src'], 'prompting.language' => 'en'];
         foreach (array_keys($questions) as $id) {
             if (!isset($earlier[$id]) && !in_array($id, self::REVIEW_IDS, true)) {
@@ -910,6 +939,217 @@ final class InitWizardCommandTest extends TestCase
         self::assertGreaterThan(0, $refused);
     }
 
+    public function testEmptyObjectPatchesRemainDistinctFromListsInAnswerFiles(): void
+    {
+        $this->writePhpProject();
+        $this->writeConfig(['runtime' => ['container' => ['service' => 'app']], 'contract' => ['validation' => ['checks' => ['composer test']]]]);
+        foreach (['runtime.container', 'contract.validation', 'project.advanced'] as $id) {
+            $file = $this->answersFile([$id => ['action' => 'change', 'value' => new \stdClass()]]);
+            [$exit, $stdout, $stderr] = $this->runWizard(['--answers=' . $file, '--format=json']);
+            self::assertSame(0, $exit, $stderr);
+            self::assertSame([], json_decode($stdout, true, 512, JSON_THROW_ON_ERROR)['changes']);
+            $invalid = $this->answersFile([$id => ['action' => 'change', 'value' => []]]);
+            self::assertSame(1, $this->runWizard(['--answers=' . $invalid, '--format=json'])[0]);
+        }
+    }
+
+    public function testAdvancedQuestionPinsDefaultsWithoutWritingOrGrantingAuthority(): void
+    {
+        $this->writePhpProject();
+        $wizard = new InitWizardCommand($this->root);
+        $bytes = $this->writeConfig(['interaction' => ['control_plane' => ['port' => 9999]]]);
+        $id = 'project.advanced';
+        foreach (['keep', 'recommended', 'skip'] as $action) {
+            self::assertSame([], $wizard->inspect([$id => ['action' => $action]])['changes']);
+        }
+        $patch = [
+            'package_skills' => true,
+            'interaction.control_plane.enabled' => true,
+            'paths.sessions_root' => '.sessions',
+            'recall.document_manifests' => ['docs/project.json'],
+            'validation.reuse.git_independent_commands' => ['make check'],
+            'agents' => ['old' => ['status' => 'legacy_alias', 'maps_to' => 'codex']],
+        ];
+        $result = $wizard->inspect([$id => ['action' => 'change', 'value' => $patch]]);
+        $change = $result['changes'][0];
+        self::assertSame(9999, $change['after']['interaction.control_plane.port']);
+        self::assertSame(['control_plane' => ['enabled' => true]], $change['apply']['fragment']['interaction']);
+        self::assertTrue($change['apply']['fragment']['package_skills']);
+        self::assertSame(['make check'], $change['apply']['fragment']['validation']['reuse']['git_independent_commands']);
+        self::assertSame('manual_review', $change['apply']['status']);
+        self::assertTrue($change['requires_confirmation']);
+        self::assertSame('not_authorized', $result['execution']);
+        self::assertSame($bytes, file_get_contents($this->root . '/.agent-loop/init.json'));
+    }
+
+    public function testAdvancedAnswersRespectOwnerRestrictions(): void
+    {
+        $this->writePhpProject();
+        foreach ([
+            ['git_actions.merge' => 'permitted'],
+            ['host_policy.publication' => 'host_managed'],
+            ['paths.state_root' => false],
+            ['interaction.control_plane.host' => 'example.com'],
+            ['validation.reuse.git_independent_commands' => ["make\ncheck"]],
+            ['recall.document_manifests' => ['../outside.json']],
+        ] as $patch) {
+            $file = $this->answersFile(['project.advanced' => ['action' => 'change', 'value' => $patch]]);
+            self::assertSame(1, $this->runWizard(['--answers=' . $file, '--format=json'])[0]);
+        }
+    }
+
+    public function testRuntimeChangesPreserveSiblingsAndUseContainerValidation(): void
+    {
+        $this->writePhpProject();
+        $wizard = new InitWizardCommand($this->root);
+        $id = 'runtime.container';
+        self::assertSame([], $wizard->inspect([$id => ['action' => 'recommended']])['changes']);
+        $current = ['service' => 'app', 'user' => 'www-data'];
+        $bytes = $this->writeConfig(['runtime' => ['container' => $current]]);
+        foreach (['keep', 'recommended', 'skip'] as $action) {
+            self::assertSame([], $wizard->inspect([$id => ['action' => $action]])['changes']);
+        }
+        $patch = ['workdir' => '/project', 'image' => 'example:1'];
+        $result = $wizard->inspect([$id => ['action' => 'change', 'value' => $patch]]);
+        $change = $result['changes'][0];
+        self::assertSame($current, $change['before']);
+        self::assertSame($current + $patch, $change['after']);
+        self::assertSame(['runtime' => ['container' => $patch]], $change['apply']['fragment']);
+        self::assertSame('manual_review', $change['apply']['status']);
+        self::assertTrue($change['requires_confirmation']);
+        self::assertSame('not_authorized', $result['execution']);
+        self::assertSame($bytes, file_get_contents($this->root . '/.agent-loop/init.json'));
+        $this->writeConfig(['runtime' => ['container' => ['service' => 'app', 'workdir' => 'relative']]]);
+        $partial = $wizard->inspect([$id => ['action' => 'keep']]);
+        self::assertSame([], $partial['changes']);
+        $question = array_column($partial['questions'], null, 'id')[$id];
+        self::assertSame('{"service":"app"}', $question['current']);
+        self::assertStringContainsString('absolute path', $question['diagnostic']);
+        self::assertSame(['service' => 'app', 'workdir' => '/src'], $wizard->inspect([$id => '{"workdir":"/src"}'])['changes'][0]['after']);
+        foreach (['[]', '{"workdir":"relative"}', '{"service":"ok","unknown":1}', '{"image":" "}', '{"user":"bad\nname"}'] as $invalid) {
+            try {
+                $wizard->inspect([$id => $invalid]);
+            } catch (\InvalidArgumentException $exception) {
+                self::assertStringContainsString($id, $exception->getMessage());
+
+                continue;
+            }
+            self::fail('Invalid runtime accepted.');
+        }
+    }
+
+    public function testAdvancedPoliciesPreserveInheritedAndExplicitChoices(): void
+    {
+        $this->writePhpProject();
+        $wizard = new InitWizardCommand($this->root);
+        $limit = 'workflow.future_work.max_follow_up_slices';
+        $context = 'contract.interview_context';
+        $tests = 'contract.focused_test_paths';
+        foreach (['recommended', 'keep', 'skip'] as $action) {
+            self::assertSame([], $wizard->inspect(array_fill_keys([$limit, $context, $tests], ['action' => $action]))['changes']);
+        }
+        $pin = $wizard->inspect([$limit => 1, $tests => []])['changes'];
+        self::assertSame([1, []], array_column($pin, 'after'));
+        $this->writeConfig(['workflow' => ['future_work' => ['max_follow_up_slices' => 3]], 'contract' => ['interview_context' => ['docs/rules.md'], 'focused_test_paths' => ['tests/*Test.php']]]);
+        self::assertSame([], $wizard->inspect(array_fill_keys([$limit, $context, $tests], ['action' => 'recommended']))['changes']);
+        $changes = $wizard->inspect([$limit => 10, $context => [], $tests => []])['changes'];
+        self::assertSame([3, ['docs/rules.md'], ['tests/*Test.php']], array_column($changes, 'before'));
+        self::assertSame(['workflow' => ['future_work' => ['max_follow_up_slices' => 10]]], $changes[0]['apply']['fragment']);
+        self::assertSame(['manual_review', 'manual_review', 'manual_review'], array_column(array_column($changes, 'apply'), 'status'));
+        $this->writeConfig(['contract' => ['interview_context' => ['docs', '../escape']]]);
+        $repair = $wizard->inspect([$context => ['docs']]);
+        self::assertSame('invalid_config', $repair['changes'][0]['before_source']);
+        self::assertSame(['docs', '../escape'], $repair['changes'][0]['before']);
+        foreach ([[$limit, 0], [$limit, 11], [$limit, '2'], [$context, ['docs', '../escape']], [$tests, ['../escape']], [$tests, ['**/*.php']]] as [$id, $answer]) {
+            try {
+                $wizard->inspect([$id => $answer]);
+            } catch (\InvalidArgumentException $exception) {
+                self::assertStringContainsString($id, $exception->getMessage());
+
+                continue;
+            }
+            self::fail('Accepted invalid ' . $id);
+        }
+    }
+
+    public function testWorkspaceAndValidationAreReviewOnly(): void
+    {
+        $this->writePhpProject();
+        $wizard = new InitWizardCommand($this->root);
+        $workspace = 'contract.workspace';
+        $validation = 'contract.validation';
+        self::assertSame([], $wizard->inspect(array_fill_keys([$workspace, $validation], ['action' => 'recommended']))['changes']);
+        self::assertSame('shared', $wizard->inspect([$workspace => 'shared'])['changes'][0]['after']);
+        $this->writeConfig(['contract' => ['workspace' => 'shared']]);
+        $this->git('init', '-q');
+        $this->git('add', '-A');
+        $this->git('-c', 'user.name=t', '-c', 'user.email=t@example.invalid', 'commit', '-qm', 'init');
+        $bytes = $this->writeConfig(['contract' => ['workspace' => 'isolated', 'validation' => ['checks' => ['npm test']]]]);
+        $question = array_column($wizard->inspect()['questions'], null, 'id')[$workspace];
+        self::assertSame(['isolated', 'shared'], [$question['current'], $question['committed']]);
+        self::assertSame([], $wizard->inspect(array_fill_keys([$workspace, $validation], ['action' => 'keep']))['changes']);
+        $patch = [
+            'prepare' => ['npm ci'],
+            'pre_review' => ['npm run focused'],
+            'remote_acceptance' => ['provider' => 'github_actions', 'workflow' => '.github/workflows/test.yml', 'events' => ['push'], 'covers' => ['npm test' => ['tests' => ['Run tests']]]],
+        ];
+        $result = $wizard->inspect([$workspace => 'shared', $validation => ['action' => 'change', 'value' => $patch]]);
+        self::assertSame(['manual_review', 'manual_review'], array_column(array_column($result['changes'], 'apply'), 'status'));
+        self::assertSame(['checks' => ['npm test']] + $patch, $result['changes'][1]['after']);
+        self::assertSame(['contract' => ['validation' => $patch]], $result['changes'][1]['apply']['fragment']);
+        self::assertSame($bytes, file_get_contents($this->root . '/.agent-loop/init.json'));
+        self::assertSame('not_authorized', $result['execution']);
+        foreach (['bad', '[]', '{"unknown":[]}', '{"prepare":["bad\ncommand"]}', '{"pre_review":[]}', '{"remote_acceptance":{}}'] as $invalid) {
+            try {
+                $wizard->inspect([$validation => $invalid]);
+                self::fail('Accepted ' . $invalid);
+            } catch (\InvalidArgumentException $exception) {
+                self::assertNotSame('', $exception->getMessage());
+            }
+        }
+    }
+
+    public function testPolicyChoicesPinDefaultsAndRespectStoredModes(): void
+    {
+        $this->writePhpProject();
+        $wizard = new InitWizardCommand($this->root);
+        $mode = 'workflow.future_work.mode';
+        $interview = 'contract.interview';
+        foreach (['recommended', 'keep', 'skip'] as $action) {
+            self::assertSame([], $wizard->inspect(array_fill_keys([$mode, $interview], ['action' => $action]))['changes']);
+        }
+        $changes = $wizard->inspect([$mode => 'focus', $interview => 'off'])['changes'];
+        self::assertSame(['workflow' => ['future_work' => ['mode' => 'focus']]], $changes[0]['apply']['fragment']);
+        self::assertSame(['contract' => ['interview' => 'off']], $changes[1]['apply']['fragment']);
+        $this->writeConfig(['workflow' => ['future_work' => ['mode' => ' DISCOVER ']], 'contract' => ['interview' => 'required']]);
+        self::assertSame([], $wizard->inspect([$mode => 'discover', $interview => 'required'])['changes']);
+        self::assertSame([], $wizard->inspect(array_fill_keys([$mode, $interview], ['action' => 'recommended']))['changes']);
+        $this->writeConfig(['workflow' => ['future_work' => ['mode' => 'bad']], 'contract' => ['interview' => 'bad']]);
+        $repair = $wizard->inspect(array_fill_keys([$mode, $interview], ['action' => 'recommended']));
+        self::assertArrayNotHasKey('invalid_value', array_column($repair['questions'], null, 'id')[$interview]);
+        self::assertSame(['focus', 'required'], array_column($repair['changes'], 'after'));
+        self::assertSame(['bad', 'bad'], array_column($repair['changes'], 'before'));
+        self::assertSame([], $repair['file_changes']);
+    }
+
+    public function testBlindspotToneDistinguishesInheritedPinnedAndInvalidValues(): void
+    {
+        $this->writePhpProject();
+        $wizard = new InitWizardCommand($this->root);
+        $id = 'prompting.blindspots.tone';
+        foreach (['keep', 'recommended', 'skip'] as $action) {
+            self::assertSame([], $wizard->inspect([$id => ['action' => $action]])['changes']);
+        }
+        $pin = $wizard->inspect([$id => 'measured'])['changes'][0];
+        self::assertSame(['status' => 'manual_review', 'fragment' => ['prompting' => ['blindspots' => ['tone' => 'measured']]]], $pin['apply']);
+        $this->writeConfig(['prompting' => ['blindspots' => ['tone' => 'direct']]]);
+        self::assertSame([], $wizard->inspect([$id => 'direct'])['changes']);
+        $this->writeConfig(['prompting' => ['blindspots' => ['tone' => 'unknown']]]);
+        $repair = $wizard->inspect([$id => 'unflinching'])['changes'][0];
+        self::assertSame('invalid_config', $repair['before_source']);
+        self::assertSame('unknown', $repair['before']);
+    }
+
     public function testInteractionOptionsExposeOwnerDefaultsChoicesAndPerKeyFragments(): void
     {
         $this->writePhpProject();
@@ -1136,7 +1376,7 @@ final class InitWizardCommandTest extends TestCase
     /** @return iterable<string, array{int}> */
     public static function legacyAnswerVersions(): iterable
     {
-        foreach ([1, 2, 3, 4, 5, 6] as $version) {
+        foreach ([1, 2, 3, 4, 5, 6, 7, 8, 9, 10] as $version) {
             yield 'version ' . $version => [$version];
         }
     }
@@ -1150,7 +1390,7 @@ final class InitWizardCommandTest extends TestCase
 
         self::assertSame(0, $exit, $stderr);
         $payload = json_decode($stdout, true, 512, JSON_THROW_ON_ERROR);
-        self::assertSame([7, ['prompting.language']], [$payload['version'], array_column($payload['changes'], 'id')]);
+        self::assertSame([12, ['prompting.language']], [$payload['version'], array_column($payload['changes'], 'id')]);
     }
 
     /**

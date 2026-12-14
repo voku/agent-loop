@@ -20,6 +20,59 @@ final readonly class HumanReviewDiff
     ) {
     }
 
+    /** @return \Generator<int, array{string, 'add'|'remove'|'context'}> */
+    public function lines(): \Generator
+    {
+        $inHunk = false;
+        $length = strlen($this->patch);
+        for ($offset = 0; $offset < $length; $offset = $end) {
+            $newline = strpos($this->patch, "\n", $offset);
+            $end = $newline === false ? $length : $newline + 1;
+            $line = substr($this->patch, $offset, $end - $offset);
+            if (str_starts_with($line, 'diff --git ')) {
+                $inHunk = false;
+            } elseif (str_starts_with($line, '@@ ')) {
+                $inHunk = true;
+            }
+            yield [$line, match ($inHunk ? $line[0] : '') {
+                '+' => 'add',
+                '-' => 'remove',
+                default => 'context',
+            }];
+        }
+    }
+
+    public function summary(): string
+    {
+        if (!$this->available) {
+            return $this->unavailableReason ?? 'Git diff unavailable.';
+        }
+        if ($this->patch === '') {
+            return 'No scoped Git diff.';
+        }
+
+        $added = 0;
+        $removed = 0;
+        foreach ($this->lines() as [, $kind]) {
+            if ($kind === 'add') {
+                ++$added;
+            } elseif ($kind === 'remove') {
+                ++$removed;
+            }
+        }
+        if ($added + $removed === 0) {
+            return 'Patch contains no added or removed text lines.';
+        }
+
+        $width = min(24, $added + $removed);
+        $plus = (int) round($width * $added / ($added + $removed));
+        if ($added > 0 && $removed > 0) {
+            $plus = max(1, min($width - 1, $plus));
+        }
+
+        return sprintf('Scoped lines: +%d -%d [%s%s]', $added, $removed, str_repeat('+', $plus), str_repeat('-', $width - $plus));
+    }
+
     public static function unavailable(?string $baseCommit, string $reason): self
     {
         return new self(false, $baseCommit, [], [], '', $reason);

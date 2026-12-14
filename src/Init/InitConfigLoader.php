@@ -37,11 +37,23 @@ use voku\AgentLoop\PathResolver;
  */
 final readonly class InitConfigLoader
 {
+    public const array BLINDSPOT_TONES = ['measured', 'direct', 'unflinching'];
+
     /** The longest host_policy.reason kept; longer reasons are cut with a marker. */
     private const int MAX_REASON_LENGTH = 300;
 
     /** The longest untrusted value echoed into a message; longer values are cut with a marker. */
     private const int MAX_UNTRUSTED_VALUE_LENGTH = 160;
+
+    public static function validFollowUpLimit(int $value): bool
+    {
+        return $value >= 1 && $value <= self::MAX_FOLLOW_UP_SLICES;
+    }
+
+    public static function futureWorkMode(string $value): ?FutureWorkMode
+    {
+        return FutureWorkMode::tryFrom(strtolower(trim($value)));
+    }
 
     /** Whether this warning says the whole config was unreadable, so every reader must ignore its values. */
     public static function isUnreadableWarning(string $warning): bool
@@ -123,7 +135,8 @@ final readonly class InitConfigLoader
     public const string PUBLICATION_PROJECTED = 'projected';
     public const string PUBLICATION_HOST_MANAGED = 'host_managed';
 
-    private const int MAX_FOLLOW_UP_SLICES = 10;
+    public const int DEFAULT_FOLLOW_UP_SLICES = 1;
+    public const int MAX_FOLLOW_UP_SLICES = 10;
 
     public function __construct(private string $rootPath)
     {
@@ -167,7 +180,7 @@ final readonly class InitConfigLoader
             'contract' => ['focused_test_paths' => [], 'validation' => ['prepare' => [], 'checks' => []]],
             'prompting' => [
                 'language' => 'en',
-                'blindspots' => ['tone' => 'measured'],
+                'blindspots' => ['tone' => self::BLINDSPOT_TONES[0]],
             ],
             'interaction' => [
                 'human_explanations' => HumanExplanationPolicy::ASK->value,
@@ -181,7 +194,7 @@ final readonly class InitConfigLoader
             'workflow' => [
                 'future_work' => [
                     'mode' => FutureWorkMode::FOCUS->value,
-                    'max_follow_up_slices' => 1,
+                    'max_follow_up_slices' => self::DEFAULT_FOLLOW_UP_SLICES,
                 ],
             ],
             'runtime' => ['container' => []],
@@ -370,7 +383,7 @@ final readonly class InitConfigLoader
                         $result['warnings'][] = '[WARN] setup config: prompting.blindspots must be an object';
                     } else {
                         $blindspots = $prompting['blindspots'];
-                        foreach (['tone' => ['measured', 'direct', 'unflinching']] as $key => $allowed) {
+                        foreach (['tone' => self::BLINDSPOT_TONES] as $key => $allowed) {
                             if (!property_exists($blindspotsShape, $key)) {
                                 continue;
                             }
@@ -466,7 +479,7 @@ final readonly class InitConfigLoader
                 if (array_key_exists('mode', $futureWork)) {
                     $configuredMode = $futureWork['mode'];
                     $mode = is_string($configuredMode)
-                        ? FutureWorkMode::tryFrom(strtolower(trim($configuredMode)))
+                        ? self::futureWorkMode($configuredMode)
                         : null;
                     if ($mode === null) {
                         $result['warnings'][] = '[WARN] setup config: workflow.future_work.mode must be focus, discover, or invest';
@@ -477,7 +490,7 @@ final readonly class InitConfigLoader
 
                 if (array_key_exists('max_follow_up_slices', $futureWork)) {
                     $maximum = $futureWork['max_follow_up_slices'];
-                    if (!is_int($maximum) || $maximum < 1 || $maximum > self::MAX_FOLLOW_UP_SLICES) {
+                    if (!is_int($maximum) || !self::validFollowUpLimit($maximum)) {
                         $result['warnings'][] = '[WARN] setup config: workflow.future_work.max_follow_up_slices must be an integer from 1 to ' . self::MAX_FOLLOW_UP_SLICES;
                     } else {
                         $result['workflow']['future_work']['max_follow_up_slices'] = $maximum;
@@ -508,7 +521,7 @@ final readonly class InitConfigLoader
         if ($hasRuntime && !$runtimeShape instanceof stdClass) {
             $result['warnings'][] = '[WARN] setup config: runtime must be an object';
         } elseif ($runtimeShape instanceof stdClass && is_array($runtime) && property_exists($runtimeShape, 'container')) {
-            $result['runtime']['container'] = $this->runtimeContainer(
+            $result['runtime']['container'] = self::runtimeContainer(
                 $runtimeShape->container,
                 $runtime['container'] ?? null,
                 $result['warnings'],
@@ -586,6 +599,18 @@ final readonly class InitConfigLoader
         return $actions;
     }
 
+    /** @return array<'service'|'image'|'workdir'|'user', non-empty-string> */
+    public static function runtimePatch(string $json): array
+    {
+        $warnings = [];
+        $patch = self::runtimeContainer(json_decode($json), json_decode($json, true), $warnings);
+        if ($warnings !== []) {
+            throw new \InvalidArgumentException(implode(' ', $warnings));
+        }
+
+        return $patch;
+    }
+
     /**
      * The container the project's tooling runs in. Declared once here so every
      * generated integration (Git hooks today) targets the same runtime instead of
@@ -595,7 +620,7 @@ final readonly class InitConfigLoader
      *
      * @return array<'service'|'image'|'workdir'|'user', non-empty-string>
      */
-    private function runtimeContainer(mixed $shape, mixed $container, array &$warnings): array
+    private static function runtimeContainer(mixed $shape, mixed $container, array &$warnings): array
     {
         if (!$shape instanceof stdClass || !is_array($container)) {
             $warnings[] = '[WARN] setup config: runtime.container must be an object';

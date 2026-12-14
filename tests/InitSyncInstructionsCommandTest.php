@@ -56,9 +56,23 @@ final class InitSyncInstructionsCommandTest extends TestCase
         }
         self::assertStringContainsString('genuine human-authority decision', $agents);
         self::assertStringContainsString('exact current decision subject', $agents);
+        // An open decision closes every message, so the developer (and a host's reply suggestion) sees what an
+        // answer would decide even when the message reports other work.
+        self::assertStringContainsString("While a decision stays open, end each message to the developer with its card's `question` in a final paragraph of its own, even when the message is about other work; while several are open, put the `question` of every open decision in that paragraph.", $agents);
         self::assertStringContainsString('Do not pre-build Map/Search', $agents);
         self::assertStringContainsString('map plan-capabilities', $agents);
         self::assertStringContainsString('edit refactor <plan>', $agents);
+        // A refactor the developer asked for directly runs through the same
+        // facade under a local label; only governed work carries the gate (#1709).
+        self::assertStringContainsString('In a governed task, `<id>` is its task id and its Contract gates the edit', $agents);
+        self::assertStringContainsString('`<id>` is a short local label and needs no card or Contract', $agents);
+        self::assertStringContainsString("Never move a governed task's work to a local label.", $agents);
+        self::assertStringContainsString('run `map refresh`, then `edit refactor verify --bundle=<path>` with the bundle path apply printed.', $agents);
+        // The bundle lives under the configured state root, so the router never rebuilds it from the task id (#1710).
+        self::assertStringNotContainsString('.agent-loop/edit/', $agents);
+        self::assertStringContainsString('never override a `blocked` or `review_required` plan', $agents);
+        // #1724: the one narrow publication a waiting remote acceptance allows, and nothing beyond it.
+        self::assertStringContainsString('While its `status` is `publish_candidate_only` (`remote_acceptance_publication`), you may do exactly one thing: commit exactly the candidate tree with the named base as its parent and push that commit fast-forward (no force) to the branch you are authorized to push; it grants no other commit, push, PR, merge, approval or repair.', $agents);
         self::assertStringContainsString('vendor/bin/agent-loop init status', $agents);
         self::assertStringContainsString('init sync-instructions', $agents);
         self::assertStringContainsString('voku/agent-learning', $agents);
@@ -67,6 +81,22 @@ final class InitSyncInstructionsCommandTest extends TestCase
         self::assertStringNotContainsString('agent-recall-compiler', $agents);
         self::assertFileDoesNotExist($this->root . '/CLAUDE.md');
         self::assertFileDoesNotExist($this->root . '/GEMINI.md');
+    }
+
+    public function testBothHostInstallsRoutePendingDecisionsToTheVisual(): void
+    {
+        foreach (['codex', 'claude'] as $host) {
+            ob_start();
+            $exit = (new InitInstallAssetsCommand($this->root))->run(['--agent=' . $host]);
+            $output = (string) ob_get_clean();
+            self::assertSame(0, $exit, $output);
+            foreach (['agent-loop-workflow', 'agent-loop-task-start'] as $skill) {
+                $path = $this->root . '/.' . $host . '/skills/' . $skill . '/SKILL.md';
+                self::assertStringContainsString('decision_visual.path', (string) file_get_contents($path));
+            }
+        }
+        self::assertStringContainsString('decision_visual.path', (string) file_get_contents($this->root . '/AGENTS.md'));
+        self::assertStringContainsString('@AGENTS.md', (string) file_get_contents($this->root . '/CLAUDE.md'));
     }
 
     public function testInstallAssetsAlsoCreatesTheAlwaysOnRouter(): void
@@ -81,6 +111,10 @@ final class InitSyncInstructionsCommandTest extends TestCase
         self::assertStringContainsString('agent-loop workflow router', $router);
         self::assertStringContainsString('agent-loop enter <task-id>', $router);
         self::assertStringContainsString('agent-loop finish <task-id>', $router);
+        self::assertStringContainsString('Before presenting a `decision_required` choice', $router);
+        self::assertStringContainsString('read the installed `agent-loop-workflow` skill', $router);
+        self::assertStringContainsString('interaction.human_explanations', $router);
+        self::assertStringContainsString('When a complete `finish` reports `isolated_workspace`, its reviewed change is still uncommitted in that Run worktree: perform its `host_work` (integrate the change, then remove the worktree).', $router);
         self::assertStringContainsString('[OK] sync instructions: updated AGENTS.md.', $output);
     }
 

@@ -2,26 +2,28 @@
 
 Status: current clean-consumer compatibility evidence  
 Recorded: 2026-08-06  
-Updated: 2026-09-20 (`dev-main` adopts agent-map 0.17 Search maintenance ownership)
+Updated: 2026-12-13 (the current declared boundary links to `composer.json` instead of copying it, #1764)
 
 ## Purpose
 
 Composer constraints describe which versions may resolve. They do not prove that
 a concrete installed package set works together through the complete lifecycle.
 
-This document records the current declared boundary and one exact exercised
-release set. The machine-readable clean-consumer gate is authoritative for that
-run; this page is its human projection.
+This document records exercised release sets. The machine-readable
+clean-consumer gate is authoritative for each run; this page is its human
+projection. The current declared boundary is `composer.json` itself, which this
+page links to instead of copying.
 
 ## Portable engineering skills consumer
 
 `voku/agent-loop` now requires `voku/agent-skills` and projects the skills its
 guidance references by default (`FirstPartyPackageCatalog::AGENT_SKILLS_EXPORTS`,
 #1423). The rest of the catalog is opt-in through the setup wizard (`init.json`
-`agent_skills`). The release-set dogfood now requires and expects `v0.3.0`
-(`ce6e991d01ca74f21aeffbb16748a10a4018da93`), which adds `simulated-user-testing`
-(#1511); the paragraph below is the earlier
-`v0.1.0` evidence for the optional setup.
+`agent_skills`). The clean consumer requests the exact stable skills version in
+[Loop's lockfile](../../composer.lock) from Packagist. The gate checks the
+independently resolved commit against that lock and rejects path packages.
+Other consumer dependencies still resolve through Composer. The evidence
+below predates required skills.
 
 The installed release-set dogfood now resolves optional `voku/agent-skills`
 through Packagist as a real stable package. The consumer configures
@@ -35,23 +37,14 @@ consumption, behavioral compliance, or engineering benefit.
 
 ## Current declared boundary
 
-`agent-loop` `dev-main` (`0.21.x-dev`) declares:
+The `voku/agent-*` constraints that `dev-main` declares are the `require` entries
+of [`composer.json`](../../composer.json), and its branch alias is
+`extra.branch-alias.dev-main` there. They are not copied into this page, so a
+dependency bump does not change it.
 
-```json
-{
-  "voku/agent-edit": "^0.8.3",
-  "voku/agent-kanban": "^0.5.5",
-  "voku/agent-learning": "^0.23.4 || ^0.24.0 || ^0.25.0",
-  "voku/agent-map": "^0.26.5",
-  "voku/agent-recall-compiler": "^0.29.25",
-  "voku/agent-session": "^0.7.4",
-  "voku/agent-skills": "^0.3.0"
-}
-```
-
-The last pinned released-set evidence below remains historical until the changed
-`dev-main` boundary completes its clean-consumer gates and is released. Do not
-rewrite old evidence merely because the development constraint moved.
+Constraints describe which versions may resolve, not a tested set. The
+exercised release sets below are historical evidence: do not rewrite them
+because the development constraint moved.
 
 ## 0.19.0 exercised release set
 
@@ -187,7 +180,6 @@ projection until a replacement run is accepted.
 
 Update this page when:
 
-- `agent-loop` changes a first-party dependency constraint;
 - an owning package changes an integration artifact or capability schema;
 - the release-set gate establishes replacement pinned evidence worth projecting;
 - a previously supported combination fails for a non-fixture reason;

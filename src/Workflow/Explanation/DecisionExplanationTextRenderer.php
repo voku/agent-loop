@@ -28,7 +28,7 @@ final class DecisionExplanationTextRenderer
     {
     }
 
-    public function render(string $taskId, DecisionExplanation $explanation, DecisionBinding $binding, int $width = 80): string
+    public function render(string $taskId, DecisionExplanation $explanation, DecisionBinding $binding, int $width = 80, bool $snapshot = false): string
     {
         $width = max(40, min(200, $width));
         $w = ExplanationWording::for($explanation);
@@ -41,7 +41,7 @@ final class DecisionExplanationTextRenderer
         array_push($out, ...$this->authority($w, $binding, $width));
         $out[] = '';
 
-        array_push($out, ...$this->rule($w->text('explanation.label'), $width));
+        array_push($out, ...$this->rule($w->text($snapshot ? 'snapshot.label' : 'explanation.label'), $width));
         if ($binding->status === DecisionBinding::STALE) {
             array_push($out, ...TerminalText::wrap('[' . $w->text('stale.title') . ']', $width));
         }

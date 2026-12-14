@@ -125,8 +125,11 @@ Recall owns the recipe semantics. Do not restate RED/GREEN/REFACTOR here; the se
 
 ## After PLAN
 
+When the PLAN output carries `learning_precedents` (in text: "Learning precedent"), weigh them before you return to `enter`: each entry of `learning_precedents.precedents[]` is a LearningNote whose earlier case matched this candidate's files or tags. When its `status` is `blocked` or `unavailable`, the list is empty: relay its `message` with the approval request instead. Read each note's guidance and root cause, then check against the current repository whether that root cause applies to this change, for example whether a file the guidance couples with yours exists and would have to change. Revise the candidate with `workflow plan --supersede` (`--add-scope`) only where that evidence justifies it, and leave the scope as it is when the precedent does not apply. This needs no human and is no acknowledgement step: nothing is recorded per note, and an unrelated precedent costs one look. After a `--supersede`, a note already weighed for this candidate needs no second look; weigh only the new ones.
+
 Return to:
 ```bash
 vendor/bin/agent-loop enter <task-id> --format=json
 ```
+For `decision_required`, follow the decision presentation guidance in `agent-loop-workflow`. When `decision_visual.status` is `ready`, include the accessible `decision_visual.path` link with the question and choices. Fall back to the inline card if the host cannot share the file.
 Obey the canonical next step from `next_action`. Lower-level tools (`map`, `session`, `recall`) are diagnostics/recovery tools, not mandatory startup choreography.

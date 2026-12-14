@@ -848,14 +848,14 @@ final class TaskContractStore
         }
     }
 
-    public function approve(string $taskId, string $by, int $expectedRevision, ?string $expectedHead = null, ?string $recordedBy = null): TaskContract
+    public function approve(string $taskId, string $by, int $expectedRevision, ?string $expectedHead = null, ?string $recordedBy = null, ?string $explanation = null): TaskContract
     {
         $recordedBy = WorkflowActorAttribution::recorder($recordedBy);
         if (str_starts_with(trim($by), 'standing:')) {
             throw new RuntimeException('The standing: actor prefix is reserved and cannot approve a Task Contract.');
         }
 
-        return $this->withMutationLock($taskId, function () use ($taskId, $by, $expectedRevision, $expectedHead, $recordedBy): TaskContract {
+        return $this->withMutationLock($taskId, function () use ($taskId, $by, $expectedRevision, $expectedHead, $recordedBy, $explanation): TaskContract {
             $this->assertExpectedHead($expectedHead);
             $contract = $this->load($taskId);
             if ($expectedRevision !== $contract->revision) {
@@ -919,11 +919,28 @@ final class TaskContractStore
                 recordedBy: $recordedBy,
                 preReviewValidation: $contract->preReviewValidation,
                 surfaces: $contract->surfaces,
+                explanationDigest: $this->verifiedExplanation($taskId, $explanation)->digest,
             );
             $this->write($approved);
 
             return $approved;
         });
+    }
+
+    /** Optional context only. A stale, missing or unreadable version grants no authority. */
+    private function verifiedExplanation(string $taskId, ?string $digest): Explanation\ExplanationReference
+    {
+        if ($digest === null) {
+            return Explanation\ExplanationReference::unverified();
+        }
+        try {
+            $surface = Explanation\DecisionExplanationSurface::forTask($this->rootPath, $taskId, $digest);
+        } catch (\Throwable) {
+            return Explanation\ExplanationReference::unavailable();
+        }
+
+        return $surface?->binding->isCurrent() === true && ($surface->binding->declared['type'] ?? null) === 'contract_approval'
+            ? Explanation\ExplanationReference::archived($digest) : Explanation\ExplanationReference::unverified();
     }
 
     public function reject(
@@ -934,6 +951,7 @@ final class TaskContractStore
         ?string $expectedHead = null,
         string $kind = TaskContract::REJECTION,
         ?string $recordedBy = null,
+        ?string $explanation = null,
     ): TaskContract {
         $recordedBy = WorkflowActorAttribution::recorder($recordedBy);
         if (!in_array($kind, TaskContract::REJECTION_KINDS, true)) {
@@ -945,7 +963,7 @@ final class TaskContractStore
             throw new RuntimeException('Contract rejection requires a named human actor and a reason of at most 4000 bytes.');
         }
 
-        return $this->withMutationLock($taskId, function () use ($taskId, $by, $expectedRevision, $reason, $expectedHead, $kind, $recordedBy): TaskContract {
+        return $this->withMutationLock($taskId, function () use ($taskId, $by, $expectedRevision, $reason, $expectedHead, $kind, $recordedBy, $explanation): TaskContract {
             $this->assertExpectedHead($expectedHead);
             $contract = $this->load($taskId);
             if ($contract->revision !== $expectedRevision || $contract->status !== TaskContract::CANDIDATE) {
@@ -984,6 +1002,7 @@ final class TaskContractStore
                 $recordedBy,
                 preReviewValidation: $contract->preReviewValidation,
                 surfaces: $contract->surfaces,
+                explanationDigest: $this->verifiedExplanation($taskId, $explanation)->digest,
             );
             $this->write($rejected);
 
@@ -1090,6 +1109,7 @@ final class TaskContractStore
                 retiredAt: $now,
                 retirementReason: $reason,
                 retirementRecordedBy: $recordedBy,
+                explanationDigest: $contract->explanationDigest,
                 preReviewValidation: $contract->preReviewValidation,
                 surfaces: $contract->surfaces,
             );
@@ -1140,6 +1160,24 @@ final class TaskContractStore
         }
 
         return $this->decode($contents, $path, $taskId);
+    }
+
+    /**
+     * The ids of every task that has a current Contract, sorted. Callers that need the Contracts themselves read each
+     * with find(), so a damaged artifact surfaces as that call's error instead of being skipped here.
+     *
+     * @return list<string>
+     */
+    public function taskIds(): array
+    {
+        $paths = glob((new ProjectLayout($this->rootPath))->contractsRoot() . '/*/contract.json');
+        if ($paths === false) {
+            return [];
+        }
+        $ids = array_map(static fn (string $path): string => basename(dirname($path)), $paths);
+        sort($ids);
+
+        return $ids;
     }
 
     public function load(string $taskId): TaskContract
@@ -1240,6 +1278,7 @@ final class TaskContractStore
             $contract->scopeExtension,
             preReviewValidation: $contract->preReviewValidation,
             surfaces: $contract->surfaces,
+            explanationDigest: $contract->explanationDigest,
         );
         $this->atomicWrite($superseded->path, CanonicalJson::pretty($superseded->toArray()));
     }
@@ -1729,6 +1768,7 @@ final class TaskContractStore
             $retirementRecordedBy,
             $preReviewValidation,
             $surfaces,
+            is_string($data['explanation_digest'] ?? null) && preg_match('/\Asha256:[a-f0-9]{64}\z/', $data['explanation_digest']) === 1 ? $data['explanation_digest'] : null,
         );
     }
 

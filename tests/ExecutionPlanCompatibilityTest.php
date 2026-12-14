@@ -169,6 +169,57 @@ final class ExecutionPlanCompatibilityTest extends TestCase
         (new ExecutionPlanStore($this->root))->load('TEST-1518');
     }
 
+    /** #1724: a 0.21.35 plan that holds a remote acceptance copy in its validation policy still loads with its bytes and digest. */
+    public function testALegacyRemoteAcceptanceCopyStillLoadsUnchanged(): void
+    {
+        $remote = ['provider' => 'github_actions', 'workflow' => '.github/workflows/ci.yml', 'events' => ['pull_request', 'push'], 'covers' => ['composer install' => ['tests' => ['Install']], 'composer ci' => ['tests' => ['Run CI'], 'lint' => ['PHPStan', 'CS']]]];
+        $profile = ExecutionProfile::firstParty(ExecutionProfileName::STANDARD);
+        $without = $this->resolve($profile, self::POLICY);
+        $with = $this->resolve($profile, self::POLICY + ['remote_acceptance' => $remote]);
+
+        self::assertSame(self::POLICY, $without->toArray()['validation_policy'], 'a plan without it keeps its payload');
+        self::assertNotSame($without->digest(), $with->digest());
+        self::assertEquals($without->stages, $with->stages, 'the coverage changes no stage');
+
+        $store = new ExecutionPlanStore($this->root);
+        mkdir(dirname($store->path('TEST-1518')), 0o775, true);
+        $bytes = CanonicalJson::pretty($with->toArray());
+        file_put_contents($store->path('TEST-1518'), $bytes);
+        $loaded = $store->load('TEST-1518');
+        self::assertSame($with->digest(), $loaded->digest());
+        self::assertSame($bytes, CanonicalJson::pretty($loaded->toArray()), 'the legacy copy keeps the bytes it was written with');
+    }
+
+    /** @return iterable<string, array{mixed, string}> */
+    public static function malformedRemoteAcceptance(): iterable
+    {
+        $valid = ['provider' => 'github_actions', 'workflow' => '.github/workflows/ci.yml', 'events' => ['pull_request'], 'covers' => ['composer install' => ['tests' => ['Install']], 'composer ci' => ['tests' => ['Run CI']]]];
+        yield 'not an object' => ['github_actions', 'must be an object'];
+        yield 'unknown key' => [$valid + ['jobs' => []], 'exactly provider, workflow, events and covers'];
+        yield 'other provider' => [['provider' => 'gitlab'] + $valid, 'provider must be github_actions'];
+        yield 'workflow outside .github/workflows' => [['workflow' => 'ci.yml'] + $valid, 'workflow must name'];
+        yield 'no events' => [['events' => []] + $valid, 'events must be'];
+        yield 'covers a command not in the acceptance list' => [['covers' => ['composer ci' => ['tests' => ['Run CI']]]] + $valid, 'covers must name exactly the acceptance commands'];
+        yield 'a job without steps' => [['covers' => ['composer install' => ['tests' => []], 'composer ci' => ['tests' => ['Run CI']]]] + $valid, 'covers.composer install.tests must be'];
+        yield 'duplicate step' => [['covers' => ['composer install' => ['tests' => ['Install', 'Install']], 'composer ci' => ['tests' => ['Run CI']]]] + $valid, 'distinct'];
+    }
+
+    #[DataProvider('malformedRemoteAcceptance')]
+    public function testMalformedRemoteAcceptanceIsRefused(mixed $remote, string $expected): void
+    {
+        $payload = $this->resolve(ExecutionProfile::firstParty(ExecutionProfileName::STANDARD), self::POLICY)->toArray();
+        $payload['validation_policy'] = self::POLICY + ['remote_acceptance' => $remote];
+        $this->persistWithRecomputedDigest($payload);
+
+        try {
+            (new ExecutionPlanStore($this->root))->load('TEST-1518');
+            self::fail('a malformed remote acceptance coverage is refused');
+        } catch (RuntimeException $refused) {
+            self::assertStringStartsWith('Execution plan validation_policy.remote_acceptance ', $refused->getMessage());
+            self::assertStringContainsString($expected, $refused->getMessage());
+        }
+    }
+
     public function testFailedVerifyRouteWithoutValidationPolicyIsRefused(): void
     {
         $payload = $this->resolve(ExecutionProfile::firstParty(ExecutionProfileName::STANDARD), self::POLICY)->toArray();
@@ -192,7 +243,7 @@ final class ExecutionPlanCompatibilityTest extends TestCase
     }
 
     /**
-     * @param array{pre_review: non-empty-list<string>, acceptance: non-empty-list<string>}|null $policy
+     * @param array{pre_review: non-empty-list<string>, acceptance: non-empty-list<string>, remote_acceptance?: array{provider: string, workflow: string, events: non-empty-list<string>, covers: non-empty-array<string, non-empty-array<string, non-empty-list<string>>>}}|null $policy
      * @param non-empty-list<string>|null $reviewers
      * @param non-empty-list<string>|null $requiredReviewers
      */

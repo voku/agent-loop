@@ -10,6 +10,7 @@ use Throwable;
 use voku\AgentLearning\LearningRepositoryValidator;
 use voku\AgentLearning\OutcomeRepository;
 use voku\AgentLearning\RunLearningDecisionStore;
+use voku\AgentLoop\Presentation\TerminalText;
 use voku\AgentLoop\ProjectLayout;
 use voku\AgentLoop\RecallOutputRoot;
 use voku\AgentLoop\Run\GovernedRunStore;
@@ -48,6 +49,20 @@ final readonly class WorkflowReportCommand
                 return 0;
             }
 
+            if ($options['format'] === 'html') {
+                $history = null;
+                if ($report['contract']['revision'] !== null) {
+                    try {
+                        $history = (new DecisionHistory($this->rootPath))->revisions($taskId->value);
+                    } catch (Throwable) {
+                        // A damaged archive must not hide the report's current owner records.
+                    }
+                }
+                echo WorkflowReportHtmlRenderer::render($report, $history, WorkflowPresentationLanguage::resolve($this->rootPath)->catalog());
+
+                return 0;
+            }
+
             $this->printText($report);
 
             return 0;
@@ -64,7 +79,7 @@ final readonly class WorkflowReportCommand
 
     /**
      * @param list<string> $tokens
-     * @return array{format: 'text'|'json', changedFiles: list<string>}
+     * @return array{format: 'text'|'json'|'html', changedFiles: list<string>}
      */
     private function parse(array $tokens): array
     {
@@ -91,11 +106,11 @@ final readonly class WorkflowReportCommand
             };
         }
 
-        if (!in_array($format, ['text', 'json'], true)) {
-            throw new InvalidArgumentException('--format must be text or json.');
+        if (!in_array($format, ['text', 'json', 'html'], true)) {
+            throw new InvalidArgumentException('--format must be text, json or html.');
         }
 
-        /** @var 'text'|'json' $format */
+        /** @var 'text'|'json'|'html' $format */
         return [
             'format' => $format,
             'changedFiles' => array_values(array_unique($changedFiles)),
@@ -113,6 +128,19 @@ final readonly class WorkflowReportCommand
         $session = $this->reportSession($sessions, $activeSessions);
         $contract = (new TaskContractStore($this->rootPath))->find($taskId);
 
+        $verificationError = null;
+        try {
+            $remote = $contract === null ? [] : (new RemoteVerificationReport($this->rootPath))->rows($contract);
+        } catch (RuntimeException | InvalidArgumentException $exception) {
+            // Preserve the rest of the report. Never forward paths or raw evidence from the exception.
+            $remote = null;
+            $verificationError = match (explode(':', $exception->getMessage(), 2)[0]) {
+                'MISSING_EVIDENCE' => 'missing',
+                'EVIDENCE_MISMATCH', 'STALE_EVIDENCE' => 'inconsistent',
+                default => 'unreadable',
+            };
+        }
+
         return [
             'schema_version' => '2.0',
             'task_id' => $taskId,
@@ -127,6 +155,8 @@ final readonly class WorkflowReportCommand
             'contract' => $this->contractReport($contract),
             'scope' => $this->scopeReport($contract, $changedFiles),
             'validation' => $this->validationReport($taskId, $contract, $session['session']),
+            'remote_verification' => $remote,
+            'remote_verification_error' => $verificationError,
             'verification' => $this->verificationReport($taskId),
             'recall' => $this->recallReport($taskId),
             'review' => $this->reviewReport($taskId),
@@ -225,7 +255,7 @@ final readonly class WorkflowReportCommand
     }
 
     /**
-     * @return list<array{command: string, contract_revision: int, status: 'passed'|'failed'|'stale'|'missing', exit_code: int|null, duration_ms: int|null, executed_at: string|null, source: 'session'|'verification_receipt', reused: bool}>
+     * @return list<array{command: string, contract_revision: int, status: 'passed'|'failed'|'stale'|'missing', exit_code: int|null, duration_ms: int|null, executed_at: string|null, source: 'session'|'verification_receipt', reused: bool, note: string|null}>
      */
     private function validationReport(string $taskId, ?TaskContract $contract, ?Session $session): array
     {
@@ -256,6 +286,8 @@ final readonly class WorkflowReportCommand
                     'executed_at' => $latest->executedAt,
                     'source' => 'session',
                     'reused' => WorkflowValidationRunner::isReused($latest->recordedBy),
+                    // What agent-loop recorded with the pass; a reused one names the run it came from (#1724).
+                    'note' => $latest->note,
                 ];
                 continue;
             }
@@ -280,6 +312,7 @@ final readonly class WorkflowReportCommand
                     'executed_at' => $receiptObligation['executed_at'],
                     'source' => 'verification_receipt',
                     'reused' => WorkflowValidationRunner::isReused($receiptObligation['recorded_by']),
+                    'note' => null,
                 ];
                 continue;
             }
@@ -293,6 +326,7 @@ final readonly class WorkflowReportCommand
                 'executed_at' => null,
                 'source' => 'session',
                 'reused' => false,
+                'note' => null,
             ];
         }
 
@@ -536,11 +570,19 @@ final readonly class WorkflowReportCommand
                 // A reused pass was executed earlier in the pipeline, not by finish; its time is when finish recorded it.
                 echo $validation['reused']
                     ? ' (exit ' . $validation['exit_code'] . ', reused, not executed; recorded ' . $validation['executed_at'] . ')'
+                        . ($validation['note'] === null ? '' : "\n    " . $validation['note'])
                     : ' (exit ' . $validation['exit_code'] . ', executed ' . $validation['executed_at'] . ')';
             }
             echo "\n";
         }
 
+        if ($report['remote_verification'] === null) {
+            echo 'Verify evidence unavailable (' . $report['remote_verification_error'] . ").\n";
+        }
+        foreach ($report['remote_verification'] ?? [] as $row) {
+            echo TerminalText::line('Verify · ' . $row['command'] . ' · ' . $row['url'] . ' · '
+                . ($row['coverage'] === 'declared' ? 'Observed mapped steps. No human attested.' : 'Attested by ' . $row['attested_by'])) . "\n";
+        }
         $verification = $report['verification'];
         echo 'Verification receipt: ' . $verification['status'] . "\n";
         $recall = $report['recall'];

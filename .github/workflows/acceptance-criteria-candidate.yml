@@ -21,19 +21,38 @@ jobs:
           fetch-depth: 0
           persist-credentials: false
 
+      - name: Resolve minimum agent-recall-compiler release from composer.json
+        id: recall-release
+        shell: bash
+        run: |
+          set -euo pipefail
+          constraint="$(jq -er '.require["voku/agent-recall-compiler"]' composer.json)"
+          if [[ ! "${constraint}" =~ ^\^([0-9]+\.[0-9]+\.[0-9]+)$ ]]; then
+            echo "composer.json requires voku/agent-recall-compiler \"${constraint}\"; expected ^X.Y.Z." >&2
+            exit 1
+          fi
+          echo "version=${BASH_REMATCH[1]}" >> "${GITHUB_OUTPUT}"
+
       - name: Checkout minimum agent-recall-compiler release
         uses: actions/checkout@v7
         with:
           repository: voku/agent-recall-compiler
-          ref: 0.29.25
+          ref: ${{ steps.recall-release.outputs.version }}
           path: build/candidate-agent-recall-compiler
           persist-credentials: false
 
       - name: Prove exact released Recall revision
         shell: bash
+        env:
+          RECALL_VERSION: ${{ steps.recall-release.outputs.version }}
         run: |
           set -euo pipefail
-          test "$(git -C build/candidate-agent-recall-compiler rev-parse 'HEAD^{commit}')" = "dc63dded2ffec25c5d5f0dd3d431fd79e2ac9b5d"
+          recall=build/candidate-agent-recall-compiler
+          # The release marker on Recall's main records the commit its tag was created from.
+          git -C "${recall}" fetch --quiet --depth=1 origin main
+          marker="$(git -C "${recall}" show "FETCH_HEAD:.release/${RECALL_VERSION}.json")"
+          expected="$(jq -er --arg version "${RECALL_VERSION}" 'select(.version == $version) | .target_sha' <<< "${marker}")"
+          test "$(git -C "${recall}" rev-parse 'HEAD^{commit}')" = "${expected}"
 
       - uses: shivammathur/setup-php@v2
         with:

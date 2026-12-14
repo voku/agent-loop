@@ -46,14 +46,25 @@ final readonly class WorkflowExplainCommand
                 return 0;
             }
 
-            $source = $this->readSource($options['from'] ?? '');
+            $pending = $options['card'] ? DecisionBinding::pendingDecision($this->rootPath, $taskId) : null;
+            $source = $options['card']
+                ? DecisionCardSnapshot::document($taskId, $pending)
+                : $this->readSource($options['from'] ?? '');
             try {
                 $explanation = DecisionExplanation::fromJson($source);
             } catch (DecisionExplanationInvalid $invalid) {
                 return $this->invalid($invalid, $options['format']);
             }
             DecisionExplanationStore::assertForTask($explanation, $taskId);
-            $binding = DecisionBinding::resolve($explanation->decision, DecisionBinding::pendingDecision($this->rootPath, $taskId));
+            $binding = DecisionBinding::resolve($explanation->decision, $pending ?? DecisionBinding::pendingDecision($this->rootPath, $taskId));
+            $reference = ExplanationReference::unverified();
+            if ($binding->isCurrent()) {
+                $reference = (new DecisionExplanationStore($this->rootPath))->archive($taskId, $explanation);
+                $binding = $binding->withReference($reference->digest);
+                if ($reference->digest === null && $options['format'] !== 'json') {
+                    echo "[WARN] Explanation archive unavailable. The decision remains available.\n";
+                }
+            }
             $saved = null;
             if ($options['save']) {
                 $saved = RecallOutputRoot::relativeTo($this->rootPath, (new DecisionExplanationStore($this->rootPath))->save($taskId, $source));
@@ -64,8 +75,8 @@ final readonly class WorkflowExplainCommand
 
             return match ($options['format']) {
                 'text' => $this->text($taskId, $explanation, $binding, $options),
-                'json' => $this->json($taskId, $explanation, $binding, $saved),
-                default => $this->html($taskId, $explanation, $binding),
+                'json' => $this->json($taskId, $explanation, $binding, $saved, $reference),
+                default => $this->html($taskId, $explanation, $binding, $options['card']),
             };
         } catch (Throwable $exception) {
             // Messages can quote untrusted input: strip control, escape and bidi characters before they reach the terminal.
@@ -118,42 +129,36 @@ final readonly class WorkflowExplainCommand
         ];
     }
 
-    /** @param array{width: int|null, diagrams: string} $options */
+    /** @param array{width: int|null, diagrams: string, card: bool} $options */
     private function text(string $taskId, DecisionExplanation $explanation, DecisionBinding $binding, array $options): int
     {
         $columns = getenv('COLUMNS');
         $fromEnvironment = is_string($columns) ? filter_var($columns, FILTER_VALIDATE_INT) : false;
         $width = $options['width'] ?? ($fromEnvironment === false ? 80 : $fromEnvironment);
         $drawer = $options['diagrams'] === 'text' ? null : $this->drawer;
-        echo (new DecisionExplanationTextRenderer($drawer))->render($taskId, $explanation, $binding, $width);
+        echo (new DecisionExplanationTextRenderer($drawer))->render($taskId, $explanation, $binding, $width, $options['card']);
 
         return 0;
     }
 
-    private function html(string $taskId, DecisionExplanation $explanation, DecisionBinding $binding): int
+    private function html(string $taskId, DecisionExplanation $explanation, DecisionBinding $binding, bool $snapshot): int
     {
-        $generatedAt = gmdate('Y-m-d\TH:i:s\Z');
-        $html = DecisionExplanationHtmlRenderer::fromPackageResources()->render($taskId, $explanation, $binding, $generatedAt);
-        $path = (new ProjectLayout($this->rootPath))->stateRoot() . '/explanations/' . $taskId . '/' . substr(hash('sha256', $html), 0, 12) . '.html';
-        $directory = dirname($path);
-        if (!is_dir($directory) && !mkdir($directory, 0o775, true) && !is_dir($directory)) {
-            throw new RuntimeException('Unable to create the explanation directory: ' . $directory);
-        }
-        if (file_put_contents($path, $html) === false) {
-            throw new RuntimeException('Unable to write the explanation: ' . $path);
-        }
+        $generatedAt = $snapshot ? null : gmdate('Y-m-d\TH:i:s\Z');
+        $html = DecisionExplanationHtmlRenderer::fromPackageResources()->render($taskId, $explanation, $binding, $generatedAt, $snapshot);
+        $path = (new DecisionExplanationStore($this->rootPath))->writePage($taskId, $html);
 
         $marker = $binding->isCurrent() ? '[OK]' : '[WARN]';
         echo $marker . ' workflow explain: ' . $binding->status . ' - ' . $binding->reason . "\n";
         echo '[OK] workflow explain: wrote ' . RecallOutputRoot::relativeTo($this->rootPath, $path) . "\n";
         $absolute = realpath($path);
         echo '      open: file://' . str_replace(' ', '%20', $absolute === false ? $path : $absolute) . "\n";
+        echo '      This file:// link is local to the machine running agent-loop. From another environment (a container, Windows with WSL) open the relative path above in your own checkout.' . "\n";
         echo '      The page is presentation only; decide through the commands it shows from agent-loop.' . "\n";
 
         return 0;
     }
 
-    private function json(string $taskId, DecisionExplanation $explanation, DecisionBinding $binding, ?string $saved): int
+    private function json(string $taskId, DecisionExplanation $explanation, DecisionBinding $binding, ?string $saved, ExplanationReference $reference): int
     {
         // "block" indexes explanation.blocks as emitted below, which leaves out a withheld preference.
         $diagrams = [];
@@ -178,6 +183,8 @@ final readonly class WorkflowExplainCommand
             'warning' => strtoupper($binding->status) . ': do not decide based on this explanation. ' . $binding->reason . ' Its preference is withheld; run "agent-loop enter ' . $taskId . '" for the current decision.',
         ]) + [
             'explanation_digest' => $explanation->digest(),
+            'reference_status' => $reference->status,
+            'choices' => $binding->pending['card']['choices'] ?? [],
             'explanation' => $explanation->toArray($binding->isCurrent()),
             'preference_withheld' => !$binding->isCurrent() && $explanation->preference() !== null,
             'diagrams' => $diagrams,
@@ -226,11 +233,11 @@ final readonly class WorkflowExplainCommand
 
     /**
      * @param list<string> $args
-     * @return array{task: string, template: bool, from: string|null, save: bool, format: string, width: int|null, diagrams: string}
+     * @return array{task: string, template: bool, card: bool, from: string|null, save: bool, format: string, width: int|null, diagrams: string}
      */
     private function parse(array $args): array
     {
-        $options = ['task' => '', 'template' => false, 'from' => null, 'save' => false, 'format' => 'html', 'width' => null, 'diagrams' => 'auto'];
+        $options = ['task' => '', 'template' => false, 'card' => false, 'from' => null, 'save' => false, 'format' => 'html', 'width' => null, 'diagrams' => 'auto'];
         $formatGiven = false;
         for ($i = 0; $i < count($args); $i++) {
             $arg = $args[$i];
@@ -250,6 +257,12 @@ final readonly class WorkflowExplainCommand
                 return $args[$i];
             };
             switch ($arg) {
+                case '--card':
+                    if ($value !== null) {
+                        throw new RuntimeException('--card takes no value.');
+                    }
+                    $options['card'] = true;
+                    break;
                 case '--template':
                     $options['template'] = true;
                     break;
@@ -278,7 +291,7 @@ final readonly class WorkflowExplainCommand
                     break;
                 default:
                     if (str_starts_with($arg, '-') || $options['task'] !== '') {
-                        throw new RuntimeException('Unknown argument ' . $arg . '. Usage: agent-loop workflow explain <task-id> --template | --from <file|-> [--save] [--format html|text|json] [--width N] [--diagrams auto|text]');
+                        throw new RuntimeException('Unknown argument ' . $arg . '. Usage: agent-loop workflow explain <task-id> --card | --template | --from <file|-> [--save] [--format html|text|json] [--width N] [--diagrams auto|text]');
                     }
                     $options['task'] = $arg;
             }
@@ -286,8 +299,11 @@ final readonly class WorkflowExplainCommand
         if (!in_array($options['format'], self::FORMATS, true)) {
             throw new RuntimeException('--format must be html, text or json.');
         }
-        if ($options['template'] === ($options['from'] !== null)) {
-            throw new RuntimeException('Give either --template (print a document to fill in) or --from <file|-> (present a filled-in document).');
+        if ($options['card'] && $options['save']) {
+            throw new RuntimeException('--card cannot replace a saved explanation.');
+        }
+        if (count(array_filter([$options['template'], $options['card'], $options['from'] !== null])) !== 1) {
+            throw new RuntimeException('Choose one of --card, --template (print a document to fill in) or --from <file|-> (present a filled-in document).');
         }
         if ($options['save'] && $options['template']) {
             throw new RuntimeException('--save stores a filled-in document; use it with --from, not --template.');

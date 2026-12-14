@@ -71,3 +71,5 @@ There is no network access and no external model.
 Queries are split by time. The newest `--holdout` share (default 40%) is reported apart. No strategy is tuned on it, and the fusions use equal weights on purpose (a grid tuned on dev overfit in round 1).
 
 Not measured: whether a retrieved learning changes a later agent's decision or result. That needs a treatment/control run on independent future tasks (#457 Stage B).
+
+See the [independent graph and LSA rerun](../../docs/dogfood/2026-12-13-learning-retrieval-reproduction.md) for the two historical availability views and the missing scope-first measurements.

@@ -7,14 +7,22 @@ namespace voku\AgentLoop\Execution;
 use JsonException;
 use RuntimeException;
 use voku\AgentLoop\GitWorkTree;
+use voku\AgentLoop\Init\InitContractSettings;
 use voku\AgentLoop\Init\InitReviewPolicySettings;
 use voku\AgentLoop\ProjectLayout;
 use voku\AgentLoop\Run\CanonicalJson;
+use voku\AgentLoop\Run\ClosedRunRecord;
 use voku\AgentLoop\Run\GovernedRun;
 use voku\AgentLoop\Run\GovernedRunStore;
+use voku\AgentLoop\Run\RunRetirementStore;
 use voku\AgentLoop\Workflow\TaskContract;
 use voku\AgentLoop\Workflow\TaskContractStore;
 
+/**
+ * @phpstan-import-type RemoteAcceptance from ExecutionPlan
+ * @phpstan-import-type ValidationPolicy from ExecutionPlan
+ * @phpstan-import-type Workspace from ExecutionPlan
+ */
 final readonly class ExecutionPlanStore
 {
     public function __construct(private string $rootPath)
@@ -61,7 +69,9 @@ final readonly class ExecutionPlanStore
             return;
         }
 
-        $this->effectiveBaseCommit($contract, EffectiveReviewPolicy::resolve($this->rootPath, $contract)->profile->name);
+        $baseCommit = $this->effectiveBaseCommit($contract, EffectiveReviewPolicy::resolve($this->rootPath, $contract)->profile->name);
+        // An invalid contract.validation.remote_acceptance at the base refuses here too, before a Run is written.
+        $this->validationPolicy($contract, $baseCommit);
     }
 
     /**
@@ -94,18 +104,20 @@ final readonly class ExecutionPlanStore
         // Preset, then the policy committed at the Contract base commit, then the authorized task override: frozen here.
         // An invalid or unsatisfiable policy refuses preparation before any plan is written.
         $policy = EffectiveReviewPolicy::resolve($this->rootPath, $contract);
+        $baseCommit = $this->effectiveBaseCommit($contract, $policy->profile->name);
         $plan = ExecutionPlan::resolve(
             $policy->profile,
             $run->taskId,
             $run->runId,
             $run->contractRevision,
             $this->contractSource($run),
-            $this->effectiveBaseCommit($contract, $policy->profile->name),
+            $baseCommit,
             $run->preparedAt,
             $policy->reviewAttentionInterval,
             $policy->reviewers,
             $policy->requiredReviewers,
-            $this->validationPolicy($contract),
+            $this->validationPolicy($contract, $baseCommit),
+            $this->workspace($run, $baseCommit),
         );
         $this->write($plan);
 
@@ -115,11 +127,14 @@ final readonly class ExecutionPlanStore
     /**
      * Frozen only for a Contract with a pre-review list (#1518), so a later Contract edit cannot change what the plan
      * runs or requires. Without one the plan reads the Contract's validation as before and its payload is unchanged.
+     * An invalid `contract.validation.remote_acceptance` at `$baseCommit` refuses the plan here, for every Contract; the
+     * plan stores no copy of it, since remoteAcceptance() reads it from that commit (#1724).
      *
-     * @return array{pre_review: non-empty-list<string>, acceptance: non-empty-list<string>}|null
+     * @return ValidationPolicy|null
      */
-    private function validationPolicy(TaskContract $contract): ?array
+    private function validationPolicy(TaskContract $contract, ?string $baseCommit): ?array
     {
+        $this->remoteAcceptanceAt($baseCommit, $contract->validation);
         $preReview = $contract->preReviewValidation;
         if ($preReview === []) {
             return null;
@@ -130,6 +145,54 @@ final readonly class ExecutionPlanStore
         }
 
         return ['pre_review' => $preReview, 'acceptance' => $acceptance];
+    }
+
+    /**
+     * The CI coverage that may stand in for `$plan`'s verify (#1724), or null: verify then runs the acceptance list
+     * locally. The single source is `contract.validation.remote_acceptance` in `.agent-loop/init.json` as committed at
+     * the plan's base commit, which no later edit can change; a pre-review list is not needed. A plan written before
+     * this read keeps its own copy in `validation_policy` only for its bytes and digest; it is the same declaration.
+     *
+     * @return RemoteAcceptance|null
+     */
+    public function remoteAcceptance(ExecutionPlan $plan): ?array
+    {
+        return $this->remoteAcceptanceAt($plan->baseCommit, $plan->requiredValidation('verify', (new TaskContractStore($this->rootPath))->load($plan->taskId)->validation));
+    }
+
+    /**
+     * @param list<string> $acceptance
+     *
+     * @return RemoteAcceptance|null
+     */
+    private function remoteAcceptanceAt(?string $baseCommit, array $acceptance): ?array
+    {
+        return $acceptance === [] ? null : (new InitContractSettings($this->rootPath))->committedRemoteAcceptance($baseCommit, $acceptance);
+    }
+
+    /**
+     * The Run's own worktree when the project's `contract.workspace`, as committed at `$baseCommit`, is `isolated`
+     * (#1724): a fixed path next to the owner checkout, never inside it, plus the committed `contract.validation.prepare`
+     * commands `enter` runs there once. Null keeps the Run in the owner checkout: a shared or unreadable policy, no Git
+     * base, or a project root that is itself a linked worktree, which a host or Runner already isolated, so no nested
+     * or competing worktree is created.
+     *
+     * @return Workspace|null
+     */
+    private function workspace(GovernedRun $run, ?string $baseCommit): ?array
+    {
+        $settings = new InitContractSettings($this->rootPath);
+        if ($baseCommit === null || $settings->committedWorkspace($baseCommit) !== InitContractSettings::WORKSPACE_ISOLATED) {
+            return null;
+        }
+        $root = realpath($this->rootPath);
+        if (!is_string($root) || (new CandidateWorkspaceIdentity())->isLinkedWorktree($root)) {
+            return null;
+        }
+        $path = dirname($root) . '/' . basename($root) . '.agent-loop-runs/'
+            . preg_replace('/[^A-Za-z0-9._-]/', '-', $run->taskId) . '-' . substr(hash('sha256', $run->runId), 0, 12);
+
+        return ExecutionPlan::workspace(['path' => $path, 'prepare' => $settings->committedValidation($baseCommit)['prepare']]);
     }
 
     private function existingFor(ExecutionPlan $existing, GovernedRun $run): ExecutionPlan
@@ -153,6 +216,28 @@ final readonly class ExecutionPlanStore
         }
 
         return $this->decode($contents, $path, $taskId);
+    }
+
+    /**
+     * The worktree an isolated Run works in (#1724): the path the plan bound to the task's current, unclosed Run, or
+     * null for a Run in the owner checkout. The front doors use it whenever `--workspace` is omitted, so every stage,
+     * repair, verify and finish of that Run sees the same workspace.
+     */
+    public function boundWorkspace(string $taskId): ?string
+    {
+        // A plan without a bound worktree (every unconfigured or shared project) reads nothing else.
+        $plan = $this->find($taskId);
+        $bound = $plan?->boundWorkspace();
+        if ($plan === null || $bound === null || ClosedRunRecord::find($this->rootPath, $taskId) !== null) {
+            return null;
+        }
+        $run = (new GovernedRunStore($this->rootPath))->find($taskId);
+        // A retired Run is terminal like a closed one: it no longer claims its worktree.
+        if ($run === null || !$plan->isBoundToRun($run) || (new RunRetirementStore($this->rootPath))->findForRun($run) !== null) {
+            return null;
+        }
+
+        return $bound;
     }
 
     public function load(string $taskId): ExecutionPlan
@@ -232,6 +317,7 @@ final readonly class ExecutionPlanStore
             $this->requiredString($data, 'prepared_at', $path),
             ...$this->decodeReviewPolicy($data, $path),
             validationPolicy: $this->decodeValidationPolicy($data, $path),
+            workspace: $this->decodeWorkspace($data, $path),
         );
         $digest = $this->requiredString($data, 'digest', $path);
         if (!hash_equals($plan->digest(), $digest)) {
@@ -295,12 +381,36 @@ final readonly class ExecutionPlanStore
     }
 
     /**
-     * A plan without `validation_policy` was prepared for a Contract without a pre-review list (or before #1518); one
-     * with it holds exactly the two frozen, non-empty command lists.
+     * A plan without `workspace` keeps its Run in the owner checkout; one with it names the isolated Run's worktree.
      *
      * @param array<mixed> $data
      *
-     * @return array{pre_review: non-empty-list<string>, acceptance: non-empty-list<string>}|null
+     * @return Workspace|null
+     */
+    private function decodeWorkspace(array $data, string $path): ?array
+    {
+        if (!array_key_exists('workspace', $data)) {
+            return null;
+        }
+        try {
+            if (!is_array($data['workspace'])) {
+                throw new \InvalidArgumentException('Execution plan workspace must be {"path": <absolute path>, "prepare": <list of one-line commands>}.');
+            }
+
+            return ExecutionPlan::workspace($data['workspace']);
+        } catch (\InvalidArgumentException $malformed) {
+            throw new RuntimeException($malformed->getMessage() . ' in ' . $path, 0, $malformed);
+        }
+    }
+
+    /**
+     * A plan without `validation_policy` was prepared for a Contract without a pre-review list (or before #1518); one
+     * with it holds exactly the two frozen, non-empty command lists, and the remote acceptance coverage when the project
+     * declared one (#1724).
+     *
+     * @param array<mixed> $data
+     *
+     * @return ValidationPolicy|null
      */
     private function decodeValidationPolicy(array $data, string $path): ?array
     {
@@ -308,20 +418,30 @@ final readonly class ExecutionPlanStore
             return null;
         }
         $policy = $data['validation_policy'];
-        $invalid = new RuntimeException('Execution plan validation_policy must be {"pre_review": <non-empty list of commands>, "acceptance": <non-empty list of commands>} in ' . $path . '.');
+        $invalid = new RuntimeException('Execution plan validation_policy must be {"pre_review": <non-empty list of commands>, "acceptance": <non-empty list of commands>, "remote_acceptance"?: <coverage>} in ' . $path . '.');
         if (!is_array($policy)) {
             throw $invalid;
         }
         $keys = array_keys($policy);
         sort($keys);
-        if ($keys !== ['acceptance', 'pre_review']) {
+        if ($keys !== ['acceptance', 'pre_review'] && $keys !== ['acceptance', 'pre_review', 'remote_acceptance']) {
             throw $invalid;
         }
-
-        return [
+        $acceptance = $this->frozenCommands($policy, 'acceptance', $invalid);
+        $decoded = [
             'pre_review' => $this->frozenCommands($policy, 'pre_review', $invalid),
-            'acceptance' => $this->frozenCommands($policy, 'acceptance', $invalid),
+            'acceptance' => $acceptance,
         ];
+        if (!array_key_exists('remote_acceptance', $policy)) {
+            return $decoded;
+        }
+        try {
+            $decoded['remote_acceptance'] = ExecutionPlan::remoteAcceptance($policy['remote_acceptance'], $acceptance);
+        } catch (\InvalidArgumentException $malformed) {
+            throw new RuntimeException('Execution plan validation_policy.remote_acceptance ' . $malformed->getMessage() . ' in ' . $path . '.', 0, $malformed);
+        }
+
+        return $decoded;
     }
 
     /**

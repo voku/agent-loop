@@ -200,7 +200,7 @@ final readonly class RepositorySetupService
             $assetOperations,
             [],
         );
-        $uninstaller = new ManagedAssetUninstaller();
+        $uninstaller = new ManagedAssetUninstaller($this->rootPath);
 
         if ($plan->agent === 'claude'
             && $plan->withHooks
@@ -900,6 +900,12 @@ final readonly class RepositorySetupService
             throw new RuntimeException('Expected managed ' . $kind . ' entries are unavailable for host inspection.');
         }
 
+        if ($kind === 'skills') {
+            $refusal = ManagedTargetOwnership::skillWriteRefusal($this->rootPath, $targetRoot);
+            if ($refusal !== null) {
+                return ['ready' => false, 'installable' => false, 'halts' => true, 'decision' => $refusal, 'overwrites' => [], 'unmanaged' => [], 'unverified' => false];
+            }
+        }
         $ownership = ManagedTargetOwnership::of($this->rootPath, $targetRoot);
         if (!$ownership->projectLocal) {
             return $this->unestablishedState($ownership, $kind, $agent, $desiredEntries, $desiredDigest);

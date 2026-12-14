@@ -124,6 +124,11 @@ next. In the observed run:
 The two validation stages took one `pipeline run` each. All of these commands
 exited 0.
 
+A project that commits `contract.workspace: "isolated"` in `.agent-loop/init.json`
+gets one worktree per Run instead: `enter` creates and prepares it and prints its
+path, and every command above then works there without `--workspace`
+([isolated Run workspace](reference/project-aware-init.md#isolated-run-workspace)).
+
 ### Finish
 
 ```bash

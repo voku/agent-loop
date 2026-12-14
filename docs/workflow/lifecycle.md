@@ -271,8 +271,8 @@ Without a task id, `pipeline status --all [--format text|json]` lists every
 task that has a Contract, sorted by task id, with the Run that the manifest
 selects (the current Run; historical Runs are never listed), its
 `pipeline_state` and its `commit_authority`. It only reads: it never prepares a
-plan. agent-loop does not record which checkout a pipeline uses, so the payload
-says `"workspace_attribution": "unknown"`, and it never combines the entries
+plan. agent-loop records no checkout for a pipeline, except the own worktree of
+an isolated Run (`contract.workspace`), so the payload says `"workspace_attribution": "unknown"`, and it never combines the entries
 into one project verdict. Both views use one policy, in this order:
 
 | `pipeline_state` | `commit_authority` |
@@ -409,16 +409,52 @@ owner checkout: Contract, Run, Session, review report, receipt and Learning
 decision. `finish --workspace` refuses, before recording anything, a directory
 that is not a registered worktree of the repository and a worktree that does not
 hold exactly the reviewed candidate; on a Run that is already closed it reports
-the closed Run, as plain `finish` does. Nothing stores the workspace. A fresh
+the closed Run, as plain `finish` does. Nothing stores that workspace, except for an
+isolated Run (`contract.workspace: "isolated"`, #1724), whose plan binds the worktree
+`enter` created: there `finish` observes it without `--workspace`, and once the
+Run is closed it names that worktree as the place of the reviewed change
+(`isolated_workspace`). A fresh
 worktree has no installed dependencies, so validation that runs there needs them
 installed first. Remove the worktree only after the last `finish` step: until
 then every step observes the content there.
 
-Under `--workspace`, `finish` never reuses verify's passes. Reuse is checked
-against the owner checkout, which holds the merged content, so a command without
-a current pass executes in the worktree. A pass `finish` itself already recorded
-on the same implementation snapshot stays current, as it does without
-`--workspace`: that snapshot is the reviewed content, wherever it was observed.
+Under `--workspace`, `finish` reuses only a pass that `verify` recorded in that
+same worktree: the accepted `verify` attempt ran there and left a
+`validation_identity` receipt for the command, and the identity observed in the
+worktree now (its path, content, dependencies, tracked state files, Git
+metadata and toolchain) still equals it. Otherwise, including a `verify` that
+ran in the owner checkout or another worktree, the command executes in the
+worktree; see [Reusing a pre-review pass in verify](../execution-runner-boundary.md#reusing-a-pre-review-pass-in-verify).
+
+Today a bound `finish` reuses verify's pass only in this order:
+
+1. `pipeline run <task-id> --workspace <dir>` runs verify in the worktree;
+2. right after it, every `finish` step (validation, review acknowledgement,
+   Learning) runs with the same `--workspace <dir>`;
+3. only then is the candidate staged, committed or pushed.
+
+This order is a current technical limitation, not the intended long-term
+workflow. The identity also binds HEAD, the index, the refs and the local Git
+configuration, and every worktree of a repository shares the refs and that
+configuration. So between verify and `finish`, any of these changes the
+identity, including:
+
+- a `git add` or a commit in this worktree;
+- a commit, push or fetch in any worktree of the repository (another task's
+  included) that moves a branch or remote-tracking ref;
+- creating a branch, a tag or a stash, or deleting or pruning a branch, in any
+  worktree;
+- `git push -u` (or `--set-upstream`), which also writes the upstream into the
+  shared local Git configuration.
+
+`finish` then executes the declared commands again: it costs time, never a
+false pass. A remote `verify` pass (#1602, #1724) is the exception: it is bound
+to the candidate tree, not to a path or to Git metadata, so `finish
+--workspace` reuses it for every command it covers while the worktree holds
+exactly that candidate.
+
+A pass `finish` itself already recorded on the same implementation snapshot
+stays current, as it does without `--workspace`: that snapshot is the reviewed content, wherever it was observed.
 That pass may itself be one an earlier plain `finish` reused from verify.
 Declared validation (in `finish`, verify and the `pre-review-validation` and
 `pre-independent-validation` stages) and the review diff do not follow the
@@ -430,7 +466,9 @@ such as `GIT_CONFIG_*`, are passed through.
 A merge that removes or rewrites a reviewed line is still a changed candidate.
 The canonical order avoids this case altogether. Once verify and the exact-head
 CI of the pull request pass, run `finish` (review acknowledgement and Learning)
-at the reviewed head, then merge.
+at the reviewed head, then merge. In this order the candidate is committed and
+pushed before `finish`, so `finish --workspace` executes the declared commands
+again (see the reuse order and its limitation above).
 
 Loop does not recover on its own; the owner supplies the content-addressed
 candidate to:
@@ -862,10 +900,92 @@ consistency check on this host.
 The import is pass-only: a run that did not pass is refused, never recorded as a
 failure. `finish` takes a remote `verify` pass for each command it covers
 instead of executing it, while the checkout holds the candidate and nothing
-outside the scope. The session's validation note names the run and the human.
-An attestation whose content no longer matches its digest is not reused.
+outside the scope, and also under `finish --workspace` while that worktree
+holds the same candidate (#1724). The session's validation note names the run
+and the human. An attestation whose content no longer matches its digest is not
+reused.
+
+### Remote acceptance
+
+A project can run its acceptance suite once, in its trusted CI on the exact
+reviewed candidate, instead of in `verify` on the host and again in `finish`
+(#1724). It opts in with `contract.validation.remote_acceptance` in
+`.agent-loop/init.json` (see
+[project-aware init](../reference/project-aware-init.md#remote-acceptance)):
+the trusted workflow file, the events that may trigger it, and for each
+acceptance command the CI jobs and step names that run it. Without it nothing
+changes.
+
+Loop reads that declaration from the file as committed at the plan's base
+commit, which no later edit can change, wherever verify needs it; the plan
+stores no copy, and a pre-review list is not needed. Its `covers` must name
+exactly the Contract's acceptance commands; an invalid declaration refuses the
+plan with `REMOTE_ACCEPTANCE_CONFIG`. The Contract approval card shows it as
+`subject.remote_acceptance` (and a declaration the plan would refuse), so the
+approval is the human authority for the coverage. Plans written by 0.21.35 hold
+a copy in `validation_policy.remote_acceptance`; they still load unchanged, and
+the copy is the same declaration.
+
+The flow is: build, pre-review validation (the focused list, or the acceptance
+list when the Contract declares none), the reviews, then:
+
+1. `pipeline run` and `pipeline submit --auto-verify` stop at `verify` instead
+   of running the acceptance list. The next action is `host_work`: commit
+   exactly the candidate tree with the base as its only parent, push that
+   commit fast-forward, without force, to the branch the host is authorized to
+   push, wait until the trusted workflow completes on it, then attach the run.
+   While the Run waits there with no pending Attention and the workspace holds
+   the candidate, `commit_authority` (in `pipeline status <task-id>` and
+   `pipeline status --all`) is `publish_candidate_only` with reason
+   `remote_acceptance_publication`, naming the base and the candidate. It allows
+   exactly that commit and that fast-forward push. It grants no other commit,
+   push, pull request, merge, approval or repair; every other state keeps its
+   value.
+2. `agent-loop pipeline remote-validation <task-id> --run <github-actions-run-url>`
+   attaches the run without `--by`.
+3. `finish` reuses the attested pass for each covered command, in the owner
+   checkout and under `finish --workspace` for the same candidate. The close
+   gate is unchanged.
+
+Without `--by`, the owner accepts the run only for `verify` of such a plan, and
+only when all of these hold, checked before anything is written:
+
+- the run belongs to the repository the `origin` remote names;
+- its status is `completed`;
+- its workflow path and event equal the frozen ones;
+- the workspace holds the accepted candidate;
+- the run's head commit descends from the base and holds exactly the candidate
+  tree;
+- the trusted workflow file is byte-identical in the base and that commit, so a
+  candidate cannot change the CI that vouches for it;
+- every covered job is in that run attempt (read with
+  `gh api repos/<owner>/<repo>/actions/runs/<id>/attempts/<n>/jobs`), ran on
+  the run's head commit and concluded `success`, and so did every named step.
+
+It records an attestation with coverage `declared`, the observed jobs and
+steps, the `.agent-loop/init.json` blob at the base the coverage came from, and
+no `attested_by`, then accepts `verify` as a pass after the owner consistency
+check. A run that is in progress, queued or cancelled, a covered job or step
+that is missing or skipped, or `gh` failing (CI unavailable) writes nothing and
+keeps the same next action. A trusted run of the exact candidate that completed
+with a failed (or timed-out) covered job or step is recorded as a failed
+`verify` that names the job and step, and stops at Attention like a failed
+local `verify`: retry, one authorized repair, or retire. With `--by`, a named
+human can still attest a run as before; without the opt-in `--by` stays
+mandatory and `standing:` actors stay refused.
+
+When CI is unavailable, `pipeline run <task-id> --local-verify` runs `verify`
+locally as before.
 
 ## Review And Learning
+
+Run `agent-loop workflow review <task-id>` to see the scoped changes against
+the Contract base. For example, `Scoped lines: +2 -1 [++-]` means two lines
+added and one removed. The bar scales to 24 marks. Counts cover text hunks
+only, so binary changes and renames without edits contribute no lines.
+Open the printed local file URL on the machine that ran the command to
+inspect highlighted additions and deletions. In agent-ui, open the task's
+review page. The summary and page grant no approval.
 
 Blind-spot/process review remains separate from ordinary engineering correctness
 review. Review artifacts are evidence, not approval merely because files exist.

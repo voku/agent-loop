@@ -203,9 +203,13 @@ A default-mode sync never restores a missing package copy and never drops its ma
 
 ### Target roots outside the project
 
-Pruning and replacing assume that the project owns its target root. That holds only for a root whose canonical path (symlinks resolved, separator-aware, so `/p-other` is not inside `/p`) lies inside the canonical project root. A root outside it, typically a shared `CODEX_HOME` or an `*_SKILLS_DIR` / `*_AGENTS_DIR` override, may also serve other projects. Its manifest records where each asset came from, not which projects use it, so another project's entries look stale from here and an older version looks outdated. A root whose path cannot be resolved counts as outside. In such a root `sync-skills`, `sync-subagents`, Codex `sync-hooks` and `install-assets`:
+Loop manages skills only inside the current project. The CLI and typed setup API resolve the target against the canonical project root before writing. A missing directory under a local parent is fine. External, unresolved and escaping targets are blocked even when empty. A linked manifest is refused. Dry runs report the same restriction. Force, adoption and uninstall cannot bypass it. Existing external copies stay in place.
 
-- install a target that is vacant (a new skill directory is created with a non-recursive `mkdir`, a file with `fopen` mode `x`, so a target that appears meanwhile is not overwritten);
+Host overrides still work for project-local directories. For example, from the project root use `CODEX_SKILLS_DIR="$PWD/.codex/skills" vendor/bin/agent-loop setup install-assets --agent=codex`. Keep that override for subsequent commands if `CODEX_HOME` points elsewhere. For Claude use `CLAUDE_SKILLS_DIR="$PWD/.claude/skills"`. Configure the host to load the local copy. No files are automatically migrated.
+
+Subagents and Codex hooks retain their separate policy for roots outside the project. Their manifests record the source of each asset but cannot tell which projects use it. In these roots the commands:
+
+- install a vacant file using exclusive creation;
 - leave a target alone (`[KEEP]`) when it already equals what this project would project;
 - never replace a target that differs, also when it comes from the same package in another version, and never remove one: such a target is `[BLOCKED]`, and a recorded entry this project does not want is `[KEEP]` and stays recorded verbatim;
 - do not overwrite with `--force`; `--adopt-existing` only records an unmanaged target and grants no later replace or remove;
@@ -213,7 +217,7 @@ Pruning and replacing assume that the project owns its target root. That holds o
 
 `--dry-run` reports the same decisions. `uninstall-assets` plans every entry in such a root as blocked. `host-status` treats recorded extras as no drift; a blocked desired entry is not ready, and `host-status`, `enter` and `quick` (`*.host_setup_decision_required`) name a human decision about that root instead of advising `install-assets` again. The typed install plan (`RepositorySetupService::planInstall()`, used by embedding hosts) makes the same decisions: another project's recorded entry neither blocks nor changes the install, and an entry already equal to this project's projection is a no-op even when its recorded digest differs. A write keeps the capabilities the manifest already requires (`required_capabilities`) and adds this project's, instead of replacing them, so another project's requirements stay recorded. Roots inside the project behave as described above.
 
-This costs even a single project that keeps its assets in a shared root such as `CODEX_HOME`: after an agent-loop upgrade changes a package skill or subagent, the copy there differs from the new version and is `[BLOCKED]`, not updated, because agent-loop cannot tell whether another project still uses the old one. `host-status` names this as a human decision. Update the copy by hand, or point the host at a root inside the project (for example `CODEX_HOME` set to the absolute path of the project's `.codex` directory), which is replaced and pruned as usual.
+This costs even a single project that keeps its assets in a shared root such as `CODEX_HOME`: after an agent-loop upgrade changes a package subagent, the copy there differs from the new version and is `[BLOCKED]`, not updated, because agent-loop cannot tell whether another project still uses the old one. `host-status` names this as a human decision. Update the copy by hand, or point the host at a root inside the project (for example `CODEX_HOME` set to the absolute path of the project's `.codex` directory), which is replaced and pruned as usual.
 
 Shared ownership across projects is tracked in #1440.
 
@@ -261,7 +265,7 @@ If Map is unavailable or stale and repairing it would cost more than the questio
 
 `composer dogfood:discipline` verifies the minimal bootstrap boundary, hook behavior, safe resume projection, unchanged raw commands, bounded map denial, and absence of conditional specialist guidance from SessionStart/SubagentStart context.
 
-PR CI additionally runs `tools/self-shape-dogfood.php` against the real PR diff. The installed release-set job installs the candidate into a clean Composer consumer and projects the published `voku/agent-skills` release it requires (`v0.3.0`), including `engineering-codelight` and `simulated-user-testing`; that path proves specialist projection independently from the always-on discipline. Together these paths prove that workflow bootstrap and loadable engineering skills remain separate without requiring the bootstrap to route every specialist.
+PR CI additionally runs `tools/self-shape-dogfood.php` against the real PR diff. The installed release-set job installs the candidate into a clean Composer consumer and projects the published `voku/agent-skills` release pinned in [composer.lock](../../composer.lock), including `engineering-codelight` and `simulated-user-testing`; that path proves specialist projection independently from the always-on discipline. Together these paths prove that workflow bootstrap and loadable engineering skills remain separate without requiring the bootstrap to route every specialist.
 
 A green installer proves projection mechanics only. Runtime/delegation claims require their own evidence.
 

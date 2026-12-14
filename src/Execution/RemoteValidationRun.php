@@ -12,7 +12,11 @@ use RuntimeException;
  *
  * Loop binds such a run to a governed candidate only through facts it can check itself: the run passed, it ran in the
  * project's repository, and its commit holds exactly the candidate tree. Which commands the run executed is not one of
- * them: a named human attests that the run covers the approved validation.
+ * them: a named human attests that the run covers the approved validation, or, for a plan that froze remote acceptance
+ * (#1724), the Contract-approved coverage maps each command to jobs and steps whose results the provider reports in
+ * `$jobs`.
+ *
+ * @phpstan-type RemoteValidationJob array{name: string, head_sha: string, status: string, conclusion: string, steps: list<array{name: string, conclusion: string}>}
  */
 final readonly class RemoteValidationRun
 {
@@ -27,6 +31,7 @@ final readonly class RemoteValidationRun
     public string $event;
     public string $url;
 
+    /** @param list<RemoteValidationJob>|null $jobs the jobs of exactly this run attempt; null when they were not read */
     public function __construct(
         string $provider,
         string $repository,
@@ -38,6 +43,7 @@ final readonly class RemoteValidationRun
         string $workflowPath,
         string $event,
         string $url,
+        public ?array $jobs = null,
     ) {
         $this->provider = trim($provider);
         $this->repository = trim($repository);
@@ -62,6 +68,21 @@ final readonly class RemoteValidationRun
         if ($this->workflowPath === '' || $this->url === '') {
             throw new InvalidArgumentException('A remote validation run names its workflow and URL.');
         }
+        foreach ($this->jobs ?? [] as $job) {
+            if ($job['name'] === '' || preg_match('/^[0-9a-f]{40,64}$/', $job['head_sha']) !== 1) {
+                throw new InvalidArgumentException('A remote validation job names itself and its exact head commit.');
+            }
+        }
+    }
+
+    /**
+     * The jobs of this run attempt named `$name`, in the provider's order.
+     *
+     * @return list<RemoteValidationJob>
+     */
+    public function jobsNamed(string $name): array
+    {
+        return array_values(array_filter($this->jobs ?? [], static fn (array $job): bool => $job['name'] === $name));
     }
 
     /** Refuses a run that has not finished or did not pass: only a pass is ever imported. */

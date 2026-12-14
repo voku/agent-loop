@@ -89,6 +89,24 @@ final readonly class DecisionBinding
         return new self(self::CURRENT, 'matches', 'The explanation was written for the decision that is pending now.', $declared, $pending);
     }
 
+    /** Pin only the generated Contract commands. The decision identity stays unchanged. */
+    public function withReference(?string $digest): self
+    {
+        $pending = $this->pending;
+        if ($digest === null || preg_match('/\Asha256:[a-f0-9]{64}\z/', $digest) !== 1 || !$this->isCurrent() || ($pending['type'] ?? null) !== 'contract_approval'
+            || !is_array($pending['card'] ?? null) || !is_array($pending['card']['choices'] ?? null)) {
+            return $this;
+        }
+        foreach ($pending['card']['choices'] as $index => $choice) {
+            if (is_array($choice) && is_string($choice['command'] ?? null)
+                && preg_match('/^agent-loop workflow (approve|reject|request-changes) /', $choice['command']) === 1) {
+                $pending['card']['choices'][$index]['command'] .= ' --explanation ' . $digest;
+            }
+        }
+
+        return new self($this->status, $this->cause, $this->reason, $this->declared, $pending);
+    }
+
     public function isCurrent(): bool
     {
         return $this->status === self::CURRENT;

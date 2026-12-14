@@ -4,6 +4,20 @@ When a human decision is pending, an agent can explain it: what is known, what i
 
 It is presentation only. It approves nothing, changes no workflow state, and adds no gate. The choices and their commands always come from agent-loop at the moment of rendering, never from the explanation.
 
+## See the current card without writing an explanation
+
+```bash
+agent-loop init doctor
+agent-loop enter TASK-1 --visual
+agent-loop workflow explain TASK-1 --card
+agent-loop workflow explain TASK-1 --card --format text
+agent-loop workflow explain TASK-1 --card --format json
+```
+
+Text decisions show a choice tree and the offline command. Plain text entry creates no page. Add `--visual` to text entry to print a local HTML link when a decision is required. If a page cannot be generated, follow the normal CLI decision. Use `--card` directly to inspect a pending card without running entry again. It requires a pending card, and cannot be combined with `--template`, `--from` or `--save`.
+
+The snapshot uses the current goal, scope, planned checks, evidence status and unknowns. It needs no model, server, Node or agent-ui. The page and content-addressed explanation stay under the local workflow state. It preserves any saved agent explanation. Check the current decision before acting on an old page. File links are local to the machine that created them. Review sensitive task data before sharing. The doctor checks the effective presentation settings and offline assets without generating a file.
+
 ## When to write one
 
 The project setting `interaction.human_explanations` in `.agent-loop/init.json` decides:
@@ -15,6 +29,28 @@ The project setting `interaction.human_explanations` in `.agent-loop/init.json` 
 | `never` | Do not write one unless the developer asks. |
 
 `--template` prints the current value under `_policy`.
+
+For `ask`, offer the explanation when a human decision is pending in an interactive session; an unattended session skips it. `always` requests one in both cases. `never` skips it unless the developer explicitly requests one. The JSON handoff below can supply the view directly. Authored analysis still requires an agent.
+
+`interaction.decision_presentation` is a separate preference for the agent-ui Contract approval view. Setting it to `html` does not generate this standalone explanation. The standalone page requires neither agent-ui nor a server.
+
+After upgrading an existing installation, run `agent-loop init install-assets --agent=codex` (substitute your host for `codex`) to refresh the workflow skill and managed instructions. Check that the managed section of `AGENTS.md` directs the agent to `agent-loop-workflow` before presenting a decision. Start a fresh session so the host loads the updated instructions.
+
+## Automatic views for Codex and Claude Code
+
+To generate a view at each pending decision, merge the following into the existing project settings in `.agent-loop/init.json`.
+
+```json
+{"interaction": {"human_explanations": "always"}}
+```
+
+With this setting, the ordinary `enter TASK-1 --format=json` and `finish TASK-1 --format=json` responses include `decision_visual.path` when a card can be rendered. To request just one page under any policy use `enter TASK-1 --format=json --visual`. No browser opens automatically.
+
+- `ready` provides the local path, source (`saved` or `card`), subject and explanation digests and archive status. The path is relative to the project root agent-loop ran in; a host resolves it against the developer's own checkout (on WSL, convert it with `wslpath -w` so it opens from Windows). When agent-ui is reachable (`control_plane_presentation.status` is `ready`) and the page was archived, `url` names the same page served by agent-ui (`/task/<id>/explanation.html?digest=<explanation_digest>`); it also opens from a container or from Windows. The host should link the URL, or else the path, alongside the question and use the choices from the same response. A matching saved explanation wins over an automatic snapshot. Identical page content reuses the same path.
+- `not_generated` describes the interactive and unattended behavior and gives the explicit card command. With `ask` or `never` the host handoff alone writes no page.
+- `unavailable` means the host should use the inline card. This includes a page whose bytes have changed on disk. A visual failure never authorizes or blocks work.
+
+No decision means no visual handoff. A page may contain commands and private project details. Keep it local, and use the inline card when the developer cannot open the file. Refresh the installed skills for each host (`--agent=codex` or `--agent=claude`) before starting a new session.
 
 ## Steps
 
@@ -33,7 +69,9 @@ agent-loop workflow explain <task-id> --from explanation.json --format json     
 agent-loop workflow explain <task-id> --from explanation.json --save
 ```
 
-HTML is written to `.agent-loop/explanations/<task-id>/<hash>.html`; the command prints the path and a `file://` URL. The page needs no network and no server. Options:
+HTML is written to `.agent-loop/explanations/<task-id>/<hash>.html`; the command prints the path and a `file://` URL. The page needs no network and no server.
+
+The file URL names a file on the machine that ran the command. In a remote environment, use the host's supported file or preview mechanism to give the developer a usable link; if that is unavailable, state the path and present the terminal view and authoritative decision card. Do not claim a link works without checking the host's delivery mechanism.
 
 - `--from -` reads the document from standard input.
 - `--save` keeps the document as the task's current explanation (see [Saved explanations](#saved-explanations-for-hosts)). It still presents the document in the chosen format; HTML and text print `[OK] workflow explain: saved <path> ...` first, JSON adds `"saved": "<path>"`.
@@ -58,7 +96,7 @@ Changing the language of the card does not make an explanation stale. Any change
 
 ## Saved explanations for hosts
 
-`--save` validates the document exactly like a plain run, refuses one bound to another task, and then stores it byte for byte at `<state_root>/explanations/<task-id>/current.json` (`.agent-loop/` by default), next to the HTML pages, replacing the earlier one. An invalid document stores nothing and keeps the earlier one. Saving records nothing else: no approval, no gate, no lifecycle change.
+`--save` validates the document exactly like a plain run, refuses one bound to another task, and then stores it byte for byte at `<state_root>/explanations/<task-id>/current.json` (`.agent-loop/` by default), next to the HTML pages, replacing the earlier one. An invalid document stores nothing and keeps the earlier one. Saving grants no approval and adds no lifecycle gate.
 
 An embedding host reads it through `voku\AgentLoop\Workflow\Explanation\DecisionExplanationSurface`, not through the file:
 
@@ -71,7 +109,7 @@ if ($surface !== null) {
 }
 ```
 
-`forTask()` throws a `RuntimeException` when the saved document cannot be read, is invalid or names another task; the host decides how much that matters. The binding is resolved when `forTask()` is called, so a host that shows the page later calls it again. Serve `html()` as it is: it already marks a stale or unlinked explanation and withholds its preference. The decision itself still comes from `human_decision`, never from the explanation.
+`forTask()` throws a `RuntimeException` when the saved document cannot be read, is invalid or names another task; the host decides how much that matters. The binding is resolved when `forTask()` is called, so a host showing a previous card should pass the original digest as the third argument. Never substitute the newest document for a missing version. Serve `html()` as it is: it already marks a stale or unlinked explanation and withholds its preference. The decision itself still comes from `human_decision`, never from the explanation.
 
 ## Document
 
@@ -137,3 +175,40 @@ Every string in an explanation is untrusted. HTML output escapes it; terminal ou
 ## Examples
 
 `examples/decision-explanations/` holds an English and a German explanation of the shared asset root decision (#1440), a minimal one, and one with diagrams the renderer refuses.
+
+## Contract decision history
+
+Rendering a current explanation or saving a document now also tries to keep a local, normalized snapshot under `<state_root>/explanations/<task-id>/history/`, keyed by the owner's SHA-256 digest. This includes text and JSON rendering without `--save`. Identical documents share one file. Files contain agent-written material and evidence references. Keep them private, apply local retention policy and review any output before sharing. There is no automatic upload or expiry. Removing an archived document makes that association unavailable.
+
+The generated approval, rejection and change-request commands carry the displayed version in `--explanation`. Use the selected command from that presentation. Do not fetch a newer document when recording a reply. The store checks the exact task, subject and content before writing an optional digest into the existing Contract outcome. The association cannot establish delivery, reading, human motivation or agreement with an advisory option. A missing, damaged or stale reference never grants authority or blocks a valid decision. Older commands remain valid.
+
+```sh
+agent-loop workflow history TASK-1
+agent-loop workflow history TASK-1 --format html > history.html
+agent-loop workflow history TASK-1 --format json
+agent-loop workflow history --file src/Example.php
+agent-loop workflow history --symbol 'Example::run'
+agent-loop workflow history --commit 0123456
+agent-loop workflow history TASK-1 --format bundle > history.json
+agent-loop workflow history --verify history.json
+```
+
+On resuming an approved Contract from revision 2 onward, the continuation prompt and `workflow context` compare it with the last named approval, skipping intermediate drafts and carried approvals. If no such approval exists, the latest prior draft serves as a labelled comparison. The hint names changed fields and counts list additions and removals. It also flags changes to operating prompts, their manifest and acceptance observations without repeating their contents. Check the current Contract before reusing earlier evidence. Incomplete history yields a warning. A tight context budget drops the entire hint first. Neither changes the next action or requires confirmation.
+
+`workflow history` compares adjacent revisions for goal, scope, non-goals, acceptance criteria, validation and pre-review commands, behavior anchors, base commit, surfaces and tags. A missing predecessor prevents comparison. The execution summary shows retained evidence for the current Run only. Recorded stage outcomes are historical observations. A Learning disposition does not demonstrate future effectiveness.
+
+File and method searches identify related scopes, including proposals. Use an up-to-date agent-map index for methods. Commit lookup compares the Git tree with recorded candidate trees. Several commits can share a tree. None of these matches establishes the origin or purpose of a line of code.
+
+The minimal bundle omits explanation contents, actors, reasons and prompts. It includes local task and Run identifiers and selected evidence references. Verification checks the payload checksum and basic structure up to 8 MiB. It does not authenticate the producer, verify external evidence, replay a Run or import authority. Keep a trusted reference separately.
+
+Use `agent-loop workflow process-review TASK-1 [--format json]` to count recorded Contract decisions, scope additions, available explanation links and repeated validation stages for the same candidate. Carried approvals are excluded from the decision count. Missing execution history yields unknown counts. Repeated checks may be necessary. The command performs no validation, changes no state and invokes no model.
+
+## Offline Run report
+
+```bash
+agent-loop workflow report TASK-1 --format html > run-report.html
+```
+
+Open the file locally to compare Contract revisions, inspect explanation references, and review retained stage outcomes and validation evidence. Supply `--changed-file path` for each path to compare against scope. The report reads existing records and requires no model or network. It does not certify completion, run validation or replay decisions. Only the current Run has an execution summary.
+
+Durations belong to the latest validation records and may be absent or reused. Summing them would misstate total runtime. The report cannot infer token usage, financial cost, or whether a human read the explanation. Keep this local file private. It can include actor names, commands, paths and detailed explanations. Use the smaller history bundle for a limited export.

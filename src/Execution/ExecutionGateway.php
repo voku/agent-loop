@@ -7,6 +7,7 @@ namespace voku\AgentLoop\Execution;
 use RuntimeException;
 use Throwable;
 use voku\AgentLoop\AgentLoopVerifier;
+use voku\AgentLoop\GitWorkTree;
 use voku\AgentLoop\Init\InitValidationReuseSettings;
 use voku\AgentLoop\PathResolver;
 use voku\AgentLoop\ProjectLayout;
@@ -304,6 +305,9 @@ final readonly class ExecutionGateway
      */
     public function observeCandidateDrift(string $taskId, ?string $candidateWorkspace = null): array
     {
+        // An isolated Run's candidate lives in its bound worktree (#1724): every reader that names no workspace (close
+        // readiness, `enter`, `pipeline status --all`, repair) compares that worktree, never the untouched owner checkout.
+        $candidateWorkspace ??= (new ExecutionPlanStore($this->rootPath))->boundWorkspace($taskId);
         [$contract, $run, $plan] = $this->current($taskId);
         if (ClosedRunRecord::find($this->rootPath, $taskId)?->run->runId === $run->runId) {
             // A closed Run is frozen (#1237): a later workspace change is neither
@@ -473,11 +477,13 @@ final readonly class ExecutionGateway
     /**
      * Refuses, before anything is recorded, a source repair whose workspace no longer holds the candidate whose verify
      * stopped (#1528): `--repair` authorizes one repair of that exact candidate, not of edits made while the Attention
-     * was pending. `$candidateWorkspace` defaults to the owner checkout; a Run whose candidate lives in a separate
-     * worktree names it.
+     * was pending. `$candidateWorkspace` defaults to an isolated Run's bound worktree, else the owner checkout; a Run
+     * whose candidate lives in another worktree names it.
      */
     public function assertRepairCandidateHolds(string $taskId, ?string $candidateWorkspace = null): void
     {
+        // An isolated Run's candidate lives in its bound worktree (#1724), so `workflow attention --repair` checks it there.
+        $candidateWorkspace ??= (new ExecutionPlanStore($this->rootPath))->boundWorkspace($taskId);
         [$kind, $observed] = $this->observeCandidateDrift($taskId, $candidateWorkspace);
         if ($kind !== 'unchanged') {
             throw new RuntimeException(sprintf(
@@ -785,6 +791,10 @@ final readonly class ExecutionGateway
                 $inPlaceTree = $exported === null && $ownerRoot !== false && realpath($workspace) === $ownerRoot
                     ? $treeBeforeValidation
                     : null;
+                // verify in a registered candidate worktree (no export) still records its identity receipts, so a
+                // finish bound to that same worktree may reuse them (#1724); the identity binds the worktree's path,
+                // so no other checkout ever matches them. Reuse between stages stays in place only.
+                $receiptTree = $inPlaceTree ?? ($stageId === 'verify' && $exported === null ? $treeBeforeValidation : null);
                 $contract = $this->runContractValidation(
                     $bundle,
                     $exported ?? $workspace,
@@ -794,6 +804,7 @@ final readonly class ExecutionGateway
                     // A reuse receipt is bound to the whole tree after the command, not only to the scope that
                     // $assertCandidate checks: an out-of-scope edit while a command runs records no receipt.
                     static fn (): string => $identity->observe($workspace, $bundle->baseCommit, $statePath),
+                    $receiptTree,
                 );
             } finally {
                 if ($exported !== null) {
@@ -899,9 +910,15 @@ final readonly class ExecutionGateway
      * Which commands the run executed is not checked: `$attestedBy`, a named human, attests that it covers this
      * stage's required commands, and the record says so. verify still runs its owner consistency check here. The
      * import records only a pass; a run that did not pass is refused, not recorded as a failure.
+     *
+     * Without `$attestedBy` only verify of a plan whose base declares remote acceptance takes a run (#1724); see
+     * acceptDeclaredRemoteAcceptance().
      */
-    public function acceptRemoteValidation(string $taskId, string $stageId, RemoteValidationRun $remote, string $attestedBy, ?string $candidateWorkspace = null): ExecutionProjection
+    public function acceptRemoteValidation(string $taskId, string $stageId, RemoteValidationRun $remote, ?string $attestedBy, ?string $candidateWorkspace = null): ExecutionProjection
     {
+        if ($attestedBy === null) {
+            return $this->acceptDeclaredRemoteAcceptance($taskId, $stageId, $remote, $candidateWorkspace);
+        }
         $attestedBy = trim($attestedBy);
         if ($attestedBy === '' || str_starts_with($attestedBy, 'standing:')) {
             throw new RuntimeException('Remote validation must be attested by a named human; the standing: actor prefix is reserved.');
@@ -915,13 +932,206 @@ final readonly class ExecutionGateway
         }
         $remote->assertPassed();
         $this->assertRemoteRepository($remote);
+        $this->assertRemoteCandidate($bundle, $bundle->baseCommit, $remote, $candidateWorkspace);
 
+        return $this->acceptRemotePass(
+            $bundle,
+            static fn (RemoteValidationAttestationStore $store): string => $store->record(
+                $bundle,
+                $remote,
+                $bundle->requiredValidation,
+                $attestedBy,
+                (new \DateTimeImmutable())->format(\DateTimeInterface::ATOM),
+            ),
+            sprintf(
+                "[REMOTE] %s (%s, attempt %d, commit %s) validated this exact candidate; %s attests that it covers: %s.\nagent-loop checked the run passed, its repository and its commit tree; it did not observe which commands ran.",
+                $remote->url,
+                $remote->workflowPath,
+                $remote->runAttempt,
+                $remote->headSha,
+                $attestedBy,
+                implode(', ', $bundle->requiredValidation),
+            ),
+        );
+    }
+
+    /**
+     * Remote acceptance (#1724): verify of a plan whose base declares `contract.validation.remote_acceptance` takes a trusted CI
+     * run of the exact candidate without a human attestation, because the Contract approval authorized the coverage.
+     *
+     * Loop checks, fail-closed and before anything is written: the plan's base declares the coverage and the stage is
+     * verify; the run completed; it ran in the origin repository, in the declared workflow file, on a declared event; the workspace
+     * still holds the accepted candidate; the run's commit descends from the base and holds exactly the candidate tree;
+     * the workflow file is byte-identical in the base and that commit; and every covered job of exactly this run attempt
+     * ran on the run's commit and, with every covered step, concluded success. A covered job or step that failed (or
+     * timed out) on this trusted run is recorded as the verify failure it is and stops at Attention like a local one;
+     * any other gap (a missing, skipped or cancelled job or step) records nothing.
+     */
+    private function acceptDeclaredRemoteAcceptance(string $taskId, string $stageId, RemoteValidationRun $remote, ?string $candidateWorkspace): ExecutionProjection
+    {
+        $bundle = $this->prepareStageForSubmission($taskId, $stageId);
+        $coverage = $stageId === 'verify' ? (new ExecutionPlanStore($this->rootPath))->remoteAcceptance($this->current($taskId)[2]) : null;
+        if ($coverage === null || $bundle->baseCommit === null) {
+            throw new RuntimeException('Remote validation must be attested by a named human (--by): only verify of a plan whose base declares contract.validation.remote_acceptance takes a CI run on its approved coverage.');
+        }
+        $baseCommit = $bundle->baseCommit;
+        if ($remote->status !== 'completed') {
+            throw new RuntimeException(sprintf(
+                'REMOTE_VALIDATION_NOT_COMPLETED: %s is %s; attach it again once it has completed. Nothing was recorded.',
+                $remote->url,
+                $remote->status === '' ? 'in an unknown state' : $remote->status,
+            ));
+        }
+        $this->assertRemoteRepository($remote);
+        if ($remote->workflowPath !== $coverage['workflow'] || !in_array($remote->event, $coverage['events'], true)) {
+            throw new RuntimeException(sprintf(
+                'REMOTE_VALIDATION_WORKFLOW: %s ran %s on event %s; the approved remote acceptance trusts only %s on %s.',
+                $remote->url,
+                $remote->workflowPath,
+                $remote->event === '' ? 'unknown' : $remote->event,
+                $coverage['workflow'],
+                implode(', ', $coverage['events']),
+            ));
+        }
+        $this->assertRemoteCandidate($bundle, $baseCommit, $remote, $candidateWorkspace);
+        if (!GitWorkTree::tracksPathAt($this->rootPath, $baseCommit, $coverage['workflow'])
+            || !GitWorkTree::pathsUnchangedBetween($this->rootPath, $baseCommit, $remote->headSha, [$coverage['workflow']])) {
+            throw new RuntimeException(sprintf(
+                'REMOTE_VALIDATION_WORKFLOW_CHANGED: the trusted workflow %s is not byte-identical in the base %s and the run commit %s. A candidate that changes its own CI cannot vouch for itself: verify it locally (agent-loop pipeline run %s --local-verify) or attach a run with --by <named-human>.',
+                $coverage['workflow'],
+                $baseCommit,
+                $remote->headSha,
+                $taskId,
+            ));
+        }
+        [$observedJobs, $failures] = self::declaredCoverage($coverage['covers'], $remote);
+        $context = sprintf('%s (%s on %s, attempt %d, commit %s)', $remote->url, $remote->workflowPath, $remote->event, $remote->runAttempt, $remote->headSha);
+        if ($failures !== []) {
+            return $this->recordRemoteVerifyFailure($bundle, '[FAIL] Remote acceptance: ' . $context . ' ran on exactly this candidate and failed: ' . implode('; ', $failures));
+        }
+        $commands = array_keys($coverage['covers']);
+        $configBlob = $this->gitOutput('git -C ' . escapeshellarg($this->rootPath) . ' --no-replace-objects rev-parse --verify -q ' . escapeshellarg($baseCommit . ':./' . ProjectLayout::CONFIG_RELATIVE));
+
+        return $this->acceptRemotePass(
+            $bundle,
+            static fn (RemoteValidationAttestationStore $store): string => $store->record(
+                $bundle,
+                $remote,
+                $bundle->requiredValidation,
+                null,
+                (new \DateTimeImmutable())->format(\DateTimeInterface::ATOM),
+                [
+                    'observed_jobs' => $observedJobs,
+                    'coverage_source' => ['path' => ProjectLayout::CONFIG_RELATIVE, 'commit' => $baseCommit, 'blob' => $configBlob],
+                ],
+            ),
+            sprintf(
+                "[REMOTE] %s validated this exact candidate on the Contract-approved remote acceptance coverage: every covered job and step concluded success for %s.\nagent-loop observed the run's repository, workflow, event, commit tree, unchanged workflow file, and the jobs and steps of this attempt; no human attested it.",
+                $context,
+                implode(', ', $commands),
+            ),
+        );
+    }
+
+    /**
+     * The jobs and steps `$covers` maps the acceptance commands to, as `$remote` reports them, and the failures among
+     * them. Refuses (records nothing) a covered job that ran on another commit, and, when nothing failed, a covered job
+     * or step that is missing or did not succeed: such a run is no evidence either way.
+     *
+     * @param array<string, array<string, list<string>>> $covers
+     *
+     * @return array{list<array{command: string, job: string, head_sha: string, conclusion: string, steps: list<array{name: string, conclusion: string}>}>, list<string>}
+     */
+    private static function declaredCoverage(array $covers, RemoteValidationRun $remote): array
+    {
+        $failed = ['failure', 'timed_out'];
+        $observed = [];
+        $failures = [];
+        $gaps = [];
+        foreach ($covers as $command => $jobs) {
+            $command = (string) $command;
+            foreach ($jobs as $jobName => $stepNames) {
+                $jobName = (string) $jobName;
+                $matching = $remote->jobsNamed($jobName);
+                if ($matching === []) {
+                    $gaps[] = sprintf('covered job "%s" of %s is not in attempt %d', $jobName, $command, $remote->runAttempt);
+                }
+                foreach ($matching as $job) {
+                    if (!hash_equals($remote->headSha, $job['head_sha'])) {
+                        throw new RuntimeException(sprintf(
+                            'REMOTE_VALIDATION_JOB_COMMIT: job "%s" of %s ran on commit %s, not on the run commit %s. Nothing was recorded.',
+                            $jobName,
+                            $remote->url,
+                            $job['head_sha'],
+                            $remote->headSha,
+                        ));
+                    }
+                    $failedSteps = array_values(array_map(
+                        static fn (array $step): string => $step['name'],
+                        array_filter($job['steps'], static fn (array $step): bool => in_array($step['conclusion'], $failed, true)),
+                    ));
+                    $steps = [];
+                    $stepGaps = [];
+                    $coveredStepFailed = false;
+                    foreach ($stepNames as $stepName) {
+                        $step = null;
+                        foreach ($job['steps'] as $candidateStep) {
+                            if ($candidateStep['name'] === $stepName) {
+                                $step = $candidateStep;
+                                break;
+                            }
+                        }
+                        if ($step === null) {
+                            $stepGaps[] = sprintf('covered step "%s" is not in job "%s"', $stepName, $jobName);
+                            continue;
+                        }
+                        $steps[] = $step;
+                        $coveredStepFailed = $coveredStepFailed || in_array($step['conclusion'], $failed, true);
+                        if ($step['conclusion'] !== 'success') {
+                            $stepGaps[] = sprintf('covered step "%s" of job "%s" concluded %s', $stepName, $jobName, $step['conclusion'] === '' ? 'nothing' : $step['conclusion']);
+                        }
+                    }
+                    $observed[] = ['command' => $command, 'job' => $job['name'], 'head_sha' => $job['head_sha'], 'conclusion' => $job['conclusion'], 'steps' => $steps];
+                    if ($coveredStepFailed || in_array($job['conclusion'], $failed, true)) {
+                        $failures[] = sprintf(
+                            '%s: job "%s" concluded %s; failed step: %s',
+                            $command,
+                            $jobName,
+                            $job['conclusion'] === '' ? 'nothing' : $job['conclusion'],
+                            $failedSteps === [] ? 'none reported' : '"' . implode('", "', $failedSteps) . '"',
+                        );
+                        continue;
+                    }
+                    if ($job['status'] !== 'completed' || $job['conclusion'] !== 'success') {
+                        $gaps[] = sprintf('covered job "%s" is %s with conclusion %s', $jobName, $job['status'] === '' ? 'unknown' : $job['status'], $job['conclusion'] === '' ? 'none' : $job['conclusion']);
+                    }
+                    array_push($gaps, ...$stepGaps);
+                }
+            }
+        }
+        if ($failures === [] && $gaps !== []) {
+            throw new RuntimeException(sprintf(
+                'REMOTE_VALIDATION_COVERAGE: %s does not show the approved coverage: %s. Nothing was recorded.',
+                $remote->url,
+                implode('; ', $gaps),
+            ));
+        }
+
+        return [$observed, $failures];
+    }
+
+    /**
+     * Refuses, before anything is written, a remote run unless `$candidateWorkspace` (default the owner checkout) still
+     * holds the accepted candidate and the run's commit descends from the base with exactly the candidate tree.
+     */
+    private function assertRemoteCandidate(StageExecutionBundle $bundle, string $baseCommit, RemoteValidationRun $remote, ?string $candidateWorkspace): void
+    {
         $workspace = $this->verifyWorkspace($candidateWorkspace);
         $identity = new CandidateWorkspaceIdentity();
         $identity->assertSameRepository($this->rootPath, $workspace);
         $statePath = $this->relativeStateRoot();
-        $identity->assertHolds($workspace, $bundle->baseCommit, $bundle->candidateRevision, $statePath, $this->scopeFor($bundle, $workspace));
-        $remoteCandidate = $identity->observeCommit($this->rootPath, $bundle->baseCommit, $remote->headSha, $statePath);
+        $identity->assertHolds($workspace, $baseCommit, $bundle->candidateRevision, $statePath, $this->scopeFor($bundle, $workspace));
+        $remoteCandidate = $identity->observeCommit($this->rootPath, $baseCommit, $remote->headSha, $statePath);
         if (!hash_equals($bundle->candidateRevision, $remoteCandidate)) {
             throw new RuntimeException(sprintf(
                 'REMOTE_VALIDATION_CANDIDATE_MISMATCH: %s ran on commit %s, which holds %s, not the accepted candidate %s. The run must validate exactly the candidate: a commit with other changes on top of the governed base, or on another base, does not count.',
@@ -931,9 +1141,19 @@ final readonly class ExecutionGateway
                 $bundle->candidateRevision,
             ));
         }
+    }
 
+    /**
+     * Records a bound remote pass: verify first runs its owner consistency check, then the record `$recordAttestation`
+     * writes stands for each required command of the stage.
+     *
+     * @param \Closure(RemoteValidationAttestationStore): non-empty-string $recordAttestation
+     */
+    private function acceptRemotePass(StageExecutionBundle $bundle, \Closure $recordAttestation, string $summary): ExecutionProjection
+    {
+        $taskId = $bundle->taskId;
         $consistencyOutput = null;
-        if ($stageId === 'verify') {
+        if ($bundle->stageId === 'verify') {
             ob_start();
             try {
                 $exit = (new AgentLoopVerifier($this->rootPath))->run(['--task-id=' . $taskId]);
@@ -949,13 +1169,7 @@ final readonly class ExecutionGateway
         $consistency = $consistencyOutput === null
             ? []
             : [$this->recordVerifyEvidence($bundle, ExecutionEvidenceKind::CONSISTENCY, 'agent-loop verify --task-id=' . $taskId, 0, $consistencyOutput)];
-        $attestation = (new RemoteValidationAttestationStore($this->rootPath))->record(
-            $bundle,
-            $remote,
-            $bundle->requiredValidation,
-            $attestedBy,
-            (new \DateTimeImmutable())->format(\DateTimeInterface::ATOM),
-        );
+        $attestation = $recordAttestation(new RemoteValidationAttestationStore($this->rootPath));
         $references = [];
         foreach ($bundle->requiredValidation as $command) {
             $source = 'remote:' . $attestation . ':' . $command;
@@ -985,21 +1199,78 @@ final readonly class ExecutionGateway
             $bundle->candidateRevision,
             [],
             $references,
-            sprintf(
-                "[REMOTE] %s (%s, attempt %d, commit %s) validated this exact candidate; %s attests that it covers: %s.\nagent-loop checked the run passed, its repository and its commit tree; it did not observe which commands ran.",
-                $remote->url,
-                $remote->workflowPath,
-                $remote->runAttempt,
-                $remote->headSha,
-                $attestedBy,
-                implode(', ', $bundle->requiredValidation),
-            ),
+            $summary,
             null,
             $consistency,
         );
         [, , $plan] = $this->currentForMutation($taskId);
 
         return (new ExecutionStateStore($this->rootPath))->accept($plan, $result);
+    }
+
+    /**
+     * A trusted remote run of the exact candidate failed a covered job or step (#1724): recorded like a failed local
+     * verify of a plan with a frozen validation policy, which stops at Attention where a human retries validation,
+     * authorizes one source repair or retires the Run.
+     */
+    private function recordRemoteVerifyFailure(StageExecutionBundle $bundle, string $failure): ExecutionProjection
+    {
+        $this->assertTaskStillWanted($bundle->taskId);
+        $result = new StageResult(
+            $this->deterministicSubmissionId($bundle),
+            $bundle->taskId,
+            $bundle->runId,
+            $bundle->contractRevision,
+            $bundle->executionPlanDigest,
+            $bundle->stageId,
+            $bundle->attempt,
+            StageOutcome::BLOCKED,
+            $bundle->candidateRevision,
+            [],
+            [],
+            implode("\n\n", self::verifyFailureSummary('', 0, ['passed' => false, 'references' => [], 'summary' => [$failure]])),
+        );
+        [, , $plan] = $this->currentForMutation($bundle->taskId);
+
+        return (new ExecutionStateStore($this->rootPath))->accept($plan, $result);
+    }
+
+    /**
+     * The publication a Run waits for at verify under remote acceptance (#1724), or null: only while the plan's base declares
+     * remote acceptance, verify is the current stage, no Attention is pending, and `$candidateWorkspace` (default the
+     * owner checkout) holds the accepted candidate. Read-only.
+     *
+     * @return array{base_commit: string, candidate_revision: string, candidate_tree: string, workflow: string, events: non-empty-list<string>}|null
+     */
+    public function remoteAcceptancePublication(ExecutionPlan $plan, ExecutionProjection $projection, ?string $candidateWorkspace = null): ?array
+    {
+        $baseCommit = $plan->baseCommit;
+        if ($baseCommit === null || $projection->complete() || $projection->attention !== null || $projection->currentStageId !== 'verify') {
+            return null;
+        }
+        $tree = self::candidateTreeForListing($baseCommit, $projection->candidateRevision);
+        $coverage = $tree === null || $tree === $baseCommit ? null : (new ExecutionPlanStore($this->rootPath))->remoteAcceptance($plan);
+        if ($coverage === null) {
+            return null;
+        }
+        $holds = true;
+        try {
+            $workspace = $this->verifyWorkspace($candidateWorkspace);
+            $identity = new CandidateWorkspaceIdentity();
+            $identity->assertSameRepository($this->rootPath, $workspace);
+            $root = realpath($this->rootPath);
+            $scope = $root !== false && $workspace === $root
+                ? CandidateWorkspaceIdentity::normalizeScope((new TaskContractStore($this->rootPath))->load($plan->taskId)->scope)
+                : [];
+            $identity->assertHolds($workspace, $baseCommit, $projection->candidateRevision, $this->relativeStateRoot(), $scope);
+        } catch (RuntimeException) {
+            // A workspace that does not hold the candidate has nothing to publish; the pipeline keeps owning it.
+            $holds = false;
+        }
+
+        return $holds
+            ? ['base_commit' => $baseCommit, 'candidate_revision' => $projection->candidateRevision, 'candidate_tree' => $tree, 'workflow' => $coverage['workflow'], 'events' => $coverage['events']]
+            : null;
     }
 
     /**
@@ -1068,9 +1339,12 @@ final readonly class ExecutionGateway
      * @param null|callable(): string $observeWholeTree observes the whole tree in place just before and after a
      *                                                 command and before each reuse lookup, so a receipt binds the
      *                                                 tree its command saw and a lookup never uses a stale tree
+     * @param string|null $receiptTree the whole tree identity receipts are recorded against: `$inPlaceTree` in the
+     *                                 owner checkout, or for verify also the tree of a registered candidate worktree;
+     *                                 null records none
      * @return array{passed: bool, references: list<non-empty-string>, summary: list<string>}
      */
-    private function runContractValidation(StageExecutionBundle $bundle, string $workspace, bool $exported, ?callable $assertCandidate, ?string $inPlaceTree = null, ?callable $observeWholeTree = null): array
+    private function runContractValidation(StageExecutionBundle $bundle, string $workspace, bool $exported, ?callable $assertCandidate, ?string $inPlaceTree = null, ?callable $observeWholeTree = null, ?string $receiptTree = null): array
     {
         $shell = new DeclaredValidationShell();
         $reuseIdentity = new ValidationReuseIdentity($this->relativeStateRoot());
@@ -1119,8 +1393,8 @@ final readonly class ExecutionGateway
             $reuseTree = null;
             // The identity the command starts from, observed just before it runs; a receipt is recorded only if the
             // command leaves it unchanged.
-            $treeBefore = $recordsIdentity && !$exported && $inPlaceTree !== null
-                ? ($observeWholeTree !== null ? $observeWholeTree() : $inPlaceTree)
+            $treeBefore = $recordsIdentity && !$exported && $receiptTree !== null
+                ? ($observeWholeTree !== null ? $observeWholeTree() : $receiptTree)
                 : null;
             $identityBefore = $treeBefore !== null ? $reuseIdentity->digest($workspace, $treeBefore, $command) : null;
             $gitIndependentBefore = $treeBefore !== null && $identityBefore !== null && in_array(trim($command), $gitIndependent, true)
@@ -1165,7 +1439,7 @@ final readonly class ExecutionGateway
                 return ['passed' => false, 'references' => $references, 'summary' => $failureSummary];
             }
             if ($identityBefore !== null) {
-                $treeAfter = $observeWholeTree !== null ? $observeWholeTree() : $inPlaceTree;
+                $treeAfter = $observeWholeTree !== null ? $observeWholeTree() : $receiptTree;
                 $this->recordValidationIdentity($bundle, $command, $identityBefore, $reuseIdentity->digest($workspace, $treeAfter, $command));
                 if ($gitIndependentBefore !== null) {
                     $this->recordValidationIdentity(
@@ -1249,14 +1523,21 @@ final readonly class ExecutionGateway
      * same pass is used instead (`git_independent: true`), and only while HEAD's tree is the candidate tree and the
      * index matches HEAD. The local Git configuration stays bound in both.
      *
-     * @return array{reference: non-empty-string, stage_id: string, attempt: int, git_independent: bool, remote?: array{url: string, attested_by: string}}|non-empty-string
+     * Bound to a registered worktree (`finish --workspace`, #1724), that worktree takes the owner checkout's place, and
+     * only the receipt the accepted verify attempt recorded there counts: its identity binds the worktree's path, so a
+     * receipt from the owner checkout or another worktree never matches. Pre-review receipts and the Git-independent
+     * receipt are not used on that path; a remote verify pass is, because it binds the candidate tree, not a path
+     * (#1724). Every record stays in the owner checkout.
+     *
+     * @param string|null $boundWorkspace the registered worktree a bound finish observes, or null for the owner checkout
+     * @return array{reference: non-empty-string, stage_id: string, attempt: int, git_independent: bool, remote?: array{url: string, attested_by: string|null}}|non-empty-string
      */
-    public function finishReusableValidation(string $taskId, string $command): array|string
+    public function finishReusableValidation(string $taskId, string $command, ?string $boundWorkspace = null): array|string
     {
         // observeProjection() and the owner stores throw on stale, drifted or corrupt execution artifacts; for reuse
         // that means "unavailable", so finish executes the command and its own gates report the state as before.
         try {
-            $outcome = $this->finishReuseReceipt($taskId, $command);
+            $outcome = $this->finishReuseReceipt($taskId, $command, $boundWorkspace);
         } catch (RuntimeException $unavailable) {
             $outcome = 'the execution state is unavailable (' . strtok($unavailable->getMessage(), ':') . ')';
         }
@@ -1265,9 +1546,9 @@ final readonly class ExecutionGateway
     }
 
     /**
-     * @return array{reference: non-empty-string, stage_id: string, attempt: int, git_independent: bool, remote?: array{url: string, attested_by: string}}|non-empty-string
+     * @return array{reference: non-empty-string, stage_id: string, attempt: int, git_independent: bool, remote?: array{url: string, attested_by: string|null}}|non-empty-string
      */
-    private function finishReuseReceipt(string $taskId, string $command): array|string
+    private function finishReuseReceipt(string $taskId, string $command, ?string $boundWorkspace): array|string
     {
         $projection = $this->observeProjection($taskId);
         if ($projection === null || !$projection->complete()) {
@@ -1287,11 +1568,14 @@ final readonly class ExecutionGateway
 
         $plan = (new ExecutionPlanStore($this->rootPath))->load($taskId);
         $contract = (new TaskContractStore($this->rootPath))->load($taskId);
-        $workspace = $this->repositoryRoot();
         $identity = new CandidateWorkspaceIdentity();
         $statePath = $this->relativeStateRoot();
         $scope = CandidateWorkspaceIdentity::normalizeScope($contract->scope);
         try {
+            $workspace = $boundWorkspace === null ? $this->repositoryRoot() : $this->verifyWorkspace($boundWorkspace);
+            if ($boundWorkspace !== null) {
+                $identity->assertSameRepository($this->rootPath, $workspace);
+            }
             $scopedTree = $identity->assertHolds($workspace, $plan->baseCommit, $projection->candidateRevision, $statePath, $scope);
             $wholeTree = $scope === [] ? $scopedTree : $identity->observe($workspace, $plan->baseCommit, $statePath);
             $reason = hash_equals($wholeTree, $scopedTree) ? null : 'the checkout holds changes outside the approved scope';
@@ -1302,14 +1586,32 @@ final readonly class ExecutionGateway
         if ($reason !== null) {
             return $reason;
         }
-        // An attested remote run stood in for verify (#1602): the checkout holds exactly that candidate, so finish
-        // takes the same attestation instead of executing what this host could not run.
+        // A remote run stood in for verify (#1602, #1724): the checkout, or the bound worktree, holds exactly that
+        // candidate, and the record is bound to the candidate tree rather than to a path, so finish takes the same
+        // record instead of executing what CI already ran.
         $remote = $this->remoteVerifyPass($plan, $verify, $command);
         if ($remote !== null) {
             return $remote;
         }
-
         $reuseIdentity = new ValidationReuseIdentity($statePath);
+        if ($boundWorkspace !== null) {
+            // Only verify's own receipt from this worktree; a plan without a frozen validation policy has none.
+            $reused = $plan->validationPolicy === null
+                ? 'verify of this plan records no identity receipt'
+                : $this->reusableValidationFor(
+                    $taskId,
+                    $projection->runId,
+                    $projection->contractRevision,
+                    $projection->executionPlanDigest,
+                    $projection->candidateRevision,
+                    $command,
+                    static fn (): ?string => $reuseIdentity->digest($workspace, $wholeTree, $command),
+                    $verify,
+                    verifyOnly: true,
+                );
+
+            return is_array($reused) ? $reused + ['git_independent' => false] : $reused;
+        }
         $receipt = fn (string $sourceReference, \Closure $digest): array|string => $this->reusableValidationFor(
             $taskId,
             $projection->runId,
@@ -1348,7 +1650,7 @@ final readonly class ExecutionGateway
     /**
      * The remote validation evidence with which verify passed `$command`, or null when verify executed or reused it.
      *
-     * @return array{reference: non-empty-string, stage_id: string, attempt: int, git_independent: false, remote: array{url: string, attested_by: string}}|null
+     * @return array{reference: non-empty-string, stage_id: string, attempt: int, git_independent: false, remote: array{url: string, attested_by: string|null}}|null
      */
     private function remoteVerifyPass(ExecutionPlan $plan, StageResult $verify, string $command): ?array
     {
@@ -1424,6 +1726,7 @@ final readonly class ExecutionGateway
      * has no verify receipt, so the candidate-validation receipt it reused still applies.
      *
      * @param \Closure(): ?string $digest
+     * @param bool $verifyOnly look up only `$verifyPass`, never a candidate-validation pass (a finish bound to a worktree)
      * @return array{reference: non-empty-string, stage_id: string, attempt: int}|non-empty-string
      */
     private function reusableValidationFor(
@@ -1435,10 +1738,11 @@ final readonly class ExecutionGateway
         string $sourceReference,
         \Closure $digest,
         ?StageResult $verifyPass = null,
+        bool $verifyOnly = false,
     ): array|string {
         $state = (new ExecutionStateStore($this->rootPath))->find($taskId);
         $sources = $verifyPass === null ? [] : [$verifyPass];
-        foreach (array_reverse($state === null ? [] : $state->history) as $accepted) {
+        foreach ($verifyOnly ? [] : array_reverse($state === null ? [] : $state->history) as $accepted) {
             if (ExecutionProfile::isCandidateValidationStage($accepted->result->stageId)) {
                 $sources[] = $accepted->result;
                 break;

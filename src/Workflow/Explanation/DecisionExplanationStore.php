@@ -9,7 +9,7 @@ use voku\AgentLoop\ProjectLayout;
 use voku\AgentLoop\Workflow\WorkflowTaskId;
 
 /**
- * Keeps one saved decision explanation per task, so an embedding host can show
+ * Keeps the current decision explanation and content-addressed snapshots, so an embedding host can show
  * it next to the pending decision. Saving records nothing else: no approval,
  * no gate and no lifecycle change. Only a valid document for the task is
  * stored, byte for byte as the agent wrote it.
@@ -31,18 +31,29 @@ final readonly class DecisionExplanationStore
     public function save(string $taskId, string $json): string
     {
         $taskId = (new WorkflowTaskId($taskId))->value;
-        self::assertForTask(DecisionExplanation::fromJson($json), $taskId);
+        $document = DecisionExplanation::fromJson($json);
+        self::assertForTask($document, $taskId);
 
         $path = (new ProjectLayout($this->rootPath))->decisionExplanationPath($taskId);
         $directory = dirname($path);
         if (!is_dir($directory) && !mkdir($directory, 0o775, true) && !is_dir($directory)) {
             throw new RuntimeException('Unable to create the explanation directory: ' . $directory);
         }
+        try {
+            $previous = $this->find($taskId);
+            if ($previous !== null && $previous->digest() !== $document->digest()) {
+                $this->archive($taskId, $previous);
+            }
+        } catch (\Throwable) {
+            // A broken legacy current.json must still be replaceable.
+        }
         $temporary = $path . '.tmp.' . bin2hex(random_bytes(6));
         if (file_put_contents($temporary, $json) === false || !rename($temporary, $path)) {
             @unlink($temporary);
             throw new RuntimeException('Unable to save the explanation: ' . $path);
         }
+
+        $this->archive($taskId, $document);
 
         return $path;
     }
@@ -56,7 +67,83 @@ final readonly class DecisionExplanationStore
     public function find(string $taskId): ?DecisionExplanation
     {
         $taskId = (new WorkflowTaskId($taskId))->value;
-        $path = (new ProjectLayout($this->rootPath))->decisionExplanationPath($taskId);
+        return $this->read($taskId, (new ProjectLayout($this->rootPath))->decisionExplanationPath($taskId));
+    }
+
+    /** Repeated host reads reuse identical bytes. Refuse an altered page instead of handing out its link. */
+    public function writePage(string $taskId, string $html): string
+    {
+        $path = (new ProjectLayout($this->rootPath))->explanationPagePath($taskId, $html);
+        $directory = dirname($path);
+        if (!is_dir($directory) && !@mkdir($directory, 0o700, true) && !is_dir($directory)) {
+            throw new RuntimeException('Unable to create the explanation directory: ' . $directory);
+        }
+        if (!is_file($path)) {
+            $temp = $path . '.' . bin2hex(random_bytes(8));
+            try {
+                if (@file_put_contents($temp, $html) !== strlen($html)) {
+                    throw new RuntimeException('Unable to write the explanation: ' . $path);
+                }
+                if (!@link($temp, $path) && !file_exists($path)) {
+                    // Filesystems without hard links can still publish an offline page.
+                    @rename($temp, $path);
+                }
+            } finally {
+                @unlink($temp);
+            }
+        }
+        if (@hash_file('sha256', $path) !== hash('sha256', $html)) {
+            throw new RuntimeException('Unable to verify the explanation: ' . $path);
+        }
+
+        return $path;
+    }
+
+    /** Publish only complete snapshots. Optional provenance must never block a decision. */
+    public function archive(string $taskId, DecisionExplanation $document): ExplanationReference
+    {
+        try {
+            return ExplanationReference::archived($this->publish($taskId, $document));
+        } catch (\Throwable) {
+            return ExplanationReference::unavailable();
+        }
+    }
+
+    private function publish(string $taskId, DecisionExplanation $document): ?string
+    {
+        self::assertForTask($document, $taskId);
+        $digest = $document->digest();
+        $path = (new ProjectLayout($this->rootPath))->explanationArchivePath($taskId, $digest);
+        if (!is_file($path)) {
+            $directory = dirname($path);
+            if (!is_dir($directory) && !@mkdir($directory, 0o700, true) && !is_dir($directory)) {
+                return null;
+            }
+            $temp = $path . '.' . bin2hex(random_bytes(8));
+            $json = json_encode($document->toArray(), JSON_THROW_ON_ERROR | JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
+            try {
+                if (@file_put_contents($temp, $json) !== strlen($json)) {
+                    return null;
+                }
+                @link($temp, $path);
+            } finally {
+                @unlink($temp);
+            }
+        }
+
+        return $this->version($taskId, $digest)?->digest();
+    }
+
+    public function version(string $taskId, string $digest): ?DecisionExplanation
+    {
+        $path = (new ProjectLayout($this->rootPath))->explanationArchivePath($taskId, $digest);
+        $document = $this->read($taskId, $path);
+
+        return $document?->digest() === $digest ? $document : null;
+    }
+
+    private function read(string $taskId, string $path): ?DecisionExplanation
+    {
         if (!is_file($path)) {
             return null;
         }

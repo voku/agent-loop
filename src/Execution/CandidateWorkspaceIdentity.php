@@ -329,6 +329,48 @@ final readonly class CandidateWorkspaceIdentity
         throw new RuntimeException('STALE_CANDIDATE: candidate workspace is not a registered linked worktree of the owner repository.');
     }
 
+    /** Whether $workspace is a linked worktree, not the repository's main checkout. */
+    public function isLinkedWorktree(string $workspace): bool
+    {
+        $gitDir = realpath($this->gitPath($workspace, ['rev-parse', '--path-format=absolute', '--git-dir']));
+        $commonDir = realpath($this->gitPath($workspace, ['rev-parse', '--path-format=absolute', '--git-common-dir']));
+
+        return is_string($gitDir) && is_string($commonDir) && !hash_equals($commonDir, $gitDir);
+    }
+
+    /**
+     * Register a new linked worktree of the owner's repository at $path, detached at $baseCommit (#1724). Git refuses
+     * an existing non-empty $path, so nothing already there is overwritten.
+     */
+    public function addDetachedWorktree(string $ownerWorkspace, string $path, string $baseCommit): void
+    {
+        $this->git($ownerWorkspace, ['worktree', 'add', '--detach', '--quiet', $path, $baseCommit . '^{commit}']);
+    }
+
+    /**
+     * The paths `git status` reports in $workspace, untracked files included and ignored files left out (#1724): what
+     * a change there would add to the candidate.
+     *
+     * @return list<string>
+     */
+    public function changedPaths(string $workspace): array
+    {
+        $records = explode("\0", $this->git($workspace, ['status', '--porcelain=v1', '-z', '--untracked-files=all'], [], false));
+        $paths = [];
+        for ($index = 0, $count = count($records); $index < $count; ++$index) {
+            $record = $records[$index];
+            if (strlen($record) < 4) {
+                continue;
+            }
+            $paths[] = substr($record, 3);
+            if (in_array($record[0], ['R', 'C'], true) || in_array($record[1], ['R', 'C'], true)) {
+                ++$index; // the rename or copy source follows as its own record
+            }
+        }
+
+        return $paths;
+    }
+
     /**
      * Whether another live, registered checkout shares the owner's Git repository.
      *
@@ -527,11 +569,24 @@ final readonly class CandidateWorkspaceIdentity
      */
     private function trackedConfiguration(string $workspace, string $baseCommit, array $paths): array
     {
+        if ($paths === []) {
+            return [];
+        }
+
+        // One query each for all paths, not one per path: this runs on every candidate observation. Both commands
+        // print entries relative to the workspace, as the paths are given; a path is tracked when an entry is the
+        // path itself or lies below it, which is what a non-empty answer for that path alone meant.
+        $entries = [
+            ...explode("\0", $this->git($workspace, ['--literal-pathspecs', 'ls-tree', '-z', '--name-only', $baseCommit, '--', ...$paths], [], false)),
+            ...explode("\0", $this->git($workspace, ['--literal-pathspecs', 'ls-files', '-z', '--cached', '--', ...$paths], [], false)),
+        ];
         $tracked = [];
         foreach ($paths as $path) {
-            if ($this->git($workspace, ['--literal-pathspecs', 'ls-tree', '--name-only', $baseCommit, '--', $path]) !== ''
-                || $this->git($workspace, ['--literal-pathspecs', 'ls-files', '--cached', '--', $path]) !== '') {
-                $tracked[] = $path;
+            foreach ($entries as $entry) {
+                if ($entry === $path || str_starts_with($entry, $path . '/')) {
+                    $tracked[] = $path;
+                    break;
+                }
             }
         }
 

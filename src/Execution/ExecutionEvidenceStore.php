@@ -66,6 +66,22 @@ final readonly class ExecutionEvidenceStore
         int $attempt,
         string $candidateRevision,
     ): ExecutionEvidenceClaim {
+        $claim = $this->currentClaim($reference, $plan, $stageId, $attempt, $candidateRevision);
+        if ($claim->kind !== $kind) {
+            throw new RuntimeException('STALE_EVIDENCE: owner evidence does not match the current execution binding.');
+        }
+
+        return $claim;
+    }
+
+    /** Read a bound claim when a report must distinguish multiple accepted evidence kinds. */
+    public function currentClaim(
+        string $reference,
+        ExecutionPlan $plan,
+        string $stageId,
+        int $attempt,
+        string $candidateRevision,
+    ): ExecutionEvidenceClaim {
         $record = $this->load($plan->taskId, $reference);
         $claim = $record->claim;
         if ($claim->taskId !== $plan->taskId
@@ -74,8 +90,7 @@ final readonly class ExecutionEvidenceStore
             || !hash_equals($claim->executionPlanDigest, $plan->digest())
             || $claim->stageId !== $stageId
             || $claim->attempt !== $attempt
-            || $claim->candidateRevision !== $candidateRevision
-            || $claim->kind !== $kind) {
+            || $claim->candidateRevision !== $candidateRevision) {
             throw new RuntimeException('STALE_EVIDENCE: owner evidence does not match the current execution binding.');
         }
 

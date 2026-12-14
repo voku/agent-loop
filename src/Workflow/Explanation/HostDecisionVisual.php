@@ -1,0 +1,108 @@
+<?php
+
+declare(strict_types=1);
+
+namespace voku\AgentLoop\Workflow\Explanation;
+
+use Throwable;
+use voku\AgentLoop\HumanExplanationPolicy;
+use voku\AgentLoop\Init\InitConfigLoader;
+use voku\AgentLoop\PathResolver;
+use voku\AgentLoop\ProjectLayout;
+
+/** Project the exact decision already selected by enter/finish, without re-reading lifecycle state. */
+final readonly class HostDecisionVisual
+{
+    public function __construct(private string $rootPath)
+    {
+    }
+
+    /**
+     * @param array<string, mixed> $decision
+     * @return array{human_decision: array<string, mixed>, decision_visual: array<string, mixed>}
+     */
+    public function project(string $taskId, array $decision, bool $requested): array
+    {
+        $store = new DecisionExplanationStore($this->rootPath);
+        $saved = $this->currentDocument($store, $taskId, $decision);
+        $result = ['human_decision' => $decision, 'decision_visual' => ['status' => 'unavailable']];
+        if ($saved !== null && ($decision['type'] ?? null) === 'contract_approval') {
+            // Preserve the established current-document binding even if offline rendering is unavailable.
+            $result['human_decision'] = self::referenced($decision, $saved, $saved->digest());
+        }
+
+        try {
+            $config = (new InitConfigLoader($this->rootPath))->load((new ProjectLayout($this->rootPath))->configPath());
+            $policy = HumanExplanationPolicy::from($config['interaction']['human_explanations']);
+            if (!$requested && $policy !== HumanExplanationPolicy::ALWAYS) {
+                $result['decision_visual'] = [
+                    'status' => 'not_generated',
+                    'interactive' => $policy->interactiveBehavior(),
+                    'unattended' => $policy->unattendedBehavior(),
+                    'command' => ['agent-loop', 'workflow', 'explain', $taskId, '--card'],
+                ];
+
+                return $result;
+            }
+
+            $document = $saved ?? DecisionExplanation::fromJson(DecisionCardSnapshot::document($taskId, $decision));
+            $binding = DecisionBinding::resolve($document->decision, $decision);
+            if (!$binding->isCurrent() || $binding->cardView() === null) {
+                return $result;
+            }
+            $reference = $store->archive($taskId, $document);
+            $html = DecisionExplanationHtmlRenderer::fromPackageResources()->render(
+                $taskId,
+                $document,
+                $binding->withReference($reference->digest),
+                null,
+                $saved === null,
+            );
+            $path = $store->writePage($taskId, $html);
+            $result['decision_visual'] = [
+                'status' => 'ready',
+                'source' => $saved === null ? 'card' : 'saved',
+                'path' => PathResolver::relativeTo($this->rootPath, $path),
+                'subject_digest' => $binding->pendingSubjectDigest(),
+                'explanation_digest' => $document->digest(),
+                'reference_status' => $reference->status,
+            ];
+            $result['human_decision'] = self::referenced($decision, $document, $reference->digest);
+        } catch (Throwable) {
+            // An optional view can never replace the decision, block a choice or change the exit status.
+        }
+
+        return $result;
+    }
+
+    /** @param array<string, mixed> $decision */
+    private function currentDocument(DecisionExplanationStore $store, string $taskId, array $decision): ?DecisionExplanation
+    {
+        try {
+            $saved = $store->find($taskId);
+            if ($saved !== null && DecisionBinding::resolve($saved->decision, $decision)->isCurrent()) {
+                return $saved;
+            }
+        } catch (Throwable) {
+            // A damaged saved document cannot supply the basis of a new presentation.
+        }
+
+        return null;
+    }
+
+    /**
+     * @param array<string, mixed> $decision
+     * @return array<string, mixed>
+     */
+    private static function referenced(array $decision, DecisionExplanation $document, ?string $digest): array
+    {
+        if ($digest === null || ($decision['type'] ?? null) !== 'contract_approval') {
+            return $decision;
+        }
+        $binding = DecisionBinding::resolve($document->decision, $decision);
+        $result = $binding->withReference($digest)->pending ?? $decision;
+        $result['explanation_digest'] = $digest;
+
+        return $result;
+    }
+}

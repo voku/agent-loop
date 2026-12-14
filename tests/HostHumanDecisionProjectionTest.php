@@ -9,9 +9,11 @@ use RecursiveDirectoryIterator;
 use RecursiveIteratorIterator;
 use RuntimeException;
 use voku\AgentLoop\Run\GovernedRunStore;
+use voku\AgentLoop\Workflow\Explanation\DecisionExplanationSurface;
 use voku\AgentLoop\Workflow\ImplementationSnapshot;
 use voku\AgentLoop\Workflow\ReviewAcknowledgementStore;
 use voku\AgentLoop\Workflow\TaskContractStore;
+use voku\AgentLoop\Workflow\WorkflowInteractionCommand;
 use voku\AgentLoop\Workflow\WorkflowReviewReportReader;
 use voku\AgentSession\SessionStore;
 use voku\AgentSession\ValidationEvidenceStore;
@@ -102,6 +104,131 @@ final class HostHumanDecisionProjectionTest extends TestCase
         self::assertStringContainsString('blind-spot-analysis {"mode":"before-implementation"}', $text['stdout']);
     }
 
+    public function testUnavailableVisualLeavesTheSameDecisionAndExitStatus(): void
+    {
+        (new TaskContractStore($this->root))->create('VIEW-1', 'Keep CLI usable', ['src'], [], ['php -v'], 'planner');
+        $plain = $this->runBinary(['enter', 'VIEW-1']);
+        file_put_contents($this->root . '/.agent-loop/explanations', 'unavailable');
+        $visual = $this->runBinary(['enter', 'VIEW-1', '--visual']);
+        self::assertSame($plain['exit'], $visual['exit']);
+        self::assertStringContainsString('workflow approve VIEW-1 --revision 1', $visual['stdout']);
+        self::assertStringNotContainsString('open: file:', $visual['stdout']);
+        self::assertStringContainsString('[FAIL] workflow explain', $visual['stderr']);
+        self::assertSame('unavailable', file_get_contents($this->root . '/.agent-loop/explanations'));
+    }
+
+    public function testDecisionExplanationCanBeRenderedFromTheHostFrontDoorWithoutApproving(): void
+    {
+        $this->writeConfig(['interaction' => ['human_explanations' => 'always']]);
+        (new TaskContractStore($this->root))->create(
+            taskId: 'VISUAL-1',
+            goal: 'Choose a bounded change.',
+            scope: ['src/Workflow'],
+            nonGoals: [],
+            validation: ['composer ci'],
+            plannedBy: 'codex',
+        );
+
+        $before = $this->json($this->runBinary(['enter', 'VISUAL-1', '--format=json'])['stdout']);
+        self::assertSame('decision_required', $before['next_action_kind']);
+        self::assertSame('always', $before['context']['interaction']['human_explanations']);
+        $plain = $this->runBinary(['enter', 'VISUAL-1']);
+        self::assertStringContainsString('|-- Approve', $plain['stdout']);
+        self::assertStringContainsString('workflow explain VISUAL-1 --card', $plain['stdout']);
+        self::assertSame('ready', $before['decision_visual']['status']);
+        self::assertSame('card', $before['decision_visual']['source']);
+        self::assertFileExists($this->root . '/' . $before['decision_visual']['path']);
+        self::assertSame($before['decision_visual']['explanation_digest'], $before['human_decision']['explanation_digest']);
+        $again = $this->json($this->runBinary(['enter', 'VISUAL-1', '--format=json'])['stdout']);
+        self::assertSame($before['decision_visual'], $again['decision_visual']);
+        $visual = $this->runBinary(['enter', 'VISUAL-1', '--visual']);
+        self::assertSame($plain['exit'], $visual['exit']);
+        self::assertMatchesRegularExpression('#open: file://.*\.html#', $visual['stdout']);
+        $pages = glob($this->root . '/.agent-loop/explanations/VISUAL-1/*.html');
+        self::assertIsArray($pages);
+        self::assertCount(1, $pages);
+        $page = (string) file_get_contents($pages[0]);
+        foreach (['<details open>', 'Automatic card snapshot', 'composer ci', 'src/Workflow', '--explanation sha256:', 'Content-Security-Policy'] as $fragment) {
+            self::assertStringContainsString($fragment, $page);
+        }
+        self::assertFileDoesNotExist($this->root . '/.agent-loop/explanations/VISUAL-1/current.json');
+        $template = $this->json($this->runBinary(['workflow', 'explain', 'VISUAL-1', '--template'])['stdout']);
+        self::assertSame('always', $template['_policy']['human_explanations']);
+        self::assertSame('contract_approval', $template['decision']['type']);
+
+        $template['title'] = 'Proposed change';
+        $template['blocks'] = [[
+            'kind' => 'diagram',
+            'title' => 'Decision',
+            'mermaid' => "flowchart LR\n  a[Proposed] --> b[Review]",
+            'evidence' => ['contract revision 1'],
+        ]];
+        $file = $this->root . '/explanation.json';
+        file_put_contents($file, json_encode($template, JSON_THROW_ON_ERROR));
+
+        $html = $this->runBinary(['workflow', 'explain', 'VISUAL-1', '--from', $file, '--save']);
+        self::assertSame(0, $html['exit'], $html['stderr']);
+        self::assertStringContainsString('workflow explain: current', $html['stdout']);
+        self::assertMatchesRegularExpression('#open: file://.*\.html#', $html['stdout']);
+        self::assertFileExists($this->root . '/.agent-loop/explanations/VISUAL-1/current.json');
+
+        $text = $this->runBinary(['workflow', 'explain', 'VISUAL-1', '--from', $file, '--format', 'text', '--diagrams', 'text']);
+        self::assertSame(0, $text['exit'], $text['stderr']);
+        self::assertStringContainsString('Proposed', $text['stdout']);
+        self::assertStringContainsString('Review', $text['stdout']);
+        $after = $this->json($this->runBinary(['enter', 'VISUAL-1', '--format=json'])['stdout']);
+        self::assertSame('decision_required', $after['next_action_kind']);
+        self::assertSame($before['human_decision']['subject'], $after['human_decision']['subject']);
+        self::assertSame('saved', $after['decision_visual']['source']);
+        self::assertNotSame($before['decision_visual']['path'], $after['decision_visual']['path']);
+        self::assertStringContainsString('Proposed change', (string) file_get_contents($this->root . '/' . $after['decision_visual']['path']));
+        self::assertSame(1, substr_count($after['human_decision']['card']['choices'][0]['command'], '--explanation '));
+        $digest = $after['human_decision']['explanation_digest'];
+        self::assertIsString($digest);
+        self::assertStringContainsString('--explanation ' . $digest, $after['human_decision']['card']['choices'][0]['command']);
+    }
+
+    public function testJsonHostOffersWithoutWritingAndHonorsExplicitRequestEvenWhenDisabled(): void
+    {
+        $store = new TaskContractStore($this->root);
+        $store->create('VIEW-2', 'Show status', ['src'], [], ['php -v'], 'planner');
+        $args = ['enter', 'VIEW-2', '--format=json'];
+        $ask = $this->json($this->runBinary($args)['stdout']);
+        self::assertSame('ask', $ask['decision_visual']['interactive']);
+        self::assertSame('skip', $ask['decision_visual']['unattended']);
+        file_put_contents($this->root . '/.agent-loop/init.json', '{"interaction":{"human_explanations":"never"}}');
+        $skip = $this->json($this->runBinary($args)['stdout']);
+        self::assertSame('skip', $skip['decision_visual']['interactive']);
+        self::assertSame('not_generated', $skip['decision_visual']['status']);
+        self::assertDirectoryDoesNotExist($this->root . '/.agent-loop/explanations/VIEW-2');
+        $explicit = $this->json($this->runBinary([...$args, '--visual'])['stdout']);
+        self::assertSame('ready', $explicit['decision_visual']['status']);
+        self::assertSame($ask['next_action'], $explicit['next_action']);
+        self::assertSame($ask['human_decision']['subject'], $explicit['human_decision']['subject']);
+        $path = $this->root . '/' . $explicit['decision_visual']['path'];
+        file_put_contents($path, 'altered');
+        $failed = $this->json($this->runBinary([...$args, '--visual'])['stdout']);
+        self::assertSame(['status' => 'unavailable'], $failed['decision_visual']);
+        self::assertSame($skip['human_decision'], $failed['human_decision']);
+        self::assertSame($skip['next_action'], $failed['next_action']);
+    }
+
+    public function testHostIgnoresSupersededExplanationAndPresentsTheNewRevision(): void
+    {
+        $this->writeConfig(['interaction' => ['human_explanations' => 'always']]);
+        $store = new TaskContractStore($this->root);
+        $store->create('VIEW-3', 'First proposal', ['src'], [], ['php -v'], 'planner');
+        $first = $this->json($this->runBinary(['workflow', 'explain', 'VIEW-3', '--card', '--format', 'json'])['stdout']);
+        (new \voku\AgentLoop\Workflow\Explanation\DecisionExplanationStore($this->root))->save('VIEW-3', json_encode($first['explanation'], JSON_THROW_ON_ERROR));
+        $store->revise('VIEW-3', 'Second proposal', ['src', 'tests'], [], ['php -v'], 'planner');
+        $current = $this->json($this->runBinary(['enter', 'VIEW-3', '--format=json'])['stdout']);
+        self::assertSame('card', $current['decision_visual']['source']);
+        self::assertNotSame($first['explanation_digest'], $current['decision_visual']['explanation_digest']);
+        self::assertStringContainsString('Second proposal', (string) file_get_contents($this->root . '/' . $current['decision_visual']['path']));
+        $finish = $this->json($this->runBinary(['finish', 'VIEW-3', '--format=json'])['stdout']);
+        self::assertSame($current['decision_visual'], $finish['decision_visual']);
+    }
+
     public function testEnterTextShowsOptionsAndConfiguredGermanDecisionLabels(): void
     {
         if (!mkdir($this->root . '/.agent-loop', 0o775, true) && !is_dir($this->root . '/.agent-loop')) {
@@ -132,6 +259,12 @@ final class HostHumanDecisionProjectionTest extends TestCase
         self::assertStringContainsString('Änderungen anfordern:', $result['stdout']);
         self::assertStringContainsString('Ablehnen: Die Ablehnung mit Begründung festhalten.', $result['stdout']);
         self::assertStringContainsString('Freigabeaktion: agent-loop workflow approve DECISION-DE --revision 1 --by <named-actor>', $result['stdout']);
+        // The front door's own line labels follow the language too; their values stay English tokens.
+        self::assertStringContainsString("\nRun: task:DECISION-DE:planned\nModus: planned\n", $result['stdout']);
+        self::assertStringContainsString("\nSchreibzugriff: not_ready\n", $result['stdout']);
+        self::assertMatchesRegularExpression('/^Zustand: [a-z_]+$/m', $result['stdout']);
+        self::assertMatchesRegularExpression('/^Nächster Schritt: /m', $result['stdout']);
+        self::assertStringNotContainsString("\nMutation: ", $result['stdout']);
     }
 
     public function testRevisedContractShowsTheDifferenceFromThePreviouslyApprovedRevision(): void
@@ -506,6 +639,51 @@ final class HostHumanDecisionProjectionTest extends TestCase
         self::assertSame(['src/C.php'], $delta['lists']['Scope']['added'] ?? null);
     }
 
+    public function testReadyDecisionVisualNamesThePageAgentUiServesWhenTheControlPlaneIsReady(): void
+    {
+        $this->writeConfig([
+            'interaction' => [
+                'human_explanations' => 'always',
+                'control_plane' => ['enabled' => true, 'host' => 'localhost', 'port' => 8123],
+            ],
+        ]);
+        $this->fakeAgentUi("printf '%s\\n' '{\"status\":\"ready\",\"url\":\"http://localhost:8123/\",\"detail\":null}'");
+        (new TaskContractStore($this->root))->create('VISUAL-URL', 'Open the decision view from another environment.', ['src/Workflow'], [], ['composer ci'], 'codex');
+
+        $payload = $this->json($this->runBinary(['enter', 'VISUAL-URL', '--format=json'])['stdout']);
+
+        self::assertSame('ready', $payload['decision_visual']['status']);
+        self::assertSame('archived', $payload['decision_visual']['reference_status']);
+        self::assertFileExists($this->root . '/' . $payload['decision_visual']['path']);
+        self::assertSame(
+            'http://localhost:8123/task/VISUAL-URL/explanation.html?digest='
+                . rawurlencode($payload['decision_visual']['explanation_digest']),
+            $payload['decision_visual']['url'],
+        );
+        // The archived document the URL names is the one agent-ui looks up by digest.
+        $surface = DecisionExplanationSurface::forTask($this->root, 'VISUAL-URL', $payload['decision_visual']['explanation_digest']);
+        self::assertNotNull($surface);
+        self::assertSame($payload['decision_visual']['explanation_digest'], $surface->explanation->digest());
+    }
+
+    public function testDecisionVisualHasNoUrlWhileAgentUiIsUnreachable(): void
+    {
+        $this->writeConfig([
+            'interaction' => [
+                'human_explanations' => 'always',
+                'control_plane' => ['enabled' => true, 'host' => '127.0.0.1', 'port' => 8123],
+            ],
+        ]);
+        $this->fakeAgentUi("printf '%s\\n' '{\"status\":\"unreachable\",\"url\":null,\"detail\":\"not running\"}'\nexit 2");
+        (new TaskContractStore($this->root))->create('VISUAL-NOURL', 'Keep the local path when agent-ui is down.', ['src/Workflow'], [], ['composer ci'], 'codex');
+
+        $payload = $this->json($this->runBinary(['enter', 'VISUAL-NOURL', '--format=json'])['stdout']);
+
+        self::assertSame('ready', $payload['decision_visual']['status']);
+        self::assertSame('unreachable', $payload['control_plane_presentation']['status']);
+        self::assertArrayNotHasKey('url', $payload['decision_visual']);
+    }
+
     public function testHtmlPreferenceUsesExistingTaskOverviewWhenControlPlaneIsReady(): void
     {
         $this->writeConfig([
@@ -541,37 +719,62 @@ final class HostHumanDecisionProjectionTest extends TestCase
         self::assertStringContainsString('Next: agent-loop workflow approve DECISION-HTML --revision 1 --by <named-actor>', $result['stdout']);
     }
 
-    public function testHtmlPreferenceKeepsGermanDecisionInCliUntilTheViewIsLocalized(): void
+    public function testHtmlPreferenceKeepsGermanDecisionInCliWhileAgentUiRendersEnglish(): void
     {
-        $this->writeConfig([
-            'prompting' => ['language' => 'de'],
-            'interaction' => [
-                'decision_presentation' => 'html',
-                'control_plane' => ['enabled' => true, 'host' => 'localhost', 'port' => 8123],
-            ],
-        ]);
-        $binaryDirectory = $this->root . '/vendor/bin';
-        if (!mkdir($binaryDirectory, 0o775, true) && !is_dir($binaryDirectory)) {
-            throw new RuntimeException('Unable to create fake agent-ui binary directory.');
-        }
-        $binary = $binaryDirectory . '/agent-ui';
-        file_put_contents($binary, "#!/bin/sh\nprintf '%s\\n' '{\"status\":\"ready\",\"url\":\"http://localhost:8123/\",\"detail\":null}'\n");
-        chmod($binary, 0o755);
-        (new TaskContractStore($this->root))->create(
-            'DECISION-DE-HTML',
-            'Keep the German approval overview in the terminal.',
-            ['src/Workflow'],
-            [],
-            ['vendor/bin/phpunit'],
-            'codex',
-        );
+        $this->writeHtmlPreferenceConfig('de');
+        // An agent-ui that reports no language renders its decision pages in English.
+        $this->installFakeAgentUi('{"status":"ready","url":"http://localhost:8123/","detail":null}');
+        $this->createContract('DECISION-DE-HTML');
 
         $result = $this->runBinary(['enter', 'DECISION-DE-HTML']);
 
         self::assertSame(2, $result['exit'], $result['stderr']);
         self::assertStringContainsString('Entscheidung erforderlich: Contract-Freigabe', $result['stdout']);
-        self::assertStringContainsString('die CLI zeigt die Übersicht auf Deutsch', $result['stdout']);
-        self::assertStringContainsString('Optionale englische agent-ui-Ansicht: http://localhost:8123/task/DECISION-DE-HTML', $result['stdout']);
+        self::assertStringContainsString('agent-ui zeigt diese Entscheidung in „en“, nicht in „de“; die CLI zeigt die Übersicht.', $result['stdout']);
+        self::assertStringContainsString('agent-ui-Ansicht (en): http://localhost:8123/task/DECISION-DE-HTML', $result['stdout']);
+    }
+
+    public function testHtmlPreferenceUsesGermanAgentUiOverviewWhenItRendersGerman(): void
+    {
+        $this->writeHtmlPreferenceConfig('de');
+        $this->installFakeAgentUi('{"status":"ready","url":"http://localhost:8123/","detail":null,"language":"de"}');
+        $this->createContract('DECISION-DE-UI');
+
+        $result = $this->runBinary(['enter', 'DECISION-DE-UI']);
+
+        self::assertSame(2, $result['exit'], $result['stderr']);
+        self::assertStringContainsString('Entscheidungsübersicht in agent-ui: http://localhost:8123/task/DECISION-DE-UI', $result['stdout']);
+        self::assertStringNotContainsString('Entscheidung erforderlich: Contract-Freigabe', $result['stdout']);
+    }
+
+    public function testHtmlPreferenceFollowsTheHostSessionLanguageOverTheProjectLanguage(): void
+    {
+        $this->writeHtmlPreferenceConfig('en');
+        $this->installFakeAgentUi('{"status":"ready","url":"http://localhost:8123/","detail":null,"language":"en"}');
+        $this->createContract('DECISION-SESSION-DE');
+        $saved = [];
+        foreach (['AGENT_LOOP_INTERACTION_DIR', 'AGENT_LOOP_HOST_SESSION_ID'] as $name) {
+            $saved[$name] = getenv($name);
+        }
+        putenv('AGENT_LOOP_INTERACTION_DIR=' . $this->root . '/interaction');
+        putenv('AGENT_LOOP_HOST_SESSION_ID=sess-de');
+        try {
+            ob_start();
+            (new WorkflowInteractionCommand())->run(['sess-de', 'collaborative']);
+            (new WorkflowInteractionCommand())->run(['sess-de', '--language=de']);
+            ob_end_clean();
+
+            $result = $this->runBinary(['enter', 'DECISION-SESSION-DE']);
+        } finally {
+            foreach ($saved as $name => $value) {
+                putenv($value === false ? $name : $name . '=' . $value);
+            }
+        }
+
+        self::assertSame(2, $result['exit'], $result['stderr']);
+        self::assertStringContainsString('Entscheidung erforderlich: Contract-Freigabe', $result['stdout']);
+        self::assertStringContainsString('agent-ui zeigt diese Entscheidung in „en“, nicht in „de“; die CLI zeigt die Übersicht.', $result['stdout']);
+        self::assertStringContainsString('agent-ui-Ansicht (en): http://localhost:8123/task/DECISION-SESSION-DE', $result['stdout']);
     }
 
     public function testHtmlPreferenceFallsBackToFullCliDecisionWhenControlPlaneIsUnavailable(): void
@@ -809,6 +1012,51 @@ final class HostHumanDecisionProjectionTest extends TestCase
             'stdout' => is_string($stdout) ? $stdout : '',
             'stderr' => is_string($stderr) ? $stderr : '',
         ];
+    }
+
+    private function writeHtmlPreferenceConfig(string $language): void
+    {
+        $this->writeConfig([
+            'prompting' => ['language' => $language],
+            'interaction' => [
+                'decision_presentation' => 'html',
+                'control_plane' => ['enabled' => true, 'host' => 'localhost', 'port' => 8123],
+            ],
+        ]);
+    }
+
+    /** A fake vendor/bin/agent-ui whose status command prints the given JSON. */
+    private function installFakeAgentUi(string $statusJson): void
+    {
+        $binaryDirectory = $this->root . '/vendor/bin';
+        if (!mkdir($binaryDirectory, 0o775, true) && !is_dir($binaryDirectory)) {
+            throw new RuntimeException('Unable to create fake agent-ui binary directory.');
+        }
+        $binary = $binaryDirectory . '/agent-ui';
+        file_put_contents($binary, "#!/bin/sh\nprintf '%s\\n' '" . $statusJson . "'\n");
+        chmod($binary, 0o755);
+    }
+
+    private function createContract(string $taskId): void
+    {
+        (new TaskContractStore($this->root))->create(
+            $taskId,
+            'Show the approval in the developer\'s language.',
+            ['src/Workflow'],
+            [],
+            ['vendor/bin/phpunit'],
+            'codex',
+        );
+    }
+
+    private function fakeAgentUi(string $body): void
+    {
+        $directory = $this->root . '/vendor/bin';
+        if (!is_dir($directory) && !mkdir($directory, 0o775, true) && !is_dir($directory)) {
+            throw new RuntimeException('Unable to create fake agent-ui binary directory.');
+        }
+        file_put_contents($directory . '/agent-ui', "#!/bin/sh\n" . $body . "\n");
+        chmod($directory . '/agent-ui', 0o755);
     }
 
     /** @param array<string, mixed> $config */

@@ -49,6 +49,9 @@ final readonly class WorkflowManifestCommand
             echo '  Mode:      ' . $manifest->mode . "\n";
             echo '  State:     ' . $manifest->state . "\n";
             echo '  Manifest:  ' . $storage['state'] . ' (' . $storage['path'] . ")\n";
+            if (isset($storage['reference_drift'])) {
+                echo '             moved after close: ' . implode(', ', $storage['reference_drift']) . "\n";
+            }
             echo "\nReferences:\n";
             foreach ($manifest->references as $name => $reference) {
                 $owner = is_string($reference['owner'] ?? null) ? $reference['owner'] : 'unknown';

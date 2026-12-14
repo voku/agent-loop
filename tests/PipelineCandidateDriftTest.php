@@ -246,8 +246,12 @@ final class PipelineCandidateDriftTest extends TestCase
         self::assertSame(0, $this->finish([]));
     }
 
-    /** #1487: bound to a --workspace, finish executes a declared command that plain finish would reuse from verify. */
-    public function testFinishBoundToAWorkspaceExecutesWhatPlainFinishWouldReuse(): void
+    /**
+     * #1487/#1724: bound to a --workspace, finish executes a declared command that plain finish would reuse from
+     * verify when that verify recorded no identity receipt for the workspace (no frozen validation policy). Reuse
+     * from the verify worktree itself is pinned in WorkflowFinishValidationReuseTest.
+     */
+    public function testFinishBoundToAWorkspaceExecutesWhenVerifyRecordedNoReceiptForIt(): void
     {
         foreach ([false, true] as $bound) {
             $fixture = new VerifyStageRunFixture(inPlace: true);
@@ -283,7 +287,7 @@ final class PipelineCandidateDriftTest extends TestCase
                 self::assertNotNull($evidence);
                 self::assertSame(\voku\AgentSession\ValidationStatus::PASSED, $evidence->status);
                 if ($bound) {
-                    self::assertSame(2, strlen((string) file_get_contents($counter)), 'bound finish executed the command');
+                    self::assertSame(2, strlen((string) file_get_contents($counter)), 'bound finish executed the command: verify recorded no receipt');
                     self::assertFalse(\voku\AgentLoop\Workflow\WorkflowValidationRunner::isReused($evidence->recordedBy));
                 } else {
                     self::assertSame(1, strlen((string) file_get_contents($counter)), 'plain finish reused the pass');

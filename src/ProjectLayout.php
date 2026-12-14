@@ -158,6 +158,23 @@ final readonly class ProjectLayout
         return $this->stateFile('explanations/' . $taskId . '/current.json');
     }
 
+    public function explanationPagePath(string $taskId, string $html): string
+    {
+        self::assertTaskId($taskId);
+
+        return $this->stateFile('explanations/' . $taskId . '/' . substr(hash('sha256', $html), 0, 12) . '.html');
+    }
+
+    public function explanationArchivePath(string $taskId, string $digest): string
+    {
+        self::assertTaskId($taskId);
+        if (preg_match('/\Asha256:[a-f0-9]{64}\z/', $digest) !== 1) {
+            throw new RuntimeException('Invalid explanation digest.');
+        }
+
+        return $this->stateFile('explanations/' . $taskId . '/history/' . substr($digest, 7) . '.json');
+    }
+
     public function acceptedRiskPath(string $taskId, string $extension): string
     {
         self::assertTaskId($taskId);

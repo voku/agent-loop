@@ -8,6 +8,8 @@ use PHPUnit\Framework\TestCase;
 use RecursiveDirectoryIterator;
 use RecursiveIteratorIterator;
 use voku\AgentLoop\Workflow\TaskContractStore;
+use voku\AgentLoop\Workflow\WorkflowHistoryCommand;
+use voku\AgentLoop\Workflow\WorkflowInteractionCommand;
 use voku\AgentLoop\Workflow\WorkflowReportCommand;
 use voku\AgentSession\SessionStore;
 use voku\AgentSession\ValidationEvidenceStore;
@@ -18,14 +20,24 @@ final class WorkflowReportCommandTest extends TestCase
     private string $root;
     private string $sessionPath;
 
+    /** @var array<string, string|false> */
+    private array $environment = [];
+
     protected function setUp(): void
     {
+        foreach (['AGENT_LOOP_INTERACTION_DIR', 'AGENT_LOOP_HOST_SESSION_ID'] as $name) {
+            $this->environment[$name] = getenv($name);
+            putenv($name);
+        }
         $this->root = sys_get_temp_dir() . '/agent-loop-report-' . bin2hex(random_bytes(6));
         mkdir($this->root, 0o775, true);
     }
 
     protected function tearDown(): void
     {
+        foreach ($this->environment as $name => $value) {
+            putenv($value === false ? $name : $name . '=' . $value);
+        }
         $this->removeDirectory($this->root);
     }
 
@@ -137,6 +149,12 @@ final class WorkflowReportCommandTest extends TestCase
         self::assertSame(2, $report['validation'][0]['contract_revision']);
         self::assertArrayNotHasKey('work_brief_revision', $report['validation'][0]);
         self::assertSame('candidate', $report['contract']['status']);
+        $html = $this->runReport(['ABC-123', '--format', 'html']);
+        self::assertSame(0, $html['exit']);
+        self::assertStringContainsString('stale', $html['output']);
+        self::assertStringContainsString('Changed field', $html['output']);
+        self::assertStringContainsString('Do not add a memory layer.', $html['output']);
+        self::assertStringNotContainsString('10 ms', $html['output']);
     }
 
     public function testContractRemainsInspectableWithoutSessionWorkingMemory(): void
@@ -179,6 +197,66 @@ final class WorkflowReportCommandTest extends TestCase
         }
     }
 
+    public function testOfflineReportIncludesOnlyRecordedDurationsAndDoesNotMutateState(): void
+    {
+        $this->writeApprovedContract();
+        $this->writeValidation(1, 'vendor/bin/phpunit tests/FooTest.php', ValidationStatus::PASSED, 0);
+        $before = $this->files();
+        $result = $this->runReport(['ABC-123', '--format', 'html', '--changed-file', 'src/Foo.php']);
+        self::assertSame(0, $result['exit']);
+        self::assertSame($before, $this->files());
+        foreach (['Content-Security-Policy', '10 ms', 'unknown', 'r1 · approved', 'unverified', 'src/Foo.php', 'Process observations', 'token usage and cost are unknown'] as $fragment) {
+            self::assertStringContainsString($fragment, $result['output']);
+        }
+        self::assertStringNotContainsString('<script', $result['output']);
+        self::assertStringNotContainsString('workflow approve', $result['output']);
+    }
+
+    public function testReportEscapesContractTextAndHandlesMissingHistory(): void
+    {
+        $args = ['ABC-123', '--format', 'html'];
+        self::assertStringContainsString('History unavailable.', $this->runReport($args)['output']);
+        (new TaskContractStore($this->root))->create('ABC-123', 'Check <img src=x>', ['src'], [], ['php -v'], 'planner');
+        $report = $this->runReport($args);
+        self::assertSame(0, $report['exit']);
+        self::assertStringNotContainsString('<img src=x>', $report['output']);
+        self::assertStringContainsString('&lt;img src=x&gt;', $report['output']);
+    }
+
+    public function testReportAndHistoryPagesFollowTheSessionLanguageWhileHistoryTextStaysEnglish(): void
+    {
+        $this->writeApprovedContract();
+        $this->writeValidation(1, 'vendor/bin/phpunit tests/FooTest.php', ValidationStatus::PASSED, 0);
+        putenv('AGENT_LOOP_INTERACTION_DIR=' . $this->root . '/interaction');
+        putenv('AGENT_LOOP_HOST_SESSION_ID=sess-de');
+        ob_start();
+        (new WorkflowInteractionCommand())->run(['sess-de', 'collaborative']);
+        (new WorkflowInteractionCommand())->run(['sess-de', '--language=de-DE']);
+        ob_end_clean();
+
+        $report = $this->runReport(['ABC-123', '--format', 'html'])['output'];
+        self::assertStringContainsString('<html lang="de">', $report);
+        foreach (['<title>Run-Bericht · ABC-123</title>', '<h2>Contract und Run</h2>', 'Prozessbeobachtungen', 'Token-Verbrauch und Kosten sind unbekannt', 'Lokale Momentaufnahme'] as $german) {
+            self::assertStringContainsString($german, $report);
+        }
+        // Owner tokens and the Contract's own text stay as recorded.
+        self::assertStringContainsString('Keep the task scope reviewable.', $report);
+        self::assertStringContainsString('r1 · approved', $report);
+        self::assertStringNotContainsString('Process observations', $report);
+
+        $html = $this->runHistory(['ABC-123', '--format', 'html']);
+        self::assertStringContainsString('<html lang="de">', $html);
+        self::assertStringContainsString('<h1>Entscheidungsverlauf · ABC-123</h1>', $html);
+        self::assertStringContainsString('Nur historische Belege.', $html);
+        self::assertStringContainsString('<small>Akteur</small> lars', $html);
+        self::assertStringNotContainsString('<small>Actor</small>', $html);
+
+        $text = $this->runHistory(['ABC-123']);
+        self::assertStringStartsWith('Decision history · ABC-123', $text);
+        self::assertStringContainsString('| Actor: lars', $text);
+        self::assertStringNotContainsString('Akteur', $text);
+    }
+
     public function testInvalidInputDoesNotWriteArtifacts(): void
     {
         $before = $this->files();
@@ -200,6 +278,17 @@ final class WorkflowReportCommandTest extends TestCase
         $output = (string) ob_get_clean();
 
         return ['exit' => $exit, 'output' => $output];
+    }
+
+    /** @param list<string> $args */
+    private function runHistory(array $args): string
+    {
+        ob_start();
+        $exit = (new WorkflowHistoryCommand($this->root))->run($args);
+        $output = (string) ob_get_clean();
+        self::assertSame(0, $exit, $output);
+
+        return $output;
     }
 
     private function writeApprovedContract(): void

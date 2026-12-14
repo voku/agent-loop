@@ -40,6 +40,29 @@ final class WorkflowExplainCommandTest extends TestCase
         rmdir($this->root);
     }
 
+    public function testCardIsRepeatableAndKeepsTheSavedAgentExplanation(): void
+    {
+        $file = $this->explanation($this->boundDecision());
+        $this->explain(['EXPLAIN-1', '--from', $file, '--save', '--format', 'json']);
+        $path = $this->root . '/.agent-loop/explanations/EXPLAIN-1/current.json';
+        $before = file_get_contents($path);
+        $args = ['EXPLAIN-1', '--card', '--format', 'json'];
+        [$exit, $out] = $this->explain($args);
+        self::assertSame(0, $exit);
+        self::assertSame([$exit, $out], $this->explain($args));
+        $data = json_decode($out, true, 32, JSON_THROW_ON_ERROR);
+        self::assertSame('none', $data['authority']);
+        self::assertSame('current', $data['binding']['status']);
+        self::assertSame($this->boundDecision(), $data['explanation']['decision']);
+        self::assertCount(3, $data['choices']);
+        self::assertSame(1, $this->explain([...$args, '--save'])[0]);
+        self::assertSame(1, $this->explain([...$args, '--from', $file])[0]);
+        self::assertSame(1, $this->explain([...$args, '--template'])[0]);
+        self::assertSame($before, file_get_contents($path));
+        (new TaskContractStore($this->root))->approve('EXPLAIN-1', 'developer', 1);
+        self::assertSame(1, $this->explain($args)[0]);
+    }
+
     public function testTemplateIsBoundToTheDecisionPendingNow(): void
     {
         [$exit, $out] = $this->explain(['EXPLAIN-1', '--template']);
@@ -126,6 +149,26 @@ final class WorkflowExplainCommandTest extends TestCase
         self::assertStringContainsString('Keep it (keep)', $html);
         self::assertStringContainsString('&lt;img src=x&gt;', $html);
         self::assertStringNotContainsString('<img src=x>', $html);
+    }
+
+    public function testOfflineCardShowsEscapedCoverageWithNumericJobName(): void
+    {
+        $pending = \voku\AgentLoop\Workflow\Explanation\DecisionBinding::pendingDecision($this->root, 'EXPLAIN-1');
+        self::assertIsArray($pending);
+        $pending['card']['subject']['remote_acceptance'] = [
+            'provider' => 'github_actions',
+            'workflow' => '.github/workflows/ci.yml',
+            'events' => ['push'],
+            'covers' => ['composer ci' => ['123' => ['Run <tests>']]],
+        ];
+        $binding = \voku\AgentLoop\Workflow\Explanation\DecisionBinding::resolve(null, $pending);
+        $html = \voku\AgentLoop\Workflow\Explanation\DecisionExplanationHtmlRenderer::fromPackageResources()->render(
+            'EXPLAIN-1',
+            DecisionExplanation::fromJson((string) file_get_contents($this->explanation(null))),
+            $binding,
+            null,
+        );
+        self::assertStringContainsString('123: Run &lt;tests&gt;', $html);
     }
 
     public function testStaleExplanationIsMarkedInEveryFormatAndItsPreferenceWithheld(): void

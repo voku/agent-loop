@@ -190,10 +190,25 @@ at `build` with the failing command output, and the repaired candidate passes
 review again. `retire_run` ends the Run. Agent-loop refuses `--repair` before
 recording anything unless this exact attempt's failed `verify` on the current
 candidate is pending, and refuses a repair when the workspace no longer holds
-that candidate (name the Run's worktree with `--workspace`); the repair's first
+that candidate (name the Run's worktree with `--workspace`; an isolated Run's bound
+worktree is the default); the repair's first
 `build` stage is handed out only while it still does. The recorded resolution
 decides the route when an interrupted resolution is completed; a later call
 cannot change it.
+
+With remote acceptance (#1724, `contract.validation.remote_acceptance` in
+`.agent-loop/init.json`), the Contract approval card shows, under
+`remote_acceptance`, the trusted workflow, its events and the CI jobs and steps
+that stand for each acceptance command, with or without a pre-review list. Approving the
+Contract is what authorizes that coverage: `verify` then accepts a trusted run
+of the exact candidate on it without your `--by`, and the suite is not run
+again on the host. While the Run waits for that run, the agent may commit
+exactly the candidate on the base and push it fast-forward to the branch it is
+allowed to push (`commit_authority` `publish_candidate_only`), and nothing
+else: no other commit, no pull request, merge, approval or repair. A run that
+failed a covered job or step on the exact candidate stops `verify` for you like
+a local failure, with the job and step named. If CI is unavailable, `pipeline
+run <task-id> --local-verify` runs the suite locally.
 
 An embedding host such as agent-ui records the same decision through
 `WorkflowHumanDecisionService::retireRejectedContract()`, which the CLI also
@@ -205,9 +220,10 @@ has no service method yet; the decision card names its command.
 
 Projects may set `interaction.decision_presentation` to `cli` (the default) or
 `html` in `.agent-loop/init.json`. It prefers the existing agent-ui view for
-Contract approval when the control plane is enabled and reports ready. The
-current agent-ui decision labels are English, so a non-English configured
-language keeps the full overview in the CLI. If the control plane is disabled,
+Contract approval when the control plane is enabled, reports ready and renders
+the decision in the language the CLI renders (see
+[translations](../translations.md)). Otherwise `enter` shows the full overview
+in the CLI and links the agent-ui view with its language. If the control plane is disabled,
 missing, or unreachable, the CLI also shows the full decision overview. This
 preference changes only Contract approval presentation.
 `interaction.control_plane` continues to configure the local agent-ui endpoint.

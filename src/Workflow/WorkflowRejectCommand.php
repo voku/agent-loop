@@ -29,7 +29,7 @@ final readonly class WorkflowRejectCommand
             $options = [];
             for ($i = 1, $count = count($args); $i < $count; ++$i) {
                 [$option, $inline] = array_pad(explode('=', $args[$i], 2), 2, null);
-                if (!in_array($option, ['--revision', '--by', '--reason', '--head', '--recorded-by'], true) || isset($options[$option])) {
+                if (!in_array($option, ['--revision', '--by', '--reason', '--head', '--recorded-by', '--explanation'], true) || isset($options[$option])) {
                     throw new InvalidArgumentException('Unknown or duplicate option: ' . $option);
                 }
                 $value = $inline ?? ($args[++$i] ?? '');
@@ -46,7 +46,7 @@ final readonly class WorkflowRejectCommand
             $record = $this->kind === TaskContract::CHANGE_REQUEST
                 ? $decisions->requestContractChanges(...)
                 : $decisions->rejectContract(...);
-            $record($taskId, $options['--by'], $revision, $options['--reason'], $options['--head'] ?? null, $options['--recorded-by'] ?? null);
+            $record($taskId, $options['--by'], $revision, $options['--reason'], $options['--head'] ?? null, $options['--recorded-by'] ?? null, $options['--explanation'] ?? null);
             if ($this->kind === TaskContract::REJECTION) {
                 echo sprintf("[OK] workflow reject: Contract revision %1\$d rejected for %2\$s; the task stays blocked until a named human decides to re-plan it (workflow plan %2\$s --supersede --replan-rejected %1\$d --by <named-human> ...).\n", $revision, $taskId);
 

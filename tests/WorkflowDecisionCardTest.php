@@ -7,6 +7,7 @@ namespace voku\AgentLoop\Tests;
 use PHPUnit\Framework\TestCase;
 use RecursiveDirectoryIterator;
 use RecursiveIteratorIterator;
+use voku\AgentLoop\Presentation\MessageCatalog;
 use voku\AgentLoop\Workflow\HostFrontDoorApplication;
 use voku\AgentLoop\Workflow\HostFrontDoorCommand;
 use voku\AgentLoop\Workflow\TaskContractStore;
@@ -282,7 +283,7 @@ final class WorkflowDecisionCardTest extends TestCase
             self::assertNotSame([], $card['choices'], $type);
             self::assertNotSame('passed', $card['proof']['validation']['state'], $type);
             // Only a Contract approval names the Contract base commit.
-            $text = (new WorkflowHumanDecisionTextRenderer($this->root))->renderCard($factory->forDecision($type, 'DEMO-1', 'agent-loop do-something DEMO-1', $subject), false);
+            $text = (new WorkflowHumanDecisionTextRenderer($this->root))->renderCard($factory->forDecision($type, 'DEMO-1', 'agent-loop do-something DEMO-1', $subject), MessageCatalog::forLanguage('en'));
             self::assertStringNotContainsString('Base commit:', $text, $type);
         }
 

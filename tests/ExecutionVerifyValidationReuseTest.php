@@ -402,7 +402,7 @@ final class ExecutionVerifyValidationReuseTest extends TestCase
             $resolutions = array_values(array_filter($probes, static fn (string $probe): bool => str_contains($probe, 'command -v ')));
             self::assertCount(4, $resolutions, 'php, node, composer and npm');
             foreach ($resolutions as $probe) {
-                self::assertStringStartsWith('cd ' . escapeshellarg($workspace) . ' && command -v ', $probe);
+                self::assertStringStartsWith('cd ' . escapeshellarg($workspace) . ' && sh -c command -v ', $probe);
             }
         } finally {
             exec('rm -rf ' . escapeshellarg($workspace));
@@ -558,6 +558,104 @@ final class ExecutionVerifyValidationReuseTest extends TestCase
         } finally {
             exec('rm -rf ' . escapeshellarg($workspace));
         }
+    }
+
+    /**
+     * #1724: the identity binds the canonical path of the workspace, so the same content in another checkout or
+     * worktree never matches a receipt (a command may depend on its directory), while a symbolic link to the same
+     * directory resolves to the same identity.
+     */
+    public function testIdentityBindsTheCanonicalWorkspacePath(): void
+    {
+        $first = sys_get_temp_dir() . '/agent-loop-reuse-path-a-' . bin2hex(random_bytes(4));
+        $second = sys_get_temp_dir() . '/agent-loop-reuse-path-b-' . bin2hex(random_bytes(4));
+        $link = sys_get_temp_dir() . '/agent-loop-reuse-path-link-' . bin2hex(random_bytes(4));
+        mkdir($first, 0o775, true);
+        mkdir($second, 0o775, true);
+        symlink($first, $link);
+        try {
+            $identity = new ValidationReuseIdentity('.agent-loop', static fn (string $probe): string => str_contains($probe, 'command -v ') || str_contains($probe, ' ls-files ') ? '' : 'v0');
+            $digest = $identity->digest($first, 'git-tree-v1:a:b', 'composer ci');
+            self::assertNotNull($digest);
+            self::assertNotSame($digest, $identity->digest($second, 'git-tree-v1:a:b', 'composer ci'), 'identical content in another directory');
+            self::assertSame($digest, $identity->digest($link, 'git-tree-v1:a:b', 'composer ci'), 'a symbolic link to the same directory');
+            self::assertNotSame(
+                $identity->gitIndependentDigest($first, 'git-tree-v1:a:b', 'composer ci'),
+                $identity->gitIndependentDigest($second, 'git-tree-v1:a:b', 'composer ci'),
+                'the Git-independent identity binds the path too',
+            );
+            self::assertNull($identity->digest($first . '/missing', 'git-tree-v1:a:b', 'composer ci'), 'an unresolvable workspace has no identity');
+        } finally {
+            unlink($link);
+            exec('rm -rf ' . escapeshellarg($first) . ' ' . escapeshellarg($second));
+        }
+    }
+
+    /** @return iterable<string, array{string, string, string}> variable, the value pointing at the other repository (relative to it), the plain Git command it redirects */
+    public static function inheritedGitLocations(): iterable
+    {
+        yield 'GIT_INDEX_FILE' => ['GIT_INDEX_FILE', '.git/index', 'ls-files -s'];
+        yield 'GIT_DIR' => ['GIT_DIR', '.git', 'rev-parse HEAD'];
+    }
+
+    /**
+     * #1728 review: a Git location variable inherited from a Git hook or an outer tool must not change what the identity
+     * observes, as it does not change what a declared command (DeclaredValidationShell) observes; a real change to the
+     * workspace's own repository still changes the identity. Each variable is checked on its own.
+     */
+    #[\PHPUnit\Framework\Attributes\DataProvider('inheritedGitLocations')]
+    public function testInheritedGitLocationDoesNotChangeTheIdentity(string $variable, string $relativeValue, string $redirectedGit): void
+    {
+        $workspace = $this->repositoryWithFile('workspace', "a\n");
+        $other = $this->repositoryWithFile('other', "b\n");
+        $value = $other . '/' . $relativeValue;
+        try {
+            $identity = new ValidationReuseIdentity('.agent-loop');
+            $clean = $identity->digest($workspace, 'git-tree-v1:a:b', 'composer ci');
+            self::assertNotNull($clean);
+            $plain = static fn (): string => (string) shell_exec('git -C ' . escapeshellarg($workspace) . ' ' . $redirectedGit . ' 2>/dev/null');
+            self::assertNotSame($plain(), self::withEnvironment($variable, $value, $plain), $variable . ' redirects plain Git, so the check is not vacuous');
+
+            self::assertSame($clean, self::withEnvironment($variable, $value, static fn (): ?string => $identity->digest($workspace, 'git-tree-v1:a:b', 'composer ci')), 'an inherited ' . $variable . ' does not change the identity');
+
+            file_put_contents($workspace . '/f', "changed\n");
+            exec('git -C ' . escapeshellarg($workspace) . ' add f');
+            $changed = self::withEnvironment($variable, $value, static fn (): ?string => $identity->digest($workspace, 'git-tree-v1:a:b', 'composer ci'));
+            self::assertNotSame($clean, $changed, 'a change to the workspace\'s own index still changes the identity');
+        } finally {
+            exec('rm -rf ' . escapeshellarg($workspace) . ' ' . escapeshellarg($other));
+        }
+        self::assertFalse(getenv($variable), $variable . ' is restored');
+    }
+
+    /**
+     * Runs `$callback` with `$variable` set to `$value` in this process's environment, which child processes inherit, and
+     * restores the earlier value afterwards, also when `$callback` fails.
+     *
+     * @param \Closure(): ?string $callback
+     */
+    private static function withEnvironment(string $variable, string $value, \Closure $callback): ?string
+    {
+        $previous = getenv($variable);
+        putenv($variable . '=' . $value);
+        try {
+            return $callback();
+        } finally {
+            putenv($previous === false ? $variable : $variable . '=' . $previous);
+        }
+    }
+
+    /** A new repository with one committed file `f`. */
+    private function repositoryWithFile(string $name, string $content): string
+    {
+        $root = sys_get_temp_dir() . '/agent-loop-reuse-git-env-' . $name . '-' . bin2hex(random_bytes(4));
+        mkdir($root, 0o775, true);
+        file_put_contents($root . '/f', $content);
+        $git = 'git -C ' . escapeshellarg($root) . ' -c user.email=x@y.test -c user.name=X ';
+        exec('git init -q ' . escapeshellarg($root) . ' && ' . $git . 'add f && ' . $git . 'commit -qm ' . escapeshellarg($name), $output, $exit);
+        self::assertSame(0, $exit, 'the ' . $name . ' repository was created');
+
+        return $root;
     }
 
     /** Commits `.agent-loop/init.json` declaring `$command` Git-independent before the fixture's base commit. */

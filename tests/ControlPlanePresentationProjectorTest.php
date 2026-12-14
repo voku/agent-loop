@@ -76,6 +76,8 @@ final class ControlPlanePresentationProjectorTest extends TestCase
         self::assertSame('ready', $result['status']);
         self::assertSame('http://localhost:9123/task/ATTN%2042', $result['url']);
         self::assertNull($result['start_command']);
+        // agent-ui reported no language: its decision pages render in English.
+        self::assertSame('en', $result['language']);
         self::assertSame([
             $root . '/vendor/bin/agent-ui',
             'status',
@@ -85,6 +87,30 @@ final class ControlPlanePresentationProjectorTest extends TestCase
             '--format=json',
         ], $seen);
         self::assertNotContains('touch', $seen);
+    }
+
+    public function testReadyProbePassesOnAValidReportedLanguageAndOtherwiseEnglish(): void
+    {
+        $root = $this->configuredRoot(['enabled' => true, 'host' => 'localhost', 'port' => 9123]);
+        $this->installAgentUiPlaceholder($root);
+        foreach (['de-DE' => 'de-de', 'de' => 'de', '../de' => 'en', 7 => 'en'] as $reported => $expected) {
+            $projector = new ControlPlanePresentationProjector(
+                $root,
+                static fn (): CommandProcessResult => new CommandProcessResult(
+                    0,
+                    json_encode([
+                        'status' => 'ready',
+                        'url' => 'http://localhost:9123/',
+                        'detail' => null,
+                        'language' => $reported,
+                    ], JSON_THROW_ON_ERROR),
+                    '',
+                    false,
+                ),
+            );
+
+            self::assertSame($expected, $projector->project('ATTN-1')['language'] ?? null, (string) $reported);
+        }
     }
 
     public function testMissingAgentUiIsNonBlockingPresentationStateWithoutProbe(): void

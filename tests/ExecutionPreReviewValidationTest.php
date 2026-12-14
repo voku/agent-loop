@@ -4,6 +4,9 @@ declare(strict_types=1);
 
 namespace voku\AgentLoop\Tests;
 
+use voku\AgentLoop\Run\RunProgressStep;
+use voku\AgentLoop\Run\RunProgressProjector;
+use voku\AgentLoop\Run\RunManifestProjector;
 use PHPUnit\Framework\TestCase;
 use voku\AgentLoop\Execution\ExecutionGateway;
 use voku\AgentLoop\Execution\ExecutionPlanStore;
@@ -560,6 +563,31 @@ final class ExecutionPreReviewValidationTest extends TestCase
         }
     }
 
+    public function testAFailedValidationIsTheReasonTheRunShowsWhileTheCandidateIsRepaired(): void
+    {
+        $fixture = new VerifyStageRunFixture();
+        try {
+            $fixture->reachPreReviewWith("<?php\nfinal class Foo {}\n", ['php -r "fwrite(STDERR, \'tool: not found\'); exit(127);"']);
+            $failed = (new ExecutionGateway($fixture->root))->runDeterministicStage('VER-1', 'pre-review-validation', $fixture->workspace);
+            self::assertSame('build', $failed->currentStageId);
+
+            $manifest = (new RunManifestProjector($fixture->root))->project('VER-1');
+            $reason = $manifest->references['verification']['reason'] ?? '';
+            self::assertStringStartsWith('independent review pipeline is incomplete at stage build; the last validation failed: ', $reason);
+            self::assertStringContainsString('exit 127', $reason);
+            self::assertStringNotContainsString("\n", $reason, 'The reason stays one line for cards and pages.');
+
+            $implementation = array_values(array_filter(
+                (new RunProgressProjector())->projectManifest($manifest)->steps,
+                static fn (RunProgressStep $step): bool => $step->id === 'implementation',
+            ))[0];
+            self::assertSame(RunProgressStep::STATUS_CURRENT, $implementation->status);
+            self::assertSame($reason, $implementation->reason, 'A developer sees why the candidate went back to build.');
+        } finally {
+            $fixture->remove();
+        }
+    }
+
     public function testPipelineRunReportsAnUnavailableCandidateAndRoutesToRepair(): void
     {
         $fixture = new VerifyStageRunFixture();
@@ -796,6 +824,67 @@ final class ExecutionPreReviewValidationTest extends TestCase
         }
     }
 
+    /** #1724: approving the Contract approves the remote acceptance coverage, so the text card shows it. */
+    public function testTextApprovalCardShowsTheRemoteAcceptanceCoverage(): void
+    {
+        $root = $this->gitRoot();
+        try {
+            $this->commitConfig($root, (string) json_encode(['contract' => ['validation' => ['remote_acceptance' => [
+                'provider' => 'github_actions',
+                'workflow' => '.github/workflows/ci.yml',
+                'events' => ['pull_request'],
+                'covers' => ['composer ci' => ['tests (8.4)' => ['Run composer ci']]],
+            ]]]]));
+            [$exit, $output] = $this->plan($root, 'PRE-RA', ['--pre-review-validation', 'composer ci:fast']);
+            self::assertSame(0, $exit, $output);
+
+            ob_start();
+            (new HostFrontDoorCommand($root))->run('enter', ['PRE-RA']);
+            $text = (string) ob_get_clean();
+            $remote = strpos($text, "Remote acceptance (verify takes a passed run of .github/workflows/ci.yml, events: pull_request, on exactly this candidate instead of running the commands locally):\n  - composer ci covered by:\n    - tests (8.4): Run composer ci\n");
+            self::assertIsInt($remote, $text);
+            self::assertLessThan((int) strpos($text, 'Available choices:'), $remote, 'the approver sees the coverage before the choices');
+        } finally {
+            exec('rm -rf ' . escapeshellarg($root));
+        }
+    }
+
+    /**
+     * #1724: a committed init.json that cannot be read falls back to local verify, but the approval card says so
+     * instead of presenting the project as unconfigured.
+     */
+    public function testAnUnreadableCommittedConfigIsShownNotTakenForAnUnconfiguredProject(): void
+    {
+        $root = $this->gitRoot();
+        try {
+            $this->commitConfig($root, 'not json');
+            // Only the committed base is unreadable; the working tree holds a valid config, as after a local fix.
+            file_put_contents($root . '/.agent-loop/init.json', '{}');
+            [$exit, $output] = $this->plan($root, 'PRE-RB', ['--pre-review-validation', 'composer ci:fast']);
+            self::assertSame(0, $exit, $output);
+            self::assertContains('init config: invalid JSON; no contract.validation guidance applies (in .agent-loop/init.json as committed at the Contract base commit)', json_decode($output, true, 512, JSON_THROW_ON_ERROR)['warnings']);
+            // An unreadable committed config also fails the interview policy closed; waive the round to reach the card.
+            (new WorkflowHumanDecisionService($root))->waiveInterviewQuestion('PRE-RB', 'all', 'not under test', 'approver');
+            [$exit, $output] = $this->plan($root, 'PRE-RB', ['--pre-review-validation', 'composer ci:fast']);
+            self::assertSame(0, $exit, $output);
+            $card = json_decode($output, true, 512, JSON_THROW_ON_ERROR)['human_decision']['card'];
+            self::assertArrayNotHasKey('remote_acceptance', $card['subject']);
+            self::assertStringContainsString('contract.validation.remote_acceptance cannot be read', $card['subject']['remote_acceptance_error']);
+            self::assertStringContainsString('verify runs the acceptance list locally', $card['subject']['remote_acceptance_error']);
+
+            $unconfigured = $this->gitRoot();
+            try {
+                [$exit, $output] = $this->plan($unconfigured, 'PRE-RC', ['--pre-review-validation', 'composer ci:fast']);
+                self::assertSame(0, $exit, $output);
+                self::assertArrayNotHasKey('remote_acceptance_error', json_decode($output, true, 512, JSON_THROW_ON_ERROR)['human_decision']['card']['subject'], 'an unconfigured project shows no problem');
+            } finally {
+                exec('rm -rf ' . escapeshellarg($unconfigured));
+            }
+        } finally {
+            exec('rm -rf ' . escapeshellarg($root));
+        }
+    }
+
     public function testPreReviewAndPreIndependentValidationRunExactlyTheFrozenPreReviewList(): void
     {
         $fixture = new VerifyStageRunFixture(inPlace: true);
@@ -921,6 +1010,18 @@ final class ExecutionPreReviewValidationTest extends TestCase
         self::assertSame(0, $exit, implode("\n", $output));
 
         return $root;
+    }
+
+    /** Commits `.agent-loop/init.json` with `$content`, so it is the configuration at the Contract base. */
+    private function commitConfig(string $root, string $content): void
+    {
+        if (!is_dir($root . '/.agent-loop')) {
+            mkdir($root . '/.agent-loop', 0o775, true);
+        }
+        file_put_contents($root . '/.agent-loop/init.json', $content);
+        $git = 'git -C ' . escapeshellarg($root);
+        exec("$git add -f .agent-loop/init.json && $git commit -qm config", $output, $exit);
+        self::assertSame(0, $exit, implode("\n", $output));
     }
 
     /**

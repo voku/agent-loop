@@ -1,0 +1,33 @@
+{
+    "id": "finding.2026-12-12.ce9f38",
+    "task_id": "GH-1724-remote-acceptance",
+    "session": "2026-12-12-gh-1724-remote-acceptance-r3-478e04de",
+    "created_at": "2026-12-12T10:35:08+00:00",
+    "created_by": "claude",
+    "scope": [
+        "src/Init/InitContractSettings.php",
+        "src/Workflow/WorkflowDecisionCardFactory.php",
+        "src/Workflow/WorkflowHumanDecisionTextRenderer.php",
+        "tests/ContractValidationGuidanceTest.php",
+        "tests/ExecutionPreReviewValidationTest.php",
+        "tests/ProjectConfigurationCoverageTest.php",
+        "docs/reference/configuration-coverage.md"
+    ],
+    "observation": "GH-1724-remote-acceptance adds the init.json key contract.validation.remote_acceptance. Contract revision 1 (28 files, approved) planned the reader (src/Init/InitContractSettings.php), the plan freeze, the decision card factory, docs/reference/configuration-coverage.md and tests/ProjectConfigurationCoverageTest.php, but not three surfaces coupled to a new key: tests/ContractValidationGuidanceTest.php (asserts the supported-key warning built from InitContractSettings::VALIDATION_KEYS; it failed in the paratest run after the key was added), src/Workflow/WorkflowHumanDecisionTextRenderer.php (the text approval card renders the card factory's validation_policy fields by array key) and tests/ExecutionPreReviewValidationTest.php (holds the approval-card validation_policy tests). Revision 2 added the guidance test by --add-scope; because the execution profile adds a security reviewer, the approval was not carried, and revision 3 (31 files) added the renderer and its test and needed a second human approval. The maintainer asked that these dependencies be discovered before Contract approval, without a new hardcoded list of coupled files.",
+    "evidence": [
+        {
+            "type": "runtime_observation",
+            "summary": "Contract history .agent-loop/contracts/GH-1724-remote-acceptance/history/contract.001.json (rev 1, 28 files) -> contract.002.json (rev 2, +tests/ContractValidationGuidanceTest.php) -> contract.json (rev 3, approved by voku, +src/Workflow/WorkflowHumanDecisionTextRenderer.php, +tests/ExecutionPreReviewValidationTest.php). paratest before rev 2: 3674 tests, 1 failure in ContractValidationGuidanceTest (expected supported-key list without remote_acceptance)."
+        },
+        {
+            "type": "runtime_observation",
+            "summary": "Discovery check at base c46991bc with agent-map (build --paths=src,tests). map callers InitContractSettings::committedPreReviewValidation (the sibling key accessor) -> WorkflowPlanCommand::resolvePreReviewValidation, WorkflowDecisionCardFactory::validationPolicy, ProjectConfigurationCoverageTest::testEveryClassifiedLeafIsReadByItsOwner. map related InitContractSettings -> Likely tests: No matches. map callers on the class constant VALIDATION_KEYS -> method target not found (no constant-reference query). map history coupling --commits=400 -> 115 commits analysed, 9 bulk skipped; InitContractSettings.php pairs only with interview files (2 co-changes each), none with the card factory, renderer or guidance test. git log: 353cb8e4 (interview key) changed InitContractSettings with WorkflowDecisionCardFactory and WorkflowHumanDecisionTextRenderer; the pre_review key landed inside the 1467-file merge 91372e85 that coupling skips as bulk."
+        }
+    ],
+    "hypothesis": "A new init.json key is coupled to its siblings' consumers rather than to the reader file alone: the callers of a sibling key's accessor, the tests that assert the supported-key inventory, and the human renderers of the projected fields. Map callers of a sibling accessor would have surfaced the card factory and the coverage test, but neither Map co-change (too few key additions, the main one inside a skipped bulk merge) nor Map static relations (constant references, array-key renderer coupling) reach the guidance test or the text renderer, so the planner relies on memory and an omission costs a new revision and approval.",
+    "validated_conclusion": "Planning a new init.json key should examine, before approval, the consumers of an existing sibling key (map callers on its committed accessor), the tests that assert the supported-key inventory, and the renderers of any decision-card field the key adds. Existing Map signals cover part of this (sibling-accessor callers); constant references and array-key renderer coupling are not covered by Map today. Same problem class as #1716 (finding.2026-12-11.d5ad95, learning-note.2026-12-11.9614c0): a coupled file found only after approval costs another approval round.",
+    "confidence": "high",
+    "validation_status": "validated",
+    "status": "validated",
+    "sensitivity": "internal"
+}

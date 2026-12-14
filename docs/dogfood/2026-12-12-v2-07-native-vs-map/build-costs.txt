@@ -1,0 +1,4 @@
+agent-map 0.26.6 build, consumer = agent-loop 9a9c701 (routing text removed), --paths=src,tests, phpstan.neon.dist
+cold (.agent-map and phpstan tmp cleared): rc=0 wall=35.94s maxrss_largest_child=799MB  -> 792 files, 114562 relations, 12 diagnostics
+warm (unchanged rebuild):                 rc=0 wall=10.96s maxrss_largest_child=792MB  -> same output
+Concurrent forks were running on the host; wall times are noisy.

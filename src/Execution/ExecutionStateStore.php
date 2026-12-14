@@ -12,6 +12,7 @@ use voku\AgentLoop\ProjectLayout;
 use voku\AgentLoop\GitWorkTree;
 use voku\AgentLoop\Run\CanonicalJson;
 use voku\AgentLoop\Run\GovernedRunStore;
+use voku\AgentLoop\Run\RunVerificationReceipt;
 use voku\AgentLoop\Workflow\TaskContract;
 use voku\AgentLoop\Workflow\TaskContractStore;
 
@@ -566,6 +567,26 @@ final readonly class ExecutionStateStore
             $this->write($next);
 
             return $this->projectionFromState($plan, $next);
+        } finally {
+            $this->releaseLock($lock);
+        }
+    }
+
+    /**
+     * Serialize the successful receipt write with stages that can raise Attention (#1483).
+     *
+     * @param \Closure(): RunVerificationReceipt $write
+     */
+    public function withNoPendingAttention(string $taskId, string $runId, \Closure $write): RunVerificationReceipt
+    {
+        $lock = $this->acquireLock($taskId);
+        try {
+            $state = $this->find($taskId);
+            if ($state !== null && $state->runId === $runId && $state->attention !== null) {
+                throw new RuntimeException('Successful verification receipt refused: pending Attention ' . $state->attention->id . '.');
+            }
+
+            return $write();
         } finally {
             $this->releaseLock($lock);
         }

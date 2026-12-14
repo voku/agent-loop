@@ -1,0 +1,25 @@
+{
+    "id": "finding.2026-12-12.a35170",
+    "task_id": "GH-1724-remote-acceptance",
+    "session": "2026-12-12-gh-1724-remote-acceptance-r3-478e04de",
+    "created_at": "2026-12-12T11:18:40+00:00",
+    "created_by": "claude",
+    "scope": [
+        "src/Execution/",
+        "src/Workflow/WorkflowPipelineCommand.php",
+        "docs/reference/project-aware-init.md"
+    ],
+    "observation": "Six independent reviews of GH-1724-remote-acceptance (correctness, blindspot, security; two attempts each, all pass) left non-blocking observations on the remote acceptance boundary that more than one reviewer raised or that change unopted behaviour: (1) Loop binds a remote run's head_sha, not the tree the job checked out; on pull_request the default actions/checkout tests the merge with the target branch, so only the documented workflow requirement (check out the PR head or list only push, added to project-aware-init.md) guards it; pull_request_target and workflow_run pass the [a-z_]+ event check. (2) Only the trusted workflow file is compared base vs run commit; reusable workflows, local actions and scripts it calls, and continue-on-error steps, are not. (3) GitHubActionsRunSource now reads the jobs API for every completed run, so a --by import on an unopted project with more than one page of jobs or a failing jobs endpoint is refused where it was accepted before. (4) pipeline status --all calls observeStatusProjection for every in-progress Run, opted in or not; a throw turns denied into unreadable (both forbid commits). (5) status --all and pipeline status without --workspace read the owner checkout, so a candidate in a worktree reads denied while pipeline run --workspace reports publish_candidate_only. (6) publish_candidate_only wording does not exclude the default branch. No reviewer found a realistic violation; the maintainer asked that non-blocking observations go through Learning rather than new tasks.",
+    "evidence": [
+        {
+            "type": "runtime_observation",
+            "summary": "pipeline submit observations for correctness-review, blindspot-review and security-review attempts 1 and 2 of run:GH-1724-remote-acceptance:297af678f382b11d (contexts subagent:a8703b26c164c9c53, ac497724eddee6079, aca953c0dd579253b, a1251ef071dccbafa, a3746da0743bb03b5, adef046a1dd9fd7ae). Paths: src/Execution/ExecutionGateway.php (acceptDeclaredRemoteAcceptance, declaredCoverage), src/Execution/ExecutionPlan.php:382, src/Execution/GitHubActionsRunSource.php:79, src/Workflow/WorkflowPipelineCommand.php:300-312, src/Execution/CommitAuthority.php:55, docs/reference/project-aware-init.md:201-211."
+        }
+    ],
+    "hypothesis": "The remote acceptance evidence rule binds identities Loop can observe (repository, workflow file bytes, event, head commit tree, job and step conclusions) but not what CI actually executed; the residual gap is closed by human-approved configuration and documentation rather than code, and three small projection details (jobs read for unopted imports, status --all observation scope, owner-checkout-only status) are where a first consumer is most likely to notice friction.",
+    "validated_conclusion": "Treat these as the known limits of opt-in remote acceptance at its first release: document-level guards for checkout and called workflows, and three candidate refinements (read jobs only on the declared-coverage path; observe the publication only for plans that froze remote acceptance; name --workspace for worktree candidates in status). Act on one only when a consumer reports it or a later Contract touches that code; none blocks the feature.",
+    "confidence": "medium",
+    "validation_status": "validated",
+    "status": "validated",
+    "sensitivity": "internal"
+}

@@ -923,6 +923,31 @@ final class WorkflowPipelineCommandTest extends TestCase
     }
 
     /**
+     * #1724: a remote acceptance publication narrows only an in-progress, open Run; every other state keeps its value,
+     * and only the publication carries the base and candidate.
+     */
+    public function testARemoteAcceptancePublicationChangesOnlyTheInProgressAuthority(): void
+    {
+        $publication = ['base_commit' => str_repeat('a', 40), 'candidate_revision' => 'git-tree-v1:' . str_repeat('a', 40) . ':' . str_repeat('b', 40)];
+        $published = CommitAuthority::forPipelineState("in_progress", false, $publication)->toArray("VER-1", "run:1");
+
+        self::assertSame([CommitAuthority::PUBLISH_CANDIDATE_ONLY, CommitAuthority::REASON_REMOTE_ACCEPTANCE_PUBLICATION], [$published["status"], $published["reason_code"]]);
+        self::assertSame($publication, array_intersect_key($published, $publication));
+        self::assertStringContainsString("commit exactly the candidate tree with the base " . $publication["base_commit"] . " as its parent", $published["reason"]);
+        foreach (["complete", "not_started", "waiting_for_attention", "candidate_changed", "none", "selected", "stale_plan", "unreadable"] as $state) {
+            foreach ([false, true] as $runEnded) {
+                self::assertSame(
+                    CommitAuthority::forPipelineState($state, $runEnded)->toArray("VER-1", "run:1"),
+                    CommitAuthority::forPipelineState($state, $runEnded, $publication)->toArray("VER-1", "run:1"),
+                    $state,
+                );
+            }
+        }
+        self::assertSame(CommitAuthority::REASON_NO_ACTIVE_PIPELINE, CommitAuthority::forPipelineState("in_progress", true, $publication)->reasonCode, "an ended Run publishes nothing");
+        self::assertArrayNotHasKey("base_commit", CommitAuthority::forPipelineState("in_progress", false)->toArray("VER-1", "run:1"));
+    }
+
+    /**
      * @param array<string, mixed> $entry
      * @return list<mixed>
      */

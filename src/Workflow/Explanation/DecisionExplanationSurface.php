@@ -33,10 +33,11 @@ final readonly class DecisionExplanationSurface
      *
      * @phpstan-impure reads the saved document and the pending decision, which change between calls
      */
-    public static function forTask(string $rootPath, string $taskId): ?self
+    public static function forTask(string $rootPath, string $taskId, ?string $digest = null): ?self
     {
         $taskId = (new WorkflowTaskId($taskId))->value;
-        $explanation = (new DecisionExplanationStore($rootPath))->find($taskId);
+        $store = new DecisionExplanationStore($rootPath);
+        $explanation = $digest === null ? $store->find($taskId) : $store->version($taskId, $digest);
         if ($explanation === null) {
             return null;
         }
@@ -52,6 +53,6 @@ final readonly class DecisionExplanationSurface
     public function html(?string $generatedAt = null): string
     {
         return DecisionExplanationHtmlRenderer::fromPackageResources()
-            ->render($this->taskId, $this->explanation, $this->binding, $generatedAt ?? gmdate('Y-m-d\TH:i:s\Z'));
+            ->render($this->taskId, $this->explanation, $this->binding->withReference($this->explanation->digest()), $generatedAt ?? gmdate('Y-m-d\TH:i:s\Z'));
     }
 }

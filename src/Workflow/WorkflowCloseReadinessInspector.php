@@ -14,6 +14,7 @@ use voku\AgentLoop\Execution\ExecutionPlanStore;
 use voku\AgentLoop\Execution\ExecutionProfileName;
 use voku\AgentLoop\Execution\ExecutionStageKind;
 use voku\AgentLoop\Execution\ExecutionStateStore;
+use voku\AgentLoop\Execution\ValidationRepairFeedback;
 use voku\AgentLoop\Execution\StageResult;
 use voku\AgentLoop\Execution\StageOutcome;
 use voku\AgentLearning\GuidanceOutcomeEventRepository;
@@ -383,7 +384,12 @@ final readonly class WorkflowCloseReadinessInspector
             return 'independent review pipeline is waiting for Attention';
         }
         if ($state->currentStageId !== null) {
-            return 'independent review pipeline is incomplete at stage ' . $state->currentStageId;
+            // A candidate sent back to repair after a failed validation says why, so a developer reading the Run
+            // (agent-ui, run manifest) sees the failure the host is repairing, not only the stage it is at.
+            $failure = ValidationRepairFeedback::forRepairStage($plan, $state, $state->currentStageId);
+
+            return 'independent review pipeline is incomplete at stage ' . $state->currentStageId
+                . ($failure === null ? '' : '; the last validation failed: ' . self::oneLine($failure));
         }
         $drift = $this->candidateDriftFailure($contract->taskId, $state->candidateRevision);
         if ($drift !== null) {
@@ -800,5 +806,12 @@ final readonly class WorkflowCloseReadinessInspector
         }
 
         return null;
+    }
+
+    private static function oneLine(string $text): string
+    {
+        $line = trim((string) preg_replace('/\s*\R\s*/', ' | ', trim($text)));
+
+        return mb_strlen($line) > 500 ? mb_substr($line, 0, 497) . '...' : $line;
     }
 }

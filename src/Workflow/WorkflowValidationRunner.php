@@ -72,16 +72,18 @@ final readonly class WorkflowValidationRunner
         $gateway = new ExecutionGateway($this->rootPath);
         // Like verify, finish reuses a command only while every earlier one was reused: once one executes, it may
         // change state that the reuse identity does not cover, so the rest execute as well.
-        // Bound to a --workspace (#1487), the content is observed in a worktree while verify's receipts describe the owner
-        // checkout, so nothing is reused there: every command that has no current pass on this snapshot executes.
-        $mayReuse = !$observedNonPass && !$executedByFinish && ObservedWorkspace::bound($this->rootPath) === null;
+        // Bound to a --workspace (#1487), the content is observed in that worktree: only a receipt the accepted verify
+        // attempt recorded in that same worktree, or a remote verify pass of the same candidate tree, can match there
+        // (#1724), so a pass from anywhere else executes.
+        $mayReuse = !$observedNonPass && !$executedByFinish;
+        $boundWorkspace = ObservedWorkspace::bound($this->rootPath);
 
         foreach ($contract->validation as $command) {
             if ($currentPasses[$command] ?? false) {
                 continue;
             }
 
-            $reused = $mayReuse ? $gateway->finishReusableValidation($contract->taskId, $command) : null;
+            $reused = $mayReuse ? $gateway->finishReusableValidation($contract->taskId, $command, $boundWorkspace) : null;
             // The reused pass is bound to the snapshot captured above, so the scope must still be that snapshot now.
             if (is_array($reused) && hash_equals($snapshot->digest, ImplementationSnapshot::capture($this->rootPath, $contract)->digest)) {
                 $store->record(
@@ -92,16 +94,23 @@ final readonly class WorkflowValidationRunner
                     0,
                     null,
                     self::RECORDED_BY_REUSED,
-                    isset($reused['remote'])
-                        ? sprintf(
+                    match (true) {
+                        isset($reused['remote']) && $reused['remote']['attested_by'] === null => sprintf(
+                            'not executed on this host: %s attempt %d accepted the remote run %s on exactly this candidate, whose jobs and steps the Contract-approved remote acceptance coverage maps to this command (%s)',
+                            $reused['stage_id'],
+                            $reused['attempt'],
+                            $reused['remote']['url'],
+                            $reused['reference'],
+                        ),
+                        isset($reused['remote']) => sprintf(
                             'not executed on this host: %s attempt %d accepted the remote run %s on exactly this candidate, attested by %s to cover this command (%s)',
                             $reused['stage_id'],
                             $reused['attempt'],
                             $reused['remote']['url'],
                             $reused['remote']['attested_by'],
                             $reused['reference'],
-                        )
-                        : sprintf(
+                        ),
+                        default => sprintf(
                             'reused, not executed: %s attempt %d passed it on the accepted candidate and the identity is unchanged%s (%s)',
                             $reused['stage_id'],
                             $reused['attempt'],
@@ -110,6 +119,7 @@ final readonly class WorkflowValidationRunner
                                 : '',
                             $reused['reference'],
                         ),
+                    },
                     implementationSnapshot: $snapshot->digest,
                 );
                 $currentPasses[$command] = true;
