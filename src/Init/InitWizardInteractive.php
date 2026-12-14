@@ -17,7 +17,8 @@ use voku\AgentLoop\Presentation\MessageCatalog;
  * question the run fails instead of waiting, so a pipe or CI job never hangs.
  *
  * The person reads the questions in the catalog's language: their prompts, effects, labels
- * and hints. Answer tokens, values, sources and every JSON the wizard prints stay English.
+ * and hints, and why an answer was refused. Answer tokens, values, sources and every JSON the
+ * wizard prints stay English.
  */
 final readonly class InitWizardInteractive
 {
@@ -87,7 +88,7 @@ final readonly class InitWizardInteractive
 
                 return $answer;
             } catch (InvalidArgumentException $exception) {
-                ($this->output)('  ' . $exception->getMessage() . "\n> ");
+                ($this->output)('  ' . $this->rejection($exception) . "\n> ");
             }
         }
 
@@ -184,6 +185,20 @@ final readonly class InitWizardInteractive
         }
 
         return $prompt;
+    }
+
+    /**
+     * Why an answer was refused, in the catalog's language. The wizard's own reasons carry their template, so the
+     * values (question IDs, options, owner details) stay as given; another message, such as the language-tag check,
+     * is looked up whole and stays English without an entry.
+     */
+    private function rejection(InvalidArgumentException $exception): string
+    {
+        if ($exception instanceof WizardAnswerRejected) {
+            return vsprintf($this->catalog->text($exception->template), $exception->values);
+        }
+
+        return $this->catalog->text($exception->getMessage());
     }
 
     private function t(string $english): string
