@@ -266,6 +266,45 @@ final class WorkflowStatusAllCommandTest extends TestCase
         self::assertStringStartsWith('broken: ', $view['unreadable_sources'][array_search('sessions', array_column($view['unreadable_sources'], 'source'), true)]['error']);
     }
 
+    public function testTheSameCardIdOnTwoBoardsIsReportedNotSilentlyDropped(): void
+    {
+        $this->twoBoards();
+        $this->card('KAN-1', 'READY', null);
+        $this->boardCard('ops', 'KAN-1', 'DOING');
+
+        $view = $this->statusView();
+
+        self::assertContains('Card id KAN-1 exists on boards main and ops; the task shows the card from ops.', array_column($view['unreadable_sources'], 'error'));
+        self::assertSame('DOING', $this->entries($view)['KAN-1']['board']['lane']);
+    }
+
+    public function testATaskWhoseOnlyTraceIsAnUnparseableCardIsListedAsUnknown(): void
+    {
+        $this->card('KAN-1', 'READY', null);
+        $this->card('KAN-2', 'NOT-A-LANE', null);
+
+        $view = $this->statusView();
+
+        $entries = $this->entries($view);
+        self::assertSame(['KAN-1', 'KAN-2'], array_keys($entries));
+        self::assertStringStartsWith('The card of this task could not be read: ', (string) $entries['KAN-2']['error']);
+        self::assertSame(['KAN-2'], array_column($view['groups']['unknown'], 'task_id'));
+        self::assertNotContains('KAN-1', array_column($view['groups']['unknown'], 'task_id'));
+        self::assertNotSame([], $view['unreadable_sources']);
+    }
+
+    public function testAWholeUnreadableSourceIsListedAndTheOtherSourcesStillShow(): void
+    {
+        $this->card('KAN-1', 'READY', null);
+        // A file where the Contract directory belongs: the whole source fails, not one entry of it.
+        file_put_contents($this->root . '/.agent-loop/contracts', 'not a directory');
+
+        $view = $this->statusView();
+
+        self::assertSame(['KAN-1'], array_keys($this->entries($view)));
+        self::assertContains('contracts', array_column($view['unreadable_sources'], 'source'));
+    }
+
     public function testOwnerTextWithInvalidBytesIsolatesOnlyItsTask(): void
     {
         // KAN-1's card holds an invalid byte that its owner repeats in the task's blocker and next action.
@@ -393,6 +432,49 @@ final class WorkflowStatusAllCommandTest extends TestCase
         } finally {
             ob_end_clean();
         }
+    }
+
+    private function twoBoards(): void
+    {
+        mkdir($this->root . '/.agent-loop/todo/ops', 0o775, true);
+        file_put_contents($this->root . '/.agent-loop/todo/kanban.config.json', json_encode(['boards' => [
+            'main' => ['projectPrefix' => 'KAN', 'cardDirectory' => 'todo/cards'],
+            'ops' => ['projectPrefix' => 'KAN', 'cardDirectory' => 'todo/ops'],
+        ]], JSON_THROW_ON_ERROR));
+    }
+
+    private function boardCard(string $directory, string $taskId, string $lane): void
+    {
+        file_put_contents(
+            $this->root . '/.agent-loop/todo/' . $directory . '/' . $taskId . '.md',
+            '# ' . $taskId . ": Coordinate\n\n- **Ticket:** " . $taskId . "\n- **Lane:** " . $lane . "\n- **Status:** Selected\n\n## Agent Task Brief\n\nCoordinate the work.\n",
+        );
+    }
+
+    /** @return array<string, mixed> */
+    private function statusView(): array
+    {
+        [$exit, $json] = $this->workflowStatus(['--format=json', '--all']);
+        self::assertSame(0, $exit, $json);
+
+        return json_decode($json, true, 512, JSON_THROW_ON_ERROR);
+    }
+
+    /**
+     * @param array<string, mixed> $view
+     * @return array<string, array<string, mixed>>
+     */
+    private function entries(array $view): array
+    {
+        $entries = [];
+        foreach ($view['groups'] as $list) {
+            foreach ($list as $entry) {
+                $entries[$entry['task_id']] = $entry;
+            }
+        }
+        ksort($entries);
+
+        return $entries;
     }
 
     private function card(string $taskId, string $lane, ?string $claim): void
