@@ -1456,7 +1456,11 @@ final readonly class InitWizardCommand
             throw new InvalidArgumentException('Answers file is larger than ' . self::MAX_ANSWERS_BYTES . ' bytes.');
         }
         $contents = file_get_contents($path);
-        $decoded = is_string($contents) ? json_decode($contents, true, 16, JSON_THROW_ON_ERROR) : null;
+        if (!is_string($contents)) {
+            throw new InvalidArgumentException('Cannot read answers file: ' . $path);
+        }
+        $decoded = json_decode($contents, true, 16, JSON_THROW_ON_ERROR);
+        $document = null;
         $shape = 'Answers file must be {"version": ' . self::VERSION . ', "answers": {"<question-id>": <value>}} (versions 1 to ' . (self::VERSION - 1) . ' are also read).';
         if (!is_array($decoded) || !in_array($decoded['version'] ?? null, self::ANSWERS_VERSIONS, true) || !is_array($decoded['answers'] ?? null)) {
             throw new InvalidArgumentException($shape);
@@ -1465,6 +1469,12 @@ final readonly class InitWizardCommand
         foreach ($decoded['answers'] as $id => $value) {
             if (!is_string($id)) {
                 throw new InvalidArgumentException($shape);
+            }
+            // Associative decoding loses the distinction between an empty object and a list.
+            // Keep the original JSON shape for object patches, including nested command lists.
+            if (in_array($id, ['runtime.container', 'contract.validation'], true) && is_array($value['value'] ?? null)) {
+                $document ??= json_decode($contents, false, 16, JSON_THROW_ON_ERROR);
+                $value['value'] = json_encode($document->answers->{$id}->value, JSON_THROW_ON_ERROR | JSON_UNESCAPED_SLASHES);
             }
             $answers[$id] = $value;
         }

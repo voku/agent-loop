@@ -939,6 +939,20 @@ final class InitWizardCommandTest extends TestCase
         self::assertGreaterThan(0, $refused);
     }
 
+    public function testEmptyObjectPatchesRemainDistinctFromListsInAnswerFiles(): void
+    {
+        $this->writePhpProject();
+        $this->writeConfig(['runtime' => ['container' => ['service' => 'app']], 'contract' => ['validation' => ['checks' => ['composer test']]]]);
+        foreach (['runtime.container', 'contract.validation'] as $id) {
+            $file = $this->answersFile([$id => ['action' => 'change', 'value' => new \stdClass()]]);
+            [$exit, $stdout, $stderr] = $this->runWizard(['--answers=' . $file, '--format=json']);
+            self::assertSame(0, $exit, $stderr);
+            self::assertSame([], json_decode($stdout, true, 512, JSON_THROW_ON_ERROR)['changes']);
+            $invalid = $this->answersFile([$id => ['action' => 'change', 'value' => []]]);
+            self::assertSame(1, $this->runWizard(['--answers=' . $invalid, '--format=json'])[0]);
+        }
+    }
+
     public function testRuntimeChangesPreserveSiblingsAndUseContainerValidation(): void
     {
         $this->writePhpProject();
