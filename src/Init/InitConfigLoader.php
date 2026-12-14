@@ -521,7 +521,7 @@ final readonly class InitConfigLoader
         if ($hasRuntime && !$runtimeShape instanceof stdClass) {
             $result['warnings'][] = '[WARN] setup config: runtime must be an object';
         } elseif ($runtimeShape instanceof stdClass && is_array($runtime) && property_exists($runtimeShape, 'container')) {
-            $result['runtime']['container'] = $this->runtimeContainer(
+            $result['runtime']['container'] = self::runtimeContainer(
                 $runtimeShape->container,
                 $runtime['container'] ?? null,
                 $result['warnings'],
@@ -599,6 +599,18 @@ final readonly class InitConfigLoader
         return $actions;
     }
 
+    /** @return array<'service'|'image'|'workdir'|'user', non-empty-string> */
+    public static function runtimePatch(string $json): array
+    {
+        $warnings = [];
+        $patch = self::runtimeContainer(json_decode($json), json_decode($json, true), $warnings);
+        if ($warnings !== []) {
+            throw new \InvalidArgumentException(implode(' ', $warnings));
+        }
+
+        return $patch;
+    }
+
     /**
      * The container the project's tooling runs in. Declared once here so every
      * generated integration (Git hooks today) targets the same runtime instead of
@@ -608,7 +620,7 @@ final readonly class InitConfigLoader
      *
      * @return array<'service'|'image'|'workdir'|'user', non-empty-string>
      */
-    private function runtimeContainer(mixed $shape, mixed $container, array &$warnings): array
+    private static function runtimeContainer(mixed $shape, mixed $container, array &$warnings): array
     {
         if (!$shape instanceof stdClass || !is_array($container)) {
             $warnings[] = '[WARN] setup config: runtime.container must be an object';
