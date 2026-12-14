@@ -2,7 +2,7 @@
 
 ### Added
 
-- The `agent-loop-workflow` skill ships three reviewed decision explanations with Mermaid diagrams, taken from decided issues (a refactor gate, an ownership boundary and a dependency direction), and a test that keeps them valid. Agents read one before drawing a diagram for an open decision (#1798).
+- The `agent-loop-workflow` skill ships three reviewed decision explanations with Mermaid diagrams, taken from decided issues (a refactor gate, an ownership boundary and a dependency direction), and a test that keeps them valid. Agents read one before drawing a diagram for an open decision, and the skill says how to draw for both the HTML page and the terminal text version (#1798).
 
 ### Changed
 
