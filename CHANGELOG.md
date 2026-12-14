@@ -4,9 +4,15 @@
 
 - `workflow plan` warns before approval when the Contract's base uses the shared workspace and the checkout already differs from the base commit outside the Contract scope (the state root excluded). Pre-review validation then runs on an exported copy of tracked files only, where ignored files such as `vendor/` are absent. The warning names the two ways out: commit those changes and re-plan with `--base-commit` set to the new HEAD before approval (committing alone keeps the Contract's base, so validation would still export), or declare the dependency preparation as validation. It uses the same check the validation gateway uses, is a JSON `warnings` entry and a `[WARN]` text line, and never blocks the plan. In a fresh consumer on 0.21.42, an uncommitted scaffold made the first validation fail with `phpunit: not found` and cost a repair decision and a second Contract approval (#1699).
 
+### Changed
+
+- When the project delegates first Contract approvals but a revision still needs a named human, the short decision brief now says so with the reason (`Delegated approval does not apply here (<reason>): a named human approves.`). Before, only `--details` and the card's `delegated_approval_reason` said it.
+- Requires voku/agent-kanban `^0.5.6` (was `^0.5.5`) and voku/agent-session `^0.7.5` (was `^0.7.4`).
+
 ### Fixed
 
 - The `commit-msg` hook rejects a message whose second line is not blank. Git stores the first paragraph as the subject, so a body written directly under the header became part of the one-line subject that `git log --oneline` shows. Before, the validator only checked the first line and accepted such a message. `.agent-loop/githooks.json` gains the matching fail example.
+- `workflow status --all` no longer drops every Session when one declares a schema version this agent-session does not read: it lists that Session under `unreadable_sources` with its declared version and shows the others. It reads the Sessions through agent-session's `SessionStore::listing()`. The id of a card file that does not parse now comes from agent-kanban, so Loop no longer reads it out of the file name (#1689).
 
 ## [0.21.43] - 2026-12-14
 

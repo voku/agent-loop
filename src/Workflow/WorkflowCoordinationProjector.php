@@ -72,14 +72,20 @@ final readonly class WorkflowCoordinationProjector
         $runTasks = $this->read('runs', $unreadable, fn (): array => (new GovernedRunStore($this->rootPath))->taskIds());
         /** @var array<string, list<Session>> $sessionsByTask */
         $sessionsByTask = [];
-        // readable() plus unreadable(): one broken Session must not hide the others or the tasks they name.
+        // One broken Session, or one of a schema version this agent-session does not read, must not hide the others
+        // or the tasks they name (#1689).
         $sessionReader = static function () use ($layout, &$unreadable): array {
-            $store = new SessionStore();
-            foreach ($store->unreadable($layout->sessionsRoot()) as $broken) {
+            $listing = (new SessionStore())->listing($layout->sessionsRoot());
+            foreach ($listing->unreadable as $broken) {
                 $unreadable[] = ['source' => 'sessions', 'error' => self::text($broken->id . ': ' . $broken->reason)];
             }
+            foreach ($listing->unsupported as $unsupported) {
+                $unreadable[] = ['source' => 'sessions', 'error' => self::text($unsupported->declaredVersion === null
+                    ? $unsupported->id . ': declares no schema version this agent-session reads'
+                    : sprintf('%s: schema version %s is not one this agent-session reads', $unsupported->id, $unsupported->declaredVersion))];
+            }
 
-            return $store->readable($layout->sessionsRoot());
+            return $listing->sessions;
         };
         foreach ($this->read('sessions', $unreadable, $sessionReader) as $session) {
             $sessionsByTask[$session->taskId][] = $session;
@@ -311,10 +317,10 @@ final readonly class WorkflowCoordinationProjector
             }
             foreach ($result->failures as $failure) {
                 $unreadable[] = ['source' => $source, 'error' => self::text($failure->file . ': ' . $failure->message)];
-                // agent-kanban leaves cardId empty for a card file it cannot parse, so the card file's own name is the only
-                // id there is. Until the owner reports that id itself, a name that is not a task id names no task.
-                $failedId = $failure->cardId ?? pathinfo($failure->file, PATHINFO_FILENAME);
-                if (WorkflowTaskId::isValid($failedId)) {
+                // agent-kanban names the card of a file it cannot parse when the file name is a card id; one it cannot
+                // name, or a card id that is no task id, names no task.
+                $failedId = $failure->cardId;
+                if ($failedId !== null && WorkflowTaskId::isValid($failedId)) {
                     $failedCardIds[$failedId] = self::text($failure->message);
                 }
             }

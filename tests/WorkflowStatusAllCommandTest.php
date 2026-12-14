@@ -354,6 +354,23 @@ final class WorkflowStatusAllCommandTest extends TestCase
         self::assertStringStartsWith('broken: ', $view['unreadable_sources'][array_search('sessions', array_column($view['unreadable_sources'], 'source'), true)]['error']);
     }
 
+    public function testASessionOfAnUnsupportedSchemaVersionIsListedWithoutHidingTheOthers(): void
+    {
+        $this->card('KAN-4', 'READY', null);
+        $this->plan('KAN-4');
+        $this->approveAndEnter('KAN-4');
+        mkdir($this->root . '/.agent-loop/sessions/future', 0o775, true);
+        file_put_contents($this->root . '/.agent-loop/sessions/future/session.json', '{"schema_version":"99.0"}');
+
+        $view = $this->statusView();
+
+        self::assertNotSame([], $this->entries($view)['KAN-4']['sessions'], 'The readable Session still shows.');
+        self::assertContains(
+            ['error' => 'future: schema version 99.0 is not one this agent-session reads', 'source' => 'sessions'],
+            $view['unreadable_sources'],
+        );
+    }
+
     public function testTheSameCardIdOnTwoBoardsIsReportedNotSilentlyDropped(): void
     {
         $this->twoBoards();

@@ -4,7 +4,7 @@
         "Read more about it at https://getcomposer.org/doc/01-basic-usage.md#installing-dependencies",
         "This file is @generated automatically"
     ],
-    "content-hash": "1975465563ab24e9d992a8c50b5eee04",
+    "content-hash": "1a0bb6744cd405703e3edd59654a5478",
     "packages": [
         {
             "name": "doctrine/deprecations",
@@ -1102,8 +1102,7 @@
                     "type": "github"
                 }
             ],
-            "time": "2026-12-14T17:47:39+00:00",
-            "published-time": "2026-12-14T20:34:46+00:00"
+            "time": "2026-12-14T17:47:39+00:00"
         },
         {
             "name": "voku/agent-learning",
@@ -1325,16 +1324,16 @@
         },
         {
             "name": "voku/agent-session",
-            "version": "0.7.4",
+            "version": "0.7.5",
             "source": {
                 "type": "git",
                 "url": "https://github.com/voku/agent-session.git",
-                "reference": "97f8b0f462a77e2d3148faa8712679338aa612d2"
+                "reference": "d1471a84e589db38e663ba430347517b66bb3a7c"
             },
             "dist": {
                 "type": "zip",
-                "url": "https://api.github.com/repos/voku/agent-session/zipball/97f8b0f462a77e2d3148faa8712679338aa612d2",
-                "reference": "97f8b0f462a77e2d3148faa8712679338aa612d2",
+                "url": "https://api.github.com/repos/voku/agent-session/zipball/d1471a84e589db38e663ba430347517b66bb3a7c",
+                "reference": "d1471a84e589db38e663ba430347517b66bb3a7c",
                 "shasum": ""
             },
             "require": {
@@ -1372,11 +1371,13 @@
             "homepage": "https://github.com/voku/agent-session",
             "keywords": [
                 "Agent",
+                "agent-loop",
                 "ai",
                 "assumptions",
                 "checkpoints",
                 "coding-agent",
                 "decisions",
+                "deterministic",
                 "llm",
                 "session",
                 "working-memory"
@@ -1391,7 +1392,7 @@
                     "type": "github"
                 }
             ],
-            "time": "2026-11-29T14:26:48+00:00"
+            "time": "2026-12-14T22:58:55+00:00"
         },
         {
             "name": "voku/agent-skills",
@@ -1432,8 +1433,7 @@
                     "type": "github"
                 }
             ],
-            "time": "2026-12-14T12:08:56+00:00",
-            "published-time": "2026-12-14T12:10:02+00:00"
+            "time": "2026-12-14T12:08:56+00:00"
         },
         {
             "name": "voku/portable-ascii",
@@ -2182,8 +2182,7 @@
                     "type": "github"
                 }
             ],
-            "time": "2026-12-14T15:35:00+00:00",
-            "published-time": "2026-12-14T15:37:02+00:00"
+            "time": "2026-12-14T15:35:00+00:00"
         },
         {
             "name": "composer/xdebug-handler",
@@ -6320,5 +6319,5 @@
     "platform-overrides": {
         "php": "8.3.0"
     },
-    "plugin-api-version": "2.11.0"
+    "plugin-api-version": "2.6.0"
 }

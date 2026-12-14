@@ -112,6 +112,7 @@ final class ContractApprovalPolicyTest extends TestCase
         $plan = $this->plan('--base-commit', $delegatedBase);
         self::assertSame('decision_required', $plan['next_action_kind']);
         self::assertSame(ContractApprovalPolicy::NOT_COMMITTED_AT_HEAD, $plan['human_decision']['subject']['delegated_approval_reason']);
+        self::assertContains('Delegated approval does not apply here (not_committed_at_head): a named human approves.', $plan['human_decision']['brief']['lines']);
         self::assertSame(['delegated_approval' => 'needs_human', 'delegated_approval_reason' => 'not_committed_at_head'], array_intersect_key($this->approvalReference(), ['delegated_approval' => 1, 'delegated_approval_reason' => 1]));
         $this->assertDelegatedRefused(ContractApprovalPolicy::NOT_COMMITTED_AT_HEAD);
 
