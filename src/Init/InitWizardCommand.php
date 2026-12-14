@@ -967,6 +967,10 @@ final readonly class InitWizardCommand
             return $this->reviewAnswer($question, $value);
         }
         if (in_array($question['kind'], ['integer_range', 'contract_paths'], true)) {
+            if (!is_int($value) && !is_array($value)) {
+                throw new InvalidArgumentException($id . ' requires ' . ($question['kind'] === 'integer_range' ? 'an integer.' : 'a JSON list of paths.'));
+            }
+
             return $this->advancedPolicyValue($id, $value);
         }
         if ($id === 'contract.validation') {
@@ -1258,8 +1262,8 @@ final readonly class InitWizardCommand
         return ['value' => is_array($decoded) && is_array($decoded['map'] ?? null) ? $decoded['map']['languages'] ?? null : null];
     }
 
-    /** @return array{mixed, bool} */
-    private static function storedPolicy(mixed $root, string $id): array
+    /** @return array{stdClass|array<array-key, mixed>|string|int|float|bool|null, bool} */
+    private static function storedPolicy(?stdClass $root, string $id): array
     {
         $stored = $root;
         $missing = false;
@@ -1279,8 +1283,11 @@ final readonly class InitWizardCommand
         return [$stored, $missing];
     }
 
-    /** @return int|list<string> */
-    private function advancedPolicyValue(string $id, mixed $value): int|array
+    /**
+     * @param int|array<array-key, mixed> $value
+     * @return int|list<string>
+     */
+    private function advancedPolicyValue(string $id, int|array $value): int|array
     {
         if ($id === 'workflow.future_work.max_follow_up_slices') {
             if (!is_int($value) || !InitConfigLoader::validFollowUpLimit($value)) {
@@ -1293,9 +1300,14 @@ final readonly class InitWizardCommand
             throw new InvalidArgumentException($id . ' requires a JSON list of paths.');
         }
         $warnings = [];
-        $paths = $id === 'contract.interview_context'
-            ? InitContractSettings::interviewContext($value, $warnings)
-            : (new InitContractSettings($this->rootPath))->read((object) ['focused_test_paths' => $value], $warnings)['focused_test_paths'];
+        $contract = new stdClass();
+        if ($id === 'contract.interview_context') {
+            $contract->interview_context = $value;
+            $paths = InitContractSettings::interviewContext($contract, $warnings);
+        } else {
+            $contract->focused_test_paths = $value;
+            $paths = (new InitContractSettings($this->rootPath))->read($contract, $warnings)['focused_test_paths'];
+        }
         if ($warnings !== [] || $paths === null) {
             throw new InvalidArgumentException($id . ' contains an invalid entry. ' . InitConfigLoader::oneLine(implode(' ', $warnings)));
         }
@@ -1309,6 +1321,7 @@ final readonly class InitWizardCommand
         $path = (new ProjectLayout($this->rootPath))->configPath();
         $contents = is_file($path) ? file_get_contents($path) : false;
         $root = is_string($contents) ? json_decode($contents) : new stdClass();
+        $root = $root instanceof stdClass ? $root : null;
         $questions = [];
         foreach ([
             'prompting.blindspots.tone' => ['How should blind-spot reviews phrase criticism?', InitConfigLoader::BLINDSPOT_TONES, InitConfigLoader::BLINDSPOT_TONES[0]],
@@ -1370,7 +1383,11 @@ final readonly class InitWizardCommand
             $current = null;
             $fields = [];
             try {
-                $current = $this->advancedPolicyValue($id, $missing && !$unreadable ? $default : $stored);
+                $value = $missing && !$unreadable ? $default : $stored;
+                if (!is_int($value) && !is_array($value)) {
+                    throw new InvalidArgumentException($id . ' has an invalid configuration value.');
+                }
+                $current = $this->advancedPolicyValue($id, $value);
             } catch (InvalidArgumentException $exception) {
                 $fields['diagnostic'] = $exception->getMessage();
                 $fields['invalid_value'] = $stored;

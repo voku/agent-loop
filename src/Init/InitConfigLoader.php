@@ -45,9 +45,9 @@ final readonly class InitConfigLoader
     /** The longest untrusted value echoed into a message; longer values are cut with a marker. */
     private const int MAX_UNTRUSTED_VALUE_LENGTH = 160;
 
-    public static function validFollowUpLimit(mixed $value): bool
+    public static function validFollowUpLimit(int $value): bool
     {
-        return is_int($value) && $value >= 1 && $value <= self::MAX_FOLLOW_UP_SLICES;
+        return $value >= 1 && $value <= self::MAX_FOLLOW_UP_SLICES;
     }
 
     public static function futureWorkMode(string $value): ?FutureWorkMode
@@ -490,7 +490,7 @@ final readonly class InitConfigLoader
 
                 if (array_key_exists('max_follow_up_slices', $futureWork)) {
                     $maximum = $futureWork['max_follow_up_slices'];
-                    if (!self::validFollowUpLimit($maximum)) {
+                    if (!is_int($maximum) || !self::validFollowUpLimit($maximum)) {
                         $result['warnings'][] = '[WARN] setup config: workflow.future_work.max_follow_up_slices must be an integer from 1 to ' . self::MAX_FOLLOW_UP_SLICES;
                     } else {
                         $result['workflow']['future_work']['max_follow_up_slices'] = $maximum;
