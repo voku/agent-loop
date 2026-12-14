@@ -29,6 +29,7 @@ final class DecisionExplanationExamplesTest extends TestCase
         }
     }
 
+    /** @SuppressWarnings("PHPMD.StaticAccess") DecisionExplanation::fromJson is its only public factory. */
     #[DataProvider('examples')]
     public function testExampleIsAValidExplanationWithValidDiagrams(string $file): void
     {
