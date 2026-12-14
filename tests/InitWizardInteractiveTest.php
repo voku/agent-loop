@@ -11,6 +11,7 @@ use ReflectionMethod;
 use RuntimeException;
 use voku\AgentLoop\Init\InitWizardCommand;
 use voku\AgentLoop\Init\InitWizardInteractive;
+use voku\AgentLoop\Workflow\WorkflowInteractionCommand;
 
 /**
  * The step protocol and the terminal flow walk the same question contract one question
@@ -153,6 +154,50 @@ final class InitWizardInteractiveTest extends TestCase
         unlink($document);
         self::assertSame($interactive['changes'], $reused['changes'], 'The answers document reproduces the run.');
         self::assertFileDoesNotExist($this->root . '/.agent-loop/init.json', 'The wizard itself writes nothing.');
+    }
+
+    public function testAGermanSessionAsksEveryQuestionInGermanWhileItsAnswersStayEnglish(): void
+    {
+        [$exit, $englishOut, $english] = $this->wizard(['--interactive'], self::SCRIPT);
+        self::assertSame(0, $exit, $english);
+        putenv('AGENT_LOOP_HOST_SESSION_ID=wizard-de');
+        ob_start();
+        (new WorkflowInteractionCommand())->run(['wizard-de', 'collaborative']);
+        (new WorkflowInteractionCommand())->run(['wizard-de', '--language=de']);
+        ob_end_clean();
+
+        [$exit, $germanOut, $german] = $this->wizard(['--interactive'], self::SCRIPT);
+
+        self::assertSame(0, $exit, $german);
+        $questions = static function (string $stderr): array {
+            $parts = preg_split('/^\[\d+\/\d+\] (\S+)$/m', $stderr, -1, PREG_SPLIT_DELIM_CAPTURE) ?: [];
+            $questions = [];
+            for ($i = 1; $i < count($parts); $i += 2) {
+                $lines = explode("\n", trim($parts[$i + 1], "\n"));
+                $questions[$parts[$i]] = ['prompt' => $lines[0], 'effect' => preg_grep('/^  (?:effect|Wirkung):/', $lines), 'hint' => $lines[count($lines) - 2]];
+            }
+
+            return $questions;
+        };
+        $englishQuestions = $questions($english);
+        $germanQuestions = $questions($german);
+        self::assertSame(InitWizardCommand::QUESTION_IDS, array_keys($germanQuestions), 'The same questions in the same order.');
+        foreach ($germanQuestions as $id => $question) {
+            foreach ($question as $part => $text) {
+                self::assertNotSame($englishQuestions[$id][$part], $text, $id . ' ' . $part . ' reads German.');
+            }
+        }
+        self::assertStringContainsString("  Welche in package.json deklarierten Skripte sollen als Kandidaten für die Contract-Validierung angeboten werden?\n", $german, 'A prompt that embeds a value keeps the value.');
+        self::assertStringContainsString("  aktuell:     (keine) (not_configured)\n", $german, 'Values and sources stay as they are.');
+        self::assertStringContainsString("  diese Session überschreibt es derzeit mit: de\n", $german);
+        self::assertStringContainsString("  Review-Stufen des Presets standard: correctness-review, blindspot-review\n", $german);
+        self::assertStringContainsString('    simulated-user (beratend, nie verpflichtend): ', $german);
+        self::assertStringContainsString('Enter = Empfehlung, r = Empfehlung oder einen Wert eingeben (1 bis 10). Pflichtangabe.', $german);
+        self::assertSame(
+            json_decode($englishOut, true, 512, JSON_THROW_ON_ERROR)['answers_document'],
+            json_decode($germanOut, true, 512, JSON_THROW_ON_ERROR)['answers_document'],
+            'The English answer tokens work and the answers document stays the same.',
+        );
     }
 
     public function testInvalidInputIsAskedAgainAndEndOfInputFailsWithoutBlocking(): void

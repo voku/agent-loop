@@ -6,6 +6,8 @@ namespace voku\AgentLoop\Tests;
 
 use PHPUnit\Framework\TestCase;
 use ReflectionClassConstant;
+use voku\AgentLoop\Init\InitRecommendCommand;
+use voku\AgentLoop\Init\InitWizardCommand;
 use voku\AgentLoop\PackageResources;
 use voku\AgentLoop\Presentation\MessageCatalog;
 use voku\AgentLoop\Workflow\Explanation\ExplanationWording;
@@ -28,6 +30,7 @@ final class MessageCatalogTest extends TestCase
         'src/Workflow/WorkflowReportHtmlRenderer.php',
         'src/Workflow/WorkflowHistoryCommand.php',
         'src/Presentation/HtmlPage.php',
+        'src/Init/InitWizardInteractive.php',
     ];
 
     private string $directory;
@@ -107,6 +110,17 @@ final class MessageCatalogTest extends TestCase
         $collector = (string) file_get_contents(dirname(__DIR__) . '/src/Workflow/HumanReviewDiffCollector.php');
         self::assertSame(6, preg_match_all("/HumanReviewDiff::unavailable\(\s*[^,]+,\s*'([^']+)',?\s*\)/", $collector, $reasons));
         array_push($english, ...$reasons[1]);
+        // The interactive setup wizard translates each question's prompt and effect on display: the prompts are the
+        // wizard's question literals, the templates of the prompts that embed values, and the TypeScript variant.
+        $prompts = [];
+        foreach (['src/Init/InitWizardCommand.php', 'src/Init/InitInteractionSettings.php'] as $source) {
+            preg_match_all("/'([A-Z](?:[^'\\\\]|\\\\.)*\\?(?:[^'\\\\]|\\\\.)*)'/", (string) file_get_contents(dirname(__DIR__) . '/' . $source), $questions);
+            array_push($prompts, ...array_map('stripcslashes', $questions[1]));
+        }
+        self::assertCount(24, array_unique($prompts), 'The wizard question literals moved; update this test.');
+        array_push($english, ...$prompts, ...array_values(InitWizardCommand::PROMPT_TEMPLATES));
+        $english[] = 'Which languages should agent-map index? ' . InitRecommendCommand::TYPESCRIPT_TRUST;
+        array_push($english, ...array_values((new ReflectionClassConstant(InitWizardCommand::class, 'CONSEQUENCES'))->getValue()));
 
         foreach (array_unique($english) as $text) {
             self::assertArrayHasKey($text, $catalog, 'German is missing for: ' . $text);

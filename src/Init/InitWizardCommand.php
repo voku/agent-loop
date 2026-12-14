@@ -79,6 +79,17 @@ final readonly class InitWizardCommand
 
     private const string REVIEW_CONSEQUENCE = 'Proposes a replacement review section for .agent-loop/init.json (manual review). Plans read it only once it is committed at a Contract base commit; existing and recovered Runs keep their frozen plan.';
 
+    /**
+     * The prompts that embed values, as sprintf templates. The interactive form matches a prompt against them to
+     * translate the text around the values; every other prompt is translated by its exact English text.
+     */
+    public const array PROMPT_TEMPLATES = [
+        'agent_skills.optional' => 'Which additional voku/agent-skills skills should be projected for this project? (%s are always installed)',
+        'checks' => 'Which declared %s scripts should be offered as Contract validation candidates?',
+        'runtime.container' => 'Advanced: change the hook runtime? Enter a JSON object with %s. Omit unchanged keys.',
+        'project.advanced' => 'Advanced: change individual settings as a JSON object with dotted keys. Omit unchanged settings. agents replaces the alias map (status, maps_to). Null defaults mean inherited or unset. Defaults: %s. Git-independent commands committed at HEAD: %s',
+    ];
+
     /** The review.reviewers answer that removes the key, so each profile keeps its own reviewers. */
     public const string PRESET = 'preset';
 
@@ -157,9 +168,10 @@ final readonly class InitWizardCommand
                     throw new InvalidArgumentException($usage);
                 }
 
+                // The person reads the questions in the resolved language; the JSON this run prints stays English.
                 return (new InitWizardInteractive($this, InitWizardInteractive::lines(\STDIN), static function (string $text): void {
                     fwrite(\STDERR, $text);
-                }))->run();
+                }, WorkflowPresentationLanguage::resolve($this->rootPath)->catalog()))->run();
             }
             $result = $next ? $this->next($answers ?? []) : $this->inspect($answers);
             // A skipped answer sets nothing, so it does not need the changed meaning confirmed.
@@ -246,7 +258,7 @@ final readonly class InitWizardCommand
         $policyQuestions = $this->policyQuestions($configUnreadable, $reviewPolicy['committed']['commit']);
         $container = $config['runtime']['container'];
         $runtimeWarnings = array_values(array_filter($config['warnings'], static fn (string $warning): bool => str_starts_with($warning, '[WARN] setup config: runtime')));
-        $policyQuestions[] = $this->question('runtime.container', 'project', 'container_json', false, 'Advanced: change the hook runtime? Enter a JSON object with ' . implode(', ', InitConfigLoader::RUNTIME_CONTAINER_KEYS) . '. Omit unchanged keys.', [
+        $policyQuestions[] = $this->question('runtime.container', 'project', 'container_json', false, sprintf(self::PROMPT_TEMPLATES['runtime.container'], implode(', ', InitConfigLoader::RUNTIME_CONTAINER_KEYS)), [
             'current' => $container === [] ? null : json_encode($container, JSON_THROW_ON_ERROR | JSON_UNESCAPED_SLASHES),
             'current_source' => match (true) {
                 $container !== [] => ProjectLayout::CONFIG_RELATIVE,
@@ -442,7 +454,7 @@ final readonly class InitWizardCommand
         }
         $configured = is_array($config['agent_skills'] ?? null) ? array_values(array_intersect($options, $config['agent_skills'])) : [];
 
-        return $this->question('agent_skills.optional', 'project', 'multi_choice', false, 'Which additional voku/agent-skills skills should be projected for this project? (' . implode(', ', FirstPartyPackageCatalog::AGENT_SKILLS_EXPORTS) . ' are always installed)', [
+        return $this->question('agent_skills.optional', 'project', 'multi_choice', false, sprintf(self::PROMPT_TEMPLATES['agent_skills.optional'], implode(', ', FirstPartyPackageCatalog::AGENT_SKILLS_EXPORTS)), [
             'options' => $options,
             // Opt-in: every projected skill lands in each host session's skill list.
             'default' => [],
@@ -597,7 +609,7 @@ final readonly class InitWizardCommand
             return ['id' => $id, 'skipped_because' => $source === null ? 'no ' . $manifest : 'no validation-like scripts declared in ' . $manifest];
         }
 
-        return $this->question($id, 'project', 'multi_choice', false, 'Which declared ' . $manifest . ' scripts should be offered as Contract validation candidates?', [
+        return $this->question($id, 'project', 'multi_choice', false, sprintf(self::PROMPT_TEMPLATES['checks'], $manifest), [
             'options' => $scripts,
             // Opt-in: a declared script name is not evidence that running it is safe.
             'default' => [],
@@ -636,12 +648,13 @@ final readonly class InitWizardCommand
                     ? 'Repair the invalid init.json or git_actions section first; until then agents read this action as denied.'
                     : implode('; ', $diagnostics) . '; until repaired agents read it as denied.';
             }
-            $questions[] = $this->question('git_actions.' . $action, 'project', 'single_choice', false, 'May agents ' . match ($action) {
-                GitActionPolicy::COMMIT => 'commit',
-                GitActionPolicy::PUSH => 'push',
-                GitActionPolicy::PULL_REQUEST => 'open pull requests',
-                default => 'merge',
-            } . ' in this project on their own? (denied, ask, or permitted; guidance only, never permission)', $fields);
+            $questions[] = $this->question('git_actions.' . $action, 'project', 'single_choice', false, match ($action) {
+                // Whole sentences, so each translates as one text.
+                GitActionPolicy::COMMIT => 'May agents commit in this project on their own? (denied, ask, or permitted; guidance only, never permission)',
+                GitActionPolicy::PUSH => 'May agents push in this project on their own? (denied, ask, or permitted; guidance only, never permission)',
+                GitActionPolicy::PULL_REQUEST => 'May agents open pull requests in this project on their own? (denied, ask, or permitted; guidance only, never permission)',
+                default => 'May agents merge in this project on their own? (denied, ask, or permitted; guidance only, never permission)',
+            }, $fields);
         }
 
         return $questions;
@@ -1376,7 +1389,7 @@ final readonly class InitWizardCommand
         }
         $reuse = (new InitValidationReuseSettings($this->rootPath))->committedGitIndependentCommands($head);
 
-        return $this->question('project.advanced', 'project', 'advanced_json', false, 'Advanced: change individual settings as a JSON object with dotted keys. Omit unchanged settings. agents replaces the alias map (status, maps_to). Null defaults mean inherited or unset. Defaults: ' . json_encode($fallback, JSON_THROW_ON_ERROR) . '. Git-independent commands committed at HEAD: ' . json_encode($reuse['commands'], JSON_THROW_ON_ERROR), [
+        return $this->question('project.advanced', 'project', 'advanced_json', false, sprintf(self::PROMPT_TEMPLATES['project.advanced'], json_encode($fallback, JSON_THROW_ON_ERROR), json_encode($reuse['commands'], JSON_THROW_ON_ERROR)), [
             'current' => json_encode($current === [] ? new stdClass() : $current, JSON_THROW_ON_ERROR | JSON_UNESCAPED_SLASHES),
             'current_source' => $root instanceof stdClass ? ProjectLayout::CONFIG_RELATIVE : 'invalid_config',
             'default' => '{}',
