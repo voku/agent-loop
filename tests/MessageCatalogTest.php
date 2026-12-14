@@ -33,6 +33,7 @@ final class MessageCatalogTest extends TestCase
         'src/Init/InitWizardInteractive.php',
         'src/Workflow/HostFrontDoorCommand.php',
         'src/Workflow/WorkflowStatusCommand.php',
+        'src/Workflow/WorkflowReportCommand.php',
     ];
 
     private string $directory;
