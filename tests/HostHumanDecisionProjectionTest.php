@@ -9,6 +9,7 @@ use RecursiveDirectoryIterator;
 use RecursiveIteratorIterator;
 use RuntimeException;
 use voku\AgentLoop\Run\GovernedRunStore;
+use voku\AgentLoop\Workflow\Explanation\DecisionExplanationSurface;
 use voku\AgentLoop\Workflow\ImplementationSnapshot;
 use voku\AgentLoop\Workflow\ReviewAcknowledgementStore;
 use voku\AgentLoop\Workflow\TaskContractStore;
@@ -632,6 +633,51 @@ final class HostHumanDecisionProjectionTest extends TestCase
         self::assertSame(['src/C.php'], $delta['lists']['Scope']['added'] ?? null);
     }
 
+    public function testReadyDecisionVisualNamesThePageAgentUiServesWhenTheControlPlaneIsReady(): void
+    {
+        $this->writeConfig([
+            'interaction' => [
+                'human_explanations' => 'always',
+                'control_plane' => ['enabled' => true, 'host' => 'localhost', 'port' => 8123],
+            ],
+        ]);
+        $this->fakeAgentUi("printf '%s\\n' '{\"status\":\"ready\",\"url\":\"http://localhost:8123/\",\"detail\":null}'");
+        (new TaskContractStore($this->root))->create('VISUAL-URL', 'Open the decision view from another environment.', ['src/Workflow'], [], ['composer ci'], 'codex');
+
+        $payload = $this->json($this->runBinary(['enter', 'VISUAL-URL', '--format=json'])['stdout']);
+
+        self::assertSame('ready', $payload['decision_visual']['status']);
+        self::assertSame('archived', $payload['decision_visual']['reference_status']);
+        self::assertFileExists($this->root . '/' . $payload['decision_visual']['path']);
+        self::assertSame(
+            'http://localhost:8123/task/VISUAL-URL/explanation.html?digest='
+                . rawurlencode($payload['decision_visual']['explanation_digest']),
+            $payload['decision_visual']['url'],
+        );
+        // The archived document the URL names is the one agent-ui looks up by digest.
+        $surface = DecisionExplanationSurface::forTask($this->root, 'VISUAL-URL', $payload['decision_visual']['explanation_digest']);
+        self::assertNotNull($surface);
+        self::assertSame($payload['decision_visual']['explanation_digest'], $surface->explanation->digest());
+    }
+
+    public function testDecisionVisualHasNoUrlWhileAgentUiIsUnreachable(): void
+    {
+        $this->writeConfig([
+            'interaction' => [
+                'human_explanations' => 'always',
+                'control_plane' => ['enabled' => true, 'host' => '127.0.0.1', 'port' => 8123],
+            ],
+        ]);
+        $this->fakeAgentUi("printf '%s\\n' '{\"status\":\"unreachable\",\"url\":null,\"detail\":\"not running\"}'\nexit 2");
+        (new TaskContractStore($this->root))->create('VISUAL-NOURL', 'Keep the local path when agent-ui is down.', ['src/Workflow'], [], ['composer ci'], 'codex');
+
+        $payload = $this->json($this->runBinary(['enter', 'VISUAL-NOURL', '--format=json'])['stdout']);
+
+        self::assertSame('ready', $payload['decision_visual']['status']);
+        self::assertSame('unreachable', $payload['control_plane_presentation']['status']);
+        self::assertArrayNotHasKey('url', $payload['decision_visual']);
+    }
+
     public function testHtmlPreferenceUsesExistingTaskOverviewWhenControlPlaneIsReady(): void
     {
         $this->writeConfig([
@@ -995,6 +1041,16 @@ final class HostHumanDecisionProjectionTest extends TestCase
             ['vendor/bin/phpunit'],
             'codex',
         );
+    }
+
+    private function fakeAgentUi(string $body): void
+    {
+        $directory = $this->root . '/vendor/bin';
+        if (!is_dir($directory) && !mkdir($directory, 0o775, true) && !is_dir($directory)) {
+            throw new RuntimeException('Unable to create fake agent-ui binary directory.');
+        }
+        file_put_contents($directory . '/agent-ui', "#!/bin/sh\n" . $body . "\n");
+        chmod($directory . '/agent-ui', 0o755);
     }
 
     /** @param array<string, mixed> $config */
