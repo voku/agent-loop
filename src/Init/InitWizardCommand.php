@@ -39,11 +39,11 @@ use voku\AgentMap\IO\SourceLanguage;
 final readonly class InitWizardCommand
 {
     public const string SCHEMA = 'agent-loop.setup-wizard';
-    /** Version 9 adds workspace and validation choices (#1632). */
-    public const int VERSION = 9;
+    /** Version 10 adds follow-up limits and Contract path lists (#1632). */
+    public const int VERSION = 10;
 
     /** Answers files of every version share one shape. */
-    private const array ANSWERS_VERSIONS = [1, 2, 3, 4, 5, 6, 7, 8, 9];
+    private const array ANSWERS_VERSIONS = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10];
 
     /** What answering a question touches; nothing runs without confirmation. */
     private const array CONSEQUENCES = [
@@ -68,6 +68,9 @@ final readonly class InitWizardCommand
         'contract.interview' => 'Once committed at the Contract base, required means a human must answer or waive each interview question before approval. Invalid values require the interview.',
         'contract.workspace' => 'Shared uses your checkout. Isolated creates a separate Git worktree at the Contract base and needs preparation. Approval covers the committed policy and prepare commands.',
         'contract.validation' => 'Focused local checks give early feedback. Trusted CI must cover full acceptance on the exact candidate. Review each changed key and commit before planning. No commands run or gain approval here.',
+        'workflow.future_work.max_follow_up_slices' => 'Only invest uses this limit. Preparing candidates grants no execution authority.',
+        'contract.interview_context' => 'Replaces the Markdown sources searched for project rules during interviews. An empty list clears them.',
+        'contract.focused_test_paths' => 'After maintainer review and commit, matching test files may enter approved scope without another approval. Use narrow test globs.',
     ];
 
     private const string GIT_ACTION_CONSEQUENCE = 'Proposes this git_actions key for .agent-loop/init.json (manual review); agents read it as guidance. It grants no permission: pipeline commit_authority, approval, CI and merge gates and host rules still win, and host_policy deny rules are unchanged.';
@@ -110,6 +113,9 @@ final readonly class InitWizardCommand
         'contract.interview',
         'contract.workspace',
         'contract.validation',
+        'workflow.future_work.max_follow_up_slices',
+        'contract.interview_context',
+        'contract.focused_test_paths',
     ];
 
     /** How a skipped optional question is recorded in the normalized answers. */
@@ -280,7 +286,11 @@ final readonly class InitWizardCommand
             foreach ($policyQuestions as $question) {
                 $id = $question['id'];
                 $value = $normalized[$id] ?? null;
-                if (!is_string($value) || ($value === $question['current'] && !(isset($explicit[$id]) && self::defaultSourced($question)))) {
+                if ($value === null || $value === self::SKIP) {
+                    continue;
+                }
+                $pinDefault = isset($explicit[$id]) && self::defaultSourced($question);
+                if ($value === $question['current'] && !$pinDefault) {
                     continue;
                 }
                 $fragment = $value;
@@ -956,6 +966,13 @@ final readonly class InitWizardCommand
         if (isset(self::REVIEW_QUESTIONS[$id])) {
             return $this->reviewAnswer($question, $value);
         }
+        if (in_array($question['kind'], ['integer_range', 'contract_paths'], true)) {
+            if (!is_int($value) && !is_array($value)) {
+                throw new InvalidArgumentException($id . ' requires ' . ($question['kind'] === 'integer_range' ? 'an integer.' : 'a JSON list of paths.'));
+            }
+
+            return $this->advancedPolicyValue($id, $value);
+        }
         if ($id === 'contract.validation') {
             if (is_array($value) && !array_is_list($value)) {
                 return json_encode($value, JSON_THROW_ON_ERROR | JSON_UNESCAPED_SLASHES);
@@ -1245,12 +1262,66 @@ final readonly class InitWizardCommand
         return ['value' => is_array($decoded) && is_array($decoded['map'] ?? null) ? $decoded['map']['languages'] ?? null : null];
     }
 
+    /** @return array{stdClass|array<array-key, mixed>|string|int|float|bool|null, bool} */
+    private static function storedPolicy(?stdClass $root, string $id): array
+    {
+        $stored = $root;
+        $missing = false;
+        foreach (explode('.', $id) as $key) {
+            if (!$stored instanceof stdClass) {
+                $stored = null;
+                break;
+            }
+            if (!property_exists($stored, $key)) {
+                $missing = true;
+                $stored = null;
+                break;
+            }
+            $stored = $stored->{$key};
+        }
+
+        return [$stored, $missing];
+    }
+
+    /**
+     * @param int|array<array-key, mixed> $value
+     * @return int|list<string>
+     */
+    private function advancedPolicyValue(string $id, int|array $value): int|array
+    {
+        if ($id === 'workflow.future_work.max_follow_up_slices') {
+            if (!is_int($value) || !InitConfigLoader::validFollowUpLimit($value)) {
+                throw new InvalidArgumentException($id . ' requires an integer from 1 to ' . InitConfigLoader::MAX_FOLLOW_UP_SLICES . '.');
+            }
+
+            return $value;
+        }
+        if (!is_array($value) || !array_is_list($value)) {
+            throw new InvalidArgumentException($id . ' requires a JSON list of paths.');
+        }
+        $warnings = [];
+        $contract = new stdClass();
+        if ($id === 'contract.interview_context') {
+            $contract->interview_context = $value;
+            $paths = InitContractSettings::interviewContext($contract, $warnings);
+        } else {
+            $contract->focused_test_paths = $value;
+            $paths = (new InitContractSettings($this->rootPath))->read($contract, $warnings)['focused_test_paths'];
+        }
+        if ($warnings !== [] || $paths === null) {
+            throw new InvalidArgumentException($id . ' contains an invalid entry. ' . InitConfigLoader::oneLine(implode(' ', $warnings)));
+        }
+
+        return $paths;
+    }
+
     /** @return list<array<string, mixed>> */
     private function policyQuestions(bool $unreadable, ?string $head): array
     {
         $path = (new ProjectLayout($this->rootPath))->configPath();
         $contents = is_file($path) ? file_get_contents($path) : false;
         $root = is_string($contents) ? json_decode($contents) : new stdClass();
+        $root = $root instanceof stdClass ? $root : null;
         $questions = [];
         foreach ([
             'prompting.blindspots.tone' => ['How should blind-spot reviews phrase criticism?', InitConfigLoader::BLINDSPOT_TONES, InitConfigLoader::BLINDSPOT_TONES[0]],
@@ -1258,19 +1329,7 @@ final readonly class InitWizardCommand
             'contract.interview' => ['Require the developer interview before Contract approval?', [InitContractSettings::INTERVIEW_OFF, InitContractSettings::INTERVIEW_REQUIRED], InitContractSettings::INTERVIEW_OFF],
             'contract.workspace' => ['Where should a Run work?', [InitContractSettings::WORKSPACE_SHARED, InitContractSettings::WORKSPACE_ISOLATED], InitContractSettings::WORKSPACE_SHARED],
         ] as $id => [$prompt, $options, $default]) {
-            $stored = $root;
-            $missing = false;
-            foreach (explode('.', $id) as $key) {
-                if (!$stored instanceof stdClass) {
-                    $stored = null;
-                    break;
-                }
-                if (!property_exists($stored, $key)) {
-                    $missing = true;
-                    break;
-                }
-                $stored = $stored->{$key};
-            }
+            [$stored, $missing] = self::storedPolicy($root, $id);
             $current = $missing ? $default : $stored;
             if ($id === 'workflow.future_work.mode' && is_string($current)) {
                 $current = InitConfigLoader::futureWorkMode($current)?->value;
@@ -1314,6 +1373,37 @@ final readonly class InitWizardCommand
             'default' => '{}',
             'default_source' => 'no changes',
         ]);
+
+        foreach ([
+            'workflow.future_work.max_follow_up_slices' => ['How many follow-up candidates may invest prepare?', InitConfigLoader::DEFAULT_FOLLOW_UP_SLICES],
+            'contract.interview_context' => ['Which project paths should supply interview context?', InitContractSettings::DEFAULT_INTERVIEW_CONTEXT],
+            'contract.focused_test_paths' => ['Which focused test globs should a maintainer allow?', []],
+        ] as $id => [$prompt, $default]) {
+            [$stored, $missing] = self::storedPolicy($root, $id);
+            $current = null;
+            $fields = [];
+            try {
+                $value = $missing && !$unreadable ? $default : $stored;
+                if (!is_int($value) && !is_array($value)) {
+                    throw new InvalidArgumentException($id . ' has an invalid configuration value.');
+                }
+                $current = $this->advancedPolicyValue($id, $value);
+            } catch (InvalidArgumentException $exception) {
+                $fields['diagnostic'] = $exception->getMessage();
+                $fields['invalid_value'] = $stored;
+            }
+            $source = $missing ? 'agent-loop default' : ProjectLayout::CONFIG_RELATIVE;
+            if (is_int($default)) {
+                $fields['allowed'] = ['min' => 1, 'max' => InitConfigLoader::MAX_FOLLOW_UP_SLICES];
+            }
+            $questions[] = $this->question($id, 'project', is_int($default) ? 'integer_range' : 'contract_paths', false, $prompt, [
+                ...$fields,
+                'current' => $current,
+                'current_source' => $current === null ? 'invalid_config' : $source,
+                'default' => $current ?? $default,
+                'default_source' => $current === null ? 'agent-loop default' : $source,
+            ]);
+        }
 
         return $questions;
     }

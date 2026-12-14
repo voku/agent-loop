@@ -32,13 +32,13 @@ The classes:
 | `map.languages` | `InitMapSettings` | detected | `wizard` | Question `map.languages`. |
 | `map.paths` | `InitMapSettings` | detected | `wizard` | Question `map.paths`. |
 | `map.phpstan_config` | `InitMapSettings` | none | `direct_edit` | A PHPStan configuration is executable project input (bootstrap files, extensions); agent-map never picks one, so a maintainer names it ([non-PHP projects](non-php-projects.md)). |
-| `contract.focused_test_paths` | `InitContractSettings` | `[]` | `direct_edit` | Lets agents add matching test files to an approved Contract without a new approval, so only maintainers choose the globs ([project-aware init](project-aware-init.md)). |
+| `contract.focused_test_paths` | `InitContractSettings` | `[]` | `wizard` | Lets agents add matching test files to an approved Contract without a new approval, so only maintainers choose the globs ([project-aware init](project-aware-init.md)). |
 | `contract.validation.prepare` | `InitContractSettings` | `[]` | `wizard` | Review preparation commands in the optional validation question. Script candidates are never promoted automatically. |
 | `contract.validation.checks` | `InitContractSettings` | `[]` | `wizard` | Same as `contract.validation.prepare`. |
 | `contract.validation.pre_review` | `InitContractSettings` | none | `wizard` | Commands that run before review; `init recommend` never proposes them either (#1518). |
 | `contract.validation.remote_acceptance` | `InitContractSettings` | none | `wizard` | Which trusted CI workflow, events, jobs and steps run each acceptance command (#1724). It decides which evidence replaces local verify, so a maintainer writes it after reading the workflow; the Contract approval card shows it. |
 | `contract.interview` | `InitContractSettings` | `off` | `wizard` | `off` or `required`, with a safe default; an unknown value fails closed to `required`. |
-| `contract.interview_context` | `InitContractSettings` | `MEMORY.md`, `AGENTS.md`, `docs/adr`, `docs/decisions` | `direct_edit` | A path list only a project knows; the default covers the common places. |
+| `contract.interview_context` | `InitContractSettings` | `MEMORY.md`, `AGENTS.md`, `docs/adr`, `docs/decisions` | `wizard` | The project chooses which Markdown sources to search during interviews. |
 | `contract.workspace` | `InitContractSettings` | `shared` | `wizard` | `shared` or `isolated` (#1724), with a safe default; an unknown value keeps the Run in the owner checkout and is shown on the approval card. |
 | `prompting.language` | `InitConfigLoader` | `en` | `wizard` | Question `prompting.language`. |
 | `prompting.blindspots.tone` | `InitConfigLoader` | `measured` | `wizard` | `measured`, `direct` or `unflinching`, with a safe default ([prompting preferences](../prompting-preferences.md)). |
@@ -48,7 +48,7 @@ The classes:
 | `interaction.control_plane.host` | `InitConfigLoader` | `127.0.0.1` | `direct_edit` | Only loopback hosts are accepted, so there is nothing to choose in practice. |
 | `interaction.control_plane.port` | `InitConfigLoader` | `8088` | `direct_edit` | Same as `interaction.control_plane.enabled`. |
 | `workflow.future_work.mode` | `InitConfigLoader` | `focus` | `wizard` | `focus`, `discover` or `invest`, with a safe default ([future-work policy](../future-work-policy.md)). |
-| `workflow.future_work.max_follow_up_slices` | `InitConfigLoader` | `1` | `direct_edit` | Matters only outside `focus`; ask it only together with `workflow.future_work.mode`, if at all. |
+| `workflow.future_work.max_follow_up_slices` | `InitConfigLoader` | `1` | `wizard` | Bounds candidate preparation in `invest` mode without granting execution authority. |
 | `runtime.container.service` | `InitConfigLoader` | none | `direct_edit` | Describes the project's own container setup; a wrong value makes every containerized command fail. |
 | `runtime.container.image` | `InitConfigLoader` | none | `direct_edit` | Same as `runtime.container.service`. |
 | `runtime.container.workdir` | `InitConfigLoader` | none | `direct_edit` | Same as `runtime.container.service`. |

@@ -109,6 +109,7 @@ final readonly class InitWizardInteractive
             'r', 'recommended' => ['action' => 'recommended'],
             's', 'skip' => ['action' => 'skip'],
             default => match (true) {
+                $question['kind'] === 'contract_paths' && str_starts_with($line, '[') => json_decode($line, true) ?? $line,
                 // A number; anything else goes to the wizard as typed and is explained there.
                 $question['kind'] === 'integer_range' => preg_match('/^[0-9]{1,2}$/', $line) === 1 ? (int) $line : $line,
                 $question['kind'] === 'reviewer_sequence' && $line === InitWizardCommand::PRESET => $line,
@@ -126,13 +127,13 @@ final readonly class InitWizardInteractive
     private function render(array $question, array $progress): string
     {
         $text = sprintf("\n[%d/%d] %s\n  %s\n", $progress['position'], $progress['total'], $question['id'], $question['prompt']);
-        $text .= sprintf("  current:     %s (%s)\n", self::value($question['current']), $question['current_source']);
+        $text .= sprintf("  current:     %s (%s)\n", self::value($question['current'], $question['kind'] === 'contract_paths'), $question['current_source']);
         if (array_key_exists('committed', $question)) {
             $text .= sprintf("  committed:   %s (%s)\n", self::value($question['committed']), (string) $question['committed_source']);
         }
         // A required question with an empty default offers no recommendation; printing "(none)" would suggest one (#1531).
         if (in_array('recommended', array_column($question['actions'], 'action'), true)) {
-            $text .= sprintf("  recommended: %s (%s)\n", self::value($question['default']), $question['default_source']);
+            $text .= sprintf("  recommended: %s (%s)\n", self::value($question['default'], $question['kind'] === 'contract_paths'), $question['default_source']);
         }
         if (isset($question['diagnostic'])) {
             $text .= '  invalid:     ' . $question['diagnostic'] . "\n";
@@ -211,6 +212,7 @@ final readonly class InitWizardInteractive
         $list = match ($question['kind']) {
             'reviewer_sequence' => ' (comma-separated, in order, or preset)',
             'reviewer_set' => ' (comma-separated, or none)',
+            'contract_paths' => ' (JSON list, e.g. ["docs/rules.md"] or [])',
             'integer_range' => sprintf(' (%d to %d)', $question['allowed']['min'], $question['allowed']['max']),
             default => self::isList($question) ? ' (comma-separated)' : '',
         };
@@ -225,9 +227,10 @@ final readonly class InitWizardInteractive
     }
 
     /** @param list<string>|string|int|null $value */
-    private static function value(array|string|int|null $value): string
+    private static function value(array|string|int|null $value, bool $jsonList = false): string
     {
         return match (true) {
+            $jsonList && is_array($value) => json_encode($value, JSON_THROW_ON_ERROR | JSON_UNESCAPED_SLASHES),
             $value === null, $value === [] => '(none)',
             is_array($value) => implode(', ', $value),
             default => (string) $value,

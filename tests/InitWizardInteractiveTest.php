@@ -26,7 +26,7 @@ final class InitWizardInteractiveTest extends TestCase
     private const string CORE_SCRIPT = "php,typescript\n\ns\ntest\nde\n\ns\n4\ncorrectness, security, blindspot\nsecurity\nalways\nhtml\n";
 
     /** The git action answers: commit permitted, push kept (Enter), pull_request ask, merge kept (Enter). */
-    private const string GIT_SCRIPT = "permitted\n\nask\n\ndirect\ninvest\nrequired\nisolated\n{\"checks\":[\"npm test\"]}\n";
+    private const string GIT_SCRIPT = "permitted\n\nask\n\ndirect\ninvest\nrequired\nisolated\n{\"checks\":[\"npm test\"]}\n3\n[\"docs/rules.md\"]\n[\"tests/*Test.php\"]\n";
 
     private const string SCRIPT = self::CORE_SCRIPT . self::GIT_SCRIPT;
 
@@ -53,6 +53,9 @@ final class InitWizardInteractiveTest extends TestCase
         'contract.interview' => 'required',
         'contract.workspace' => 'isolated',
         'contract.validation' => '{"checks":["npm test"]}',
+        'workflow.future_work.max_follow_up_slices' => 3,
+        'contract.interview_context' => ['docs/rules.md'],
+        'contract.focused_test_paths' => ['tests/*Test.php'],
     ];
 
     private string $root;
@@ -132,7 +135,7 @@ final class InitWizardInteractiveTest extends TestCase
         }
         self::assertStringContainsString('AGENT_MAP_TYPESCRIPT_PATH', $stderr);
         self::assertNull($interactive['step']);
-        self::assertSame(['map.languages', 'map.paths', 'prompting.language', 'review.attention_every_changes_required', 'review.reviewers', 'review.required_reviewers', 'interaction.human_explanations', 'interaction.decision_presentation', 'git_actions.commit', 'git_actions.pull_request', 'prompting.blindspots.tone', 'workflow.future_work.mode', 'contract.interview', 'contract.workspace', 'contract.validation'], array_column($interactive['changes'], 'id'));
+        self::assertSame(['map.languages', 'map.paths', 'prompting.language', 'review.attention_every_changes_required', 'review.reviewers', 'review.required_reviewers', 'interaction.human_explanations', 'interaction.decision_presentation', 'git_actions.commit', 'git_actions.pull_request', 'prompting.blindspots.tone', 'workflow.future_work.mode', 'contract.interview', 'contract.workspace', 'contract.validation', 'workflow.future_work.max_follow_up_slices', 'contract.interview_context', 'contract.focused_test_paths'], array_column($interactive['changes'], 'id'));
         self::assertStringContainsString('recommended: 3 (agent-loop default)', $stderr);
         self::assertStringContainsString('preset standard review stages: correctness-review, blindspot-review', $stderr);
         self::assertStringContainsString("    simplicity: Review YAGNI, needless indirection, dead or duplicated logic.\n", $stderr, 'Each reviewer option shows its catalog focus.');
@@ -216,13 +219,13 @@ final class InitWizardInteractiveTest extends TestCase
         $stdout = '';
         $stderr = '';
         try {
-            self::assertTrue($this->waitFor($pipes[2], $stderr, '[1/21] map.languages'));
+            self::assertTrue($this->waitFor($pipes[2], $stderr, '[1/24] map.languages'));
             foreach (explode("\n", substr(self::SCRIPT, 0, -1)) as $index => $line) {
                 // stdin stays open: the wizard must not need the next line to show the next question.
                 fwrite($pipes[0], $line . "\n");
                 fflush($pipes[0]);
-                if ($index < 20) {
-                    self::assertTrue($this->waitFor($pipes[2], $stderr, sprintf('[%d/21] %s', $index + 2, InitWizardCommand::QUESTION_IDS[$index + 1])), 'Prompt ' . ($index + 2) . ' did not appear: ' . $stderr);
+                if ($index < 23) {
+                    self::assertTrue($this->waitFor($pipes[2], $stderr, sprintf('[%d/24] %s', $index + 2, InitWizardCommand::QUESTION_IDS[$index + 1])), 'Prompt ' . ($index + 2) . ' did not appear: ' . $stderr);
                 }
             }
             self::assertTrue($this->waitFor($pipes[1], $stdout, '"answers_document"'), 'The result must not wait for the end of input.');
@@ -240,7 +243,7 @@ final class InitWizardInteractiveTest extends TestCase
 
         $first = $wizard->next([]);
         self::assertSame('map.languages', $first['step']['id']);
-        self::assertSame(['position' => 1, 'total' => 21, 'answered' => []], $first['progress']);
+        self::assertSame(['position' => 1, 'total' => 24, 'answered' => []], $first['progress']);
         self::assertSame(['recommended', 'change'], array_column($first['step']['actions'], 'action'), 'Nothing to keep yet, and a required question cannot be skipped.');
 
         $partial = ['map.languages' => ['php'], 'map.paths' => ['src']];
