@@ -145,31 +145,37 @@ final readonly class WorkflowStatusCommand
         }
     }
 
-    /** @param array<string, mixed> $view */
+    /**
+     * Headings and detail words follow the resolved language; ids, states, codes, owner text, the next action and the
+     * line that sends the agent to the full card stay English.
+     *
+     * @param array<string, mixed> $view
+     */
     private function renderCoordination(array $view): void
     {
+        $catalog = WorkflowPresentationLanguage::resolve($this->rootPath)->catalog();
         $labels = [
-            WorkflowCoordinationProjector::HUMAN_DECISION => 'Human decision required',
-            WorkflowCoordinationProjector::RUNNABLE_OR_REPAIRABLE => 'Runnable or repairable',
-            WorkflowCoordinationProjector::BLOCKED => 'Blocked',
-            WorkflowCoordinationProjector::COMPLETED => 'Completed',
-            WorkflowCoordinationProjector::UNKNOWN => 'Unknown',
+            WorkflowCoordinationProjector::HUMAN_DECISION => $catalog->text('Human decision required'),
+            WorkflowCoordinationProjector::RUNNABLE_OR_REPAIRABLE => $catalog->text('Runnable or repairable'),
+            WorkflowCoordinationProjector::BLOCKED => $catalog->text('Blocked'),
+            WorkflowCoordinationProjector::COMPLETED => $catalog->text('Completed'),
+            WorkflowCoordinationProjector::UNKNOWN => $catalog->text('Unknown'),
         ];
-        echo 'Workspace coordination (observed ' . $this->scalar($view['observed_at'] ?? null) . ")\n";
-        echo '  Host runtime and workspace: unknown. A live claim or open Session is not proof of a running agent.' . "\n";
+        echo sprintf($catalog->text('Workspace coordination (observed %s)'), $this->scalar($view['observed_at'] ?? null)) . "\n";
+        echo '  ' . $catalog->text('Host runtime and workspace: unknown. A live claim or open Session is not proof of a running agent.') . "\n";
         $groups = is_array($view['groups'] ?? null) ? $view['groups'] : [];
         foreach ($labels as $group => $label) {
             $entries = is_array($groups[$group] ?? null) ? $groups[$group] : [];
-            echo "\n" . $label . ' (' . count($entries) . "):\n";
+            echo "\n" . sprintf($catalog->text('%s (%d):'), $label, count($entries)) . "\n";
             foreach ($entries as $entry) {
                 if (is_array($entry)) {
-                    $this->renderCoordinationEntry($entry);
+                    $this->renderCoordinationEntry($entry, $catalog);
                 }
             }
         }
         $unreadable = is_array($view['unreadable_sources'] ?? null) ? $view['unreadable_sources'] : [];
         if ($unreadable !== []) {
-            echo "\nUnreadable sources:\n";
+            echo "\n" . $catalog->text('Unreadable sources:') . "\n";
             foreach ($unreadable as $source) {
                 if (is_array($source)) {
                     echo '  - ' . $this->scalar($source['source'] ?? null) . ': ' . $this->scalar($source['error'] ?? null) . "\n";
@@ -179,29 +185,29 @@ final readonly class WorkflowStatusCommand
     }
 
     /** @param array<mixed> $entry */
-    private function renderCoordinationEntry(array $entry): void
+    private function renderCoordinationEntry(array $entry, MessageCatalog $catalog): void
     {
         $facts = [];
         if (is_string($entry['run_id'] ?? null) && $entry['run_id'] !== '') {
-            $facts[] = 'run ' . $entry['run_id'];
+            $facts[] = sprintf($catalog->text('run %s'), $entry['run_id']);
         }
         if (is_int($entry['contract_revision'] ?? null)) {
-            $facts[] = 'revision ' . $entry['contract_revision'];
+            $facts[] = sprintf($catalog->text('revision %d'), $entry['contract_revision']);
         }
         $board = $entry['board'] ?? null;
         if (is_array($board)) {
-            $facts[] = 'card ' . $this->scalar($board['lane'] ?? null);
+            $facts[] = sprintf($catalog->text('card %s'), $this->scalar($board['lane'] ?? null));
         }
         echo '  - ' . $this->scalar($entry['task_id'] ?? null) . ($facts === [] ? '' : ' (' . implode(', ', $facts) . ')') . "\n";
         if (is_string($entry['error'] ?? null)) {
-            echo '      error: ' . $entry['error'] . "\n";
+            echo '      ' . sprintf($catalog->text('error: %s'), $entry['error']) . "\n";
         }
         if (is_string($entry['next_action'] ?? null)) {
-            echo '      next [' . $this->scalar($entry['next_action_kind'] ?? null) . ']: ' . $entry['next_action'] . "\n";
+            echo '      ' . sprintf($catalog->text('next [%s]: %s'), $this->scalar($entry['next_action_kind'] ?? null), $entry['next_action']) . "\n";
         }
         foreach (is_array($entry['blockers'] ?? null) ? $entry['blockers'] : [] as $blocker) {
             if (is_array($blocker)) {
-                echo '      blocker ' . $this->scalar($blocker['code'] ?? null) . ' [' . $this->scalar($blocker['owner'] ?? null) . ']' . "\n";
+                echo '      ' . sprintf($catalog->text('blocker %s [%s]'), $this->scalar($blocker['code'] ?? null), $this->scalar($blocker['owner'] ?? null)) . "\n";
             }
         }
         $decision = $entry['human_decision'] ?? null;
@@ -219,16 +225,19 @@ final readonly class WorkflowStatusCommand
         }
         $claim = $entry['claim'] ?? null;
         if (is_array($claim)) {
-            echo '      claim: ' . json_encode($this->scalar($claim['actor'] ?? null), JSON_UNESCAPED_UNICODE | JSON_THROW_ON_ERROR)
-                . ' since ' . $this->scalar($claim['claimed_at'] ?? null)
-                . (is_string($claim['expires_at'] ?? null) ? ', expires ' . $claim['expires_at'] : ', no expiry')
-                . (($claim['expired'] ?? false) === true ? ' (expired)' : '') . "\n";
+            echo '      ' . sprintf(
+                $catalog->text('claim: %s since %s'),
+                json_encode($this->scalar($claim['actor'] ?? null), JSON_UNESCAPED_UNICODE | JSON_THROW_ON_ERROR),
+                $this->scalar($claim['claimed_at'] ?? null),
+            )
+                . (is_string($claim['expires_at'] ?? null) ? sprintf($catalog->text(', expires %s'), $claim['expires_at']) : $catalog->text(', no expiry'))
+                . (($claim['expired'] ?? false) === true ? $catalog->text(' (expired)') : '') . "\n";
         }
         foreach (is_array($entry['sessions'] ?? null) ? $entry['sessions'] : [] as $session) {
             if (is_array($session)) {
-                echo '      session ' . $this->scalar($session['session_id'] ?? null) . ': ' . $this->scalar($session['status'] ?? null)
-                    . (is_string($session['claimed_by'] ?? null) ? ', claimed by ' . json_encode($session['claimed_by'], JSON_UNESCAPED_UNICODE | JSON_THROW_ON_ERROR) : '')
-                    . ', updated ' . $this->scalar($session['updated_at'] ?? null) . "\n";
+                echo '      ' . sprintf($catalog->text('session %s: %s'), $this->scalar($session['session_id'] ?? null), $this->scalar($session['status'] ?? null))
+                    . (is_string($session['claimed_by'] ?? null) ? sprintf($catalog->text(', claimed by %s'), json_encode($session['claimed_by'], JSON_UNESCAPED_UNICODE | JSON_THROW_ON_ERROR)) : '')
+                    . sprintf($catalog->text(', updated %s'), $this->scalar($session['updated_at'] ?? null)) . "\n";
             }
         }
     }

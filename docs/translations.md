@@ -6,11 +6,14 @@ through message catalogs. Decision cards and their brief
 card snapshot, decision explanation pages and the host front door's agent-ui
 lines use them, and so do the line labels, headings and detail words of the
 text output of `enter`, `finish`, `quick`, `workflow status <task-id>`,
-`workflow report <task-id>` and `workflow history <task-id>`, and the human
-review page with its findings counter.
+`workflow status --all`, `workflow report <task-id>` and
+`workflow history <task-id>`, and the human review page with its findings
+counter.
 Commands, identifiers, recorded decisions and machine-readable tokens are never
-translated; the values after those labels stay English, and so does
-`workflow status --all`, except the decision question it prints from the brief.
+translated; the values after those labels stay English, and so does the line
+of `workflow status --all` that sends the agent to a task's decision brief.
+The decision question that `workflow status --all` prints from the brief is in
+the brief's language.
 
 ## Which language is rendered
 
