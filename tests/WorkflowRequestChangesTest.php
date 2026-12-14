@@ -21,8 +21,16 @@ final class WorkflowRequestChangesTest extends TestCase
     private string $root;
     private string $head;
 
+    /** @var array<string, string|false> */
+    private array $environment = [];
+
     protected function setUp(): void
     {
+        // The text confirmation follows a saved host-session or user-default language; keep the developer's own out.
+        foreach (['AGENT_LOOP_INTERACTION_DIR', 'AGENT_LOOP_HOST_SESSION_ID'] as $name) {
+            $this->environment[$name] = getenv($name);
+            putenv($name);
+        }
         $this->root = sys_get_temp_dir() . '/agent-loop-request-changes-' . bin2hex(random_bytes(6));
         mkdir($this->root . '/src', 0o775, true);
         file_put_contents($this->root . '/src/Foo.php', "<?php\nfinal class Foo {}\n");
@@ -39,6 +47,9 @@ final class WorkflowRequestChangesTest extends TestCase
 
     protected function tearDown(): void
     {
+        foreach ($this->environment as $name => $value) {
+            putenv($value === false ? $name : $name . '=' . $value);
+        }
         exec('rm -rf ' . escapeshellarg($this->root));
     }
 
@@ -59,6 +70,22 @@ final class WorkflowRequestChangesTest extends TestCase
         [$exit] = $this->cli(['approve', 'T-1', '--revision', '1', '--by', 'Lars Moelleken']);
         self::assertSame(1, $exit, 'A revision with a change request cannot be approved.');
         self::assertNull($this->contract()->approvedBy);
+    }
+
+    public function testTheConfirmationsReadGermanWhileTheReplanCommandStaysEnglish(): void
+    {
+        [$exit, $output] = $this->cli(['plan', 'T-2', '--by', 'planner', '--file', 'src/Foo.php', '--goal', 'Change Foo again.', '--validation', 'php -l src/Foo.php']);
+        self::assertSame(0, $exit, $output);
+        file_put_contents($this->root . '/.agent-loop/init.json', json_encode(['prompting' => ['language' => 'de']], JSON_THROW_ON_ERROR));
+
+        self::assertSame(
+            [0, "[OK] workflow request-changes: Änderungen für T-1 Contract-Revision 1 angefordert; sie bleibt ohne Freigabe, bis eine überarbeitete Revision freigegeben ist.\n"],
+            $this->cli(['request-changes', 'T-1', '--revision', '1', '--by', 'Lars', '--reason', 'Cover hardened.']),
+        );
+        self::assertSame(
+            [0, "[OK] workflow reject: Contract-Revision 1 für T-2 abgelehnt; die Aufgabe bleibt blockiert, bis ein namentlich genannter Mensch entscheidet, sie neu zu planen (workflow plan T-2 --supersede --replan-rejected 1 --by <named-human> ...).\n"],
+            $this->cli(['reject', 'T-2', '--revision', '1', '--by', 'Lars', '--reason', 'Not needed.']),
+        );
     }
 
     /** @return iterable<string, array{list<string>}> */
