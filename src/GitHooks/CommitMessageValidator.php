@@ -50,6 +50,11 @@ final readonly class CommitMessageValidator
             return $this->withHint('Invalid commit header: ' . $header);
         }
 
+        // Git stores the first paragraph as the subject: a body line directly under the header joins it.
+        if (isset($lines[1]) && trim($lines[1]) !== '') {
+            return ['Missing blank line after the commit header: Git would store the next line as part of the subject.'];
+        }
+
         $committedMessage = implode("\n", $lines);
         $violations = [];
         foreach ($this->config->forbiddenPatterns as $forbidden) {
