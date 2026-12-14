@@ -1,5 +1,9 @@
 ## [Unreleased]
 
+### Changed
+
+- With a non-English language resolved, the text output of `workflow report <task-id>` and `workflow history <task-id>` reads in that language, with German shipped: report line labels and detail words (`Workflow report`, `Session … total … active`, `approved by`, `Changed files`, `Validation evidence`, `via`, `exit`, `executed`, `reused, not executed`, `Verification receipt`, `outcome draft`, `Learning … finding(s)`, `Accepted risk`, `recorded at`, `none` and `missing`), and history's heading, note and field labels, which until now stayed English in text. The human review page's "N findings visible" counter reads in that language too, as rendered and after `review.js` filters; `review.js` itself is unchanged and a translated page swaps in its words. Status tokens, ids, commands, paths, times, recorded values, Recall's review findings and the carried-approval phrase stay English. English output and every JSON output are byte-identical (slice L4 of #1699).
+
 ## [0.21.41] - 2026-12-14
 
 ### Fixed

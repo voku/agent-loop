@@ -89,16 +89,14 @@ final readonly class WorkflowHistoryCommand
     }
 
     /**
-     * The HTML page is for a person and renders in the resolved presentation language;
-     * the text output stays English.
+     * Both the HTML page and the text output are for a person and render in the resolved
+     * presentation language; recorded values stay as recorded.
      *
      * @param list<array<string, mixed>> $rows
      */
     private function render(string $task, array $rows, bool $html): string
     {
-        $catalog = $html
-            ? WorkflowPresentationLanguage::resolve($this->rootPath)->catalog()
-            : MessageCatalog::forLanguage(MessageCatalog::SOURCE_LANGUAGE);
+        $catalog = WorkflowPresentationLanguage::resolve($this->rootPath)->catalog();
         $title = sprintf($catalog->text('Decision history · %s'), $task);
         $output = $html ? '<!doctype html><html lang="' . self::escape($catalog->language) . '"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">'
             . '<meta http-equiv="Content-Security-Policy" content="default-src &#39;none&#39;; style-src &#39;unsafe-inline&#39;; base-uri &#39;none&#39;">'

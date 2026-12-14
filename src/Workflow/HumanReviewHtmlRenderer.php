@@ -10,6 +10,9 @@ use voku\AgentLoop\Presentation\MessageCatalog;
 
 final readonly class HumanReviewHtmlRenderer
 {
+    /** The expression review.js rewrites the visible-findings counter with; a translated page swaps in its own words. */
+    public const string JAVASCRIPT_COUNTER = '`${visible} finding${visible === 1 ? \'\' : \'s\'} visible`';
+
     private MessageCatalog $catalog;
 
     /** @param MessageCatalog|null $catalog the page's language; null for English */
@@ -40,7 +43,7 @@ final readonly class HumanReviewHtmlRenderer
     public function render(array $report, array $findings, HumanReviewDiff $diff): string
     {
         $css = str_ireplace('</style', '<\\/style', $this->css);
-        $javascript = str_ireplace('</script', '<\\/script', $this->javascript);
+        $javascript = str_ireplace('</script', '<\\/script', $this->translatedJavascript());
         $styleHash = base64_encode(hash('sha256', $css, true));
         $scriptHash = base64_encode(hash('sha256', $javascript, true));
         $csp = "default-src 'none'; base-uri 'none'; form-action 'none'; img-src data:; "
@@ -200,7 +203,7 @@ final readonly class HumanReviewHtmlRenderer
             . '<button type="button" data-severity-filter="info" aria-pressed="false">' . self::escape($this->t('Info')) . '</button>'
             . '<input type="search" data-review-search aria-label="' . self::escape($this->t('Search review evidence'))
             . '" placeholder="' . self::escape($this->t('Search findings and changed files')) . '">'
-            . '<span class="meta" data-result-count>' . $findingCount . ' findings visible</span>'
+            . '<span class="meta" data-result-count>' . self::escape($this->findingCounter($findingCount)) . '</span>'
             . '</div>'
             . $findingHtml
             . '</div></section>'
@@ -394,6 +397,32 @@ final readonly class HumanReviewHtmlRenderer
         }
 
         return $this->t('source');
+    }
+
+    /** English keeps its historical counter until review.js first filters; a translated page counts singular and plural. */
+    private function findingCounter(int $count): string
+    {
+        if ($this->catalog->language === MessageCatalog::SOURCE_LANGUAGE) {
+            return $count . ' findings visible';
+        }
+
+        return $count === 1 ? sprintf($this->t('%d finding visible'), $count) : sprintf($this->t('%d findings visible'), $count);
+    }
+
+    /** review.js stays language-neutral: a translated page replaces its counter expression with the catalog's words. */
+    private function translatedJavascript(): string
+    {
+        if ($this->catalog->language === MessageCatalog::SOURCE_LANGUAGE) {
+            return $this->javascript;
+        }
+        $flags = JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT | JSON_UNESCAPED_UNICODE | JSON_THROW_ON_ERROR;
+
+        return str_replace(
+            self::JAVASCRIPT_COUNTER,
+            '(visible === 1 ? ' . json_encode($this->t('%d finding visible'), $flags) . ' : ' . json_encode($this->t('%d findings visible'), $flags)
+                . ").replace('%d', String(visible))",
+            $this->javascript,
+        );
     }
 
     private function t(string $english, ?string $context = null): string
