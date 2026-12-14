@@ -1,5 +1,9 @@
 ## [Unreleased]
 
+### Added
+
+- `workflow plan` warns before approval when the Contract's base uses the shared workspace and the checkout already differs from the base commit outside the Contract scope (the state root excluded). Pre-review validation then runs on an exported copy of tracked files only, where ignored files such as `vendor/` are absent. The warning names the two ways out: commit those changes and re-plan with `--base-commit` set to the new HEAD before approval (committing alone keeps the Contract's base, so validation would still export), or declare the dependency preparation as validation. It uses the same check the validation gateway uses, is a JSON `warnings` entry and a `[WARN]` text line, and never blocks the plan. In a fresh consumer on 0.21.42, an uncommitted scaffold made the first validation fail with `phpunit: not found` and cost a repair decision and a second Contract approval (#1699).
+
 ### Changed
 
 - When the project delegates first Contract approvals but a revision still needs a named human, the short decision brief now says so with the reason (`Delegated approval does not apply here (<reason>): a named human approves.`). Before, only `--details` and the card's `delegated_approval_reason` said it.

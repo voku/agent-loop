@@ -8,6 +8,7 @@ use InvalidArgumentException;
 use JsonException;
 use RuntimeException;
 use Throwable;
+use voku\AgentLoop\Execution\CandidateWorkspaceIdentity;
 use voku\AgentLoop\GitWorkTree;
 use voku\AgentLoop\Init\InitContractSettings;
 use voku\AgentLoop\PathResolver;
@@ -256,6 +257,7 @@ final readonly class WorkflowPlanCommand
             ...self::chainedValidationWarnings($contract->validation),
             ...ContractValidationGuidance::outputLines($guidance),
             ...array_map(static fn (string $warning): string => preg_replace('/\A\[WARN\] /', '', $warning) ?? $warning, $approvalPolicy['warnings'] ?? []),
+            ...$this->sharedCheckoutExportWarnings($contract),
         ];
         if ($contract->hasCarriedApproval()) {
             return $this->renderCarriedApproval($taskId->value, $contract, $action, $warnings, $options['format']);
@@ -657,6 +659,45 @@ final readonly class WorkflowPlanCommand
         }
 
         return $warnings;
+    }
+
+    /**
+     * Pre-review validation runs on an exported copy of the accepted candidate (tracked files only) whenever the shared
+     * checkout differs from the base outside the approved scope, so ignored files such as vendor/ are absent there. A
+     * consumer that scaffolds without committing meets this only at the first validation, after approval, and pays
+     * for it with a revised Contract. Saying so before approval uses the gateway's own predicate and blocks nothing.
+     *
+     * @return list<string>
+     */
+    private function sharedCheckoutExportWarnings(TaskContract $contract): array
+    {
+        if ($contract->validation === [] || $contract->scope === [] || $contract->baseCommit === null) {
+            return [];
+        }
+
+        try {
+            if ((new InitContractSettings($this->rootPath))->committedWorkspace($contract->baseCommit) !== InitContractSettings::WORKSPACE_SHARED) {
+                return [];
+            }
+            $root = realpath($this->rootPath);
+            $state = realpath((new ProjectLayout($this->rootPath))->stateRoot());
+            $statePath = is_string($root) && is_string($state) && str_starts_with($state, $root . DIRECTORY_SEPARATOR)
+                ? substr($state, strlen($root) + 1)
+                : null;
+            $differs = (new CandidateWorkspaceIdentity())->differsOutsideScope(
+                $this->rootPath,
+                $contract->baseCommit,
+                $statePath,
+                CandidateWorkspaceIdentity::normalizeScope($contract->scope),
+            );
+        } catch (RuntimeException $exception) {
+            // The check only informs the approval; the validation gateway reports the real failure if it recurs.
+            return ['could not check whether pre-review validation will run on an exported copy of tracked files only: ' . $exception->getMessage()];
+        }
+
+        return $differs
+            ? ['the checkout differs from base commit ' . $contract->baseCommit . ' outside the Contract scope, so pre-review validation will run on an exported copy of tracked files only, without ignored files such as vendor/; commit those changes and re-plan with --base-commit set to the new HEAD before approval, or declare the dependency preparation (for example composer install) as validation']
+            : [];
     }
 
     /** @param list<string> $args */
