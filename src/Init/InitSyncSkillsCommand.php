@@ -270,15 +270,15 @@ final readonly class InitSyncSkillsCommand
                 continue;
             }
 
-            if ($dryRun) {
-                $risk = $manifest->localContentAtRisk($targetRoot, $entry);
-                $verb = match (true) {
-                    !$this->pathExists($targetDir) => 'install',
-                    $risk !== null => 'replace',
-                    InitSyncManifest::representationDigest($targetRoot, $entry) === $this->projectedDigest($sourceDir) => 'unchanged',
-                    default => 'update',
-                };
-                echo '[DRY-RUN] sync skills: ' . $verb . ' ' . $entry . ' -> ' . $targetDir . InitSyncManifest::lossNote($risk) . "\n";
+            $risk = $manifest->localContentAtRisk($targetRoot, $entry);
+            $verb = match (true) {
+                !$this->pathExists($targetDir) => 'install',
+                $risk !== null => 'replace',
+                InitSyncManifest::representationDigest($targetRoot, $entry) === $this->projectedDigest($sourceDir) => 'unchanged',
+                default => 'update',
+            };
+            if ($dryRun || $verb === 'unchanged') {
+                echo ($dryRun ? '[DRY-RUN]' : '[OK]') . ' sync skills: ' . $verb . ' ' . $entry . ' -> ' . $targetDir . InitSyncManifest::lossNote($risk) . "\n";
 
                 continue;
             }
