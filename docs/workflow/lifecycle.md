@@ -1027,9 +1027,11 @@ it. The summary carries:
   `observations` holds those of every passing attempt of that stage, each with
   its attempt: a later review runs in a fresh context, so it does not clear an
   earlier observation.
-- `validation`: how many commands the Contract declares, how many were executed
-  in this Run (`run`), how many passed, and how many of those passes reuse
-  earlier evidence without executing again (`reused`), and the `failed` and
+- `validation`: how many commands the Contract declares, how many results were
+  executed for this report rather than reused (`run`), how many passed, and how
+  many of those passes reuse earlier evidence without executing again
+  (`reused`; that evidence may come from `verify` in the same Run), and the
+  `failed` and
   `not_run` commands by name. A command
   without a result for this Contract revision is `not_run`, never passed.
 - `changed_files`: how many files changed against the Contract base, and which

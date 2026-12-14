@@ -10,9 +10,9 @@
   - JSON and TOON keep every earlier key and are the same with or without `--details`. `human_decision.card` changes in two effects: the default Approve effect is shorter, and the task-validity "Give the task up" effect drops its follow-up commands, which stay in `why_now.changes` and `next_action`.
 - `workflow status <task-id>` shows the pending decision, and its JSON and TOON carry `human_decision` or `human_decision_error`. `workflow status --all` prints each decision's question and points to `workflow status <task-id>`. Its JSON carries the brief.
 - While a review acknowledgement is pending, `finish` adds `review_presentation.summary`: what each review stage of the Run recorded, as `lines` and typed data (`acknowledgement`, `audit_status`, `review_stages`, `validation`, `changed_files`).
-  - `validation` counts executed and reused results apart: `run` is what this Run executed, and `reused` counts passes taken from earlier evidence.
+  - `validation` counts executed and reused results apart: `run` counts results that were executed rather than reused, and `reused` counts passes taken from earlier evidence, which `verify` may have produced in the same Run.
   - `acknowledgement` is `agent_work`, `human_decision_pending`, `next_step_first`, `recorded` or `not_recorded`. It is `not_recorded` for a retired Run.
-  - `review_stages` is empty when the Run of the current Contract revision has no history yet, and `null` when its execution plan and state do not match.
+  - `review_stages` lists every planned stage, with `outcome: null` until it has a result. It is empty when there is no execution state or the state on disk belongs to another Contract revision's Run, and `null` when the execution plan and state do not match.
   - Reviewer summaries are cut after four rows and observations after two, with at most five observations per stage. The data keeps them whole.
   - The text prints the block as agent work ("No decision needed"), after any pending decision. The closing `finish` prints the block once more, and its JSON carries the same summary as `review_presentation.summary`.
 - The human review page (`workflow review`) gains a "Reviewer results" section for the Run of the current Contract revision. It is labelled as Run history outside the acknowledged digest. Long tokens wrap, and control and bidirectional characters are removed. With an unreadable execution state, the page still renders its audit sections and says the Run history could not be read. Before, the whole page failed.
@@ -30,10 +30,25 @@
   - Run `init sync-instructions` to refresh the managed block. A project that keeps copies of the managed skills, such as voku/agent-ui, needs `init sync-skills`.
 - A regional language tag such as `de-DE` uses the shipped catalog and no longer reports a translation gap.
 - `workflow status --all --format=json` `note` has new wording.
+- The text of `workflow status --all` shows each pending decision's question in the language of its brief, where 0.21.42 showed the card title, and points to `workflow status <task-id>` for the brief.
 - The text of `enter`, `finish` and `quick` strips control and escape sequences from the Context block, and shows a line break inside a row as `\n`.
-- With a non-English language resolved, the text output of `workflow status --all` reads in that language, with German shipped: the heading with its observed time, the host-runtime caveat, the group headings with their counts, `Unreadable sources` and each entry's detail words (`run`, `revision`, `card`, `error`, `next`, `blocker`, `claim … since`, `expires`, `no expiry`, `expired`, `session`, `claimed by`, `updated`). Task, run and session ids, lanes, states, kinds, blocker codes and owners, decision types, the next action, error texts, actors, times and the line that sends the agent to a task's decision brief stay English; the decision question keeps the language of its brief. English output is byte-identical, and the JSON view is unchanged in every language (slice L5 of #1699).
+
+## [0.21.42] - 2026-12-14
+
+### Fixed
+
+- `workflow status --all` no longer hides two boards that hold the same card id: the collision is listed under `unreadable_sources`, and the task shows the card from the later board. A task known only by a card file that does not parse is listed as `unknown` with that failure instead of being dropped (#1689, #1811).
+
+### Changed
+
 - With a non-English language resolved, the confirmation of `workflow approve` (approved, already approved, carries an earlier approval), `workflow reject` and `workflow request-changes` and the execution-profile notes after an approval read in that language in text output, with German shipped. So does the reason `setup wizard --interactive` prints when it asks again after an invalid answer, which closes the gap slice L2 left. The `[OK]`, `[NOTE]` and `[NEXT]` prefixes, commands, task ids, revisions, question ids, options, owner details, the JSON of the decision commands (`notes` included), exception messages and the wizard's non-interactive output stay English. English output is byte-identical (slice L6 of #1699).
+- With a non-English language resolved, the text output of `workflow status --all` reads in that language, with German shipped: the heading with its observed time, the host-runtime caveat, the group headings with their counts, `Unreadable sources` and each entry's detail words (`run`, `revision`, `card`, `error`, `next`, `blocker`, `decision`, `claim … since`, `expires`, `no expiry`, `expired`, `session`, `claimed by`, `updated`). Task, run and session ids, lanes, states, kinds, blocker codes and owners, decision types, the next action, error texts, actors, times and the line that sends the agent to the full decision card stay English; a decision's card title keeps the language of its card, as before. English output is byte-identical, and the JSON view is unchanged in every language (slice L5 of #1699).
 - With a non-English language resolved, the text output of `workflow report <task-id>` and `workflow history <task-id>` reads in that language, with German shipped: report line labels and detail words (`Workflow report`, `Session … total … active`, `approved by`, `Changed files`, `Validation evidence`, `via`, `exit`, `executed`, `reused, not executed`, `Verification receipt`, `outcome draft`, `Learning … finding(s)`, `Accepted risk`, `recorded at`, `none` and `missing`), and history's heading, note and field labels, which until now stayed English in text. The human review page's "N findings visible" counter reads in that language too, as rendered and after `review.js` filters; `review.js` itself is unchanged and a translated page swaps in its words. Status tokens, ids, commands, paths, times, recorded values, Recall's review findings and the carried-approval phrase stay English. English output and every JSON output are byte-identical (slice L4 of #1699).
+- The packaged agent-ui image (`docker/agent-ui`) requires voku/agent-ui `^0.29.0` (was `^0.28.0`). The lock also moves agent-loop 0.21.38 → 0.21.41, agent-learning 0.26.1 → 0.26.2, agent-recall-compiler 0.29.32 → 0.29.33 and agent-skills v0.3.0 → v0.3.1 (#1812).
+
+### Added
+
+- Documentation: `docs/reference/project-commands.md` describes portable project commands for mixed projects, when to use one aggregate check or separate ones, how wizard guidance reaches a Contract, and how TypeScript validation differs from indexing (#1813).
 
 ## [0.21.41] - 2026-12-14
 
