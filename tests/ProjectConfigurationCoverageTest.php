@@ -65,10 +65,10 @@ final class ProjectConfigurationCoverageTest extends TestCase
         'interaction.control_plane.port' => self::DIRECT_EDIT,
         'workflow.future_work.mode' => self::WIZARD,
         'workflow.future_work.max_follow_up_slices' => self::WIZARD,
-        'runtime.container.service' => self::DIRECT_EDIT,
-        'runtime.container.image' => self::DIRECT_EDIT,
-        'runtime.container.workdir' => self::DIRECT_EDIT,
-        'runtime.container.user' => self::DIRECT_EDIT,
+        'runtime.container.service' => self::WIZARD,
+        'runtime.container.image' => self::WIZARD,
+        'runtime.container.workdir' => self::WIZARD,
+        'runtime.container.user' => self::WIZARD,
         'host_policy.publication' => self::DIRECT_EDIT,
         'host_policy.reason' => self::DIRECT_EDIT,
         'git_actions.commit' => self::WIZARD,
@@ -109,6 +109,7 @@ final class ProjectConfigurationCoverageTest extends TestCase
         'workflow.future_work.max_follow_up_slices' => 'workflow.future_work.max_follow_up_slices',
         'contract.interview_context' => 'contract.interview_context',
         'contract.focused_test_paths' => 'contract.focused_test_paths',
+        'runtime.container' => ['runtime.container.service', 'runtime.container.image', 'runtime.container.workdir', 'runtime.container.user'],
     ];
 
     /** Loader output that reports on the config instead of carrying a setting. */

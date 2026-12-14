@@ -49,10 +49,10 @@ The classes:
 | `interaction.control_plane.port` | `InitConfigLoader` | `8088` | `direct_edit` | Same as `interaction.control_plane.enabled`. |
 | `workflow.future_work.mode` | `InitConfigLoader` | `focus` | `wizard` | `focus`, `discover` or `invest`, with a safe default ([future-work policy](../future-work-policy.md)). |
 | `workflow.future_work.max_follow_up_slices` | `InitConfigLoader` | `1` | `wizard` | Bounds candidate preparation in `invest` mode without granting execution authority. |
-| `runtime.container.service` | `InitConfigLoader` | none | `direct_edit` | Describes the project's own container setup; a wrong value makes every containerized command fail. |
-| `runtime.container.image` | `InitConfigLoader` | none | `direct_edit` | Same as `runtime.container.service`. |
-| `runtime.container.workdir` | `InitConfigLoader` | none | `direct_edit` | Same as `runtime.container.service`. |
-| `runtime.container.user` | `InitConfigLoader` | none | `direct_edit` | Same as `runtime.container.service`. |
+| `runtime.container.service` | `InitConfigLoader` | none | `wizard` | Optional runtime question. Generated hooks can fall back to host execution. |
+| `runtime.container.image` | `InitConfigLoader` | none | `wizard` | Same as `runtime.container.service`. |
+| `runtime.container.workdir` | `InitConfigLoader` | none | `wizard` | Same as `runtime.container.service`. |
+| `runtime.container.user` | `InitConfigLoader` | none | `wizard` | Same as `runtime.container.service`. |
 | `host_policy.publication` | `InitConfigLoader`, `HostPolicyProjector` | `projected` | `direct_edit` | `host_managed` waives the projected push, PR and merge deny rules. A waiver needs a written human reason, not a menu choice. |
 | `host_policy.reason` | `InitConfigLoader` | none | `direct_edit` | Same as `host_policy.publication`. |
 | `git_actions.commit` | `InitConfigLoader`, `GitActionPolicy` | derived | `wizard` | Question `git_actions.commit`. |

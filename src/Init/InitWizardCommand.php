@@ -39,11 +39,11 @@ use voku\AgentMap\IO\SourceLanguage;
 final readonly class InitWizardCommand
 {
     public const string SCHEMA = 'agent-loop.setup-wizard';
-    /** Version 10 adds follow-up limits and Contract path lists (#1632). */
-    public const int VERSION = 10;
+    /** Version 11 adds the container runtime (#1632). */
+    public const int VERSION = 11;
 
     /** Answers files of every version share one shape. */
-    private const array ANSWERS_VERSIONS = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10];
+    private const array ANSWERS_VERSIONS = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11];
 
     /** What answering a question touches; nothing runs without confirmation. */
     private const array CONSEQUENCES = [
@@ -71,6 +71,7 @@ final readonly class InitWizardCommand
         'workflow.future_work.max_follow_up_slices' => 'Only invest uses this limit. Preparing candidates grants no execution authority.',
         'contract.interview_context' => 'Replaces the Markdown sources searched for project rules during interviews. An empty list clears them.',
         'contract.focused_test_paths' => 'After maintainer review and commit, matching test files may enter approved scope without another approval. Use narrow test globs.',
+        'runtime.container' => 'Generated hooks target the configured container after sync. If it is unavailable they fall back to the host. This proposal starts no container and changes no hooks.',
     ];
 
     private const string GIT_ACTION_CONSEQUENCE = 'Proposes this git_actions key for .agent-loop/init.json (manual review); agents read it as guidance. It grants no permission: pipeline commit_authority, approval, CI and merge gates and host rules still win, and host_policy deny rules are unchanged.';
@@ -116,6 +117,7 @@ final readonly class InitWizardCommand
         'workflow.future_work.max_follow_up_slices',
         'contract.interview_context',
         'contract.focused_test_paths',
+        'runtime.container',
     ];
 
     /** How a skipped optional question is recorded in the normalized answers. */
@@ -240,6 +242,19 @@ final readonly class InitWizardCommand
         $interaction = $interactionSettings->inspect($config);
         $gitActions = GitActionPolicy::fromConfig($config);
         $policyQuestions = $this->policyQuestions($configUnreadable, $reviewPolicy['committed']['commit']);
+        $container = $config['runtime']['container'];
+        $runtimeWarnings = array_values(array_filter($config['warnings'], static fn (string $warning): bool => str_starts_with($warning, '[WARN] setup config: runtime')));
+        $policyQuestions[] = $this->question('runtime.container', 'project', 'container_json', false, 'Advanced: change the hook runtime? Enter a JSON object with ' . implode(', ', InitConfigLoader::RUNTIME_CONTAINER_KEYS) . '. Omit unchanged keys.', [
+            'current' => $container === [] ? null : json_encode($container, JSON_THROW_ON_ERROR | JSON_UNESCAPED_SLASHES),
+            'current_source' => match (true) {
+                $container !== [] => ProjectLayout::CONFIG_RELATIVE,
+                $configUnreadable || $runtimeWarnings !== [] => 'invalid_config',
+                default => 'not_configured',
+            },
+            'default' => '{}',
+            'default_source' => 'no changes',
+            ...($runtimeWarnings === [] ? [] : ['diagnostic' => implode(' ', $runtimeWarnings)]),
+        ]);
         $allQuestions = [
             ...$this->questions($evidence, $config, $configUnreadable, $preference, $defaultLanguage),
             ...$this->reviewQuestions($reviewPolicy['working_tree'], $reviewPolicy['committed']),
@@ -294,8 +309,8 @@ final readonly class InitWizardCommand
                     continue;
                 }
                 $fragment = $value;
-                if ($id === 'contract.validation') {
-                    $patch = InitContractSettings::validationPatch($value);
+                if ($id === 'contract.validation' || $id === 'runtime.container') {
+                    $patch = $id === 'runtime.container' ? InitConfigLoader::runtimePatch($value) : InitContractSettings::validationPatch($value);
                     $before = json_decode($question['current'] ?? '{}', true, 512, JSON_THROW_ON_ERROR);
                     $value = array_replace($before, $patch);
                     if ($before === $value) {
@@ -308,7 +323,9 @@ final readonly class InitWizardCommand
                     $fragment = [$key => $fragment];
                 }
                 $apply = ['status' => 'manual_review', 'fragment' => $fragment];
-                if ($id === 'contract.validation') {
+                if ($id === 'runtime.container') {
+                    $apply['instruction'] = 'Merge only the named keys under runtime.container. Review the target and sync Git hooks separately.';
+                } elseif ($id === 'contract.validation') {
                     $apply['instruction'] = 'Replace only the named keys under contract.validation. Preserve omitted keys and review commands and CI coverage before committing.';
                 }
                 $result['changes'][] = [
@@ -973,12 +990,12 @@ final readonly class InitWizardCommand
 
             return $this->advancedPolicyValue($id, $value);
         }
-        if ($id === 'contract.validation') {
+        if ($id === 'contract.validation' || $id === 'runtime.container') {
             if (is_array($value) && !array_is_list($value)) {
                 return json_encode($value, JSON_THROW_ON_ERROR | JSON_UNESCAPED_SLASHES);
             }
             if (!is_string($value)) {
-                throw new InvalidArgumentException('contract.validation expects a JSON object.');
+                throw new InvalidArgumentException($id . ' expects a JSON object.');
             }
 
             return $value;
