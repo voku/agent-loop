@@ -1,5 +1,9 @@
 ## [Unreleased]
 
+### Fixed
+
+- Setup again re-records a managed skill or subagent whose source moved to an identical copy elsewhere (for example a package skill replaced by the same skill in the project's own `skills_root`): the install plan leaves an unchanged entry out only while its manifest records the source this project resolves now. Since 0.21.41 such an entry was skipped and kept its old source, which blocked as unverifiable once that source went away (#1809 review follow-up).
+
 ## [0.21.41] - 2026-12-14
 
 ### Fixed

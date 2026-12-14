@@ -66,7 +66,14 @@ final readonly class RepositorySetupService
         $desiredDigest = static fn (ManagedAssetTarget $target, string $entry): ?string => isset($digests[$target->kind->value]) && $target->host === $host
             ? $digests[$target->kind->value]($entry)
             : null;
-        $assetPlan = (new ManagedAssetPlanner($this->rootPath, $desiredDigest))->planInstall($host, $withHooks, $drift);
+        $sourcePaths = [
+            ManagedAssetKind::SKILLS->value => $this->skillSourcePaths($resolved, null),
+            ManagedAssetKind::SUBAGENTS->value => $this->subagentSourcePaths($resolved, $host, null),
+        ];
+        $desiredSourcePath = static fn (ManagedAssetTarget $target, string $entry): ?string => isset($sourcePaths[$target->kind->value]) && $target->host === $host
+            ? $sourcePaths[$target->kind->value]($entry)
+            : null;
+        $assetPlan = (new ManagedAssetPlanner($this->rootPath, $desiredDigest, $desiredSourcePath))->planInstall($host, $withHooks, $drift);
         $instructionPlan = (new RepositoryInstructionSynchronizer($this->rootPath))->plan($host);
         $operations = $assetPlan->operations;
         $blocked = $assetPlan->blocked;
@@ -1025,6 +1032,36 @@ final readonly class RepositorySetupService
             $sources ??= (new ManagedSkillSourceResolver($this->rootPath))->resolve($paths, $includePackageSkills);
 
             return isset($sources[$entry]) ? (new InitSyncSkillsCommand($this->rootPath))->projectedDigest($sources[$entry]->path) : null;
+        };
+    }
+
+    /** @return \Closure(string): ?string source path this project resolves for a skill entry */
+    private function skillSourcePaths(AgentAssetSourcePaths $paths, ?bool $includePackageSkills): \Closure
+    {
+        $sources = null;
+
+        return function (string $entry) use (&$sources, $paths, $includePackageSkills): ?string {
+            $sources ??= (new ManagedSkillSourceResolver($this->rootPath))->resolve($paths, $includePackageSkills);
+
+            return isset($sources[$entry]) ? $sources[$entry]->path : null;
+        };
+    }
+
+    /** @return \Closure(string): ?string source path this project resolves for a subagent entry */
+    private function subagentSourcePaths(AgentAssetSourcePaths $paths, string $host, ?bool $includePackageSubagents): \Closure
+    {
+        $sources = null;
+
+        return function (string $entry) use (&$sources, $paths, $host, $includePackageSubagents): ?string {
+            if ($sources === null) {
+                $suffix = (new ManagedAssetTargetCatalog($this->rootPath))->subagentSuffix($host);
+                $sources = [];
+                foreach ((new ManagedSubagentSourceResolver($this->rootPath))->resolve($paths, $includePackageSubagents) as $name => $source) {
+                    $sources[$name . $suffix] = $source->assetSource->path;
+                }
+            }
+
+            return $sources[$entry] ?? null;
         };
     }
 
