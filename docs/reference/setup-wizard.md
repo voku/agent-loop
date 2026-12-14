@@ -11,7 +11,7 @@ vendor/bin/agent-loop setup wizard --format=json                                
 
 The wizard turns the existing [project-aware setup evidence](project-aware-init.md) into a versioned question contract. All four forms use the same questions, the same validation and the same result. It never writes a file, never runs a project script and never calls a model, so it is safe to run again at any time. The same evidence, answers, project config and user preferences give byte-identical output.
 
-## Question contract (`agent-loop.setup-wizard`, version 9)
+## Question contract (`agent-loop.setup-wizard`, version 11)
 
 Every run asks the core questions in this order. The two check questions and `agent_skills.optional` are asked only when their evidence exists; otherwise they appear under `skipped` with a reason and keep their position number.
 
@@ -38,6 +38,10 @@ Every run asks the core questions in this order. The two check questions and `ag
 | 19 | `contract.interview` | project | `single_choice` (`off`, `required`) | optional. A committed requirement makes a human answer or waive interview questions before approval. |
 | 20 | `contract.workspace` | project | `single_choice` (`shared`, `isolated`) | optional. Keep the current checkout or prepare a separate Git worktree per Run. |
 | 21 | `contract.validation` | project | `validation_json` | optional. Enter one JSON object or skip to preserve all settings. |
+| 22 | `workflow.future_work.max_follow_up_slices` | project | `integer_range` | optional. Only `invest` uses this limit (1–10, default 1). |
+| 23 | `contract.interview_context` | project | `contract_paths` | optional. Markdown files or directories for interview evidence. |
+| 24 | `contract.focused_test_paths` | project | `contract_paths` | optional. Test globs eligible for scope extensions. |
+| 25 | `runtime.container` | project | `container_json` | optional. Select a Compose service or running image, absolute container workdir and user. |
 
 Each question has `default` and `default_source` (the evidence the default comes from), plus `current` and `current_source` (what is in effect now and where it comes from). `allowed_actions` lists the answer actions the question accepts, in the order `keep`, `recommended`, `change`, `skip`: `keep` only with a current value, `recommended` unless the question is required and its default is empty, `change` always, and `skip` only for an optional question. Any other action is refused with the same message as before. The list says which actions exist, not whether a value or the resulting section is valid: a `change` value is still checked, and answers can still fail together (see [Review policy](#review-policy)). The `--next` step's `actions` are the same list with each action's value and effect.
 
@@ -54,7 +58,13 @@ In the terminal, enter a single line such as `{"prepare":["npm ci"],"pre_review"
 
 Focused pre-review commands catch mistakes early. Full acceptance still requires local verification or trusted CI on the exact candidate. For `remote_acceptance`, inspect the workflow before supplying its provider, workflow path, events and command-to-job-and-step coverage. The wizard checks the shape only. Planning checks coverage against the actual acceptance commands. The wizard cannot run commands, authorize CI or change a frozen plan.
 
-Adding, removing or reordering a question, or changing what one means, requires a new schema version. Version 2 changed `personal.language` from the current host session's language to your default language for every session. Version 3 adds a reviewed `map.paths` fragment for `.agent-loop/init.json` when the selected scope differs from the current setting. Version 4 adds `agent_skills.optional`. Version 5 appends the three review questions. Version 6 appends the two interaction questions. Version 7 appends the four git action questions. Version 8 includes the blind-spot tone and adds future work and Contract interviews. Version 9 adds workspace and validation. Versions 1–8 remain readable. Conditional questions depend only on recorded evidence.
+Questions 22–24 keep valid working-tree values by default. Enter a JSON array in either interface for each path list. For example, `["AGENTS.md","docs/adr"]` replaces the interview sources and `["tests/*Test.php"]` proposes a focused test pattern. An explicit `[]` clears the corresponding list. Skip to leave the setting untouched. Review test globs carefully because matching files may join approved scope without another approval. The wizard only proposes fragments for manual review.
+
+### Container runtime
+
+For a project with a Compose service named `app`, enter `{"service":"app","workdir":"/app"}` in the terminal. In an answers document use `"runtime.container":{"action":"change","value":{"service":"app","workdir":"/app"}}`. Only supplied keys change. Skip or enter `{}` to leave the settings alone. The wizard shows the settings read from the project file. Review the fragment before editing and syncing hooks. [Generated hooks](agent-assets.md) also consider explicit flags and previously generated settings. They can run on the host if the configured container is unavailable.
+
+Adding, removing or reordering a question, or changing what one means, requires a new schema version. Version 2 changed `personal.language` from the current host session's language to your default language for every session. Version 3 adds a reviewed `map.paths` fragment for `.agent-loop/init.json` when the selected scope differs from the current setting. Version 4 adds `agent_skills.optional`. Version 5 appends the three review questions. Version 6 appends the two interaction questions. Version 7 appends the four git action questions. Version 8 includes the blind-spot tone and adds future work and Contract interviews. Version 9 adds workspace and validation. Version 10 adds the follow-up limit, interview context and focused test globs. Version 11 adds an optional container runtime question. Versions 1–10 remain readable. Conditional questions depend only on recorded evidence.
 
 ## Human interaction
 
@@ -125,7 +135,7 @@ Number the questions for the person as `progress.position` of `progress.total`. 
 
 ```json
 {
-  "version": 9,
+  "version": 11,
   "answers": {
     "map.languages": ["php", "typescript"],
     "map.paths": {"action": "recommended"},
@@ -142,7 +152,7 @@ Number the questions for the person as `progress.position` of `progress.total`. 
 }
 ```
 
-An answer is a value (meaning change to it) or an action: `{"action": "keep"}`, `{"action": "recommended"}`, `{"action": "skip"}` or `{"action": "change", "value": …}`. `keep` needs a current value, and `skip` only works on optional questions. Version 1 to 8 answer files are still read (they do not answer the questions added later); their `personal.language` now sets your default language, so a version 1 file that sets it gets a `[WARN] setup wizard:` entry in `warnings`. Write version 2 or later to confirm the new meaning. Language tags are case-insensitive and stored lower-cased (`de-DE` becomes `de-de`), as `prompting.language` always was.
+An answer is a value (meaning change to it) or an action: `{"action": "keep"}`, `{"action": "recommended"}`, `{"action": "skip"}` or `{"action": "change", "value": …}`. `keep` needs a current value, and `skip` only works on optional questions. Version 1 to 10 answer files are still read (they do not answer the questions added later); their `personal.language` now sets your default language, so a version 1 file that sets it gets a `[WARN] setup wizard:` entry in `warnings`. Write version 2 or later to confirm the new meaning. Language tags are case-insensitive and stored lower-cased (`de-DE` becomes `de-de`), as `prompting.language` always was.
 
 The wizard validates the answers file. An unknown question ID, an answer to a skipped question, a value outside the offered options, a path that is not an existing project-relative directory, or an invalid language tag fails with `[FAIL] setup wizard: …` and exit code 1. The output then adds:
 

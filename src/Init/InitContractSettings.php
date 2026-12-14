@@ -414,9 +414,9 @@ final readonly class InitContractSettings
      *
      * @return list<string>|null null when the value is unusable and the default applies
      */
-    private static function interviewContext(stdClass $contract, array &$warnings): ?array
+    public static function interviewContext(stdClass $contract, array &$warnings): ?array
     {
-        $values = $contract->interview_context;
+        $values = $contract->interview_context ?? null;
         if (!is_array($values)) {
             $warnings[] = '[WARN] init config: contract.interview_context must be a list of project-relative paths; the default applies';
 

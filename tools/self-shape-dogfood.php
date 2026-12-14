@@ -32,6 +32,11 @@ require $root . '/vendor/autoload.php';
 
 const TASK = 'SELF-SHAPE';
 const PLANNER = 'agent-loop-self-shape';
+// The observed validation this lifecycle records. Not `composer ci`: the CI
+// `tests (8.3)` job already runs that on the same exact head and PHP version in
+// the same workflow run, and a second full run here added no evidence. This
+// proves the observe-and-record mechanics, not the repository gate.
+const VALIDATION = ['composer', 'validate', '--strict'];
 
 $options = [
     'base-ref' => getenv('GITHUB_BASE_REF') ?: 'main',
@@ -240,7 +245,7 @@ $loop([
     ...$plan,
     '--goal', $planGoal,
     '--non-goal', 'Do not mutate the PR checkout, move package ownership, auto-promote findings to durable memory, or represent the CI approval fixture as independent human review.',
-    '--validation', 'composer ci',
+    '--validation', implode(' ', VALIDATION),
     '--behavior-anchor', 'real pull-request diff -> durable Contract -> governed Run -> bounded context -> observed validation -> review -> durable Learning decision -> Verification receipt -> pruneable Session',
 ]);
 $contractPath = $root . '/.agent-loop/contracts/' . TASK . '/contract.json';
@@ -308,17 +313,17 @@ $loop([
 file_put_contents($root . '/build/self-shape-context.json', $loop(['workflow', 'context', TASK, '--format', 'json'])['stdout']);
 
 $startedMs = (int) round(microtime(true) * 1000);
-$validation = $runner->run(['composer', 'ci', '--no-ansi']);
+$validation = $runner->run([...VALIDATION, '--no-ansi']);
 $durationMs = (int) round(microtime(true) * 1000) - $startedMs;
 echo $validation['stdout'], $validation['stderr'];
 if ($validation['exit_code'] !== 0) {
-    $fail('composer ci failed with exit ' . $validation['exit_code'] . '.');
+    $fail(implode(' ', VALIDATION) . ' failed with exit ' . $validation['exit_code'] . '.');
 }
 
 $loop([
     'session', 'validation', 'record', TASK,
     '--contract-revision', (string) $contractRevision,
-    '--command', 'composer ci',
+    '--command', implode(' ', VALIDATION),
     '--status', 'passed',
     '--exit-code', '0',
     '--duration-ms', (string) $durationMs,
