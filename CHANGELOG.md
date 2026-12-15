@@ -1,5 +1,9 @@
 ## [Unreleased]
 
+### Added
+
+- Decision cards now provide GFM in `brief.markdown`, declare supported syntax in `brief.render`, and expose labels, effects and commands in `brief.choices` for native pickers. A table shows recorded validation and review states. Existing `brief.lines` and approval rules are unchanged (#1840, #1844).
+
 ## [0.21.45] - 2026-12-15
 
 ### Changed
