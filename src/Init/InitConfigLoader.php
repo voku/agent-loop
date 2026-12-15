@@ -236,125 +236,12 @@ final readonly class InitConfigLoader
 
         $result['paths'] = InitWorkflowPaths::fromDecoded($decoded['paths'] ?? null);
 
-        $agents = $decoded['agents'] ?? null;
-        if (is_array($agents)) {
-            foreach ($agents as $agentName => $agentConfig) {
-                if (!is_string($agentName) || !is_array($agentConfig)) {
-                    continue;
-                }
-
-                $normalizedAgentConfig = [];
-                foreach (['status', 'maps_to'] as $key) {
-                    $value = $agentConfig[$key] ?? null;
-                    if (is_string($value) && $value !== '') {
-                        $normalizedAgentConfig[$key] = $value;
-                    }
-                }
-
-                if ($normalizedAgentConfig !== []) {
-                    $result['agents'][strtolower($agentName)] = $normalizedAgentConfig;
-                }
-            }
-        }
-
-        if (array_key_exists('package_skills', $decoded)) {
-            if (!is_bool($decoded['package_skills'])) {
-                $result['warnings'][] = '[WARN] setup config: package_skills must be a boolean';
-            } else {
-                $result['package_skills'] = $decoded['package_skills'];
-            }
-        }
-
-        if (array_key_exists('package_subagents', $decoded)) {
-            if (!is_bool($decoded['package_subagents'])) {
-                $result['warnings'][] = '[WARN] setup config: package_subagents must be a boolean';
-            } else {
-                $result['package_subagents'] = $decoded['package_subagents'];
-            }
-        }
-
-        if (array_key_exists('extra_skills_roots', $decoded)) {
-            $extraSkillRoots = $decoded['extra_skills_roots'];
-            if (!is_array($extraSkillRoots)) {
-                $result['warnings'][] = '[WARN] setup config: extra_skills_roots must be an array';
-            } else {
-                foreach ($extraSkillRoots as $extraSkillRoot) {
-                    if (!is_string($extraSkillRoot) || trim($extraSkillRoot) === '') {
-                        $result['warnings'][] = '[WARN] setup config: extra_skills_roots must contain only non-empty strings';
-
-                        continue;
-                    }
-
-                    $extraSkillRoot = trim($extraSkillRoot);
-                    if (preg_match('/[\x00-\x1F\x7F]/', $extraSkillRoot) === 1) {
-                        $result['warnings'][] = '[WARN] setup config: extra_skills_roots must not contain control characters';
-
-                        continue;
-                    }
-
-                    $result['extra_skills_roots'][] = $extraSkillRoot;
-                }
-                $result['extra_skills_roots'] = array_values(array_unique($result['extra_skills_roots']));
-            }
-        }
-
-        if (array_key_exists('agent_skills', $decoded)) {
-            $agentSkills = $decoded['agent_skills'];
-            if (!is_array($agentSkills) || !array_is_list($agentSkills)) {
-                $result['warnings'][] = '[WARN] setup config: agent_skills must be a list of voku/agent-skills skill ids';
-            } else {
-                $optional = FirstPartyPackageCatalog::optionalAgentSkills($this->rootPath);
-                foreach ($agentSkills as $agentSkill) {
-                    if (!is_string($agentSkill) || trim($agentSkill) === '') {
-                        $result['warnings'][] = '[WARN] setup config: agent_skills must contain only non-empty strings';
-
-                        continue;
-                    }
-                    $agentSkill = trim($agentSkill);
-                    if (in_array($agentSkill, FirstPartyPackageCatalog::AGENT_SKILLS_EXPORTS, true)) {
-                        $result['agent_skills_ignored'][] = '[INFO] setup config: agent_skills entry ' . self::untrustedValue($agentSkill) . ' is installed by default; ignored, remove it';
-
-                        continue;
-                    }
-                    if (!in_array($agentSkill, $optional, true)) {
-                        $result['agent_skills_ignored'][] = '[INFO] setup config: agent_skills entry ' . self::untrustedValue($agentSkill) . ' is not a skill in the installed voku/agent-skills package; ignored';
-
-                        continue;
-                    }
-                    $result['agent_skills'][] = $agentSkill;
-                }
-                $result['agent_skills'] = array_values(array_unique($result['agent_skills']));
-            }
-        }
-
-        $recall = $decoded['recall'] ?? null;
-        if ($recall !== null && !is_array($recall)) {
-            $result['warnings'][] = '[WARN] setup config: recall must be an object';
-        } elseif (is_array($recall) && array_key_exists('document_manifests', $recall)) {
-            $manifests = $recall['document_manifests'];
-            if (!is_array($manifests)) {
-                $result['warnings'][] = '[WARN] setup config: recall.document_manifests must be an array';
-            } else {
-                foreach ($manifests as $manifest) {
-                    if (!is_string($manifest) || trim($manifest) === '') {
-                        $result['warnings'][] = '[WARN] setup config: recall.document_manifests must contain only non-empty strings';
-
-                        continue;
-                    }
-
-                    $manifest = str_replace('\\', '/', trim($manifest));
-                    if (PathResolver::isAbsolute($manifest) || in_array('..', explode('/', $manifest), true)) {
-                        $result['warnings'][] = '[WARN] setup config: recall document manifest must stay inside the project: ' . self::untrustedValue($manifest);
-
-                        continue;
-                    }
-
-                    $result['recall']['document_manifests'][] = $manifest;
-                }
-                $result['recall']['document_manifests'] = array_values(array_unique($result['recall']['document_manifests']));
-                sort($result['recall']['document_manifests'], SORT_STRING);
-            }
-        }
+        $result['agents'] = self::agents($decoded);
+        $result['package_skills'] = self::packageToggle($decoded, 'package_skills', $result['package_skills'], $result['warnings']);
+        $result['package_subagents'] = self::packageToggle($decoded, 'package_subagents', $result['package_subagents'], $result['warnings']);
+        $result['extra_skills_roots'] = self::extraSkillsRoots($decoded, $result['warnings']);
+        $result['agent_skills'] = $this->agentSkills($decoded, $result['warnings'], $result['agent_skills_ignored']);
+        $result['recall'] = self::recall($decoded, $result['recall'], $result['warnings']);
 
         if (property_exists($decodedShape, 'map')) {
             $result['map'] = (new InitMapSettings($this->rootPath))->read($decodedShape->map, $result['warnings']);
@@ -362,142 +249,9 @@ final readonly class InitConfigLoader
         if (property_exists($decodedShape, 'contract')) {
             $result['contract'] = (new InitContractSettings($this->rootPath))->read($decodedShape->contract, $result['warnings']);
         }
-
-        $promptingShape = $decodedShape->prompting ?? null;
-        if (property_exists($decodedShape, 'prompting')) {
-            if (!$promptingShape instanceof stdClass) {
-                $result['warnings'][] = '[WARN] setup config: prompting must be an object';
-            } else {
-                $prompting = $decoded['prompting'];
-                if (property_exists($promptingShape, 'language')) {
-                    $language = $prompting['language'] ?? null;
-                    if (!is_string($language) || preg_match('/\A[a-zA-Z]{2,3}(?:-[a-zA-Z0-9]{2,8})*\z/', $language) !== 1 || strlen($language) > 35) {
-                        $result['warnings'][] = '[WARN] setup config: prompting.language must be a BCP 47 language tag';
-                    } else {
-                        $result['prompting']['language'] = strtolower($language);
-                    }
-                }
-                if (property_exists($promptingShape, 'blindspots')) {
-                    $blindspotsShape = $promptingShape->blindspots;
-                    if (!$blindspotsShape instanceof stdClass) {
-                        $result['warnings'][] = '[WARN] setup config: prompting.blindspots must be an object';
-                    } else {
-                        $blindspots = $prompting['blindspots'];
-                        foreach (['tone' => self::BLINDSPOT_TONES] as $key => $allowed) {
-                            if (!property_exists($blindspotsShape, $key)) {
-                                continue;
-                            }
-                            $value = $blindspots[$key] ?? null;
-                            if (!is_string($value) || !in_array($value, $allowed, true)) {
-                                $result['warnings'][] = '[WARN] setup config: prompting.blindspots.' . $key . ' must be ' . implode(' or ', $allowed);
-                            } else {
-                                $result['prompting']['blindspots'][$key] = $value;
-                            }
-                        }
-                    }
-                }
-            }
-        }
-        $hasInteraction = property_exists($decodedShape, 'interaction');
-        $interactionShape = $hasInteraction ? $decodedShape->interaction : null;
-        $interaction = $decoded['interaction'] ?? null;
-        if ($hasInteraction && !$interactionShape instanceof stdClass) {
-            $result['warnings'][] = '[WARN] setup config: interaction must be an object';
-        } elseif ($interactionShape instanceof stdClass && is_array($interaction)) {
-            if (array_key_exists('human_explanations', $interaction)) {
-                $configured = $interaction['human_explanations'];
-                $policy = is_string($configured)
-                    ? HumanExplanationPolicy::tryFrom(strtolower(trim($configured)))
-                    : null;
-                if ($policy === null) {
-                    $result['warnings'][] = '[WARN] setup config: interaction.human_explanations must be ask, always, or never';
-                } else {
-                    $result['interaction']['human_explanations'] = $policy->value;
-                }
-            }
-
-            if (array_key_exists('decision_presentation', $interaction)) {
-                $configured = $interaction['decision_presentation'];
-                $presentation = is_string($configured) ? strtolower(trim($configured)) : null;
-                if ($presentation === null || !in_array($presentation, self::DECISION_PRESENTATIONS, true)) {
-                    $result['warnings'][] = '[WARN] setup config: interaction.decision_presentation must be cli or html';
-                } else {
-                    $result['interaction']['decision_presentation'] = $presentation;
-                }
-            }
-
-            if (property_exists($interactionShape, 'control_plane')) {
-                $controlPlaneShape = $interactionShape->control_plane;
-                $controlPlane = $interaction['control_plane'] ?? null;
-                if (!$controlPlaneShape instanceof stdClass || !is_array($controlPlane)) {
-                    $result['warnings'][] = '[WARN] setup config: interaction.control_plane must be an object';
-                } else {
-                    $enabled = $controlPlane['enabled'] ?? false;
-                    $host = $controlPlane['host'] ?? '127.0.0.1';
-                    $port = $controlPlane['port'] ?? 8088;
-                    $valid = true;
-
-                    if (!is_bool($enabled)) {
-                        $result['warnings'][] = '[WARN] setup config: interaction.control_plane.enabled must be a boolean';
-                        $valid = false;
-                    }
-
-                    if (!is_string($host) || !in_array(strtolower(trim($host)), ['127.0.0.1', 'localhost', '::1'], true)) {
-                        $result['warnings'][] = '[WARN] setup config: interaction.control_plane.host must be a loopback host';
-                        $valid = false;
-                    } else {
-                        $host = strtolower(trim($host));
-                    }
-
-                    if (!is_int($port) || $port < 1 || $port > 65535) {
-                        $result['warnings'][] = '[WARN] setup config: interaction.control_plane.port must be an integer from 1 to 65535';
-                        $valid = false;
-                    }
-
-                    if ($valid) {
-                        $result['interaction']['control_plane'] = [
-                            'enabled' => $enabled,
-                            'host' => $host,
-                            'port' => $port,
-                        ];
-                    }
-                }
-            }
-        }
-
-        $hasWorkflow = property_exists($decodedShape, 'workflow');
-        $workflowShape = $hasWorkflow ? $decodedShape->workflow : null;
-        $workflow = $decoded['workflow'] ?? null;
-        if ($hasWorkflow && !$workflowShape instanceof stdClass) {
-            $result['warnings'][] = '[WARN] setup config: workflow must be an object';
-        } elseif ($workflowShape instanceof stdClass && is_array($workflow) && property_exists($workflowShape, 'future_work')) {
-            $futureWorkShape = $workflowShape->future_work;
-            $futureWork = $workflow['future_work'] ?? null;
-            if (!$futureWorkShape instanceof stdClass || !is_array($futureWork)) {
-                $result['warnings'][] = '[WARN] setup config: workflow.future_work must be an object';
-            } else {
-                if (array_key_exists('mode', $futureWork)) {
-                    $configuredMode = $futureWork['mode'];
-                    $mode = is_string($configuredMode)
-                        ? self::futureWorkMode($configuredMode)
-                        : null;
-                    if ($mode === null) {
-                        $result['warnings'][] = '[WARN] setup config: workflow.future_work.mode must be focus, discover, or invest';
-                    } else {
-                        $result['workflow']['future_work']['mode'] = $mode->value;
-                    }
-                }
-
-                if (array_key_exists('max_follow_up_slices', $futureWork)) {
-                    $maximum = $futureWork['max_follow_up_slices'];
-                    if (!is_int($maximum) || !self::validFollowUpLimit($maximum)) {
-                        $result['warnings'][] = '[WARN] setup config: workflow.future_work.max_follow_up_slices must be an integer from 1 to ' . self::MAX_FOLLOW_UP_SLICES;
-                    } else {
-                        $result['workflow']['future_work']['max_follow_up_slices'] = $maximum;
-                    }
-                }
-            }
-        }
+        $result['prompting'] = self::prompting($decodedShape, $decoded, $result['prompting'], $result['warnings']);
+        $result['interaction'] = self::interaction($decodedShape, $decoded, $result['interaction'], $result['warnings']);
+        $result['workflow'] = self::workflow($decodedShape, $decoded, $result['workflow'], $result['warnings']);
 
         if (property_exists($decodedShape, 'host_policy')) {
             if ($decodedShape->host_policy instanceof stdClass) {
@@ -526,6 +280,415 @@ final readonly class InitConfigLoader
                 $runtime['container'] ?? null,
                 $result['warnings'],
             );
+        }
+
+        return $result;
+    }
+
+    /**
+     * Agent overrides keyed by lower-case agent name; entries without a non-empty status or maps_to are dropped.
+     *
+     * @param array<mixed> $decoded
+     *
+     * @return array<string, array<string, string>>
+     */
+    private static function agents(array $decoded): array
+    {
+        $result = [];
+        $agents = $decoded['agents'] ?? null;
+        if (!is_array($agents)) {
+            return $result;
+        }
+
+        foreach ($agents as $agentName => $agentConfig) {
+            if (!is_string($agentName) || !is_array($agentConfig)) {
+                continue;
+            }
+
+            $normalizedAgentConfig = [];
+            foreach (['status', 'maps_to'] as $key) {
+                $value = $agentConfig[$key] ?? null;
+                if (is_string($value) && $value !== '') {
+                    $normalizedAgentConfig[$key] = $value;
+                }
+            }
+
+            if ($normalizedAgentConfig !== []) {
+                $result[strtolower($agentName)] = $normalizedAgentConfig;
+            }
+        }
+
+        return $result;
+    }
+
+    /**
+     * package_skills or package_subagents: a boolean, else the default with a warning.
+     *
+     * @param array<mixed> $decoded
+     * @param list<string> $warnings
+     */
+    private static function packageToggle(array $decoded, string $key, bool $default, array &$warnings): bool
+    {
+        if (!array_key_exists($key, $decoded)) {
+            return $default;
+        }
+        $value = $decoded[$key];
+        if (!is_bool($value)) {
+            $warnings[] = '[WARN] setup config: ' . $key . ' must be a boolean';
+
+            return $default;
+        }
+
+        return $value;
+    }
+
+    /**
+     * @param array<mixed> $decoded
+     * @param list<string> $warnings
+     *
+     * @return list<string>
+     */
+    private static function extraSkillsRoots(array $decoded, array &$warnings): array
+    {
+        $result = [];
+        if (!array_key_exists('extra_skills_roots', $decoded)) {
+            return $result;
+        }
+        $extraSkillRoots = $decoded['extra_skills_roots'];
+        if (!is_array($extraSkillRoots)) {
+            $warnings[] = '[WARN] setup config: extra_skills_roots must be an array';
+
+            return $result;
+        }
+
+        foreach ($extraSkillRoots as $extraSkillRoot) {
+            if (!is_string($extraSkillRoot) || trim($extraSkillRoot) === '') {
+                $warnings[] = '[WARN] setup config: extra_skills_roots must contain only non-empty strings';
+
+                continue;
+            }
+
+            $extraSkillRoot = trim($extraSkillRoot);
+            if (preg_match('/[\x00-\x1F\x7F]/', $extraSkillRoot) === 1) {
+                $warnings[] = '[WARN] setup config: extra_skills_roots must not contain control characters';
+
+                continue;
+            }
+
+            $result[] = $extraSkillRoot;
+        }
+
+        return array_values(array_unique($result));
+    }
+
+    /**
+     * Optional voku/agent-skills skills to install. An entry that is installed by default or not shipped by the
+     * installed package goes to $ignored, which is install-dependent and so never a warning.
+     *
+     * @param array<mixed> $decoded
+     * @param list<string> $warnings
+     * @param list<string> $ignored
+     *
+     * @return list<string>
+     */
+    private function agentSkills(array $decoded, array &$warnings, array &$ignored): array
+    {
+        $result = [];
+        if (!array_key_exists('agent_skills', $decoded)) {
+            return $result;
+        }
+        $agentSkills = $decoded['agent_skills'];
+        if (!is_array($agentSkills) || !array_is_list($agentSkills)) {
+            $warnings[] = '[WARN] setup config: agent_skills must be a list of voku/agent-skills skill ids';
+
+            return $result;
+        }
+
+        $optional = FirstPartyPackageCatalog::optionalAgentSkills($this->rootPath);
+        foreach ($agentSkills as $agentSkill) {
+            if (!is_string($agentSkill) || trim($agentSkill) === '') {
+                $warnings[] = '[WARN] setup config: agent_skills must contain only non-empty strings';
+
+                continue;
+            }
+            $agentSkill = trim($agentSkill);
+            if (in_array($agentSkill, FirstPartyPackageCatalog::AGENT_SKILLS_EXPORTS, true)) {
+                $ignored[] = '[INFO] setup config: agent_skills entry ' . self::untrustedValue($agentSkill) . ' is installed by default; ignored, remove it';
+
+                continue;
+            }
+            if (!in_array($agentSkill, $optional, true)) {
+                $ignored[] = '[INFO] setup config: agent_skills entry ' . self::untrustedValue($agentSkill) . ' is not a skill in the installed voku/agent-skills package; ignored';
+
+                continue;
+            }
+            $result[] = $agentSkill;
+        }
+
+        return array_values(array_unique($result));
+    }
+
+    /**
+     * @param array<mixed> $decoded
+     * @param array{document_manifests: list<string>} $default
+     * @param list<string> $warnings
+     *
+     * @return array{document_manifests: list<string>}
+     */
+    private static function recall(array $decoded, array $default, array &$warnings): array
+    {
+        $recall = $decoded['recall'] ?? null;
+        if ($recall !== null && !is_array($recall)) {
+            $warnings[] = '[WARN] setup config: recall must be an object';
+
+            return $default;
+        }
+        if (!is_array($recall) || !array_key_exists('document_manifests', $recall)) {
+            return $default;
+        }
+
+        $manifests = $recall['document_manifests'];
+        if (!is_array($manifests)) {
+            $warnings[] = '[WARN] setup config: recall.document_manifests must be an array';
+
+            return $default;
+        }
+
+        $result = $default;
+        foreach ($manifests as $manifest) {
+            if (!is_string($manifest) || trim($manifest) === '') {
+                $warnings[] = '[WARN] setup config: recall.document_manifests must contain only non-empty strings';
+
+                continue;
+            }
+
+            $manifest = str_replace('\\', '/', trim($manifest));
+            if (PathResolver::isAbsolute($manifest) || in_array('..', explode('/', $manifest), true)) {
+                $warnings[] = '[WARN] setup config: recall document manifest must stay inside the project: ' . self::untrustedValue($manifest);
+
+                continue;
+            }
+
+            $result['document_manifests'][] = $manifest;
+        }
+        $result['document_manifests'] = array_values(array_unique($result['document_manifests']));
+        sort($result['document_manifests'], SORT_STRING);
+
+        return $result;
+    }
+
+    /**
+     * @param array<mixed> $decoded
+     * @param array{language: string, blindspots: array{tone: 'measured'|'direct'|'unflinching'}} $default
+     * @param list<string> $warnings
+     *
+     * @return array{language: string, blindspots: array{tone: 'measured'|'direct'|'unflinching'}}
+     */
+    private static function prompting(stdClass $decodedShape, array $decoded, array $default, array &$warnings): array
+    {
+        if (!property_exists($decodedShape, 'prompting')) {
+            return $default;
+        }
+        $promptingShape = $decodedShape->prompting;
+        $prompting = $decoded['prompting'] ?? null;
+        if (!$promptingShape instanceof stdClass) {
+            $warnings[] = '[WARN] setup config: prompting must be an object';
+
+            return $default;
+        }
+
+        $result = $default;
+        if (property_exists($promptingShape, 'language')) {
+            $language = $prompting['language'] ?? null;
+            if (!is_string($language) || preg_match('/\A[a-zA-Z]{2,3}(?:-[a-zA-Z0-9]{2,8})*\z/', $language) !== 1 || strlen($language) > 35) {
+                $warnings[] = '[WARN] setup config: prompting.language must be a BCP 47 language tag';
+            } else {
+                $result['language'] = strtolower($language);
+            }
+        }
+        if (property_exists($promptingShape, 'blindspots')) {
+            $blindspotsShape = $promptingShape->blindspots;
+            if (!$blindspotsShape instanceof stdClass) {
+                $warnings[] = '[WARN] setup config: prompting.blindspots must be an object';
+            } else {
+                $blindspots = $prompting['blindspots'];
+                foreach (['tone' => self::BLINDSPOT_TONES] as $key => $allowed) {
+                    if (!property_exists($blindspotsShape, $key)) {
+                        continue;
+                    }
+                    $value = $blindspots[$key] ?? null;
+                    if (!is_string($value) || !in_array($value, $allowed, true)) {
+                        $warnings[] = '[WARN] setup config: prompting.blindspots.' . $key . ' must be ' . implode(' or ', $allowed);
+                    } else {
+                        $result['blindspots'][$key] = $value;
+                    }
+                }
+            }
+        }
+
+        return $result;
+    }
+
+    /**
+     * @param array<mixed> $decoded
+     * @param array{human_explanations: 'ask'|'always'|'never', decision_presentation: 'cli'|'html', control_plane: array{enabled: bool, host: string, port: int}} $default
+     * @param list<string> $warnings
+     *
+     * @return array{human_explanations: 'ask'|'always'|'never', decision_presentation: 'cli'|'html', control_plane: array{enabled: bool, host: string, port: int}}
+     */
+    private static function interaction(stdClass $decodedShape, array $decoded, array $default, array &$warnings): array
+    {
+        if (!property_exists($decodedShape, 'interaction')) {
+            return $default;
+        }
+        $interactionShape = $decodedShape->interaction;
+        $interaction = $decoded['interaction'] ?? null;
+        if (!$interactionShape instanceof stdClass) {
+            $warnings[] = '[WARN] setup config: interaction must be an object';
+
+            return $default;
+        }
+        if (!is_array($interaction)) {
+            return $default;
+        }
+
+        $result = $default;
+        if (array_key_exists('human_explanations', $interaction)) {
+            $configured = $interaction['human_explanations'];
+            $policy = is_string($configured)
+                ? HumanExplanationPolicy::tryFrom(strtolower(trim($configured)))
+                : null;
+            if ($policy === null) {
+                $warnings[] = '[WARN] setup config: interaction.human_explanations must be ask, always, or never';
+            } else {
+                $result['human_explanations'] = $policy->value;
+            }
+        }
+
+        if (array_key_exists('decision_presentation', $interaction)) {
+            $configured = $interaction['decision_presentation'];
+            $presentation = is_string($configured) ? strtolower(trim($configured)) : null;
+            if ($presentation === null || !in_array($presentation, self::DECISION_PRESENTATIONS, true)) {
+                $warnings[] = '[WARN] setup config: interaction.decision_presentation must be cli or html';
+            } else {
+                $result['decision_presentation'] = $presentation;
+            }
+        }
+
+        $controlPlane = self::controlPlane($interactionShape, $interaction, $warnings);
+        if ($controlPlane !== null) {
+            $result['control_plane'] = $controlPlane;
+        }
+
+        return $result;
+    }
+
+    /**
+     * The loopback control plane, or null (keep the default) when it is not configured or any of its values is
+     * invalid.
+     *
+     * @param array<mixed> $interaction
+     * @param list<string> $warnings
+     *
+     * @return array{enabled: bool, host: string, port: int}|null
+     */
+    private static function controlPlane(stdClass $interactionShape, array $interaction, array &$warnings): ?array
+    {
+        if (!property_exists($interactionShape, 'control_plane')) {
+            return null;
+        }
+        $controlPlaneShape = $interactionShape->control_plane;
+        $controlPlane = $interaction['control_plane'] ?? null;
+        if (!$controlPlaneShape instanceof stdClass || !is_array($controlPlane)) {
+            $warnings[] = '[WARN] setup config: interaction.control_plane must be an object';
+
+            return null;
+        }
+
+        $enabled = $controlPlane['enabled'] ?? false;
+        $host = $controlPlane['host'] ?? '127.0.0.1';
+        $port = $controlPlane['port'] ?? 8088;
+        $valid = true;
+
+        if (!is_bool($enabled)) {
+            $warnings[] = '[WARN] setup config: interaction.control_plane.enabled must be a boolean';
+            $valid = false;
+        }
+
+        if (!is_string($host) || !in_array(strtolower(trim($host)), ['127.0.0.1', 'localhost', '::1'], true)) {
+            $warnings[] = '[WARN] setup config: interaction.control_plane.host must be a loopback host';
+            $valid = false;
+        } else {
+            $host = strtolower(trim($host));
+        }
+
+        if (!is_int($port) || $port < 1 || $port > 65535) {
+            $warnings[] = '[WARN] setup config: interaction.control_plane.port must be an integer from 1 to 65535';
+            $valid = false;
+        }
+
+        if (!$valid) {
+            return null;
+        }
+
+        return [
+            'enabled' => $enabled,
+            'host' => $host,
+            'port' => $port,
+        ];
+    }
+
+    /**
+     * @param array<mixed> $decoded
+     * @param array{future_work: array{mode: 'focus'|'discover'|'invest', max_follow_up_slices: int}} $default
+     * @param list<string> $warnings
+     *
+     * @return array{future_work: array{mode: 'focus'|'discover'|'invest', max_follow_up_slices: int}}
+     */
+    private static function workflow(stdClass $decodedShape, array $decoded, array $default, array &$warnings): array
+    {
+        if (!property_exists($decodedShape, 'workflow')) {
+            return $default;
+        }
+        $workflowShape = $decodedShape->workflow;
+        $workflow = $decoded['workflow'] ?? null;
+        if (!$workflowShape instanceof stdClass) {
+            $warnings[] = '[WARN] setup config: workflow must be an object';
+
+            return $default;
+        }
+        if (!is_array($workflow) || !property_exists($workflowShape, 'future_work')) {
+            return $default;
+        }
+
+        $futureWorkShape = $workflowShape->future_work;
+        $futureWork = $workflow['future_work'] ?? null;
+        if (!$futureWorkShape instanceof stdClass || !is_array($futureWork)) {
+            $warnings[] = '[WARN] setup config: workflow.future_work must be an object';
+
+            return $default;
+        }
+
+        $result = $default;
+        if (array_key_exists('mode', $futureWork)) {
+            $configuredMode = $futureWork['mode'];
+            $mode = is_string($configuredMode)
+                ? self::futureWorkMode($configuredMode)
+                : null;
+            if ($mode === null) {
+                $warnings[] = '[WARN] setup config: workflow.future_work.mode must be focus, discover, or invest';
+            } else {
+                $result['future_work']['mode'] = $mode->value;
+            }
+        }
+
+        if (array_key_exists('max_follow_up_slices', $futureWork)) {
+            $maximum = $futureWork['max_follow_up_slices'];
+            if (!is_int($maximum) || !self::validFollowUpLimit($maximum)) {
+                $warnings[] = '[WARN] setup config: workflow.future_work.max_follow_up_slices must be an integer from 1 to ' . self::MAX_FOLLOW_UP_SLICES;
+            } else {
+                $result['future_work']['max_follow_up_slices'] = $maximum;
+            }
         }
 
         return $result;
