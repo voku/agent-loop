@@ -89,7 +89,7 @@ jobs:
           jq -e '.status == "approved" and .approval_policy == "delegated"' "$evidence/delegated-approval.json"
           jq -e '.approved_by == "synthetic-ci-agent" and .approval_policy == "delegated" and (has("recorded_by") | not)' .agent-loop/contracts/ONBOARD-2/contract.json
           cp .agent-loop/contracts/ONBOARD-2/contract.json "$evidence/delegated-contract.json"
-          "$loop" workflow history ONBOARD-2 --format=json | tee "$evidence/delegated-history.json"
+          "$loop" workflow history ONBOARD-2 --format json | tee "$evidence/delegated-history.json"
           jq -e '.revisions[0].outcome == "delegated" and .revisions[0].approval_policy == "delegated"' "$evidence/delegated-history.json"
 
           # A new revision after a recorded decision requires human authority.
