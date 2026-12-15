@@ -195,10 +195,71 @@ jobs:
           "${plan[@]}" --supersede --base-commit "$(git rev-parse HEAD)" | tee "$RUNNER_TEMP/shared-workspace-new-base.json"
           jq -e '.next_action_kind == "decision_required" and ([.warnings[] | select(contains("outside the Contract scope, so pre-review validation will run on an exported copy"))] | length == 0)' "$RUNNER_TEMP/shared-workspace-new-base.json"
           test -f vendor/autoload.php
-      - name: Upload shared workspace evidence
+
+          # Check the installed decision projection independently of the source test suite.
+          vendor/bin/agent-loop board card create ONBOARD-2 --title='Update Cart' --lane=BACKLOG --brief='Check the published decision brief.'
+          vendor/bin/agent-loop workflow plan ONBOARD-2 --by 'Published Consumer Fixture' \
+            --file src/Cart.php --scope src/Cart.php --scope composer.json \
+            --goal 'Update Cart without changing dependencies.' \
+            --non-goal 'No new dependencies.' --acceptance 'Cart remains valid PHP.' \
+            --validation 'php -l src/Cart.php' --validation 'composer validate' \
+            --format=json > "$RUNNER_TEMP/decision-brief-plan.json"
+          vendor/bin/agent-loop enter ONBOARD-2 --format=json > "$RUNNER_TEMP/decision-brief-enter.json"
+          vendor/bin/agent-loop enter ONBOARD-2 > "$RUNNER_TEMP/decision-brief-short.txt"
+          vendor/bin/agent-loop enter ONBOARD-2 --details > "$RUNNER_TEMP/decision-brief-details.txt"
+
+          python3 - "$RUNNER_TEMP" <<'PY'
+          import json
+          import sys
+          from pathlib import Path
+
+          evidence = Path(sys.argv[1])
+          plan = json.loads((evidence / "decision-brief-plan.json").read_text())
+          entered = json.loads((evidence / "decision-brief-enter.json").read_text())
+          assert plan["next_action_kind"] == entered["next_action_kind"] == "decision_required"
+          decision = entered["human_decision"]
+          card = decision["card"]
+          brief = decision["brief"]
+          lines = brief["lines"]
+          short = (evidence / "decision-brief-short.txt").read_text()
+          details = (evidence / "decision-brief-details.txt").read_text()
+          rendered = "\n".join(lines)
+          assert rendered in short and rendered in details
+          assert plan["human_decision"]["brief"] == brief
+          assert len(short.splitlines()) < len(details.splitlines())
+          assert set(card["may_change"]) == {"src/Cart.php", "composer.json"}
+          assert card["goal"] == "Update Cart without changing dependencies."
+          assert "No new dependencies." in card["out_of_scope"]
+          assert "Cart remains valid PHP." in card["proposed_outcomes"]["acceptance_criteria"]
+          assert set(card["proof"]["validation"]["planned"]) == {"php -l src/Cart.php", "composer validate"}
+          normalize = lambda value: " ".join(value.split())
+          flattened = normalize(rendered)
+          entries = [
+              card["goal"], *card["may_change"], *card["out_of_scope"],
+              *card["proposed_outcomes"]["acceptance_criteria"],
+              *card["proof"]["validation"]["planned"], card["authorizes"],
+          ]
+          assert all(entries), entries
+          for entry in entries:
+              assert normalize(entry) in flattened, entry
+          assert len(card["choices"]) >= 3
+          commands = set()
+          for choice in card["choices"]:
+              effect = choice["label"] + ": " + choice["effect"]
+              assert normalize(effect) in flattened, effect
+              if choice.get("command"):
+                  commands.add(choice["command"])
+          assert commands
+          for command in commands:
+              assert short.count(command) == 1, command
+          print("Published decision brief preserves the tested Contract fields and choice effects.")
+          PY
+      - name: Upload shared workspace and decision brief evidence
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: published-consumer-shared-workspace
-          path: ${{ runner.temp }}/shared-workspace-*.json
+          path: |
+            ${{ runner.temp }}/shared-workspace-*.json
+            ${{ runner.temp }}/decision-brief-*
           if-no-files-found: warn
