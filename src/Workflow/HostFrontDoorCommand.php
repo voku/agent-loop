@@ -159,7 +159,7 @@ final readonly class HostFrontDoorCommand
      */
     private function refuse(string $command, array $args, Throwable $exception, ?array $rerunCommand, ?Closure $unreadableSessionFailureHandler): int
     {
-        if ($this->isJsonFormatRequested($args)) {
+        if (OptionTokens::wantsJson($args)) {
             $taskId = $this->extractTaskIdQuietly($args);
             $error = [
                 'code' => $command . '.failed',
@@ -276,21 +276,6 @@ final readonly class HostFrontDoorCommand
     private static function isUnreadableSession(Throwable $exception): bool
     {
         return UnreadableSessionRecovery::fromThrowable($exception, []) !== null;
-    }
-
-    /** @param list<string> $args */
-    private function isJsonFormatRequested(array $args): bool
-    {
-        foreach ($args as $index => $arg) {
-            if ($arg === '--format=json' || $arg === '--json') {
-                return true;
-            }
-            if ($arg === '--format' && ($args[$index + 1] ?? null) === 'json') {
-                return true;
-            }
-        }
-
-        return false;
     }
 
     /** @param list<string> $args */

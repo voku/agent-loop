@@ -7,6 +7,7 @@ namespace voku\AgentLoop\Workflow;
 use InvalidArgumentException;
 use RuntimeException;
 use Throwable;
+use voku\AgentLoop\Cli\OptionTokens;
 use voku\AgentLoop\Execution\ExecutionProfileSelectionStore;
 use voku\AgentLoop\Init\RepositoryActivation;
 use voku\AgentLoop\Run\GovernedRunStore;
@@ -22,7 +23,7 @@ final readonly class WorkflowApproveCommand
     /** @param list<string> $args */
     public function run(array $args): int
     {
-        $isJson = $this->isJsonRequested($args);
+        $isJson = OptionTokens::wantsJson($args);
 
         try {
             $taskId = new WorkflowTaskId($args[0] ?? '');
@@ -216,21 +217,6 @@ final readonly class WorkflowApproveCommand
             'command' => (new RepositoryActivation($this->rootPath))->cliPath()
                 . " workflow execution-profile {$taskId} --profile <manual|surgical|standard|hardened> --by <actor>",
         ];
-    }
-
-    /** @param list<string> $args */
-    private function isJsonRequested(array $args): bool
-    {
-        foreach ($args as $index => $arg) {
-            if ($arg === '--format=json' || $arg === '--json') {
-                return true;
-            }
-            if ($arg === '--format' && ($args[$index + 1] ?? null) === 'json') {
-                return true;
-            }
-        }
-
-        return false;
     }
 
     /**
