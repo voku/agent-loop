@@ -33,7 +33,7 @@ This is the implementation front door. Do not add a parallel `implement` skill t
 
 ## Session Question
 
-When `enter` returns `session_question`, ask it once before host work, in prose or with the host's question dialog, and run the chosen `command` unchanged to save the answer. Skip it when no human is attending or the developer already stated how to work. While a decision is pending, ask it only after that decision is answered. It is never blocking, it is not a `decision_required` boundary, and the answer grants no approval.
+When `enter` returns `session_question`, ask it once before host work, in prose or with the host's question dialog, and run the chosen `command` unchanged to save the answer. Skip it when no human is attending or the developer already stated how to work. While a decision is pending, ask it only after that decision is answered. It is never blocking, it is not a `decision_required` boundary, and the answer grants no approval. At a Contract approval the card's `approve_and_continue` choice asks it instead.
 
 ## Ambiguous New Work Items
 

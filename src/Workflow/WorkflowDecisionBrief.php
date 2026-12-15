@@ -34,7 +34,7 @@ final readonly class WorkflowDecisionBrief
      * @param array<string, mixed> $subject the decision subject; only an Attention's stage message is read from it,
      *        because the card keeps model-written stage text out of its own fields
      * @return array{language: string, translate_to: string|null, width: int, lines: list<string>, markdown: string,
-     *     render: array{format: string, allowed: list<string>}, choices: list<array{label: string, effect: string, command: string|null}>}
+     *     render: array{format: string, allowed: list<string>}, choices: list<array{id: string, label: string, effect: string, command: string|null}>}
      */
     public static function forCard(WorkflowDecisionCard $card, array $subject): array
     {
@@ -46,6 +46,7 @@ final readonly class WorkflowDecisionBrief
             ...(new self(MessageCatalog::forLanguage($card->language)))->lines($card, $subject),
             'render' => ['format' => 'gfm', 'allowed' => ['fenced_code', 'table']],
             'choices' => array_map(static fn (array $choice): array => [
+                'id' => $choice['id'],
                 'label' => $choice['label'],
                 'effect' => $choice['effect'],
                 'command' => $choice['command'],

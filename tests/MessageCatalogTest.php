@@ -142,7 +142,7 @@ final class MessageCatalogTest extends TestCase
             $english[] = $exception->getMessage();
         }
         // Decision confirmations are English templates with values: JSON keeps the English sentence, text translates it.
-        foreach (['src/Workflow/WorkflowApproveCommand.php' => 6, 'src/Workflow/WorkflowRejectCommand.php' => 2] as $source => $count) {
+        foreach (['src/Workflow/WorkflowApproveCommand.php' => 7, 'src/Workflow/WorkflowRejectCommand.php' => 2] as $source => $count) {
             preg_match_all('/(?:\$message = \[|\$notes\[\] = \[|\$catalog->text\()\s*\'((?:[^\'\\\\]|\\\\.)*)\'/', (string) file_get_contents(dirname(__DIR__) . '/' . $source), $confirmations);
             self::assertCount($count, $confirmations[1], $source . ': the confirmations moved; update this test.');
             array_push($english, ...array_map('stripcslashes', $confirmations[1]));

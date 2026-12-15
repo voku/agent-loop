@@ -334,7 +334,7 @@ final class WorkflowRequestChangesTest extends TestCase
     {
         $retire = static fn (string $revision = '1', string $status = 'abandoned', string $by = 'Lars'): array => ['--revision', $revision, '--status', $status, '--reason', 'Ends.', '--by', $by];
         yield 'change request' => ['request-changes', $retire(), 'workflow plan T-1 --supersede'];
-        yield 'candidate' => [null, $retire(), 'revision 1 of T-1 is candidate'];
+        // A candidate is abandoned in one step since #1851 (ContractApprovalChoicesTest), so it is no refusal here.
         yield 'approved' => ['approve', $retire(), 'revision 1 of T-1 is approved'];
         yield 'stale revision' => ['reject', $retire('2'), '--revision 2 does not name the current Contract revision 1'];
         yield 'reserved actor' => ['reject', $retire(by: 'standing:policy'), 'standing: actor prefix is reserved'];

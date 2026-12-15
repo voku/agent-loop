@@ -35,8 +35,8 @@ final class ContractApprovalPolicyTest extends TestCase
      * updates these on purpose.
      */
     private const array GOLDEN = [
-        'plan' => '0100a6b74a5654e4e7e7d271864a3f00896db27c74691aed5601d44d6a564b6e',
-        'plan_text' => '198b1e9586c3c03a23d0effe542f326f937301cd8ecdd9a0593927dc11e1eeeb',
+        'plan' => '1c1c730c6eb2836754b5dcd98de02220d702a8cc458bab541beb486034e06a59',
+        'plan_text' => '963fa5e4e05df1c087c26d167811f477ef02c9e1509e33512d3d1dea80f4b143',
         'enter' => 'e16cc5f77286aef99a4473f571807d7677a47f60ddbce5bbfe82f256d48f1585',
         'approve' => 'b981360d0950ce9ef99a5876e9316daece97480718e4bf6ecd82f386b742734f',
         'contract' => 'd513355927a626b384811eda698d78bf0f67f5f838141cb5e39e371358923d3d',

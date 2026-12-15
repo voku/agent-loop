@@ -7,6 +7,8 @@ namespace voku\AgentLoop\Workflow;
 use RuntimeException;
 use Throwable;
 use voku\AgentKanban\Domain\ArchiveDisposition;
+use voku\AgentLoop\AgentGuidance\HostSessionBinding;
+use voku\AgentLoop\AgentGuidance\InteractionPreferenceStore;
 use voku\AgentLearning\RunLearningDecision;
 use voku\AgentLearning\RunLearningDecisionStore;
 use voku\AgentLoop\Execution\ExecutionGateway;
@@ -150,6 +152,41 @@ final readonly class WorkflowHumanDecisionService
     }
 
     /**
+     * Approve the exact candidate revision, then continue host session `$hostSession` autonomously (#1851): the
+     * approval of approveContract() plus the session's existing interaction preference, which is behavioral only and
+     * grants no authority. A preference that cannot be stored refuses the call before anything is approved; should
+     * the save fail after the approval, the approval stands and the exception says so.
+     * `workflow approve --continue-autonomously` is a thin adapter over this method.
+     *
+     * @return array{contract: TaskContract, interaction: array{host_session: string, mode: 'autonomous'}}
+     */
+    public function approveContractAndContinue(string $taskId, string $approvedBy, int $expectedRevision, string $hostSession, ?string $expectedHead = null, ?string $recordedBy = null, ?string $explanation = null, bool $delegated = false): array
+    {
+        if (!HostSessionBinding::isValidSessionId($hostSession)) {
+            throw new RuntimeException('Host session identity must match [A-Za-z0-9._-]+ and be at most 128 bytes. Nothing was approved.');
+        }
+        $preferences = new InteractionPreferenceStore(
+            HostSessionBinding::preferenceDirectory()
+                ?? throw new RuntimeException('Continuing autonomously needs a preference directory: set ' . HostSessionBinding::DIRECTORY_VARIABLE . ' (or HOME). Nothing was approved.'),
+        );
+        $contract = $this->approveContract($taskId, $approvedBy, $expectedRevision, $expectedHead, $recordedBy, $explanation, $delegated);
+        try {
+            $preferences->update($hostSession, 'autonomous', null);
+        } catch (Throwable $exception) {
+            throw new RuntimeException(sprintf(
+                'Contract revision %d of %s is approved, but the autonomous mode of host session %s was not saved: %s. Save it with agent-loop workflow interaction %s autonomous.',
+                $contract->revision,
+                $contract->taskId,
+                $hostSession,
+                $exception->getMessage(),
+                $hostSession,
+            ), 0, $exception);
+        }
+
+        return ['contract' => $contract, 'interaction' => ['host_session' => $hostSession, 'mode' => 'autonomous']];
+    }
+
+    /**
      * Record a named human's answer to an open question of the candidate's developer interview round. The answer
      * is bound to the Contract; it approves nothing. `workflow interview --answer` is a thin adapter over this method.
      */
@@ -257,7 +294,11 @@ final readonly class WorkflowHumanDecisionService
      * it. The Run manifest is projected again afterwards, as `workflow retire --revision`,
      * a thin adapter over this method, always did.
      *
-     * @return array{contract: TaskContract, run_retirement: ?RunRetirement}
+     * A candidate revision is abandoned in the same command (#1851): it is rejected with the same reason first,
+     * through the ordinary rejection, then retired. Should the retirement then be refused, the rejection stays,
+     * which is the state the two separate commands would have left.
+     *
+     * @return array{contract: TaskContract, run_retirement: ?RunRetirement, rejected: bool}
      */
     public function retireRejectedContract(
         string $taskId,
@@ -268,6 +309,15 @@ final readonly class WorkflowHumanDecisionService
         ?string $recordedBy = null,
     ): array {
         $task = new WorkflowTaskId($taskId);
+        $rejected = false;
+        if ((new TaskContractStore($this->rootPath))->load($task->value)->status === TaskContract::CANDIDATE) {
+            if ($status !== 'abandoned') {
+                // Checked before the rejection, so a refused retirement records nothing.
+                throw new RuntimeException('A Contract revision can only be retired as abandoned; superseded applies to a Run overtaken by later work.');
+            }
+            $this->rejectContract($task->value, $retiredBy, $expectedRevision, $reason, null, $recordedBy);
+            $rejected = true;
+        }
         $result = (new TaskContractStore($this->rootPath))->retireRejected($task->value, $expectedRevision, $status, $reason, $retiredBy, $recordedBy);
         try {
             (new RunManifestTransitionWriter($this->rootPath))->writeRecoveryProjection($task->value);
@@ -275,7 +325,7 @@ final readonly class WorkflowHumanDecisionService
             throw new RuntimeException('Retirement recorded, but manifest refresh failed: ' . $exception->getMessage(), 0, $exception);
         }
 
-        return $result;
+        return $result + ['rejected' => $rejected];
     }
 
     /**
@@ -291,7 +341,7 @@ final readonly class WorkflowHumanDecisionService
     {
         $task = new WorkflowTaskId($taskId);
         $run = (new GovernedRunStore($this->rootPath))->find($task->value)
-            ?? throw new RuntimeException('Only a governed Run can be retired; ' . $task->value . ' has none. A rejected Contract revision is retired with --revision <rejected-revision>.');
+            ?? throw new RuntimeException('Only a governed Run can be retired; ' . $task->value . ' has none. A candidate or rejected Contract revision is retired with --revision <revision>.');
         if ($expectedRunId !== null && $expectedRunId !== $run->runId) {
             throw new RuntimeException(sprintf(
                 'RUN_RETIREMENT_STALE: the command names Run %s, but the current Run of %s is %s; nothing was retired. Review the current Run and decide again.',
