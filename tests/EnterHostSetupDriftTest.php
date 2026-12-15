@@ -323,6 +323,7 @@ final class EnterHostSetupDriftTest extends TestCase
         self::assertStringNotContainsString("\nContext:\n", $output);
         self::assertStringEndsWith(
             "  Reject: agent-loop workflow reject ABC-123 --revision 1 --by <actor> --reason <reason>\n"
+            . "  Abandon: agent-loop workflow retire ABC-123 --revision 1 --status abandoned --reason <reason> --by <named-human>\n"
             . "[WARN] Projected opencode skills do not match the installed agent-loop guidance; run `vendor/bin/agent-loop setup install-assets --agent=opencode`.\n",
             $output,
         );

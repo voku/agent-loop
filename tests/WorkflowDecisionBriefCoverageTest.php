@@ -212,6 +212,7 @@ final class WorkflowDecisionBriefCoverageTest extends TestCase
             $brief = $decision['brief'];
             self::assertSame(['format' => 'gfm', 'allowed' => ['fenced_code', 'table']], $brief['render'], $name);
             self::assertSame(array_map(static fn (array $choice): array => [
+                'id' => $choice['id'],
                 'label' => $choice['label'],
                 'effect' => $choice['effect'],
                 'command' => $choice['command'],

@@ -207,8 +207,10 @@ final class WorkflowDecisionBriefTest extends TestCase
                 another is selected with `agent-loop workflow execution-profile` before the first enter.
               Request changes: Describe what must change. The Contract remains unapproved until a
                 revised version is presented and explicitly approved.
+              Pause: Leave it open; nothing is recorded. agent-loop enter DEMO-1 shows it again later.
               Reject: Record a rejection and reason. The task stays blocked; only a human may decide to
                 re-plan it.
+              Abandon: Reject and retire revision 1; the task ends. Code, Git, records and board stay.
             Next: a human answers. Full card: agent-loop enter DEMO-1 --details
             TEXT), $decision['brief']['lines']);
     }
@@ -240,7 +242,9 @@ final class WorkflowDecisionBriefTest extends TestCase
             }
             foreach ($card['choices'] as $choice) {
                 self::assertStringContainsString(' ' . $choice['label'] . ': ' . $choice['effect'], $joined);
-                self::assertStringNotContainsString((string) $choice['command'], $joined, 'the brief carries no command');
+                if ($choice['command'] !== null) {
+                    self::assertStringNotContainsString($choice['command'], $joined, 'the brief carries no command');
+                }
             }
         }
 
@@ -304,8 +308,10 @@ final class WorkflowDecisionBriefTest extends TestCase
                 another is selected with `agent-loop workflow execution-profile` before the first enter.
               Request changes: Describe what must change. The Contract remains unapproved until a
                 revised version is presented and explicitly approved.
+              Pause: Leave it open; nothing is recorded. agent-loop enter DEMO-1 shows it again later.
               Reject: Record a rejection and reason. The task stays blocked; only a human may decide to
                 re-plan it.
+              Abandon: Reject and retire revision 2; the task ends. Code, Git, records and board stay.
             Next: a human answers. Full card: agent-loop enter DEMO-1 --details
             TEXT), $english['brief']['lines']);
         self::assertSame(self::rows(<<<'TEXT'
@@ -369,10 +375,17 @@ final class WorkflowDecisionBriefTest extends TestCase
                 ist standard (unabhängige Correctness- und Blindspot-Reviews; surgical hat ein Review in
                 frischem Kontext), sofern vor dem ersten enter kein anderes mit
                 `agent-loop workflow execution-profile` gewählt wird.
+              Freigeben und selbstständig weiterarbeiten: Freigeben, dann ohne weitere Rückfragen durch
+                Umsetzung, Review, Prüfung und Reparatur im Umfang. Interview, Attention,
+                Reparaturfreigabe, akzeptiertes Risiko und Umfangsänderungen fragen weiterhin dich.
+                Spätere Contracts brauchen weiterhin eine menschliche Freigabe (eingecheckte Richtlinie:
+                human).
               Änderungen anfordern: Beschreibe die nötigen Änderungen. Der Contract bleibt nicht
                 freigegeben, bis eine neue Revision vorgelegt und ausdrücklich freigegeben wird.
+              Pausieren: Offen lassen; nichts festgehalten. agent-loop enter DEMO-1 zeigt sie wieder.
               Ablehnen: Die Ablehnung mit Begründung festhalten. Die Aufgabe bleibt blockiert; nur ein
                 Mensch darf entscheiden, sie neu zu planen.
+              Aufgeben: Revision 2 ablehnen und beenden; die Aufgabe endet. Code, Git, Board bleiben.
             Nächster Schritt: Ein Mensch antwortet. Ganze Karte: agent-loop enter DEMO-1 --details
             TEXT), $german['brief']['lines']);
     }

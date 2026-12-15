@@ -90,6 +90,21 @@ Loop does not enforce:
 - **Native actions.** File edits outside the Contract scope, a hand-edited `contract.json`, commits, pushes, merges, releases, deployments and host permission prompts are host matters.
 - **Other checkouts.** The HEAD rule is per checkout; a stale branch still says what it says.
 
+## Choices at Contract approval
+
+The approval card offers these choices (#1851). Each is bound to the exact revision shown; a stale revision is refused.
+
+| Choice | What it records |
+| --- | --- |
+| Approve | The approval of this revision. |
+| Approve and continue autonomously | The same approval, plus `autonomous` as the interaction mode of the host session: `workflow approve <task> --revision <n> --by <human> --continue-autonomously <host-session-id>`. Offered only for a bound host session with a preference directory that does not already work autonomously. Its effect names what still asks a human and how later Contracts are approved under the committed `contract.approval`. The mode grants no authority. When the mode cannot be saved after the approval, the approval stands and the error says so. |
+| Request changes | A change request; a revised candidate needs its own approval. |
+| Pause | Nothing. `enter <task>` shows the same decision again. |
+| Reject | A rejection; only a human may re-plan the task. |
+| Abandon | The rejection and the retirement of the candidate in one command: `workflow retire <task> --revision <n> --status abandoned --reason <reason> --by <human>`. Offered while the task has no Run. The working tree, Git history, board card and host chat are not touched. |
+
+At a Contract approval that offers *Approve and continue autonomously*, that choice answers the interaction question; `enter` still returns `session_question` for hosts that read it.
+
 ## Agent-owned work inside approved authority
 
 Once current authority permits the work, the agent should normally handle model and implementation mechanics itself: repository navigation, filling model-owned command templates from current evidence, implementation choices inside scope, validation repair, and other delegated actions returned by the lifecycle.

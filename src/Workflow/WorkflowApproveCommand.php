@@ -7,6 +7,7 @@ namespace voku\AgentLoop\Workflow;
 use InvalidArgumentException;
 use RuntimeException;
 use Throwable;
+use voku\AgentLoop\AgentGuidance\HostSessionBinding;
 use voku\AgentLoop\Cli\OptionTokens;
 use voku\AgentLoop\Execution\ExecutionProfileSelectionStore;
 use voku\AgentLoop\Init\RepositoryActivation;
@@ -46,9 +47,14 @@ final readonly class WorkflowApproveCommand
             $notes = [];
             $profileChoice = null;
             $wasAlreadyApproved = $contract->status === TaskContract::APPROVED;
+            $interaction = null;
             try {
-                $contract = (new WorkflowHumanDecisionService($this->rootPath))
-                    ->approveContract($taskId->value, $options['by'], $options['revision'], $options['head'], $options['recordedBy'], $options['explanation'], $options['delegated']);
+                $service = new WorkflowHumanDecisionService($this->rootPath);
+                if ($options['continueSession'] === null) {
+                    $contract = $service->approveContract($taskId->value, $options['by'], $options['revision'], $options['head'], $options['recordedBy'], $options['explanation'], $options['delegated']);
+                } else {
+                    ['contract' => $contract, 'interaction' => $interaction] = $service->approveContractAndContinue($taskId->value, $options['by'], $options['revision'], $options['continueSession'], $options['head'], $options['recordedBy'], $options['explanation'], $options['delegated']);
+                }
             } catch (RuntimeException $refused) {
                 if (!str_starts_with($refused->getMessage(), self::DELEGATED_REFUSAL)) {
                     throw $refused;
@@ -91,6 +97,10 @@ final readonly class WorkflowApproveCommand
                 }
             }
 
+            if ($interaction !== null) {
+                $notes[] = ['Host session %s continues autonomously; this preference grants no authority.', [$interaction['host_session']]];
+            }
+
             $profileChoiceError = null;
             try {
                 $profileChoice = $this->profileChoice($contract, $taskId->value);
@@ -121,6 +131,9 @@ final readonly class WorkflowApproveCommand
                 ];
                 if ($notes !== []) {
                     $payload['notes'] = array_map(static fn (array $note): string => vsprintf(...$note), $notes);
+                }
+                if ($interaction !== null) {
+                    $payload['interaction'] = $interaction;
                 }
                 if ($profileChoice !== null) {
                     $payload['execution_profile_choice'] = $profileChoice;
@@ -221,11 +234,12 @@ final readonly class WorkflowApproveCommand
 
     /**
      * @param list<string> $tokens
-     * @return array{by: string, format: string, revision: int, head: ?string, recordedBy: ?string, explanation: ?string, delegated: bool}
+     * @return array{by: string, format: string, revision: int, head: ?string, recordedBy: ?string, explanation: ?string, delegated: bool, continueSession: ?string}
      */
     private function parse(array $tokens): array
     {
         $delegated = false;
+        $continueSession = null;
         $by = null;
         $revision = null;
         $head = null;
@@ -240,6 +254,13 @@ final readonly class WorkflowApproveCommand
             }
             if ($token === '--delegated') {
                 $delegated = true;
+                continue;
+            }
+            if ($token === '--continue-autonomously') {
+                if ($continueSession !== null || !isset($tokens[$index + 1]) || !HostSessionBinding::isValidSessionId($tokens[$index + 1])) {
+                    throw new InvalidArgumentException('--continue-autonomously requires one host session identity matching [A-Za-z0-9._-]+.');
+                }
+                $continueSession = $tokens[++$index];
                 continue;
             }
             if ($token === '--format=json' || $token === '--format=text') {
@@ -298,6 +319,6 @@ final readonly class WorkflowApproveCommand
             throw new InvalidArgumentException('--revision is required; re-read the current Contract revision before approving.');
         }
 
-        return ['by' => $by, 'format' => $format, 'revision' => $revision, 'head' => $head, 'recordedBy' => $recordedBy, 'explanation' => $explanation, 'delegated' => $delegated];
+        return ['by' => $by, 'format' => $format, 'revision' => $revision, 'head' => $head, 'recordedBy' => $recordedBy, 'explanation' => $explanation, 'delegated' => $delegated, 'continueSession' => $continueSession];
     }
 }

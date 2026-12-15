@@ -21,7 +21,8 @@ next source.
 the chosen command; skip it when nobody is attending, and while a human decision is
 pending ask it only after that decision is answered. The text output of `enter` leaves the
 question out while a human decision is pending (`enter --details` prints it); the JSON
-carries it either way. Once a session default, a task
+carries it either way. At a Contract approval whose card offers *Approve and continue autonomously*, that choice
+answers it together with the approval; the JSON still carries `session_question` (#1851). Once a session default, a task
 override or a shared default from an earlier session exists, there is no question. Reading
 never writes a preference, and the question changes no `next_action`. It is rendered
 outside the context budget, so it never displaces Contract content. A session without its
