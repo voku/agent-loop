@@ -33,7 +33,7 @@ Every setting is in this class. The optional `project.advanced` question groups 
 | `map.languages` | `InitMapSettings` | detected | `wizard` | Question `map.languages`. |
 | `map.paths` | `InitMapSettings` | detected | `wizard` | Question `map.paths`. |
 | `map.phpstan_config` | `InitMapSettings` | none | `wizard` | Question `project.advanced` (manual review). A PHPStan configuration is executable project input (bootstrap files, extensions); agent-map never picks one, so the wizard offers no default ([non-PHP projects](non-php-projects.md)). |
-| `contract.focused_test_paths` | `InitContractSettings` | `[]` | `wizard` | Question `contract.focused_test_paths`. Lets agents add matching test files to an approved Contract without a new approval, so the wizard recommends no globs ([project-aware init](project-aware-init.md)). |
+| `contract.focused_test_paths` | `InitContractSettings` | `[]` | `wizard` | Question `contract.focused_test_paths`. Lets agents add matching test files to an approved Contract without a new approval, so the wizard recommends no globs while the setting is unset, and the stored list once it holds valid globs ([project-aware init](project-aware-init.md)). |
 | `contract.validation.prepare` | `InitContractSettings` | `[]` | `wizard` | Question `contract.validation`. Script candidates from `checks.*` are never promoted automatically. |
 | `contract.validation.checks` | `InitContractSettings` | `[]` | `wizard` | Same as `contract.validation.prepare`. |
 | `contract.validation.pre_review` | `InitContractSettings` | none | `wizard` | Question `contract.validation`. Commands that run before review; `init recommend` never proposes them (#1518). |
@@ -55,7 +55,7 @@ Every setting is in this class. The optional `project.advanced` question groups 
 | `runtime.container.image` | `InitConfigLoader` | none | `wizard` | Same as `runtime.container.service`. |
 | `runtime.container.workdir` | `InitConfigLoader` | none | `wizard` | Same as `runtime.container.service`. |
 | `runtime.container.user` | `InitConfigLoader` | none | `wizard` | Same as `runtime.container.service`. |
-| `host_policy.publication` | `InitConfigLoader`, `HostPolicyProjector` | `projected` | `wizard` | Question `project.advanced` (manual review). `host_managed` waives the projected push, PR and merge deny rules, and only with a non-empty `host_policy.reason`. |
+| `host_policy.publication` | `InitConfigLoader`, `HostPolicyProjector` | `projected` | `wizard` | Question `project.advanced` (manual review). `host_managed`, with a non-empty `host_policy.reason`, stops projecting the push, PR and merge deny rules. Deny rules a host already has stay in place, also after `init sync-policy`; remove them by hand. |
 | `host_policy.reason` | `InitConfigLoader` | none | `wizard` | Question `project.advanced` (manual review). Same as `host_policy.publication`. |
 | `git_actions.commit` | `InitConfigLoader`, `GitActionPolicy` | derived | `wizard` | Question `git_actions.commit`. |
 | `git_actions.push` | `InitConfigLoader`, `GitActionPolicy` | derived | `wizard` | Question `git_actions.push`. |

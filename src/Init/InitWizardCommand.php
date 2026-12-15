@@ -516,6 +516,8 @@ final readonly class InitWizardCommand
             // An invalid stored value reads as the built-in default; keeping that default repairs the file.
             'keep' => ['action' => 'keep', 'value' => $question['current'], 'effect' => match (true) {
                 $question['current_source'] === 'invalid_config' => $consequence,
+                // An empty advanced patch has nothing to pin: giving `{}` proposes nothing either.
+                $question['id'] === 'project.advanced' => 'No change.',
                 self::defaultSourced($question) => 'No change; nothing is written, so the value keeps following the default. Give the value itself to pin it.',
                 default => 'No change.',
             }],
