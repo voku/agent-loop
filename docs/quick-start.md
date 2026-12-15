@@ -41,12 +41,33 @@ Use your own card prefix and the host you actually use. In the observed run,
 `next_action=vendor/bin/agent-loop setup sync-policy --agent=claude`; after
 running it, `host-status` reported `next_action_kind=none`. Start a fresh host
 session afterwards: asset projection does not prove that a host has loaded the
-assets. Commit the scaffold so the Contract's base commit contains it.
+assets.
+
+### First setup without a preferences interview
+
+When asked to install and start work, check Git status before setup and follow
+these rules unless the developer requests guided configuration.
+
+- Keep an existing board identity. For a new board, use the requested prefix,
+  then an established task ID convention, then a short uppercase project name
+  (for example, `acme/php-shop` gives `--prefix=SHOP`). If these conflict or
+  the name is ambiguous, ask. Scaffolding without a prefix still leaves a new
+  board unconfigured.
+- Keep existing settings and let wizard defaults apply without writing answers
+  on the developer's behalf. Use the wizard for requested customization.
+- Before `workflow plan`, commit the scaffold only with existing commit authorization
+  and when project, host and workflow rules permit it. Setup alone grants no
+  commit permission. Compare the staged and unstaged changes with the initial
+  status. Commit only verified setup paths, excluding unrelated staged work.
+  If a file mixes setup and earlier edits, stop before committing it.
+- Ask one combined question about any unresolved choices, mixed changes or
+  missing permission. Name the affected paths and explain that the plan needs
+  the scaffold in its base commit. Never treat silence as approval.
 
 ### Create the task and plan it
 
 `init scaffold --demo` creates a sample `DEMO-1` card. For real work, create a
-card for the task and commit it:
+card for the task and commit it under the same authorization rules:
 
 ```bash
 vendor/bin/agent-loop board card create EMAIL-1 --title="Domain list checks ignore domain case" --lane=BACKLOG --brief="isExampleDomain() compares the domain case-sensitively."

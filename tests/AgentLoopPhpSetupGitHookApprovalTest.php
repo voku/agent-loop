@@ -24,6 +24,18 @@ final class AgentLoopPhpSetupGitHookApprovalTest extends TestCase
         yield 'onboarding guide' => [__DIR__ . '/../docs/reference/php-project-onboarding.md'];
     }
 
+    public function testFirstSetupKeepsCommitPermissionSeparateFromDefaults(): void
+    {
+        foreach (['docs/quick-start.md', 'resources/skills/agent-loop-php-setup/SKILL.md'] as $path) {
+            $guide = file_get_contents(__DIR__ . '/../' . $path);
+            self::assertIsString($guide);
+            self::assertStringContainsString('--prefix=SHOP', $guide);
+            self::assertStringContainsString('without writing answers', $guide);
+            self::assertStringContainsString('only with existing commit authorization', $guide);
+            self::assertStringContainsString('excluding unrelated staged work', $guide);
+        }
+    }
+
     #[DataProvider('guidanceFiles')]
     public function testEveryInstallAssetsCommandSkipsGitConfig(string $path): void
     {
