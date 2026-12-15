@@ -93,6 +93,70 @@ final class WorkflowCloseKanbanReconciliationTest extends TestCase
         self::assertSame('none', $payload['next_action']);
     }
 
+    public function testCloseRecoversAfterProcessKillBetweenReceiptAndBoardSync(): void
+    {
+        if (DIRECTORY_SEPARATOR === '\\') {
+            self::markTestSkipped('Requires POSIX signal termination.');
+        }
+
+        self::assertSame(0, $this->frontDoor('enter'));
+        $this->writeImplementation('Hello ', '!');
+        $this->frontDoor('finish');
+        $this->frontDoor('finish', ['--reviewed-report-sha256', $this->reviewSha256(), '--by', 'lars']);
+
+        $path = (new RunVerificationReceiptStore($this->root))->path(self::TASK);
+        self::assertFileDoesNotExist($path);
+        $card = file_get_contents($this->cardPath());
+        self::assertIsString($card);
+        // Hold MarkdownCardRepository's write lock so the child cannot race past the receipt.
+        $lock = fopen(dirname($this->cardPath()) . '/.' . basename($this->cardPath()) . '.lock', 'c');
+        self::assertIsResource($lock);
+        self::assertTrue(flock($lock, LOCK_EX));
+        $log = $this->root . '/finish.log';
+        $child = proc_open(
+            [PHP_BINARY, dirname(__DIR__) . '/bin/agent-loop', 'finish', self::TASK,
+                '--learning', 'no_durable_learning', '--learning-reason', 'none', '--by', 'lars'],
+            [0 => ['file', '/dev/null', 'r'], 1 => ['file', $log, 'a'], 2 => ['file', $log, 'a']],
+            $pipes,
+            $this->root,
+        );
+        self::assertIsResource($child);
+        try {
+            $deadline = microtime(true) + 10;
+            while (!is_file($path) && proc_get_status($child)['running'] && microtime(true) < $deadline) {
+                usleep(10000);
+            }
+            self::assertFileExists($path, (string) file_get_contents($log));
+            $receipt = $this->receiptBytes();
+            self::assertTrue(proc_terminate($child, 9));
+            $deadline = microtime(true) + 5;
+            do {
+                usleep(10000);
+                $status = proc_get_status($child);
+            } while ($status['running'] && microtime(true) < $deadline);
+            self::assertTrue($status['signaled']);
+            self::assertSame(9, $status['termsig']);
+        } finally {
+            if (proc_get_status($child)['running']) {
+                proc_terminate($child, 9);
+            }
+            fclose($lock);
+            proc_close($child);
+        }
+
+        self::assertSame($card, file_get_contents($this->cardPath()));
+        self::assertFileDoesNotExist($this->archivePath());
+        for ($i = 0; $i < 2; ++$i) {
+            [$exit, $output] = $this->closeTextProcess();
+            self::assertSame(0, $exit, $output);
+            self::assertSame($receipt, $this->receiptBytes());
+            self::assertFileDoesNotExist($this->cardPath());
+            self::assertSame([$this->archivePath()], glob(dirname($this->archivePath()) . '/*.md'));
+        }
+        self::assertStringContainsString('completed', (string) file_get_contents($this->archivePath()));
+        self::assertSame([], $this->statusPayload()['manifest']['disagreements']);
+    }
+
     /** A crash between the persisted receipt and the archive: the card is still active; closing again finishes the job. */
     public function testARepeatedCloseReconcilesACardLeftBehindByACrash(): void
     {
