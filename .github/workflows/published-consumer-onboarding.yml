@@ -98,7 +98,7 @@ jobs:
           refuse ONBOARD-2 2 earlier_decision superseded-refusal
 
           # The preference cannot authorize a Contract covering the preference itself.
-          plan ONBOARD-3 'Update Cart and configuration' --scope .agent-loop/init.json | tee "$evidence/config-scope-plan.json"
+          plan ONBOARD-3 'Update Cart and configuration' --scope src/Cart.php --scope .agent-loop/init.json | tee "$evidence/config-scope-plan.json"
           jq -e '.next_action_kind == "decision_required" and .human_decision.subject.delegated_approval_reason == "config_in_scope"' "$evidence/config-scope-plan.json"
           refuse ONBOARD-3 1 config_in_scope config-scope-refusal
 
