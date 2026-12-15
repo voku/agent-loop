@@ -6,6 +6,7 @@ namespace voku\AgentLoop\Workflow;
 
 use RuntimeException;
 use Throwable;
+use voku\AgentLoop\Presentation\MessageCatalog;
 use voku\AgentLoop\Presentation\TerminalText;
 
 final readonly class WorkflowHistoryCommand
@@ -87,31 +88,37 @@ final readonly class WorkflowHistoryCommand
         return 0;
     }
 
-    /** @param list<array<string, mixed>> $rows */
+    /**
+     * Both the HTML page and the text output are for a person and render in the resolved
+     * presentation language; recorded values stay as recorded.
+     *
+     * @param list<array<string, mixed>> $rows
+     */
     private function render(string $task, array $rows, bool $html): string
     {
-        $title = 'Decision history · ' . $task;
-        $output = $html ? '<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">'
+        $catalog = WorkflowPresentationLanguage::resolve($this->rootPath)->catalog();
+        $title = sprintf($catalog->text('Decision history · %s'), $task);
+        $output = $html ? '<!doctype html><html lang="' . self::escape($catalog->language) . '"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">'
             . '<meta http-equiv="Content-Security-Policy" content="default-src &#39;none&#39;; style-src &#39;unsafe-inline&#39;; base-uri &#39;none&#39;">'
             . '<title>' . self::escape($title) . '</title><style>body{font:16px/1.6 system-ui;max-width:52rem;margin:auto;padding:2rem;color:#15233d;background:#f4f7fc;overflow-wrap:anywhere}article{background:white;border-left:4px solid #335bd4;padding:1rem 1.5rem;margin:1.6rem 0;border-radius:6px}summary{cursor:pointer;color:#2047b6}pre{white-space:pre-wrap;background:#f4f7fc;padding:1rem}small{color:#485674}</style><main><h1>' . self::escape($title) . '</h1>'
             : $title . "\n";
-        $output .= "Historical evidence only. Association does not prove reading or agreement.\n";
+        $output .= $catalog->text('Historical evidence only. Association does not prove reading or agreement.') . "\n";
         foreach ($rows as $row) {
-            $heading = 'r' . self::display($row['revision']) . ' · ' . self::display($row['outcome']) . ' · ' . self::display($row['goal']);
+            $heading = 'r' . self::display($row['revision'], $catalog) . ' · ' . self::display($row['outcome'], $catalog) . ' · ' . self::display($row['goal'], $catalog);
             $output .= $html ? '<article><h2>' . self::escape($heading) . '</h2>' : "\n+ " . TerminalText::line($heading) . "\n";
             foreach (['actor', 'at', 'recorded_by', 'carried_from', 'reason', 'association', 'base_commit', 'delta', 'execution', 'explanation'] as $field) {
                 $value = $row[$field];
                 if ($value === null && $field !== 'reason') {
                     continue;
                 }
-                $label = ucfirst(str_replace('_', ' ', $field));
+                $label = self::label($field, $catalog);
                 if (!$html && is_array($value)) {
                     if ($field === 'execution') {
                         $stages = $value['stages'] ?? [];
                         if (is_array($stages)) {
                             foreach ($stages as $stage) {
                                 if (is_array($stage)) {
-                                    $output .= '|   ' . TerminalText::line(self::display($stage['stage'] ?? null) . ' · ' . self::display($stage['outcome'] ?? null)) . "\n";
+                                    $output .= '|   ' . TerminalText::line(self::display($stage['stage'] ?? null, $catalog) . ' · ' . self::display($stage['outcome'] ?? null, $catalog)) . "\n";
                                 }
                             }
                         }
@@ -120,11 +127,11 @@ final readonly class WorkflowHistoryCommand
                         $value = $value['title'] ?? null;
                     }
                 }
-                $content = self::display($value);
+                $content = self::display($value, $catalog);
                 if ($html) {
                     $output .= is_array($value)
-                        ? '<details><summary>' . $label . '</summary><pre>' . self::escape($content) . '</pre></details>'
-                        : '<div><small>' . $label . '</small> ' . self::escape($content) . '</div>';
+                        ? '<details><summary>' . self::escape($label) . '</summary><pre>' . self::escape($content) . '</pre></details>'
+                        : '<div><small>' . self::escape($label) . '</small> ' . self::escape($content) . '</div>';
                 } else {
                     $output .= '| ' . $label . ': ' . TerminalText::line($content) . "\n";
                 }
@@ -135,9 +142,26 @@ final readonly class WorkflowHistoryCommand
         return $output . ($html ? '</main></html>' : '');
     }
 
-    private static function display(mixed $value): string
+    private static function label(string $field, MessageCatalog $catalog): string
     {
-        return $value === null ? 'not recorded' : (is_string($value) ? $value : json_encode($value, self::JSON));
+        return match ($field) {
+            'actor' => $catalog->text('Actor'),
+            'at' => $catalog->text('At'),
+            'recorded_by' => $catalog->text('Recorded by'),
+            'carried_from' => $catalog->text('Carried from'),
+            'reason' => $catalog->text('Reason'),
+            'association' => $catalog->text('Association'),
+            'base_commit' => $catalog->text('Base commit'),
+            'delta' => $catalog->text('Delta'),
+            'execution' => $catalog->text('Execution'),
+            'explanation' => $catalog->text('Explanation'),
+            default => ucfirst(str_replace('_', ' ', $field)),
+        };
+    }
+
+    private static function display(mixed $value, MessageCatalog $catalog): string
+    {
+        return $value === null ? $catalog->text('not recorded') : (is_string($value) ? $value : json_encode($value, self::JSON));
     }
 
     private static function escape(string $text): string

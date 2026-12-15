@@ -8,6 +8,7 @@ use InvalidArgumentException;
 use JsonException;
 use RuntimeException;
 use Throwable;
+use voku\AgentLoop\Execution\CandidateWorkspaceIdentity;
 use voku\AgentLoop\GitWorkTree;
 use voku\AgentLoop\Init\InitContractSettings;
 use voku\AgentLoop\PathResolver;
@@ -250,10 +251,13 @@ final readonly class WorkflowPlanCommand
         }
 
         $guidance = (new ContractValidationGuidance($this->rootPath))->evaluate($contract->validation, $contract->baseCommit);
+        $approvalPolicy = $contract->status === TaskContract::CANDIDATE ? (new ContractApprovalPolicy($this->rootPath))->evaluate($contract) : null;
         $warnings = [
             ...$carryWarnings,
             ...self::chainedValidationWarnings($contract->validation),
             ...ContractValidationGuidance::outputLines($guidance),
+            ...array_map(static fn (string $warning): string => preg_replace('/\A\[WARN\] /', '', $warning) ?? $warning, $approvalPolicy['warnings'] ?? []),
+            ...$this->sharedCheckoutExportWarnings($contract),
         ];
         if ($contract->hasCarriedApproval()) {
             return $this->renderCarriedApproval($taskId->value, $contract, $action, $warnings, $options['format']);
@@ -266,6 +270,9 @@ final readonly class WorkflowPlanCommand
             && $this->taskValidityDecision($taskId->value, $contract) === null
         ) {
             return $this->renderInterviewRound($taskId->value, $contract, $action, $warnings, $planNotes, $options['format']);
+        }
+        if (($approvalPolicy['delegated'] ?? false) && $this->taskValidityDecision($taskId->value, $contract) === null) {
+            return $this->renderDelegatedApproval($taskId->value, $contract, $action, $warnings, $planNotes, $options['format']);
         }
         $learningPrecedentProjector = new WorkflowLearningPrecedentProjector($this->rootPath);
         $learningPrecedents = $learningPrecedentProjector->project($taskId->value);
@@ -344,15 +351,20 @@ final readonly class WorkflowPlanCommand
         }
         $presentation = $projector->projectContractApprovalPresentation($taskId->value, $nextAction, $decisionKind);
         $validity = $presentation === null ? $this->taskValidityDecision($taskId->value, $contract) : null;
+        // The text is the decision's brief and each choice's command; --details adds the full card.
+        $details = $options['details'];
         if ($validity !== null) {
-            $subject = $validity['human_decision']['subject'] ?? null;
-            echo "\n" . (new WorkflowHumanDecisionTextRenderer($this->rootPath))->renderCard(WorkflowDecisionCardFactory::forRoot($this->rootPath)->forDecision(
-                'human_authority',
-                $taskId->value,
-                $validity['next_action'],
-                is_array($subject) ? $subject : [],
-            ));
-            echo "Next:\n  " . $validity['next_action'] . "\n";
+            echo "\n" . WorkflowHumanDecisionTextRenderer::renderBrief($validity['human_decision'], !$details);
+            if ($details) {
+                $subject = $validity['human_decision']['subject'] ?? null;
+                echo "\n" . (new WorkflowHumanDecisionTextRenderer($this->rootPath))->renderCard(WorkflowDecisionCardFactory::forRoot($this->rootPath)->forDecision(
+                    'human_authority',
+                    $taskId->value,
+                    $validity['next_action'],
+                    is_array($subject) ? $subject : [],
+                ));
+                echo "Next:\n  " . $validity['next_action'] . "\n";
+            }
 
             return 0;
         }
@@ -365,11 +377,20 @@ final readonly class WorkflowPlanCommand
 
             return 1;
         }
-        echo (new WorkflowHumanDecisionTextRenderer($this->rootPath))->renderContractApproval($presentation);
+        $decision = $projector->project($taskId->value, $nextAction, $decisionKind);
+        if ($decision !== null) {
+            echo "\n" . WorkflowHumanDecisionTextRenderer::renderBrief($decision, !$details);
+        }
+        if ($details || $decision === null) {
+            echo "\n" . (new WorkflowHumanDecisionTextRenderer($this->rootPath))->renderContractApproval($presentation);
+        }
         if ($learningPrecedents !== null) {
             echo $learningPrecedentProjector->renderText($learningPrecedents);
         }
-        echo "Next:\n  " . $nextAction . "\n";
+        // The brief ends with its own Next line and the commands follow it: the action is not printed twice.
+        if ($details || $decision === null) {
+            echo "Next:\n  " . $nextAction . "\n";
+        }
 
         return 0;
     }
@@ -471,6 +492,58 @@ final readonly class WorkflowPlanCommand
     }
 
     /**
+     * The committed delegated policy lets the acting agent approve this first revision under its own name: the plan
+     * hands over the same agent command `enter` returns, and no human decision is projected.
+     *
+     * @param list<string> $warnings
+     * @param list<string> $planNotes
+     */
+    private function renderDelegatedApproval(string $taskId, TaskContract $contract, string $action, array $warnings, array $planNotes, string $format): int
+    {
+        $learningPrecedentProjector = new WorkflowLearningPrecedentProjector($this->rootPath);
+        $learningPrecedents = $learningPrecedentProjector->project($taskId);
+        $nextAction = ContractApprovalPolicy::command($taskId, (string) $contract->revision);
+        if ($format === 'json') {
+            echo json_encode([
+                'schema_version' => '1.0',
+                'command' => 'workflow plan',
+                'task_id' => $taskId,
+                'action' => $action,
+                'revision' => $contract->revision,
+                'path' => PathResolver::relativeTo($this->rootPath, $contract->path),
+                'goal' => $contract->goal,
+                'scope' => $contract->scope,
+                'validation' => $contract->validation,
+                ...($contract->preReviewValidation === [] ? [] : ['pre_review_validation' => $contract->preReviewValidation]),
+                'warnings' => $warnings,
+                ...($planNotes === [] ? [] : ['notes' => $planNotes]),
+                'delegated_approval' => ContractApprovalPolicy::AVAILABLE,
+                'next_action' => $nextAction,
+                'next_action_kind' => RunPolicyEvaluation::KIND_COMMAND_TEMPLATE,
+                ...($learningPrecedents === null ? [] : ['learning_precedents' => $learningPrecedents]),
+            ], JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE | JSON_THROW_ON_ERROR) . "\n";
+
+            return 0;
+        }
+        echo "[OK] workflow plan: candidate Contract {$action} for {$taskId} revision {$contract->revision}\n";
+        echo "[OK] workflow plan: durable source {$contract->path}\n";
+        foreach ($planNotes as $note) {
+            echo '[NOTE] workflow plan: ' . $note . "\n";
+        }
+        foreach ($warnings as $warning) {
+            echo '[WARN] workflow plan: ' . $warning . "\n";
+        }
+        echo '[INFO] workflow plan: contract.approval is "delegated" as committed at the Contract base and at HEAD;'
+            . " the acting agent approves this first revision under its own name (an agent approval, not a human approval)\n";
+        if ($learningPrecedents !== null) {
+            echo $learningPrecedentProjector->renderText($learningPrecedents);
+        }
+        echo "Next:\n  " . $nextAction . "\n";
+
+        return 0;
+    }
+
+    /**
      * A focused-test scope extension or a base refresh needs no approval decision: say plainly whose
      * earlier approval it carries and what changed, then route to enter.
      *
@@ -497,6 +570,7 @@ final readonly class WorkflowPlanCommand
                     'carried_from_revision' => $contract->approvalCarriedFromRevision,
                     'approved_by' => $contract->approvedBy,
                     'approved_at' => $contract->approvedAt,
+                    ...($contract->isDelegatedApproval() ? ['approval_policy' => TaskContract::APPROVAL_POLICY_DELEGATED] : []),
                     'scope_extension' => $extension,
                     'new_human_approval' => false,
                 ],
@@ -510,10 +584,11 @@ final readonly class WorkflowPlanCommand
         echo "[OK] workflow plan: Contract {$action} for {$taskId} revision {$contract->revision}\n";
         echo "[OK] workflow plan: durable source {$contract->path}\n";
         echo sprintf(
-            "[OK] workflow plan: approval carried from revision %d (approved by %s at %s); no new human approval was recorded\n",
+            "[OK] workflow plan: approval carried from revision %d (approved by %s at %s%s); no new human approval was recorded\n",
             $contract->approvalCarriedFromRevision ?? 0,
             $contract->approvedBy ?? 'unknown',
             $contract->approvedAt ?? 'unknown',
+            $contract->isDelegatedApproval() ? ', a delegated approval' : '',
         );
         if (($extension['kind'] ?? null) === TaskContract::SCOPE_EXTENSION_BASE_REFRESH) {
             echo '[OK] workflow plan: base refreshed by ' . ($extension['refreshed_by'] ?? '') . ' from ' . ($extension['from_base_commit'] ?? '')
@@ -584,6 +659,45 @@ final readonly class WorkflowPlanCommand
         }
 
         return $warnings;
+    }
+
+    /**
+     * Pre-review validation runs on an exported copy of the accepted candidate (tracked files only) whenever the shared
+     * checkout differs from the base outside the approved scope, so ignored files such as vendor/ are absent there. A
+     * consumer that scaffolds without committing meets this only at the first validation, after approval, and pays
+     * for it with a revised Contract. Saying so before approval uses the gateway's own predicate and blocks nothing.
+     *
+     * @return list<string>
+     */
+    private function sharedCheckoutExportWarnings(TaskContract $contract): array
+    {
+        if ($contract->validation === [] || $contract->scope === [] || $contract->baseCommit === null) {
+            return [];
+        }
+
+        try {
+            if ((new InitContractSettings($this->rootPath))->committedWorkspace($contract->baseCommit) !== InitContractSettings::WORKSPACE_SHARED) {
+                return [];
+            }
+            $root = realpath($this->rootPath);
+            $state = realpath((new ProjectLayout($this->rootPath))->stateRoot());
+            $statePath = is_string($root) && is_string($state) && str_starts_with($state, $root . DIRECTORY_SEPARATOR)
+                ? substr($state, strlen($root) + 1)
+                : null;
+            $differs = (new CandidateWorkspaceIdentity())->differsOutsideScope(
+                $this->rootPath,
+                $contract->baseCommit,
+                $statePath,
+                CandidateWorkspaceIdentity::normalizeScope($contract->scope),
+            );
+        } catch (RuntimeException $exception) {
+            // The check only informs the approval; the validation gateway reports the real failure if it recurs.
+            return ['could not check whether pre-review validation will run on an exported copy of tracked files only: ' . $exception->getMessage()];
+        }
+
+        return $differs
+            ? ['the checkout differs from base commit ' . $contract->baseCommit . ' outside the Contract scope, so pre-review validation will run on an exported copy of tracked files only, without ignored files such as vendor/; commit those changes and re-plan with --base-commit set to the new HEAD before approval, or declare the dependency preparation (for example composer install) as validation']
+            : [];
     }
 
     /** @param list<string> $args */
@@ -713,7 +827,7 @@ final readonly class WorkflowPlanCommand
 
     /**
      * @param list<string> $tokens
-     * @return array{by: string, files: list<string>, goal: string, scope: list<string>, scopeOnly: bool, coverageClaims: list<string>, nonGoals: list<string>, validation: list<string>, preReviewValidation: list<string>, noPreReviewValidation: bool, acceptanceCriteria: list<string>, acceptanceObservations: list<array{acceptance: string, validations: list<string>}>, tags: list<string>, surfaces: list<string>, clearSurfaces: bool, behaviorAnchors: list<string>, operatingPromptManifest: string|null, operatingPrompts: list<array{id: string, arguments: array<string, bool|int|string>}>, baseCommit: string|null, supersede: bool, replanRejected: int|null, format: string}
+     * @return array{by: string, files: list<string>, goal: string, scope: list<string>, scopeOnly: bool, coverageClaims: list<string>, nonGoals: list<string>, validation: list<string>, preReviewValidation: list<string>, noPreReviewValidation: bool, acceptanceCriteria: list<string>, acceptanceObservations: list<array{acceptance: string, validations: list<string>}>, tags: list<string>, surfaces: list<string>, clearSurfaces: bool, behaviorAnchors: list<string>, operatingPromptManifest: string|null, operatingPrompts: list<array{id: string, arguments: array<string, bool|int|string>}>, baseCommit: string|null, supersede: bool, replanRejected: int|null, format: string, details: bool}
      */
     private function parse(array $tokens): array
     {
@@ -740,6 +854,7 @@ final readonly class WorkflowPlanCommand
         $supersede = false;
         $replanRejected = null;
         $format = 'text';
+        $details = false;
 
         for ($i = 0, $count = count($tokens); $i < $count; ++$i) {
             $token = $tokens[$i];
@@ -775,6 +890,10 @@ final readonly class WorkflowPlanCommand
             }
             if ($token === '--json') {
                 $format = 'json';
+                continue;
+            }
+            if ($token === '--details') {
+                $details = true;
                 continue;
             }
             if ($token === '--format=json' || $token === '--format=text') {
@@ -944,6 +1063,7 @@ final readonly class WorkflowPlanCommand
             'supersede' => $supersede,
             'replanRejected' => $replanRejected,
             'format' => $format,
+            'details' => $details,
         ];
     }
 

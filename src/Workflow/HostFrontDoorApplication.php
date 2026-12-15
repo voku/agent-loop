@@ -98,7 +98,9 @@ final readonly class HostFrontDoorApplication
             $catalog = WorkflowPresentationLanguage::resolve($this->rootPath)->catalog();
             $htmlLanguage = $htmlPresentation['language'] ?? MessageCatalog::SOURCE_LANGUAGE;
             $htmlLanguageMatches = $htmlLanguage === $catalog->language;
-            $showDecisionPresentation = !($htmlDecisionAvailable && $htmlReady && $htmlLanguageMatches);
+            // --details asks for the full card in the CLI, whatever view agent-ui offers.
+            $showDecisionPresentation = !($htmlDecisionAvailable && $htmlReady && $htmlLanguageMatches)
+                || in_array('--details', $args, true);
             $exitCode = $this->runFrontDoor($command, $args, $showDecisionPresentation);
             if ($htmlDecisionAvailable) {
                 $this->printHtmlDecisionPresentation($htmlPresentation, $catalog, $htmlLanguage);
@@ -192,6 +194,20 @@ final readonly class HostFrontDoorApplication
                 'implementation_snapshot' => $review->implementationSnapshot,
                 'findings' => array_map(static fn ($finding): array => $finding->toArray(), $review->findings),
             ];
+            // What the reviewers recorded is Run history outside review_sha256; `lines` is the block to relay.
+            try {
+                $invocation = $payload['next_action_invocation'] ?? null;
+                $arguments = is_array($invocation) && is_array($invocation['arguments'] ?? null) ? array_values(array_filter($invocation['arguments'], is_string(...))) : null;
+                $payload['review_presentation']['summary'] = (new ReviewResultSummary($this->rootPath))->forFinish(
+                    $taskId,
+                    ReviewResultSummary::routed(is_string($nextActionKind) ? $nextActionKind : '', $arguments),
+                );
+            } catch (Throwable $exception) {
+                // Presentation never costs the payload of a finish that already ran; the failure is named, not
+                // shown as a review without reviewer results.
+                $payload['review_presentation']['summary'] = null;
+                $payload['review_presentation']['summary_error'] = $exception->getMessage();
+            }
         }
         if (
             is_string($taskId)
@@ -217,6 +233,7 @@ final readonly class HostFrontDoorApplication
             $controlPlane = $this->controlPlane->project($taskId);
             if ($controlPlane !== null) {
                 $payload['control_plane_presentation'] = $controlPlane;
+                $payload = self::withServedDecisionVisual($payload, $controlPlane);
             }
         }
 
@@ -272,6 +289,37 @@ final readonly class HostFrontDoorApplication
         }
 
         return true;
+    }
+
+    /**
+     * Adds the page agent-ui serves for a ready decision view. decision_visual.path is relative to the
+     * project root of the process that ran agent-loop, which a developer in another environment (a
+     * container, a WSL distribution seen from Windows) may not be able to open. The URL names the same
+     * archived document by its digest, so it shows exactly the view the path points at.
+     *
+     * @param array<string, mixed> $payload
+     * @param array<string, mixed> $controlPlane
+     * @return array<string, mixed>
+     */
+    private static function withServedDecisionVisual(array $payload, array $controlPlane): array
+    {
+        $visual = $payload['decision_visual'] ?? null;
+        $taskUrl = $controlPlane['url'] ?? null;
+        if (
+            !is_array($visual)
+            || ($visual['status'] ?? null) !== 'ready'
+            || ($visual['reference_status'] ?? null) !== 'archived'
+            || !is_string($visual['explanation_digest'] ?? null)
+            || ($controlPlane['status'] ?? null) !== 'ready'
+            || !is_string($taskUrl)
+        ) {
+            return $payload;
+        }
+
+        $visual['url'] = $taskUrl . '/explanation.html?digest=' . rawurlencode($visual['explanation_digest']);
+        $payload['decision_visual'] = $visual;
+
+        return $payload;
     }
 
     /** @param list<string> $args */
@@ -367,7 +415,7 @@ final readonly class HostFrontDoorApplication
             return;
         }
 
-        echo "\n" . $catalog->text('agent-ui is unavailable; the full decision overview is shown in the CLI.') . "\n";
+        echo "\n" . $catalog->text('agent-ui is unavailable; the decision is shown in the CLI.') . "\n";
         $this->printControlPlanePresentation($presentation, $catalog);
     }
 

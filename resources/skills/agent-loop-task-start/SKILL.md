@@ -7,7 +7,7 @@ metadata:
 
 # Agent Loop Task Start
 
-**Trigger Anchor:** Starting a task or defining durable Contract intent -> recover reversible bootstrap, route through `enter`, define durable scope and validation, obtain named human approval before mutating code.
+**Trigger Anchor:** Starting a task or defining durable Contract intent -> recover reversible bootstrap, route through `enter`, define durable scope and validation, obtain the Contract approval the lifecycle asks for before mutating code.
 
 ## Pre-Lifecycle Workspace Bootstrap
 
@@ -26,7 +26,7 @@ vendor/bin/agent-loop enter <task-id> --format=json
 
 For a new task, the kernel returns a `command_template` PLAN command. Fill missing Contract inputs from the request and repository evidence, execute without extra human confirmation, then call `enter` again and obey the structured `next_action_kind` / `next_action`.
 
-Approval records authority for the exact Contract revision; Run, Session and Recall preparation happens deterministically behind `enter`. Never fabricate an approval actor or self-approve. When you record a named human's explicit decision for them, keep their name in `--by` and pass `--recorded-by <your agent name>`; both are self-asserted attribution, not authenticated identity.
+Approval records authority for the exact Contract revision; Run, Session and Recall preparation happens deterministically behind `enter`. Never fabricate an approval actor. Approve a Contract yourself only when the lifecycle returns `workflow approve ... --delegated` as a `command_template`; use your own agent name in `--by`, never a person's, and never add `--delegated` to a `decision_required` approval. After a delegated approval, do not select another profile or reviewers unless the developer asked. When you record a named human's explicit decision for them, keep their name in `--by` and pass `--recorded-by <your agent name>`; both are self-asserted attribution, not authenticated identity.
 
 ## Contract Intent & Scope
 
@@ -131,5 +131,5 @@ Return to:
 ```bash
 vendor/bin/agent-loop enter <task-id> --format=json
 ```
-For `decision_required`, follow the decision presentation guidance in `agent-loop-workflow`. When `decision_visual.status` is `ready`, include the accessible `decision_visual.path` link with the question and choices. Fall back to the inline card if the host cannot share the file.
+For `decision_required`, follow the decision presentation guidance in `agent-loop-workflow`. When `decision_visual.status` is `ready`, include the accessible `decision_visual.path` link with the question and choices. Relay the brief alone if the host cannot share the file.
 Obey the canonical next step from `next_action`. Lower-level tools (`map`, `session`, `recall`) are diagnostics/recovery tools, not mandatory startup choreography.

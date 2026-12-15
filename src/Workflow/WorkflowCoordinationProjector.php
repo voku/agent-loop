@@ -72,29 +72,54 @@ final readonly class WorkflowCoordinationProjector
         $runTasks = $this->read('runs', $unreadable, fn (): array => (new GovernedRunStore($this->rootPath))->taskIds());
         /** @var array<string, list<Session>> $sessionsByTask */
         $sessionsByTask = [];
-        // readable() plus unreadable(): one broken Session must not hide the others or the tasks they name.
+        // One broken Session, or one of a schema version this agent-session does not read, must not hide the others
+        // or the tasks they name (#1689).
         $sessionReader = static function () use ($layout, &$unreadable): array {
-            $store = new SessionStore();
-            foreach ($store->unreadable($layout->sessionsRoot()) as $broken) {
+            $listing = (new SessionStore())->listing($layout->sessionsRoot());
+            foreach ($listing->unreadable as $broken) {
                 $unreadable[] = ['source' => 'sessions', 'error' => self::text($broken->id . ': ' . $broken->reason)];
             }
+            foreach ($listing->unsupported as $unsupported) {
+                $unreadable[] = ['source' => 'sessions', 'error' => self::text($unsupported->declaredVersion === null
+                    ? $unsupported->id . ': declares no schema version this agent-session reads'
+                    : sprintf('%s: schema version %s is not one this agent-session reads', $unsupported->id, $unsupported->declaredVersion))];
+            }
 
-            return $store->readable($layout->sessionsRoot());
+            return $listing->sessions;
         };
         foreach ($this->read('sessions', $unreadable, $sessionReader) as $session) {
             $sessionsByTask[$session->taskId][] = $session;
         }
         /** @var array<string, Card> $cards */
         $cards = [];
+        /** @var array<string, string> $cardBoards the board key of each card in $cards */
+        $cardBoards = [];
+        /** @var array<string, string> $failedCardIds card id => why its file did not parse */
+        $failedCardIds = [];
         // A plain closure: an arrow function would capture $unreadable by value and drop the card failures.
-        $boardReader = function () use ($board, &$unreadable): array {
-            return $this->boardCards($board->boardRoot(), $unreadable);
+        $boardReader = function () use ($board, &$unreadable, &$failedCardIds): array {
+            return $this->boardCards($board->boardRoot(), $unreadable, $failedCardIds);
         };
-        foreach ($this->read('board', $unreadable, $boardReader) as $card) {
-            $cards[$card->id->toString()] = $card;
+        foreach ($this->read('board', $unreadable, $boardReader) as [$boardKey, $card]) {
+            $cardId = $card->id->toString();
+            if (isset($cardBoards[$cardId])) {
+                // Two boards hold the same id: the last board is shown, and the collision is reported, not hidden (#1689).
+                $unreadable[] = ['source' => 'board', 'error' => self::text(sprintf(
+                    'Card id %s exists on boards %s and %s; the task shows the card from %s.',
+                    $cardId,
+                    $cardBoards[$cardId],
+                    $boardKey,
+                    $boardKey,
+                ))];
+            }
+            $cards[$cardId] = $card;
+            $cardBoards[$cardId] = $boardKey;
         }
 
-        $taskIds = array_values(array_unique([...$contractTasks, ...$runTasks, ...array_keys($sessionsByTask), ...array_keys($cards)]));
+        // A card file that failed to parse still names a task: it is listed as unknown, not dropped (#1689).
+        $taskIds = array_values(array_unique([...$contractTasks, ...$runTasks, ...array_keys($sessionsByTask), ...array_keys($cards), ...array_keys($failedCardIds)]));
+        // Only a task that no other owner source knows is unknown for its card alone; one with a Contract or Run keeps its own state.
+        $cardOnlyFailures = array_diff_key($failedCardIds, array_flip([...$contractTasks, ...$runTasks]), $sessionsByTask, $cards);
         $taskIds = array_map('strval', $taskIds);
         sort($taskIds, SORT_STRING);
 
@@ -124,6 +149,11 @@ final readonly class WorkflowCoordinationProjector
                 $groups[self::UNKNOWN][] = self::encodable($entry);
                 continue;
             }
+            if (isset($cardOnlyFailures[$taskId])) {
+                $entry['error'] = self::text('The card of this task could not be read: ' . $cardOnlyFailures[$taskId]);
+                $groups[self::UNKNOWN][] = self::encodable($entry);
+                continue;
+            }
 
             $policy = (new RunPolicyEvaluator())->evaluateManifest($manifest);
             $group = self::group($policy);
@@ -138,7 +168,7 @@ final readonly class WorkflowCoordinationProjector
             $entry['disagreements'] = $manifest->disagreements;
             if ($group === self::HUMAN_DECISION) {
                 try {
-                    // The owner's whole decision, subject and card included: present it before asking, never a summary.
+                    // The owner's whole decision: subject, card and the brief a host relays before asking, never a summary of its own.
                     $entry['human_decision'] = $decisions->projectManifest($manifest);
                 } catch (Throwable $exception) {
                     // A decision that cannot be presented exactly is unknown, never a guessed subject.
@@ -157,7 +187,7 @@ final readonly class WorkflowCoordinationProjector
             'observed_at' => $now->format(DateTimeInterface::ATOM),
             'host_runtime' => 'unknown',
             'workspace_attribution' => 'unknown',
-            'note' => 'Advisory coordination view; it grants no authority. Before asking a human, present every field of a task\'s human_decision.card. Whether an agent is running, and in which checkout, is not observable from owner state. A live claim or an open Session is not proof of a running agent, and an expired claim is not proof that it stopped.',
+            'note' => 'Advisory coordination view; it grants no authority. Before asking a human, relay the lines of that task\'s human_decision.brief unchanged; this view carries it, and no other field of this list is enough to ask from. Whether an agent is running, and in which checkout, is not observable from owner state. A live claim or an open Session is not proof of a running agent, and an expired claim is not proof that it stopped.',
             'counts' => array_map('count', $groups),
             'groups' => $groups,
             'unreadable_sources' => $unreadable,
@@ -264,10 +294,12 @@ final readonly class WorkflowCoordinationProjector
     }
 
     /**
+     * @SuppressWarnings("PHPMD.StaticAccess")
      * @param list<array{source: string, error: string}> $unreadable
-     * @return list<Card>
+     * @param array<string, string> $failedCardIds card id => failure message
+     * @return list<array{0: string, 1: Card}> each card with the key of its board
      */
-    private function boardCards(string $boardRoot, array &$unreadable): array
+    private function boardCards(string $boardRoot, array &$unreadable, array &$failedCardIds): array
     {
         $resolver = new BoardContextResolver();
         if ($resolver->resolveOptionalWithProvenance($boardRoot) === null) {
@@ -285,8 +317,16 @@ final readonly class WorkflowCoordinationProjector
             }
             foreach ($result->failures as $failure) {
                 $unreadable[] = ['source' => $source, 'error' => self::text($failure->file . ': ' . $failure->message)];
+                // agent-kanban names the card of a file it cannot parse when the file name is a card id; one it cannot
+                // name, or a card id that is no task id, names no task.
+                $failedId = $failure->cardId;
+                if ($failedId !== null && WorkflowTaskId::isValid($failedId)) {
+                    $failedCardIds[$failedId] = self::text($failure->message);
+                }
             }
-            array_push($cards, ...$result->cards->all());
+            foreach ($result->cards->all() as $card) {
+                $cards[] = [(string) $boardKey, $card];
+            }
         }
 
         return $cards;
@@ -298,18 +338,9 @@ final readonly class WorkflowCoordinationProjector
      */
     private function contractTaskIds(string $root, array &$unreadable): array
     {
-        if (!file_exists($root) && !is_link($root)) {
-            return [];
-        }
-        $entries = is_dir($root) && !is_link($root) ? scandir($root) : false;
-        if ($entries === false) {
-            throw new RuntimeException('Cannot read the Contract directory ' . $root . '.');
-        }
+        $entries = (new ContractDirectoryScan())->directoryNames($root, 'Cannot read the Contract directory ' . $root . '.');
         $taskIds = [];
         foreach ($entries as $entry) {
-            if ($entry === '.' || $entry === '..' || str_starts_with($entry, '.') || !is_dir($root . '/' . $entry)) {
-                continue;
-            }
             if (!mb_check_encoding($entry, 'UTF-8')) {
                 // Such a name is no task id and cannot be shown as JSON; list it escaped instead of failing the view.
                 $unreadable[] = ['source' => 'contracts', 'error' => 'Contract directory name is not valid UTF-8: ' . self::text($entry)];

@@ -15,6 +15,34 @@ Do not hardcode `.agent-loop/` anywhere. It is the default, not the contract.
 
 ---
 
+## Delegated Contract approval is opt-in (`contract.approval`)
+
+Nothing changes unless a project commits `"contract": {"approval": "delegated"}`
+in `.agent-loop/init.json`. The default is `human`, and the setup wizard
+recommends `human`.
+
+Under `delegated`, `enter` and `workflow plan` return a task's first approval as
+a `command_template`, not as `decision_required`:
+`agent-loop workflow approve <task> --revision <n> --delegated --by <actor>`.
+`enter` then exits 1 (agent work), not 2. A host that waits for a human on every
+first approval sees no human step; it should follow `next_action_kind` as
+before.
+
+The record adds `approval_policy: "delegated"`; `schema_version` stays `1.0`.
+A record without the key was recorded without the delegated policy: a named,
+self-asserted approval, as before. An older agent-loop
+reads such a record but drops the key when it archives the revision, so do not
+mix versions on one project while delegated approvals exist.
+
+`run.json` `carried_revisions[].approval`, the manifest `run_continuation`
+approval and the `governed_run_supersession` record gain the same key. Readers
+that compare these approval tuples must include it.
+
+One message changed: a Run continuation refusal now says "the Run works under
+the approval of revision N" instead of "the human approval of revision N".
+
+---
+
 ## A pending human decision exits 2 from `enter` and `finish` (#1482)
 
 `enter` and `finish` now share one exit code, in JSON and text:

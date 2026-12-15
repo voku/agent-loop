@@ -244,7 +244,8 @@ final readonly class WorkflowContextCommand
             $budget->add(
                 'contract',
                 'Contract: revision ' . $contract['revision'] . ', '
-                . ($contract['approval']['by'] === null ? 'not approved' : 'approved by ' . $contract['approval']['by']),
+                . ($contract['approval']['by'] === null ? 'not approved' : 'approved by ' . $contract['approval']['by']
+                    . (($contract['approval']['policy'] ?? null) === TaskContract::APPROVAL_POLICY_DELEGATED ? ' (delegated approval, not a human approval)' : '')),
             );
             $budget->section('Goal');
             $budget->add('contract', '  ' . $contract['goal']);
@@ -381,7 +382,7 @@ final readonly class WorkflowContextCommand
             'unattended' => 'skip',
             'choices' => [
                 ['id' => 'collaborative', 'effect' => 'Discuss meaningful implementation choices; routine work needs no confirmation.', 'command' => $command . 'collaborative'],
-                ['id' => 'autonomous', 'effect' => 'Continue authorized work, review and in-scope repair without extra questions. Approvals stay yours.', 'command' => $command . 'autonomous'],
+                ['id' => 'autonomous', 'effect' => 'Continue authorized work, review and in-scope repair without extra questions. This choice changes no approval.', 'command' => $command . 'autonomous'],
             ],
         ];
     }

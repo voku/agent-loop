@@ -185,7 +185,7 @@ final class ContractValidationGuidanceTest extends TestCase
         self::assertSame(['composer ci'], $subject['checks']);
         self::assertSame('declared_check_missing', $subject['findings'][0]['code']);
 
-        $text = $this->planText(['GUIDE-2', '--by', 'planner', '--file', 'src/Foo.php', '--goal', 'g', '--validation', 'true', '--base-commit', $base]);
+        $text = $this->planText(['GUIDE-2', '--by', 'planner', '--file', 'src/Foo.php', '--goal', 'g', '--validation', 'true', '--base-commit', $base, '--details']);
         self::assertStringContainsString('[WARN] workflow plan: validation omits the project check declared in contract.validation.checks: composer ci', $text);
         self::assertStringContainsString('Validation guidance (contract.validation committed at the Contract base commit; advisory, grants nothing):', $text);
         self::assertStringContainsString('  - The Contract omits the project check: composer ci', $text);
@@ -215,7 +215,7 @@ final class ContractValidationGuidanceTest extends TestCase
     {
         $base = $this->commit('{"prompting": {"language": "de"}, "contract": {"validation": {"checks": ["composer ci"]}}}');
 
-        $text = $this->planText(['GUIDE-5', '--by', 'planner', '--file', 'src/Foo.php', '--goal', 'g', '--validation', 'true', '--base-commit', $base]);
+        $text = $this->planText(['GUIDE-5', '--by', 'planner', '--file', 'src/Foo.php', '--goal', 'g', '--validation', 'true', '--base-commit', $base, '--details']);
 
         self::assertStringContainsString('Validierungsvorgaben (contract.validation im Basis-Commit des Contracts; nur Hinweise, keine Freigabe):', $text);
         self::assertStringContainsString('  - Der Contract lässt den Projekt-Check aus: composer ci', $text);
@@ -225,7 +225,7 @@ final class ContractValidationGuidanceTest extends TestCase
     {
         $base = $this->commit('{}');
 
-        $text = $this->planText(['GUIDE-3', '--by', 'planner', '--file', 'src/Foo.php', '--goal', 'g', '--validation', 'true', '--base-commit', $base]);
+        $text = $this->planText(['GUIDE-3', '--by', 'planner', '--file', 'src/Foo.php', '--goal', 'g', '--validation', 'true', '--base-commit', $base, '--details']);
 
         self::assertStringNotContainsString('Validation guidance', $text);
     }

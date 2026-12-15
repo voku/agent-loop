@@ -8,6 +8,8 @@ use PHPUnit\Framework\TestCase;
 use RecursiveDirectoryIterator;
 use RecursiveIteratorIterator;
 use voku\AgentLoop\Workflow\TaskContractStore;
+use voku\AgentLoop\Workflow\WorkflowHistoryCommand;
+use voku\AgentLoop\Workflow\WorkflowInteractionCommand;
 use voku\AgentLoop\Workflow\WorkflowReportCommand;
 use voku\AgentSession\SessionStore;
 use voku\AgentSession\ValidationEvidenceStore;
@@ -18,14 +20,24 @@ final class WorkflowReportCommandTest extends TestCase
     private string $root;
     private string $sessionPath;
 
+    /** @var array<string, string|false> */
+    private array $environment = [];
+
     protected function setUp(): void
     {
+        foreach (['AGENT_LOOP_INTERACTION_DIR', 'AGENT_LOOP_HOST_SESSION_ID'] as $name) {
+            $this->environment[$name] = getenv($name);
+            putenv($name);
+        }
         $this->root = sys_get_temp_dir() . '/agent-loop-report-' . bin2hex(random_bytes(6));
         mkdir($this->root, 0o775, true);
     }
 
     protected function tearDown(): void
     {
+        foreach ($this->environment as $name => $value) {
+            putenv($value === false ? $name : $name . '=' . $value);
+        }
         $this->removeDirectory($this->root);
     }
 
@@ -211,6 +223,68 @@ final class WorkflowReportCommandTest extends TestCase
         self::assertStringContainsString('&lt;img src=x&gt;', $report['output']);
     }
 
+    public function testReportAndHistoryFollowTheSessionLanguageInHtmlAndText(): void
+    {
+        $this->writeApprovedContract();
+        $this->writeValidation(1, 'vendor/bin/phpunit tests/FooTest.php', ValidationStatus::PASSED, 0);
+        putenv('AGENT_LOOP_INTERACTION_DIR=' . $this->root . '/interaction');
+        putenv('AGENT_LOOP_HOST_SESSION_ID=sess-de');
+        ob_start();
+        (new WorkflowInteractionCommand())->run(['sess-de', 'collaborative']);
+        (new WorkflowInteractionCommand())->run(['sess-de', '--language=de-DE']);
+        ob_end_clean();
+
+        $report = $this->runReport(['ABC-123', '--format', 'html'])['output'];
+        self::assertStringContainsString('<html lang="de">', $report);
+        foreach (['<title>Run-Bericht · ABC-123</title>', '<h2>Contract und Run</h2>', 'Prozessbeobachtungen', 'Token-Verbrauch und Kosten sind unbekannt', 'Lokale Momentaufnahme'] as $german) {
+            self::assertStringContainsString($german, $report);
+        }
+        // Owner tokens and the Contract's own text stay as recorded.
+        self::assertStringContainsString('Keep the task scope reviewable.', $report);
+        self::assertStringContainsString('r1 · approved', $report);
+        self::assertStringNotContainsString('Process observations', $report);
+
+        $html = $this->runHistory(['ABC-123', '--format', 'html']);
+        self::assertStringContainsString('<html lang="de">', $html);
+        self::assertStringContainsString('<h1>Entscheidungsverlauf · ABC-123</h1>', $html);
+        self::assertStringContainsString('Nur historische Belege.', $html);
+        self::assertStringContainsString('<small>Akteur</small> lars', $html);
+        self::assertStringNotContainsString('<small>Actor</small>', $html);
+
+        // The text output a person reads in a terminal follows the same language; recorded values stay as recorded.
+        $text = $this->runHistory(['ABC-123']);
+        self::assertStringStartsWith('Entscheidungsverlauf · ABC-123', $text);
+        self::assertStringContainsString('Nur historische Belege.', $text);
+        self::assertStringContainsString('+ r1 · approved · Keep the task scope reviewable.', $text);
+        self::assertStringContainsString('| Akteur: lars', $text);
+        self::assertStringNotContainsString('| Actor:', $text);
+
+        $this->write('.agent-loop/risks/ABC-123.accepted-risk.md', "# Accepted risk\n");
+        $report = $this->runReport(['ABC-123', '--changed-file', 'src/Foo.php', '--changed-file', 'docs/Outside.md']);
+        self::assertSame(0, $report['exit']);
+        foreach ([
+            "Workflow-Bericht: ABC-123\n\nRun: fehlt\n",
+            'Contract: approved, Revision 1 (freigegeben von lars)',
+            'Verhaltensanker: request -> FooService -> persisted state',
+            'Contract-Scope: src/Foo.php',
+            'Geänderte Dateien außerhalb des Contract-Scope: docs/Outside.md',
+            "Validierungsbelege:\n  - [passed] vendor/bin/phpunit tests/FooTest.php über session (Exit 0, ausgeführt ",
+            'Verifikationsbeleg: missing',
+            'Recall: missing, Outcome-Entwurf fehlt, 0 protokollierte(s) Outcome(s)',
+            'Review: fehlt',
+            'Akzeptiertes Risiko: festgehalten unter .agent-loop/risks/ABC-123.accepted-risk.md',
+        ] as $german) {
+            self::assertStringContainsString($german, $report['output']);
+        }
+        self::assertMatchesRegularExpression('/^Learning: \S+, 0 Finding\(s\), 0 Proposal\(s\), 0 Outcome\(s\), Run-Entscheidung fehlt$/m', $report['output']);
+        self::assertStringNotContainsString('Workflow report', $report['output']);
+
+        // JSON stays the same in every language.
+        $json = $this->runReport(['ABC-123', '--format', 'json'])['output'];
+        putenv('AGENT_LOOP_HOST_SESSION_ID');
+        self::assertSame($json, $this->runReport(['ABC-123', '--format', 'json'])['output']);
+    }
+
     public function testInvalidInputDoesNotWriteArtifacts(): void
     {
         $before = $this->files();
@@ -232,6 +306,17 @@ final class WorkflowReportCommandTest extends TestCase
         $output = (string) ob_get_clean();
 
         return ['exit' => $exit, 'output' => $output];
+    }
+
+    /** @param list<string> $args */
+    private function runHistory(array $args): string
+    {
+        ob_start();
+        $exit = (new WorkflowHistoryCommand($this->root))->run($args);
+        $output = (string) ob_get_clean();
+        self::assertSame(0, $exit, $output);
+
+        return $output;
     }
 
     private function writeApprovedContract(): void

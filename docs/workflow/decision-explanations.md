@@ -14,7 +14,7 @@ agent-loop workflow explain TASK-1 --card --format text
 agent-loop workflow explain TASK-1 --card --format json
 ```
 
-Text decisions show a choice tree and the offline command. Plain text entry creates no page. Add `--visual` to text entry to print a local HTML link when a decision is required. If a page cannot be generated, follow the normal CLI decision. Use `--card` directly to inspect a pending card without running entry again. It requires a pending card, and cannot be combined with `--template`, `--from` or `--save`.
+Text decisions show the decision brief and each choice's command; `--details` adds the full card with its choice tree. Plain text entry creates no page. Add `--visual` to text entry to print a local HTML link when a decision is required. If a page cannot be generated, follow the normal CLI decision. Use `--card` directly to inspect a pending card without running entry again. It requires a pending card, and cannot be combined with `--template`, `--from` or `--save`.
 
 The snapshot uses the current goal, scope, planned checks, evidence status and unknowns. It needs no model, server, Node or agent-ui. The page and content-addressed explanation stay under the local workflow state. It preserves any saved agent explanation. Check the current decision before acting on an old page. File links are local to the machine that created them. Review sensitive task data before sharing. The doctor checks the effective presentation settings and offline assets without generating a file.
 
@@ -46,11 +46,11 @@ To generate a view at each pending decision, merge the following into the existi
 
 With this setting, the ordinary `enter TASK-1 --format=json` and `finish TASK-1 --format=json` responses include `decision_visual.path` when a card can be rendered. To request just one page under any policy use `enter TASK-1 --format=json --visual`. No browser opens automatically.
 
-- `ready` provides the local path, source (`saved` or `card`), subject and explanation digests and archive status. The host should link the path alongside the question and use the choices from the same response. A matching saved explanation wins over an automatic snapshot. Identical page content reuses the same path.
+- `ready` provides the local path, source (`saved` or `card`), subject and explanation digests and archive status. The path is relative to the project root agent-loop ran in; a host resolves it against the developer's own checkout (on WSL, convert it with `wslpath -w` so it opens from Windows). When agent-ui is reachable (`control_plane_presentation.status` is `ready`) and the page was archived, `url` names the same page served by agent-ui (`/task/<id>/explanation.html?digest=<explanation_digest>`); it also opens from a container or from Windows. The host should link the URL, or else the path, alongside the question and use the choices from the same response. A matching saved explanation wins over an automatic snapshot. Identical page content reuses the same path.
 - `not_generated` describes the interactive and unattended behavior and gives the explicit card command. With `ask` or `never` the host handoff alone writes no page.
-- `unavailable` means the host should use the inline card. This includes a page whose bytes have changed on disk. A visual failure never authorizes or blocks work.
+- `unavailable` means the host relays the brief without a link. This includes a page whose bytes have changed on disk. A visual failure never authorizes or blocks work.
 
-No decision means no visual handoff. A page may contain commands and private project details. Keep it local, and use the inline card when the developer cannot open the file. Refresh the installed skills for each host (`--agent=codex` or `--agent=claude`) before starting a new session.
+No decision means no visual handoff. A page may contain commands and private project details. Keep it local, and relay the brief without a link when the developer cannot open the file. Refresh the installed skills for each host (`--agent=codex` or `--agent=claude`) before starting a new session.
 
 ## Steps
 

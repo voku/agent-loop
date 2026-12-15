@@ -161,6 +161,71 @@ final class HostLifecycleGuidanceAuthorityTest extends TestCase
         }
     }
 
+    /**
+     * The owner writes the short form of a decision once (`human_decision.brief`) and the host relays it.
+     * Guidance that tells the host to lay the card out again, field by field, is the retelling this replaced.
+     */
+    public function testDecisionGuidanceRelaysTheOwnerBriefInsteadOfRetellingTheCard(): void
+    {
+        $root = dirname(__DIR__);
+        $workflow = file_get_contents($root . '/resources/skills/agent-loop-workflow/SKILL.md');
+
+        self::assertIsString($workflow);
+        self::assertStringContainsString('print `human_decision.brief.lines` unchanged in one fenced text block and write no card of your own', $workflow);
+        self::assertStringContainsString('`developer-communication` shapes only your own lines; it never shortens the brief.', $workflow);
+        self::assertStringContainsString("- Advice: one line starting `My advice (not agent-loop's):` with the choice verified evidence favors and that evidence, or `none` with the unresolved fact or risk.", $workflow);
+        self::assertStringContainsString("Run the chosen choice's command from the result you showed, never from a newer one. When the owner refuses, or a newer result shows other brief lines or choice commands, present the current decision instead.", $workflow);
+        self::assertStringContainsString('Record under your own actor name; use the developer\'s only for a step they explicitly decided in this conversation.', $workflow);
+        self::assertStringContainsString('An acknowledgement waives nothing and approves nothing.', $workflow);
+
+        // What a host must read at every decision stays short: the parts about the brief, the host's own lines,
+        // the answer and the review acknowledgement together stay within 450 words.
+        $words = 0;
+        foreach ([
+            ['**Relay the brief.**', '**Show the decision visual'],
+            ['**Your lines come after the block', '**On the answer.**'],
+            ['**On the answer.**', '**Optional decision explanation.**'],
+            ['**Review acknowledgement and Learning disposition', '## Prompt Controls'],
+        ] as [$from, $to]) {
+            $start = strpos($workflow, $from);
+            self::assertIsInt($start, $from);
+            $end = strpos($workflow, $to, $start);
+            self::assertIsInt($end, $to);
+            $part = preg_split('/\s+/', trim(substr($workflow, $start, $end - $start)));
+            self::assertIsArray($part);
+            $words += count($part);
+        }
+        self::assertLessThanOrEqual(450, $words);
+
+        foreach ([
+            'resources/instructions/project-instructions.md',
+            'resources/skills/agent-loop-workflow/SKILL.md',
+            'resources/skills/agent-loop-discipline/SKILL.md',
+            'resources/skills/agent-loop-review-close/SKILL.md',
+            'resources/skills/agent-loop-task-start/SKILL.md',
+            'docs/workflow/humans.md',
+            'docs/workflow/lifecycle.md',
+            'docs/workflow/decision-explanations.md',
+            'docs/quick-start.md',
+            'docs/architecture/first-party-capability-matrix.md',
+        ] as $path) {
+            $contents = file_get_contents($root . '/' . $path);
+            self::assertIsString($contents);
+            foreach ([
+                'complete as details',
+                'complete, as details',
+                'every card field',
+                'every field of that card',
+                'Decision first, by default',
+                'When you must compose the card yourself',
+                'never let it shorten',
+                'inline card',
+            ] as $retiredRule) {
+                self::assertStringNotContainsString($retiredRule, $contents, $path . ' must not tell a host to retell the card');
+            }
+        }
+    }
+
     public function testTaskStartDoesNotClaimApprovalCreatesPreparedWorkingState(): void
     {
         $path = dirname(__DIR__) . '/resources/skills/agent-loop-task-start/SKILL.md';
@@ -192,7 +257,9 @@ final class HostLifecycleGuidanceAuthorityTest extends TestCase
         self::assertIsString($contents);
 
         self::assertStringContainsString('Approval is an authority boundary.', $contents);
-        self::assertStringContainsString('That approval is the ordinary human task-authority gate.', $contents);
+        // A named human by default; the agent under a committed `contract.approval: delegated`.
+        self::assertMatchesRegularExpression('/That approval is the ordinary\s+task-authority gate\./', $contents);
+        self::assertMatchesRegularExpression('/`contract\.approval: delegated`\s+lets\s+the acting agent approve a task\'s first revision under its own name/', $contents);
         self::assertMatchesRegularExpression(
             '/Approval itself does \*\*not\*\*\s+allocate the governed Run, Session or Recall output\./',
             $contents,

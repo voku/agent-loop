@@ -6,6 +6,7 @@ namespace voku\AgentLoop\Init;
 
 use Closure;
 use InvalidArgumentException;
+use voku\AgentLoop\Presentation\MessageCatalog;
 
 /**
  * One question at a time in a terminal, driven by the wizard's own step protocol.
@@ -14,6 +15,10 @@ use InvalidArgumentException;
  * reads one line and turns it into an answer action. Prompts go to the error stream so the
  * final JSON on standard output stays machine-readable. When input ends before the last
  * question the run fails instead of waiting, so a pipe or CI job never hangs.
+ *
+ * The person reads the questions in the catalog's language: their prompts, effects, labels
+ * and hints, and why an answer was refused. Answer tokens, values, sources and every JSON the
+ * wizard prints stay English.
  */
 final readonly class InitWizardInteractive
 {
@@ -22,7 +27,7 @@ final readonly class InitWizardInteractive
      *                                     called only when a question is waiting for it
      * @param Closure(string): void $output where prompts go
      */
-    public function __construct(private InitWizardCommand $wizard, private Closure $readLine, private Closure $output)
+    public function __construct(private InitWizardCommand $wizard, private Closure $readLine, private Closure $output, private MessageCatalog $catalog)
     {
     }
 
@@ -58,7 +63,7 @@ final readonly class InitWizardInteractive
             ($this->output)($this->render($question, $step['progress']));
             $answer = $this->ask($question, $answers);
             if ($answer === null) {
-                ($this->output)("[FAIL] setup wizard: input ended before the wizard finished; nothing was changed.\n");
+                ($this->output)('[FAIL] setup wizard: ' . $this->t('input ended before the wizard finished; nothing was changed.') . "\n");
 
                 return 1;
             }
@@ -83,7 +88,7 @@ final readonly class InitWizardInteractive
 
                 return $answer;
             } catch (InvalidArgumentException $exception) {
-                ($this->output)('  ' . $exception->getMessage() . "\n> ");
+                ($this->output)('  ' . $this->rejection($exception) . "\n> ");
             }
         }
 
@@ -126,39 +131,79 @@ final readonly class InitWizardInteractive
      */
     private function render(array $question, array $progress): string
     {
-        $text = sprintf("\n[%d/%d] %s\n  %s\n", $progress['position'], $progress['total'], $question['id'], $question['prompt']);
-        $text .= sprintf("  current:     %s (%s)\n", self::value($question['current'], $question['kind'] === 'contract_paths'), $question['current_source']);
+        $text = sprintf("\n[%d/%d] %s\n  %s\n", $progress['position'], $progress['total'], $question['id'], $this->prompt($question['prompt']));
+        // Each label carries its padding, so a translation can keep the values in one column.
+        $text .= sprintf("  %s%s (%s)\n", $this->t('current:     '), $this->value($question['current'], $question['kind'] === 'contract_paths'), $question['current_source']);
         if (array_key_exists('committed', $question)) {
-            $text .= sprintf("  committed:   %s (%s)\n", self::value($question['committed']), (string) $question['committed_source']);
+            $text .= sprintf("  %s%s (%s)\n", $this->t('committed:   '), $this->value($question['committed']), (string) $question['committed_source']);
         }
         // A required question with an empty default offers no recommendation; printing "(none)" would suggest one (#1531).
         if (in_array('recommended', array_column($question['actions'], 'action'), true)) {
-            $text .= sprintf("  recommended: %s (%s)\n", self::value($question['default'], $question['kind'] === 'contract_paths'), $question['default_source']);
+            $text .= sprintf("  %s%s (%s)\n", $this->t('recommended: '), $this->value($question['default'], $question['kind'] === 'contract_paths'), $question['default_source']);
         }
         if (isset($question['diagnostic'])) {
-            $text .= '  invalid:     ' . $question['diagnostic'] . "\n";
+            $text .= '  ' . $this->t('invalid:     ') . $question['diagnostic'] . "\n";
         }
         if (isset($question['preset_review_stages'])) {
             foreach ($question['preset_review_stages'] as $profile => $stages) {
-                $text .= sprintf("  preset %s review stages: %s\n", $profile, implode(', ', $stages));
+                $text .= '  ' . sprintf($this->t('preset %s review stages:'), $profile) . ' ' . implode(', ', $stages) . "\n";
             }
         }
         if (isset($question['option_details'])) {
-            $text .= "  options:\n";
+            $text .= '  ' . rtrim($this->t('options:     ')) . "\n";
             foreach ($question['option_details'] as $id => $detail) {
                 // The first sentence of the catalog focus: enough to tell the lenses apart. A sentence ends at a period
                 // followed by whitespace, so a version number does not cut it short, nor does an abbreviation like `e.g.`.
-                $text .= sprintf("    %s%s: %s\n", $id, $detail['requirable'] ? '' : ' (advisory, never required)', self::firstSentence($detail['focus']));
+                $text .= sprintf("    %s%s: %s\n", $id, $detail['requirable'] ? '' : ' ' . $this->t('(advisory, never required)'), self::firstSentence($detail['focus']));
             }
         } elseif (isset($question['options'])) {
-            $text .= '  options:     ' . implode(', ', $question['options']) . "\n";
+            $text .= '  ' . $this->t('options:     ') . implode(', ', $question['options']) . "\n";
         }
         if (($question['session_override'] ?? null) !== null) {
-            $text .= '  this session currently overrides it with: ' . $question['session_override'] . "\n";
+            $text .= '  ' . $this->t('this session currently overrides it with:') . ' ' . $question['session_override'] . "\n";
         }
-        $text .= '  effect:      ' . $question['consequence'] . "\n";
+        $text .= '  ' . $this->t('effect:      ') . $this->catalog->text($question['consequence']) . "\n";
 
-        return $text . '  ' . self::hint($question) . "\n> ";
+        return $text . '  ' . $this->hint($question) . "\n> ";
+    }
+
+    /**
+     * A prompt in the catalog's language. A prompt that embeds values is matched against its template, so the text
+     * around the values is translated and the values stay as they are.
+     */
+    private function prompt(string $prompt): string
+    {
+        $translated = $this->catalog->text($prompt);
+        if ($translated !== $prompt || $this->catalog->language === MessageCatalog::SOURCE_LANGUAGE) {
+            return $translated;
+        }
+        foreach (InitWizardCommand::PROMPT_TEMPLATES as $template) {
+            $pattern = '/\A' . str_replace('%s', '(.*)', preg_quote($template, '/')) . '\z/s';
+            if (preg_match($pattern, $prompt, $values) === 1) {
+                return vsprintf($this->catalog->text($template), array_slice($values, 1));
+            }
+        }
+
+        return $prompt;
+    }
+
+    /**
+     * Why an answer was refused, in the catalog's language. The wizard's own reasons carry their template, so the
+     * values (question IDs, options, owner details) stay as given; another message, such as the language-tag check,
+     * is looked up whole and stays English without an entry.
+     */
+    private function rejection(InvalidArgumentException $exception): string
+    {
+        if ($exception instanceof WizardAnswerRejected) {
+            return vsprintf($this->catalog->text($exception->template), $exception->values);
+        }
+
+        return $this->catalog->text($exception->getMessage());
+    }
+
+    private function t(string $english): string
+    {
+        return $this->catalog->text($english);
     }
 
     /** The text up to its first sentence end: a period followed by whitespace, not one closing an `x.y.` abbreviation. */
@@ -191,33 +236,33 @@ final readonly class InitWizardInteractive
      *
      * @param array<string, mixed> $question
      */
-    private static function hint(array $question): string
+    private function hint(array $question): string
     {
         $actions = array_column($question['actions'], 'action');
         $parts = [];
         $enter = self::enterAction($question);
         if ($enter === 'keep') {
-            $parts[] = 'Enter or k = keep';
+            $parts[] = $this->t('Enter or k = keep');
         } elseif ($enter === 'skip') {
-            $parts[] = 'Enter or s = skip';
+            $parts[] = $this->t('Enter or s = skip');
         } elseif (in_array('recommended', $actions, true)) {
-            $parts[] = 'Enter = recommended';
+            $parts[] = $this->t('Enter = recommended');
         }
         if (in_array('recommended', $actions, true)) {
-            $parts[] = 'r = recommended';
+            $parts[] = $this->t('r = recommended');
         }
         if (in_array('skip', $actions, true) && $enter !== 'skip') {
-            $parts[] = 's = skip';
+            $parts[] = $this->t('s = skip');
         }
         $list = match ($question['kind']) {
-            'reviewer_sequence' => ' (comma-separated, in order, or preset)',
-            'reviewer_set' => ' (comma-separated, or none)',
-            'contract_paths' => ' (JSON list, e.g. ["docs/rules.md"] or [])',
-            'integer_range' => sprintf(' (%d to %d)', $question['allowed']['min'], $question['allowed']['max']),
-            default => self::isList($question) ? ' (comma-separated)' : '',
+            'reviewer_sequence' => ' ' . $this->t('(comma-separated, in order, or preset)'),
+            'reviewer_set' => ' ' . $this->t('(comma-separated, or none)'),
+            'contract_paths' => ' ' . $this->t('(JSON list, e.g. ["docs/rules.md"] or [])'),
+            'integer_range' => ' ' . sprintf($this->t('(%d to %d)'), $question['allowed']['min'], $question['allowed']['max']),
+            default => self::isList($question) ? ' ' . $this->t('(comma-separated)') : '',
         };
 
-        return ($parts === [] ? 'Type a value' : implode(', ', $parts) . ', or type a value') . $list . '.' . ($question['required'] ? ' Required.' : '');
+        return ($parts === [] ? $this->t('Type a value') : implode(', ', $parts) . $this->t(', or type a value')) . $list . '.' . ($question['required'] ? ' ' . $this->t('Required.') : '');
     }
 
     /** @param array<string, mixed> $question */
@@ -227,11 +272,11 @@ final readonly class InitWizardInteractive
     }
 
     /** @param list<string>|string|int|null $value */
-    private static function value(array|string|int|null $value, bool $jsonList = false): string
+    private function value(array|string|int|null $value, bool $jsonList = false): string
     {
         return match (true) {
             $jsonList && is_array($value) => json_encode($value, JSON_THROW_ON_ERROR | JSON_UNESCAPED_SLASHES),
-            $value === null, $value === [] => '(none)',
+            $value === null, $value === [] => $this->t('(none)'),
             is_array($value) => implode(', ', $value),
             default => (string) $value,
         };

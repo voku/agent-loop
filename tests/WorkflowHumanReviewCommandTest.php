@@ -115,6 +115,9 @@ final class WorkflowHumanReviewCommandTest extends TestCase
         self::assertStringContainsString('review.boundary', $firstHtml);
         self::assertStringContainsString('&lt;changed&gt;', $firstHtml);
         self::assertStringContainsString('unacknowledged', $firstHtml);
+        // This task has no pipeline Run, so there is no execution history to draw and no renderer to embed.
+        self::assertStringNotContainsString('run-history-source', $firstHtml);
+        self::assertSame(1, substr_count($firstHtml, '<script>'));
         self::assertNull((new ReviewAcknowledgementStore($root))->find('REVIEW-1'));
 
         ob_start();
@@ -124,6 +127,44 @@ final class WorkflowHumanReviewCommandTest extends TestCase
         $secondHtml = file_get_contents($path);
         self::assertSame($firstHtml, $secondHtml);
         self::assertNull((new ReviewAcknowledgementStore($root))->find('REVIEW-1'));
+    }
+
+    public function testTheWorkbenchFollowsTheProjectLanguage(): void
+    {
+        if (!$this->gitAvailable()) {
+            self::markTestSkipped('Git is required for human review command integration coverage.');
+        }
+
+        $root = $this->tempDir();
+        mkdir($root . '/.agent-loop', 0o777, true);
+        file_put_contents($root . '/.agent-loop/init.json', json_encode([
+            'interaction' => ['human_explanations' => 'never'],
+            'prompting' => ['language' => 'de-DE'],
+        ], JSON_THROW_ON_ERROR));
+        $this->git($root, ['init']);
+        $this->git($root, ['config', 'user.email', 'review@example.test']);
+        $this->git($root, ['config', 'user.name', 'Review Test']);
+        file_put_contents($root . '/reviewed.php', "<?php\n\nreturn 'before';\n");
+        $this->git($root, ['add', 'reviewed.php']);
+        $this->git($root, ['commit', '-m', 'base']);
+        $contracts = new TaskContractStore($root);
+        $contracts->create('REVIEW-1', 'Make the reviewed behavior safer.', ['reviewed.php'], [], ['composer test'], 'planner', trim($this->git($root, ['rev-parse', 'HEAD'])));
+        $contracts->approve('REVIEW-1', 'developer', $contracts->load('REVIEW-1')->revision);
+        file_put_contents($root . '/reviewed.php', "<?php\n\nreturn 'after';\n");
+
+        // No saved host or user language may outrank the project's.
+        $previous = getenv('AGENT_LOOP_INTERACTION_DIR');
+        putenv('AGENT_LOOP_INTERACTION_DIR=' . $root . '/interaction');
+        try {
+            $html = (new WorkflowHumanReviewCommand($root))->render('REVIEW-1');
+        } finally {
+            putenv($previous === false ? 'AGENT_LOOP_INTERACTION_DIR' : 'AGENT_LOOP_INTERACTION_DIR=' . $previous);
+        }
+
+        self::assertStringContainsString('<html lang="de">', $html);
+        self::assertStringContainsString('<title>Menschliches Review: REVIEW-1</title>', $html);
+        self::assertStringContainsString('<h2>Absicht und Contract</h2>', $html);
+        self::assertStringContainsString('Make the reviewed behavior safer.', $html);
     }
 
     private function gitAvailable(): bool

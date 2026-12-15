@@ -11,9 +11,14 @@ final readonly class ManagedAssetPlanner
      * @param string|null $projectRoot when set, roots outside it are only added to, never changed or emptied
      * @param (\Closure(ManagedAssetTarget, string): ?string)|null $desiredDigest representation digest this project
      *        would project for an entry; outside the project an existing entry is kept only when it already equals it
+     * @param (\Closure(ManagedAssetTarget, string): ?string)|null $desiredSourcePath source path this project resolves
+     *        for an entry; inside the project an unchanged entry is left out only while its manifest records that source
      */
-    public function __construct(private ?string $projectRoot = null, private ?\Closure $desiredDigest = null)
-    {
+    public function __construct(
+        private ?string $projectRoot = null,
+        private ?\Closure $desiredDigest = null,
+        private ?\Closure $desiredSourcePath = null,
+    ) {
     }
 
     /** @param list<ManagedAssetDriftProjection> $projections */
@@ -64,6 +69,17 @@ final readonly class ManagedAssetPlanner
                 // Outside the project an entry that already holds exactly this project's projection is a no-op, even
                 // when it differs from the digest another install recorded for it (#1440).
                 if ($ownership !== null && $this->equalsDesired($target, $entry)) {
+                    continue;
+                }
+                // Inside the project an entry whose manifest record is current and whose content already equals this
+                // project's projection would not change: it is no operation, so a plan lists only real changes
+                // (voku/agent-ui#274). A stale record, or one naming another source than this project resolves now,
+                // is still updated, so the manifest catches up with its source.
+                if ($ownership === null
+                    && in_array($entry, $projection->current, true)
+                    && $this->equalsDesired($target, $entry)
+                    && $this->recordsDesiredSource($target, $entry)
+                ) {
                     continue;
                 }
                 $operation = $this->installOperationFor($projection, $entry);
@@ -206,6 +222,40 @@ final readonly class ManagedAssetPlanner
         $current = InitSyncManifest::representationDigest($target->targetRoot, $entry);
 
         return $desired !== null && $current !== null && hash_equals($desired, $current);
+    }
+
+    /**
+     * Whether the manifest records, for this entry, the source this project resolves now. Drift is judged against the
+     * recorded source, so an entry whose source moved to an identical copy elsewhere still reads as current; without
+     * an update its record would keep the old source. Without a provider the recorded source is trusted.
+     */
+    private function recordsDesiredSource(ManagedAssetTarget $target, string $entry): bool
+    {
+        if ($this->desiredSourcePath === null) {
+            return true;
+        }
+        $desired = ($this->desiredSourcePath)($target, $entry);
+        $metadata = InitSyncManifest::load($target->targetRoot, $target->kind->value, $target->host)->entry($entry);
+        if ($desired === null || $metadata === null || $metadata['semantic_owner'] === null) {
+            return false;
+        }
+        $recorded = ManagedAssetSource::resolvePersistedPath(
+            $metadata['semantic_owner'],
+            $metadata['source_reference'],
+            $metadata['source_path'],
+        );
+
+        return $recorded !== null && self::samePath($recorded, $desired);
+    }
+
+    private static function samePath(string $left, string $right): bool
+    {
+        $leftReal = realpath($left);
+        $rightReal = realpath($right);
+
+        return $leftReal !== false && $rightReal !== false
+            ? $leftReal === $rightReal
+            : rtrim($left, '/') === rtrim($right, '/');
     }
 
     /** The ownership of a target root outside the project, or null when the root is project-local (or unchecked). */

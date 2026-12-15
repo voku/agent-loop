@@ -246,19 +246,10 @@ final readonly class WorkflowPipelineCommand
     private function contractTaskIds(): array
     {
         $root = (new ProjectLayout($this->rootPath))->contractsRoot();
-        if (!file_exists($root) && !is_link($root)) {
-            return [];
-        }
         // An unreadable task list must fail, not read as "no pipelines".
-        $entries = is_dir($root) && !is_link($root) ? scandir($root) : false;
-        if ($entries === false) {
-            throw new RuntimeException("pipeline status --all cannot read the Contract directory " . $root . "; no task list is reported.");
-        }
+        $entries = (new ContractDirectoryScan())->directoryNames($root, "pipeline status --all cannot read the Contract directory " . $root . "; no task list is reported.");
         $taskIds = [];
         foreach ($entries as $entry) {
-            if ($entry === "." || $entry === ".." || str_starts_with($entry, ".") || !is_dir($root . "/" . $entry)) {
-                continue;
-            }
             try {
                 $taskIds[] = (new WorkflowTaskId($entry))->value;
             } catch (Throwable) {
@@ -1520,26 +1511,19 @@ final readonly class WorkflowPipelineCommand
     }
 
     /**
-     * Text form of the pending human decision, decision first (#1185). Presentation only: when no card can
-     * be built, nothing is printed and the gate stays visible in the Next/Resolve line.
+     * Text form of the pending human decision, decision first (#1185): the owner's brief and each choice's
+     * command, as enter and finish print it. Presentation only: when it cannot be built, nothing is printed and
+     * the gate stays visible in the Next/Resolve line.
      */
     private function printDecision(string $taskId, string $nextAction, string $nextActionKind): void
     {
         try {
             $projection = (new WorkflowHumanDecisionProjector($this->rootPath))->project($taskId, $nextAction, $nextActionKind);
-            // forDecision has no contract_approval card; that gate is presented by enter and workflow plan.
-            if ($projection === null || $projection['type'] === 'contract_approval') {
-                return;
+            if ($projection !== null) {
+                echo WorkflowHumanDecisionTextRenderer::renderBrief($projection) . "\n";
             }
-            $card = WorkflowDecisionCardFactory::forRoot($this->rootPath)->forDecision(
-                (string) $projection['type'],
-                $taskId,
-                $nextAction,
-                is_array($projection['subject'] ?? null) ? $projection['subject'] : [],
-            );
-            echo (new WorkflowHumanDecisionTextRenderer($this->rootPath))->renderDecision($card) . "\n";
         } catch (Throwable) {
-            // The card is presentation; failing to build it must not hide the gate itself.
+            // The brief is presentation; failing to build it must not hide the gate itself.
         }
     }
 

@@ -287,7 +287,7 @@ final class GovernedRunStore
     }
 
     /**
-     * @return array{approval: array{revision: int, approved_by: string, approved_at: string, recorded_by: string|null}, scope_added: list<string>}|null
+     * @return array{approval: array{revision: int, approved_by: string, approved_at: string, recorded_by: string|null, approval_policy?: 'delegated'}, scope_added: list<string>}|null
      */
     private function continuation(GovernedRun $run, TaskContract $contract): ?array
     {
@@ -302,7 +302,7 @@ final class GovernedRunStore
     /**
      * @param list<TaskContract> $revisions
      *
-     * @return array{approval: array{revision: int, approved_by: string, approved_at: string, recorded_by: string|null}, scope_added: list<string>}|null
+     * @return array{approval: array{revision: int, approved_by: string, approved_at: string, recorded_by: string|null, approval_policy?: 'delegated'}, scope_added: list<string>}|null
      */
     private function continuationFrom(GovernedRun $run, TaskContract $contract, array $revisions): ?array
     {
@@ -342,7 +342,7 @@ final class GovernedRunStore
             || $approvedAt === null
             || !$approval->hasRecordedNonReservedApproval()
             || $approval->hasCarriedApproval()) {
-            throw $refuse(sprintf('the Run works under the human approval of revision %d', $approvedRevision));
+            throw $refuse(sprintf('the Run works under the approval of revision %d', $approvedRevision));
         }
         for ($revision = max($run->contractRevision, $approvedRevision + 1); $revision <= $contract->revision; ++$revision) {
             $carried = $revision === $contract->revision ? $contract : ($byRevision[$revision] ?? null);
@@ -350,7 +350,8 @@ final class GovernedRunStore
                 || $carried->approvalCarriedFromRevision !== $approvedRevision
                 || $carried->approvedBy !== $approvedBy
                 || $carried->approvedAt !== $approvedAt
-                || $carried->recordedBy !== $approval->recordedBy) {
+                || $carried->recordedBy !== $approval->recordedBy
+                || $carried->approvalPolicy !== $approval->approvalPolicy) {
                 throw $refuse(sprintf('revision %d does not carry the approval of revision %d unchanged', $revision, $approvedRevision));
             }
         }
@@ -391,7 +392,7 @@ final class GovernedRunStore
                 'approved_by' => $approvedBy,
                 'approved_at' => $approvedAt,
                 'recorded_by' => $approval->recordedBy,
-            ],
+            ] + ($approval->isDelegatedApproval() ? ['approval_policy' => TaskContract::APPROVAL_POLICY_DELEGATED] : []),
             'scope_added' => $scopeAdded,
         ];
     }
@@ -804,7 +805,7 @@ final class GovernedRunStore
         ] + ($contract->hasCarriedApproval()
             // The replacement repeats an earlier human approval; name it rather than let it read as a new one.
             ? ['approval_carried_from_revision' => $contract->approvalCarriedFromRevision]
-            : []);
+            : []) + ($contract->isDelegatedApproval() ? ['approval_policy' => TaskContract::APPROVAL_POLICY_DELEGATED] : []);
         $tmp = $path . '.tmp.' . bin2hex(random_bytes(6));
         if (file_put_contents($tmp, CanonicalJson::pretty($document)) === false || !rename($tmp, $path)) {
             if (is_file($tmp) && !unlink($tmp)) {
@@ -928,7 +929,7 @@ final class GovernedRunStore
      *     from_contract_source: array{path: string, sha256: string},
      *     to_contract_revision: int,
      *     to_contract_source: array{path: string, sha256: string},
-     *     approval: array{revision: int, approved_by: string, approved_at: string, recorded_by: string|null},
+     *     approval: array{revision: int, approved_by: string, approved_at: string, recorded_by: string|null, approval_policy?: 'delegated'},
      *     scope_added: list<string>,
      *     patterns: list<string>,
      *     added_by: string,
@@ -973,12 +974,15 @@ final class GovernedRunStore
                 throw $invalid('entry ' . $index . ' must list the scope it added and the globs that admitted it');
             }
             $fromSource = $this->decodedSource($entry['from_contract_source'] ?? null, 'carried_revisions.' . $index . '.from_contract_source', $path);
+            if (array_key_exists('approval_policy', $approval) && $approval['approval_policy'] !== TaskContract::APPROVAL_POLICY_DELEGATED) {
+                throw $invalid('entry ' . $index . ' names an unknown approval_policy');
+            }
             $entryApproval = [
                 'revision' => $approvedRevision,
                 'approved_by' => PersistedJson::requiredString($approval, 'approved_by', $context . '.approval'),
                 'approved_at' => PersistedJson::requiredString($approval, 'approved_at', $context . '.approval'),
                 'recorded_by' => $recordedBy,
-            ];
+            ] + (array_key_exists('approval_policy', $approval) ? ['approval_policy' => TaskContract::APPROVAL_POLICY_DELEGATED] : []);
             if ($previous !== null && ($previous['to_contract_revision'] !== $from || $previous['approval'] !== $entryApproval)) {
                 throw $invalid('entry ' . $index . ' does not continue the previous entry under the same approval');
             }

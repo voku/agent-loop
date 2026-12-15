@@ -58,7 +58,7 @@ final readonly class WorkflowReportCommand
                         // A damaged archive must not hide the report's current owner records.
                     }
                 }
-                echo WorkflowReportHtmlRenderer::render($report, $history);
+                echo WorkflowReportHtmlRenderer::render($report, $history, WorkflowPresentationLanguage::resolve($this->rootPath)->catalog());
 
                 return 0;
             }
@@ -202,7 +202,7 @@ final readonly class WorkflowReportCommand
     }
 
     /**
-     * @return array{status: string, revision: int|null, goal: string|null, acceptance_criteria: list<string>, behavior_anchors: list<string>, scope: list<string>, non_goals: list<string>, path: string|null, approval: array{revision: int|null, by: string|null, at: string|null, approval_carried_from_revision: int|null, approval_carry_kind: string|null}}
+     * @return array{status: string, revision: int|null, goal: string|null, acceptance_criteria: list<string>, behavior_anchors: list<string>, scope: list<string>, non_goals: list<string>, path: string|null, approval: array{revision: int|null, by: string|null, at: string|null, approval_carried_from_revision: int|null, approval_carry_kind: string|null, policy?: 'delegated'}}
      */
     private function contractReport(?TaskContract $contract): array
     {
@@ -235,7 +235,7 @@ final readonly class WorkflowReportCommand
                 'at' => $contract->approvedAt,
                 'approval_carried_from_revision' => $contract->approvalCarriedFromRevision,
                 'approval_carry_kind' => $contract->approvalCarryKind(),
-            ],
+            ] + ($contract->isDelegatedApproval() ? ['policy' => TaskContract::APPROVAL_POLICY_DELEGATED] : []),
         ];
     }
 
@@ -524,74 +524,95 @@ final readonly class WorkflowReportCommand
         return RecallOutputRoot::relativeTo($this->rootPath, $path);
     }
 
-    /** @param array<string, mixed> $report */
+    /**
+     * Labels and detail words follow the resolved language; status tokens, commands, paths and times stay as recorded.
+     *
+     * @param array<string, mixed> $report
+     */
     private function printText(array $report): void
     {
-        echo 'Workflow report: ' . $report['task_id'] . "\n\n";
-        echo 'Run: ' . ($report['run_id'] ?? 'missing') . "\n";
+        $catalog = WorkflowPresentationLanguage::resolve($this->rootPath)->catalog();
+        $missing = $catalog->text('missing');
+        echo sprintf($catalog->text('Workflow report: %s'), $report['task_id']) . "\n\n";
+        echo sprintf($catalog->text('Run: %s'), $report['run_id'] ?? $missing) . "\n";
 
         $session = $report['session'];
-        echo sprintf("Session: %s (%d total, %d active)\n", $session['status'], $session['count'], $session['active_count']);
+        echo sprintf($catalog->text('Session: %s (%d total, %d active)'), $session['status'], $session['count'], $session['active_count']) . "\n";
 
         $contract = $report['contract'];
         if ($contract['status'] === 'missing') {
-            echo "Contract: missing\n";
+            echo sprintf($catalog->text('Contract: %s'), $missing) . "\n";
         } else {
-            $approval = $contract['approval']['by'] === null ? 'not approved' : 'approved by ' . $contract['approval']['by'];
+            $approval = $contract['approval']['by'] === null ? $catalog->text('not approved') : sprintf($catalog->text('approved by %s'), $contract['approval']['by']);
+            if (($contract['approval']['policy'] ?? null) === TaskContract::APPROVAL_POLICY_DELEGATED) {
+                $approval .= $catalog->text(' (delegated approval, not a human approval)');
+            }
             if (is_int($contract['approval']['approval_carried_from_revision'] ?? null)) {
                 $approval .= ', ' . TaskContract::carriedApprovalLabel($contract['approval']['approval_carried_from_revision'], $contract['approval']['approval_carry_kind'] ?? null);
             }
-            echo sprintf("Contract: %s revision %d (%s)\n", $contract['status'], $contract['revision'], $approval);
+            echo sprintf($catalog->text('Contract: %s revision %d (%s)'), $contract['status'], $contract['revision'], $approval) . "\n";
             if ($contract['acceptance_criteria'] !== []) {
-                echo 'Acceptance criteria (required, not proof): ' . implode('; ', $contract['acceptance_criteria']) . "\n";
+                echo $catalog->text('Acceptance criteria (required, not proof): ') . implode('; ', $contract['acceptance_criteria']) . "\n";
             }
             if ($contract['behavior_anchors'] !== []) {
-                echo 'Behavior anchors: ' . implode('; ', $contract['behavior_anchors']) . "\n";
+                echo $catalog->text('Behavior anchors: ') . implode('; ', $contract['behavior_anchors']) . "\n";
             }
-            echo 'Contract scope: ' . implode(', ', $contract['scope']) . "\n";
+            echo $catalog->text('Contract scope: ') . implode(', ', $contract['scope']) . "\n";
         }
 
         $scope = $report['scope'];
         if (!$scope['changed_files_supplied']) {
-            echo "Changed files: not supplied (pass --changed-file; workflow report does not run git)\n";
+            echo $catalog->text('Changed files: not supplied (pass --changed-file; workflow report does not run git)') . "\n";
         } elseif ($scope['outside_approved_scope'] === []) {
-            echo "Changed files: all supplied paths are within Contract scope\n";
+            echo $catalog->text('Changed files: all supplied paths are within Contract scope') . "\n";
         } else {
-            echo 'Changed files outside Contract scope: ' . implode(', ', $scope['outside_approved_scope']) . "\n";
+            echo $catalog->text('Changed files outside Contract scope: ') . implode(', ', $scope['outside_approved_scope']) . "\n";
         }
 
-        echo "Validation evidence:\n";
+        echo $catalog->text('Validation evidence:') . "\n";
         if ($report['validation'] === []) {
-            echo "  - no Contract validation commands\n";
+            echo '  - ' . $catalog->text('no Contract validation commands') . "\n";
         }
         foreach ($report['validation'] as $validation) {
-            echo '  - [' . $validation['status'] . '] ' . $validation['command'] . ' via ' . $validation['source'];
+            echo '  - [' . $validation['status'] . '] ' . sprintf($catalog->text('%s via %s'), $validation['command'], $validation['source']);
             if ($validation['executed_at'] !== null) {
                 // A reused pass was executed earlier in the pipeline, not by finish; its time is when finish recorded it.
                 echo $validation['reused']
-                    ? ' (exit ' . $validation['exit_code'] . ', reused, not executed; recorded ' . $validation['executed_at'] . ')'
+                    ? sprintf($catalog->text(' (exit %s, reused, not executed; recorded %s)'), $validation['exit_code'], $validation['executed_at'])
                         . ($validation['note'] === null ? '' : "\n    " . $validation['note'])
-                    : ' (exit ' . $validation['exit_code'] . ', executed ' . $validation['executed_at'] . ')';
+                    : sprintf($catalog->text(' (exit %s, executed %s)'), $validation['exit_code'], $validation['executed_at']);
             }
             echo "\n";
         }
 
         if ($report['remote_verification'] === null) {
-            echo 'Verify evidence unavailable (' . $report['remote_verification_error'] . ").\n";
+            echo sprintf($catalog->text('Verify evidence unavailable (%s).'), $report['remote_verification_error']) . "\n";
         }
         foreach ($report['remote_verification'] ?? [] as $row) {
             echo TerminalText::line('Verify · ' . $row['command'] . ' · ' . $row['url'] . ' · '
-                . ($row['coverage'] === 'declared' ? 'Observed mapped steps. No human attested.' : 'Attested by ' . $row['attested_by'])) . "\n";
+                . ($row['coverage'] === 'declared' ? $catalog->text('Observed mapped steps. No human attested.') : sprintf($catalog->text('Attested by %s'), $row['attested_by']))) . "\n";
         }
         $verification = $report['verification'];
-        echo 'Verification receipt: ' . $verification['status'] . "\n";
+        echo sprintf($catalog->text('Verification receipt: %s'), $verification['status']) . "\n";
         $recall = $report['recall'];
-        echo sprintf("Recall: %s, outcome draft %s, %d logged outcome(s)\n", $recall['status'], $recall['outcome_draft'] ? 'present' : 'missing', $recall['logged_outcomes']);
+        echo sprintf(
+            $catalog->text('Recall: %s, outcome draft %s, %d logged outcome(s)'),
+            $recall['status'],
+            $recall['outcome_draft'] ? $catalog->text('present') : $missing,
+            $recall['logged_outcomes'],
+        ) . "\n";
         $review = $report['review'];
-        echo 'Review: ' . ($review['exists'] ? ($review['invalid'] ? 'invalid' : $review['status']) : 'missing') . "\n";
+        echo sprintf($catalog->text('Review: %s'), $review['exists'] ? ($review['invalid'] ? $catalog->text('invalid') : $review['status']) : $missing) . "\n";
         $learning = $report['learning'];
-        echo sprintf("Learning: %s, %d finding(s), %d proposal(s), %d outcome(s), Run decision %s\n", $learning['status'], $learning['findings'], $learning['proposals'], $learning['outcomes'], $learning['decision'] ?? 'missing');
+        echo sprintf(
+            $catalog->text('Learning: %s, %d finding(s), %d proposal(s), %d outcome(s), Run decision %s'),
+            $learning['status'],
+            $learning['findings'],
+            $learning['proposals'],
+            $learning['outcomes'],
+            $learning['decision'] ?? $missing,
+        ) . "\n";
         $risk = $report['accepted_risk'];
-        echo 'Accepted risk: ' . ($risk['recorded'] ? 'recorded at ' . $risk['path'] : 'none') . "\n";
+        echo sprintf($catalog->text('Accepted risk: %s'), $risk['recorded'] ? sprintf($catalog->text('recorded at %s'), $risk['path']) : $catalog->text('none', 'accepted risk')) . "\n";
     }
 }

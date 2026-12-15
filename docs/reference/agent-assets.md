@@ -265,7 +265,7 @@ If Map is unavailable or stale and repairing it would cost more than the questio
 
 `composer dogfood:discipline` verifies the minimal bootstrap boundary, hook behavior, safe resume projection, unchanged raw commands, bounded map denial, and absence of conditional specialist guidance from SessionStart/SubagentStart context.
 
-PR CI additionally runs `tools/self-shape-dogfood.php` against the real PR diff. The installed release-set job installs the candidate into a clean Composer consumer and projects the published `voku/agent-skills` release it requires (`v0.3.0`), including `engineering-codelight` and `simulated-user-testing`; that path proves specialist projection independently from the always-on discipline. Together these paths prove that workflow bootstrap and loadable engineering skills remain separate without requiring the bootstrap to route every specialist.
+PR CI additionally runs `tools/self-shape-dogfood.php` against the real PR diff. The installed release-set job installs the candidate into a clean Composer consumer and projects the published `voku/agent-skills` release pinned in [composer.lock](../../composer.lock), including `engineering-codelight` and `simulated-user-testing`; that path proves specialist projection independently from the always-on discipline. Together these paths prove that workflow bootstrap and loadable engineering skills remain separate without requiring the bootstrap to route every specialist.
 
 A green installer proves projection mechanics only. Runtime/delegation claims require their own evidence.
 

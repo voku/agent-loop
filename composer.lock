@@ -4,7 +4,7 @@
         "Read more about it at https://getcomposer.org/doc/01-basic-usage.md#installing-dependencies",
         "This file is @generated automatically"
     ],
-    "content-hash": "1975465563ab24e9d992a8c50b5eee04",
+    "content-hash": "1a0bb6744cd405703e3edd59654a5478",
     "packages": [
         {
             "name": "doctrine/deprecations",
@@ -1037,16 +1037,16 @@
         },
         {
             "name": "voku/agent-kanban",
-            "version": "0.5.5",
+            "version": "0.5.6",
             "source": {
                 "type": "git",
                 "url": "https://github.com/voku/agent-kanban.git",
-                "reference": "8236e0cd1420cf75a9a357cbc264486a32350bed"
+                "reference": "f582e5919217e1e6acaf9dbfdb1fe657ac004889"
             },
             "dist": {
                 "type": "zip",
-                "url": "https://api.github.com/repos/voku/agent-kanban/zipball/8236e0cd1420cf75a9a357cbc264486a32350bed",
-                "reference": "8236e0cd1420cf75a9a357cbc264486a32350bed",
+                "url": "https://api.github.com/repos/voku/agent-kanban/zipball/f582e5919217e1e6acaf9dbfdb1fe657ac004889",
+                "reference": "f582e5919217e1e6acaf9dbfdb1fe657ac004889",
                 "shasum": ""
             },
             "require": {
@@ -1102,20 +1102,20 @@
                     "type": "github"
                 }
             ],
-            "time": "2026-12-10T18:19:06+00:00"
+            "time": "2026-12-14T17:47:39+00:00"
         },
         {
             "name": "voku/agent-learning",
-            "version": "0.26.1",
+            "version": "0.26.2",
             "source": {
                 "type": "git",
                 "url": "https://github.com/voku/agent-learning.git",
-                "reference": "afe58cfb0734a73f3efb9e6279c59b42b6be1adf"
+                "reference": "0c284b28284d98f535a5fb7c503865cf2f6fd3cd"
             },
             "dist": {
                 "type": "zip",
-                "url": "https://api.github.com/repos/voku/agent-learning/zipball/afe58cfb0734a73f3efb9e6279c59b42b6be1adf",
-                "reference": "afe58cfb0734a73f3efb9e6279c59b42b6be1adf",
+                "url": "https://api.github.com/repos/voku/agent-learning/zipball/0c284b28284d98f535a5fb7c503865cf2f6fd3cd",
+                "reference": "0c284b28284d98f535a5fb7c503865cf2f6fd3cd",
                 "shasum": ""
             },
             "require": {
@@ -1173,7 +1173,7 @@
                     "type": "github"
                 }
             ],
-            "time": "2026-12-13T18:13:18+00:00"
+            "time": "2026-12-14T12:09:07+00:00"
         },
         {
             "name": "voku/agent-map",
@@ -1324,16 +1324,16 @@
         },
         {
             "name": "voku/agent-session",
-            "version": "0.7.4",
+            "version": "0.7.5",
             "source": {
                 "type": "git",
                 "url": "https://github.com/voku/agent-session.git",
-                "reference": "97f8b0f462a77e2d3148faa8712679338aa612d2"
+                "reference": "d1471a84e589db38e663ba430347517b66bb3a7c"
             },
             "dist": {
                 "type": "zip",
-                "url": "https://api.github.com/repos/voku/agent-session/zipball/97f8b0f462a77e2d3148faa8712679338aa612d2",
-                "reference": "97f8b0f462a77e2d3148faa8712679338aa612d2",
+                "url": "https://api.github.com/repos/voku/agent-session/zipball/d1471a84e589db38e663ba430347517b66bb3a7c",
+                "reference": "d1471a84e589db38e663ba430347517b66bb3a7c",
                 "shasum": ""
             },
             "require": {
@@ -1371,11 +1371,13 @@
             "homepage": "https://github.com/voku/agent-session",
             "keywords": [
                 "Agent",
+                "agent-loop",
                 "ai",
                 "assumptions",
                 "checkpoints",
                 "coding-agent",
                 "decisions",
+                "deterministic",
                 "llm",
                 "session",
                 "working-memory"
@@ -1390,20 +1392,20 @@
                     "type": "github"
                 }
             ],
-            "time": "2026-11-29T14:26:48+00:00"
+            "time": "2026-12-14T22:58:55+00:00"
         },
         {
             "name": "voku/agent-skills",
-            "version": "v0.3.0",
+            "version": "v0.3.1",
             "source": {
                 "type": "git",
                 "url": "https://github.com/voku/agent-skills.git",
-                "reference": "ce6e991d01ca74f21aeffbb16748a10a4018da93"
+                "reference": "c5d302e6ed6f021e1d82f9fa9a2a871ac1eeea27"
             },
             "dist": {
                 "type": "zip",
-                "url": "https://api.github.com/repos/voku/agent-skills/zipball/ce6e991d01ca74f21aeffbb16748a10a4018da93",
-                "reference": "ce6e991d01ca74f21aeffbb16748a10a4018da93",
+                "url": "https://api.github.com/repos/voku/agent-skills/zipball/c5d302e6ed6f021e1d82f9fa9a2a871ac1eeea27",
+                "reference": "c5d302e6ed6f021e1d82f9fa9a2a871ac1eeea27",
                 "shasum": ""
             },
             "type": "library",
@@ -1431,7 +1433,7 @@
                     "type": "github"
                 }
             ],
-            "time": "2026-12-06T16:41:16+00:00"
+            "time": "2026-12-14T12:08:56+00:00"
         },
         {
             "name": "voku/portable-ascii",
@@ -2107,16 +2109,16 @@
         },
         {
             "name": "composer/semver",
-            "version": "3.6.0",
+            "version": "3.6.1",
             "source": {
                 "type": "git",
                 "url": "https://github.com/composer/semver.git",
-                "reference": "d92543b7ede9c4ec6b59853cefb061e39866d2cf"
+                "reference": "043e838aba4411bd027634927a363aede5cf6c0e"
             },
             "dist": {
                 "type": "zip",
-                "url": "https://api.github.com/repos/composer/semver/zipball/d92543b7ede9c4ec6b59853cefb061e39866d2cf",
-                "reference": "d92543b7ede9c4ec6b59853cefb061e39866d2cf",
+                "url": "https://api.github.com/repos/composer/semver/zipball/043e838aba4411bd027634927a363aede5cf6c0e",
+                "reference": "043e838aba4411bd027634927a363aede5cf6c0e",
                 "shasum": ""
             },
             "require": {
@@ -2168,7 +2170,7 @@
             "support": {
                 "irc": "ircs://irc.libera.chat:6697/composer",
                 "issues": "https://github.com/composer/semver/issues",
-                "source": "https://github.com/composer/semver/tree/3.6.0"
+                "source": "https://github.com/composer/semver/tree/3.6.1"
             },
             "funding": [
                 {
@@ -2180,7 +2182,7 @@
                     "type": "github"
                 }
             ],
-            "time": "2026-10-29T09:13:34+00:00"
+            "time": "2026-12-14T15:35:00+00:00"
         },
         {
             "name": "composer/xdebug-handler",

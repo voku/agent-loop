@@ -17,8 +17,16 @@ final class WorkflowApproveExecutionProfileNoteTest extends TestCase
 {
     private string $root;
 
+    /** @var array<string, string|false> */
+    private array $environment = [];
+
     protected function setUp(): void
     {
+        // The text output follows a saved host-session or user-default language; keep the developer's own out.
+        foreach (['AGENT_LOOP_INTERACTION_DIR', 'AGENT_LOOP_HOST_SESSION_ID'] as $name) {
+            $this->environment[$name] = getenv($name);
+            putenv($name);
+        }
         $this->root = sys_get_temp_dir() . '/agent-loop-approve-note-' . bin2hex(random_bytes(6));
         if (!mkdir($this->root . '/docs', 0o775, true) && !is_dir($this->root . '/docs')) {
             throw new RuntimeException('Unable to create fixture.');
@@ -36,6 +44,9 @@ final class WorkflowApproveExecutionProfileNoteTest extends TestCase
 
     protected function tearDown(): void
     {
+        foreach ($this->environment as $name => $value) {
+            putenv($value === false ? $name : $name . '=' . $value);
+        }
         exec('rm -rf ' . escapeshellarg($this->root));
     }
 
@@ -69,6 +80,27 @@ final class WorkflowApproveExecutionProfileNoteTest extends TestCase
         self::assertStringContainsString('standard', $output);
         self::assertStringContainsString('fixed by the first enter', $output);
         self::assertStringContainsString('workflow execution-profile NOTE-1 --profile <manual|surgical|standard|hardened> --by <actor>', $output);
+    }
+
+    public function testTheTextConfirmationReadsGermanWhileJsonAndCommandsStayEnglish(): void
+    {
+        file_put_contents($this->root . '/.agent-loop/init.json', json_encode(['prompting' => ['language' => 'de']], JSON_THROW_ON_ERROR));
+        (new TaskContractStore($this->root))->create('NOTE-2', 'Approve one bounded text change.', ['docs/note.txt'], [], ['php -r "exit(0);"'], 'planner');
+
+        self::assertSame(
+            "[OK] workflow approve: Contract-Revision 1 für NOTE-1 freigegeben\n"
+            . "[NOTE] Das Ausführungsprofil ist standard und wird beim ersten enter festgelegt. Für ein anderes zuerst ausführen: vendor/bin/agent-loop workflow execution-profile NOTE-1 --profile <manual|surgical|standard|hardened> --by <actor>\n"
+            . "[NEXT] vendor/bin/agent-loop enter NOTE-1\n",
+            $this->approve(['NOTE-1', '--by', 'approver']),
+        );
+        self::assertSame(
+            "[OK] workflow approve: die aktuelle Contract-Revision ist bereits freigegeben\n[NEXT] vendor/bin/agent-loop enter NOTE-1\n",
+            $this->approve(['NOTE-1', '--by', 'approver']),
+        );
+
+        $data = json_decode($this->approve(['NOTE-2', '--by', 'approver', '--format=json']), true, 512, JSON_THROW_ON_ERROR);
+        self::assertSame('approved', $data['status']);
+        self::assertSame(['Execution profile is standard and is fixed by the first enter. To choose another, run first: vendor/bin/agent-loop workflow execution-profile NOTE-2 --profile <manual|surgical|standard|hardened> --by <actor>'], $data['notes']);
     }
 
     public function testJsonCarriesNotesAndKeepsNextAction(): void

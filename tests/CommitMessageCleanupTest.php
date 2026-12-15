@@ -137,6 +137,42 @@ final class CommitMessageCleanupTest extends TestCase
         self::assertSame([], $violations);
     }
 
+    /**
+     * Git stores the first paragraph as the subject, so a body line written directly under the
+     * header joins it: the whole reason ends up in the one-line subject that `git log --oneline`
+     * shows. The hook used to check only the first line and accepted such a message.
+     */
+    public function testABodyLineDirectlyUnderTheHeaderIsRejected(): void
+    {
+        $violations = (new CommitMessageValidator($this->config()))->validate(
+            "[+]: \"scope\" -> subject\nWHY:\n- TICKET-42 blocked the nightly sync\n",
+        );
+
+        self::assertNotSame([], $violations);
+        self::assertStringContainsString('blank line', $violations[0]);
+    }
+
+    /** The same rule holds for a trivial header, which needs no required section. */
+    public function testATrivialHeaderFollowedDirectlyByTextIsRejected(): void
+    {
+        $violations = (new CommitMessageValidator($this->config()))->validate(
+            "[*]: \"docs\" -> fix a typo\nin the README\n",
+        );
+
+        self::assertNotSame([], $violations);
+        self::assertStringContainsString('blank line', $violations[0]);
+    }
+
+    /** A blank line that only comments separate from the body still counts: Git strips the comment. */
+    public function testACommentBetweenHeaderAndBlankLineDoesNotHideTheBlankLine(): void
+    {
+        $violations = (new CommitMessageValidator($this->config()))->validate(
+            "[+]: \"scope\" -> subject\n# a comment Git strips\n\nWHY:\n- TICKET-42 blocked the nightly sync\n",
+        );
+
+        self::assertSame([], $violations);
+    }
+
     /** A message that really is only commentary has no header at all. */
     public function testAMessageOfNothingButCommentsIsStillAnEmptyHeader(): void
     {

@@ -19,6 +19,9 @@ final readonly class WorkflowDecisionCard
      * @param array{validation: array{state: string, detail: string|null, planned: list<string>}, review: array{state: string, detail: string|null}} $proof
      * @param list<array{id: string, label: string, effect: string, command: string|null}> $choices
      * @param list<string> $unknown
+     * @param list<string> $standingUnknown the entries of $unknown that are not about this decision: what every
+     *        Contract approval states and the translation notice. WorkflowDecisionBrief does not repeat them one by
+     *        one; toArray() lists $unknown whole.
      * @param array{
      *     state: 'proposed',
      *     behavior_anchors: list<string>,
@@ -47,6 +50,7 @@ final readonly class WorkflowDecisionCard
         public ?string $question = null,
         public ?string $goal = null,
         public ?string $blocked = null,
+        public array $standingUnknown = [],
     ) {
     }
 

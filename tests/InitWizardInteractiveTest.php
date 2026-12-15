@@ -11,6 +11,7 @@ use ReflectionMethod;
 use RuntimeException;
 use voku\AgentLoop\Init\InitWizardCommand;
 use voku\AgentLoop\Init\InitWizardInteractive;
+use voku\AgentLoop\Workflow\WorkflowInteractionCommand;
 
 /**
  * The step protocol and the terminal flow walk the same question contract one question
@@ -25,8 +26,8 @@ final class InitWizardInteractiveTest extends TestCase
     /** Line answers for the polyglot fixture up to the interaction questions, in contract order. */
     private const string CORE_SCRIPT = "php,typescript\n\ns\ntest\nde\n\ns\n4\ncorrectness, security, blindspot\nsecurity\nalways\nhtml\n";
 
-    /** The git action answers: commit permitted, push kept (Enter), pull_request ask, merge kept (Enter). */
-    private const string GIT_SCRIPT = "permitted\n\nask\n\ndirect\ninvest\nrequired\nisolated\n{\"checks\":[\"npm test\"]}\n3\n[\"docs/rules.md\"]\n[\"tests/*Test.php\"]\n{\"service\":\"app\"}\n";
+    /** The git action answers: commit permitted, push kept (Enter), pull_request ask, merge kept (Enter); the policy answers through contract.approval. */
+    private const string GIT_SCRIPT = "permitted\n\nask\n\ndirect\ninvest\nrequired\nisolated\n{\"checks\":[\"npm test\"]}\n3\n[\"docs/rules.md\"]\n[\"tests/*Test.php\"]\n{\"service\":\"app\"}\n{\"package_skills\":false}\ndelegated\n";
 
     private const string SCRIPT = self::CORE_SCRIPT . self::GIT_SCRIPT;
 
@@ -57,6 +58,8 @@ final class InitWizardInteractiveTest extends TestCase
         'contract.interview_context' => ['docs/rules.md'],
         'contract.focused_test_paths' => ['tests/*Test.php'],
         'runtime.container' => '{"service":"app"}',
+        'project.advanced' => '{"package_skills":false}',
+        'contract.approval' => 'delegated',
     ];
 
     private string $root;
@@ -136,7 +139,7 @@ final class InitWizardInteractiveTest extends TestCase
         }
         self::assertStringContainsString('AGENT_MAP_TYPESCRIPT_PATH', $stderr);
         self::assertNull($interactive['step']);
-        self::assertSame(['map.languages', 'map.paths', 'prompting.language', 'review.attention_every_changes_required', 'review.reviewers', 'review.required_reviewers', 'interaction.human_explanations', 'interaction.decision_presentation', 'git_actions.commit', 'git_actions.pull_request', 'prompting.blindspots.tone', 'workflow.future_work.mode', 'contract.interview', 'contract.workspace', 'contract.validation', 'workflow.future_work.max_follow_up_slices', 'contract.interview_context', 'contract.focused_test_paths', 'runtime.container'], array_column($interactive['changes'], 'id'));
+        self::assertSame(['map.languages', 'map.paths', 'prompting.language', 'review.attention_every_changes_required', 'review.reviewers', 'review.required_reviewers', 'interaction.human_explanations', 'interaction.decision_presentation', 'git_actions.commit', 'git_actions.pull_request', 'prompting.blindspots.tone', 'workflow.future_work.mode', 'contract.interview', 'contract.workspace', 'contract.validation', 'workflow.future_work.max_follow_up_slices', 'contract.interview_context', 'contract.focused_test_paths', 'runtime.container', 'project.advanced', 'contract.approval'], array_column($interactive['changes'], 'id'));
         self::assertStringContainsString('recommended: 3 (agent-loop default)', $stderr);
         self::assertStringContainsString('preset standard review stages: correctness-review, blindspot-review', $stderr);
         self::assertStringContainsString("    simplicity: Review YAGNI, needless indirection, dead or duplicated logic.\n", $stderr, 'Each reviewer option shows its catalog focus.');
@@ -154,6 +157,50 @@ final class InitWizardInteractiveTest extends TestCase
         self::assertFileDoesNotExist($this->root . '/.agent-loop/init.json', 'The wizard itself writes nothing.');
     }
 
+    public function testAGermanSessionAsksEveryQuestionInGermanWhileItsAnswersStayEnglish(): void
+    {
+        [$exit, $englishOut, $english] = $this->wizard(['--interactive'], self::SCRIPT);
+        self::assertSame(0, $exit, $english);
+        putenv('AGENT_LOOP_HOST_SESSION_ID=wizard-de');
+        ob_start();
+        (new WorkflowInteractionCommand())->run(['wizard-de', 'collaborative']);
+        (new WorkflowInteractionCommand())->run(['wizard-de', '--language=de']);
+        ob_end_clean();
+
+        [$exit, $germanOut, $german] = $this->wizard(['--interactive'], self::SCRIPT);
+
+        self::assertSame(0, $exit, $german);
+        $questions = static function (string $stderr): array {
+            $parts = preg_split('/^\[\d+\/\d+\] (\S+)$/m', $stderr, -1, PREG_SPLIT_DELIM_CAPTURE) ?: [];
+            $questions = [];
+            for ($i = 1; $i < count($parts); $i += 2) {
+                $lines = explode("\n", trim($parts[$i + 1], "\n"));
+                $questions[$parts[$i]] = ['prompt' => $lines[0], 'effect' => preg_grep('/^  (?:effect|Wirkung):/', $lines), 'hint' => $lines[count($lines) - 2]];
+            }
+
+            return $questions;
+        };
+        $englishQuestions = $questions($english);
+        $germanQuestions = $questions($german);
+        self::assertSame(InitWizardCommand::QUESTION_IDS, array_keys($germanQuestions), 'The same questions in the same order.');
+        foreach ($germanQuestions as $id => $question) {
+            foreach ($question as $part => $text) {
+                self::assertNotSame($englishQuestions[$id][$part], $text, $id . ' ' . $part . ' reads German.');
+            }
+        }
+        self::assertStringContainsString("  Welche in package.json deklarierten Skripte sollen als Kandidaten für die Contract-Validierung angeboten werden?\n", $german, 'A prompt that embeds a value keeps the value.');
+        self::assertStringContainsString("  aktuell:     (keine) (not_configured)\n", $german, 'Values and sources stay as they are.');
+        self::assertStringContainsString("  diese Session überschreibt es derzeit mit: de\n", $german);
+        self::assertStringContainsString("  Review-Stufen des Presets standard: correctness-review, blindspot-review\n", $german);
+        self::assertStringContainsString('    simulated-user (beratend, nie verpflichtend): ', $german);
+        self::assertStringContainsString('Enter = Empfehlung, r = Empfehlung oder einen Wert eingeben (1 bis 10). Pflichtangabe.', $german);
+        self::assertSame(
+            json_decode($englishOut, true, 512, JSON_THROW_ON_ERROR)['answers_document'],
+            json_decode($germanOut, true, 512, JSON_THROW_ON_ERROR)['answers_document'],
+            'The English answer tokens work and the answers document stays the same.',
+        );
+    }
+
     public function testInvalidInputIsAskedAgainAndEndOfInputFailsWithoutBlocking(): void
     {
         [$exit, , $stderr] = $this->wizard(['--interactive'], "cobol\nk\nphp\n" . substr(self::SCRIPT, strlen("php,typescript\n")));
@@ -169,6 +216,29 @@ final class InitWizardInteractiveTest extends TestCase
         self::assertSame(1, $ended);
         self::assertSame('', $endedOut);
         self::assertStringContainsString('input ended before the wizard finished; nothing was changed.', $endedErr);
+    }
+
+    public function testAGermanSessionExplainsARefusedAnswerInGermanWhileValuesAndTheAnswersRunStayEnglish(): void
+    {
+        putenv('AGENT_LOOP_HOST_SESSION_ID=wizard-de');
+        ob_start();
+        (new WorkflowInteractionCommand())->run(['wizard-de', 'collaborative']);
+        (new WorkflowInteractionCommand())->run(['wizard-de', '--language=de']);
+        ob_end_clean();
+
+        [$exit, , $stderr] = $this->wizard(['--interactive'], "cobol\nk\nphp\n" . substr(self::SCRIPT, strlen("php,typescript\n")));
+        self::assertSame(0, $exit, $stderr);
+        self::assertStringContainsString("  map.languages akzeptiert nur: php, typescript.\n> ", $stderr);
+        self::assertStringContainsString("  map.languages hat keinen aktuellen Wert, der behalten werden kann (not_configured).\n> ", $stderr);
+
+        [$required, , $requiredErr] = $this->wizard(['--interactive'], "php\ns\nsrc\n");
+        self::assertSame(1, $required);
+        self::assertStringContainsString("  map.paths ist erforderlich und kann nicht übersprungen werden.\n> ", $requiredErr);
+
+        // Only the interactive re-ask line is translated: an answers run fails with the English message.
+        [$failed, $failedOut, $failedErr] = $this->wizard(['--answers=' . $this->answersFile(['map.languages' => ['cobol']]), '--format=json'], '');
+        self::assertSame(1, $failed);
+        self::assertStringContainsString('map.languages accepts only: php, typescript.', $failedOut . $failedErr);
     }
 
     public function testReviewAnswersAreTypedAsANumberPresetOrNone(): void
@@ -220,13 +290,13 @@ final class InitWizardInteractiveTest extends TestCase
         $stdout = '';
         $stderr = '';
         try {
-            self::assertTrue($this->waitFor($pipes[2], $stderr, '[1/25] map.languages'));
+            self::assertTrue($this->waitFor($pipes[2], $stderr, '[1/27] map.languages'));
             foreach (explode("\n", substr(self::SCRIPT, 0, -1)) as $index => $line) {
                 // stdin stays open: the wizard must not need the next line to show the next question.
                 fwrite($pipes[0], $line . "\n");
                 fflush($pipes[0]);
-                if ($index < 24) {
-                    self::assertTrue($this->waitFor($pipes[2], $stderr, sprintf('[%d/25] %s', $index + 2, InitWizardCommand::QUESTION_IDS[$index + 1])), 'Prompt ' . ($index + 2) . ' did not appear: ' . $stderr);
+                if ($index < 25) {
+                    self::assertTrue($this->waitFor($pipes[2], $stderr, sprintf('[%d/27] %s', $index + 2, InitWizardCommand::QUESTION_IDS[$index + 1])), 'Prompt ' . ($index + 2) . ' did not appear: ' . $stderr);
                 }
             }
             self::assertTrue($this->waitFor($pipes[1], $stdout, '"answers_document"'), 'The result must not wait for the end of input.');
@@ -244,7 +314,7 @@ final class InitWizardInteractiveTest extends TestCase
 
         $first = $wizard->next([]);
         self::assertSame('map.languages', $first['step']['id']);
-        self::assertSame(['position' => 1, 'total' => 25, 'answered' => []], $first['progress']);
+        self::assertSame(['position' => 1, 'total' => 27, 'answered' => []], $first['progress']);
         self::assertSame(['recommended', 'change'], array_column($first['step']['actions'], 'action'), 'Nothing to keep yet, and a required question cannot be skipped.');
 
         $partial = ['map.languages' => ['php'], 'map.paths' => ['src']];

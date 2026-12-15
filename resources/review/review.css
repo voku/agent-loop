@@ -186,6 +186,12 @@ section > .section-head {
     background: var(--panel-muted);
 }
 
+/* A long token in stage text (a path, a URL, a hash) wraps inside its panel instead of running under the next one. */
+.panel p,
+.panel li {
+    overflow-wrap: anywhere;
+}
+
 ul {
     margin: 8px 0 0;
     padding-left: 20px;
@@ -299,6 +305,45 @@ details > summary {
 
 details .details-body {
     margin-top: 10px;
+}
+
+figure {
+    margin: 10px 0 0;
+}
+
+/* The page script draws with the presentation page's colour names. */
+.diagram {
+    --surface: var(--panel);
+    --ink: var(--text);
+    min-height: 48px;
+    overflow-x: auto;
+    border: 1px solid var(--border);
+    border-radius: 9px;
+    padding: 10px;
+}
+
+.diagram svg {
+    display: block;
+    max-width: 100%;
+    height: auto;
+    margin: 0 auto;
+}
+
+.diagram-status {
+    color: var(--muted);
+}
+
+.diagram-outline,
+.diagram-outline + details {
+    margin-top: 8px;
+}
+
+.diagram-outline + details {
+    margin-bottom: 16px;
+}
+
+details > pre {
+    overflow-x: auto;
 }
 
 .callout {

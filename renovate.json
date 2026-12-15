@@ -6,11 +6,25 @@
   "forkProcessing": "enabled",
   "packageRules": [
     {
+      "description": "Map tests load the JavaScript compiler API removed in TypeScript 7. Revisit when agent-map supports the native compiler.",
+      "matchManagers": ["npm"],
+      "matchFileNames": ["package.json"],
+      "matchPackageNames": ["typescript"],
+      "allowedVersions": "<7.0.0"
+    },
+    {
       "description": "Keep symfony/yaml on a PHP 8.3-compatible major until the supported PHP minimum is deliberately raised.",
       "matchPackageNames": [
         "symfony/yaml"
       ],
       "allowedVersions": "<8.0.0"
+    },
+    {
+      "description": "ParaTest 7.21 dropped PHP 8.3 and PHPUnit 12. Revisit this limit when both baselines move.",
+      "matchManagers": ["composer"],
+      "matchFileNames": ["composer.json"],
+      "matchPackageNames": ["brianium/paratest"],
+      "allowedVersions": "<7.21.0"
     },
     {
       "description": "PHPUnit 13 requires PHP >=8.4.1; keep PHPUnit 12 eligible while CI still supports PHP 8.3.",

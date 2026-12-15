@@ -569,11 +569,24 @@ final readonly class CandidateWorkspaceIdentity
      */
     private function trackedConfiguration(string $workspace, string $baseCommit, array $paths): array
     {
+        if ($paths === []) {
+            return [];
+        }
+
+        // One query each for all paths, not one per path: this runs on every candidate observation. Both commands
+        // print entries relative to the workspace, as the paths are given; a path is tracked when an entry is the
+        // path itself or lies below it, which is what a non-empty answer for that path alone meant.
+        $entries = [
+            ...explode("\0", $this->git($workspace, ['--literal-pathspecs', 'ls-tree', '-z', '--name-only', $baseCommit, '--', ...$paths], [], false)),
+            ...explode("\0", $this->git($workspace, ['--literal-pathspecs', 'ls-files', '-z', '--cached', '--', ...$paths], [], false)),
+        ];
         $tracked = [];
         foreach ($paths as $path) {
-            if ($this->git($workspace, ['--literal-pathspecs', 'ls-tree', '--name-only', $baseCommit, '--', $path]) !== ''
-                || $this->git($workspace, ['--literal-pathspecs', 'ls-files', '--cached', '--', $path]) !== '') {
-                $tracked[] = $path;
+            foreach ($entries as $entry) {
+                if ($entry === $path || str_starts_with($entry, $path . '/')) {
+                    $tracked[] = $path;
+                    break;
+                }
             }
         }
 

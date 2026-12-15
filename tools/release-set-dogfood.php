@@ -151,11 +151,19 @@ final class ReleaseSetDogfood
                 throw new ReleaseSetFailure('Resolved consumer is missing ' . $package . '.');
             }
         }
-        $skills = $packages['voku/agent-skills'] ?? [];
-        if (($skills['version'] ?? null) !== 'v0.3.0'
-            || ($skills['source_type'] ?? null) === 'path'
-            || ($skills['reference'] ?? null) !== 'ce6e991d01ca74f21aeffbb16748a10a4018da93') {
-            throw new ReleaseSetFailure('agent-skills did not resolve to the published Packagist release v0.3.0.');
+        $skills = $packages['voku/agent-skills'];
+        $expected = $this->lockedSkills();
+        if ($skills['version'] !== $expected['version']
+            || $skills['source_type'] === 'path'
+            || $skills['reference'] !== $expected['reference']) {
+            throw new ReleaseSetFailure(sprintf(
+                'Expected published agent-skills %s (%s), resolved %s (%s) via %s.',
+                $expected['version'],
+                $expected['reference'],
+                $skills['version'],
+                $skills['reference'],
+                $skills['source_type'],
+            ));
         }
         $skillsRoot = $this->consumerRoot . '/vendor/voku/agent-skills/skills';
         foreach (['engineering-codelight/SKILL.md', 'testing-best-practices/SKILL.md', 'simulated-user-testing/SKILL.md'] as $skill) {
@@ -995,7 +1003,7 @@ final class ReleaseSetDogfood
         $this->writeJson($this->consumerRoot . '/composer.json', [
             'name' => 'voku/release-set-consumer-fixture',
             'type' => 'project',
-            'require-dev' => ['voku/agent-loop' => 'dev-main', 'voku/agent-skills' => '^0.3'],
+            'require-dev' => ['voku/agent-loop' => 'dev-main', 'voku/agent-skills' => $this->lockedSkills()['version']],
             'repositories' => $repositories,
             'autoload' => ['psr-4' => ['Fixture\\' => 'src/']],
             'scripts' => ['test' => 'php tests/run.php'],
@@ -1023,10 +1031,23 @@ final class ReleaseSetDogfood
         }
     }
 
-    /** @return array<string, array{version: string, source_type: string, source: string}> */
-    private function resolvedPackages(): array
+    /** @return array{version: string, reference: string} */
+    private function lockedSkills(): array
     {
-        $lock = $this->jsonFile($this->consumerRoot . '/composer.lock');
+        $skills = $this->resolvedPackages($this->repositoryRoot)['voku/agent-skills'] ?? null;
+        if ($skills === null || $skills['source_type'] === 'path'
+            || preg_match('/^v?[0-9]+[.][0-9]+[.][0-9]+$/D', $skills['version']) !== 1
+            || preg_match('/^[a-f0-9]{40}$/D', $skills['reference']) !== 1) {
+            throw new ReleaseSetFailure('Repository composer.lock must pin a stable published agent-skills release and commit.');
+        }
+
+        return ['version' => $skills['version'], 'reference' => $skills['reference']];
+    }
+
+    /** @return array<string, array{version: string, source_type: string, source: string, reference: string}> */
+    private function resolvedPackages(?string $root = null): array
+    {
+        $lock = $this->jsonFile(($root ?? $this->consumerRoot) . '/composer.lock');
         $packages = [];
         foreach (['packages', 'packages-dev'] as $section) {
             foreach (is_array($lock[$section] ?? null) ? $lock[$section] : [] as $row) {

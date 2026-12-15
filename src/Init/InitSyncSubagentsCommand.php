@@ -253,15 +253,21 @@ final readonly class InitSyncSubagentsCommand
                 continue;
             }
 
-            if ($dryRun) {
-                $risk = $manifest->localContentAtRisk($targetRoot, $entry);
-                $verb = !$this->pathExists($targetFile) ? 'install' : ($risk === null ? 'update' : 'replace');
-                echo '[DRY-RUN] sync subagents: ' . $verb . ' ' . basename($targetFile) . ' -> ' . $targetFile . InitSyncManifest::lossNote($risk) . "\n";
+            $content = $this->render($agent, $definition);
+            $risk = $manifest->localContentAtRisk($targetRoot, $entry);
+            $verb = match (true) {
+                !$this->pathExists($targetFile) => 'install',
+                $risk !== null => 'replace',
+                InitSyncManifest::representationDigest($targetRoot, $entry) === InitSyncManifest::digestContent($content) => 'unchanged',
+                default => 'update',
+            };
+            if ($dryRun || $verb === 'unchanged') {
+                echo ($dryRun ? '[DRY-RUN]' : '[OK]') . ' sync subagents: ' . $verb . ' ' . basename($targetFile) . ' -> ' . $targetFile . InitSyncManifest::lossNote($risk) . "\n";
 
                 continue;
             }
 
-            $this->writeFile($targetFile, $this->render($agent, $definition));
+            $this->writeFile($targetFile, $content);
             echo '[OK] sync subagents: installed ' . basename($targetFile) . ' -> ' . $targetFile . "\n";
         }
 

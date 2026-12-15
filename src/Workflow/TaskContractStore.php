@@ -27,6 +27,7 @@ use voku\AgentLoop\Run\GovernedRunStore;
 use voku\AgentLoop\Run\RunRetirement;
 use voku\AgentLoop\Run\RunRetirementStore;
 use voku\AgentLoop\ProjectLayout;
+use voku\AgentLoop\Workflow\Transparency\ApprovedScope;
 
 final class TaskContractStore
 {
@@ -435,7 +436,7 @@ final class TaskContractStore
             foreach ($committed['warnings'] as $warning) {
                 $warnings[] = self::committedConfigWarning($warning);
             }
-            if (!$previous->hasNonReservedApproval()) {
+            if (!$previous->hasNonReservedApproval() || !$this->delegatedApprovalMayCarry($previous, $warnings)) {
                 return null;
             }
             if (!$this->ownerStateAllowsCarry($previous, $warnings)) {
@@ -472,6 +473,16 @@ final class TaskContractStore
             $claims = [...$previous->coverageClaims(), ...$coverageClaims];
             FocusedTestCoverageClaims::assertValid($claims, $focusedPaths, $previous->acceptanceCriteria);
             $scope = [...$previous->scope, ...$additions];
+            if ($previous->isDelegatedApproval() && ApprovedScope::fromEntries($scope)->contains(ProjectLayout::CONFIG_RELATIVE)) {
+                // A delegated approval never reaches the configured process: the same rule as config_in_scope.
+                $warnings[] = sprintf(
+                    'approval was not carried, so this revision needs a human approval: revision %d was approved under the delegated policy, and the added focused-test paths bring %s into the scope',
+                    $previous->revision,
+                    ProjectLayout::CONFIG_RELATIVE,
+                );
+
+                return null;
+            }
             $this->assertClosableScope($scope);
             $now = $this->now();
             $candidate = $this->newContract(
@@ -527,6 +538,7 @@ final class TaskContractStore
                 ],
                 preReviewValidation: $candidate->preReviewValidation,
                 surfaces: $candidate->surfaces,
+                approvalPolicy: $previous->approvalPolicy,
             );
             if (!$this->runContinuationAllowsCarry($previous, $carried, $warnings)) {
                 return null;
@@ -576,7 +588,7 @@ final class TaskContractStore
             if ($from === null || $to === null) {
                 return $notCarried('the current or the new base commit cannot be resolved');
             }
-            if ($from === $to) {
+            if ($from === $to || !$this->delegatedApprovalMayCarry($previous, $warnings)) {
                 return null;
             }
             if (!GitWorkTree::isAncestor($this->rootPath, $from, $to)) {
@@ -680,6 +692,7 @@ final class TaskContractStore
                 ],
                 preReviewValidation: $candidate->preReviewValidation,
                 surfaces: $candidate->surfaces,
+                approvalPolicy: $previous->approvalPolicy,
             );
             if (!$this->runContinuationAllowsCarry($previous, $carried, $warnings)) {
                 return null;
@@ -750,6 +763,29 @@ final class TaskContractStore
         }
 
         return null;
+    }
+
+    /**
+     * A delegated approval is carried only while HEAD still commits `contract.approval: delegated`; once the project
+     * switched back, the next revision is an ordinary candidate for a human. Any other approval carries as before.
+     *
+     * @param list<string> $warnings
+     *
+     * @param-out list<string> $warnings
+     */
+    private function delegatedApprovalMayCarry(TaskContract $previous, array &$warnings): bool
+    {
+        if (!$previous->isDelegatedApproval()
+            || (new InitContractSettings($this->rootPath))->committedApproval(GitWorkTree::headCommit($this->rootPath))['mode'] === InitContractSettings::APPROVAL_DELEGATED) {
+            return true;
+        }
+        $warnings[] = sprintf(
+            'approval was not carried, so this revision needs a human approval: revision %d was approved under the delegated policy, and contract.approval is no longer "delegated" in %s as committed at HEAD',
+            $previous->revision,
+            ProjectLayout::CONFIG_RELATIVE,
+        );
+
+        return false;
     }
 
     /** A config warning as `workflow plan` prints it: its own `[WARN] ` prefix dropped, the committed source named. */
@@ -848,14 +884,23 @@ final class TaskContractStore
         }
     }
 
-    public function approve(string $taskId, string $by, int $expectedRevision, ?string $expectedHead = null, ?string $recordedBy = null, ?string $explanation = null): TaskContract
+    /**
+     * Record the approval of the exact candidate revision. With `$delegated`, the acting agent records it under its own
+     * name: ContractApprovalPolicy decides under the mutation lock, a refusal (`DELEGATED_APPROVAL_REFUSED`) writes
+     * nothing, and the record says `approval_policy: delegated`. An agent never records a delegated approval for
+     * someone else, so `$recordedBy` is refused with it.
+     */
+    public function approve(string $taskId, string $by, int $expectedRevision, ?string $expectedHead = null, ?string $recordedBy = null, ?string $explanation = null, bool $delegated = false): TaskContract
     {
         $recordedBy = WorkflowActorAttribution::recorder($recordedBy);
         if (str_starts_with(trim($by), 'standing:')) {
             throw new RuntimeException('The standing: actor prefix is reserved and cannot approve a Task Contract.');
         }
+        if ($delegated && $recordedBy !== null) {
+            throw new RuntimeException('A delegated approval is recorded by the approving agent under its own name; --recorded-by is refused with --delegated.');
+        }
 
-        return $this->withMutationLock($taskId, function () use ($taskId, $by, $expectedRevision, $expectedHead, $recordedBy, $explanation): TaskContract {
+        return $this->withMutationLock($taskId, function () use ($taskId, $by, $expectedRevision, $expectedHead, $recordedBy, $explanation, $delegated): TaskContract {
             $this->assertExpectedHead($expectedHead);
             $contract = $this->load($taskId);
             if ($expectedRevision !== $contract->revision) {
@@ -894,6 +939,12 @@ final class TaskContractStore
             if ($interviewRefusal !== null) {
                 throw new RuntimeException('Contract approval is not a currently available human action: ' . $interviewRefusal);
             }
+            if ($delegated) {
+                $policy = (new ContractApprovalPolicy($this->rootPath))->evaluate($contract);
+                if (!$policy['delegated']) {
+                    throw new RuntimeException(ContractApprovalPolicy::refusal($contract, $policy['reason'] ?? ContractApprovalPolicy::NOT_DELEGATED));
+                }
+            }
             $now = $this->now();
             $approved = new TaskContract(
                 $contract->taskId,
@@ -920,6 +971,7 @@ final class TaskContractStore
                 preReviewValidation: $contract->preReviewValidation,
                 surfaces: $contract->surfaces,
                 explanationDigest: $this->verifiedExplanation($taskId, $explanation)->digest,
+                approvalPolicy: $delegated ? TaskContract::APPROVAL_POLICY_DELEGATED : null,
             );
             $this->write($approved);
 
@@ -1279,6 +1331,7 @@ final class TaskContractStore
             preReviewValidation: $contract->preReviewValidation,
             surfaces: $contract->surfaces,
             explanationDigest: $contract->explanationDigest,
+            approvalPolicy: $contract->approvalPolicy,
         );
         $this->atomicWrite($superseded->path, CanonicalJson::pretty($superseded->toArray()));
     }
@@ -1731,6 +1784,14 @@ final class TaskContractStore
             // but expose a non-approved state to all direct status consumers.
             $status = TaskContract::SUPERSEDED;
         }
+        $approvalPolicy = null;
+        if (array_key_exists('approval_policy', $data)) {
+            // Only a recorded approval carries the policy it was recorded under, and only `delegated` is ever written.
+            if ($data['approval_policy'] !== TaskContract::APPROVAL_POLICY_DELEGATED || $approvedBy === null) {
+                throw new RuntimeException('Contract has an unknown or orphaned approval_policy in ' . $path . '.');
+            }
+            $approvalPolicy = TaskContract::APPROVAL_POLICY_DELEGATED;
+        }
         [$carriedFrom, $scopeExtension] = $this->carriedApprovalFields($data, $path, $status, $revision, $scope, $approvedBy, $approvedAt, $acceptanceCriteria);
         [$retiredBy, $retiredAt, $retirementReason, $retirementRecordedBy] = $this->retirementFields($data, $path, $status, $rejectionKind);
 
@@ -1769,6 +1830,7 @@ final class TaskContractStore
             $preReviewValidation,
             $surfaces,
             is_string($data['explanation_digest'] ?? null) && preg_match('/\Asha256:[a-f0-9]{64}\z/', $data['explanation_digest']) === 1 ? $data['explanation_digest'] : null,
+            $approvalPolicy,
         );
     }
 

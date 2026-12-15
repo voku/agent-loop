@@ -9,6 +9,114 @@ on:
   workflow_dispatch:
 
 jobs:
+  published-consumer-delegated-approval:
+    name: Published Composer consumer delegated approval
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    env:
+      LOOP_RELEASE: '0.21.44'
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - uses: shivammathur/setup-php@eb7c497e18156a6bbabfef1d3a82760b9eda3962 # v2
+        with:
+          php-version: '8.3'
+          coverage: none
+          tools: composer:v2
+      - name: Check delegated approval boundaries in the installed CLI
+        shell: bash
+        run: |
+          set -euo pipefail
+          evidence="$RUNNER_TEMP/published-delegated-approval"
+          mkdir -p "$evidence"
+          cd "$(mktemp -d)"
+          git init -q --initial-branch=main
+          git config user.name 'Published Consumer Fixture'
+          git config user.email 'fixture@example.invalid'
+          mkdir src
+          printf '%s\n' '<?php' 'declare(strict_types=1);' > src/Cart.php
+          printf '%s\n' '/vendor/' > .gitignore
+          printf '%s\n' '{"name":"example/delegated-approval-consumer","require":{"php":"^8.3"},"config":{"allow-plugins":false}}' > composer.json
+          composer require --dev "voku/agent-loop:$LOOP_RELEASE" --no-interaction --prefer-dist --no-progress
+          jq -e --arg v "$LOOP_RELEASE" '[."packages-dev"[] | select(.name == "voku/agent-loop" and (.version == $v or .version == ("v" + $v)) and .dist.type != "path")] | length == 1' composer.lock
+          cp composer.lock "$evidence/"
+          git add -A
+          git commit -qm 'Install published Agent Loop'
+          loop=vendor/bin/agent-loop
+          "$loop" init scaffold --prefix=ONBOARD --agent=claude
+          "$loop" setup sync-policy --agent=claude
+          for task in ONBOARD-1 ONBOARD-2 ONBOARD-3 ONBOARD-4; do
+            "$loop" board card create "$task" --title='Update Cart' --lane=BACKLOG --brief='Update Cart in the approved scope.'
+          done
+
+          policy() {
+            jq --arg policy "$1" '.contract.approval = $policy' .agent-loop/init.json > init.tmp
+            mv init.tmp .agent-loop/init.json
+          }
+          plan() {
+            local task="$1" goal="$2"
+            shift 2
+            "$loop" workflow plan "$task" --by 'synthetic-ci-planner' --file src/Cart.php --goal "$goal" --validation 'php -l src/Cart.php' --format=json "$@"
+          }
+          refuse() {
+            local task="$1" revision="$2" reason="$3" label="$4"
+            local contract=".agent-loop/contracts/$task/contract.json" before code=0
+            before="$(sha256sum "$contract")"
+            "$loop" workflow approve "$task" --revision "$revision" --delegated --by 'synthetic-ci-agent' --format=json > "$evidence/$label.json" || code=$?
+            test "$code" -eq 1
+            jq -e --arg reason "$reason" '.next_action_kind == "decision_required" and .delegated_approval_reason == $reason and (.next_action | contains("--delegated") | not)' "$evidence/$label.json"
+            test "$(sha256sum "$contract")" = "$before"
+          }
+
+          # A working-tree preference cannot grant authority.
+          policy human
+          git add -A
+          git commit -qm 'Commit human approval policy and scaffold'
+          policy delegated
+          plan ONBOARD-1 'Update Cart' | tee "$evidence/uncommitted-plan.json"
+          jq -e '.next_action_kind == "decision_required"' "$evidence/uncommitted-plan.json"
+          refuse ONBOARD-1 1 not_delegated uncommitted-refusal
+
+          # A committed preference permits the first decision under the synthetic agent's own name.
+          git add .agent-loop/init.json
+          git commit -qm 'Opt fixture into delegated approval'
+          plan ONBOARD-2 'Update Cart' | tee "$evidence/delegated-plan.json"
+          jq -e '.next_action_kind == "command_template" and .delegated_approval == "available" and (.next_action | contains("--delegated")) and (has("human_decision") | not)' "$evidence/delegated-plan.json"
+          "$loop" workflow approve ONBOARD-2 --revision 1 --delegated --by 'synthetic-ci-agent' --format=json | tee "$evidence/delegated-approval.json"
+          jq -e '.status == "approved" and .approval_policy == "delegated"' "$evidence/delegated-approval.json"
+          jq -e '.approved_by == "synthetic-ci-agent" and .approval_policy == "delegated" and (has("recorded_by") | not)' .agent-loop/contracts/ONBOARD-2/contract.json
+          cp .agent-loop/contracts/ONBOARD-2/contract.json "$evidence/delegated-contract.json"
+          "$loop" workflow history ONBOARD-2 --format json | tee "$evidence/delegated-history.json"
+          jq -e '.revisions[0].outcome == "delegated" and .revisions[0].approval_policy == "delegated"' "$evidence/delegated-history.json"
+
+          # A new revision after a recorded decision requires human authority.
+          plan ONBOARD-2 'Update Cart differently' --supersede | tee "$evidence/superseded-plan.json"
+          jq -e '.next_action_kind == "decision_required" and .human_decision.subject.delegated_approval_reason == "earlier_decision"' "$evidence/superseded-plan.json"
+          refuse ONBOARD-2 2 earlier_decision superseded-refusal
+
+          # The preference cannot authorize a Contract covering the preference itself.
+          plan ONBOARD-3 'Update Cart and configuration' --scope src/Cart.php --scope .agent-loop/init.json | tee "$evidence/config-scope-plan.json"
+          jq -e '.next_action_kind == "decision_required" and .human_decision.subject.delegated_approval_reason == "config_in_scope"' "$evidence/config-scope-plan.json"
+          refuse ONBOARD-3 1 config_in_scope config-scope-refusal
+
+          # Revocation at HEAD must be checked again at approval time.
+          plan ONBOARD-4 'Update Cart' | tee "$evidence/before-revocation-plan.json"
+          jq -e '.next_action_kind == "command_template" and .delegated_approval == "available"' "$evidence/before-revocation-plan.json"
+          policy human
+          git add .agent-loop/init.json
+          git commit -qm 'Withdraw delegated approval'
+          refuse ONBOARD-4 1 not_committed_at_head revoked-refusal
+      - name: Upload delegated approval evidence
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: published-consumer-delegated-approval
+          path: ${{ runner.temp }}/published-delegated-approval/
+          if-no-files-found: error
+
   published-consumer-first-plan:
     name: Published Composer consumer first Contract
     runs-on: ubuntu-latest
@@ -36,3 +144,157 @@ jobs:
           name: published-consumer-first-plan
           path: ${{ runner.temp }}/published-consumer-evidence/
           if-no-files-found: error
+
+  published-consumer-shared-workspace:
+    name: Published Composer consumer shared workspace warning
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    env:
+      LOOP_RELEASE: '0.21.44'
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - uses: shivammathur/setup-php@eb7c497e18156a6bbabfef1d3a82760b9eda3962 # v2
+        with:
+          php-version: '8.3'
+          coverage: none
+          tools: composer:v2
+      - name: Reproduce uncommitted setup before Contract approval
+        shell: bash
+        run: |
+          set -euo pipefail
+          cd "$(mktemp -d)"
+          git init -q --initial-branch=main
+          git config user.name 'Published Consumer Fixture'
+          git config user.email 'fixture@example.invalid'
+          mkdir src
+          printf '%s\n' '<?php' 'declare(strict_types=1);' > src/Cart.php
+          printf '%s\n' '/vendor/' > .gitignore
+          printf '%s\n' '{"name":"example/shared-workspace-consumer","require":{"php":"^8.3"},"config":{"allow-plugins":false},"scripts":{"test":"php -l src/Cart.php"}}' > composer.json
+          composer require --dev "voku/agent-loop:$LOOP_RELEASE" --no-interaction --prefer-dist --no-progress
+          jq -e --arg v "$LOOP_RELEASE" '[."packages-dev"[] | select(.name == "voku/agent-loop" and (.version == $v or .version == ("v" + $v)) and .dist.type != "path")] | length == 1' composer.lock
+          git add -A
+          git commit -qm 'Install published Agent Loop'
+          vendor/bin/agent-loop init scaffold --prefix=ONBOARD --agent=claude
+          vendor/bin/agent-loop setup sync-policy --agent=claude
+          vendor/bin/agent-loop board card create ONBOARD-1 --title='Update Cart' --lane=BACKLOG --brief='Update Cart in the approved scope.'
+          # Leave setup outside the Contract scope deliberately uncommitted.
+          printf '%s\n' '# Consumer setup' > consumer-setup.md
+          plan=(vendor/bin/agent-loop workflow plan ONBOARD-1 --by 'Published Consumer Fixture' --file src/Cart.php --goal 'Update Cart' --validation 'composer test' --format=json)
+          "${plan[@]}" | tee "$RUNNER_TEMP/shared-workspace-dirty.json"
+          jq -e '.next_action_kind == "decision_required" and ([.warnings[] | select(contains("outside the Contract scope, so pre-review validation will run on an exported copy") and contains("without ignored files such as vendor/") and contains("re-plan with --base-commit set to the new HEAD"))] | length == 1)' "$RUNNER_TEMP/shared-workspace-dirty.json"
+
+          git add -A
+          git commit -qm 'Commit consumer scaffold'
+          "${plan[@]}" --supersede | tee "$RUNNER_TEMP/shared-workspace-old-base.json"
+          jq -e '[.warnings[] | select(contains("outside the Contract scope, so pre-review validation will run on an exported copy"))] | length == 1' "$RUNNER_TEMP/shared-workspace-old-base.json"
+
+          "${plan[@]}" --supersede --base-commit "$(git rev-parse HEAD)" | tee "$RUNNER_TEMP/shared-workspace-new-base.json"
+          jq -e '.next_action_kind == "decision_required" and ([.warnings[] | select(contains("outside the Contract scope, so pre-review validation will run on an exported copy"))] | length == 0)' "$RUNNER_TEMP/shared-workspace-new-base.json"
+          test -f vendor/autoload.php
+
+          # Check the installed decision projection independently of the source test suite.
+          vendor/bin/agent-loop board card create ONBOARD-2 --title='Update Cart' --lane=BACKLOG --brief='Check the published decision brief.'
+          vendor/bin/agent-loop workflow plan ONBOARD-2 --by 'Published Consumer Fixture' \
+            --file src/Cart.php --scope src/Cart.php --scope composer.json \
+            --goal 'Update Cart without changing dependencies.' \
+            --non-goal 'No new dependencies.' --acceptance 'Cart remains valid PHP.' \
+            --validation 'php -l src/Cart.php' --validation 'composer validate' \
+            --format=json > "$RUNNER_TEMP/decision-brief-plan.json"
+          # A pending human decision exits 2, not 0.
+          rc=0
+          vendor/bin/agent-loop enter ONBOARD-2 --format=json > "$RUNNER_TEMP/decision-brief-enter.json" || rc=$?
+          test "$rc" -eq 2
+          rc=0
+          vendor/bin/agent-loop enter ONBOARD-2 > "$RUNNER_TEMP/decision-brief-short.txt" || rc=$?
+          test "$rc" -eq 2
+          rc=0
+          vendor/bin/agent-loop enter ONBOARD-2 --details > "$RUNNER_TEMP/decision-brief-details.txt" || rc=$?
+          test "$rc" -eq 2
+
+          # The optional offline page must describe the same pending decision.
+          for format in text json; do
+            rc=0
+            vendor/bin/agent-loop enter ONBOARD-2 --visual --format="$format" > "$RUNNER_TEMP/decision-brief-visual.$format" || rc=$?
+            test "$rc" -eq 2
+          done
+
+          python3 - "$RUNNER_TEMP" <<'PY'
+          import html
+          import json
+          import sys
+          from pathlib import Path
+
+          evidence = Path(sys.argv[1])
+          plan = json.loads((evidence / "decision-brief-plan.json").read_text())
+          entered = json.loads((evidence / "decision-brief-enter.json").read_text())
+          assert plan["next_action_kind"] == entered["next_action_kind"] == "decision_required"
+          decision = entered["human_decision"]
+          card = decision["card"]
+          brief = decision["brief"]
+          lines = brief["lines"]
+          short = (evidence / "decision-brief-short.txt").read_text()
+          details = (evidence / "decision-brief-details.txt").read_text()
+          rendered = "\n".join(lines)
+          assert rendered in short and rendered in details
+          assert plan["human_decision"]["brief"] == brief
+          assert len(short.splitlines()) < len(details.splitlines())
+          assert set(card["may_change"]) == {"src/Cart.php", "composer.json"}
+          assert card["goal"] == "Update Cart without changing dependencies."
+          assert "No new dependencies." in card["out_of_scope"]
+          assert "Cart remains valid PHP." in card["proposed_outcomes"]["acceptance_criteria"]
+          assert set(card["proof"]["validation"]["planned"]) == {"php -l src/Cart.php", "composer validate"}
+          normalize = lambda value: " ".join(value.split())
+          flattened = normalize(rendered)
+          entries = [
+              card["goal"], *card["may_change"], *card["out_of_scope"],
+              *card["proposed_outcomes"]["acceptance_criteria"],
+              *card["proof"]["validation"]["planned"], card["authorizes"],
+          ]
+          assert all(entries), entries
+          for entry in entries:
+              assert normalize(entry) in flattened, entry
+          assert len(card["choices"]) >= 3
+          commands = set()
+          for choice in card["choices"]:
+              effect = choice["label"] + ": " + choice["effect"]
+              assert normalize(effect) in flattened, effect
+              if choice.get("command"):
+                  commands.add(choice["command"])
+          assert commands
+          for command in commands:
+              assert short.count(command) == 1, command
+          print("Published decision brief preserves the tested Contract fields and choice effects.")
+
+          visual = json.loads((evidence / "decision-brief-visual.json").read_text())
+          assert entered["decision_visual"]["status"] == "not_generated"
+          assert visual["next_action_kind"] == "decision_required" and visual["mutation_ready"] is False
+          bound = visual["human_decision"]
+          assert bound["authority"] == decision["authority"] == "human_required"
+          assert bound["subject"] == decision["subject"]
+          view = visual["decision_visual"]
+          assert view["status"] == "ready" and view["reference_status"] == "archived"
+          digest = view["explanation_digest"]
+          assert digest == bound["explanation_digest"]
+          page = Path(view["path"]).resolve(strict=True)
+          assert page.is_relative_to(Path.cwd()) and page.suffix == ".html"
+          assert page.as_uri() in (evidence / "decision-brief-visual.text").read_text()
+          markup = html.unescape(page.read_text())
+          assert view["subject_digest"] in markup
+          linked = {choice["command"] for choice in bound["card"]["choices"] if choice.get("command")}
+          assert linked == {f"{command} --explanation {digest}" for command in commands}
+          assert all(command in markup for command in linked)
+          print("Published CLI links the pending decision to its archived HTML choices.")
+          PY
+      - name: Upload shared workspace and decision brief evidence
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: published-consumer-shared-workspace
+          path: |
+            ${{ runner.temp }}/shared-workspace-*.json
+            ${{ runner.temp }}/decision-brief-*
+          if-no-files-found: warn

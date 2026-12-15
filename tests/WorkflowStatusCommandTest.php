@@ -94,6 +94,31 @@ final class WorkflowStatusCommandTest extends TestCase
         self::assertSame('ABC-123', $status['manifest']['task_id'] ?? null);
     }
 
+    public function testStatusTextLabelsFollowTheProjectLanguageWhileValuesStayEnglish(): void
+    {
+        mkdir($this->root . '/.agent-loop', 0o775, true);
+        file_put_contents($this->root . '/.agent-loop/init.json', json_encode(['prompting' => ['language' => 'de']], JSON_THROW_ON_ERROR));
+        $contracts = new TaskContractStore($this->root);
+        $contracts->create('ABC-123', 'Keep the task scope reviewable.', ['src/Foo.php'], [], ['vendor/bin/phpunit'], 'lars', acceptanceCriteria: ['The scope stays reviewable.']);
+        $contracts->approve('ABC-123', 'lars', 1, recordedBy: 'claude');
+        [$exit, $json] = $this->statusOf('ABC-123', ['--format=json']);
+        self::assertSame(0, $exit);
+
+        $out = $this->statusText('ABC-123');
+
+        foreach (['Gesamt:', 'Ergebnis der Lifecycle-Policy', 'Abnahmekriterien:', 'Policy:', 'Normaler Abschluss:', 'Aktionsart:', 'Lifecycle:', 'Freigabe:', 'Suchindex:', 'Verifikation:', 'Nächster Schritt:'] as $label) {
+            self::assertStringContainsString($label, $out);
+        }
+        self::assertStringContainsString('Revision 1 von lars, erfasst von "claude" (selbst angegeben, nicht geprüft)', $out);
+        // A translated label keeps the value column where the English label puts it.
+        self::assertMatchesRegularExpression('/^  Schreibzugriff: {5}(?:allowed|not_allowed)$/m', $out);
+        self::assertMatchesRegularExpression('/^  Gesamt: {13}incomplete {13}Ergebnis der Lifecycle-Policy$/m', $out);
+        self::assertStringNotContainsString('Ordinary close:', $out);
+        // States, tokens and machine-readable output stay English.
+        self::assertSame(json_decode($json, true, 512, JSON_THROW_ON_ERROR)['policy']['state'], 'incomplete');
+        self::assertStringNotContainsString('Gesamt', $json);
+    }
+
     public function testATaskIdThatIsNotUtf8GetsTheJsonErrorObject(): void
     {
         // Before #1406's fix the error path's json_encode threw, so the CLI ended in a PHP fatal with exit 255.

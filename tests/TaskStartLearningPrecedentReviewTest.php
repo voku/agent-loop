@@ -32,9 +32,9 @@ final class TaskStartLearningPrecedentReviewTest extends TestCase
     {
         $content = (string) file_get_contents(dirname(__DIR__) . '/resources/skills/agent-loop-workflow/SKILL.md');
 
-        self::assertStringContainsString('compact advisory under your recommendation', $content);
-        self::assertStringContainsString('root cause', $content);
-        self::assertStringContainsString('relay its `message` there instead', $content);
+        self::assertStringContainsString('Required notes, one line each, labelled as yours', $content);
+        self::assertStringContainsString('the first `learning_precedents.precedents[]` entry (title, root cause, how the plan handled it)', $content);
+        self::assertStringContainsString('or its `message` when `status` is `blocked` or `unavailable`', $content);
         self::assertStringContainsString('historical evidence of the earlier case, not a required change', $content);
     }
 }

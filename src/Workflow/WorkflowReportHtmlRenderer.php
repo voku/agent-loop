@@ -5,60 +5,75 @@ declare(strict_types=1);
 namespace voku\AgentLoop\Workflow;
 
 use voku\AgentLoop\Presentation\HtmlPage;
+use voku\AgentLoop\Presentation\MessageCatalog;
 
 /** Offline, informational projection. Never render executable decision actions in a historical report. */
-final class WorkflowReportHtmlRenderer
+final readonly class WorkflowReportHtmlRenderer
 {
+    private function __construct(private MessageCatalog $catalog)
+    {
+    }
+
     /**
      * @param array<string, mixed> $report
      * @param list<array<string, mixed>>|null $history Null when optional historical evidence cannot be read.
+     * @param MessageCatalog|null $catalog the page's language; null for English
      */
-    public static function render(array $report, ?array $history): string
+    public static function render(array $report, ?array $history, ?MessageCatalog $catalog = null): string
     {
-        $title = 'Run report · ' . $report['task_id'];
+        return (new self($catalog ?? MessageCatalog::forLanguage(MessageCatalog::SOURCE_LANGUAGE)))->page($report, $history);
+    }
+
+    /**
+     * @param array<string, mixed> $report
+     * @param list<array<string, mixed>>|null $history
+     */
+    private function page(array $report, ?array $history): string
+    {
+        $title = sprintf($this->t('Run report · %s'), $report['task_id']);
         $contract = $report['contract'];
-        $html = '<header class="page-head"><p class="eyebrow">agent-loop · historical evidence</p><h1>' . self::e($title)
-            . '</h1><p>' . self::e($contract['goal'] ?? 'No recorded goal') . '</p></header>'
-            . '<section class="section section--authority"><h2>Contract and Run</h2>'
-            . self::table(['Record', 'Value'], [
-                ['Contract revision', $contract['revision']],
-                ['Contract status', $contract['status']],
-                ['Run', $report['run_id']],
-                ['Review status', !$report['review']['exists'] ? 'missing' : ($report['review']['invalid'] ? 'invalid' : $report['review']['status'])],
-                ['Accepted risk record', $report['accepted_risk']['recorded'] ? 'present' : 'missing'],
-                ['Recall', $report['recall']['status']],
-                ['Review revision', $report['review']['contract_revision']],
-                ['Verification receipt', $report['verification']['status']],
-                ['Receipt revision', $report['verification']['contract_revision']],
-                ['Receipt Run', $report['verification']['run_id']],
-                ['Learning status', $report['learning']['status']],
-                ['Learning decision', $report['learning']['decision']],
-                ['Learning Run', $report['learning']['run_id']],
+        $html = '<header class="page-head"><p class="eyebrow">' . self::e($this->t('agent-loop · historical evidence')) . '</p><h1>' . self::e($title)
+            . '</h1><p>' . self::e($contract['goal'] ?? $this->t('No recorded goal')) . '</p></header>'
+            . '<section class="section section--authority"><h2>' . self::e($this->t('Contract and Run')) . '</h2>'
+            . self::table([$this->t('Record'), $this->t('Value')], [
+                [$this->t('Contract revision'), $contract['revision']],
+                [$this->t('Contract status'), $contract['status']],
+                [$this->t('Run'), $report['run_id']],
+                [$this->t('Review status'), !$report['review']['exists'] ? 'missing' : ($report['review']['invalid'] ? 'invalid' : $report['review']['status'])],
+                [$this->t('Accepted risk record'), $report['accepted_risk']['recorded'] ? $this->t('present') : $this->t('missing')],
+                [$this->t('Recall'), $report['recall']['status']],
+                [$this->t('Review revision'), $report['review']['contract_revision']],
+                [$this->t('Verification receipt'), $report['verification']['status']],
+                [$this->t('Receipt revision'), $report['verification']['contract_revision']],
+                [$this->t('Receipt Run'), $report['verification']['run_id']],
+                [$this->t('Learning status'), $report['learning']['status']],
+                [$this->t('Learning decision'), $report['learning']['decision']],
+                [$this->t('Learning Run'), $report['learning']['run_id']],
             ])
-            . '<p>Compare Run and revision identifiers before relying on past results. This snapshot grants no approval.</p>'
-            . self::details('Scope and acceptance', array_intersect_key($contract, array_flip(['scope', 'non_goals', 'acceptance_criteria', 'behavior_anchors'])))
-            . self::details('Scope comparison for supplied files', $report['scope']) . '</section>';
+            . '<p>' . self::e($this->t('Compare Run and revision identifiers before relying on past results. This snapshot grants no approval.')) . '</p>'
+            . self::details($this->t('Scope and acceptance'), array_intersect_key($contract, array_flip(['scope', 'non_goals', 'acceptance_criteria', 'behavior_anchors'])))
+            . self::details($this->t('Scope comparison for supplied files'), $report['scope']) . '</section>';
 
         $checks = [];
         foreach ($report['validation'] as $entry) {
-            $checks[] = [$entry['command'], $entry['status'], $entry['source'], $entry['reused'] ? 'yes' : 'no',
+            $checks[] = [$entry['command'], $entry['status'], $entry['source'], $entry['reused'] ? $this->t('yes') : $this->t('no'),
                 $entry['duration_ms'] === null ? null : $entry['duration_ms'] . ' ms', $entry['note'] ?? null];
         }
-        $html .= '<section class="section"><h2>Validation</h2>'
-            . ($checks === [] ? '<p>No validation obligations recorded.</p>' : self::table(['Command', 'Status', 'Source', 'Reused', 'Duration', 'Note'], $checks))
-            . '<p>Latest evidence per command. Durations may belong to earlier executions. Total runtime, token usage and cost are unknown.</p></section>'
-            . self::remoteEvidence(array_key_exists('remote_verification', $report) ? $report['remote_verification'] : [])
-            . self::history($history)
-            . '<footer class="page-foot">Local snapshot · May contain private project data. Review before sharing.</footer>';
+        $html .= '<section class="section"><h2>' . self::e($this->t('Validation')) . '</h2>'
+            . ($checks === [] ? '<p>' . self::e($this->t('No validation obligations recorded.')) . '</p>' : self::table([$this->t('Command'), $this->t('Status'), $this->t('Source'), $this->t('Reused'), $this->t('Duration'), $this->t('Note')], $checks))
+            . '<p>' . self::e($this->t('Latest evidence per command. Durations may belong to earlier executions. Total runtime, token usage and cost are unknown.')) . '</p></section>'
+            . $this->remoteEvidence(array_key_exists('remote_verification', $report) ? $report['remote_verification'] : [])
+            . $this->history($history)
+            . '<footer class="page-foot">' . self::e($this->t('Local snapshot · May contain private project data. Review before sharing.')) . '</footer>';
 
-        return HtmlPage::fromPackageResources()->render($title, 'en', $html);
+        return HtmlPage::fromPackageResources()->render($title, $this->catalog->language, $html);
     }
 
     /** @param list<array<string, string>>|null $records */
-    private static function remoteEvidence(?array $records): string
+    private function remoteEvidence(?array $records): string
     {
         if ($records === null) {
-            return '<p>Verify evidence unavailable or inconsistent.</p>';
+            return '<p>' . self::e($this->t('Verify evidence unavailable or inconsistent.')) . '</p>';
         }
         $html = '';
         foreach ($records as $record) {
@@ -68,50 +83,50 @@ final class WorkflowReportHtmlRenderer
                     $rows[] = [ucfirst(str_replace('_', ' ', $key)), $value];
                 }
             }
-            $html .= '<section class="section"><h2>GitHub Actions · ' . self::e($record['command']) . '</h2>'
-                . '<p><a rel="noreferrer" href="' . self::e($record['url']) . '">Accepted verify attempt</a></p><details><summary>Coverage and evidence</summary>'
-                . self::table(['Evidence', 'Recorded value'], $rows) . '</details></section>';
+            $html .= '<section class="section"><h2>' . self::e(sprintf($this->t('GitHub Actions · %s'), $record['command'])) . '</h2>'
+                . '<p><a rel="noreferrer" href="' . self::e($record['url']) . '">' . self::e($this->t('Accepted verify attempt')) . '</a></p><details><summary>' . self::e($this->t('Coverage and evidence')) . '</summary>'
+                . self::table([$this->t('Evidence'), $this->t('Recorded value')], $rows) . '</details></section>';
         }
 
         return $html;
     }
 
     /** @param list<array<string, mixed>>|null $history */
-    private static function history(?array $history): string
+    private function history(?array $history): string
     {
         if ($history === null || $history === []) {
-            return '<section class="section"><h2>Decision history</h2><p>History unavailable.</p></section>';
+            return '<section class="section"><h2>' . self::e($this->t('Decision history')) . '</h2><p>' . self::e($this->t('History unavailable.')) . '</p></section>';
         }
         $counts = ProcessReviewCommand::summarize($history);
-        $html = '<section class="section"><h2>Process observations</h2>'
-            . self::table(['Observation', 'Count'], [
-                ['Contract revisions', $counts['contract_revisions']],
-                ['Recorded decisions', $counts['recorded_contract_decisions']],
-                ['Linked explanations', $counts['decisions_with_available_explanation']],
-                ['Revisions adding scope', $counts['revisions_adding_scope_entries']],
-                ['Current Run · changes requested', $counts['current_run_changes_required']],
-                ['Current Run · repeated validation on the same candidate', $counts['current_run_same_stage_candidate_validation_repeats']],
+        $html = '<section class="section"><h2>' . self::e($this->t('Process observations')) . '</h2>'
+            . self::table([$this->t('Observation'), $this->t('Count')], [
+                [$this->t('Contract revisions'), $counts['contract_revisions']],
+                [$this->t('Recorded decisions'), $counts['recorded_contract_decisions']],
+                [$this->t('Linked explanations'), $counts['decisions_with_available_explanation']],
+                [$this->t('Revisions adding scope'), $counts['revisions_adding_scope_entries']],
+                [$this->t('Current Run · changes requested'), $counts['current_run_changes_required']],
+                [$this->t('Current Run · repeated validation on the same candidate'), $counts['current_run_same_stage_candidate_validation_repeats']],
             ])
-            . '<p>A repeat may be necessary. An explanation link cannot establish reading or agreement.</p></section>'
-            . '<section class="section"><h2>Decision history</h2><ol class="facts-list">';
+            . '<p>' . self::e($this->t('A repeat may be necessary. An explanation link cannot establish reading or agreement.')) . '</p></section>'
+            . '<section class="section"><h2>' . self::e($this->t('Decision history')) . '</h2><ol class="facts-list">';
         foreach ($history as $row) {
             $html .= '<li><h3>r' . self::e($row['revision']) . ' · ' . self::e($row['outcome']) . '</h3><p>' . self::e($row['goal']) . '</p>'
-                . '<p>Explanation · ' . self::e($row['association']) . '</p>'
-                . self::details('Decision record', array_intersect_key($row, array_flip(['actor', 'at', 'reason', 'recorded_by', 'carried_from', 'base_commit', 'explanation_digest'])));
+                . '<p>' . self::e(sprintf($this->t('Explanation · %s'), $row['association'])) . '</p>'
+                . self::details($this->t('Decision record'), array_intersect_key($row, array_flip(['actor', 'at', 'reason', 'recorded_by', 'carried_from', 'base_commit', 'explanation_digest'])));
             if (is_array($row['delta'])) {
                 $changes = [];
                 foreach ($row['delta'] as $field => $delta) {
                     $changes[] = [$field, implode(', ', $delta['added']), implode(', ', $delta['removed'])];
                 }
                 if ($changes !== []) {
-                    $html .= self::table(['Changed field', 'Added', 'Removed'], $changes)
-                        . self::details('Full revision changes including order', $row['delta']);
+                    $html .= self::table([$this->t('Changed field'), $this->t('Added'), $this->t('Removed')], $changes)
+                        . self::details($this->t('Full revision changes including order'), $row['delta']);
                 }
             } elseif ($row['revision'] > 1) {
-                $html .= '<p>Previous revision unavailable for comparison.</p>';
+                $html .= '<p>' . self::e($this->t('Previous revision unavailable for comparison.')) . '</p>';
             }
             if ($row['explanation'] !== null) {
-                $html .= self::details('Decision basis', $row['explanation']);
+                $html .= self::details($this->t('Decision basis'), $row['explanation']);
             }
             if (is_array($row['execution'])) {
                 $stages = [];
@@ -119,9 +134,9 @@ final class WorkflowReportHtmlRenderer
                     $stages[] = [$stage['stage'], $stage['outcome'], $stage['accepted_at']];
                 }
                 if ($stages !== []) {
-                    $html .= self::table(['Stage', 'Outcome', 'Accepted at'], $stages);
+                    $html .= self::table([$this->t('Stage'), $this->t('Outcome'), $this->t('Accepted at')], $stages);
                 }
-                $html .= self::details('Execution evidence', $row['execution']);
+                $html .= self::details($this->t('Execution evidence'), $row['execution']);
             }
             $html .= '</li>';
         }
@@ -157,6 +172,11 @@ final class WorkflowReportHtmlRenderer
         return '<details><summary>' . self::e($title) . '</summary><pre>'
             . self::e(json_encode($data, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE | JSON_THROW_ON_ERROR))
             . '</pre></details>';
+    }
+
+    private function t(string $english): string
+    {
+        return $this->catalog->text($english);
     }
 
     private static function e(string|int|null $value): string

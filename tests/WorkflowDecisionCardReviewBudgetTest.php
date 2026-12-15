@@ -146,10 +146,11 @@ final class WorkflowDecisionCardReviewBudgetTest extends TestCase
         return $decoded['human_decision']['card'];
     }
 
+    /** The full card: the review budget is card detail, which the text output prints with --details. */
     private function text(): string
     {
         ob_start();
-        (new HostFrontDoorCommand($this->root))->run('enter', ['DEMO-1']);
+        (new HostFrontDoorCommand($this->root))->run('enter', ['DEMO-1', '--details']);
 
         return (string) ob_get_clean();
     }

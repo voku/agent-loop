@@ -41,12 +41,33 @@ Use your own card prefix and the host you actually use. In the observed run,
 `next_action=vendor/bin/agent-loop setup sync-policy --agent=claude`; after
 running it, `host-status` reported `next_action_kind=none`. Start a fresh host
 session afterwards: asset projection does not prove that a host has loaded the
-assets. Commit the scaffold so the Contract's base commit contains it.
+assets.
+
+### First setup without a preferences interview
+
+When asked to install and start work, check Git status before setup and follow
+these rules unless the developer requests guided configuration.
+
+- Keep an existing board identity. For a new board, use the requested prefix,
+  then an established task ID convention, then a short uppercase project name
+  (for example, `acme/php-shop` gives `--prefix=SHOP`). If these conflict or
+  the name is ambiguous, ask. Scaffolding without a prefix still leaves a new
+  board unconfigured.
+- Keep existing settings and let wizard defaults apply without writing answers
+  on the developer's behalf. Use the wizard for requested customization.
+- Before `workflow plan`, commit the scaffold only with existing commit authorization
+  and when project, host and workflow rules permit it. Setup alone grants no
+  commit permission. Compare the staged and unstaged changes with the initial
+  status. Commit only verified setup paths, excluding unrelated staged work.
+  If a file mixes setup and earlier edits, stop before committing it.
+- Ask one combined question about any unresolved choices, mixed changes or
+  missing permission. Name the affected paths and explain that the plan needs
+  the scaffold in its base commit. Never treat silence as approval.
 
 ### Create the task and plan it
 
 `init scaffold --demo` creates a sample `DEMO-1` card. For real work, create a
-card for the task and commit it:
+card for the task and commit it under the same authorization rules:
 
 ```bash
 vendor/bin/agent-loop board card create EMAIL-1 --title="Domain list checks ignore domain case" --lane=BACKLOG --brief="isExampleDomain() compares the domain case-sensitively."
@@ -74,8 +95,11 @@ human decision (see [What the run showed](#what-the-run-showed)).
 
 ### The one human decision
 
-The host showed every field of that card (goal, scope, out-of-scope, planned
-validation, choices) to the developer, who approved it. Only then did the host
+The host showed that decision (goal, scope, out-of-scope, planned validation,
+choices) to the developer, who approved it; a host now relays
+`human_decision.brief.lines` for this, unchanged. A developer at the terminal
+reads the same lines in the text output of `enter`, followed by each choice's
+command; `enter <task-id> --details` adds the full card. Only then did the host
 record it:
 
 ```bash
@@ -86,7 +110,8 @@ When the agent records a decision the human made, it also names itself with
 `--recorded-by <recorder>`, as in the observed run.
 
 This was the only human decision in the run. Never record an approval nobody
-made. Review acknowledgement and Learning disposition later in the run were
+made. A project that committed `contract.approval: delegated` has no human
+decision here: the agent approves as itself with `--delegated`. Review acknowledgement and Learning disposition later in the run were
 ordinary `command_template` steps for the agent.
 
 ### Run the governed pipeline
@@ -349,15 +374,15 @@ every file (`**`, `tests/*`, `src/**`, `**/*.*`) are warned about and ignored; a
 that is only a wildcard and an extension (`**/*.php`) is kept with a warning,
 because it admits every PHP file, not only tests. When every
 `--add-scope` path is a file (not an existing directory) matching one of these
-globs, the new revision carries the current revision's human approval instead
+globs, the new revision carries the current revision's approval instead
 of waiting for a new one. The record keeps the original `approved_by` and
 `approved_at` and adds `approval_carried_from_revision` and `scope_extension`
-(every focused test file added since the human approval, the matching globs and
+(every focused test file added since the approval, the matching globs and
 who added them). Nothing records it as a new human approval. `workflow plan`
 says so and routes to `enter`. Each such path is approved as one file: the
 implementation snapshot refuses a directory created there later, so validation
 and `finish` cannot pass with one. The next human approval card compares with
-the last human-approved revision, so it still lists the carried test files.
+the last revision that was approved itself, so it still lists the carried test files.
 
 The globs are read from `init.json` as committed at the Contract's base commit
 (the project's own file, also when the project is a repository subdirectory),
@@ -493,8 +518,10 @@ implementation would not make progress. Fix the implementation, then call
 
 After the approved task reaches review, `finish --format=json` may return a
 review `command_template` plus `review_presentation`. Surface the generated HTML
-workbench and exact report SHA-256/verdict/findings so the developer can see the
-result, then let the acting agent record the acknowledgement and continue. A host
+workbench and exact report SHA-256/verdict/findings and relay
+`review_presentation.summary.lines` (each reviewer's result, validation and
+changed files) unchanged so the developer can see the result, then let the
+acting agent record the acknowledgement and continue. A host
 that explicitly requires manual acknowledgement can use the typed
 `WorkflowHumanDecisionService` instead.
 
