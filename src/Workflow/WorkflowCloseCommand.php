@@ -8,6 +8,7 @@ use Closure;
 use InvalidArgumentException;
 use RuntimeException;
 use Throwable;
+use voku\AgentLoop\Cli\OptionTokens;
 use voku\AgentLoop\PathResolver;
 use voku\AgentLoop\ProjectLayout;
 use voku\AgentLoop\Run\ClosedRunRecord;
@@ -70,7 +71,7 @@ final readonly class WorkflowCloseCommand
 
             return $options['format'] === 'json' ? $this->renderJson($taskId->value, $result) : $this->renderText($taskId->value, $result);
         } catch (Throwable $exception) {
-            if ($this->isJsonRequested($args)) {
+            if (OptionTokens::wantsJson($args)) {
                 $candidate = $args[0] ?? null;
                 $taskIdVal = is_string($candidate) && !str_starts_with($candidate, '-') ? $candidate : null;
                 echo json_encode([
@@ -513,20 +514,5 @@ final readonly class WorkflowCloseCommand
             'acceptRiskBy' => $riskBy,
             'format' => $format,
         ];
-    }
-
-    /** @param list<string> $args */
-    private function isJsonRequested(array $args): bool
-    {
-        foreach ($args as $index => $arg) {
-            if ($arg === '--format=json' || $arg === '--json') {
-                return true;
-            }
-            if ($arg === '--format' && ($args[$index + 1] ?? null) === 'json') {
-                return true;
-            }
-        }
-
-        return false;
     }
 }

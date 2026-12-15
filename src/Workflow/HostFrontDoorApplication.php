@@ -8,6 +8,7 @@ use InvalidArgumentException;
 use JsonException;
 use Throwable;
 use voku\AgentKanban\ExternalIssue\ExternalIssueProvider;
+use voku\AgentLoop\Cli\OptionTokens;
 use voku\AgentLoop\Init\InitConfigLoader;
 use voku\AgentLoop\PathResolver;
 use voku\AgentLoop\Presentation\MessageCatalog;
@@ -66,7 +67,7 @@ final readonly class HostFrontDoorApplication
     /** @param list<string> $args */
     private function respond(string $command, array $args): int
     {
-        if (!$this->jsonRequested($args)) {
+        if (!OptionTokens::wantsJson($args)) {
             if (!in_array($command, ['enter', 'finish'], true)) {
                 return $this->runFrontDoor($command, $args);
             }
@@ -320,21 +321,6 @@ final readonly class HostFrontDoorApplication
         $payload['decision_visual'] = $visual;
 
         return $payload;
-    }
-
-    /** @param list<string> $args */
-    private function jsonRequested(array $args): bool
-    {
-        foreach ($args as $index => $argument) {
-            if ($argument === '--format=json' || $argument === '--json') {
-                return true;
-            }
-            if ($argument === '--format' && ($args[$index + 1] ?? null) === 'json') {
-                return true;
-            }
-        }
-
-        return false;
     }
 
     /** @param list<string> $args */
