@@ -982,6 +982,29 @@ final class InitWizardCommandTest extends TestCase
         self::assertSame($bytes, file_get_contents($this->root . '/.agent-loop/init.json'));
     }
 
+    public function testAdvancedQuestionReportsWhereItsCurrentValueComesFrom(): void
+    {
+        $this->writePhpProject();
+        $wizard = new InitWizardCommand($this->root);
+        $source = static fn (array $result): array => array_intersect_key(
+            array_column($result['questions'], null, 'id')['project.advanced'],
+            ['current' => true, 'current_source' => true],
+        );
+
+        // No file, and a file storing none of the advanced settings, configure none of them.
+        self::assertSame(['current' => '{}', 'current_source' => 'not_configured'], $source($wizard->inspect()));
+        $this->writeConfig(['prompting' => ['language' => 'de']]);
+        self::assertSame(['current' => '{}', 'current_source' => 'not_configured'], $source($wizard->inspect()));
+
+        $this->writeConfig(['package_skills' => false]);
+        self::assertSame(['current' => '{"package_skills":false}', 'current_source' => '.agent-loop/init.json'], $source($wizard->inspect()));
+        $change = $wizard->inspect(['project.advanced' => ['action' => 'change', 'value' => ['package_subagents' => false]]])['changes'][0];
+        self::assertSame('.agent-loop/init.json', $change['before_source']);
+
+        file_put_contents($this->root . '/.agent-loop/init.json', '[]');
+        self::assertSame('invalid_config', $source($wizard->inspect())['current_source']);
+    }
+
     public function testAdvancedAnswersRespectOwnerRestrictions(): void
     {
         $this->writePhpProject();
