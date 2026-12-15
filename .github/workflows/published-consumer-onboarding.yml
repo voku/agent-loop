@@ -36,3 +36,61 @@ jobs:
           name: published-consumer-first-plan
           path: ${{ runner.temp }}/published-consumer-evidence/
           if-no-files-found: error
+
+  published-consumer-shared-workspace:
+    name: Published Composer consumer shared workspace warning
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    env:
+      LOOP_RELEASE: '0.21.44'
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - uses: shivammathur/setup-php@eb7c497e18156a6bbabfef1d3a82760b9eda3962 # v2
+        with:
+          php-version: '8.3'
+          coverage: none
+          tools: composer:v2
+      - name: Reproduce uncommitted setup before Contract approval
+        shell: bash
+        run: |
+          set -euo pipefail
+          cd "$(mktemp -d)"
+          git init -q --initial-branch=main
+          git config user.name 'Published Consumer Fixture'
+          git config user.email 'fixture@example.invalid'
+          mkdir src
+          printf '%s\n' '<?php' 'declare(strict_types=1);' > src/Cart.php
+          printf '%s\n' '/vendor/' > .gitignore
+          printf '%s\n' '{"name":"example/shared-workspace-consumer","require":{"php":"^8.3"},"config":{"allow-plugins":false},"scripts":{"test":"php -l src/Cart.php"}}' > composer.json
+          composer require --dev "voku/agent-loop:$LOOP_RELEASE" --no-interaction --prefer-dist --no-progress
+          jq -e --arg v "$LOOP_RELEASE" '[."packages-dev"[] | select(.name == "voku/agent-loop" and (.version == $v or .version == ("v" + $v)) and .dist.type != "path")] | length == 1' composer.lock
+          git add -A
+          git commit -qm 'Install published Agent Loop'
+          vendor/bin/agent-loop init scaffold --prefix=ONBOARD --agent=claude
+          vendor/bin/agent-loop setup sync-policy --agent=claude
+          vendor/bin/agent-loop board card create ONBOARD-1 --title='Update Cart' --lane=BACKLOG --brief='Update Cart in the approved scope.'
+          # Leave setup outside the Contract scope deliberately uncommitted.
+          printf '%s\n' '# Consumer setup' > consumer-setup.md
+          plan=(vendor/bin/agent-loop workflow plan ONBOARD-1 --by 'Published Consumer Fixture' --file src/Cart.php --goal 'Update Cart' --validation 'composer test' --format=json)
+          "${plan[@]}" | tee "$RUNNER_TEMP/shared-workspace-dirty.json"
+          jq -e '.next_action_kind == "decision_required" and ([.warnings[] | select(contains("outside the Contract scope, so pre-review validation will run on an exported copy") and contains("without ignored files such as vendor/") and contains("re-plan with --base-commit set to the new HEAD"))] | length == 1)' "$RUNNER_TEMP/shared-workspace-dirty.json"
+
+          git add -A
+          git commit -qm 'Commit consumer scaffold'
+          "${plan[@]}" --supersede | tee "$RUNNER_TEMP/shared-workspace-old-base.json"
+          jq -e '[.warnings[] | select(contains("outside the Contract scope, so pre-review validation will run on an exported copy"))] | length == 1' "$RUNNER_TEMP/shared-workspace-old-base.json"
+
+          "${plan[@]}" --supersede --base-commit "$(git rev-parse HEAD)" | tee "$RUNNER_TEMP/shared-workspace-new-base.json"
+          jq -e '.next_action_kind == "decision_required" and ([.warnings[] | select(contains("outside the Contract scope, so pre-review validation will run on an exported copy"))] | length == 0)' "$RUNNER_TEMP/shared-workspace-new-base.json"
+          test -f vendor/autoload.php
+      - name: Upload shared workspace evidence
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: published-consumer-shared-workspace
+          path: ${{ runner.temp }}/shared-workspace-*.json
+          if-no-files-found: warn
