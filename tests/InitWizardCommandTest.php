@@ -992,9 +992,12 @@ final class InitWizardCommandTest extends TestCase
         );
 
         // No file, and a file storing none of the advanced settings, configure none of them.
-        self::assertSame(['current' => '{}', 'current_source' => 'not_configured'], $source($wizard->inspect()));
-        $this->writeConfig(['prompting' => ['language' => 'de']]);
-        self::assertSame(['current' => '{}', 'current_source' => 'not_configured'], $source($wizard->inspect()));
+        foreach ([null, ['prompting' => ['language' => 'de']]] as $stored) {
+            if ($stored !== null) {
+                $this->writeConfig($stored);
+            }
+            self::assertSame(['current' => '{}', 'current_source' => 'not_configured'], $source($wizard->inspect()));
+        }
 
         $this->writeConfig(['package_skills' => false]);
         self::assertSame(['current' => '{"package_skills":false}', 'current_source' => '.agent-loop/init.json'], $source($wizard->inspect()));
