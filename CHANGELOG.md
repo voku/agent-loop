@@ -1,5 +1,9 @@
 ## [Unreleased]
 
+### Fixed
+
+- The setup wizard's `project.advanced` question reports `current_source: not_configured` when `.agent-loop/init.json` is absent or stores none of its settings, like every other question. Before, it claimed `.agent-loop/init.json` as the source of an empty value. `docs/reference/configuration-coverage.md` now names the question that proposes each setting and states what to check before accepting an advanced fragment; the reasons no longer argue for keeping settings out of the wizard (#1632).
+
 ## [0.21.44] - 2026-12-15
 
 ### Added

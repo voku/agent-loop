@@ -516,6 +516,8 @@ final readonly class InitWizardCommand
             // An invalid stored value reads as the built-in default; keeping that default repairs the file.
             'keep' => ['action' => 'keep', 'value' => $question['current'], 'effect' => match (true) {
                 $question['current_source'] === 'invalid_config' => $consequence,
+                // An empty advanced patch has nothing to pin: giving `{}` proposes nothing either.
+                $question['id'] === 'project.advanced' => 'No change.',
                 self::defaultSourced($question) => 'No change; nothing is written, so the value keeps following the default. Give the value itself to pin it.',
                 default => 'No change.',
             }],
@@ -1398,7 +1400,8 @@ final readonly class InitWizardCommand
 
         return $this->question('project.advanced', 'project', 'advanced_json', false, sprintf(self::PROMPT_TEMPLATES['project.advanced'], json_encode($fallback, JSON_THROW_ON_ERROR), json_encode($reuse['commands'], JSON_THROW_ON_ERROR)), [
             'current' => json_encode($current === [] ? new stdClass() : $current, JSON_THROW_ON_ERROR | JSON_UNESCAPED_SLASHES),
-            'current_source' => $root instanceof stdClass ? ProjectLayout::CONFIG_RELATIVE : 'invalid_config',
+            // Like every other question: a file (or a missing file) that stores none of these settings configures none.
+            'current_source' => $root instanceof stdClass ? ($current === [] ? 'not_configured' : ProjectLayout::CONFIG_RELATIVE) : 'invalid_config',
             'default' => '{}',
             'default_source' => 'no changes',
             'setting_defaults' => $fallback,
