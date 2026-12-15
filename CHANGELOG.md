@@ -1,5 +1,11 @@
 ## [Unreleased]
 
+## [0.21.45] - 2026-12-15
+
+### Changed
+
+- The `agent-loop-php-setup` skill and `docs/quick-start.md` describe a first setup without a preferences interview (#1835): keep an existing board identity and choose a prefix for a new board (requested prefix, then an established task ID convention, then a short uppercase project name), keep existing settings and wizard defaults, commit the scaffold before `workflow plan` only with existing commit authorization and only the verified setup paths, and ask one combined question about anything unresolved. Setup itself grants no commit permission.
+
 ### Fixed
 
 - The setup wizard's `project.advanced` question reports `current_source: not_configured` when `.agent-loop/init.json` is absent or stores none of its settings, like every other question. Before, it claimed `.agent-loop/init.json` as the source of an empty value. `docs/reference/configuration-coverage.md` now names the question that proposes each setting and states what to check before accepting an advanced fragment; the reasons no longer argue for keeping settings out of the wizard (#1632).
