@@ -9,6 +9,114 @@ on:
   workflow_dispatch:
 
 jobs:
+  published-consumer-delegated-approval:
+    name: Published Composer consumer delegated approval
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    env:
+      LOOP_RELEASE: '0.21.44'
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - uses: shivammathur/setup-php@eb7c497e18156a6bbabfef1d3a82760b9eda3962 # v2
+        with:
+          php-version: '8.3'
+          coverage: none
+          tools: composer:v2
+      - name: Check delegated approval boundaries in the installed CLI
+        shell: bash
+        run: |
+          set -euo pipefail
+          evidence="$RUNNER_TEMP/published-delegated-approval"
+          mkdir -p "$evidence"
+          cd "$(mktemp -d)"
+          git init -q --initial-branch=main
+          git config user.name 'Published Consumer Fixture'
+          git config user.email 'fixture@example.invalid'
+          mkdir src
+          printf '%s\n' '<?php' 'declare(strict_types=1);' > src/Cart.php
+          printf '%s\n' '/vendor/' > .gitignore
+          printf '%s\n' '{"name":"example/delegated-approval-consumer","require":{"php":"^8.3"},"config":{"allow-plugins":false}}' > composer.json
+          composer require --dev "voku/agent-loop:$LOOP_RELEASE" --no-interaction --prefer-dist --no-progress
+          jq -e --arg v "$LOOP_RELEASE" '[."packages-dev"[] | select(.name == "voku/agent-loop" and (.version == $v or .version == ("v" + $v)) and .dist.type != "path")] | length == 1' composer.lock
+          cp composer.lock "$evidence/"
+          git add -A
+          git commit -qm 'Install published Agent Loop'
+          loop=vendor/bin/agent-loop
+          "$loop" init scaffold --prefix=ONBOARD --agent=claude
+          "$loop" setup sync-policy --agent=claude
+          for task in ONBOARD-1 ONBOARD-2 ONBOARD-3 ONBOARD-4; do
+            "$loop" board card create "$task" --title='Update Cart' --lane=BACKLOG --brief='Update Cart in the approved scope.'
+          done
+
+          policy() {
+            jq --arg policy "$1" '.contract.approval = $policy' .agent-loop/init.json > init.tmp
+            mv init.tmp .agent-loop/init.json
+          }
+          plan() {
+            local task="$1" goal="$2"
+            shift 2
+            "$loop" workflow plan "$task" --by 'synthetic-ci-planner' --file src/Cart.php --goal "$goal" --validation 'php -l src/Cart.php' --format=json "$@"
+          }
+          refuse() {
+            local task="$1" revision="$2" reason="$3" label="$4"
+            local contract=".agent-loop/contracts/$task/contract.json" before code=0
+            before="$(sha256sum "$contract")"
+            "$loop" workflow approve "$task" --revision "$revision" --delegated --by 'synthetic-ci-agent' --format=json > "$evidence/$label.json" || code=$?
+            test "$code" -eq 1
+            jq -e --arg reason "$reason" '.next_action_kind == "decision_required" and .delegated_approval_reason == $reason and (.next_action | contains("--delegated") | not)' "$evidence/$label.json"
+            test "$(sha256sum "$contract")" = "$before"
+          }
+
+          # A working-tree preference cannot grant authority.
+          policy human
+          git add -A
+          git commit -qm 'Commit human approval policy and scaffold'
+          policy delegated
+          plan ONBOARD-1 'Update Cart' | tee "$evidence/uncommitted-plan.json"
+          jq -e '.next_action_kind == "decision_required"' "$evidence/uncommitted-plan.json"
+          refuse ONBOARD-1 1 not_delegated uncommitted-refusal
+
+          # A committed preference permits the first decision under the synthetic agent's own name.
+          git add .agent-loop/init.json
+          git commit -qm 'Opt fixture into delegated approval'
+          plan ONBOARD-2 'Update Cart' | tee "$evidence/delegated-plan.json"
+          jq -e '.next_action_kind == "command_template" and .delegated_approval == "available" and (.next_action | contains("--delegated")) and (has("human_decision") | not)' "$evidence/delegated-plan.json"
+          "$loop" workflow approve ONBOARD-2 --revision 1 --delegated --by 'synthetic-ci-agent' --format=json | tee "$evidence/delegated-approval.json"
+          jq -e '.status == "approved" and .approval_policy == "delegated"' "$evidence/delegated-approval.json"
+          jq -e '.approved_by == "synthetic-ci-agent" and .approval_policy == "delegated" and (has("recorded_by") | not)' .agent-loop/contracts/ONBOARD-2/contract.json
+          cp .agent-loop/contracts/ONBOARD-2/contract.json "$evidence/delegated-contract.json"
+          "$loop" workflow history ONBOARD-2 --format=json | tee "$evidence/delegated-history.json"
+          jq -e '.revisions[0].outcome == "delegated" and .revisions[0].approval_policy == "delegated"' "$evidence/delegated-history.json"
+
+          # A new revision after a recorded decision requires human authority.
+          plan ONBOARD-2 'Update Cart differently' --supersede | tee "$evidence/superseded-plan.json"
+          jq -e '.next_action_kind == "decision_required" and .human_decision.subject.delegated_approval_reason == "earlier_decision"' "$evidence/superseded-plan.json"
+          refuse ONBOARD-2 2 earlier_decision superseded-refusal
+
+          # The preference cannot authorize a Contract covering the preference itself.
+          plan ONBOARD-3 'Update Cart and configuration' --scope .agent-loop/init.json | tee "$evidence/config-scope-plan.json"
+          jq -e '.next_action_kind == "decision_required" and .human_decision.subject.delegated_approval_reason == "config_in_scope"' "$evidence/config-scope-plan.json"
+          refuse ONBOARD-3 1 config_in_scope config-scope-refusal
+
+          # Revocation at HEAD must be checked again at approval time.
+          plan ONBOARD-4 'Update Cart' | tee "$evidence/before-revocation-plan.json"
+          jq -e '.next_action_kind == "command_template" and .delegated_approval == "available"' "$evidence/before-revocation-plan.json"
+          policy human
+          git add .agent-loop/init.json
+          git commit -qm 'Withdraw delegated approval'
+          refuse ONBOARD-4 1 not_committed_at_head revoked-refusal
+      - name: Upload delegated approval evidence
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: published-consumer-delegated-approval
+          path: ${{ runner.temp }}/published-delegated-approval/
+          if-no-files-found: error
+
   published-consumer-first-plan:
     name: Published Composer consumer first Contract
     runs-on: ubuntu-latest
