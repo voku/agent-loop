@@ -204,9 +204,16 @@ jobs:
             --non-goal 'No new dependencies.' --acceptance 'Cart remains valid PHP.' \
             --validation 'php -l src/Cart.php' --validation 'composer validate' \
             --format=json > "$RUNNER_TEMP/decision-brief-plan.json"
-          vendor/bin/agent-loop enter ONBOARD-2 --format=json > "$RUNNER_TEMP/decision-brief-enter.json"
-          vendor/bin/agent-loop enter ONBOARD-2 > "$RUNNER_TEMP/decision-brief-short.txt"
-          vendor/bin/agent-loop enter ONBOARD-2 --details > "$RUNNER_TEMP/decision-brief-details.txt"
+          # A pending human decision exits 2, not 0.
+          rc=0
+          vendor/bin/agent-loop enter ONBOARD-2 --format=json > "$RUNNER_TEMP/decision-brief-enter.json" || rc=$?
+          test "$rc" -eq 2
+          rc=0
+          vendor/bin/agent-loop enter ONBOARD-2 > "$RUNNER_TEMP/decision-brief-short.txt" || rc=$?
+          test "$rc" -eq 2
+          rc=0
+          vendor/bin/agent-loop enter ONBOARD-2 --details > "$RUNNER_TEMP/decision-brief-details.txt" || rc=$?
+          test "$rc" -eq 2
 
           python3 - "$RUNNER_TEMP" <<'PY'
           import json
