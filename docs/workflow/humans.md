@@ -103,7 +103,7 @@ The approval card offers these choices (#1851). Each is bound to the exact revis
 | Reject | A rejection; only a human may re-plan the task. |
 | Abandon | The rejection and the retirement of the candidate in one command: `workflow retire <task> --revision <n> --status abandoned --reason <reason> --by <human>`. Offered while the task has no Run. The working tree, Git history, board card and host chat are not touched. |
 
-At a Contract approval that offers *Approve and continue autonomously*, `enter` returns no separate `session_question`: the card asks it.
+At a Contract approval that offers *Approve and continue autonomously*, that choice answers the interaction question; `enter` still returns `session_question` for hosts that read it.
 
 ## Agent-owned work inside approved authority
 

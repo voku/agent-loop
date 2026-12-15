@@ -227,10 +227,6 @@ final readonly class HostFrontDoorApplication
                     $decision,
                     $command === 'enter' && in_array('--visual', $args, true),
                 ) + $payload;
-                // The approval card's approve_and_continue choice asks the interaction question itself (#1851).
-                if (in_array('approve_and_continue', array_column(is_array($decision['card']['choices'] ?? null) ? $decision['card']['choices'] : [], 'id'), true)) {
-                    unset($payload['session_question']);
-                }
             }
         }
 

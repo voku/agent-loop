@@ -290,10 +290,10 @@ final class DecisionBriefTextOutputTest extends TestCase
     }
 
     /**
-     * #1851: at a Contract approval the card's approve_and_continue choice asks how the session continues, so the
-     * JSON carries no separate session question there; the full text keeps the context's question line.
+     * #1851: at a Contract approval the card's approve_and_continue choice asks how the session continues; the JSON
+     * keeps the session question for hosts that read it, and the short text asks nothing twice.
      */
-    public function testTheApprovalCardAsksTheSessionQuestionInsteadOfASeparateOne(): void
+    public function testTheApprovalCardAsksTheSessionQuestionAndTheJsonKeepsIt(): void
     {
         $this->plan('DEMO-1');
         // A bound host session without a saved preference: enter has one question for the developer.
@@ -301,7 +301,7 @@ final class DecisionBriefTextOutputTest extends TestCase
         putenv('AGENT_LOOP_HOST_SESSION_ID=sess-new');
 
         $payload = $this->json('enter', ['DEMO-1']);
-        self::assertArrayNotHasKey('session_question', $payload);
+        self::assertSame('interaction_mode', $payload['session_question']['id'] ?? null);
         $continue = array_values(array_filter($payload['human_decision']['brief']['choices'], static fn (array $choice): bool => $choice['id'] === 'approve_and_continue'));
         self::assertSame('agent-loop workflow approve DEMO-1 --revision 1 --by <named-actor> --continue-autonomously sess-new', $continue[0]['command'] ?? null);
         self::assertStringNotContainsString('Ask the developer once', $this->text('enter', ['DEMO-1']));
