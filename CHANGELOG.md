@@ -1,5 +1,7 @@
 ## [Unreleased]
 
+## [0.21.55] - 2026-12-16
+
 ### Added
 
 - `external_issues` in `.agent-loop/init.json` decides whether `agent-loop board` may keep what it read from GitHub or Jira (voku/agent-kanban#89). `persistence` is `none` (default), `local` (attachments at paths Git ignores) or `tracked` (also issue text in card files, and `--details-dir`). `tracked` needs the issue's source in `tracked_sources` and every fetch and push address of the board's repository in `tracked_destinations`. A github.com destination is also asked for its visibility: a public one takes only issues of a public GitHub repository. Whatever cannot be established refuses. `.agent-loop/init.local.json` cannot change the policy.
