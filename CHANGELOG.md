@@ -2,7 +2,7 @@
 
 ### Changed
 
-- The HTML review page lists each review stage's typed findings (severity badge, id, message, evidence) under *Findings*, escaped and sanitized like observations; a finding of an earlier attempt names that attempt and its outcome. The text review summary prints at most five typed findings per stage like observations, counts the rest (`… (+N more findings; the full report lists them)`) and marks an earlier attempt's finding with its attempt and outcome, e.g. `(attempt 1, changes_required)`. German translations included (#1844).
+- The HTML review page lists each review stage's typed findings (severity badge, id, message, evidence) under *Findings*, escaped and sanitized like observations; a finding of an earlier attempt names that attempt and its outcome. The text review summary prints at most five typed findings per stage like observations, the latest attempt's first, counts the rest (`… (+N more findings; the full report lists them)`) and marks an earlier attempt's finding with its attempt and outcome, e.g. `(attempt 1, changes_required)`. German translations included (#1844).
 
 ## [0.21.47] - 2026-12-16
 
