@@ -8,6 +8,10 @@ The classes:
 
 Every setting is in this class. The optional `project.advanced` question groups the settings that need migration, add trusted inputs or relax projected restrictions, so a run that skips it is not asked about each one. Its fragments are always `manual_review`: merge them into `init.json` by hand. The Reason column says what to check before accepting such a fragment.
 
+## Local overrides
+
+A developer may keep their own presentation settings for one project in `.agent-loop/init.local.json`, next to `init.json`, as `phpstan.neon` sits next to `phpstan.neon.dist` (#1845). It is loaded after `init.json` and overrides single values, never the whole file. Locally overridable in `.agent-loop/init.local.json`: `prompting.language`, `prompting.blindspots.tone`. Any other setting in it is ignored with a warning, so a local file cannot change approval, validation, Git, review or path policy; an invalid value keeps the project's value and is reported. Contracts, approvals and validation record the committed `init.json`, never the local file. `init status` lists every local value with the project value it overrides, and warns when Git does not ignore the file. The response language is resolved from the most specific source: the host session's language, `init.local.json`, the user's default language (`workflow interaction --default-language`), `init.json`, then `en`.
+
 ## Settings
 
 | Setting | Read by | Default | Class | Reason |

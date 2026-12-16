@@ -7,6 +7,7 @@ namespace voku\AgentLoop\Init;
 use InvalidArgumentException;
 use voku\AgentLoop\Cli\OptionTokens;
 use voku\AgentLoop\PathResolver;
+use voku\AgentLoop\GitWorkTree;
 use voku\AgentLoop\ProjectLayout;
 
 final readonly class InitStatusCommand
@@ -70,6 +71,12 @@ final readonly class InitStatusCommand
         }
         echo "\n";
 
+        echo "Local overrides:\n";
+        foreach ($this->localOverrideLines($config['prompting']) as $line) {
+            echo $line . "\n";
+        }
+        echo "\n";
+
         echo "Agent aliases:\n";
         foreach (self::BUILTIN_ALIASES as $aliasDefinition) {
             echo InitCheckResult::info('alias ' . $aliasDefinition['alias'] . ' -> ' . $aliasDefinition['canonical'])->render() . "\n";
@@ -114,6 +121,35 @@ final readonly class InitStatusCommand
         }
 
         return 0;
+    }
+
+    /**
+     * Where each overridable presentation value comes from (#1868, decision 10). The local file is the developer's
+     * own and never Contract evidence; Contracts record the committed project file.
+     *
+     * @param array{language: string, blindspots: array{tone: 'measured'|'direct'|'unflinching'}} $prompting
+     *
+     * @return list<string>
+     */
+    private function localOverrideLines(array $prompting): array
+    {
+        $local = (new InitConfigLoader($this->rootPath))->localOverrides($prompting);
+        if (!$local['present']) {
+            return [InitCheckResult::info('no ' . ProjectLayout::LOCAL_CONFIG_RELATIVE . '; project values apply (overridable: ' . implode(', ', InitConfigLoader::LOCAL_OVERRIDE_KEYS) . ')')->render()];
+        }
+        $lines = $local['warnings'];
+        if (GitWorkTree::detected($this->rootPath) && !GitWorkTree::ignores($this->rootPath, ProjectLayout::LOCAL_CONFIG_RELATIVE)) {
+            $lines[] = '[WARN] local config: ' . ProjectLayout::LOCAL_CONFIG_RELATIVE . ' is not ignored by Git; add it to .gitignore so it is never committed';
+        }
+        $project = ['prompting.language' => $prompting['language'], 'prompting.blindspots.tone' => $prompting['blindspots']['tone']];
+        foreach ($local['overridden'] as $key => $value) {
+            $lines[] = InitCheckResult::info($key . ' = ' . $value . ' from ' . ProjectLayout::LOCAL_CONFIG_RELATIVE . ' (project: ' . ($project[$key] ?? 'unset') . ')')->render();
+        }
+        if ($local['overridden'] === [] && $local['warnings'] === []) {
+            $lines[] = InitCheckResult::info(ProjectLayout::LOCAL_CONFIG_RELATIVE . ' overrides nothing')->render();
+        }
+
+        return $lines;
     }
 
     /**

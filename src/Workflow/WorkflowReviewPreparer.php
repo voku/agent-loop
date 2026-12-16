@@ -48,7 +48,7 @@ final readonly class WorkflowReviewPreparer
 
         $layout = new ProjectLayout($this->rootPath);
         $outputDirectory = $layout->recallTaskDirectory($contract->taskId);
-        $prompting = (new InitConfigLoader($this->rootPath))->load($layout->configPath())['prompting'];
+        $prompting = (new InitConfigLoader($this->rootPath))->effectivePrompting();
         (new ReviewAuditPreparer($this->rootPath))->prepare(
             taskId: $contract->taskId,
             outputDirectory: $outputDirectory,
