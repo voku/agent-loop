@@ -360,17 +360,17 @@ final class WorkflowContextCommandTest extends TestCase
         );
     }
 
-    public function testGitActionPolicySurvivesTheSmallestBudgetAndGrantsNoAuthority(): void
+    public function testGitActionPolicySurvivesTheSmallestBudgetAndPermitsOnlyCommits(): void
     {
         file_put_contents($this->root . '/.agent-loop/init.json', json_encode([
             'git_actions' => ['commit' => 'permitted', 'push' => 'denied', 'pull_request' => 'denied', 'merge' => 'denied'],
         ], JSON_THROW_ON_ERROR));
-        $line = 'Git actions: commit not prohibited by project policy (init.json); push, pull_request, merge denied (init.json). Project policy grants no execution authority; pipeline commit_authority, approval, CI/merge gates and workflow, host and user restrictions stay binding.';
+        $line = 'Git actions: commit permitted (init.json); push, pull_request, merge denied (init.json). Commit permitted lets agents commit finished work without asking; project policy grants no other execution authority; pipeline commit_authority, approval, CI/merge gates and workflow, host and user restrictions stay binding.';
         $before = (new RunManifestProjector($this->root))->project('ABC-123');
 
         $full = (new WorkflowContextCommand($this->root))->build('ABC-123', 120, 12000);
         self::assertContains($line, $full['lines']);
-        self::assertStringContainsString('Git action values: denied = do not run it; ask = ask the developer each time; not prohibited by project policy (configured as permitted) = the project does not object', implode("\n", $full['lines']));
+        self::assertStringContainsString('Git action values: denied = do not run it; ask = ask the developer each time; commit permitted (init.json) = standing permission to commit finished work without asking each time; not prohibited by project policy (push, pull_request or merge configured as permitted) = the project does not object', implode("\n", $full['lines']));
         self::assertSame(['value' => 'permitted', 'source' => '.agent-loop/init.json'], $full['git_actions']['commit']);
         self::assertSame(['value' => 'denied', 'source' => '.agent-loop/init.json'], $full['git_actions']['merge']);
 

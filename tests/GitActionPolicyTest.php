@@ -10,6 +10,7 @@ use voku\AgentLoop\Execution\CommitAuthority;
 use voku\AgentLoop\Init\GitActionPolicy;
 use voku\AgentLoop\Init\InitConfigLoader;
 use voku\AgentLoop\Init\InitWizardCommand;
+use voku\AgentLoop\PackageResources;
 
 /**
  * The project git action policy (#1656): effective values with provenance, the legacy defaults, invalid input read
@@ -73,7 +74,7 @@ final class GitActionPolicyTest extends TestCase
         self::assertSame(['value' => 'permitted', 'source' => '.agent-loop/init.json'], $policy->actions['commit']);
         self::assertSame(['value' => 'denied', 'source' => '.agent-loop/init.json'], $policy->actions['merge']);
         self::assertSame(
-            'Git actions: commit not prohibited by project policy (init.json); push, pull_request, merge denied (init.json). Project policy grants no execution authority; pipeline commit_authority, approval, CI/merge gates and workflow, host and user restrictions stay binding.',
+            'Git actions: commit permitted (init.json); push, pull_request, merge denied (init.json). Commit permitted lets agents commit finished work without asking; project policy grants no other execution authority; pipeline commit_authority, approval, CI/merge gates and workflow, host and user restrictions stay binding.',
             $policy->line(true),
         );
 
@@ -149,10 +150,10 @@ final class GitActionPolicyTest extends TestCase
         $policy = GitActionPolicy::fromConfig($this->load(['git_actions' => ['commit' => 'permitted', 'push' => 'denied', 'pull_request' => 'denied', 'merge' => 'denied']]));
 
         self::assertSame(
-            'Git actions: commit denied by the active pipeline (pipeline_owns_candidate; project: not prohibited by project policy); push, pull_request, merge denied (init.json). Project policy grants no execution authority; pipeline commit_authority, approval, CI/merge gates and workflow, host and user restrictions stay binding.',
+            'Git actions: commit denied by the active pipeline (pipeline_owns_candidate; project: permitted); push, pull_request, merge denied (init.json). Project policy grants no execution authority; pipeline commit_authority, approval, CI/merge gates and workflow, host and user restrictions stay binding.',
             $policy->line(true, CommitAuthority::activePipeline()),
         );
-        self::assertSame($policy->line(true), $policy->line(true, CommitAuthority::completedPipeline()), 'No pipeline restriction leaves the project preference in place, which is still not permission.');
+        self::assertSame($policy->line(true), $policy->line(true, CommitAuthority::completedPipeline()), 'No pipeline restriction leaves the project\'s standing commit permission in place.');
     }
 
     public function testAPermittedPublicationActionNamesTheProjectedHostRulesThatStillApply(): void
@@ -160,7 +161,19 @@ final class GitActionPolicyTest extends TestCase
         $policy = GitActionPolicy::fromConfig($this->load(['git_actions' => ['push' => 'permitted', 'merge' => 'ask']]));
 
         self::assertStringEndsWith(' Host deny rules still cover push, merge.', $policy->line(true));
+        self::assertStringContainsString('push not prohibited by project policy (init.json)', $policy->line(true), 'Only a commit counts as permitted.');
+        self::assertStringContainsString('Project policy grants no execution authority;', $policy->line(true));
         self::assertStringNotContainsString('Host deny rules', $policy->line(false), 'host_managed projects no deny rules.');
+    }
+
+    public function testACommitPermissionStillDeniesPermissionForPermittedPublication(): void
+    {
+        $policy = GitActionPolicy::fromConfig($this->load(['git_actions' => ['commit' => 'permitted', 'push' => 'permitted', 'pull_request' => 'permitted', 'merge' => 'permitted']]));
+
+        self::assertSame(
+            'Git actions: commit permitted (init.json); push, pull_request, merge not prohibited by project policy (init.json). Commit permitted lets agents commit finished work without asking; project policy grants no other execution authority; pipeline commit_authority, approval, CI/merge gates and workflow, host and user restrictions stay binding.',
+            $policy->line(false),
+        );
     }
 
     /**
@@ -176,5 +189,25 @@ final class GitActionPolicyTest extends TestCase
         }
 
         return (new InitConfigLoader($this->root))->load('.agent-loop/init.json');
+    }
+
+    public function testTheWizardAsksTheCommitQuestionAsAStandingPermissionAndPublicationAsGuidance(): void
+    {
+        $prompts = array_column((new InitWizardCommand($this->root))->inspect()['questions'], 'prompt', 'id');
+        $commit = 'May agents commit in this project on their own? (denied = never, ask = ask each time, permitted = commit finished work without asking)';
+        self::assertSame($commit, $prompts['git_actions.commit']);
+        foreach (['git_actions.push', 'git_actions.pull_request', 'git_actions.merge'] as $id) {
+            self::assertStringContainsString('guidance only, never permission', $prompts[$id], $id);
+        }
+
+        $consequence = (new \ReflectionClassConstant(InitWizardCommand::class, 'CONSEQUENCES'))->getValue()['git_actions.commit'];
+        self::assertIsString($consequence);
+        self::assertStringContainsString('permitted is the project\'s standing permission for agents to commit finished work without asking, ask asks each time and denied forbids commits', $consequence);
+
+        $german = require PackageResources::i18nRoot() . '/de.php';
+        self::assertIsArray($german);
+        self::assertSame('Dürfen Agents in diesem Projekt selbstständig committen? (denied = nie, ask = jedes Mal fragen, permitted = fertige Arbeit ohne Rückfrage committen)', $german[$commit]);
+        self::assertIsString($german[$consequence] ?? null);
+        self::assertStringContainsString('ohne Rückfrage', $german[$consequence]);
     }
 }

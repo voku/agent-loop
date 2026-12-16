@@ -59,7 +59,7 @@ final readonly class InitWizardCommand
         'review.required_reviewers' => self::REVIEW_CONSEQUENCE,
         'interaction.human_explanations' => 'Proposes when agents generate decision explanations; approval authority is unchanged.',
         'interaction.decision_presentation' => 'Proposes the preferred decision presentation (CLI or HTML); approval authority is unchanged.',
-        'git_actions.commit' => self::GIT_ACTION_CONSEQUENCE,
+        'git_actions.commit' => self::GIT_COMMIT_CONSEQUENCE,
         'git_actions.push' => self::GIT_ACTION_CONSEQUENCE,
         'git_actions.pull_request' => self::GIT_ACTION_CONSEQUENCE,
         'git_actions.merge' => self::GIT_ACTION_CONSEQUENCE,
@@ -76,6 +76,7 @@ final readonly class InitWizardCommand
         'contract.approval' => 'Once committed at the Contract base and at HEAD, delegated lets the acting agent approve the first revision of a task under its own name. The record says delegated, never human. Later revisions, open questions, Attention, risk acceptance and Git permissions stay with you. To keep reviews mandatory, commit review.required_reviewers; to keep a human look at requirements, commit contract.interview: required. Invalid values read as human. A workflow preference, not a security boundary.',
     ];
 
+    private const string GIT_COMMIT_CONSEQUENCE = 'Proposes git_actions.commit for .agent-loop/init.json (manual review). Once committed, permitted is the project\'s standing permission for agents to commit finished work without asking, ask asks each time and denied forbids commits; pipeline commit_authority, approval and host rules still win.';
     private const string GIT_ACTION_CONSEQUENCE = 'Proposes this git_actions key for .agent-loop/init.json (manual review); agents read it as guidance. It grants no permission: pipeline commit_authority, approval, CI and merge gates and host rules still win, and host_policy deny rules are unchanged.';
 
     private const string REVIEW_CONSEQUENCE = 'Proposes a replacement review section for .agent-loop/init.json (manual review). Plans read it only once it is committed at a Contract base commit; existing and recovered Runs keep their frozen plan.';
@@ -655,7 +656,7 @@ final readonly class InitWizardCommand
             }
             $questions[] = $this->question('git_actions.' . $action, 'project', 'single_choice', false, match ($action) {
                 // Whole sentences, so each translates as one text.
-                GitActionPolicy::COMMIT => 'May agents commit in this project on their own? (denied, ask, or permitted; guidance only, never permission)',
+                GitActionPolicy::COMMIT => 'May agents commit in this project on their own? (denied = never, ask = ask each time, permitted = commit finished work without asking)',
                 GitActionPolicy::PUSH => 'May agents push in this project on their own? (denied, ask, or permitted; guidance only, never permission)',
                 GitActionPolicy::PULL_REQUEST => 'May agents open pull requests in this project on their own? (denied, ask, or permitted; guidance only, never permission)',
                 default => 'May agents merge in this project on their own? (denied, ask, or permitted; guidance only, never permission)',

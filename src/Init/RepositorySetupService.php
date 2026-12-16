@@ -21,6 +21,9 @@ use voku\AgentLoop\ProjectLayout;
  */
 final readonly class RepositorySetupService
 {
+    /** Asked once with the setup commit, so one answer covers every later task's commits (#1868). */
+    private const string COMMIT_POLICY_QUESTION = 'In the same question, ask how agents may commit in this project from now on (git_actions.commit: permitted = commit finished work without asking, ask = ask each time, denied = never) and store the answer in .agent-loop/init.json before the setup commit.';
+
     public function __construct(
         private string $rootPath,
         private ?HostRuntimeProbe $runtimeProbe = null,
@@ -1316,7 +1319,8 @@ final readonly class RepositorySetupService
                 'kind' => RepositorySetupNextActionKind::DECISION_REQUIRED,
                 'action' => 'Ask the developer once how to commit the Agent Loop setup: ' . $setupList
                     . ' are uncommitted together with other changes (' . implode(', ', $shown) . $more . '). '
-                    . 'Commit only the setup paths, and only with the developer\'s authorization; a setup default never authorizes a commit.',
+                    . 'Commit only the setup paths, and only with the developer\'s authorization; a setup default never authorizes a commit. '
+                    . self::COMMIT_POLICY_QUESTION,
             ];
         }
 
@@ -1324,7 +1328,7 @@ final readonly class RepositorySetupService
             'kind' => RepositorySetupNextActionKind::HOST_WORK,
             'action' => 'Commit the Agent Loop setup so a Contract\'s base commit contains it: commit only ' . $setupList
                 . ', and only if the developer already authorized commits; otherwise ask the developer once whether you may. '
-                . 'A setup default never authorizes a commit.',
+                . self::COMMIT_POLICY_QUESTION . ' A setup default never authorizes a commit.',
         ];
     }
 
