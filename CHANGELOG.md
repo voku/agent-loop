@@ -1,5 +1,7 @@
 ## [Unreleased]
 
+## [0.21.50] - 2026-12-16
+
 ### Changed
 
 - The `Git actions:` line of `workflow context` and `enter` now follows the task's pipeline `commit_authority` (#1868). While a pipeline owns the candidate (also a candidate changed after the pipeline completed), limits it to publishing the exact candidate, or its state is unreadable, the line names that restriction and its reason code, keeps the project value, and leaves out the standing commit permission; with no pipeline, a complete one or an ended Run, `commit permitted (init.json)` stands as before. push, pull_request and merge are unchanged. `init host-status` no longer asks how agents may commit when `.agent-loop/init.json` already stores a valid `git_actions.commit`; the setup commit still needs the developer's authorization.
