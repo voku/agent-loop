@@ -1,5 +1,9 @@
 ## [Unreleased]
 
+### Fixed
+
+- `enter` no longer refuses a Contract whose scope holds an existing PHP file outside the recorded scope of a PHPStan-built agent-map, such as `resources/i18n/de.php` when the map indexes `src`, `tests` and `tools` (#1867). It reported `scope not indexed` with `agent-loop map refresh`, but that refresh rebuilds only the recorded scope and so could never index the file. For such a PHP-only map without configured `map.paths`, the file is now reported in `enter`'s `warnings` (`enter.scope_not_indexed`, owner `agent-map`), naming the file, the index and how to index it (add its directory to `map.paths` and rebuild), and preparation continues without map facts for it. A PHP scope file inside the recorded scope that the snapshot lacks is still refused before mutation. Structural maps (which agent-map patches such a file into), configured `map.paths`, snapshots without a recorded scope and maps from another backend behave as before.
+
 ### Changed
 
 - The HTML review page lists each review stage's typed findings (severity badge, id, message, evidence) under *Findings*, escaped and sanitized like observations; a finding of an earlier attempt names that attempt and its outcome. The text review summary prints at most five typed findings per stage like observations, the latest attempt's first, counts the rest (`… (+N more findings; the full report lists them)`) and marks an earlier attempt's finding with its attempt and outcome, e.g. `(attempt 1, changes_required)`. German translations included (#1844).

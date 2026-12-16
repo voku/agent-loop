@@ -381,6 +381,13 @@ final readonly class HostFrontDoorCommand
                 'message' => $preparationResult->kanbanWarning,
             ];
         }
+        if ($preparationResult?->unindexedScopeWarning !== null) {
+            $warnings[] = [
+                'code' => 'enter.scope_not_indexed',
+                'owner' => 'agent-map',
+                'message' => $preparationResult->unindexedScopeWarning,
+            ];
+        }
         array_push($warnings, ...$this->hostSetupDriftWarnings('enter'));
 
         $hookResults = [];
