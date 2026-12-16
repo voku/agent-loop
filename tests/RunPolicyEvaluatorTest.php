@@ -182,7 +182,11 @@ final class RunPolicyEvaluatorTest extends TestCase
 
         self::assertSame('incomplete', $policy->state);
         self::assertFalse($policy->mutationAllowed);
-        self::assertSame('agent-loop workflow status ABC-123 --format=json', $policy->nextAction);
+        // `workflow status` would print this same evaluation again, so the host gets the repair instead (#1868).
+        self::assertSame('host_work', $policy->nextActionKind);
+        self::assertNull($policy->nextActionInvocation);
+        self::assertStringContainsString('contract=approved, approval=missing', $policy->nextAction);
+        self::assertStringNotContainsString('agent-loop enter', $policy->nextAction);
     }
 
     public function testInactiveGovernedSessionRoutesToEnterBeforeExecutionContract(): void

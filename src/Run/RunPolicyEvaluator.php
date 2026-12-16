@@ -317,12 +317,11 @@ final readonly class RunPolicyEvaluator
         }
 
         $step = $this->nextAction($taskId, $state, $mode, $references, $disagreements);
+        // `workflow status` and `workflow manifest` print this very evaluation, so naming either as the next command
+        // loops by construction: running it changes nothing (#1868, recovery-constraint census). Name the repair instead.
         if (
-            $state === 'blocked'
-            && (
-                str_starts_with($step['action'], 'agent-loop workflow status ')
-                || str_starts_with($step['action'], 'agent-loop workflow manifest ')
-            )
+            str_starts_with($step['action'], 'agent-loop workflow status ' . $taskId . ' ')
+            || str_starts_with($step['action'], 'agent-loop workflow manifest ' . $taskId . ' ')
         ) {
             $blockers = $this->blockers($state, $references, $disagreements);
             if ($blockers !== []) {
@@ -335,6 +334,13 @@ final readonly class RunPolicyEvaluator
                     'invocation' => null,
                 ];
             }
+
+            return [
+                'action' => 'no lifecycle step covers this Run\'s state ' . $state . ' (' . $this->referenceSummary($references)
+                    . '); inspect agent-loop workflow manifest ' . $taskId . ' --format=json and repair the artifact whose state disagrees',
+                'kind' => RunPolicyEvaluation::KIND_HOST_WORK,
+                'invocation' => null,
+            ];
         }
 
         return $step;
@@ -854,6 +860,20 @@ final readonly class RunPolicyEvaluator
             'kind' => RunPolicyEvaluation::KIND_HOST_WORK,
             'invocation' => null,
         ];
+    }
+
+    /** @param array<string, array<string, mixed>> $references */
+    private function referenceSummary(array $references): string
+    {
+        $parts = [];
+        foreach ($references as $name => $reference) {
+            $state = $reference['state'] ?? null;
+            if (is_string($state)) {
+                $parts[] = $name . '=' . $state;
+            }
+        }
+
+        return $parts === [] ? 'no references' : implode(', ', $parts);
     }
 
     /**

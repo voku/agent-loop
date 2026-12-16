@@ -9,6 +9,7 @@
 
 ### Fixed
 
+- The lifecycle policy no longer names `workflow status <task>` or `workflow manifest <task>` as the next command for the task itself. Both print the same evaluation again, so a host following them looped. It now returns `host_work`: the first blocker's repair when there is one, otherwise the Run state and its reference states with the manifest to inspect. Reached only by reference combinations the projector should not produce, such as an approved Contract without a current approval. `RunPolicyNextActionCensusTest` evaluates every reference state the policy branches on, one at a time, in each mode (#1868).
 - A complete `finish` whose Run was frozen with a Learning root other than the configured one now names that root in the `finding_classify` follow-up (`learn finding-classify … --root <path>`). Before, the command targeted the configured root, where the Run's Findings are not. The `agent-loop-learning-boundary` skill now describes `optional_follow_ups`: the agent may classify listed Findings and author a LearningNote; the Run is already complete and neither step approves guidance.
 
 ## [0.21.49] - 2026-12-16
