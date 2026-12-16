@@ -304,12 +304,16 @@ final readonly class ReviewResultSummary
             if (count($stage['observations']) > self::OBSERVATIONS) {
                 $this->text($lines, '  ' . sprintf($this->t('… (+%d more observations; the full report lists them)'), count($stage['observations']) - self::OBSERVATIONS));
             }
-            // All typed findings: each accepted result holds at most StageResult::MAX_FINDINGS.
-            foreach ($stage['findings'] ?? [] as $entry) {
+            $findings = $stage['findings'] ?? [];
+            foreach (array_slice($findings, 0, self::OBSERVATIONS) as $entry) {
                 $finding = $entry['finding'];
-                $earlier = $entry['attempt'] === $stage['attempt'] ? '' : sprintf($this->t('(attempt %d)'), $entry['attempt']) . ' ';
+                // A finding of an earlier attempt names that attempt's outcome: a FAIL there blocked an earlier candidate.
+                $earlier = $entry['attempt'] === $stage['attempt'] ? '' : sprintf($this->t('(attempt %d, %s)'), $entry['attempt'], $entry['outcome']) . ' ';
                 $this->text($lines, '  - ' . $earlier . self::clean('[' . $finding['id'] . '] ' . $finding['severity'] . ' ' . $finding['message']
                     . ($finding['evidence'] === [] ? '' : ' (' . implode(', ', $finding['evidence']) . ')')), self::OBSERVATION_ROWS);
+            }
+            if (count($findings) > self::OBSERVATIONS) {
+                $this->text($lines, '  ' . sprintf($this->t('… (+%d more findings; the full report lists them)'), count($findings) - self::OBSERVATIONS));
             }
         }
 
