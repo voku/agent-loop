@@ -2,6 +2,7 @@
 
 ### Fixed
 
+- Workflow context now shares one Run manifest between Git commit authority and lifecycle guidance. This restores the task-page file access budgets in agent-ui.
 - The lifecycle policy no longer names `workflow status <task>` or `workflow manifest <task>` as the next command for the task itself. Both print the same evaluation again, so a host following them looped. It now returns `host_work`: the first blocker's repair when there is one, otherwise the Run state and its reference states with the manifest to inspect. Reached only by reference combinations the projector should not produce, such as an approved Contract without a current approval. `RunPolicyNextActionCensusTest` evaluates every reference state the policy branches on, one at a time, in each mode (#1868).
 
 ## [0.21.50] - 2026-12-16
