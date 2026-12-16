@@ -2,6 +2,7 @@
 
 ### Added
 
+- `.agent-loop/init.local.json`: a developer's own, git-ignored overrides for one project, loaded after `init.json` like `phpstan.neon` after `phpstan.neon.dist` (#1845, #1868 decision 10). Only `prompting.language` and `prompting.blindspots.tone` can be overridden (`InitConfigLoader::LOCAL_OVERRIDE_KEYS`); any other setting there is ignored with a warning, and an invalid value keeps the project value. Prompts, review preparation, the workflow context and decision text use the result; setup, the wizard and Contract evidence keep reading `init.json` alone. The response language now resolves session → `init.local.json` → user default → `init.json`. `init status` gains a *Local overrides* section that names each local value and the project value it overrides, and warns when Git would commit the file.
 - `review.documentation_paths` in `.agent-loop/init.json`: repository-relative globs for documentation files (`*` within one segment, `**` for whole segments, so `docs/**` covers a directory). A Contract whose whole scope matches them, as committed at its base commit, defaults to the `manual` profile, so it runs no review stages, and `review.required_reviewers` does not apply to it; its Contract validation still runs. Agent instruction files (`AGENTS.md`, `CLAUDE.md`, `GEMINI.md`, `SKILL.md`, `copilot-instructions.md`) never count as documentation. An explicit `workflow execution-profile` selection still wins. The setup wizard offers the key in `project.advanced` (manual review) (#1868, decision 9).
 
 ### Changed

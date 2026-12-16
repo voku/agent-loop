@@ -313,6 +313,16 @@ final class ProjectConfigurationCoverageTest extends TestCase
         self::assertEquals($expected, $read);
     }
 
+    public function testEveryLocallyOverridableKeyIsAClassifiedDocumentedSetting(): void
+    {
+        $document = file_get_contents(self::DOC);
+        self::assertIsString($document);
+        foreach (InitConfigLoader::LOCAL_OVERRIDE_KEYS as $key) {
+            self::assertArrayHasKey($key, self::LEAVES, $key);
+        }
+        self::assertStringContainsString('Locally overridable in `.agent-loop/init.local.json`: `' . implode('`, `', InitConfigLoader::LOCAL_OVERRIDE_KEYS) . '`.', $document);
+    }
+
     public function testTheDocumentClassifiesEveryLeafAsTheTestDoes(): void
     {
         $document = file_get_contents(self::DOC);

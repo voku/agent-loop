@@ -112,9 +112,7 @@ final readonly class WorkflowPromptService
 
     private function responseLanguage(): string
     {
-        $layout = new ProjectLayout($this->rootPath);
-
-        return (new InitConfigLoader($this->rootPath))->load($layout->configPath())['prompting']['language'];
+        return (new InitConfigLoader($this->rootPath))->effectivePrompting()['language'];
     }
 
     /** @return array{kind: 'checkpoint', id: string, title: string}|null */
