@@ -1,5 +1,7 @@
 ## [Unreleased]
 
+## [0.21.46] - 2026-12-16
+
 ### Added
 
 - The Contract approval card offers *Approve and continue autonomously*, *Pause* and *Abandon* next to Approve, Request changes and Reject (#1851). Approve and continue records the same approval and sets the host session's interaction mode to `autonomous` in one command (`workflow approve --continue-autonomously <host-session-id>`, `WorkflowHumanDecisionService::approveContractAndContinue()`). Its effect names the questions that still come and how later Contracts are approved under the committed `contract.approval`. It is offered only for a bound host session that does not already work autonomously; hosts then need not ask `session_question` separately, which `enter` still returns. Pause records nothing. Abandon rejects and retires an unapproved candidate in one command: `workflow retire --revision <n> --status abandoned` now accepts a candidate revision. `brief.choices` entries carry the choice `id`. The short brief of a first-revision approval grows from 29 to 32 rows.
