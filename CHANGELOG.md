@@ -1,5 +1,9 @@
 ## [Unreleased]
 
+### Added
+
+- `agent-loop board card context <ID>` shows the external issue behind a card: description, comments, status and attachment references, and one screenshot or file on request. `GitHubIssueProvider` reads `github:owner/repo#number` through the GitHub CLI, `JiraIssueProvider` reads Jira Server or Data Center with `JIRA_*` environment settings. Both are read-only and keep no copy; a file is fetched only from the tracker's own hosts, and only Jira's own origin receives the Jira credential. `board external-sync` and `board external-update` use the same providers, so a board that sets `externalIssueSystem` to `github` or `jira` needs no `--provider-class`. `enter` and `finish` are unchanged: they ask no tracker by default. Needs `voku/agent-kanban` 0.5.7; Jira and file downloads need `ext-curl` (voku/agent-kanban#89).
+
 ## [0.21.50] - 2026-12-16
 
 ### Changed
