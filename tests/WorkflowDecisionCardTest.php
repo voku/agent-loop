@@ -85,7 +85,7 @@ final class WorkflowDecisionCardTest extends TestCase
         self::assertSame(WorkflowDecisionCardFactory::NOT_RUN, $card['proof']['validation']['state']);
         self::assertSame(['php -l src/Foo.php'], $card['proof']['validation']['planned']);
         self::assertSame(WorkflowDecisionCardFactory::NOT_RUN, $card['proof']['review']['state']);
-        self::assertSame(['approve', 'request_changes', 'reject'], array_column($card['choices'], 'id'));
+        self::assertSame(['approve', 'request_changes', 'pause', 'reject', 'abandon'], array_column($card['choices'], 'id'));
         self::assertSame('agent-loop workflow approve DEMO-1 --revision 1 --by <named-actor>', $card['choices'][0]['command']);
         self::assertSame('Work may begin within the described scope. The review profile is standard (independent correctness and blindspot reviews; surgical has one fresh review) unless another is selected with `agent-loop workflow execution-profile` before the first enter.', $card['choices'][0]['effect']);
         self::assertSame('agent-loop workflow request-changes DEMO-1 --revision 1 --by <actor> --reason <reason>', $card['choices'][1]['command']);
@@ -229,7 +229,7 @@ final class WorkflowDecisionCardTest extends TestCase
             'value' => $ownerNote,
             'status' => 'self_asserted',
         ], $card['subject']['owner_attributions']);
-        self::assertSame(['approve', 'request_changes', 'reject'], array_column($card['choices'], 'id'));
+        self::assertSame(['approve', 'request_changes', 'pause', 'reject', 'abandon'], array_column($card['choices'], 'id'));
 
         $text = $this->plan([
             '--supersede',

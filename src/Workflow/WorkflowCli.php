@@ -58,8 +58,8 @@ Usage:
   agent-loop workflow help
   agent-loop workflow plan <task-id> --by <actor> --file <path> [--file <path> ...] --goal <text> [--scope <path> ...] [--non-goal <text> ...] [--acceptance <text> ...] [--acceptance-observation <json> ...] --validation <command> [--validation <command> ...] [--tag <label> ...] [--surface <kind> ... | --clear-surfaces] [--behavior-anchor <text> ...] [--operating-prompt-manifest <path> --operating-prompt <json> ...] [--base-commit <sha>] [--supersede] [--replan-rejected <rejected-revision>] [--details] [--format text|json]
   agent-loop workflow plan <task-id> --by <actor> --supersede --add-scope <path> [--add-scope <path> ...] [--add-scope-covers <test-path>=<criterion number|sha256:digest> ...] [--replan-rejected <rejected-revision>] [--details] [--format=json]
-  agent-loop workflow approve <task-id> --revision <current-revision> --by <actor> [--head <reviewed-commit>] [--recorded-by <actor>]
-  agent-loop workflow approve <task-id> --revision <current-revision> --delegated --by <agent> [--head <reviewed-commit>]
+  agent-loop workflow approve <task-id> --revision <current-revision> --by <actor> [--head <reviewed-commit>] [--recorded-by <actor>] [--continue-autonomously <host-session-id>]
+  agent-loop workflow approve <task-id> --revision <current-revision> --delegated --by <agent> [--head <reviewed-commit>] [--continue-autonomously <host-session-id>]
   agent-loop workflow interview <task-id> [--format text|json]
   agent-loop workflow interview <task-id> --questions-file <path> --by <actor> [--format text|json]
   agent-loop workflow interview <task-id> --answer <question-id> --text <answer> --by <named-actor> [--recorded-by <actor>] [--format text|json]
@@ -94,7 +94,7 @@ Usage:
   agent-loop workflow learn <task-id> --by <actor> (--status no_durable_learning | --finding <id> [--finding <id> ...] | --follow-up <ref>) [--reason <text>]
   agent-loop workflow close <task-id> --status done [--accept-risk <reason> --accept-risk-by <name>]
   agent-loop workflow retire <task-id> --status superseded|abandoned|board_completed --reason <text> --by <actor> [--run <run-id>]
-  agent-loop workflow retire <task-id> --revision <rejected-revision> --status abandoned --reason <text> --by <actor> [--recorded-by <actor>]
+  agent-loop workflow retire <task-id> --revision <candidate-or-rejected-revision> --status abandoned --reason <text> --by <actor> [--recorded-by <actor>]
 
 Commands:
   plan               Create or revise a durable candidate Contract, including explicit required acceptance outcomes when supplied. PLAN creates no Session and no Run. After a rejection (not a change request) a revision needs --replan-rejected with that exact revision: a human's decision to re-plan. The text output shows the pending decision as its brief and each choice's command; --details adds the full decision card. JSON is the same with and without it.

@@ -1,9 +1,16 @@
 ## [Unreleased]
 
+## [0.21.46] - 2026-12-16
+
 ### Added
 
+- The Contract approval card offers *Approve and continue autonomously*, *Pause* and *Abandon* next to Approve, Request changes and Reject (#1851). Approve and continue records the same approval and sets the host session's interaction mode to `autonomous` in one command (`workflow approve --continue-autonomously <host-session-id>`, `WorkflowHumanDecisionService::approveContractAndContinue()`). Its effect names the questions that still come and how later Contracts are approved under the committed `contract.approval`. It is offered only for a bound host session that does not already work autonomously; hosts then need not ask `session_question` separately, which `enter` still returns. Pause records nothing. Abandon rejects and retires an unapproved candidate in one command: `workflow retire --revision <n> --status abandoned` now accepts a candidate revision. `brief.choices` entries carry the choice `id`. The short brief of a first-revision approval grows from 29 to 32 rows.
 - Decision cards now provide GFM in `brief.markdown`, declare supported syntax in `brief.render`, and expose labels, effects and commands in `brief.choices` for native pickers. A table shows recorded validation and review states. Existing `brief.lines` and approval rules are unchanged (#1840, #1844).
 - Review stages can submit typed findings in Recall's `BlindSpotFinding` shape (`id`, `severity` INFO/WARN/FAIL, `message`, `evidence`) with `pipeline submit --finding '<json>'` or the completion marker's `findings` list. Malformed findings, findings on non-review stages or other outcomes, and a `FAIL` finding on `pass` are refused at the CLI and by the owner authority. They are stored with the stage result, shown in the review summary and, after `changes_required`, passed to the repair stage with the review summary (bounded, with an omitted count); a pass's findings count as review observations for the Learning gate. Plain `--observation` text is unchanged (#1844).
+
+### Changed
+
+- First-time setup asks only by exception. Once the host setup has converged in a repository with a commit, `init host-status` no longer reports `none` for a repository that was never scaffolded: it returns `setup scaffold --prefix=<P> --agent=<host>` with the prefix derived from the `composer.json` name or the directory name (`acme/php-shop` gives `PHPSHOP`), and a `decision_required` that asks once only when neither yields a valid prefix. Until `.agent-loop/init.json` is committed, it then returns `host_work` to commit exactly the setup paths with changes, only if the developer already authorized commits, and otherwise to ask once; with other uncommitted changes it returns one consolidated `decision_required` instead. A setup default never authorizes a commit, and agent-loop commits nothing itself. Repositories whose `init.json` is already at HEAD see no new step. The `agent-loop-php-setup` skill and the quick start from #1835 take the fallback prefix and the commit step from `init host-status`. In two fresh consumer runs on 0.21.44, a separate round of setup questions (prefix, wizard, commit, name) cost one of three developer messages (#1699).
 
 ## [0.21.45] - 2026-12-15
 

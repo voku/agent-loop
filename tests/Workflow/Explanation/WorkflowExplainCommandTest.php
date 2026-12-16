@@ -54,7 +54,7 @@ final class WorkflowExplainCommandTest extends TestCase
         self::assertSame('none', $data['authority']);
         self::assertSame('current', $data['binding']['status']);
         self::assertSame($this->boundDecision(), $data['explanation']['decision']);
-        self::assertCount(3, $data['choices']);
+        self::assertCount(5, $data['choices']);
         self::assertSame(1, $this->explain([...$args, '--save'])[0]);
         self::assertSame(1, $this->explain([...$args, '--from', $file])[0]);
         self::assertSame(1, $this->explain([...$args, '--template'])[0]);

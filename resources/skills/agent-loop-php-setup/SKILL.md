@@ -11,34 +11,43 @@ metadata:
 
 ## Goal
 
-The coding host is already the LLM. **Do not** install a second LLM client, infer preferences from defaults, invent a second configuration authority, or ask the developer to manually translate PHPStan / PHP-CS-Fixer / Composer configuration into Agent Loop settings.
+The coding host is already the LLM. **Do not** install a second LLM client, treat a default as the developer's stated preference or as authorization, invent a second configuration authority, or ask the developer to manually translate PHPStan / PHP-CS-Fixer / Composer configuration into Agent Loop settings.
 
 The goal is a runnable, project-specific Agent Loop installation that **preserves existing PHP workflows**.
 
-### First setup without a preferences interview
+## First setup without a preferences interview
 
 When asked to install and start work, check Git status before setup and follow
-these rules unless the developer requests guided configuration.
+these rules unless the developer requests guided configuration. Ask only by
+exception: `init host-status` supplies the board prefix and the commit step.
 
-- Keep an existing board identity. For a new board, use the requested prefix,
-  then an established task ID convention, then a short uppercase project name
-  (for example, `acme/php-shop` gives `--prefix=SHOP`). If these conflict or
-  the name is ambiguous, ask. Scaffolding without a prefix still leaves a new
-  board unconfigured.
+- Keep an existing board identity. For a new board, use the requested prefix
+  (for example `--prefix=SHOP`), then an established task ID convention;
+  otherwise run the `setup scaffold --prefix=<P> --agent=<host>` command that
+  `init host-status` returns for a repository that was never scaffolded. Its
+  prefix comes from the `composer.json` name or the directory name
+  (`acme/php-shop` gives `PHPSHOP`); when neither yields one, it returns a
+  `decision_required` that asks once. If the requested prefix and an
+  established convention conflict, ask. Scaffolding without a prefix still
+  leaves a new board unconfigured.
 - Keep existing settings and let wizard defaults apply without writing answers
   on the developer's behalf. Use the wizard for requested customization.
-- Before `workflow plan`, commit the scaffold only with existing commit authorization
-  and when project, host and workflow rules permit it. Setup alone grants no
-  commit permission. Compare the staged and unstaged changes with the initial
-  status. Commit only verified setup paths, excluding unrelated staged work.
-  If a file mixes setup and earlier edits, stop before committing it.
+- After the scaffold, `init host-status` returns the commit step until
+  `.agent-loop/init.json` is committed. Before `workflow plan`, commit the
+  scaffold only with existing commit authorization and when project, host and
+  workflow rules permit it. Setup alone grants no commit permission, and a
+  setup default never authorizes a commit. Compare the staged and unstaged
+  changes with the initial status. Commit only the setup paths it names,
+  excluding unrelated staged work. If a file mixes setup and earlier edits,
+  stop before committing it.
 - Ask one combined question about any unresolved choices, mixed changes or
-  missing permission. Name the affected paths and explain that the plan needs
-  the scaffold in its base commit. Never treat silence as approval.
+  missing permission. With other uncommitted changes, `init host-status`
+  returns that question itself. Name the affected paths and explain that the
+  plan needs the scaffold in its base commit. Never treat silence as approval.
 
-## Project settings: let the setup wizard ask
+## Project settings: the setup wizard asks only on request
 
-The project-settings questions belong to Agent Loop's setup wizard: map scope, project and personal language, optional skills, review policy, interaction, and Git action guidance. When the developer asks to configure or reconfigure these settings, or to be asked about them, use the wizard instead of writing your own list of questions:
+The project-settings questions belong to Agent Loop's setup wizard: map scope, project and personal language, optional skills, review policy, interaction, and Git action guidance. Run the wizard only when the developer asks to configure or reconfigure these settings, or to be asked about them, or when an Agent Loop result returns a `decision_required` about one of them. Then use the wizard instead of writing your own list of questions:
 
 ```bash
 vendor/bin/agent-loop setup wizard --next --format=json

@@ -36,7 +36,9 @@ vendor/bin/agent-loop init scaffold --prefix=EMAIL --agent=claude
 vendor/bin/agent-loop init host-status --agent=claude --format=json
 ```
 
-Use your own card prefix and the host you actually use. In the observed run,
+Use the host you actually use. The observed run chose its card prefix in the
+`init scaffold` line; you can leave that line out and run the scaffold command
+`host-status` returns instead. In the observed run,
 `host-status` exited 0 with `next_action_kind=command` and
 `next_action=vendor/bin/agent-loop setup sync-policy --agent=claude`; after
 running it, `host-status` reported `next_action_kind=none`. Start a fresh host
@@ -46,23 +48,32 @@ assets.
 ### First setup without a preferences interview
 
 When asked to install and start work, check Git status before setup and follow
-these rules unless the developer requests guided configuration.
+these rules unless the developer requests guided configuration. Ask only by
+exception: once the host setup has converged in a repository with at least one
+commit, `host-status` supplies the board prefix and the commit step.
 
-- Keep an existing board identity. For a new board, use the requested prefix,
-  then an established task ID convention, then a short uppercase project name
-  (for example, `acme/php-shop` gives `--prefix=SHOP`). If these conflict or
-  the name is ambiguous, ask. Scaffolding without a prefix still leaves a new
+- Keep an existing board identity. For a new board, use the requested prefix
+  (for example `--prefix=SHOP`), then an established task ID convention;
+  otherwise run the scaffold command `host-status` returns for a repository
+  that was never scaffolded. Its prefix comes from the `composer.json` name or
+  the directory name (`acme/php-shop` gives `PHPSHOP`); when neither yields
+  one, `host-status` asks once. If the requested prefix and an established
+  convention conflict, ask. Scaffolding without a prefix still leaves a new
   board unconfigured.
 - Keep existing settings and let wizard defaults apply without writing answers
   on the developer's behalf. Use the wizard for requested customization.
-- Before `workflow plan`, commit the scaffold only with existing commit authorization
-  and when project, host and workflow rules permit it. Setup alone grants no
-  commit permission. Compare the staged and unstaged changes with the initial
-  status. Commit only verified setup paths, excluding unrelated staged work.
-  If a file mixes setup and earlier edits, stop before committing it.
+- After the scaffold, `host-status` returns the commit step until
+  `.agent-loop/init.json` is committed. Before `workflow plan`, commit the
+  scaffold only with existing commit authorization and when project, host and
+  workflow rules permit it. Setup alone grants no commit permission, and a
+  setup default never authorizes a commit. Compare the staged and unstaged
+  changes with the initial status. Commit only the setup paths it names,
+  excluding unrelated staged work. If a file mixes setup and earlier edits,
+  stop before committing it.
 - Ask one combined question about any unresolved choices, mixed changes or
-  missing permission. Name the affected paths and explain that the plan needs
-  the scaffold in its base commit. Never treat silence as approval.
+  missing permission. With other uncommitted changes, `host-status` returns
+  that question itself. Name the affected paths and explain that the plan
+  needs the scaffold in its base commit. Never treat silence as approval.
 
 ### Create the task and plan it
 
