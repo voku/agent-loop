@@ -253,34 +253,9 @@ final readonly class InitConfigLoader
         $result['interaction'] = self::interaction($decodedShape, $decoded, $result['interaction'], $result['warnings']);
         $result['workflow'] = self::workflow($decodedShape, $decoded, $result['workflow'], $result['warnings']);
 
-        if (property_exists($decodedShape, 'host_policy')) {
-            if ($decodedShape->host_policy instanceof stdClass) {
-                $result['host_policy'] = $this->hostPolicy($decodedShape->host_policy, $result['warnings']);
-            } else {
-                $result['warnings'][] = '[WARN] setup config: host_policy must be an object';
-            }
-        }
-
-        if (property_exists($decodedShape, 'git_actions')) {
-            if ($decodedShape->git_actions instanceof stdClass) {
-                $result['git_actions'] = $this->gitActions($decodedShape->git_actions, $result['warnings']);
-            } else {
-                $result['warnings'][] = GitActionPolicy::SECTION_WARNING;
-            }
-        }
-
-        $hasRuntime = property_exists($decodedShape, 'runtime');
-        $runtimeShape = $hasRuntime ? $decodedShape->runtime : null;
-        $runtime = $decoded['runtime'] ?? null;
-        if ($hasRuntime && !$runtimeShape instanceof stdClass) {
-            $result['warnings'][] = '[WARN] setup config: runtime must be an object';
-        } elseif ($runtimeShape instanceof stdClass && is_array($runtime) && property_exists($runtimeShape, 'container')) {
-            $result['runtime']['container'] = self::runtimeContainer(
-                $runtimeShape->container,
-                $runtime['container'] ?? null,
-                $result['warnings'],
-            );
-        }
+        $result['host_policy'] = self::hostPolicy($decodedShape, $result['host_policy'], $result['warnings']);
+        $result['git_actions'] = self::gitActions($decodedShape, $result['git_actions'], $result['warnings']);
+        $result['runtime'] = self::runtime($decodedShape, $decoded, $result['runtime'], $result['warnings']);
 
         return $result;
     }
@@ -575,7 +550,7 @@ final readonly class InitConfigLoader
             }
         }
 
-        $controlPlane = self::controlPlane($interactionShape, $interaction, $warnings);
+        $controlPlane = self::controlPlane($interactionShape, $interaction, $default['control_plane'], $warnings);
         if ($controlPlane !== null) {
             $result['control_plane'] = $controlPlane;
         }
@@ -588,11 +563,12 @@ final readonly class InitConfigLoader
      * invalid.
      *
      * @param array<mixed> $interaction
+     * @param array{enabled: bool, host: string, port: int} $default
      * @param list<string> $warnings
      *
      * @return array{enabled: bool, host: string, port: int}|null
      */
-    private static function controlPlane(stdClass $interactionShape, array $interaction, array &$warnings): ?array
+    private static function controlPlane(stdClass $interactionShape, array $interaction, array $default, array &$warnings): ?array
     {
         if (!property_exists($interactionShape, 'control_plane')) {
             return null;
@@ -605,9 +581,9 @@ final readonly class InitConfigLoader
             return null;
         }
 
-        $enabled = $controlPlane['enabled'] ?? false;
-        $host = $controlPlane['host'] ?? '127.0.0.1';
-        $port = $controlPlane['port'] ?? 8088;
+        $enabled = $controlPlane['enabled'] ?? $default['enabled'];
+        $host = $controlPlane['host'] ?? $default['host'];
+        $port = $controlPlane['port'] ?? $default['port'];
         $valid = true;
 
         if (!is_bool($enabled)) {
@@ -700,13 +676,22 @@ final readonly class InitConfigLoader
      * attribution, not authenticated permission, and anything malformed keeps the
      * default projection.
      *
+     * @param array{publication: 'projected'|'host_managed', reason: non-empty-string|null} $default
      * @param list<string> $warnings
      *
      * @return array{publication: 'projected'|'host_managed', reason: non-empty-string|null}
      */
-    private function hostPolicy(stdClass $shape, array &$warnings): array
+    private static function hostPolicy(stdClass $decodedShape, array $default, array &$warnings): array
     {
-        $default = ['publication' => self::PUBLICATION_PROJECTED, 'reason' => null];
+        if (!property_exists($decodedShape, 'host_policy')) {
+            return $default;
+        }
+        $shape = $decodedShape->host_policy;
+        if (!$shape instanceof stdClass) {
+            $warnings[] = '[WARN] setup config: host_policy must be an object';
+
+            return $default;
+        }
         $publication = property_exists($shape, 'publication') ? $shape->publication : self::PUBLICATION_PROJECTED;
         if ($publication === self::PUBLICATION_PROJECTED) {
             return $default;
@@ -737,12 +722,23 @@ final readonly class InitConfigLoader
      * The project's git action preferences (#1656). Only valid, explicitly configured actions are kept; a malformed
      * one is diagnosed and GitActionPolicy reads it as denied, never as permitted.
      *
+     * @param array<'commit'|'push'|'pull_request'|'merge', 'denied'|'ask'|'permitted'> $default
      * @param list<string> $warnings
      *
      * @return array<'commit'|'push'|'pull_request'|'merge', 'denied'|'ask'|'permitted'>
      */
-    private function gitActions(stdClass $shape, array &$warnings): array
+    private static function gitActions(stdClass $decodedShape, array $default, array &$warnings): array
     {
+        if (!property_exists($decodedShape, 'git_actions')) {
+            return $default;
+        }
+        $shape = $decodedShape->git_actions;
+        if (!$shape instanceof stdClass) {
+            $warnings[] = GitActionPolicy::SECTION_WARNING;
+
+            return $default;
+        }
+
         $actions = [];
         // get_object_vars() turns a numeric name such as "0" into an int key.
         foreach (get_object_vars($shape) as $action => $value) {
@@ -760,6 +756,35 @@ final readonly class InitConfigLoader
         }
 
         return $actions;
+    }
+
+    /**
+     * @param array<mixed> $decoded
+     * @param array{container: array<'service'|'image'|'workdir'|'user', non-empty-string>} $default
+     * @param list<string> $warnings
+     *
+     * @return array{container: array<'service'|'image'|'workdir'|'user', non-empty-string>}
+     */
+    private static function runtime(stdClass $decodedShape, array $decoded, array $default, array &$warnings): array
+    {
+        if (!property_exists($decodedShape, 'runtime')) {
+            return $default;
+        }
+        $runtimeShape = $decodedShape->runtime;
+        $runtime = $decoded['runtime'] ?? null;
+        if (!$runtimeShape instanceof stdClass) {
+            $warnings[] = '[WARN] setup config: runtime must be an object';
+
+            return $default;
+        }
+        if (!is_array($runtime) || !property_exists($runtimeShape, 'container')) {
+            return $default;
+        }
+
+        $result = $default;
+        $result['container'] = self::runtimeContainer($runtimeShape->container, $runtime['container'] ?? null, $warnings);
+
+        return $result;
     }
 
     /** @return array<'service'|'image'|'workdir'|'user', non-empty-string> */
