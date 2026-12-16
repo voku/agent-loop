@@ -10,6 +10,7 @@ use voku\AgentLoop\Init\GitActionPolicy;
 use voku\AgentLoop\Init\InitConfigLoader;
 use voku\AgentLoop\Init\InitContractSettings;
 use voku\AgentLoop\Init\InitReviewPolicySettings;
+use voku\AgentLoop\Workflow\DocumentationPathPattern;
 use voku\AgentLoop\Init\InitValidationReuseSettings;
 use voku\AgentLoop\Init\InitWizardCommand;
 use voku\AgentLoop\Init\InitWorkflowPaths;
@@ -78,6 +79,7 @@ final class ProjectConfigurationCoverageTest extends TestCase
         'review.attention_every_changes_required' => self::WIZARD,
         'review.reviewers' => self::WIZARD,
         'review.required_reviewers' => self::WIZARD,
+        'review.documentation_paths' => self::WIZARD,
         'validation.reuse.git_independent_commands' => self::WIZARD,
     ];
 
@@ -135,6 +137,7 @@ final class ProjectConfigurationCoverageTest extends TestCase
             'host_policy.publication',
             'host_policy.reason',
             'validation.reuse.git_independent_commands',
+            'review.documentation_paths',
         ],
         'contract.approval' => 'contract.approval',
     ];
@@ -245,7 +248,7 @@ final class ProjectConfigurationCoverageTest extends TestCase
             'runtime' => ['container' => ['service' => 'php', 'image' => 'php:8.4', 'workdir' => '/app', 'user' => 'www-data']],
             'host_policy' => ['publication' => 'host_managed', 'reason' => 'CI publishes'],
             'git_actions' => ['commit' => 'permitted', 'push' => 'ask', 'pull_request' => 'ask', 'merge' => 'denied'],
-            'review' => ['attention_every_changes_required' => 2, 'reviewers' => ['correctness', 'security'], 'required_reviewers' => ['security']],
+            'review' => ['attention_every_changes_required' => 2, 'reviewers' => ['correctness', 'security'], 'required_reviewers' => ['security'], 'documentation_paths' => ['docs/**']],
             'validation' => ['reuse' => ['git_independent_commands' => ['make lint']]],
         ];
         file_put_contents($root . '/.agent-loop/init.json', json_encode($config, JSON_THROW_ON_ERROR | JSON_PRETTY_PRINT));
@@ -286,7 +289,12 @@ final class ProjectConfigurationCoverageTest extends TestCase
             'runtime' => $loaded['runtime'],
             'host_policy' => $loaded['host_policy'],
             'git_actions' => $loaded['git_actions'],
-            'review' => array_intersect_key((new InitReviewPolicySettings($root))->committedPolicy($commit), $config['review']),
+            'review' => array_intersect_key((new InitReviewPolicySettings($root))->committedPolicy($commit), $config['review']) + [
+                'documentation_paths' => array_map(
+                    static fn (DocumentationPathPattern $pattern): string => $pattern->pattern,
+                    (new InitReviewPolicySettings($root))->committedDocumentationPaths($commit),
+                ),
+            ],
             'validation' => ['reuse' => ['git_independent_commands' => (new InitValidationReuseSettings($root))->committedGitIndependentCommands($commit)['commands']]],
         ];
         $interview = (new InitContractSettings($root))->committedInterview($commit);
@@ -303,6 +311,16 @@ final class ProjectConfigurationCoverageTest extends TestCase
         self::assertStringEndsWith('phpstan.custom.neon', $loaded['map']['phpstan_config']);
         // assertEquals: the order of object keys does not matter, the order of lists does.
         self::assertEquals($expected, $read);
+    }
+
+    public function testEveryLocallyOverridableKeyIsAClassifiedDocumentedSetting(): void
+    {
+        $document = file_get_contents(self::DOC);
+        self::assertIsString($document);
+        foreach (InitConfigLoader::LOCAL_OVERRIDE_KEYS as $key) {
+            self::assertArrayHasKey($key, self::LEAVES, $key);
+        }
+        self::assertStringContainsString('Locally overridable in `.agent-loop/init.local.json`: `' . implode('`, `', InitConfigLoader::LOCAL_OVERRIDE_KEYS) . '`.', $document);
     }
 
     public function testTheDocumentClassifiesEveryLeafAsTheTestDoes(): void

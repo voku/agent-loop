@@ -185,8 +185,7 @@ final class Dispatcher
         }
 
         if (in_array($resolved[0] ?? null, ['blindspots', 'code'], true)) {
-            $layout = new ProjectLayout($this->rootPath);
-            $prompting = (new InitConfigLoader($this->rootPath))->load($layout->configPath())['prompting'];
+            $prompting = (new InitConfigLoader($this->rootPath))->effectivePrompting();
             if (!in_array('--language', $resolved, true)) {
                 $resolved[] = '--language';
                 $resolved[] = $prompting['language'];

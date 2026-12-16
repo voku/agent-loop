@@ -600,8 +600,8 @@ final readonly class HostFrontDoorCommand
         $tokens = array_slice($args, 1);
         $this->validateEnterTokens($tokens);
         $format = $this->format($tokens);
-        $maxLines = $this->positiveOption($tokens, 'max-lines', 120);
-        $maxBytes = $this->positiveOption($tokens, 'max-bytes', 12000);
+        $maxLines = $this->positiveOption($tokens, 'max-lines', WorkflowContextCommand::DEFAULT_MAX_LINES);
+        $maxBytes = $this->positiveOption($tokens, 'max-bytes', WorkflowContextCommand::DEFAULT_MAX_BYTES);
         if ($maxLines < 12 || $maxBytes < 512) {
             throw new InvalidArgumentException('Context budgets require at least --max-lines=12 and --max-bytes=512.');
         }
@@ -2244,8 +2244,8 @@ final readonly class HostFrontDoorCommand
 
         $taskId = new WorkflowTaskId($taskIdString);
         $format = $this->format($tokens);
-        $maxLines = $this->positiveOption($tokens, 'max-lines', 120);
-        $maxBytes = $this->positiveOption($tokens, 'max-bytes', 12000);
+        $maxLines = $this->positiveOption($tokens, 'max-lines', WorkflowContextCommand::DEFAULT_MAX_LINES);
+        $maxBytes = $this->positiveOption($tokens, 'max-bytes', WorkflowContextCommand::DEFAULT_MAX_BYTES);
         // The same floor as enter, checked before any Contract is created or approved.
         if ($maxLines < 12 || $maxBytes < 512) {
             throw new InvalidArgumentException('Context budgets require at least --max-lines=12 and --max-bytes=512.');

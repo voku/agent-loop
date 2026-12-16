@@ -217,12 +217,13 @@ final readonly class WorkflowContextCommand
         $budget->add('policy', 'Response language: ' . $presentationLanguage->language
             . match ($presentationLanguage->source) {
                 WorkflowPresentationLanguage::SOURCE_HOST_SESSION => ' (host session; project: ' . $prompting['language'] . ')',
+                WorkflowPresentationLanguage::SOURCE_LOCAL => ' (' . ProjectLayout::LOCAL_CONFIG_RELATIVE . '; project: ' . $prompting['language'] . ')',
                 WorkflowPresentationLanguage::SOURCE_USER_DEFAULT => ' (user default; project: ' . $prompting['language'] . ')',
                 default => '',
             }
             . '; preserve source text, technical identifiers, evidence citations, and required machine-readable status tokens.');
         $budget->add('policy', GitActionPolicy::legend());
-        $budget->add('policy', 'Blind-spot presentation: ' . $prompting['blindspots']['tone'] . ' tone. Focus on the task or concern supplied by the user; do not invent personal motives or evidence.');
+        $budget->add('policy', 'Blind-spot presentation: ' . (new InitConfigLoader($this->rootPath))->localOverrides($prompting)['prompting']['blindspots']['tone'] . ' tone. Focus on the task or concern supplied by the user; do not invent personal motives or evidence.');
 
         $hostSession = $this->hostSession($taskId);
         if ($hostSession['mode'] !== null) {
