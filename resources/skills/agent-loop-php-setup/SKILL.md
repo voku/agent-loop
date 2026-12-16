@@ -161,7 +161,6 @@ After approved installation, inspect actual outcomes:
 ```bash
 vendor/bin/agent-loop init host-status --format=json
 vendor/bin/agent-loop init doctor
-vendor/bin/agent-loop init validate --kind=all
 ```
 
 Run the **real project validation commands found in Composer / CI** only after their execution is authorized. Verify exact host skill projection, file changes, relevant outputs and failures; distinguish `dry-run` from executed work and proposal from installed state.

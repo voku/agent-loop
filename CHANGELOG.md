@@ -1,5 +1,9 @@
 ## [Unreleased]
 
+### Changed
+
+- The `agent-loop-php-setup` skill no longer runs `init validate --kind=all` in its verify step. That command checks a project's own skill, subagent and hook sources; in a consumer without them it only printed three warnings about missing `resources/` paths (reproduced on 0.21.48). `init host-status` and `init doctor` still verify the installed setup; `init validate` stays available for projects that author their own assets.
+
 ### Fixed
 
 - `quick` reports the same warning as `quick.scope_not_indexed` (owner `agent-map`); it prepared such a fast-path Contract silently before. The warning is computed before the first preparation write, so an error while computing it stops preparation before anything is written and can no longer fail a Run that is already prepared. A file the map's recorded or default excludes match is named as excluded instead of getting `map.paths` advice that the owner would refuse, and several files get plural wording (#1867).
