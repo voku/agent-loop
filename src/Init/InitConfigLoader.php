@@ -8,6 +8,7 @@ use stdClass;
 use voku\AgentLoop\FutureWorkMode;
 use voku\AgentLoop\HumanExplanationPolicy;
 use voku\AgentLoop\PathResolver;
+use voku\AgentLoop\ExternalIssue\IssueTransfer;
 use voku\AgentLoop\ProjectLayout;
 
 /**
@@ -33,7 +34,8 @@ use voku\AgentLoop\ProjectLayout;
  *     workflow: array{future_work: array{mode: 'focus'|'discover'|'invest', max_follow_up_slices: int}},
  *     runtime: array{container: array<'service'|'image'|'workdir'|'user', non-empty-string>},
  *     host_policy: array{publication: 'projected'|'host_managed', reason: non-empty-string|null},
- *     git_actions: array<'commit'|'push'|'pull_request'|'merge', 'denied'|'ask'|'permitted'>
+ *     git_actions: array<'commit'|'push'|'pull_request'|'merge', 'denied'|'ask'|'permitted'>,
+ *     external_issues: array{persistence: 'none'|'local'|'tracked', tracked_sources: list<string>, tracked_destinations: list<string>}
  * }
  */
 final readonly class InitConfigLoader
@@ -135,6 +137,12 @@ final readonly class InitConfigLoader
 
     public const string PUBLICATION_PROJECTED = 'projected';
     public const string PUBLICATION_HOST_MANAGED = 'host_managed';
+
+    /** The warning prefix of every external_issues diagnostic. */
+    public const string EXTERNAL_ISSUES_WARNING_PREFIX = '[WARN] setup config: external_issues';
+
+    /** Nothing a tracker returned may be kept in the project: the default, and what any invalid setting reads as. */
+    private const array NO_ISSUE_PERSISTENCE = ['persistence' => 'none', 'tracked_sources' => [], 'tracked_destinations' => []];
 
     public const int DEFAULT_FOLLOW_UP_SLICES = 1;
     public const int MAX_FOLLOW_UP_SLICES = 10;
@@ -280,6 +288,7 @@ final readonly class InitConfigLoader
             'host_policy' => ['publication' => self::PUBLICATION_PROJECTED, 'reason' => null],
             // Only explicitly configured, valid actions; GitActionPolicy derives every effective value (#1656).
             'git_actions' => [],
+            'external_issues' => self::NO_ISSUE_PERSISTENCE,
         ];
 
         if ($configPath === null || trim($configPath) === '') {
@@ -334,6 +343,7 @@ final readonly class InitConfigLoader
 
         $result['host_policy'] = self::hostPolicy($decodedShape, $result['host_policy'], $result['warnings']);
         $result['git_actions'] = self::gitActions($decodedShape, $result['git_actions'], $result['warnings']);
+        $result['external_issues'] = self::externalIssues($decodedShape, $result['warnings']);
         $result['runtime'] = self::runtime($decodedShape, $decoded, $result['runtime'], $result['warnings']);
 
         return $result;
@@ -835,6 +845,57 @@ final readonly class InitConfigLoader
         }
 
         return $actions;
+    }
+
+    /**
+     * Whether tracker text and files may be kept in the project, from which sources and where. One invalid or unknown
+     * part makes the whole section read as none, so a mistake never allows a copy.
+     *
+     * @param list<string> $warnings
+     *
+     * @return array{persistence: 'none'|'local'|'tracked', tracked_sources: list<string>, tracked_destinations: list<string>}
+     */
+    private static function externalIssues(stdClass $decodedShape, array &$warnings): array
+    {
+        if (!property_exists($decodedShape, 'external_issues')) {
+            return self::NO_ISSUE_PERSISTENCE;
+        }
+        $shape = $decodedShape->external_issues;
+        if (!$shape instanceof stdClass) {
+            $warnings[] = self::EXTERNAL_ISSUES_WARNING_PREFIX . ' must be an object';
+
+            return self::NO_ISSUE_PERSISTENCE;
+        }
+
+        $persistence = 'none';
+        $lists = ['tracked_sources' => [], 'tracked_destinations' => []];
+        $errors = [];
+        foreach (get_object_vars($shape) as $key => $value) {
+            if ($key === 'persistence') {
+                if (in_array($value, ['none', 'local', 'tracked'], true)) {
+                    $persistence = $value;
+                } else {
+                    $errors[] = '.persistence must be none, local or tracked';
+                }
+            } elseif (isset($lists[$key])) {
+                $pattern = $key === 'tracked_sources' ? IssueTransfer::SOURCE_PATTERN : IssueTransfer::DESTINATION_PATTERN;
+                $entries = is_array($value) ? array_filter($value, static fn (mixed $entry): bool => is_string($entry) && preg_match($pattern, $entry) === 1) : [];
+                if (!is_array($value) || count($entries) !== count($value)) {
+                    $errors[] = '.' . $key . ($key === 'tracked_sources'
+                        ? ' must be a list of systems or GitHub repositories, such as "jira" or "github:owner/repo"'
+                        : ' must be a list of repositories as host/path, such as "git.example.com/team/project" (lower-case host, no scheme, no .git)');
+                } else {
+                    $lists[$key] = array_values($entries);
+                }
+            } else {
+                $errors[] = ' has unknown setting ' . self::untrustedValue(sprintf('%s', $key)) . '; expected persistence, tracked_sources, tracked_destinations';
+            }
+        }
+        foreach ($errors as $error) {
+            $warnings[] = self::EXTERNAL_ISSUES_WARNING_PREFIX . $error;
+        }
+
+        return $errors === [] ? ['persistence' => $persistence, ...$lists] : self::NO_ISSUE_PERSISTENCE;
     }
 
     /**

@@ -213,8 +213,139 @@ final readonly class GitWorkTree
         return $refs !== null && $refs !== '';
     }
 
-    /** @param non-empty-list<string> $command */
-    private static function ask(string $workingDirectory, array $command): ?string
+    /**
+     * Where the repository that holds $directory fetches from and pushes to: every remote's addresses, and addresses a
+     * branch or `remote.pushDefault` names directly, all as Git would use them (`insteadOf` applied). Null when
+     * $directory is in no repository or Git cannot tell. The addresses may contain credentials.
+     *
+     * @return list<array{name: string, address: string}>|null
+     */
+    public static function remoteAddresses(string $directory): ?array
+    {
+        $remotes = self::ask($directory, ['git', 'remote', '-v'], true);
+        $settings = self::ask($directory, ['git', 'config', '-z', '--list'], true);
+        if ($remotes === null || $settings === null || self::ask($directory, ['git', 'rev-parse', '--is-inside-work-tree'], true) !== 'true') {
+            return null;
+        }
+        $addresses = self::listedRemotes($remotes);
+        if ($addresses === null) {
+            return null;
+        }
+
+        $names = ['.' => true, ...array_fill_keys(array_column($addresses, 'name'), true)];
+        $direct = [];
+        foreach (explode("\0", $settings) as $setting) {
+            [$key, $value] = [...explode("\n", $setting, 2), ''];
+            if (preg_match('/^(?:branch\..*\.(?:remote|pushremote)|remote\.pushdefault)$/Ds', $key) === 1 && $value !== '' && !isset($names[$value])) {
+                $direct[] = ['name' => $key, 'address' => $value];
+            }
+        }
+        if ($direct === []) {
+            return $addresses;
+        }
+
+        // Git rewrites an address only as part of a remote, so each one is asked about as a remote of this one command.
+        // Through the environment: arguments are visible to other users and an address may contain a credential.
+        $count = (int) getenv('GIT_CONFIG_COUNT');
+        $configuration = [];
+        foreach ($direct as $index => $entry) {
+            $configuration['GIT_CONFIG_KEY_' . ($count + $index)] = 'remote.agent-loop-direct-' . $index . '.url';
+            $configuration['GIT_CONFIG_VALUE_' . ($count + $index)] = $entry['address'];
+        }
+        $configuration['GIT_CONFIG_COUNT'] = (string) ($count + count($direct));
+        $rewritten = self::listedRemotes(self::ask($directory, ['git', 'remote', '-v'], true, $configuration) ?? '');
+        $found = [];
+        foreach ($rewritten ?? [] as $remote) {
+            if (preg_match('/^agent-loop-direct-(\d+)$/D', $remote['name'], $matches) === 1 && isset($direct[(int) $matches[1]])) {
+                $found[$matches[1]] = true;
+                $addresses[] = ['name' => $direct[(int) $matches[1]]['name'], 'address' => $remote['address']];
+            }
+        }
+
+        return count($found) === count($direct) ? $addresses : null;
+    }
+
+    /** @return list<array{name: string, address: string}>|null what `git remote -v` printed, or null when it is unclear */
+    private static function listedRemotes(string $output): ?array
+    {
+        $remotes = [];
+        foreach ($output === '' ? [] : explode("\n", $output) as $line) {
+            // Settings such as `remote.upstream.prune` name a remote that has no address.
+            if (preg_match('/^[^\t]+\t?$/D', $line) === 1) {
+                continue;
+            }
+            // A partial clone appends its filter: `origin<TAB>address (fetch) [blob:none]`.
+            if (preg_match('/^([^\t]+)\t(.*) \((?:fetch|push)\)(?: \[[^\]]*\])?$/D', $line, $matches) !== 1) {
+                return null;
+            }
+            $remotes[] = ['name' => $matches[1], 'address' => $matches[2]];
+        }
+
+        return $remotes;
+    }
+
+    /** The directory of the repository that holds the existing $path (links followed), or null when none does. */
+    public static function repositoryDirectory(string $path): ?string
+    {
+        $directory = realpath($path);
+        while ($directory !== false && !file_exists($directory . '/.git')) {
+            if ($directory === dirname($directory)) {
+                return null;
+            }
+            $directory = dirname($directory);
+        }
+
+        return $directory === false ? null : $directory;
+    }
+
+    /**
+     * Whether files written at the absolute $paths, all in one directory, stay out of version control: true when no
+     * repository holds them, or when Git ignores each one. Symbolic links are followed first. Any unclear answer is
+     * false, so callers may use it to allow something. `$outsideOnly` accepts only paths that no repository holds.
+     *
+     * @param non-empty-list<string> $paths
+     */
+    public static function staysUntracked(array $paths, bool $outsideOnly = false): bool
+    {
+        $resolvedPaths = [];
+        $directory = '';
+        foreach ($paths as $path) {
+            $rest = '';
+            $resolved = realpath($path);
+            while ($resolved === false) {
+                if (is_link($path) || $path === dirname($path)) {
+                    return false;
+                }
+                $rest = '/' . basename($path) . $rest;
+                $path = dirname($path);
+                $resolved = realpath($path);
+            }
+            $resolvedPaths[] = $resolved . $rest;
+            $holder = is_dir($resolved) ? $resolved : dirname($resolved);
+            if ($directory !== '' && self::repositoryDirectory($holder) !== self::repositoryDirectory($directory)) {
+                return false;
+            }
+            $directory = $holder;
+        }
+        if (self::repositoryDirectory($directory) === null) {
+            return true;
+        }
+        if ($outsideOnly) {
+            return false;
+        }
+        // Prints the ignored ones, one quoted path a line; a file Git already tracks is not among them.
+        $ignored = self::ask($directory, ['git', 'check-ignore', '--', ...$resolvedPaths], true);
+
+        return $ignored !== null && count(explode("\n", $ignored)) === count($resolvedPaths);
+    }
+
+    /**
+     * @param non-empty-list<string> $command
+     * @param bool $discover ask about the repository that holds $workingDirectory, even inside a Git hook, where GIT_DIR
+     *                       and its relatives name another one
+     * @param array<string, string> $environment
+     */
+    private static function ask(string $workingDirectory, array $command, bool $discover = false, array $environment = []): ?string
     {
         if (!is_dir($workingDirectory)) {
             return null;
@@ -229,7 +360,11 @@ final readonly class GitWorkTree
             $pipes,
             $workingDirectory,
             // A local $GIT_DIR/info/grafts file must not rewrite ancestry that callers treat as proof.
-            [...getenv(), 'GIT_GRAFT_FILE' => '/dev/null'],
+            [
+                ...($discover ? array_diff_key(getenv(), ['GIT_DIR' => '', 'GIT_WORK_TREE' => '', 'GIT_COMMON_DIR' => '', 'GIT_INDEX_FILE' => '', 'GIT_PREFIX' => '', 'GIT_NAMESPACE' => '']) : getenv()),
+                'GIT_GRAFT_FILE' => '/dev/null',
+                ...$environment,
+            ],
         );
         if (!is_resource($process)) {
             return null;

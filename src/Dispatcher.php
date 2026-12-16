@@ -14,6 +14,7 @@ use voku\AgentLoop\Cli\CommandsCommand;
 use voku\AgentLoop\Edit\EditCommand;
 use voku\AgentLoop\ExternalIssue\GitHubIssueProvider;
 use voku\AgentLoop\ExternalIssue\JiraIssueProvider;
+use voku\AgentLoop\ExternalIssue\ProjectIssuePersistencePolicy;
 use voku\AgentLoop\GitHooks\GitHooksCli;
 use voku\AgentLoop\Init\InitCli;
 use voku\AgentLoop\Workflow\FocusedTestCoverageClaims;
@@ -70,7 +71,7 @@ final class Dispatcher
             CommandId::Repair => (new HostFrontDoorApplication($this->rootPath))->run('repair', $rest),
             CommandId::Pipeline => (new HostFrontDoorApplication($this->rootPath))->run('pipeline', $rest),
             CommandId::Edit => (new EditCommand($this->rootPath))->run($rest),
-            CommandId::Board => $this->board()->run($this->subArgv($scriptName, $rest)),
+            CommandId::Board => $this->board($rest)->run($this->subArgv($scriptName, $rest)),
             CommandId::Verify => (new AgentLoopVerifier($this->rootPath))->run($rest),
             CommandId::BoardVerify => $this->board()->run($this->subArgv($scriptName, ['verify'])),
             CommandId::Learn => $this->dispatchLearn($scriptName, $rest),
@@ -89,13 +90,18 @@ final class Dispatcher
         };
     }
 
-    /** agent-kanban has no tracker access of its own; a card's `External issue` system selects one of these readers. */
-    private function board(): CliApplication
+    /**
+     * agent-kanban has no tracker access of its own; a card's `External issue` system selects one of these readers.
+     * `external_issues` in init.json decides whether what they read may be written into files.
+     *
+     * @param list<string> $arguments
+     */
+    private function board(array $arguments = []): CliApplication
     {
         return new CliApplication($this->layout()->boardRoot(), providerClasses: [
             'github' => GitHubIssueProvider::class,
             'jira' => JiraIssueProvider::class,
-        ]);
+        ], persistencePolicy: new ProjectIssuePersistencePolicy($this->rootPath, $arguments));
     }
 
     /** @param list<string> $rest */
