@@ -245,10 +245,11 @@ final class TypedReviewFindingTest extends TestCase
         $this->submit([
             '--outcome', 'changes_required', '--artifact', 'src/Foo.php', '--context-id', 'ctx:blindspot-1',
             '--finding', '{"id":"B1","severity":"FAIL","message":"x must be 2.","evidence":["src/Foo.php:2"]}',
+            '--finding', '{"id":"B0","severity":"WARN","message":"The cache key ignores the locale.","evidence":["src/Foo.php:1"]}',
         ]);
         // The repair stage receives the blocking typed finding, not only the review summary.
         $repair = (new ExecutionGateway($this->root))->prepareStage('ABC-123', 'build')->prompt;
-        self::assertStringContainsString('"findings":[{"id":"B1","severity":"FAIL","message":"x must be 2.","evidence":["src/Foo.php:2"]}],"findings_omitted":0', $repair);
+        self::assertStringContainsString('"findings":[{"id":"B1","severity":"FAIL","message":"x must be 2.","evidence":["src/Foo.php:2"]},{"id":"B0","severity":"WARN","message":"The cache key ignores the locale.","evidence":["src/Foo.php:1"]}],"findings_omitted":0', $repair);
         file_put_contents($this->workspace . '/src/Foo.php', "<?php\nfinal class Foo { public int \$x = 2; }\n");
         $this->submit(['--outcome', 'completed', '--context-id', 'ctx:build-2', '--auto-verify']);
         $this->submit(['--outcome', 'pass', '--artifact', 'src/Foo.php', '--context-id', 'ctx:correctness-2']);
@@ -270,15 +271,18 @@ final class TypedReviewFindingTest extends TestCase
         self::assertSame([
             ['correctness-review', 'pass', ['id' => 'C1', 'severity' => 'WARN', 'message' => 'Budget 0 still admits one target.', 'evidence' => ['src/Foo.php:2']]],
             ['blindspot-review', 'changes_required', ['id' => 'B1', 'severity' => 'FAIL', 'message' => 'x must be 2.', 'evidence' => ['src/Foo.php:2']]],
+            ['blindspot-review', 'changes_required', ['id' => 'B0', 'severity' => 'WARN', 'message' => 'The cache key ignores the locale.', 'evidence' => ['src/Foo.php:1']]],
             ['blindspot-review', 'pass', ['id' => 'B2', 'severity' => 'INFO', 'message' => 'Consider a named constant.', 'evidence' => []]],
         ], $stored);
 
-        // Learning gate: the pass findings and the legacy observation; the blocking finding was resolved by the rework.
+        // Learning gate: the legacy observation and every non-blocking finding, also the WARN of the
+        // changes_required attempt that the fresh re-review never saw; the FAIL finding was resolved by the rework.
         $run = (new GovernedRunStore($this->root))->find('ABC-123');
         self::assertNotNull($run);
         self::assertSame([
             'Legacy observation stays a string.',
             '[C1] WARN Budget 0 still admits one target. (evidence: src/Foo.php:2)',
+            '[B0] WARN The cache key ignores the locale. (evidence: src/Foo.php:1)',
             '[B2] INFO Consider a named constant.',
         ], (new WorkflowLearningRecorder($this->root))->reviewObservations($run));
 
@@ -290,7 +294,7 @@ final class TypedReviewFindingTest extends TestCase
             $byStage[$stage['stage_id']] = $stage;
         }
         self::assertSame([['attempt' => 1, 'outcome' => 'pass', 'finding' => ['id' => 'C1', 'severity' => 'WARN', 'message' => 'Budget 0 still admits one target.', 'evidence' => ['src/Foo.php:2']]]], $byStage['correctness-review']['findings'] ?? null);
-        self::assertSame(['B1', 'B2'], array_map(static fn (array $entry): string => $entry['finding']['id'], $byStage['blindspot-review']['findings'] ?? []));
+        self::assertSame(['B1', 'B0', 'B2'], array_map(static fn (array $entry): string => $entry['finding']['id'], $byStage['blindspot-review']['findings'] ?? []));
         self::assertSame([['attempt' => 1, 'text' => 'Legacy observation stays a string.']], $byStage['correctness-review']['observations']);
     }
 
