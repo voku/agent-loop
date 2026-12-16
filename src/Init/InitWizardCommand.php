@@ -292,7 +292,13 @@ final readonly class InitWizardCommand
             ...$this->gitActionQuestions($gitActions, $config['warnings']),
             ...$policyQuestions,
         ];
+        // The developer's own init.local.json value, shown beside the project question it overrides for them alone
+        // (#1845, #1868 decision 10). The wizard never reads it as the current value and never proposes a change to it.
+        $localOverrides = (new InitConfigLoader($this->rootPath))->localOverrides($config['prompting'])['overridden'];
         foreach ($allQuestions as $order => $question) {
+            if (isset($localOverrides[$question['id']])) {
+                $question['local_override'] = $localOverrides[$question['id']];
+            }
             // Raw repair values belong only in the proposed change, never in the prompt.
             unset($question['invalid_value']);
             $question = ['order' => $order + 1, ...$question];
