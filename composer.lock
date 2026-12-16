@@ -4,7 +4,7 @@
         "Read more about it at https://getcomposer.org/doc/01-basic-usage.md#installing-dependencies",
         "This file is @generated automatically"
     ],
-    "content-hash": "796ba21e263f2b445ae71d507d75111a",
+    "content-hash": "1b10a8192d72694e14a03b6fbba4e4f6",
     "packages": [
         {
             "name": "doctrine/deprecations",

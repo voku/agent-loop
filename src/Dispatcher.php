@@ -12,6 +12,8 @@ use voku\AgentLoop\Cli\CommandCatalog;
 use voku\AgentLoop\Cli\CommandId;
 use voku\AgentLoop\Cli\CommandsCommand;
 use voku\AgentLoop\Edit\EditCommand;
+use voku\AgentLoop\ExternalIssue\GitHubIssueProvider;
+use voku\AgentLoop\ExternalIssue\JiraIssueProvider;
 use voku\AgentLoop\GitHooks\GitHooksCli;
 use voku\AgentLoop\Init\InitCli;
 use voku\AgentLoop\Workflow\FocusedTestCoverageClaims;
@@ -68,9 +70,9 @@ final class Dispatcher
             CommandId::Repair => (new HostFrontDoorApplication($this->rootPath))->run('repair', $rest),
             CommandId::Pipeline => (new HostFrontDoorApplication($this->rootPath))->run('pipeline', $rest),
             CommandId::Edit => (new EditCommand($this->rootPath))->run($rest),
-            CommandId::Board => (new CliApplication($this->layout()->boardRoot()))->run($this->subArgv($scriptName, $rest)),
+            CommandId::Board => $this->board()->run($this->subArgv($scriptName, $rest)),
             CommandId::Verify => (new AgentLoopVerifier($this->rootPath))->run($rest),
-            CommandId::BoardVerify => (new CliApplication($this->layout()->boardRoot()))->run($this->subArgv($scriptName, ['verify'])),
+            CommandId::BoardVerify => $this->board()->run($this->subArgv($scriptName, ['verify'])),
             CommandId::Learn => $this->dispatchLearn($scriptName, $rest),
             CommandId::Recall => $this->dispatchRecall($scriptName, $rest),
             CommandId::Prompt => $this->dispatchRecall($scriptName, ['prompt', ...$rest]),
@@ -85,6 +87,15 @@ final class Dispatcher
             CommandId::Commands => (new CommandsCommand())->run($rest),
             CommandId::Help => $this->printUsage(0),
         };
+    }
+
+    /** agent-kanban has no tracker access of its own; a card's `External issue` system selects one of these readers. */
+    private function board(): CliApplication
+    {
+        return new CliApplication($this->layout()->boardRoot(), providerClasses: [
+            'github' => GitHubIssueProvider::class,
+            'jira' => JiraIssueProvider::class,
+        ]);
     }
 
     /** @param list<string> $rest */

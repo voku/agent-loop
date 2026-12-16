@@ -55,8 +55,6 @@ if (($argv[1] ?? null) === 'map') {
     }
 }
 
-// INFO: The bare binary wires no JiraIssueProvider; `board jira-sync` is only available
-//       when a host constructs the Dispatcher with its own provider.
 $exit = $dispatcher->run($argv);
 if ($discovery instanceof DiscoveryCliApplication && is_array($mapArgv) && $discovery->shouldAppendToGeneralHelp($mapArgv)) {
     echo $discovery->helpOverview();
