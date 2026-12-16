@@ -37,15 +37,8 @@ final readonly class InitSyncHooksCommand
             echo $warning . "\n";
         }
 
-        $agentValue = OptionTokens::value($tokens, 'agent');
-        if ($agentValue === null) {
-            fwrite(\STDERR, "Missing required option: --agent\n");
-
-            return 1;
-        }
-
         try {
-            $agent = InitAgent::parse($agentValue, ['codex', 'claude'], false, $config['agents']);
+            $agent = InitAgent::parse(OptionTokens::value($tokens, 'agent'), ['codex', 'claude'], false, $config['agents']);
         } catch (InvalidArgumentException $exception) {
             fwrite(\STDERR, $exception->getMessage() . "\n");
 
