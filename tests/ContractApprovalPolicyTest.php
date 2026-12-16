@@ -32,12 +32,13 @@ final class ContractApprovalPolicyTest extends TestCase
     /**
      * sha256 of the normalized default-path artifacts of {@see goldenArtifacts()}, taken by running this test against
      * the source of origin/main 766023cf, before delegated approval existed. A later change to the default output
-     * updates these on purpose.
+     * updates these on purpose: `enter` changed when the Git actions legend began naming a permitted commit as standing
+     * commit permission (#1868).
      */
     private const array GOLDEN = [
         'plan' => '1c1c730c6eb2836754b5dcd98de02220d702a8cc458bab541beb486034e06a59',
         'plan_text' => '963fa5e4e05df1c087c26d167811f477ef02c9e1509e33512d3d1dea80f4b143',
-        'enter' => 'e16cc5f77286aef99a4473f571807d7677a47f60ddbce5bbfe82f256d48f1585',
+        'enter' => '790e43d7abe946ada17bcf4c302b8425cf339a69d05fc6af99dab66f6dab8616',
         'approve' => 'b981360d0950ce9ef99a5876e9316daece97480718e4bf6ecd82f386b742734f',
         'contract' => 'd513355927a626b384811eda698d78bf0f67f5f838141cb5e39e371358923d3d',
         'approval_reference' => '651f6b636bc873b626e254a9185e79f97598885fe00cdf1f393a9631574bd029',
