@@ -1,8 +1,23 @@
 ## [Unreleased]
 
+### Added
+
+- The Contract approval card offers *Approve and continue autonomously*, *Pause* and *Abandon* next to Approve, Request changes and Reject (#1851). Approve and continue records the same approval and sets the host session's interaction mode to `autonomous` in one command (`workflow approve --continue-autonomously <host-session-id>`, `WorkflowHumanDecisionService::approveContractAndContinue()`). Its effect names the questions that still come and how later Contracts are approved under the committed `contract.approval`. It is offered only for a bound host session that does not already work autonomously; hosts then need not ask `session_question` separately, which `enter` still returns. Pause records nothing. Abandon rejects and retires an unapproved candidate in one command: `workflow retire --revision <n> --status abandoned` now accepts a candidate revision. `brief.choices` entries carry the choice `id`. The short brief of a first-revision approval grows from 29 to 32 rows.
+- Decision cards now provide GFM in `brief.markdown`, declare supported syntax in `brief.render`, and expose labels, effects and commands in `brief.choices` for native pickers. A table shows recorded validation and review states. Existing `brief.lines` and approval rules are unchanged (#1840, #1844).
+
 ### Changed
 
-- First-time setup asks only by exception. Once the host setup has converged in a repository with a commit, `init host-status` no longer reports `none` for a repository that was never scaffolded: it returns `setup scaffold --prefix=<P> --agent=<host>` with the prefix derived from the `composer.json` name or the directory name (`acme/php-shop` gives `PHPSHOP`), and a `decision_required` that asks once only when neither yields a valid prefix. Until `.agent-loop/init.json` is committed, it then returns `host_work` to commit exactly the setup paths with changes, only if the developer already authorized commits, and otherwise to ask once; with other uncommitted changes it returns one consolidated `decision_required` instead. A setup default never authorizes a commit, and agent-loop commits nothing itself. Repositories whose `init.json` is already at HEAD see no new step. The `agent-loop-php-setup` skill and the quick start now keep the wizard defaults on first setup and run the wizard only on request. In two fresh consumer runs on 0.21.44, a separate round of setup questions (prefix, wizard, commit, name) cost one of three developer messages (#1699).
+- First-time setup asks only by exception. Once the host setup has converged in a repository with a commit, `init host-status` no longer reports `none` for a repository that was never scaffolded: it returns `setup scaffold --prefix=<P> --agent=<host>` with the prefix derived from the `composer.json` name or the directory name (`acme/php-shop` gives `PHPSHOP`), and a `decision_required` that asks once only when neither yields a valid prefix. Until `.agent-loop/init.json` is committed, it then returns `host_work` to commit exactly the setup paths with changes, only if the developer already authorized commits, and otherwise to ask once; with other uncommitted changes it returns one consolidated `decision_required` instead. A setup default never authorizes a commit, and agent-loop commits nothing itself. Repositories whose `init.json` is already at HEAD see no new step. The `agent-loop-php-setup` skill and the quick start from #1835 take the fallback prefix and the commit step from `init host-status`. In two fresh consumer runs on 0.21.44, a separate round of setup questions (prefix, wizard, commit, name) cost one of three developer messages (#1699).
+
+## [0.21.45] - 2026-12-15
+
+### Changed
+
+- The `agent-loop-php-setup` skill and `docs/quick-start.md` describe a first setup without a preferences interview (#1835): keep an existing board identity and choose a prefix for a new board (requested prefix, then an established task ID convention, then a short uppercase project name), keep existing settings and wizard defaults, commit the scaffold before `workflow plan` only with existing commit authorization and only the verified setup paths, and ask one combined question about anything unresolved. Setup itself grants no commit permission.
+
+### Fixed
+
+- The setup wizard's `project.advanced` question reports `current_source: not_configured` when `.agent-loop/init.json` is absent or stores none of its settings, like every other question. Before, it claimed `.agent-loop/init.json` as the source of an empty value. `docs/reference/configuration-coverage.md` now names the question that proposes each setting and states what to check before accepting an advanced fragment; the reasons no longer argue for keeping settings out of the wizard (#1632).
 
 ## [0.21.44] - 2026-12-15
 

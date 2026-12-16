@@ -118,7 +118,8 @@ final class DecisionFirstPresentationTest extends TestCase
         $this->assertOnFirstScreen($shortGerman, ['Entscheidung: Contract DEMO-1 Revision 1 freigeben?', 'A developer can understand']);
         self::assertStringContainsString("\nBlockiert: Alle Arbeit an DEMO-1", $shortGerman);
         self::assertStringContainsString("\nBefehle:\n", $shortGerman);
-        self::assertSame(1, substr_count($shortGerman, $approve));
+        // approve_and_continue extends the same command, so the plain one is counted as its own row.
+        self::assertSame(1, substr_count($shortGerman, $approve . "\n"));
         $this->assertOnFirstScreen($this->cardPart($this->enterText('--details')), [
             'Entscheidung: Contract DEMO-1 Revision 1 freigeben?',
             'A developer can understand',

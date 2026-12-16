@@ -8,6 +8,7 @@ use InvalidArgumentException;
 use JsonException;
 use RuntimeException;
 use Throwable;
+use voku\AgentLoop\Cli\OptionTokens;
 use voku\AgentLoop\Execution\CandidateWorkspaceIdentity;
 use voku\AgentLoop\GitWorkTree;
 use voku\AgentLoop\Init\InitContractSettings;
@@ -215,7 +216,7 @@ final readonly class WorkflowPlanCommand
             }
         } catch (Throwable $exception) {
             $recovery = UnreadableSessionRecovery::fromThrowable($exception, ['agent-loop', 'workflow', 'plan', ...$args]);
-            if ($this->isJsonRequested($args)) {
+            if (OptionTokens::wantsJson($args)) {
                 $candidate = $args[0] ?? null;
                 $taskIdVal = is_string($candidate) && !str_starts_with($candidate, '-') ? $candidate : null;
                 $payload = [
@@ -698,21 +699,6 @@ final readonly class WorkflowPlanCommand
         return $differs
             ? ['the checkout differs from base commit ' . $contract->baseCommit . ' outside the Contract scope, so pre-review validation will run on an exported copy of tracked files only, without ignored files such as vendor/; commit those changes and re-plan with --base-commit set to the new HEAD before approval, or declare the dependency preparation (for example composer install) as validation']
             : [];
-    }
-
-    /** @param list<string> $args */
-    private function isJsonRequested(array $args): bool
-    {
-        foreach ($args as $index => $arg) {
-            if ($arg === '--format=json' || $arg === '--json') {
-                return true;
-            }
-            if ($arg === '--format' && ($args[$index + 1] ?? null) === 'json') {
-                return true;
-            }
-        }
-
-        return false;
     }
 
     /**

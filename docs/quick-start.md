@@ -45,25 +45,40 @@ running it, `host-status` reported `next_action_kind=none`. Start a fresh host
 session afterwards: asset projection does not prove that a host has loaded the
 assets.
 
-You do not have to pick the card prefix or answer setup questions first. A
-first-time setup keeps the recommended defaults; run `setup wizard` only when
-you want to change them, or when a result returns a `decision_required` about
-one of them. Once the host setup has converged in a repository with at least
-one commit, `host-status` returns the scaffold command for a repository that was
-never scaffolded, with a prefix derived from the `composer.json` name or the
-directory name (`acme/php-shop` gives `PHPSHOP`), and asks once only when none
-can be derived. An existing board or an explicit `--prefix` keeps its prefix.
-Once scaffolded, `host-status` returns the commit step until
-`.agent-loop/init.json` is committed: commit only the setup paths it names, so
-the Contract's base commit contains them. The host commits only if you already
-authorized commits, and otherwise asks you once; a setup default never
-authorizes a commit. With other uncommitted changes in the checkout, it returns
-one question instead.
+### First setup without a preferences interview
+
+When asked to install and start work, check Git status before setup and follow
+these rules unless the developer requests guided configuration. Ask only by
+exception: once the host setup has converged in a repository with at least one
+commit, `host-status` supplies the board prefix and the commit step.
+
+- Keep an existing board identity. For a new board, use the requested prefix
+  (for example `--prefix=SHOP`), then an established task ID convention;
+  otherwise run the scaffold command `host-status` returns for a repository
+  that was never scaffolded. Its prefix comes from the `composer.json` name or
+  the directory name (`acme/php-shop` gives `PHPSHOP`); when neither yields
+  one, `host-status` asks once. If the requested prefix and an established
+  convention conflict, ask. Scaffolding without a prefix still leaves a new
+  board unconfigured.
+- Keep existing settings and let wizard defaults apply without writing answers
+  on the developer's behalf. Use the wizard for requested customization.
+- After the scaffold, `host-status` returns the commit step until
+  `.agent-loop/init.json` is committed. Before `workflow plan`, commit the
+  scaffold only with existing commit authorization and when project, host and
+  workflow rules permit it. Setup alone grants no commit permission, and a
+  setup default never authorizes a commit. Compare the staged and unstaged
+  changes with the initial status. Commit only the setup paths it names,
+  excluding unrelated staged work. If a file mixes setup and earlier edits,
+  stop before committing it.
+- Ask one combined question about any unresolved choices, mixed changes or
+  missing permission. With other uncommitted changes, `host-status` returns
+  that question itself. Name the affected paths and explain that the plan
+  needs the scaffold in its base commit. Never treat silence as approval.
 
 ### Create the task and plan it
 
 `init scaffold --demo` creates a sample `DEMO-1` card. For real work, create a
-card for the task and commit it:
+card for the task and commit it under the same authorization rules:
 
 ```bash
 vendor/bin/agent-loop board card create EMAIL-1 --title="Domain list checks ignore domain case" --lane=BACKLOG --brief="isExampleDomain() compares the domain case-sensitively."

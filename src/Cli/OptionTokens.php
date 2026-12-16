@@ -77,4 +77,26 @@ final readonly class OptionTokens
     {
         return in_array('--' . $name, $tokens, true);
     }
+
+    /**
+     * Whether the caller asked for JSON output: `--format=json`, `--json` or `--format json`.
+     *
+     * Commands use it to choose the format of an error raised before their own option
+     * parsing succeeded, so it only looks for a JSON request and validates nothing.
+     *
+     * @param list<string> $tokens
+     */
+    public static function wantsJson(array $tokens): bool
+    {
+        foreach ($tokens as $index => $token) {
+            if ($token === '--format=json' || $token === '--json') {
+                return true;
+            }
+            if ($token === '--format' && ($tokens[$index + 1] ?? null) === 'json') {
+                return true;
+            }
+        }
+
+        return false;
+    }
 }

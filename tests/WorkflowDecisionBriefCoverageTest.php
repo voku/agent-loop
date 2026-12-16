@@ -11,6 +11,7 @@ use voku\AgentLoop\Workflow\TaskContractStore;
 use voku\AgentLoop\Workflow\WorkflowCli;
 use voku\AgentLoop\Workflow\WorkflowContractApprovalPresentation;
 use voku\AgentLoop\Workflow\WorkflowDecisionBrief;
+use voku\AgentLoop\Workflow\WorkflowDecisionCard;
 use voku\AgentLoop\Workflow\WorkflowDecisionCardFactory;
 
 /**
@@ -174,6 +175,69 @@ final class WorkflowDecisionBriefCoverageTest extends TestCase
             putenv($value === false ? $name : $name . '=' . $value);
         }
         exec('rm -rf ' . escapeshellarg($this->root) . ' ' . escapeshellarg($this->root . '.agent-loop-runs'));
+    }
+
+    public function testCardTextCannotCloseAFenceOrCreateTableCells(): void
+    {
+        $card = new WorkflowDecisionCard(
+            'execution_attention',
+            'de',
+            'de',
+            '~~~~ <img>',
+            'No approval',
+            [],
+            ['kind' => 'first_revision', 'summary' => '', 'changes' => []],
+            [],
+            [],
+            [
+                'validation' => ['state' => 'failed', 'detail' => "a|b\n<script> **x**", 'planned' => []],
+                'review' => ['state' => 'not_run', 'detail' => null],
+            ],
+            [['id' => 'wait', 'label' => 'Wait', 'effect' => 'No change', 'command' => null]],
+            [],
+        );
+        $brief = WorkflowDecisionBrief::forCard($card, []);
+        self::assertStringStartsWith("~~~~~\n", $brief['markdown']);
+        $table = explode("\n\n", $brief['markdown'])[1];
+        self::assertSame(9, substr_count($table, '|'));
+        self::assertStringNotContainsString('<', $table);
+        self::assertStringNotContainsString('*', $table);
+        self::assertSame("| Validierung | Review |\n| --- | --- |\n| failed (a|b <script> **x**) | not_run |", html_entity_decode($table, ENT_QUOTES | ENT_HTML5));
+        self::assertNull($brief['choices'][0]['command']);
+    }
+
+    public function testMarkdownCarriesTheSameRowsAndOnlyTheDeclaredProofTable(): void
+    {
+        foreach ($this->decisions() as $name => $decision) {
+            $brief = $decision['brief'];
+            self::assertSame(['format' => 'gfm', 'allowed' => ['fenced_code', 'table']], $brief['render'], $name);
+            self::assertSame(array_map(static fn (array $choice): array => [
+                'id' => $choice['id'],
+                'label' => $choice['label'],
+                'effect' => $choice['effect'],
+                'command' => $choice['command'],
+            ], $decision['card']['choices']), $brief['choices'], $name);
+
+            $blocks = explode("\n\n", $brief['markdown']);
+            self::assertContains(count($blocks), [1, 3]);
+            $rows = [];
+            foreach ($blocks as $index => $block) {
+                if ($index === 1) {
+                    self::assertMatchesRegularExpression('/^\| Validation \| Review \|\n\| --- \| --- \|\n\| ([^|\n]+) \| ([^|\n]+) \|$/D', $block);
+                    [$validation, $review] = explode(' | ', trim(explode("\n", $block)[2], '| '));
+                    $rows[] = html_entity_decode("Proof: validation $validation · review $review", ENT_QUOTES | ENT_HTML5);
+                    continue;
+                }
+                $lines = explode("\n", $block);
+                $fence = array_shift($lines);
+                self::assertMatchesRegularExpression('/^~{3,}$/D', $fence);
+                self::assertSame($fence, array_pop($lines));
+                self::assertStringNotContainsString($fence, implode("\n", $lines));
+                array_push($rows, ...$lines);
+            }
+            self::assertSame(preg_replace('/\n +/', ' ', implode("\n", $brief['lines'])), preg_replace('/\n +/', ' ', implode("\n", $rows)), $name);
+            self::assertSame($decision['card']['proof']['validation']['state'] !== 'not_run' || $decision['card']['proof']['review']['state'] !== 'not_run', count($blocks) === 3);
+        }
     }
 
     public function testEveryCardFieldIsShownInTheBriefOrFoldedForAStatedReason(): void

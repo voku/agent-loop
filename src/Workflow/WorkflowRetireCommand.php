@@ -12,7 +12,7 @@ use voku\AgentLoop\Run\RunRetirementStore;
  * `workflow retire`: give a governed Run up on the record, instead of faking a successful close.
  * Without --revision it only writes the Run retirement through WorkflowHumanDecisionService::retireRun()
  * and never touches the Contract; --run <run-id> binds it to the Run a human was shown (#1483).
- * With --revision it retires that rejected Contract revision through
+ * With --revision it retires that rejected (or, rejecting it first, candidate) Contract revision through
  * WorkflowHumanDecisionService::retireRejectedContract() (TaskContractStore::retireRejected()),
  * with or without a Run, and also retires a Run still open for an older revision.
  * It never touches the code or the board.
@@ -40,9 +40,10 @@ final readonly class WorkflowRetireCommand
                 );
                 $contract = $result['contract'];
                 echo sprintf(
-                    "[OK] workflow retire: Contract revision %d of %s retired as abandoned by %s%s; the task ends here and cannot be re-planned.\n",
+                    "[OK] workflow retire: Contract revision %d of %s %sretired as abandoned by %s%s; the task ends here and cannot be re-planned.\n",
                     $contract->revision,
                     $taskId->value,
+                    $result['rejected'] ? 'rejected and ' : '',
                     (string) $contract->retiredBy,
                     $result['run_retirement'] === null ? '' : ', with its open Run ' . $result['run_retirement']->runId,
                 );
@@ -106,7 +107,7 @@ final readonly class WorkflowRetireCommand
                 throw new InvalidArgumentException('--run applies only to a Run retirement, not to a Contract retirement (--revision).');
             }
         } elseif ($optional['--recorded-by'] !== null) {
-            throw new InvalidArgumentException('--recorded-by applies only to a Contract retirement (--revision <rejected-revision>).');
+            throw new InvalidArgumentException('--recorded-by applies only to a Contract retirement (--revision <revision>).');
         }
 
         return [

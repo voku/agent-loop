@@ -8,6 +8,7 @@ use DateTimeImmutable;
 use InvalidArgumentException;
 use Throwable;
 use voku\AgentLoop\AgentOutput;
+use voku\AgentLoop\Cli\OptionTokens;
 use voku\AgentLoop\Presentation\MessageCatalog;
 use voku\AgentLoop\Run\CanonicalJson;
 use voku\AgentLoop\Run\RunManifest;
@@ -83,7 +84,7 @@ final readonly class WorkflowStatusCommand
 
             return $manifest->state === 'blocked' ? 2 : 0;
         } catch (Throwable $exception) {
-            if ($this->isJsonRequested($args)) {
+            if (OptionTokens::wantsJson($args)) {
                 $candidate = $args[0] ?? null;
                 $taskIdVal = is_string($candidate) && !str_starts_with($candidate, '-') ? $candidate : null;
                 echo json_encode([
@@ -128,7 +129,7 @@ final readonly class WorkflowStatusCommand
 
             return 0;
         } catch (Throwable $exception) {
-            if ($this->isJsonRequested($args)) {
+            if (OptionTokens::wantsJson($args)) {
                 echo json_encode([
                     'schema_version' => '1.0',
                     'command' => 'workflow status',
@@ -706,21 +707,6 @@ final readonly class WorkflowStatusCommand
         }
 
         return ['format' => $format, 'expect' => $expect];
-    }
-
-    /** @param list<string> $args */
-    private function isJsonRequested(array $args): bool
-    {
-        foreach ($args as $index => $arg) {
-            if ($arg === '--format=json' || $arg === '--json') {
-                return true;
-            }
-            if ($arg === '--format' && ($args[$index + 1] ?? null) === 'json') {
-                return true;
-            }
-        }
-
-        return false;
     }
 
     /** @return 'text'|'json'|'toon' */

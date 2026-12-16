@@ -8,7 +8,9 @@ use LogicException;
 use RuntimeException;
 use Throwable;
 use voku\AgentKanban\Domain\ArchiveDisposition;
+use voku\AgentLoop\AgentGuidance\HostSessionBinding;
 use voku\AgentLoop\Execution\CandidateWorkspaceIdentity;
+use voku\AgentLoop\GitWorkTree;
 use voku\AgentLoop\Init\InitContractSettings;
 use voku\AgentLoop\Init\InitReviewPolicySettings;
 use voku\AgentLoop\PathResolver;
@@ -37,7 +39,7 @@ final readonly class WorkflowDecisionCardFactory
      * @var array<string, list<string>>
      */
     public const array CHOICE_IDS = [
-        'contract_approval' => ['approve', 'request_changes', 'reject'],
+        'contract_approval' => ['approve', 'approve_and_continue', 'request_changes', 'pause', 'reject', 'abandon'],
         'contract_interview' => ['answer_question', 'ask_agent', 'waive_question', 'request_changes', 'reject'],
         'review_acknowledgement' => ['acknowledge', 'inspect', 'gate_action'],
         'learning_disposition' => ['no_durable_learning', 'findings_recorded', 'follow_up_required', 'gate_action'],
@@ -67,9 +69,11 @@ final readonly class WorkflowDecisionCardFactory
         try {
             $run = (new GovernedRunStore($this->rootPath))->find($contract->taskId);
             $runBound = $run !== null && $run->contractRevision === $contract->revision;
+            $runAbsent = $run === null;
         } catch (Throwable) {
             // An unreadable Run (e.g. an older schema) must not break planning; it proves nothing.
             $runBound = false;
+            $runAbsent = false;
         }
 
         if ($delta === null) {
@@ -151,14 +155,55 @@ final readonly class WorkflowDecisionCardFactory
             ],
             [
                 $this->choice('contract_approval', 'approve', $this->t('Approve'), $this->approveText($reviewPolicy), $presentation->action === '' ? null : $presentation->action),
+                ...$this->approveAndContinue($contract, $presentation->action),
                 $this->choice('contract_approval', 'request_changes', $this->t('Request changes'), $this->t('Describe what must change. The Contract remains unapproved until a revised version is presented and explicitly approved.'), 'agent-loop workflow request-changes ' . $contract->taskId . ' --revision ' . $contract->revision . ' --by <actor> --reason <reason>'),
+                $this->choice('contract_approval', 'pause', $this->t('Pause'), sprintf($this->t('Leave it open; nothing is recorded. agent-loop enter %s shows it again later.'), $contract->taskId), null),
                 $this->choice('contract_approval', 'reject', $this->t('Reject'), $this->t('Record a rejection and reason. The task stays blocked; only a human may decide to re-plan it.'), 'agent-loop workflow reject ' . $contract->taskId . ' --revision ' . $contract->revision . ' --by <actor> --reason <reason>'),
+                // Abandoning ends a task that has no Run yet; a Run is given up through its own retire_run choice.
+                ...($runAbsent && $contract->status === TaskContract::CANDIDATE ? [$this->choice('contract_approval', 'abandon', $this->t('Abandon'), sprintf($this->t('Reject and retire revision %d; the task ends. Code, Git, records and board stay.'), $contract->revision), 'agent-loop workflow retire ' . $contract->taskId . ' --revision ' . $contract->revision . ' --status abandoned --reason <reason> --by <named-human>')] : []),
             ],
             [...$standing, ...$this->unadoptedAnswerNotice($developerInterview), ...$translationGap],
             $this->proposedOutcomes($presentation),
             ...$this->decisionFrame('contract_approval', $contract->taskId, $contract->revision, [], $contract->goal),
             standingUnknown: [...$standing, ...$translationGap],
         );
+    }
+
+    /**
+     * Approve and continue the host session autonomously in one command (#1851): the same approval as `approve`, plus
+     * the session's existing interaction preference. Offered only where it changes something: a bound host session
+     * with a preference directory that does not already work autonomously on this task. The effect names what still
+     * stops and how a later Contract is approved under the committed project policy; it grants no authority.
+     *
+     * @return list<array{id: string, label: string, effect: string, command: string|null}>
+     */
+    private function approveAndContinue(TaskContract $contract, string $approveCommand): array
+    {
+        $session = HostSessionBinding::fromEnvironment();
+        if ($approveCommand === '' || $session->state !== HostSessionBinding::BOUND || $session->sessionId === null || $session->directory === null) {
+            return [];
+        }
+        try {
+            $mode = $session->preference()?->modeFor($contract->taskId) ?? 'unset';
+        } catch (Throwable) {
+            // An unreadable preference proves nothing about the mode; the plain approval stays available.
+            $mode = 'unreadable';
+        }
+        if (!in_array($mode, ['unset', 'collaborative'], true)) {
+            return [];
+        }
+        $delegated = (new InitContractSettings($this->rootPath))->committedApproval(GitWorkTree::headCommit($this->rootPath))['mode'] === InitContractSettings::APPROVAL_DELEGATED;
+
+        return [$this->choice(
+            'contract_approval',
+            'approve_and_continue',
+            $this->t('Approve and continue autonomously'),
+            $this->t('Approve, then continue without further questions through build, review, verification and in-scope repair. Interview, attention, repair authorization, accepted risk and scope changes still ask you.')
+                . ' ' . ($delegated
+                    ? $this->t('Later Contracts: the agent approves first revisions (committed policy: delegated).')
+                    : $this->t('Later Contracts still need a human approval (committed policy: human).')),
+            $approveCommand . ' --continue-autonomously ' . $session->sessionId,
+        )];
     }
 
     /**

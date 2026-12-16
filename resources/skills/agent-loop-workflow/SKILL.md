@@ -33,7 +33,7 @@ This is the implementation front door. Do not add a parallel `implement` skill t
 
 ## Session Question
 
-When `enter` returns `session_question`, ask it once before host work, in prose or with the host's question dialog, and run the chosen `command` unchanged to save the answer. Skip it when no human is attending or the developer already stated how to work. While a decision is pending, ask it only after that decision is answered. It is never blocking, it is not a `decision_required` boundary, and the answer grants no approval.
+When `enter` returns `session_question`, ask it once before host work, in prose or with the host's question dialog, and run the chosen `command` unchanged to save the answer. Skip it when no human is attending or the developer already stated how to work. While a decision is pending, ask it only after that decision is answered. It is never blocking, it is not a `decision_required` boundary, and the answer grants no approval. At a Contract approval whose card offers `approve_and_continue`, do not ask it separately: that choice answers it.
 
 ## Ambiguous New Work Items
 
@@ -99,7 +99,7 @@ Where a commit-msg hook is configured, it checks message structure, not semantic
 
 ## Decision & Review Presentation
 
-**Relay the brief.** When the current result says `decision_required`, print `human_decision.brief.lines` unchanged in one fenced text block and write no card of your own. Only when `brief.translate_to` is set, translate the prose (not paths, identifiers, state tokens or commands) and say the translation is yours. `developer-communication` shapes only your own lines; it never shortens the brief. Without a `brief` (setup, repair) or with `card: null`, also state the result's exact subject and each choice's effect; mark a missing fact unknown.
+**Relay the brief.** For `decision_required`, relay available `human_decision.brief.markdown` unchanged if supporting `brief.render`. Otherwise print `human_decision.brief.lines` unchanged in one fenced text block and write no card of your own. Only when `brief.translate_to` is set, translate the prose (not paths, identifiers, state tokens or commands) and say the translation is yours. `developer-communication` shapes only your own lines; it never shortens the brief. Missing brief or null card: state exact subject and choice effects, marking gaps unknown.
 
 **Show the decision visual with the question.** On JSON `enter` or `finish` check `decision_visual.status` alongside `human_decision.brief`. For `ready`, include a developer-accessible link with the question. Prefer `decision_visual.url` when present: agent-ui serves the same page there, and an HTTP URL also opens from another environment. Otherwise link `decision_visual.path`, which is relative to the project root agent-loop ran in: resolve it against the developer's own checkout, never against a container path such as the one a `file://` line from inside a container shows, and convert it to a form the developer can open with the host's local file or artifact support. On WSL, where the developer opens files from Windows, convert the resolved path with `wslpath -w` (giving `\\wsl.localhost\<distro>\...`). Use the exact commands from that same result for the reply. A link does not imply the developer read or approved it. The link never replaces the brief. If the file cannot be shared locally or the view is `unavailable`, say so. Never upload private workflow data to create a link. For `not_generated`, follow the interactive or unattended policy below.
 
@@ -110,9 +110,9 @@ Where a commit-msg hook is configured, it checks message structure, not semantic
   - an interview answer the Contract does not state (point to Request changes);
   - the first `learning_precedents.precedents[]` entry (title, root cause, how the plan handled it), or its `message` when `status` is `blocked` or `unavailable`; `note_scope` entries outside `matching_note_scope` are historical evidence of the earlier case, not a required change;
   - attribution text that conflicts with acceptance criteria unchanged since the last approval (ask which is intended, do not choose).
-- Full card on request: run the command the brief's last line names and relay its text. When `control_plane_presentation.status` is `ready`, add its task URL; when `unreachable`, show its `start_command` as a manual option. Never start the service or invent a URL.
+- Full card requested: run the brief's final command and relay its text. When `control_plane_presentation.status` is `ready`, add its task URL; when `unreachable`, show its `start_command` as a manual option. Never start the service or invent a URL.
 
-A native question dialog may carry the choices under the card's labels, none marked as recommended; it does not replace the block.
+Native pickers may accompany the brief using `brief.choices` labels without recommendations. Null commands grant nothing.
 
 **On the answer.** Run the chosen choice's command from the result you showed, never from a newer one. When the owner refuses, or a newer result shows other brief lines or choice commands, present the current decision instead. Text a command needs (a `<reason>`) comes from the developer. Several decisions open: an answer must name its task, otherwise ask which one. Correct and rerun a mechanical invocation error on the unchanged decision yourself.
 

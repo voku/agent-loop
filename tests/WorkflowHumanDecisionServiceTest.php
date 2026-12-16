@@ -200,8 +200,11 @@ final class WorkflowHumanDecisionServiceTest extends TestCase
                 $task = 'UI-' . $number++;
                 $contracts->create($task, 'State ' . $state . '.', ['src/Foo.php'], [], ['php -l src/Foo.php'], 'planner');
                 $reach($task);
-                $offered[$state] = $service->availableActions($task)->allows(WorkflowHumanDecisionProjection::RETIRE_REJECTED_CONTRACT);
-                self::assertSame($offered[$state], $contracts->load($task)->isRetirableRejection(), $state);
+                $actions = $service->availableActions($task);
+                self::assertSame($actions->allows(WorkflowHumanDecisionProjection::RETIRE_REJECTED_CONTRACT), $contracts->load($task)->isRetirableRejection(), $state);
+                // #1851: a candidate is abandoned by rejecting it first, so the rejection it needs is what is offered.
+                $offered[$state] = $actions->allows(WorkflowHumanDecisionProjection::RETIRE_REJECTED_CONTRACT)
+                    || ($contracts->load($task)->status === TaskContract::CANDIDATE && $actions->allows(WorkflowHumanDecisionProjection::REJECT_CONTRACT));
                 try {
                     $service->retireRejectedContract($task, 1, 'abandoned', 'Agreement probe', 'lars');
                     $accepted[$state] = true;
@@ -211,7 +214,7 @@ final class WorkflowHumanDecisionServiceTest extends TestCase
             }
 
             self::assertSame($accepted, $offered);
-            self::assertSame(['candidate' => false, 'approved' => false, 'rejected' => true, 'change request' => false, 'retired' => false], $offered);
+            self::assertSame(['candidate' => true, 'approved' => false, 'rejected' => true, 'change request' => false, 'retired' => false], $offered);
         } finally {
             $this->removeDirectory($root);
         }

@@ -59,6 +59,10 @@ final class WorkflowDecisionCardServiceMapTest extends TestCase
         'approve' => [self::SERVICE, 'approveContract'],
         'request_changes' => [self::SERVICE, 'requestContractChanges'],
         'reject' => [self::SERVICE, 'rejectContract'],
+        // #1851: the same approval plus the host session's interaction preference; abandon rejects and retires a candidate
+        'approve_and_continue' => [self::SERVICE, 'approveContractAndContinue'],
+        'pause' => [self::RECORDS_NOTHING],
+        'abandon' => [self::SERVICE, 'retireRejectedContract'],
         // contract_interview (it also offers request_changes and reject)
         'answer_question' => [self::SERVICE, 'answerInterviewQuestion'],
         'waive_question' => [self::SERVICE, 'waiveInterviewQuestion'],
@@ -110,6 +114,8 @@ final class WorkflowDecisionCardServiceMapTest extends TestCase
      */
     private const array OPTIONS = [
         'approve' => [['--revision' => 'expectedRevision', '--by' => 'approvedBy', '--head' => 'expectedHead', '--recorded-by' => 'recordedBy'], ['--head', '--recorded-by']],
+        'approve_and_continue' => [['--revision' => 'expectedRevision', '--by' => 'approvedBy', '--continue-autonomously' => 'hostSession', '--head' => 'expectedHead', '--recorded-by' => 'recordedBy'], ['--head', '--recorded-by']],
+        'abandon' => [['--revision' => 'expectedRevision', '--status' => 'status', '--reason' => 'reason', '--by' => 'retiredBy', '--recorded-by' => 'recordedBy'], ['--recorded-by']],
         'request_changes' => [['--revision' => 'expectedRevision', '--by' => 'requestedBy', '--reason' => 'reason', '--head' => 'expectedHead', '--recorded-by' => 'recordedBy'], ['--head', '--recorded-by']],
         'reject' => [['--revision' => 'expectedRevision', '--by' => 'rejectedBy', '--reason' => 'reason', '--head' => 'expectedHead', '--recorded-by' => 'recordedBy'], ['--head', '--recorded-by']],
         'answer_question' => [['--answer' => 'questionId', '--text' => 'answer', '--by' => 'answeredBy', '--recorded-by' => 'recordedBy'], ['--recorded-by']],
@@ -429,11 +435,21 @@ final class WorkflowDecisionCardServiceMapTest extends TestCase
         $factory = WorkflowDecisionCardFactory::forRoot($this->root);
         $attention = 'agent-loop workflow attention T-1 --resolve att-1 --by <actor>';
         $gate = 'agent-loop do-something T-1';
-        $built = [['contract_approval', $factory->contractApproval(new WorkflowContractApprovalPresentation(
-            $contract,
-            null,
-            'agent-loop workflow approve T-1 --revision 1 --by <named-actor>',
-        ))]];
+        // A bound host session without a saved mode, so the card offers approve_and_continue too (#1851).
+        $previous = ['AGENT_LOOP_HOST_SESSION_ID' => getenv('AGENT_LOOP_HOST_SESSION_ID'), 'AGENT_LOOP_INTERACTION_DIR' => getenv('AGENT_LOOP_INTERACTION_DIR')];
+        putenv('AGENT_LOOP_HOST_SESSION_ID=sess-1');
+        putenv('AGENT_LOOP_INTERACTION_DIR=' . $this->root . '/interaction');
+        try {
+            $built = [['contract_approval', $factory->contractApproval(new WorkflowContractApprovalPresentation(
+                $contract,
+                null,
+                'agent-loop workflow approve T-1 --revision 1 --by <named-actor>',
+            ))]];
+        } finally {
+            foreach ($previous as $name => $value) {
+                putenv($value === false ? $name : $name . '=' . $value);
+            }
+        }
         foreach ([
             ['contract_interview', 'agent-loop workflow interview T-1 --answer q1 --text <answer> --by <named-actor>', ['question_id' => 'q1', 'question' => 'Per line or on the total?', 'why' => 'Undocumented.', 'evidence' => ['gap:scope_not_documented'], 'open_question_ids' => ['q1']]],
             ['review_acknowledgement', $gate, ['review_sha256' => 'sha256:' . str_repeat('a', 64), 'report_status' => 'ok', 'findings' => []]],

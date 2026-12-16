@@ -215,7 +215,15 @@ jobs:
           vendor/bin/agent-loop enter ONBOARD-2 --details > "$RUNNER_TEMP/decision-brief-details.txt" || rc=$?
           test "$rc" -eq 2
 
+          # The optional offline page must describe the same pending decision.
+          for format in text json; do
+            rc=0
+            vendor/bin/agent-loop enter ONBOARD-2 --visual --format="$format" > "$RUNNER_TEMP/decision-brief-visual.$format" || rc=$?
+            test "$rc" -eq 2
+          done
+
           python3 - "$RUNNER_TEMP" <<'PY'
+          import html
           import json
           import sys
           from pathlib import Path
@@ -260,6 +268,26 @@ jobs:
           for command in commands:
               assert short.count(command) == 1, command
           print("Published decision brief preserves the tested Contract fields and choice effects.")
+
+          visual = json.loads((evidence / "decision-brief-visual.json").read_text())
+          assert entered["decision_visual"]["status"] == "not_generated"
+          assert visual["next_action_kind"] == "decision_required" and visual["mutation_ready"] is False
+          bound = visual["human_decision"]
+          assert bound["authority"] == decision["authority"] == "human_required"
+          assert bound["subject"] == decision["subject"]
+          view = visual["decision_visual"]
+          assert view["status"] == "ready" and view["reference_status"] == "archived"
+          digest = view["explanation_digest"]
+          assert digest == bound["explanation_digest"]
+          page = Path(view["path"]).resolve(strict=True)
+          assert page.is_relative_to(Path.cwd()) and page.suffix == ".html"
+          assert page.as_uri() in (evidence / "decision-brief-visual.text").read_text()
+          markup = html.unescape(page.read_text())
+          assert view["subject_digest"] in markup
+          linked = {choice["command"] for choice in bound["card"]["choices"] if choice.get("command")}
+          assert linked == {f"{command} --explanation {digest}" for command in commands}
+          assert all(command in markup for command in linked)
+          print("Published CLI links the pending decision to its archived HTML choices.")
           PY
       - name: Upload shared workspace and decision brief evidence
         if: always()

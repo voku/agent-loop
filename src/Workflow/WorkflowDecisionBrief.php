@@ -33,7 +33,8 @@ final readonly class WorkflowDecisionBrief
     /**
      * @param array<string, mixed> $subject the decision subject; only an Attention's stage message is read from it,
      *        because the card keeps model-written stage text out of its own fields
-     * @return array{language: string, translate_to: string|null, width: int, lines: list<string>}
+     * @return array{language: string, translate_to: string|null, width: int, lines: list<string>, markdown: string,
+     *     render: array{format: string, allowed: list<string>}, choices: list<array{id: string, label: string, effect: string, command: string|null}>}
      */
     public static function forCard(WorkflowDecisionCard $card, array $subject): array
     {
@@ -42,7 +43,14 @@ final readonly class WorkflowDecisionBrief
             // The card states the two languages differently exactly when no catalog serves the requested one.
             'translate_to' => $card->requestedLanguage === $card->language ? null : $card->requestedLanguage,
             'width' => self::WIDTH,
-            'lines' => (new self(MessageCatalog::forLanguage($card->language)))->lines($card, $subject),
+            ...(new self(MessageCatalog::forLanguage($card->language)))->lines($card, $subject),
+            'render' => ['format' => 'gfm', 'allowed' => ['fenced_code', 'table']],
+            'choices' => array_map(static fn (array $choice): array => [
+                'id' => $choice['id'],
+                'label' => $choice['label'],
+                'effect' => $choice['effect'],
+                'command' => $choice['command'],
+            ], $card->choices),
         ];
     }
 
@@ -66,7 +74,7 @@ final readonly class WorkflowDecisionBrief
 
     /**
      * @param array<string, mixed> $subject
-     * @return list<string>
+     * @return array{lines: list<string>, markdown: string}
      */
     private function lines(WorkflowDecisionCard $card, array $subject): array
     {
@@ -111,16 +119,20 @@ final readonly class WorkflowDecisionBrief
             $this->policy($lines, $card->subject);
         }
 
+        $markdown = '';
+        $resume = 0;
         $validation = $card->proof['validation'];
         $review = $card->proof['review'];
         // "not_run" on both is the state of every decision before a Run exists; any other state is evidence.
         if ($validation['state'] !== WorkflowDecisionCardFactory::NOT_RUN || $review['state'] !== WorkflowDecisionCardFactory::NOT_RUN) {
             $state = static fn (string $state, ?string $detail): string => $state . ($detail === null ? '' : ' (' . $detail . ')');
-            $this->text($lines, sprintf(
-                $this->t('Proof: validation %s · review %s'),
-                $state($validation['state'], $validation['detail']),
-                $state($review['state'], $review['detail']),
-            ));
+            $validationText = $state($validation['state'], $validation['detail']);
+            $reviewText = $state($review['state'], $review['detail']);
+            $markdown = self::fence($lines) . "\n\n"
+                . '| ' . $this->t('Validation') . " | Review |\n| --- | --- |\n"
+                . '| ' . self::cell($validationText) . ' | ' . self::cell($reviewText) . " |\n\n";
+            $this->text($lines, sprintf($this->t('Proof: validation %s · review %s'), $validationText, $reviewText));
+            $resume = count($lines);
         }
         if ($card->blocked !== null) {
             $this->text($lines, $this->t('Blocked: ') . $card->blocked);
@@ -141,7 +153,30 @@ final readonly class WorkflowDecisionBrief
         // The command stays whole, so a long task id moves it to a row of its own.
         array_push($lines, ...$this->rows($this->t('Next: a human answers. Full card: ') . 'agent-loop enter ' . (is_string($taskId) ? self::clean($taskId) : '<task-id>') . ' --details'));
 
-        return $lines;
+        return ['lines' => $lines, 'markdown' => $markdown . self::fence(array_slice($lines, $resume))];
+    }
+
+    /** @param list<string> $lines */
+    private static function fence(array $lines): string
+    {
+        // Stage messages and paths can themselves contain closing fences.
+        $text = implode("\n", $lines);
+        preg_match_all('/~{3,}/', $text, $runs);
+        $width = 3;
+        foreach ($runs[0] as $run) {
+            $width = max($width, strlen($run) + 1);
+        }
+        $fence = str_repeat('~', $width);
+
+        return $fence . "\n" . $text . "\n" . $fence;
+    }
+
+    private static function cell(string $value): string
+    {
+        // Encode punctuation before GFM can interpret pipes, links, HTML or inline formatting.
+        $text = self::clean($value);
+
+        return preg_replace_callback('/[[:punct:]]/', static fn (array $match): string => '&#' . ord($match[0]) . ';', $text) ?? $text;
     }
 
     /**

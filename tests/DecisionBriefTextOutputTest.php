@@ -24,8 +24,11 @@ use voku\AgentLoop\Workflow\WorkflowRejectCommand;
  */
 final class DecisionBriefTextOutputTest extends TestCase
 {
-    /** Rows of `enter` for a first-revision approval with one path, one criterion and one validation command; the full output has 91. */
-    private const int FIRST_REVISION_ROWS = 29;
+    /**
+     * Rows of `enter` for a first-revision approval with one path, one criterion and one validation command; the full
+     * output has 91. #1851 added Pause and Abandon, one row each, and Abandon's command (29 before).
+     */
+    private const int FIRST_REVISION_ROWS = 32;
 
     private const array PLAN = ['--by', 'claude', '--file', 'src/Foo.php', '--goal', 'Add a bye() method to Foo that returns "bye".', '--acceptance', 'Foo::bye() returns the string bye.', '--validation', 'php -l src/Foo.php'];
 
@@ -70,9 +73,13 @@ final class DecisionBriefTextOutputTest extends TestCase
             '  Approve: agent-loop workflow approve DEMO-1 --revision 1 --by <named-actor>',
             '  Request changes: agent-loop workflow request-changes DEMO-1 --revision 1 --by <actor> --reason <reason>',
             '  Reject: agent-loop workflow reject DEMO-1 --revision 1 --by <actor> --reason <reason>',
+            '  Abandon: agent-loop workflow retire DEMO-1 --revision 1 --status abandoned --reason <reason> --by <named-human>',
         ], array_slice($rows, 4 + count($brief)), 'nothing follows the commands');
         foreach ($decision['card']['choices'] as $choice) {
-            self::assertSame(1, substr_count($text, (string) $choice['command']), $choice['label'] . ': its command prints once');
+            if ($choice['command'] === null) {
+                continue;
+            }
+            self::assertSame(1, substr_count($text, $choice['command']), $choice['label'] . ': its command prints once');
         }
         foreach (['Decision required:', "\nDetails:\n", 'Contract details:', "\nContext:\n", 'Mode: ', 'Mutation: ', 'Offline view: ', 'Available choices:', 'Base commit: '] as $detail) {
             self::assertStringNotContainsString($detail, $text);
@@ -252,7 +259,8 @@ final class DecisionBriefTextOutputTest extends TestCase
             "\n\n" . implode("\n", $brief) . "\n\nCommands:\n"
             . "  Approve: agent-loop workflow approve DEMO-1 --revision 1 --by <named-actor>\n"
             . "  Request changes: agent-loop workflow request-changes DEMO-1 --revision 1 --by <actor> --reason <reason>\n"
-            . "  Reject: agent-loop workflow reject DEMO-1 --revision 1 --by <actor> --reason <reason>\n",
+            . "  Reject: agent-loop workflow reject DEMO-1 --revision 1 --by <actor> --reason <reason>\n"
+            . "  Abandon: agent-loop workflow retire DEMO-1 --revision 1 --status abandoned --reason <reason> --by <named-human>\n",
             $text,
         );
         self::assertSame(1, substr_count($text, 'agent-loop workflow approve DEMO-1 --revision 1 --by <named-actor>'));
@@ -281,14 +289,21 @@ final class DecisionBriefTextOutputTest extends TestCase
         }
     }
 
-    public function testTheSessionQuestionWaitsForTheDecisionInTextAndStaysInJson(): void
+    /**
+     * #1851: at a Contract approval the card's approve_and_continue choice asks how the session continues; the JSON
+     * keeps the session question for hosts that read it, and the short text asks nothing twice.
+     */
+    public function testTheApprovalCardAsksTheSessionQuestionAndTheJsonKeepsIt(): void
     {
         $this->plan('DEMO-1');
         // A bound host session without a saved preference: enter has one question for the developer.
         putenv('AGENT_LOOP_INTERACTION_DIR=' . $this->root . '/interaction');
         putenv('AGENT_LOOP_HOST_SESSION_ID=sess-new');
 
-        self::assertArrayHasKey('session_question', $this->json('enter', ['DEMO-1']));
+        $payload = $this->json('enter', ['DEMO-1']);
+        self::assertSame('interaction_mode', $payload['session_question']['id'] ?? null);
+        $continue = array_values(array_filter($payload['human_decision']['brief']['choices'], static fn (array $choice): bool => $choice['id'] === 'approve_and_continue'));
+        self::assertSame('agent-loop workflow approve DEMO-1 --revision 1 --by <named-actor> --continue-autonomously sess-new', $continue[0]['command'] ?? null);
         self::assertStringNotContainsString('Ask the developer once', $this->text('enter', ['DEMO-1']));
         self::assertStringContainsString("\nAsk the developer once, before host work", $this->text('enter', ['DEMO-1', '--details']));
     }
@@ -310,8 +325,10 @@ final class DecisionBriefTextOutputTest extends TestCase
         self::assertSame(
             "agent-loop enter DEMO-1\nRun: task:DEMO-1:planned\nZustand: incomplete\n\n" . implode("\n", $brief['lines']) . "\n\nBefehle:\n"
             . "  Freigeben: agent-loop workflow approve DEMO-1 --revision 1 --by <named-actor>\n"
+            . "  Freigeben und selbstständig weiterarbeiten: agent-loop workflow approve DEMO-1 --revision 1 --by <named-actor> --continue-autonomously sess-de\n"
             . "  Änderungen anfordern: agent-loop workflow request-changes DEMO-1 --revision 1 --by <actor> --reason <reason>\n"
-            . "  Ablehnen: agent-loop workflow reject DEMO-1 --revision 1 --by <actor> --reason <reason>\n",
+            . "  Ablehnen: agent-loop workflow reject DEMO-1 --revision 1 --by <actor> --reason <reason>\n"
+            . "  Aufgeben: agent-loop workflow retire DEMO-1 --revision 1 --status abandoned --reason <reason> --by <named-human>\n",
             $text,
         );
         self::assertStringContainsString("\nNächster Schritt: Ein Mensch antwortet. Ganze Karte: agent-loop enter DEMO-1 --details\n", $text);
