@@ -149,13 +149,13 @@ final class HostLearningNoteFollowUpProjectorTest extends TestCase
     }
 
     /** @return array{0: string, 1: string} the Learning root and the Run id of a fresh approved Run of $taskId */
-    private function prepareRun(string $taskId): array
+    private function prepareRun(string $taskId, string $learningRoot = '.agent-loop/learning'): array
     {
         $contracts = new TaskContractStore($this->root);
         $contracts->create($taskId, 'Project post-close Learning follow-ups.', ['src/Foo.php'], [], ['php -r "exit(0);"'], 'fixture-planner');
         $contract = $contracts->approve($taskId, 'fixture-approver', $contracts->load($taskId)->revision);
         $session = (new SessionStore())->create($this->root . '/.agent-loop/sessions', $taskId, by: 'fixture-agent');
-        $run = (new GovernedRunStore($this->root))->prepare($contract, $session, $this->root . '/.agent-loop/learning');
+        $run = (new GovernedRunStore($this->root))->prepare($contract, $session, $this->root . '/' . $learningRoot);
 
         return [WorkflowLearningRoot::forRun($this->root, $run), $run->runId];
     }
@@ -174,6 +174,23 @@ final class HostLearningNoteFollowUpProjectorTest extends TestCase
             'command_template' => 'agent-loop learn finding-classify <finding-id> <classification> [--pattern-key KEY --given TEXT --when TEXT --then TEXT | --from-proposal ID]',
             'skill' => 'agent-learning-consumer',
         ]], (new HostLearningNoteFollowUpProjector($this->root))->project('LEARN-457'));
+    }
+
+    /** A Run frozen with a non-default Learning root gets a classify command that targets that root, not the configured one. */
+    public function testTheClassifyStepTargetsTheRunsOwnLearningRoot(): void
+    {
+        mkdir($this->root . '/custom learning/findings/validated', 0o775, true);
+        [$learningRoot, $runId] = $this->prepareRun('LEARN-457-ROOT', 'custom learning');
+        self::assertSame($this->root . '/custom learning', $learningRoot);
+        $this->writeFinding($learningRoot, 'finding.2026-12-02.041', null, null, 'LEARN-457-ROOT');
+        (new RunLearningDecisionStore($learningRoot))->record($runId, RunLearningDecisionStatus::FINDINGS_RECORDED, 'fixture-agent', 'One new Finding.', ['finding.2026-12-02.041']);
+
+        $followUps = (new HostLearningNoteFollowUpProjector($this->root))->project('LEARN-457-ROOT');
+
+        self::assertSame(
+            "agent-loop learn finding-classify <finding-id> <classification> [--pattern-key KEY --given TEXT --when TEXT --then TEXT | --from-proposal ID] --root 'custom learning'",
+            $followUps[0]['command_template'] ?? null,
+        );
     }
 
     /** A mixed decision: unclassified Findings to classify, ADD_LEARNING_NOTE to a note, other classifications to neither. */

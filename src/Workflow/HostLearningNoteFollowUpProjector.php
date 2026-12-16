@@ -11,6 +11,7 @@ use voku\AgentLearning\FindingRepository;
 use voku\AgentLearning\LearningClassification;
 use voku\AgentLearning\RunLearningDecisionStatus;
 use voku\AgentLearning\RunLearningDecisionStore;
+use voku\AgentLoop\ProjectLayout;
 use voku\AgentLoop\Run\GovernedRunStore;
 
 /**
@@ -83,7 +84,8 @@ final readonly class HostLearningNoteFollowUpProjector
                 'kind' => 'finding_classify',
                 'finding_ids' => $classifyIds,
                 'requires' => $classifyRequires,
-                'command_template' => 'agent-loop learn finding-classify <finding-id> <classification> [--pattern-key KEY --given TEXT --when TEXT --then TEXT | --from-proposal ID]',
+                'command_template' => 'agent-loop learn finding-classify <finding-id> <classification> [--pattern-key KEY --given TEXT --when TEXT --then TEXT | --from-proposal ID]'
+                    . $this->rootOption($run->learningRoot, $learningRoot),
                 'skill' => 'agent-learning-consumer',
             ];
         }
@@ -97,6 +99,20 @@ final readonly class HostLearningNoteFollowUpProjector
         }
 
         return $followUps;
+    }
+
+    /**
+     * `learn` reads the configured Learning root unless `--root` names another, so a Run frozen with a different
+     * root needs it in the template; otherwise the classify step would target the wrong root.
+     */
+    private function rootOption(?string $runLearningRoot, string $learningRoot): string
+    {
+        $paths = str_replace('\\', '/', [$learningRoot, (new ProjectLayout($this->rootPath))->learningRoot()]);
+        if ($runLearningRoot === null || rtrim($paths[0], '/') === rtrim($paths[1], '/')) {
+            return '';
+        }
+
+        return ' --root ' . escapeshellarg($runLearningRoot);
     }
 
     /** @return non-empty-string */
