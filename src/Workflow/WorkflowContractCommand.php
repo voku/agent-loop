@@ -19,6 +19,7 @@ final readonly class WorkflowContractCommand
     public function run(array $args): int
     {
         try {
+            $budgetWarning = null;
             $taskId = new WorkflowTaskId($args[0] ?? '');
             $options = $this->parse(array_slice($args, 1));
             $store = new ExecutionContractStore($this->rootPath);
@@ -33,6 +34,7 @@ final readonly class WorkflowContractCommand
                     throw new RuntimeException('Unable to read execution contract source: ' . $source);
                 }
                 $path = $store->writeReady($taskId->value, $options['by'], $content);
+                $budgetWarning = self::budgetWarning($content);
             } else {
                 $path = $store->writeStopped(
                     $taskId->value,
@@ -48,6 +50,9 @@ final readonly class WorkflowContractCommand
             $manifestPath = (new RunManifestTransitionWriter($this->rootPath))->write($taskId->value);
             echo '[OK] workflow contract: ' . $options['status']->value . ' contract recorded at ' . $path . "\n";
             echo '[OK] workflow contract: run manifest refreshed at ' . $manifestPath . "\n";
+            if ($budgetWarning !== null) {
+                echo $budgetWarning . "\n";
+            }
             echo "Next:\n  agent-loop workflow status {$taskId->value}\n";
 
             return 0;
@@ -56,6 +61,28 @@ final readonly class WorkflowContractCommand
 
             return 1;
         }
+    }
+
+    /**
+     * A warning, never a refusal (roadmap #1868, decision 8): a long contract can be
+     * legitimate, but `enter` refuses to present a partial one within its budget.
+     */
+    public static function budgetWarning(string $content): ?string
+    {
+        // `enter` adds a section heading and a source line around the contract body.
+        $lines = count(explode("\n", rtrim($content, "\n"))) + 2;
+        $bytes = strlen($content);
+        if ($lines <= WorkflowContextCommand::DEFAULT_MAX_LINES && $bytes <= WorkflowContextCommand::DEFAULT_MAX_BYTES) {
+            return null;
+        }
+
+        return sprintf(
+            '[WARN] workflow contract: this execution contract alone needs about %d lines and %d bytes; `enter` shares its default budget of %d lines and %d bytes with the rest of the task context and refuses a partial contract. Pass larger --max-lines/--max-bytes to `enter`, or shorten the contract.',
+            $lines,
+            $bytes,
+            WorkflowContextCommand::DEFAULT_MAX_LINES,
+            WorkflowContextCommand::DEFAULT_MAX_BYTES,
+        );
     }
 
     /**
