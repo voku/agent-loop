@@ -39,7 +39,7 @@ vendor/bin/agent-loop init install-assets --agent=all
 vendor/bin/agent-loop init host-status --format=json
 ```
 
-`voku/agent-loop` requires `voku/agent-skills` (`^0.3.0`), so Composer installs it with Loop; a consumer root does not require it separately. If an older root still pins `voku/agent-skills:^0.1` or `^0.2`, remove that constraint or raise it to `^0.3`, otherwise Composer holds `voku/agent-loop` at an older release.
+`voku/agent-loop` requires `voku/agent-skills` (`^0.3.3`), so Composer installs it with Loop; a consumer root does not require it separately. If an older root still pins `voku/agent-skills:^0.1` or `^0.2`, remove that constraint or raise it to `^0.3`, otherwise Composer holds `voku/agent-loop` at an older release.
 
 `install-assets` projects only the skills Loop guidance references (`FirstPartyPackageCatalog::AGENT_SKILLS_EXPORTS`) with owner `voku/agent-skills`. The rest of the catalog is opt-in: select it in `.agent-loop/init.json`, or let `setup wizard` offer it as `agent_skills.optional`:
 
