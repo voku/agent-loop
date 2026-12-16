@@ -1398,16 +1398,16 @@
         },
         {
             "name": "voku/agent-skills",
-            "version": "v0.3.3",
+            "version": "v0.3.4",
             "source": {
                 "type": "git",
                 "url": "https://github.com/voku/agent-skills.git",
-                "reference": "8b9d847f63bf39c5824ed75e60f45ad6135d08f8"
+                "reference": "0463ad61774651eebc4194b221aa31d9c9d63b6a"
             },
             "dist": {
                 "type": "zip",
-                "url": "https://api.github.com/repos/voku/agent-skills/zipball/8b9d847f63bf39c5824ed75e60f45ad6135d08f8",
-                "reference": "8b9d847f63bf39c5824ed75e60f45ad6135d08f8",
+                "url": "https://api.github.com/repos/voku/agent-skills/zipball/0463ad61774651eebc4194b221aa31d9c9d63b6a",
+                "reference": "0463ad61774651eebc4194b221aa31d9c9d63b6a",
                 "shasum": ""
             },
             "type": "library",
@@ -1435,7 +1435,7 @@
                     "type": "github"
                 }
             ],
-            "time": "2026-12-16T05:55:23+00:00"
+            "time": "2026-12-16T19:53:34+00:00"
         },
         {
             "name": "voku/portable-ascii",
