@@ -1,5 +1,9 @@
 ## [Unreleased]
 
+### Changed
+
+- Requires `voku/agent-skills` `^0.3.3` (was `^0.3.0`; lock `v0.3.1` → `v0.3.3`). `setup install-assets` now projects `developer-communication` 1.4.0 with its `references/examples.md`; the managed skill directory includes that file, so a re-run restores it. The `agent-loop-workflow` skill states the two presentation layers once: what agent-loop generates (the decision brief, `review_presentation.summary.lines`) is relayed verbatim, and every line the agent writes itself follows `developer-communication` (#1840, #1844 W2).
+
 ## [0.21.47] - 2026-12-16
 
 ### Added
