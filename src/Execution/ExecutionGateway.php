@@ -2616,6 +2616,7 @@ final readonly class ExecutionGateway
                     'stage' => $finding->stageId,
                     'attempt' => $finding->attempt,
                     'summary' => mb_strcut($finding->summary, 0, 4096, 'UTF-8'),
+                    ...($finding->findings === [] ? [] : array_combine(['findings', 'findings_omitted'], self::boundedFindings($finding->findings))),
                 ],
                 'rebuttal' => [
                     'stage' => $rebuttal->stageId,
@@ -2833,15 +2834,18 @@ final readonly class ExecutionGateway
     }
 
     /**
-     * The review's typed findings for the repair stage, in submission order, while their escaped JSON fits
-     * FEEDBACK_JSON_LIMIT bytes; the count of those left out is returned with them, so a cut is never silent.
+     * The review's typed findings for the next stage, in submission order, while their escaped JSON fits
+     * FEEDBACK_JSON_LIMIT bytes. The first finding that does not fit whole is shortened, evidence first and then
+     * its message, and marked `truncated`, so its id and severity still arrive; the count of findings left out
+     * is returned with them, so a cut is never silent.
      *
      * @param list<BlindSpotFinding> $findings
-     * @return array{0: list<array{id: string, severity: string, message: string, evidence: list<string>}>, 1: int}
+     * @return array{0: list<array{id: string, severity: string, message: string, evidence: list<string>, truncated?: true}>, 1: int}
      */
     private static function boundedFindings(array $findings): array
     {
         $kept = [];
+        $fits = static fn (array $entries): bool => strlen(json_encode($entries, self::FEEDBACK_JSON_FLAGS)) <= self::FEEDBACK_JSON_LIMIT;
         foreach ($findings as $finding) {
             $entry = [
                 'id' => $finding->id,
@@ -2849,10 +2853,23 @@ final readonly class ExecutionGateway
                 'message' => mb_scrub($finding->message, 'UTF-8'),
                 'evidence' => array_map(static fn (string $evidence): string => mb_scrub($evidence, 'UTF-8'), $finding->evidence),
             ];
-            if (strlen(json_encode([...$kept, $entry], self::FEEDBACK_JSON_FLAGS)) > self::FEEDBACK_JSON_LIMIT) {
-                break;
+            if ($fits([...$kept, $entry])) {
+                $kept[] = $entry;
+
+                continue;
             }
-            $kept[] = $entry;
+            $entry['truncated'] = true;
+            while (!$fits([...$kept, $entry]) && $entry['evidence'] !== []) {
+                array_pop($entry['evidence']);
+            }
+            while (!$fits([...$kept, $entry]) && $entry['message'] !== '') {
+                $entry['message'] = mb_substr($entry['message'], 0, intdiv(mb_strlen($entry['message']), 2));
+            }
+            if ($fits([...$kept, $entry])) {
+                $kept[] = $entry;
+            }
+
+            break;
         }
 
         return [$kept, count($findings) - count($kept)];

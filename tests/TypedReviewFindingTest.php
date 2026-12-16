@@ -298,6 +298,35 @@ final class TypedReviewFindingTest extends TestCase
         self::assertSame([['attempt' => 1, 'text' => 'Legacy observation stays a string.']], $byStage['correctness-review']['observations']);
     }
 
+    public function testAnOversizedFindingIsShortenedForTheRepairAndADisputeShowsTheTypedFindings(): void
+    {
+        $this->start('standard');
+        $this->workspace = $this->root . '-ws';
+        exec('git -C ' . escapeshellarg($this->root) . ' worktree add -q --detach ' . escapeshellarg($this->workspace) . ' ' . $this->baseCommit, $output, $exit);
+        self::assertSame(0, $exit, implode("\n", $output));
+
+        $this->submit(['--outcome', 'completed']);
+        file_put_contents($this->workspace . '/src/Foo.php', "<?php\nfinal class Foo { public int \$x = 1; }\n");
+        $this->submit(['--outcome', 'completed', '--context-id', 'ctx:build-1', '--auto-verify']);
+        $this->submit(['--outcome', 'pass', '--artifact', 'src/Foo.php', '--context-id', 'ctx:correctness-1']);
+        // Quotes expand six times under the prompt's escape flags: this finding alone exceeds the 4096-byte budget.
+        $oversized = json_encode(['id' => 'B1', 'severity' => 'FAIL', 'message' => 'x must be 2 ' . str_repeat('"', 1500), 'evidence' => array_fill(0, 16, 'src/Foo.php:2 ' . str_repeat('"', 400))], JSON_THROW_ON_ERROR);
+        $this->submit(['--outcome', 'changes_required', '--artifact', 'src/Foo.php', '--context-id', 'ctx:blindspot-1', '--summary', 'Blind spot: x must be 2.',
+            '--finding', $oversized, '--finding', '{"id":"B2","severity":"WARN","message":"Name the constant.","evidence":[]}']);
+
+        $repair = (new ExecutionGateway($this->root))->prepareStage('ABC-123', 'build')->prompt;
+        self::assertMatchesRegularExpression('/"findings":\[\{"id":"B1","severity":"FAIL","message":"x must be 2 [^}]*"truncated":true\}\],"findings_omitted":1/', $repair);
+
+        // The repair disputes the finding instead of changing the candidate.
+        $this->submit(['--outcome', 'completed', '--artifact', 'src/Foo.php', '--context-id', 'ctx:build-dispute', '--auto-verify', '--summary', 'Disputed: x = 1 is the documented default.']);
+        $this->submit(['--outcome', 'pass', '--artifact', 'src/Foo.php', '--context-id', 'ctx:correctness-2']);
+
+        $rereview = (new ExecutionGateway($this->root))->prepareStage('ABC-123', 'blindspot-review')->prompt;
+        self::assertStringContainsString('Disputed review finding', $rereview);
+        // The same budget applies: the shortened FAIL finding arrives, the WARN one is counted as left out.
+        self::assertMatchesRegularExpression('/"disputed_finding":\{[^{]*"findings":\[\{"id":"B1","severity":"FAIL",[^}]*"truncated":true\}\],"findings_omitted":1\}/', $rereview);
+    }
+
     public function testStoredFindingsFailClosedWhenCorrupt(): void
     {
         $this->start();
