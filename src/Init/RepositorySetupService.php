@@ -621,6 +621,23 @@ final readonly class RepositorySetupService
     }
 
     /**
+     * The commit-policy question (#1868), prefixed with a space, unless .agent-loop/init.json already stores a valid
+     * git_actions.commit: then the project has decided, and asking again would cost the developer a message.
+     */
+    private function commitPolicyQuestion(): string
+    {
+        $layout = new ProjectLayout($this->rootPath);
+        $canonicalConfig = $layout->configPath();
+        $config = (new InitConfigLoader($this->rootPath))->load(
+            is_file($canonicalConfig) ? $layout->display($canonicalConfig) : null,
+        );
+
+        return GitActionPolicy::fromConfig($config)->actions[GitActionPolicy::COMMIT]['source'] === ProjectLayout::CONFIG_RELATIVE
+            ? ''
+            : ' ' . self::COMMIT_POLICY_QUESTION;
+    }
+
+    /**
      * @return array{paths:AgentAssetSourcePaths,packageSkills:bool,packageSubagents:bool}
      */
     private function configuredAssetSources(): array
@@ -1319,16 +1336,16 @@ final readonly class RepositorySetupService
                 'kind' => RepositorySetupNextActionKind::DECISION_REQUIRED,
                 'action' => 'Ask the developer once how to commit the Agent Loop setup: ' . $setupList
                     . ' are uncommitted together with other changes (' . implode(', ', $shown) . $more . '). '
-                    . 'Commit only the setup paths, and only with the developer\'s authorization; a setup default never authorizes a commit. '
-                    . self::COMMIT_POLICY_QUESTION,
+                    . 'Commit only the setup paths, and only with the developer\'s authorization; a setup default never authorizes a commit.'
+                    . $this->commitPolicyQuestion(),
             ];
         }
 
         return [
             'kind' => RepositorySetupNextActionKind::HOST_WORK,
             'action' => 'Commit the Agent Loop setup so a Contract\'s base commit contains it: commit only ' . $setupList
-                . ', and only if the developer already authorized commits; otherwise ask the developer once whether you may. '
-                . self::COMMIT_POLICY_QUESTION . ' A setup default never authorizes a commit.',
+                . ', and only if the developer already authorized commits; otherwise ask the developer once whether you may.'
+                . $this->commitPolicyQuestion() . ' A setup default never authorizes a commit.',
         ];
     }
 

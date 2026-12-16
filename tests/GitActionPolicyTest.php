@@ -156,6 +156,23 @@ final class GitActionPolicyTest extends TestCase
         self::assertSame($policy->line(true), $policy->line(true, CommitAuthority::completedPipeline()), 'No pipeline restriction leaves the project\'s standing commit permission in place.');
     }
 
+    public function testEveryPipelineRestrictionNamesItselfAndWithholdsTheCommitPermission(): void
+    {
+        $policy = GitActionPolicy::fromConfig($this->load(['git_actions' => ['commit' => 'permitted']]));
+        $restrictions = [
+            'limited by the active pipeline to publishing its exact candidate (remote_acceptance_publication; project: permitted)' => CommitAuthority::remoteAcceptancePublication(str_repeat('a', 40), str_repeat('b', 40)),
+            'not to be run while the pipeline state is unreadable (pipeline_state_unreadable; project: permitted)' => CommitAuthority::unreadable(),
+        ];
+        foreach ($restrictions as $commit => $authority) {
+            $line = $policy->line(true, $authority);
+            self::assertStringStartsWith('Git actions: commit ' . $commit . ';', $line);
+            self::assertStringNotContainsString('Commit permitted lets agents commit', $line, $commit);
+            self::assertStringContainsString('Project policy grants no execution authority;', $line, $commit);
+        }
+        self::assertSame($policy->line(true), $policy->line(true, CommitAuthority::noActivePipeline()), 'Without a pipeline the project\'s commit permission stands.');
+        self::assertStringContainsString('Commit permitted lets agents commit finished work without asking;', $policy->line(true, CommitAuthority::completedPipeline()));
+    }
+
     public function testAPermittedPublicationActionNamesTheProjectedHostRulesThatStillApply(): void
     {
         $policy = GitActionPolicy::fromConfig($this->load(['git_actions' => ['push' => 'permitted', 'merge' => 'ask']]));

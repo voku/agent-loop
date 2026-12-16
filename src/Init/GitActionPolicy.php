@@ -117,19 +117,21 @@ final readonly class GitActionPolicy
 
     /**
      * The one guidance line every agent context carries: each effective value with its source, then what wins over
-     * it. Given the active pipeline's commit authority, a pipeline denial replaces the project's commit preference;
-     * without it, the line states only that gates win, and legend() names where to read commit_authority. Kept to
-     * one line so a bounded context can always protect it.
+     * it. Given the task's pipeline commit authority, a pipeline restriction (a denial, publish-candidate-only or an
+     * unreadable state) replaces the project's commit preference and the standing commit permission; without it, the
+     * line states only that gates win, and legend() names where to read commit_authority. Kept to one line so a
+     * bounded context can always protect it.
      *
      * @param bool $publicationProjected whether agent-loop projects the publication deny rules to the host
      */
     public function line(bool $publicationProjected, ?CommitAuthority $pipeline = null): string
     {
         // Actions sharing a value and source are named together, in action order, to keep the line short.
+        $restriction = self::pipelineRestriction($pipeline);
         $groups = [];
         foreach ($this->actions as $action => $effective) {
-            $key = $action === self::COMMIT && $pipeline?->status === CommitAuthority::DENIED
-                ? 'denied by the active pipeline (' . $pipeline->reasonCode . '; project: ' . self::rendered($action, $effective['value']) . ')'
+            $key = $action === self::COMMIT && $restriction !== null && $pipeline !== null
+                ? $restriction . ' (' . $pipeline->reasonCode . '; project: ' . self::rendered($action, $effective['value']) . ')'
                 : self::rendered($action, $effective['value']) . ' (' . self::SHORT_SOURCES[$effective['source']] . ')';
             $groups[$key][] = $action;
         }
@@ -147,9 +149,27 @@ final readonly class GitActionPolicy
 
         $commitPermitted = $this->actions[self::COMMIT]['value'] === self::PERMITTED
             && $this->actions[self::COMMIT]['source'] === ProjectLayout::CONFIG_RELATIVE
-            && $pipeline?->status !== CommitAuthority::DENIED;
+            && $restriction === null;
 
         return 'Git actions: ' . implode('; ', $parts) . '. ' . ($commitPermitted ? self::COMMIT_PERMISSION : self::NO_AUTHORITY) . $hostRules;
+    }
+
+    /**
+     * How a pipeline that restricts commits reads in the line, or null when it places no restriction: no pipeline,
+     * none active, or a completed one. An unreadable state restricts too, so the line never shows the standing commit
+     * permission while the pipeline's authority is unknown.
+     */
+    private static function pipelineRestriction(?CommitAuthority $pipeline): ?string
+    {
+        if ($pipeline === null || in_array($pipeline->reasonCode, [CommitAuthority::REASON_NO_PIPELINE_RESTRICTION, CommitAuthority::REASON_NO_ACTIVE_PIPELINE], true)) {
+            return null;
+        }
+
+        return match ($pipeline->status) {
+            CommitAuthority::DENIED => 'denied by the active pipeline',
+            CommitAuthority::PUBLISH_CANDIDATE_ONLY => 'limited by the active pipeline to publishing its exact candidate',
+            default => 'not to be run while the pipeline state is unreadable',
+        };
     }
 
     /**
