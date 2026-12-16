@@ -149,7 +149,7 @@ final class WorkflowPlanSupersedeTest extends TestCase
         self::assertIsArray($result);
         self::assertSame('superseded', $result['action']);
         self::assertSame('decision_required', $result['next_action_kind']);
-        self::assertSame('agent-loop workflow approve SUPERSEDE-1 --revision 2 --by <named-actor>', $result['next_action']);
+        self::assertSame('agent-loop workflow approve SUPERSEDE-1 --revision 2 --by <named-actor>' . ApprovalCommandDigest::suffix($this->root, 'SUPERSEDE-1'), $result['next_action']);
     }
 
     public function testScopeOnlyNoopRefusesToReviseOrDropActiveSession(): void

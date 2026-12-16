@@ -79,7 +79,7 @@ final class DecisionFirstPresentationTest extends TestCase
         self::assertSame(self::GOAL, $card['goal']);
         self::assertSame('All work on DEMO-1: nothing is edited until a revision is approved.', $card['blocked']);
 
-        $approve = 'agent-loop workflow approve DEMO-1 --revision 1 --by <named-actor>';
+        $approve = 'agent-loop workflow approve DEMO-1 --revision 1 --by <named-actor>' . ApprovalCommandDigest::suffix($this->root, 'DEMO-1') . '';
 
         // Default text: the brief. The question and the goal open it; the rest of the card is not printed.
         $short = $this->enterText();
@@ -229,9 +229,10 @@ final class DecisionFirstPresentationTest extends TestCase
     private function assertOnFirstScreen(string $text, array $needles): void
     {
         $screen = implode("\n", array_slice($this->wrap($text), 0, self::SCREEN_LINES));
-        $flat = preg_replace('/\s+/', ' ', $screen) ?? $screen;
+        // wrap() breaks a long token such as the approval's content digest mid-word, so whitespace is ignored.
+        $flat = preg_replace('/\s+/', '', $screen) ?? $screen;
         foreach ($needles as $needle) {
-            self::assertStringContainsString(preg_replace('/\s+/', ' ', $needle) ?? $needle, $flat, "Not on the first phone screen:\n" . $screen);
+            self::assertStringContainsString(preg_replace('/\s+/', '', $needle) ?? $needle, $flat, "Not on the first phone screen:\n" . $screen);
         }
     }
 

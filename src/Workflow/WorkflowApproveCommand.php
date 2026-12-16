@@ -51,16 +51,16 @@ final readonly class WorkflowApproveCommand
             try {
                 $service = new WorkflowHumanDecisionService($this->rootPath);
                 if ($options['continueSession'] === null) {
-                    $contract = $service->approveContract($taskId->value, $options['by'], $options['revision'], $options['head'], $options['recordedBy'], $options['explanation'], $options['delegated']);
+                    $contract = $service->approveContract($taskId->value, $options['by'], $options['revision'], $options['head'], $options['recordedBy'], $options['explanation'], $options['delegated'], $options['contractSha256']);
                 } else {
-                    ['contract' => $contract, 'interaction' => $interaction] = $service->approveContractAndContinue($taskId->value, $options['by'], $options['revision'], $options['continueSession'], $options['head'], $options['recordedBy'], $options['explanation'], $options['delegated']);
+                    ['contract' => $contract, 'interaction' => $interaction] = $service->approveContractAndContinue($taskId->value, $options['by'], $options['revision'], $options['continueSession'], $options['head'], $options['recordedBy'], $options['explanation'], $options['delegated'], $options['contractSha256']);
                 }
             } catch (RuntimeException $refused) {
                 if (!str_starts_with($refused->getMessage(), self::DELEGATED_REFUSAL)) {
                     throw $refused;
                 }
 
-                return $this->renderDelegatedRefusal($taskId->value, $options['revision'], $options['format'], $refused->getMessage());
+                return $this->renderDelegatedRefusal($taskId->value, $options['revision'], $contract->contentSha256(), $options['format'], $refused->getMessage());
             }
             if (!$wasAlreadyApproved) {
                 // Approval records authority and nothing else. Map discovery is
@@ -126,6 +126,7 @@ final readonly class WorkflowApproveCommand
                     'status' => $status,
                     'revision' => $contract->revision,
                     ...($contract->isDelegatedApproval() ? ['approval_policy' => TaskContract::APPROVAL_POLICY_DELEGATED] : []),
+                    ...(($binding = $contract->approvalContentBinding()) === null ? [] : ['content_binding' => $binding]),
                     'next_action' => $nextAction,
                     'next_action_kind' => 'command',
                 ];
@@ -190,9 +191,9 @@ final readonly class WorkflowApproveCommand
      * A refused `--delegated` approval wrote nothing; the approval is a human decision again, so say so in the
      * same shape the lifecycle uses for one.
      */
-    private function renderDelegatedRefusal(string $taskId, int $revision, string $format, string $message): int
+    private function renderDelegatedRefusal(string $taskId, int $revision, string $contractSha256, string $format, string $message): int
     {
-        $humanCommand = 'agent-loop workflow approve ' . $taskId . ' --revision ' . $revision . ' --by <named-actor>';
+        $humanCommand = ContractApprovalCommand::render($taskId, (string) $revision, $contractSha256);
         if ($format === 'json') {
             echo json_encode([
                 'schema_version' => '1.0',
@@ -234,7 +235,7 @@ final readonly class WorkflowApproveCommand
 
     /**
      * @param list<string> $tokens
-     * @return array{by: string, format: string, revision: int, head: ?string, recordedBy: ?string, explanation: ?string, delegated: bool, continueSession: ?string}
+     * @return array{by: string, format: string, revision: int, head: ?string, recordedBy: ?string, explanation: ?string, delegated: bool, continueSession: ?string, contractSha256: ?string}
      */
     private function parse(array $tokens): array
     {
@@ -245,6 +246,7 @@ final readonly class WorkflowApproveCommand
         $head = null;
         $recordedBy = null;
         $explanation = null;
+        $contractSha256 = null;
         $format = 'text';
         for ($index = 0, $count = count($tokens); $index < $count; ++$index) {
             $token = $tokens[$index];
@@ -292,6 +294,12 @@ final readonly class WorkflowApproveCommand
                 $head = $tokens[++$index];
                 continue;
             }
+            if ($token === '--contract-sha256') {
+                $contractSha256 = ContractApprovalCommand::contractSha256($tokens[$index + 1] ?? null)
+                    ?? throw new InvalidArgumentException('--contract-sha256 requires sha256:<64 lowercase hex>, as the approval command printed it.');
+                ++$index;
+                continue;
+            }
             if ($token === '--explanation' && isset($tokens[$index + 1]) && !str_starts_with($tokens[$index + 1], '--')) {
                 $explanation = $tokens[++$index];
                 continue;
@@ -319,6 +327,6 @@ final readonly class WorkflowApproveCommand
             throw new InvalidArgumentException('--revision is required; re-read the current Contract revision before approving.');
         }
 
-        return ['by' => $by, 'format' => $format, 'revision' => $revision, 'head' => $head, 'recordedBy' => $recordedBy, 'explanation' => $explanation, 'delegated' => $delegated, 'continueSession' => $continueSession];
+        return ['by' => $by, 'format' => $format, 'revision' => $revision, 'head' => $head, 'recordedBy' => $recordedBy, 'explanation' => $explanation, 'delegated' => $delegated, 'continueSession' => $continueSession, 'contractSha256' => $contractSha256];
     }
 }

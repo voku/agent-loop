@@ -857,6 +857,8 @@ final class RunManifestProjector
             'rejection_reason' => $contract->rejectionReason,
             'rejection_kind' => $contract->rejectionKind,
             'acceptance_criteria' => $contract->acceptanceCriteria,
+            // What a generated approval command binds besides the revision number.
+            'content_sha256' => $contract->contentSha256(),
             'source' => $this->artifact($contract->path),
         ];
     }
@@ -903,6 +905,7 @@ final class RunManifestProjector
             'approved_at' => $contract->approvedAt,
             // A carried approval repeats an earlier human decision; null means this revision was approved itself.
             'approval_carried_from_revision' => $contract->approvalCarriedFromRevision,
+            'content_binding' => $contract->approvalContentBinding(),
             'source' => $this->artifact($contract->path),
         ] + WorkflowActorAttribution::recorderFields($contract->recordedBy)
             + ($contract->isDelegatedApproval() ? ['approval_policy' => TaskContract::APPROVAL_POLICY_DELEGATED] : []);

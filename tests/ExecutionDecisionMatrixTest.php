@@ -341,7 +341,7 @@ final class ExecutionDecisionMatrixTest extends TestCase
         $status = $this->workflowStatus();
         $enter = $this->frontDoor('enter');
 
-        $approve = 'agent-loop workflow approve VER-1 --revision 2 --by <named-actor>';
+        $approve = 'agent-loop workflow approve VER-1 --revision 2 --by <named-actor>' . ApprovalCommandDigest::suffix($this->root(), 'VER-1');
         self::assertSame($approve, $status['policy']['next_action']);
         self::assertSame($approve, $enter['next_action']);
         self::assertSame('decision_required', $enter['next_action_kind']);

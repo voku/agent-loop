@@ -58,8 +58,8 @@ Usage:
   agent-loop workflow help
   agent-loop workflow plan <task-id> --by <actor> --file <path> [--file <path> ...] --goal <text> [--scope <path> ...] [--non-goal <text> ...] [--acceptance <text> ...] [--acceptance-observation <json> ...] --validation <command> [--validation <command> ...] [--tag <label> ...] [--surface <kind> ... | --clear-surfaces] [--behavior-anchor <text> ...] [--operating-prompt-manifest <path> --operating-prompt <json> ...] [--base-commit <sha>] [--supersede] [--replan-rejected <rejected-revision>] [--details] [--format text|json]
   agent-loop workflow plan <task-id> --by <actor> --supersede --add-scope <path> [--add-scope <path> ...] [--add-scope-covers <test-path>=<criterion number|sha256:digest> ...] [--replan-rejected <rejected-revision>] [--details] [--format=json]
-  agent-loop workflow approve <task-id> --revision <current-revision> --by <actor> [--head <reviewed-commit>] [--recorded-by <actor>] [--continue-autonomously <host-session-id>]
-  agent-loop workflow approve <task-id> --revision <current-revision> --delegated --by <agent> [--head <reviewed-commit>] [--continue-autonomously <host-session-id>]
+  agent-loop workflow approve <task-id> --revision <current-revision> --by <actor> [--contract-sha256 <reviewed-content-digest>] [--head <reviewed-commit>] [--recorded-by <actor>] [--continue-autonomously <host-session-id>]
+  agent-loop workflow approve <task-id> --revision <current-revision> --delegated --by <agent> [--contract-sha256 <reviewed-content-digest>] [--head <reviewed-commit>] [--continue-autonomously <host-session-id>]
   agent-loop workflow interview <task-id> [--format text|json]
   agent-loop workflow interview <task-id> --questions-file <path> --by <actor> [--format text|json]
   agent-loop workflow interview <task-id> --answer <question-id> --text <answer> --by <named-actor> [--recorded-by <actor>] [--format text|json]

@@ -1260,7 +1260,7 @@ final class CarriedRunContinuationTest extends TestCase
         $plan = $this->planJson('--add-scope', 'tests/FooTest.php');
 
         self::assertSame('decision_required', $plan['next_action_kind']);
-        self::assertSame('agent-loop workflow approve CARRY-1 --revision 2 --by <named-actor>', $plan['next_action']);
+        self::assertSame('agent-loop workflow approve CARRY-1 --revision 2 --by <named-actor>' . ApprovalCommandDigest::suffix($this->root, self::TASK), $plan['next_action']);
         self::assertStringContainsString('approval was not carried, so this revision needs a human approval: revision 1 was approved under the delegated policy', implode("\n", $plan['warnings']));
         $candidate = (new TaskContractStore($this->root))->load(self::TASK);
         self::assertSame(TaskContract::CANDIDATE, $candidate->status);
@@ -1275,7 +1275,7 @@ final class CarriedRunContinuationTest extends TestCase
         $plan = $this->planJson('--add-scope', ProjectLayout::CONFIG_RELATIVE);
 
         self::assertSame('decision_required', $plan['next_action_kind']);
-        self::assertSame('agent-loop workflow approve CARRY-1 --revision 2 --by <named-actor>', $plan['next_action']);
+        self::assertSame('agent-loop workflow approve CARRY-1 --revision 2 --by <named-actor>' . ApprovalCommandDigest::suffix($this->root, self::TASK), $plan['next_action']);
         self::assertStringContainsString('the added focused-test paths bring .agent-loop/init.json into the scope', implode("\n", $plan['warnings']));
         $candidate = (new TaskContractStore($this->root))->load(self::TASK);
         self::assertSame(TaskContract::CANDIDATE, $candidate->status);
@@ -1295,7 +1295,7 @@ final class CarriedRunContinuationTest extends TestCase
 
         // The successor keeps the Run's base, which does not say delegated, and the task holds a human approval.
         $plan = $this->planJson('--add-scope', 'src/Bar.php');
-        self::assertSame('agent-loop workflow approve CARRY-1 --revision 2 --by <named-actor>', $plan['next_action']);
+        self::assertSame('agent-loop workflow approve CARRY-1 --revision 2 --by <named-actor>' . ApprovalCommandDigest::suffix($this->root, self::TASK), $plan['next_action']);
         self::assertArrayNotHasKey('delegated_approval', $plan['human_decision']['subject']);
         $plan = $this->planJson('--file', 'src/Foo.php', '--goal', 'Change Foo.', '--validation', 'php -l src/Foo.php', '--base-commit', $this->git('rev-parse', 'HEAD'));
         self::assertSame('earlier_decision', $plan['human_decision']['subject']['delegated_approval_reason']);

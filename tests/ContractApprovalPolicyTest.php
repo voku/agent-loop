@@ -27,21 +27,21 @@ final class ContractApprovalPolicyTest extends TestCase
     private const string TASK = 'T-1';
     private const string DELEGATED = '{"contract":{"approval":"delegated"}}';
     private const string HUMAN = '{"contract":{"approval":"human"}}';
-    private const string DELEGATE_COMMAND = 'agent-loop workflow approve T-1 --revision 1 --delegated --by <actor>';
 
     /**
      * sha256 of the normalized default-path artifacts of {@see goldenArtifacts()}, taken by running this test against
      * the source of origin/main 766023cf, before delegated approval existed. A later change to the default output
      * updates these on purpose: `enter` changed when the Git actions legend began naming a permitted commit as standing
-     * commit permission (#1868).
+     * commit permission (#1868). `plan`, `plan_text`, `enter`, `approve` and `approval_reference` changed when the
+     * approval command gained `--contract-sha256` and the approval its `content_binding`; `contract` did not change.
      */
     private const array GOLDEN = [
-        'plan' => '1c1c730c6eb2836754b5dcd98de02220d702a8cc458bab541beb486034e06a59',
-        'plan_text' => '963fa5e4e05df1c087c26d167811f477ef02c9e1509e33512d3d1dea80f4b143',
-        'enter' => '790e43d7abe946ada17bcf4c302b8425cf339a69d05fc6af99dab66f6dab8616',
-        'approve' => 'b981360d0950ce9ef99a5876e9316daece97480718e4bf6ecd82f386b742734f',
+        'plan' => '4ece80964c311b37d4b944365158e8191ee2344c6686a6ab5a5cf55605b167e2',
+        'plan_text' => '378ba8da9bccc57d83d15fb669cc67c6ab1a57f9a163b49b9db9707c553ec0d9',
+        'enter' => 'c5ba67d43cceac1865338fe408fdda65e27c644f6930b984389b3943b3c6dcdc',
+        'approve' => 'afbb4e7dfa63929aa9d635afb699085729298a907f1fc7041cd47ca5f360abd1',
         'contract' => 'd513355927a626b384811eda698d78bf0f67f5f838141cb5e39e371358923d3d',
-        'approval_reference' => '651f6b636bc873b626e254a9185e79f97598885fe00cdf1f393a9631574bd029',
+        'approval_reference' => '761f8c0723149b732e5cffde8ec81c7ee153d0cff58bd5ca0716ecfa04bdb7a2',
     ];
 
     private string $root;
@@ -135,7 +135,7 @@ final class ContractApprovalPolicyTest extends TestCase
         // Chained validation is the warning `workflow plan` keeps printing.
         $plan = $this->plan('--validation', 'php -l src/Foo.php && php -l src/Foo.php');
         self::assertSame('command_template', $plan['next_action_kind']);
-        self::assertSame(self::DELEGATE_COMMAND, $plan['next_action']);
+        self::assertSame($this->delegateCommand(), $plan['next_action']);
         self::assertSame('available', $plan['delegated_approval']);
         self::assertArrayNotHasKey('human_decision', $plan);
         self::assertStringContainsString('chains several commands', implode("\n", $plan['warnings']));
@@ -143,14 +143,14 @@ final class ContractApprovalPolicyTest extends TestCase
 
         $enter = $this->enter();
         self::assertSame('command_template', $enter['next_action_kind']);
-        self::assertSame(self::DELEGATE_COMMAND, $enter['next_action']);
+        self::assertSame($this->delegateCommand(), $enter['next_action']);
         self::assertFalse($enter['mutation_ready']);
         self::assertArrayNotHasKey('human_decision', $enter);
         self::assertSame('available', $this->approvalReference()['delegated_approval']);
 
         [$exit, $text] = $this->workflow('plan', 'T-2', '--by', 'planner', '--file', 'src/Foo.php', '--goal', 'Edit Foo.', '--validation', 'php -l src/Foo.php');
         self::assertSame(0, $exit, $text);
-        self::assertStringContainsString('agent-loop workflow approve T-2 --revision 1 --delegated --by <actor>', $text);
+        self::assertStringContainsString('agent-loop workflow approve T-2 --revision 1 --delegated --by <actor>' . ApprovalCommandDigest::suffix($this->root, 'T-2'), $text);
         self::assertStringContainsString('Learning precedent (candidate contract):', $text);
     }
 
@@ -277,7 +277,7 @@ final class ContractApprovalPolicyTest extends TestCase
         $plan = $this->plan('--supersede', '--goal', 'Edit Foo differently.');
 
         self::assertSame('command_template', $plan['next_action_kind']);
-        self::assertSame('agent-loop workflow approve T-1 --revision 2 --delegated --by <actor>', $plan['next_action']);
+        self::assertSame('agent-loop workflow approve T-1 --revision 2 --delegated --by <actor>' . ApprovalCommandDigest::suffix($this->root, self::TASK), $plan['next_action']);
         $this->approve('claude', '--delegated', '2');
     }
 
@@ -298,7 +298,7 @@ final class ContractApprovalPolicyTest extends TestCase
         self::assertSame(0, $exit, $output);
         $enter = $this->enter();
         self::assertSame('command_template', $enter['next_action_kind']);
-        self::assertSame(self::DELEGATE_COMMAND, $enter['next_action']);
+        self::assertSame($this->delegateCommand(), $enter['next_action']);
     }
 
     public function testRecordedByAndAStandingActorAreRefusedWithDelegated(): void
@@ -375,7 +375,7 @@ final class ContractApprovalPolicyTest extends TestCase
         $this->commitConfig(self::DELEGATED);
         $this->plan();
         // Stopped between plan and approve: enter names the same step again.
-        self::assertSame([self::DELEGATE_COMMAND, self::DELEGATE_COMMAND], [$this->enter()['next_action'], $this->enter()['next_action']]);
+        self::assertSame([$this->delegateCommand(), $this->delegateCommand()], [$this->enter()['next_action'], $this->enter()['next_action']]);
         $this->approve('claude', '--delegated');
         $record = (string) file_get_contents($this->contractPath());
 
@@ -488,7 +488,7 @@ final class ContractApprovalPolicyTest extends TestCase
         }
         $enter = $this->enter();
         self::assertSame('decision_required', $enter['next_action_kind']);
-        self::assertSame('agent-loop workflow approve T-1 --revision ' . $revision . ' --by <named-actor>', $enter['next_action']);
+        self::assertSame('agent-loop workflow approve T-1 --revision ' . $revision . ' --by <named-actor>' . ApprovalCommandDigest::suffix($this->root, self::TASK), $enter['next_action']);
         self::assertSame($reason, $this->approvalReference()['delegated_approval_reason']);
         $this->assertDelegatedRefused($reason, $revision);
     }
@@ -502,7 +502,7 @@ final class ContractApprovalPolicyTest extends TestCase
         self::assertSame(1, $exit, $output);
         $refusal = $this->decode($output);
         self::assertSame('decision_required', $refusal['next_action_kind']);
-        self::assertSame('agent-loop workflow approve T-1 --revision ' . $revision . ' --by <named-actor>', $refusal['next_action']);
+        self::assertSame('agent-loop workflow approve T-1 --revision ' . $revision . ' --by <named-actor>' . ApprovalCommandDigest::suffix($this->root, self::TASK), $refusal['next_action']);
         self::assertSame($reason, $refusal['delegated_approval_reason']);
         self::assertStringStartsWith('DELEGATED_APPROVAL_REFUSED (' . $reason . '): ', $refusal['error']);
         self::assertSame($before, $this->tree($contracts), 'a refusal writes nothing');
@@ -518,6 +518,11 @@ final class ContractApprovalPolicyTest extends TestCase
         ksort($files);
 
         return $files;
+    }
+
+    private function delegateCommand(): string
+    {
+        return 'agent-loop workflow approve T-1 --revision 1 --delegated --by <actor>' . ApprovalCommandDigest::suffix($this->root, self::TASK);
     }
 
     /** @return array<string, mixed> */

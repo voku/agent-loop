@@ -120,6 +120,14 @@ vendor/bin/agent-loop workflow approve EMAIL-1 --revision 1 --by "<the approving
 When the agent records a decision the human made, it also names itself with
 `--recorded-by <recorder>`, as in the observed run.
 
+Releases after this observed run print the approval command with
+`--contract-sha256 sha256:<digest>` at the end: the digest of the Contract
+content that was shown. Keep it when you run the command. If the Contract in
+this checkout holds other content under the same revision number, the approval
+is refused and nothing is recorded. An approval without the option is still
+accepted, and the workflow status then shows its `content_binding` as
+`unverified`.
+
 This was the only human decision in the run. Never record an approval nobody
 made. A project that committed `contract.approval: delegated` has no human
 decision here: the agent approves as itself with `--delegated`. Review acknowledgement and Learning disposition later in the run were
