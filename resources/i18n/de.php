@@ -612,6 +612,7 @@ return [
     'preset %s review stages:' => 'Review-Stufen des Presets %s:',
     '(advisory, never required)' => '(beratend, nie verpflichtend)',
     'this session currently overrides it with:' => 'diese Session überschreibt es derzeit mit:',
+    'your .agent-loop/init.local.json overrides it for you only with:' => 'deine .agent-loop/init.local.json überschreibt es nur für dich mit:',
     '(none)' => '(keine)',
     'Enter or k = keep' => 'Enter oder k = beibehalten',
     'Enter or s = skip' => 'Enter oder s = überspringen',

@@ -5,10 +5,14 @@ declare(strict_types=1);
 namespace voku\AgentLoop\Tests;
 
 use PHPUnit\Framework\TestCase;
+use ReflectionMethod;
 use voku\AgentLoop\AgentGuidance\HostSessionBinding;
 use voku\AgentLoop\AgentGuidance\InteractionPreferenceStore;
 use voku\AgentLoop\Init\InitConfigLoader;
 use voku\AgentLoop\Init\InitStatusCommand;
+use voku\AgentLoop\Init\InitWizardCommand;
+use voku\AgentLoop\Init\InitWizardInteractive;
+use voku\AgentLoop\Presentation\MessageCatalog;
 use voku\AgentLoop\Workflow\WorkflowPresentationLanguage;
 
 /**
@@ -130,6 +134,36 @@ final class InitLocalOverridesTest extends TestCase
         self::assertStringContainsString('init.local.json is not ignored by Git', $status());
         file_put_contents($this->root . '/.gitignore', "/.agent-loop/*\n!/.agent-loop/init.json\n");
         self::assertStringNotContainsString('is not ignored by Git', $status());
+    }
+
+    public function testTheWizardShowsTheLocalValueBesideTheProjectQuestionAndProposesNothingForIt(): void
+    {
+        $this->writeLocal('{"prompting":{"language":"de","blindspots":{"tone":"direct"}}}');
+        $questions = array_column((new InitWizardCommand($this->root))->inspect()['questions'], null, 'id');
+
+        self::assertSame(['en', 'de'], [$questions['prompting.language']['current'], $questions['prompting.language']['local_override']]);
+        self::assertSame(['measured', 'direct'], [$questions['prompting.blindspots.tone']['current'], $questions['prompting.blindspots.tone']['local_override']]);
+        self::assertArrayNotHasKey('local_override', $questions['personal.language'], 'Only the overridden project questions carry it.');
+
+        $kept = (new InitWizardCommand($this->root))->inspect(['prompting.language' => ['action' => 'keep'], 'prompting.blindspots.tone' => ['action' => 'keep']]);
+        self::assertArrayHasKey('changes', $kept);
+        self::assertSame([], array_values(array_filter($kept['changes'], static fn (array $change): bool => str_starts_with((string) $change['id'], 'prompting.'))), 'Keeping the project value proposes no change, whatever the local file says.');
+    }
+
+    public function testTheInteractiveWizardSaysTheLocalValueAppliesOnlyToTheDeveloper(): void
+    {
+        $this->writeLocal('{"prompting":{"language":"de"}}');
+        $wizard = new InitWizardCommand($this->root);
+        $render = new ReflectionMethod(InitWizardInteractive::class, 'render');
+        $printed = [];
+        $interactive = new InitWizardInteractive($wizard, static fn (): ?string => null, static function (string $text) use (&$printed): void {
+            $printed[] = $text;
+        }, MessageCatalog::forLanguage('de'));
+        $question = array_column($wizard->inspect()['questions'], null, 'id')['prompting.language'];
+        $step = [...$question, 'actions' => [['action' => 'keep', 'effect' => 'No change.']], 'consequence' => 'No change.'];
+
+        self::assertStringContainsString('deine .agent-loop/init.local.json überschreibt es nur für dich mit: de', $render->invoke($interactive, $step, ['position' => 1, 'total' => 1]));
+        self::assertSame([], $printed, 'render() returns the question; only run() prints it.');
     }
 
     private function writeLocal(string $content): void

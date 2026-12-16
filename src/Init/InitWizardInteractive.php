@@ -162,6 +162,9 @@ final readonly class InitWizardInteractive
         if (($question['session_override'] ?? null) !== null) {
             $text .= '  ' . $this->t('this session currently overrides it with:') . ' ' . $question['session_override'] . "\n";
         }
+        if (isset($question['local_override'])) {
+            $text .= '  ' . $this->t('your .agent-loop/init.local.json overrides it for you only with:') . ' ' . $question['local_override'] . "\n";
+        }
         $text .= '  ' . $this->t('effect:      ') . $this->catalog->text($question['consequence']) . "\n";
 
         return $text . '  ' . $this->hint($question) . "\n> ";
