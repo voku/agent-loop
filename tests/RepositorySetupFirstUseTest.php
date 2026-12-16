@@ -117,6 +117,28 @@ final class RepositorySetupFirstUseTest extends TestCase
         self::assertNull($committed['next_action']);
     }
 
+    public function testAStoredCommitPolicyIsNotAskedAgain(): void
+    {
+        $this->convergedRepository('checkout', []);
+        $scaffold = $this->capture(fn (): int => (new InitScaffoldCommand($this->root))->run(['--prefix=SHOP', '--agent=opencode']));
+        self::assertSame(0, $scaffold['exit'], $scaffold['output']);
+        $configPath = $this->root . '/.agent-loop/init.json';
+        $config = json_decode((string) file_get_contents($configPath), true, 512, JSON_THROW_ON_ERROR);
+        self::assertIsArray($config);
+        $config['git_actions'] = ['commit' => 'ask'];
+        file_put_contents($configPath, json_encode($config, JSON_THROW_ON_ERROR | JSON_PRETTY_PRINT) . "\n");
+
+        $setupOnly = $this->hostStatus();
+        self::assertSame('host_work', $setupOnly['next_action_kind']);
+        self::assertStringContainsString('A setup default never authorizes a commit.', (string) $setupOnly['next_action']);
+        self::assertStringNotContainsString('ask how agents may commit', (string) $setupOnly['next_action']);
+
+        file_put_contents($this->root . '/notes.txt', "mine\n");
+        $mixed = $this->hostStatus();
+        self::assertSame('decision_required', $mixed['next_action_kind']);
+        self::assertStringEndsWith('a setup default never authorizes a commit.', (string) $mixed['next_action']);
+    }
+
     public function testTheCursorAuthorityHookScriptBelongsToTheSetup(): void
     {
         $this->convergedRepository('checkout', [], '', 'cursor');

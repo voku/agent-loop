@@ -20,6 +20,7 @@ use voku\AgentLoop\Execution\ExecutionStateStore;
 use voku\AgentLoop\Workflow\HostFrontDoorCommand;
 use voku\AgentLoop\Workflow\TaskContractStore;
 use voku\AgentLoop\Workflow\WorkflowApproveCommand;
+use voku\AgentLoop\Workflow\WorkflowContextCommand;
 use voku\AgentLoop\Workflow\WorkflowExecutionProfileCommand;
 use voku\AgentLoop\Workflow\WorkflowPipelineCommand;
 use voku\AgentLoop\Workflow\WorkflowPlanCommand;
@@ -674,6 +675,43 @@ final class WorkflowPipelineCommandTest extends TestCase
         $this->prepareSurgicalRun("PIPE-COMMIT-TEXT");
         $text = $this->captureRun($command, ["submit", "PIPE-COMMIT-TEXT", "--outcome=completed", "--summary=Done"]);
         self::assertStringNotContainsString("Commits:", $text["stdout"]);
+    }
+
+    public function testTheContextGitActionsLineFollowsThePipelineCommitAuthority(): void
+    {
+        $this->prepareSurgicalRun("PIPE-COMMIT-CTX");
+        file_put_contents($this->root . "/.agent-loop/init.json", json_encode(["git_actions" => ["commit" => "permitted"]], JSON_THROW_ON_ERROR));
+        $command = new WorkflowPipelineCommand($this->root);
+        $gitActions = function (): string {
+            $lines = (new WorkflowContextCommand($this->root))->build("PIPE-COMMIT-CTX", 120, 12000)["lines"];
+            $matching = array_values(array_filter($lines, static fn (string $line): bool => str_starts_with(ltrim($line), "Git actions: ")));
+            self::assertCount(1, $matching);
+
+            return $matching[0];
+        };
+
+        self::assertSame(CommitAuthority::DENIED, $this->commitAuthority($command, "PIPE-COMMIT-CTX", "in_progress")["status"]);
+        $active = $gitActions();
+        self::assertStringContainsString("commit denied by the active pipeline (pipeline_owns_candidate; project: permitted);", $active);
+        self::assertStringNotContainsString("Commit permitted lets agents commit", $active, "An active pipeline withholds the standing commit permission.");
+        self::assertStringContainsString("Project policy grants no execution authority;", $active);
+
+        $this->captureRun($command, ["submit", "PIPE-COMMIT-CTX", "--outcome=completed", "--summary=Done"]);
+        $this->captureRun($command, ["submit", "PIPE-COMMIT-CTX", "--outcome=completed", "--summary=Done", "--context-id=ctx:build", "--auto-verify"]);
+        $this->captureRun($command, ["submit", "PIPE-COMMIT-CTX", "--outcome=pass", "--summary=Passed", "--context-id=ctx:review"]);
+        $this->captureRun($command, ["run", "PIPE-COMMIT-CTX"]);
+
+        self::assertSame(CommitAuthority::REASON_NO_PIPELINE_RESTRICTION, $this->commitAuthority($command, "PIPE-COMMIT-CTX", "complete")["reason_code"]);
+        $complete = $gitActions();
+        self::assertStringContainsString("commit permitted (init.json);", $complete);
+        self::assertStringContainsString("Commit permitted lets agents commit finished work without asking;", $complete);
+
+        // An edit after completion, before finish: pipeline status denies commits, and so does the line.
+        file_put_contents($this->root . "/src/Foo.php", "<?php\nfinal class Foo { public const int CHANGED_AFTER_COMPLETION = 1; }\n");
+        self::assertSame(CommitAuthority::DENIED, $this->commitAuthority($command, "PIPE-COMMIT-CTX", "candidate_changed", ["--workspace", $this->root])["status"]);
+        $changed = $gitActions();
+        self::assertStringContainsString("commit denied by the active pipeline (pipeline_owns_candidate; project: permitted);", $changed);
+        self::assertStringNotContainsString("Commit permitted lets agents commit", $changed);
     }
 
     public function testPipelineTransitionJsonDeniesCommitsWhileWaitingForAttention(): void

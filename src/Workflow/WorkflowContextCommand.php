@@ -8,6 +8,8 @@ use InvalidArgumentException;
 use RuntimeException;
 use Throwable;
 use voku\AgentLoop\AgentGuidance\HostSessionBinding;
+use voku\AgentLoop\Execution\CommitAuthority;
+use voku\AgentLoop\Execution\ExecutionGateway;
 use voku\AgentLoop\FutureWorkMode;
 use voku\AgentLoop\HumanExplanationPolicy;
 use voku\AgentLoop\Init\GitActionPolicy;
@@ -16,6 +18,7 @@ use voku\AgentLoop\Init\RepositoryActivation;
 use voku\AgentLoop\PathResolver;
 use voku\AgentLoop\ProjectLayout;
 use voku\AgentLoop\RecallOutputRoot;
+use voku\AgentLoop\Run\GovernedRunStore;
 use voku\AgentLoop\Run\RunManifestProjector;
 use voku\AgentLoop\Workflow\Transparency\ContextCoverage;
 use voku\AgentLoop\Workflow\Transparency\ContextFutureWorkPolicy;
@@ -201,7 +204,7 @@ final readonly class WorkflowContextCommand
         $budget->add('header', 'Run: ' . ($report['run_id'] ?? 'missing'));
         $budget->add('header', 'Session: ' . ($report['session']['id'] ?? 'missing'));
         // Protected (authority) and ahead of every omittable line, so a bounded context never drops it (#1656).
-        $budget->add('authority', $repositoryPolicy['gitActions']->line($repositoryPolicy['publicationProjected']));
+        $budget->add('authority', $repositoryPolicy['gitActions']->line($repositoryPolicy['publicationProjected'], $this->commitAuthority($taskId)));
         foreach ($repositoryPolicy['warnings'] as $warning) {
             $budget->add('policy', $warning);
         }
@@ -484,6 +487,48 @@ final readonly class WorkflowContextCommand
                 $toAgent => '    open: the agent has not responded yet',
                 default => '    open: not answered yet',
             });
+        }
+    }
+
+    /**
+     * The task's pipeline commit authority for the Git actions line (#1868), read like `pipeline status --all` reads it:
+     * from the Run and its projected execution plan, plus the remote-acceptance publication of an in-progress pipeline.
+     * A complete pipeline whose candidate changed since (any drift but none or unchanged, as `pipeline status` routes it)
+     * reads as candidate_changed. A failure reads as unreadable, which the line treats as a restriction.
+     */
+    private function commitAuthority(string $taskId): CommitAuthority
+    {
+        try {
+            $run = (new GovernedRunStore($this->rootPath))->find($taskId);
+            $runEnded = $run !== null && TaskValidity::runEnded($this->rootPath, $run);
+            $plan = (new RunManifestProjector($this->rootPath))->project($taskId)->references['execution_plan'] ?? null;
+            $plan = is_array($plan) ? $plan : [];
+            $pipeline = is_array($plan['pipeline'] ?? null) ? $plan['pipeline'] : [];
+            $progress = is_string($pipeline['state'] ?? null) ? $pipeline['state'] : null;
+            $state = match ($plan['state'] ?? null) {
+                'prepared' => $progress === null ? 'unreadable' : ($progress === 'stale' ? 'stale_state' : $progress),
+                'stale' => 'stale_plan',
+                'none' => 'none',
+                'selected' => 'selected',
+                'legacy_run' => 'legacy_run',
+                default => 'unreadable',
+            };
+            $gateway = new ExecutionGateway($this->rootPath);
+            if ($state === 'complete' && !$runEnded && !in_array($gateway->observeCandidateDrift($taskId)[0], ['none', 'unchanged'], true)) {
+                $state = 'candidate_changed';
+            }
+            $publication = null;
+            if ($state === 'in_progress' && !$runEnded) {
+                $observed = $gateway->observeStatusProjection($taskId);
+                if ($observed !== null && $observed[0]->runId !== $run?->runId) {
+                    return CommitAuthority::unreadable();
+                }
+                $publication = $observed === null ? null : $gateway->remoteAcceptancePublication($observed[0], $observed[1]);
+            }
+
+            return CommitAuthority::forPipelineState($state, $runEnded, $publication);
+        } catch (Throwable) {
+            return CommitAuthority::unreadable();
         }
     }
 
