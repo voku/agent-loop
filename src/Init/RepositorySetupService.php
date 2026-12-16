@@ -9,6 +9,7 @@ use RecursiveDirectoryIterator;
 use RecursiveIteratorIterator;
 use RuntimeException;
 use Throwable;
+use voku\AgentLoop\GitWorkTree;
 use voku\AgentLoop\PackageResources;
 use voku\AgentLoop\ProjectLayout;
 
@@ -790,6 +791,9 @@ final readonly class RepositorySetupService
             $skills['halts'] || $subagents['halts'],
             implode(' ', array_filter([$skills['decision'], $subagents['decision']], static fn (?string $decision): bool => $decision !== null)),
         );
+        if ($next['kind'] === RepositorySetupNextActionKind::NONE) {
+            $next = $this->firstUseAction($host, $policy['path']) ?? $next;
+        }
 
         return new RepositorySetupProjection(
             host: $host,
@@ -1250,6 +1254,198 @@ final readonly class RepositorySetupService
         $decoded = json_decode((string) file_get_contents($path), true);
 
         return !is_array($decoded) || ($decoded['agent'] ?? null) === $host;
+    }
+
+    /**
+     * The first-use steps after the host setup converged, or null when there are none. A repository that was never
+     * scaffolded gets `setup scaffold` with a board prefix derived from the repository; once scaffolded, the setup
+     * files stay uncommitted until `.agent-loop/init.json` is at HEAD, and the host commits exactly those, with the
+     * developer's authorization. No committed `git_actions` setting can exist before that commit, and a setup default
+     * never authorizes one. Without a commit, or with init.json ignored, the step does not apply.
+     *
+     * @return array{kind:RepositorySetupNextActionKind,action:non-empty-string}|null
+     */
+    private function firstUseAction(string $host, ?string $policyPath): ?array
+    {
+        $head = GitWorkTree::headCommit($this->rootPath);
+        if ($head === null || GitWorkTree::ignores($this->rootPath, ProjectLayout::CONFIG_RELATIVE)) {
+            return null;
+        }
+        $layout = new ProjectLayout($this->rootPath);
+        if (!is_file($layout->configPath())) {
+            $scaffold = (new RepositoryActivation($this->rootPath))->cliPath() . ' setup scaffold --prefix=';
+            $prefix = $this->derivedBoardPrefix();
+            if ($prefix === null) {
+                return [
+                    'kind' => RepositorySetupNextActionKind::DECISION_REQUIRED,
+                    'action' => 'Ask the developer once for a board prefix (uppercase letters and digits, starting with a letter), then run '
+                        . $scaffold . '<PREFIX> --agent=' . $host . '.',
+                ];
+            }
+
+            return ['kind' => RepositorySetupNextActionKind::COMMAND, 'action' => $scaffold . $prefix . ' --agent=' . $host];
+        }
+        if (GitWorkTree::tracksPathAt($this->rootPath, $head, './' . ProjectLayout::CONFIG_RELATIVE)) {
+            return null;
+        }
+        $changed = $this->uncommittedPaths();
+        if ($changed === null || $changed === []) {
+            return null;
+        }
+
+        $setupRoots = $this->setupPaths($layout, $host, $policyPath);
+        $setup = [];
+        $other = [];
+        foreach ($changed as $path) {
+            $root = $this->setupRootOf($path, $setupRoots);
+            if ($root === null) {
+                $other[] = $path;
+            } else {
+                $setup[$root] = true;
+            }
+        }
+        if ($setup === []) {
+            return null;
+        }
+        $setupList = implode(', ', array_values(array_filter($setupRoots, static fn (string $root): bool => isset($setup[$root]))));
+        if ($other !== []) {
+            $shown = array_slice($other, 0, 10);
+            $more = count($other) > 10 ? ' and ' . (count($other) - 10) . ' more' : '';
+
+            return [
+                'kind' => RepositorySetupNextActionKind::DECISION_REQUIRED,
+                'action' => 'Ask the developer once how to commit the Agent Loop setup: ' . $setupList
+                    . ' are uncommitted together with other changes (' . implode(', ', $shown) . $more . '). '
+                    . 'Commit only the setup paths, and only with the developer\'s authorization; a setup default never authorizes a commit.',
+            ];
+        }
+
+        return [
+            'kind' => RepositorySetupNextActionKind::HOST_WORK,
+            'action' => 'Commit the Agent Loop setup so a Contract\'s base commit contains it: commit only ' . $setupList
+                . ', and only if the developer already authorized commits; otherwise ask the developer once whether you may. '
+                . 'A setup default never authorizes a commit.',
+        ];
+    }
+
+    /**
+     * The board prefix `setup scaffold` gets for a never-scaffolded repository: the package segment of the composer.json
+     * name, else the checkout directory name, uppercased without other characters and leading digits. Null when neither
+     * yields a prefix agent-kanban accepts.
+     */
+    private function derivedBoardPrefix(): ?string
+    {
+        $candidates = [];
+        $composer = $this->rootPath . '/composer.json';
+        $manifest = is_file($composer) ? json_decode((string) file_get_contents($composer), true) : null;
+        if (is_array($manifest) && is_string($manifest['name'] ?? null)) {
+            $segments = explode('/', $manifest['name']);
+            $candidates[] = end($segments);
+        }
+        $root = realpath($this->rootPath);
+        $candidates[] = basename($root === false ? $this->rootPath : $root);
+        foreach ($candidates as $candidate) {
+            $prefix = ltrim((string) preg_replace('/[^A-Z0-9]/', '', strtoupper($candidate)), '0123456789');
+            if (preg_match('/^[A-Z][A-Z0-9]*$/D', $prefix) === 1) {
+                return $prefix;
+            }
+        }
+
+        return null;
+    }
+
+    /**
+     * The project-relative paths the setup writes: the state root, the host instruction files, the host's skill and
+     * subagent targets, its policy file (for Cursor also the authority hook script that `setup sync-policy` writes
+     * beside it) and the Composer manifest. Targets outside the checkout are left out.
+     *
+     * @return list<string>
+     */
+    private function setupPaths(ProjectLayout $layout, string $host, ?string $policyPath): array
+    {
+        $paths = [
+            $layout->stateRoot(),
+            'AGENTS.md',
+            'CLAUDE.md',
+            'GEMINI.md',
+            $this->skillsRoot($host),
+            $this->subagentsRoot($host),
+            $policyPath,
+            $host === 'cursor' ? '.cursor/hooks/authority_policy.php' : null,
+            'composer.json',
+            'composer.lock',
+        ];
+        $relative = [];
+        foreach ($paths as $path) {
+            if ($path === null || $path === '') {
+                continue;
+            }
+            $path = rtrim(str_replace('\\', '/', str_starts_with($path, '/') || preg_match('/^[A-Za-z]:/', $path) === 1 ? $layout->display($path) : $path), '/');
+            if ($path !== '' && $path !== '.' && !str_starts_with($path, '../') && $path !== '..' && !str_starts_with($path, '/')) {
+                $relative[$path] = true;
+            }
+        }
+
+        return array_keys($relative);
+    }
+
+    /** @param list<string> $roots */
+    private function setupRootOf(string $path, array $roots): ?string
+    {
+        foreach ($roots as $root) {
+            if ($path === $root || str_starts_with($path, $root . '/')) {
+                return $root;
+            }
+        }
+
+        return null;
+    }
+
+    /**
+     * Paths with tracked changes or untracked, not ignored, files, relative to the project root; a path outside a
+     * project in a repository subdirectory keeps its repository path behind `:/`. Null when Git cannot tell.
+     *
+     * @return list<string>|null
+     */
+    private function uncommittedPaths(): ?array
+    {
+        $prefix = $this->git(['rev-parse', '--show-prefix']);
+        $status = $this->git(['status', '--porcelain=v1', '-z', '--untracked-files=all', '--no-renames']);
+        if ($prefix === null || $status === null) {
+            return null;
+        }
+        // Porcelain paths are relative to the repository root, whatever the working directory.
+        $prefix = trim($prefix);
+        $paths = [];
+        foreach (explode("\0", $status) as $entry) {
+            if (strlen($entry) <= 3) {
+                continue;
+            }
+            $path = substr($entry, 3);
+            $paths[] = $prefix === '' ? $path : (str_starts_with($path, $prefix) ? substr($path, strlen($prefix)) : ':/' . $path);
+        }
+
+        return $paths;
+    }
+
+    /**
+     * The standard output of a git command run in the project root, or null when it fails.
+     *
+     * @param list<string> $arguments
+     */
+    private function git(array $arguments): ?string
+    {
+        // Silenced like GitWorkTree's own calls: a machine without git makes proc_open warn before returning false.
+        $process = @proc_open(['git', ...$arguments], [1 => ['pipe', 'w'], 2 => ['pipe', 'w']], $pipes, $this->rootPath);
+        if (!is_resource($process)) {
+            return null;
+        }
+        $stdout = stream_get_contents($pipes[1]);
+        stream_get_contents($pipes[2]);
+        fclose($pipes[1]);
+        fclose($pipes[2]);
+
+        return proc_close($process) === 0 && is_string($stdout) ? $stdout : null;
     }
 
     private function skillsRoot(string $host): string

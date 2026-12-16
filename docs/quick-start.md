@@ -36,12 +36,29 @@ vendor/bin/agent-loop init scaffold --prefix=EMAIL --agent=claude
 vendor/bin/agent-loop init host-status --agent=claude --format=json
 ```
 
-Use your own card prefix and the host you actually use. In the observed run,
+Use the host you actually use. The observed run chose its card prefix in the
+`init scaffold` line; you can leave that line out and run the scaffold command
+`host-status` returns instead. In the observed run,
 `host-status` exited 0 with `next_action_kind=command` and
 `next_action=vendor/bin/agent-loop setup sync-policy --agent=claude`; after
 running it, `host-status` reported `next_action_kind=none`. Start a fresh host
 session afterwards: asset projection does not prove that a host has loaded the
-assets. Commit the scaffold so the Contract's base commit contains it.
+assets.
+
+You do not have to pick the card prefix or answer setup questions first. A
+first-time setup keeps the recommended defaults; run `setup wizard` only when
+you want to change them, or when a result returns a `decision_required` about
+one of them. Once the host setup has converged in a repository with at least
+one commit, `host-status` returns the scaffold command for a repository that was
+never scaffolded, with a prefix derived from the `composer.json` name or the
+directory name (`acme/php-shop` gives `PHPSHOP`), and asks once only when none
+can be derived. An existing board or an explicit `--prefix` keeps its prefix.
+Once scaffolded, `host-status` returns the commit step until
+`.agent-loop/init.json` is committed: commit only the setup paths it names, so
+the Contract's base commit contains them. The host commits only if you already
+authorized commits, and otherwise asks you once; a setup default never
+authorizes a commit. With other uncommitted changes in the checkout, it returns
+one question instead.
 
 ### Create the task and plan it
 

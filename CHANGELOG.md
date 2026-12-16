@@ -1,5 +1,9 @@
 ## [Unreleased]
 
+### Changed
+
+- First-time setup asks only by exception. Once the host setup has converged in a repository with a commit, `init host-status` no longer reports `none` for a repository that was never scaffolded: it returns `setup scaffold --prefix=<P> --agent=<host>` with the prefix derived from the `composer.json` name or the directory name (`acme/php-shop` gives `PHPSHOP`), and a `decision_required` that asks once only when neither yields a valid prefix. Until `.agent-loop/init.json` is committed, it then returns `host_work` to commit exactly the setup paths with changes, only if the developer already authorized commits, and otherwise to ask once; with other uncommitted changes it returns one consolidated `decision_required` instead. A setup default never authorizes a commit, and agent-loop commits nothing itself. Repositories whose `init.json` is already at HEAD see no new step. The `agent-loop-php-setup` skill and the quick start now keep the wizard defaults on first setup and run the wizard only on request. In two fresh consumer runs on 0.21.44, a separate round of setup questions (prefix, wizard, commit, name) cost one of three developer messages (#1699).
+
 ## [0.21.44] - 2026-12-15
 
 ### Added
