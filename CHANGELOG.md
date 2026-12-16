@@ -16,6 +16,7 @@
 ### Fixed
 
 - `enter` no longer refuses a Contract whose scope holds an existing PHP file outside the recorded scope of a PHPStan-built agent-map, such as `resources/i18n/de.php` when the map indexes `src`, `tests` and `tools` (#1867). It reported `scope not indexed` with `agent-loop map refresh`, but that refresh rebuilds only the recorded scope and so could never index the file. For such a PHP-only map without configured `map.paths`, the file is now reported in `enter`'s `warnings` (`enter.scope_not_indexed`, owner `agent-map`), naming the file, the index and how to index it (add its directory to `map.paths` and rebuild), and preparation continues without map facts for it. A PHP scope file inside the recorded scope that the snapshot lacks is still refused before mutation. Structural maps (which agent-map patches such a file into), configured `map.paths`, snapshots without a recorded scope and maps from another backend behave as before.
+- `quick` reports the same warning as `quick.scope_not_indexed` (owner `agent-map`); it prepared such a fast-path Contract silently before. The warning is computed before the first preparation write, so an error while computing it stops preparation before anything is written and can no longer fail a Run that is already prepared. A file the map's recorded or default excludes match is named as excluded instead of getting `map.paths` advice that the owner would refuse, and several files get plural wording (#1867).
 
 ## [0.21.47] - 2026-12-16
 

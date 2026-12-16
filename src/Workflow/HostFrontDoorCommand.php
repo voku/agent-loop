@@ -2336,6 +2336,13 @@ final readonly class HostFrontDoorCommand
                 'message' => $preparationResult->kanbanWarning,
             ];
         }
+        if ($preparationResult->unindexedScopeWarning !== null) {
+            $warnings[] = [
+                'code' => 'quick.scope_not_indexed',
+                'owner' => 'agent-map',
+                'message' => $preparationResult->unindexedScopeWarning,
+            ];
+        }
         // quick approves its own Contract, so a gap against the project's declared validation guidance is
         // reported here, where the host still reads it (GH-1208 slice B, #1142 item 7). It changes no command.
         $guidance = (new ContractValidationGuidance($this->rootPath))->evaluate($validations, $baseCommit);

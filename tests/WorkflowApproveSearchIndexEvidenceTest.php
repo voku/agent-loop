@@ -113,9 +113,11 @@ final class WorkflowApproveSearchIndexEvidenceTest extends TestCase
 
         self::assertSame(0, $result['exit']);
         self::assertTrue($result['payload']['mutation_ready'] ?? false);
-        self::assertSame('enter.scope_not_indexed', $result['payload']['warnings'][0]['code'] ?? null);
-        self::assertStringContainsString('not indexed: resources/i18n/de.php.', (string) ($result['payload']['warnings'][0]['message'] ?? ''));
-        self::assertStringContainsString('add its directory to map.paths', (string) ($result['payload']['warnings'][0]['message'] ?? ''));
+        $warnings = is_array($result['payload']['warnings'] ?? null) ? $result['payload']['warnings'] : [];
+        $warning = array_values(array_filter($warnings, static fn (mixed $entry): bool => is_array($entry) && ($entry['code'] ?? null) === 'enter.scope_not_indexed'))[0] ?? [];
+        self::assertSame('agent-map', $warning['owner'] ?? null);
+        self::assertStringContainsString('not indexed: resources/i18n/de.php.', (string) ($warning['message'] ?? ''));
+        self::assertStringContainsString('add its directory to map.paths', (string) ($warning['message'] ?? ''));
     }
 
     public function testEnterStaysQuietWhenRankedMapEvidenceIsAvailable(): void

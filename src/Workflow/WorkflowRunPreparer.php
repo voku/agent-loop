@@ -192,6 +192,9 @@ final readonly class WorkflowRunPreparer
         // Likewise refuse an execution plan that cannot be resolved (no Git base commit, an invalid review policy)
         // before the Session and Run exist, instead of after they were written (#1482).
         (new ExecutionPlanStore($this->rootPath))->assertPreparable($contract);
+        // Computed before the first write: an error here stops preparation before anything exists, like the
+        // discovery check it repeats, and can never fail a Run that is already prepared.
+        $unindexedScopeWarning = $this->unindexedScopeWarning($contract, $mapReadiness);
         $previous = $runs->find($contract->taskId);
         $session = $this->prepareSession($contract);
         $run = $runs->prepare($contract, $session, $learningRoot);
@@ -267,7 +270,7 @@ final readonly class WorkflowRunPreparer
             $searchWarning,
             $kanbanWarning,
             $transition,
-            $this->unindexedScopeWarning($contract, $mapReadiness),
+            $unindexedScopeWarning,
         );
     }
 
@@ -464,12 +467,26 @@ final readonly class WorkflowRunPreparer
         if ($outside === []) {
             return null;
         }
+        // A path the map excludes cannot be indexed by widening map.paths: the owner refuses to rebuild it.
+        $excluded = array_values(array_filter($outside, static fn (string $relative): bool => $maps->isExcludedBy($scope->excludes, $relative)));
+        $unscoped = array_values(array_diff($outside, $excluded));
 
-        return 'Contract scope outside the agent-map scope (' . implode(', ', $scope->paths) . ') is not indexed: '
-            . implode(', ', $outside) . '. Governed preparation continues without map facts for '
-            . (count($outside) === 1 ? 'it' : 'them') . '; to index '
-            . (count($outside) === 1 ? 'it' : 'them') . ', add its directory to map.paths in .agent-loop/init.json'
-            . ' and rebuild the map (index: ' . $readiness->mapPath . ').';
+        $sentences = [];
+        if ($unscoped !== []) {
+            $one = count($unscoped) === 1;
+            $sentences[] = 'Contract scope outside the agent-map scope (' . implode(', ', $scope->paths) . ') is not indexed: '
+                . implode(', ', $unscoped) . '. Governed preparation continues without map facts for ' . ($one ? 'it' : 'them')
+                . '; to index ' . ($one ? 'it' : 'them') . ', add ' . ($one ? 'its directory' : 'their directories')
+                . ' to map.paths in ' . ProjectLayout::CONFIG_RELATIVE . ' and rebuild the map.';
+        }
+        if ($excluded !== []) {
+            $one = count($excluded) === 1;
+            $sentences[] = 'Contract scope that the agent-map excludes is not indexed: ' . implode(', ', $excluded)
+                . '. Governed preparation continues without map facts for ' . ($one ? 'it' : 'them')
+                . '; the map does not index excluded paths.';
+        }
+
+        return implode(' ', $sentences) . ' Index: ' . $readiness->mapPath . '.';
     }
 
     /**
