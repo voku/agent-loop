@@ -1,5 +1,9 @@
 ## [Unreleased]
 
+### Changed
+
+- Requires `voku/agent-skills` `^0.3.4` (was `^0.3.3`), so `setup install-assets` installs the smaller skill entry points from #1868 D1: `linux-strace` 11,465 → 3,211 bytes, `git-workflow` 3,922 → 2,475, `code-slop` 3,853 → 2,547 and `code-review-performance` 5,143 → 4,529. `code-review-security` is unchanged on purpose. The release also includes the `testing-best-practices` rule that a guard test must be able to fail, and the `git-workflow` check of what a conflict-free merge changed.
+
 ## [0.21.54] - 2026-12-16
 
 ### Added
