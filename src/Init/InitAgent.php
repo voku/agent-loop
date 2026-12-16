@@ -37,12 +37,12 @@ final readonly class InitAgent
      * @param array<string, array<string, string>> $configOverrides
      */
     public static function parse(
-        string $requestedName,
+        ?string $requestedName,
         array $allowedCanonicalAgents,
         bool $allowAll = false,
         array $configOverrides = [],
     ): self {
-        $normalizedRequestedName = strtolower(trim($requestedName));
+        $normalizedRequestedName = strtolower(trim($requestedName ?? ''));
         if ($normalizedRequestedName === '') {
             throw new InvalidArgumentException('Missing required option: --agent');
         }

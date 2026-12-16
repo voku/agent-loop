@@ -26,15 +26,8 @@ final readonly class InitInstallPlanCommand
             return 1;
         }
 
-        $requestedAgent = OptionTokens::value($tokens, 'agent');
-        if ($requestedAgent === null) {
-            fwrite(\STDERR, "Missing required option: --agent\n");
-
-            return 1;
-        }
-
         try {
-            $agent = InitAgent::parse($requestedAgent, InitAgent::canonicalNames());
+            $agent = InitAgent::parse(OptionTokens::value($tokens, 'agent'), InitAgent::canonicalNames());
         } catch (InvalidArgumentException $exception) {
             fwrite(\STDERR, $exception->getMessage() . "\n");
 

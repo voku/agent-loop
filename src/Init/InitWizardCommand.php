@@ -212,13 +212,24 @@ final readonly class InitWizardCommand
         $asked = $result['questions'];
         foreach ($asked as $position => $question) {
             if (!array_key_exists($question['id'], $answers)) {
+                $consequence = self::CONSEQUENCES[$question['id']];
+
                 return [
                     'schema' => self::SCHEMA,
                     'version' => self::VERSION,
                     'mode' => 'read_only',
                     'evidence_sha256' => $result['evidence_sha256'],
                     'progress' => ['position' => $position + 1, 'total' => count($asked), 'answered' => array_keys($result['answers'] instanceof stdClass ? [] : $result['answers'])],
-                    'step' => [...$question, 'actions' => $this->actions($question, $this->recommendedProposes($answers, $question)), 'consequence' => self::CONSEQUENCES[$question['id']]],
+                    'step' => [
+                        ...$question,
+                        'actions' => WizardActions::describe(
+                            $question,
+                            $this->recommendedProposes($answers, $question),
+                            $consequence,
+                            self::REVIEW_QUESTIONS[$question['id']] ?? null,
+                        ),
+                        'consequence' => $consequence,
+                    ],
                     'execution' => 'not_authorized',
                     'warnings' => $result['warnings'],
                 ];
@@ -289,7 +300,7 @@ final readonly class InitWizardCommand
                 $skipped[] = ['id' => $question['id'], 'order' => $question['order'], 'reason' => $question['skipped_because']];
                 continue;
             }
-            $questions[] = [...$question, 'allowed_actions' => self::allowedActions($question)];
+            $questions[] = [...$question, 'allowed_actions' => WizardActions::allowedActions($question)];
         }
 
         $result = [
@@ -323,7 +334,7 @@ final readonly class InitWizardCommand
                 if ($value === null || $value === self::SKIP) {
                     continue;
                 }
-                $pinDefault = isset($explicit[$id]) && self::defaultSourced($question);
+                $pinDefault = isset($explicit[$id]) && WizardActions::defaultSourced($question);
                 if ($value === $question['current'] && !$pinDefault) {
                     continue;
                 }
@@ -504,31 +515,6 @@ final readonly class InitWizardCommand
     }
 
     /**
-     * The actions a question allows, with the value each resolves to and its effect.
-     *
-     * @param array<string, mixed> $question
-     * @return list<array<string, mixed>>
-     */
-    private function actions(array $question, bool $recommendedProposes): array
-    {
-        $consequence = self::CONSEQUENCES[$question['id']];
-
-        return array_map(static fn (string $action): array => match ($action) {
-            // An invalid stored value reads as the built-in default; keeping that default repairs the file.
-            'keep' => ['action' => 'keep', 'value' => $question['current'], 'effect' => match (true) {
-                $question['current_source'] === 'invalid_config' => $consequence,
-                // An empty advanced patch has nothing to pin: giving `{}` proposes nothing either.
-                $question['id'] === 'project.advanced' => 'No change.',
-                self::defaultSourced($question) => 'No change; nothing is written, so the value keeps following the default. Give the value itself to pin it.',
-                default => 'No change.',
-            }],
-            'recommended' => ['action' => 'recommended', 'value' => $question['default'], 'effect' => $recommendedProposes ? self::removalNotice($question) . $consequence : 'No change.'],
-            'change' => ['action' => 'change', 'effect' => $consequence],
-            default => ['action' => 'skip', 'effect' => 'Not answered; nothing is proposed for this question.'],
-        }, self::allowedActions($question));
-    }
-
-    /**
      * The questions answered with a value or `change` rather than `keep` or `recommended` (#1632). Such an answer is
      * the developer's own choice: it is proposed even when it equals the default in force, so it survives a later
      * default change. `keep` and `recommended` on a default keep following it and propose nothing.
@@ -542,67 +528,6 @@ final readonly class InitWizardCommand
             static fn (): bool => true,
             array_filter($answers, static fn (mixed $answer): bool => !is_array($answer) || array_is_list($answer) || !in_array($answer['action'] ?? null, ['keep', 'recommended', 'skip'], true)),
         );
-    }
-
-    /**
-     * Whether a question's current value only comes from a default rather than from a stored setting (#1632): keeping
-     * it writes nothing, and an explicit answer equal to it is still proposed so the choice survives a later default.
-     *
-     * @param array<string, mixed> $question
-     */
-    private static function defaultSourced(array $question): bool
-    {
-        return $question['current'] !== null
-            // personal.language follows the project language when unset; inherit is not a value to pin.
-            && !in_array($question['current_source'], [ProjectLayout::CONFIG_RELATIVE, 'invalid_config', 'user_default', 'project_language'], true);
-    }
-
-    /**
-     * Says so when taking a review question's recommendation deletes a configured value: an empty required list
-     * removes the requirement, and `preset` replaces a configured reviewer chain with each profile's own (#1531).
-     *
-     * @param array<string, mixed> $question
-     */
-    private static function removalNotice(array $question): string
-    {
-        if (!isset(self::REVIEW_QUESTIONS[$question['id']]) || $question['current'] === null || $question['current_source'] !== ProjectLayout::CONFIG_RELATIVE) {
-            return '';
-        }
-
-        $configured = is_array($question['current']) ? implode(', ', $question['current']) : '';
-
-        return match ($question['default']) {
-            [] => 'Removes the configured ' . self::REVIEW_QUESTIONS[$question['id']] . ' (' . $configured . '). ',
-            self::PRESET => 'Replaces the configured reviewers (' . $configured . ') with each profile\'s preset reviewers. ',
-            default => '',
-        };
-    }
-
-    /**
-     * The answer actions a question accepts, in the order keep, recommended, change, skip. This is the one rule for
-     * which actions exist: `inspect()` projects it as `allowed_actions`, `next()` adds each action's value and effect,
-     * and `normalizeAnswer()` refuses any other action. It says nothing about whether a value is valid or whether the
-     * section the answers produce passes; `change` is always listed, and its value is checked when given.
-     *
-     * @param array<string, mixed> $question
-     * @return list<'keep'|'recommended'|'change'|'skip'>
-     */
-    private static function allowedActions(array $question): array
-    {
-        $actions = [];
-        if ($question['current'] !== null) {
-            $actions[] = 'keep';
-        }
-        // An empty default would answer a required question nobody answered.
-        if ($question['default'] !== [] || !$question['required']) {
-            $actions[] = 'recommended';
-        }
-        $actions[] = 'change';
-        if (!$question['required']) {
-            $actions[] = 'skip';
-        }
-
-        return $actions;
     }
 
     /**
@@ -994,7 +919,7 @@ final readonly class InitWizardCommand
             if (!is_string($action) || $extra !== [] || !in_array($action, ['keep', 'recommended', 'skip', 'change'], true)) {
                 throw new InvalidArgumentException($id . ' accepts a value or {"action": "keep|recommended|skip"} or {"action": "change", "value": ...}.');
             }
-            if (!in_array($action, self::allowedActions($question), true)) {
+            if (!in_array($action, WizardActions::allowedActions($question), true)) {
                 throw match ($action) {
                     'skip' => new WizardAnswerRejected('%s is required and cannot be skipped.', [$id]),
                     'keep' => new WizardAnswerRejected('%s has no current value to keep (%s).', [$id, $question['current_source']]),
@@ -1189,7 +1114,7 @@ final readonly class InitWizardCommand
         // An invalid stored tag is replaced by the built-in default, so even an answer equal to
         // that default is a repair of init.json, as for an invalid map.languages declaration.
         $languageInvalid = $byId['prompting.language']['current_source'] === 'invalid_config';
-        if (isset($answers['prompting.language']) && ($languageInvalid || $answers['prompting.language'] !== $byId['prompting.language']['current'] || (isset($explicit['prompting.language']) && self::defaultSourced($byId['prompting.language'])))) {
+        if (isset($answers['prompting.language']) && ($languageInvalid || $answers['prompting.language'] !== $byId['prompting.language']['current'] || (isset($explicit['prompting.language']) && WizardActions::defaultSourced($byId['prompting.language'])))) {
             $changes[] = [
                 'id' => 'prompting.language',
                 'target' => '.agent-loop/init.json',

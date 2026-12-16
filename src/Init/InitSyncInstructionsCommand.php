@@ -36,15 +36,8 @@ final readonly class InitSyncInstructionsCommand
             return 1;
         }
 
-        $requestedAgent = OptionTokens::value($tokens, 'agent');
-        if ($requestedAgent === null) {
-            fwrite(\STDERR, "Missing required option: --agent\n");
-
-            return 1;
-        }
-
         try {
-            $agent = InitAgent::parse($requestedAgent, InitAgent::canonicalNames(), true);
+            $agent = InitAgent::parse(OptionTokens::value($tokens, 'agent'), InitAgent::canonicalNames(), true);
             $router = $this->routerSource();
         } catch (InvalidArgumentException|RuntimeException $exception) {
             fwrite(\STDERR, $exception->getMessage() . "\n");
