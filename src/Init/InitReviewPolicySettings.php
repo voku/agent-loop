@@ -4,12 +4,14 @@ declare(strict_types=1);
 
 namespace voku\AgentLoop\Init;
 
+use InvalidArgumentException;
 use RuntimeException;
 use stdClass;
 use voku\AgentLoop\Execution\ExecutionStateStore;
 use voku\AgentLoop\Execution\ReviewerCatalog;
 use voku\AgentLoop\GitWorkTree;
 use voku\AgentLoop\ProjectLayout;
+use voku\AgentLoop\Workflow\DocumentationPathPattern;
 
 /**
  * The `review` section of init config: the project's review budget and, since #1511 slice 2, its reviewers.
@@ -63,7 +65,14 @@ final readonly class InitReviewPolicySettings
     public const array REVIEWERS_APPLY_TO_PROFILES = ['surgical', 'standard'];
 
     /** @var list<string> */
-    public const array REVIEW_KEYS = ['attention_every_changes_required', 'reviewers', 'required_reviewers'];
+    public const array REVIEW_KEYS = ['attention_every_changes_required', 'reviewers', 'required_reviewers', 'documentation_paths'];
+
+    /**
+     * Repository-relative globs for documentation files (#1868, decision 9). A Contract whose whole scope matches them
+     * defaults to the manual profile, and `review.required_reviewers` does not apply to it. Agent instruction files
+     * ({@see DocumentationPathPattern::INSTRUCTION_FILE_NAMES}) never count as documentation.
+     */
+    public const string DOCUMENTATION_PATHS_KEY = 'review.documentation_paths';
 
     /** Where an invalid policy was read, for its diagnostic. */
     private const string COMMITTED = 'committed';
@@ -133,6 +142,38 @@ final readonly class InitReviewPolicySettings
     }
 
     /**
+     * The documentation globs `review.documentation_paths` declares as committed at $commit; empty when none.
+     *
+     * @return list<DocumentationPathPattern>
+     *
+     * @throws RuntimeException `REVIEW_POLICY_INVALID`
+     */
+    public function committedDocumentationPaths(?string $commit): array
+    {
+        $review = $this->committedSection($commit);
+
+        return $review !== null && property_exists($review, 'documentation_paths') ? self::documentationPaths($review, self::COMMITTED) : [];
+    }
+
+    /**
+     * Whether every scope path of a Contract planned from $commit is documentation by the committed list. Config that
+     * cannot be read is not documentation-only: the full review applies and plan preparation reports the error.
+     *
+     * @param list<string> $scope
+     */
+    public function documentationOnly(?string $commit, array $scope): bool
+    {
+        try {
+            $patterns = $this->committedDocumentationPaths($commit);
+        } catch (RuntimeException) {
+            // No readable list means no documentation exemption; plan preparation reports the invalid config.
+            $patterns = [];
+        }
+
+        return DocumentationPathPattern::coversOnlyDocumentation($patterns, $scope);
+    }
+
+    /**
      * The committed `review` section. A section that is not an object or has an unknown key is refused here, for
      * every reader: a misspelled key may be the requirement itself, so it must not let manual through.
      *
@@ -175,7 +216,7 @@ final readonly class InitReviewPolicySettings
      * Validates a complete proposed `review` section by the rules plans apply, so setup never proposes one that plan
      * preparation would refuse. A null value means the key is absent.
      *
-     * @param array{attention_every_changes_required?: mixed, reviewers?: mixed, required_reviewers?: mixed} $policy
+     * @param array{attention_every_changes_required?: mixed, reviewers?: mixed, required_reviewers?: mixed, documentation_paths?: mixed} $policy
      *
      * @return array<string, int|non-empty-list<string>> the section to write, keys in REVIEW_KEYS order; empty when no key is set
      *
@@ -292,6 +333,10 @@ final readonly class InitReviewPolicySettings
             ), $where);
         }
 
+        if (property_exists($review, 'documentation_paths')) {
+            self::documentationPaths($review, $where);
+        }
+
         return [
             'attention_every_changes_required' => property_exists($review, 'attention_every_changes_required')
                 ? self::interval($review, $where)
@@ -347,6 +392,29 @@ final readonly class InitReviewPolicySettings
         }
 
         return $reviewers;
+    }
+
+    /** @return list<DocumentationPathPattern> */
+    private static function documentationPaths(stdClass $review, string $where): array
+    {
+        $value = $review->documentation_paths;
+        if (!is_array($value) || !array_is_list($value) || $value === []) {
+            throw self::invalid(self::DOCUMENTATION_PATHS_KEY . ' must be a non-empty list of repository-relative globs, for example ["README.md", "docs/**"]', $where);
+        }
+        $patterns = [];
+        foreach ($value as $index => $entry) {
+            if (!is_string($entry)) {
+                throw self::invalid(sprintf('%s[%d] must be a glob string', self::DOCUMENTATION_PATHS_KEY, $index), $where);
+            }
+            try {
+                $pattern = DocumentationPathPattern::fromString($entry);
+            } catch (InvalidArgumentException $exception) {
+                throw self::invalid(self::DOCUMENTATION_PATHS_KEY . ': ' . InitConfigLoader::untrustedValue($exception->getMessage()), $where);
+            }
+            $patterns[$pattern->pattern] = $pattern;
+        }
+
+        return array_values($patterns);
     }
 
     private static function invalid(string $reason, string $where): RuntimeException

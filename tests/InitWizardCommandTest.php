@@ -968,6 +968,7 @@ final class InitWizardCommandTest extends TestCase
             'paths.sessions_root' => '.sessions',
             'recall.document_manifests' => ['docs/project.json'],
             'validation.reuse.git_independent_commands' => ['make check'],
+            'review.documentation_paths' => ['README.md', 'docs/**'],
             'agents' => ['old' => ['status' => 'legacy_alias', 'maps_to' => 'codex']],
         ];
         $result = $wizard->inspect([$id => ['action' => 'change', 'value' => $patch]]);
@@ -976,6 +977,7 @@ final class InitWizardCommandTest extends TestCase
         self::assertSame(['control_plane' => ['enabled' => true]], $change['apply']['fragment']['interaction']);
         self::assertTrue($change['apply']['fragment']['package_skills']);
         self::assertSame(['make check'], $change['apply']['fragment']['validation']['reuse']['git_independent_commands']);
+        self::assertSame(['README.md', 'docs/**'], $change['apply']['fragment']['review']['documentation_paths']);
         self::assertSame('manual_review', $change['apply']['status']);
         self::assertTrue($change['requires_confirmation']);
         self::assertSame('not_authorized', $result['execution']);
@@ -1018,6 +1020,8 @@ final class InitWizardCommandTest extends TestCase
             ['interaction.control_plane.host' => 'example.com'],
             ['validation.reuse.git_independent_commands' => ["make\ncheck"]],
             ['recall.document_manifests' => ['../outside.json']],
+            ['review.documentation_paths' => ['../outside.md']],
+            ['review.documentation_paths' => []],
         ] as $patch) {
             $file = $this->answersFile(['project.advanced' => ['action' => 'change', 'value' => $patch]]);
             self::assertSame(1, $this->runWizard(['--answers=' . $file, '--format=json'])[0]);
