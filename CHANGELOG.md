@@ -5,6 +5,10 @@
 - `git_actions.commit: permitted` in `.agent-loop/init.json` is now the project's standing permission for agents to commit finished work without asking each time. The protected `Git actions:` context line renders it as `commit permitted (init.json)`, says so and that project policy grants no other execution authority, and the Git action legend names it; `push`, `pull_request` and `merge` configured as `permitted` still read as `not prohibited by project policy`, which is not permission. A pipeline's `commit_authority` denial, approval, CI/merge gates and host and user rules stay binding, and setup defaults never grant it. First-time setup asks once, in the same question as the setup commit, how agents may commit from now on and stores the answer in `init.json`; the wizard's commit question names the three answers (#1868, decision 2).
 - The `agent-loop-php-setup` skill no longer runs `init validate --kind=all` in its verify step. That command checks a project's own skill, subagent and hook sources; in a consumer without them it only printed three warnings about missing `resources/` paths (reproduced on 0.21.48). `init host-status` and `init doctor` still verify the installed setup; `init validate` stays available for projects that author their own assets.
 
+### Fixed
+
+- A complete `finish` whose Run was frozen with a Learning root other than the configured one now names that root in the `finding_classify` follow-up (`learn finding-classify … --root <path>`). Before, the command targeted the configured root, where the Run's Findings are not. The `agent-loop-learning-boundary` skill now describes `optional_follow_ups`: the agent may classify listed Findings and author a LearningNote; the Run is already complete and neither step approves guidance.
+
 ## [0.21.49] - 2026-12-16
 
 ### Fixed
