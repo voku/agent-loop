@@ -164,10 +164,13 @@ final readonly class InitReviewPolicySettings
     public function documentationOnly(?string $commit, array $scope): bool
     {
         try {
-            return DocumentationPathPattern::coversOnlyDocumentation($this->committedDocumentationPaths($commit), $scope);
+            $patterns = $this->committedDocumentationPaths($commit);
         } catch (RuntimeException) {
-            return false;
+            // No readable list means no documentation exemption; plan preparation reports the invalid config.
+            $patterns = [];
         }
+
+        return DocumentationPathPattern::coversOnlyDocumentation($patterns, $scope);
     }
 
     /**
