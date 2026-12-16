@@ -131,6 +131,41 @@ final class InitConfigLoaderTest extends TestCase
         self::assertSame(['[WARN] setup config: git_actions has unknown action 0; expected commit, push, pull_request, merge'], $numeric['warnings'], 'A numeric action name is reported, not a crash.');
     }
 
+    public function testAnyInvalidPartOfExternalIssuesReadsAsNone(): void
+    {
+        $root = $this->tempDir();
+        mkdir($root . '/.agent-loop', 0o775, true);
+        $loader = new InitConfigLoader($root);
+        $none = ['persistence' => 'none', 'tracked_sources' => [], 'tracked_destinations' => []];
+        self::assertSame($none, $loader->load('.agent-loop/init.json')['external_issues']);
+
+        $valid = ['persistence' => 'tracked', 'tracked_sources' => ['jira', 'github:Owner/repo'], 'tracked_destinations' => ['git.example.com:8443/team/sub/Project']];
+        file_put_contents($root . '/.agent-loop/init.json', json_encode(['external_issues' => $valid], JSON_THROW_ON_ERROR));
+        $config = $loader->load('.agent-loop/init.json');
+        self::assertSame([$valid, []], [$config['external_issues'], $config['warnings']]);
+
+        foreach ([
+            'tracked',
+            ['persistence' => 'all'] + $valid,
+            ['persistence' => true] + $valid,
+            ['persistance' => 'none'] + $valid,
+            ['tracked_sources' => 'jira'] + $valid,
+            ['tracked_sources' => ['*']] + $valid,
+            ['tracked_sources' => ['github:owner']] + $valid,
+            ['tracked_sources' => [['jira']]] + $valid,
+            ['tracked_destinations' => ['git.example.com']] + $valid,
+            ['tracked_destinations' => ['https://git.example.com/team/project']] + $valid,
+            ['tracked_destinations' => ['git.example.com/team/project.git']] + $valid,
+            ['tracked_destinations' => ['git.example.com/team/../other']] + $valid,
+        ] as $invalid) {
+            file_put_contents($root . '/.agent-loop/init.json', json_encode(['external_issues' => $invalid], JSON_THROW_ON_ERROR));
+            $config = $loader->load('.agent-loop/init.json');
+            self::assertSame($none, $config['external_issues'], json_encode($invalid, JSON_THROW_ON_ERROR));
+            self::assertCount(1, $config['warnings']);
+            self::assertStringStartsWith(InitConfigLoader::EXTERNAL_ISSUES_WARNING_PREFIX, $config['warnings'][0]);
+        }
+    }
+
     public function testHostPolicyReasonDropsFormatCharactersAndIsCapped(): void
     {
         $root = $this->tempDir();

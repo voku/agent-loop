@@ -970,6 +970,8 @@ final class InitWizardCommandTest extends TestCase
             'validation.reuse.git_independent_commands' => ['make check'],
             'review.documentation_paths' => ['README.md', 'docs/**'],
             'agents' => ['old' => ['status' => 'legacy_alias', 'maps_to' => 'codex']],
+            'external_issues.persistence' => 'tracked',
+            'external_issues.tracked_sources' => ['jira'],
         ];
         $result = $wizard->inspect([$id => ['action' => 'change', 'value' => $patch]]);
         $change = $result['changes'][0];
@@ -978,6 +980,7 @@ final class InitWizardCommandTest extends TestCase
         self::assertTrue($change['apply']['fragment']['package_skills']);
         self::assertSame(['make check'], $change['apply']['fragment']['validation']['reuse']['git_independent_commands']);
         self::assertSame(['README.md', 'docs/**'], $change['apply']['fragment']['review']['documentation_paths']);
+        self::assertSame(['persistence' => 'tracked', 'tracked_sources' => ['jira']], $change['apply']['fragment']['external_issues']);
         self::assertSame('manual_review', $change['apply']['status']);
         self::assertTrue($change['requires_confirmation']);
         self::assertSame('not_authorized', $result['execution']);
@@ -1022,6 +1025,8 @@ final class InitWizardCommandTest extends TestCase
             ['recall.document_manifests' => ['../outside.json']],
             ['review.documentation_paths' => ['../outside.md']],
             ['review.documentation_paths' => []],
+            ['external_issues.persistence' => 'all'],
+            ['external_issues.tracked_destinations' => ['https://git.example.com/team/project']],
         ] as $patch) {
             $file = $this->answersFile(['project.advanced' => ['action' => 'change', 'value' => $patch]]);
             self::assertSame(1, $this->runWizard(['--answers=' . $file, '--format=json'])[0]);

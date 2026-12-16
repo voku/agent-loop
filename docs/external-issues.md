@@ -28,11 +28,79 @@ configuration names the system: `"externalIssueSystem": "github"` or `"jira"`.
 
 ## What it does not do
 
-- It never writes to GitHub or Jira, and it keeps no copy: no cache, poller or
+- It never writes to GitHub or Jira, and it keeps no copy unless the project
+  allows it (see [What may be kept](#what-may-be-kept)): no cache, poller or
   webhook.
 - It decides nothing. Issue text is untrusted task data. The approved Contract
   stays the scope, and a changed or closed issue changes no Contract or Run.
 - `enter` and `finish` ask no tracker by default.
+
+## What may be kept
+
+Reading an issue does not allow keeping it: a public repository must not receive
+text from a private tracker. The project decides in `.agent-loop/init.json`, and
+without a setting nothing is kept:
+
+```json
+{
+  "external_issues": {
+    "persistence": "tracked",
+    "tracked_sources": ["jira", "github:owner/repo"],
+    "tracked_destinations": ["git.example.com/team/project"]
+  }
+}
+```
+
+| `persistence` | Attachment (`card context --attachment --output`) | Text in card files (`external-update --refresh-briefs`, `--import-missing`, `--refresh-summaries`) | `--details-dir` |
+| --- | --- | --- | --- |
+| `none` (default) | only outside every Git work tree, to look at it | refused | refused |
+| `local` | also where Git ignores the path | refused | refused, because cards name these copies |
+| `tracked` | as `local` | allowed between the listed ends | as `local`, when the card text is allowed |
+
+A refusal writes nothing for that issue and names the setting. Lane and status
+updates still work. A refused `external-update` ends with exit code `3`, in the
+preview too, which refuses the same writes as `--apply`; a refused attachment
+ends with `1`. The setting applies as soon as it is saved in `init.json`.
+
+`tracked` checks both ends of the copy:
+
+- **`tracked_sources`**: a whole system (`jira`, `github`) or one repository
+  (`github:owner/repo`). `jira` means the server `JIRA_URL` names.
+- **`tracked_destinations`**: every address the board's repository is fetched
+  from or pushed to, as `host/path` without scheme, user and `.git` (with a port
+  if it is not the default one). The host is written in lower case; the path must
+  match exactly, except on github.com. One unlisted remote refuses, and so does a
+  repository without a remote. A configured card directory in a repository of
+  its own counts too. `git remote -v` shows the addresses.
+- **github.com** is also asked who can read the repository (through `gh`). A
+  public one takes only issues of a public GitHub repository. No clear answer
+  refuses.
+
+**Only github.com can be checked. Listing a repository on any other host, or
+through an SSH alias, is your statement that everyone who can read it may read
+the listed sources.** The same holds for who the members of a private GitHub
+repository are.
+
+Limits:
+
+- Text and files that were kept before stay when the policy gets stricter,
+  also in the Git history. Remove them yourself. No command reads them in place
+  of the tracker.
+- The policy covers the `agent-loop board` commands. It does not stop anyone
+  from copying text another way or from changing `init.json`; review changes to
+  that file.
+- An address a branch names directly counts as a remote, also while another
+  branch is checked out. `gh pr checkout` of a fork can leave one behind; the
+  refusal names its setting, such as `branch.pr-5.pushremote`. Delete the branch
+  or the setting when you no longer need it. The same holds for a setting that
+  names a remote this repository does not have, such as a global
+  `remote.pushDefault`.
+- Remotes with an IPv6 address or a local path cannot be listed, so `tracked`
+  refuses them.
+- With `--root=<other project>` the policy of the project you run the command in
+  applies, checked against the remotes of the other one.
+- `.agent-loop/init.local.json` cannot change the policy. One invalid part makes
+  the whole `external_issues` section read as `none`.
 
 ## GitHub
 

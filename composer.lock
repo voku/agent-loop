@@ -4,7 +4,7 @@
         "Read more about it at https://getcomposer.org/doc/01-basic-usage.md#installing-dependencies",
         "This file is @generated automatically"
     ],
-    "content-hash": "1b10a8192d72694e14a03b6fbba4e4f6",
+    "content-hash": "2d26bca993c1b1199e1d97864ff0c738",
     "packages": [
         {
             "name": "doctrine/deprecations",
@@ -1037,16 +1037,16 @@
         },
         {
             "name": "voku/agent-kanban",
-            "version": "0.5.7",
+            "version": "0.5.8",
             "source": {
                 "type": "git",
                 "url": "https://github.com/voku/agent-kanban.git",
-                "reference": "64aff41eb6cc0e9efc64deccdd7af716f5b1eebd"
+                "reference": "164935e4128993de3378608a35531eed20eea8ae"
             },
             "dist": {
                 "type": "zip",
-                "url": "https://api.github.com/repos/voku/agent-kanban/zipball/64aff41eb6cc0e9efc64deccdd7af716f5b1eebd",
-                "reference": "64aff41eb6cc0e9efc64deccdd7af716f5b1eebd",
+                "url": "https://api.github.com/repos/voku/agent-kanban/zipball/164935e4128993de3378608a35531eed20eea8ae",
+                "reference": "164935e4128993de3378608a35531eed20eea8ae",
                 "shasum": ""
             },
             "require": {
@@ -1102,8 +1102,7 @@
                     "type": "github"
                 }
             ],
-            "time": "2026-12-16T15:34:06+00:00",
-            "published-time": "2026-12-16T15:35:16+00:00"
+            "time": "2026-12-16T16:34:11+00:00"
         },
         {
             "name": "voku/agent-learning",
@@ -1321,8 +1320,7 @@
                     "type": "github"
                 }
             ],
-            "time": "2026-12-15T22:57:10+00:00",
-            "published-time": "2026-12-15T22:58:57+00:00"
+            "time": "2026-12-15T22:57:10+00:00"
         },
         {
             "name": "voku/agent-session",
@@ -6321,5 +6319,5 @@
     "platform-overrides": {
         "php": "8.3.0"
     },
-    "plugin-api-version": "2.11.0"
+    "plugin-api-version": "2.9.0"
 }

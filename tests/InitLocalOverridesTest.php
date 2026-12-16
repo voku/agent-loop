@@ -51,16 +51,18 @@ final class InitLocalOverridesTest extends TestCase
 
     public function testTheLocalFileOverridesOnlyLanguageAndTone(): void
     {
-        $this->writeLocal('{"prompting":{"language":"de","blindspots":{"tone":"direct"}},"contract":{"approval":"delegated"},"git_actions":{"push":"permitted"}}');
+        $this->writeLocal('{"prompting":{"language":"de","blindspots":{"tone":"direct"}},"contract":{"approval":"delegated"},"git_actions":{"push":"permitted"},"external_issues":{"persistence":"tracked"}}');
         $loader = new InitConfigLoader($this->root);
         $project = $loader->load($this->root . '/.agent-loop/init.json');
         $local = $loader->localOverrides($project['prompting']);
 
         self::assertSame(['language' => 'de', 'blindspots' => ['tone' => 'direct']], $loader->effectivePrompting());
         self::assertSame(['prompting.language' => 'de', 'prompting.blindspots.tone' => 'direct'], $local['overridden']);
-        self::assertCount(2, $local['warnings']);
+        self::assertCount(3, $local['warnings']);
         self::assertStringContainsString('contract.approval cannot be overridden locally', $local['warnings'][0]);
         self::assertStringContainsString('git_actions.push cannot be overridden locally', $local['warnings'][1]);
+        self::assertStringContainsString('external_issues.persistence cannot be overridden locally', $local['warnings'][2]);
+        self::assertSame('none', $project['external_issues']['persistence']);
         self::assertSame([], $project['git_actions'], 'The project file stays the only source of everything else.');
     }
 
