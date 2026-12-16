@@ -106,6 +106,10 @@ final class LifecycleDecisionMatrixTest extends TestCase
         $before = $fixture->snapshot();
 
         [$statusExit, $statusPayload] = $this->json(['agent-loop', 'workflow', 'status', self::TASK, '--format=json']);
+        if (str_starts_with($status['action'], 'agent-loop workflow approve ')) {
+            // The approval binds the candidate's content, which the fixture's base commit makes unique to each run.
+            $status['action'] .= ApprovalCommandDigest::suffix($fixture->root, self::TASK);
+        }
 
         self::assertSame($before, $fixture->snapshot(), 'workflow status is read-only');
         self::assertSame($status['exit'], $statusExit);

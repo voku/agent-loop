@@ -70,7 +70,7 @@ final class DecisionBriefTextOutputTest extends TestCase
         self::assertSame([
             '',
             'Commands:',
-            '  Approve: agent-loop workflow approve DEMO-1 --revision 1 --by <named-actor>',
+            '  Approve: agent-loop workflow approve DEMO-1 --revision 1 --by <named-actor>' . ApprovalCommandDigest::suffix($this->root, 'DEMO-1'),
             '  Request changes: agent-loop workflow request-changes DEMO-1 --revision 1 --by <actor> --reason <reason>',
             '  Reject: agent-loop workflow reject DEMO-1 --revision 1 --by <actor> --reason <reason>',
             '  Abandon: agent-loop workflow retire DEMO-1 --revision 1 --status abandoned --reason <reason> --by <named-human>',
@@ -100,7 +100,7 @@ final class DecisionBriefTextOutputTest extends TestCase
         self::assertStringStartsWith("agent-loop enter DEMO-1\nRun: task:DEMO-1:planned\nMode: planned\nState: incomplete\nMutation: not_ready\n\n" . implode("\n", $brief) . "\n\nDecision required: Contract approval\nTask: DEMO-1\nRevision: 1\n", $text);
         self::assertStringNotContainsString("\nCommands:\n", $text, 'the full card states each command itself');
         // Every block the short form leaves out is here, in the order it had before.
-        $order = ["\nDetails:\nBase commit: ", "\nAvailable choices:\n", '    Approval action: agent-loop workflow approve DEMO-1 --revision 1 --by <named-actor>', "\nContract details:\nScope:\n  - src/Foo.php\n", "\nNext: agent-loop workflow approve DEMO-1 --revision 1 --by <named-actor>\n", "\nContext:\nTask: DEMO-1\n"];
+        $order = ["\nDetails:\nBase commit: ", "\nAvailable choices:\n", '    Approval action: agent-loop workflow approve DEMO-1 --revision 1 --by <named-actor>' . ApprovalCommandDigest::suffix($this->root, 'DEMO-1'), "\nContract details:\nScope:\n  - src/Foo.php\n", "\nNext: agent-loop workflow approve DEMO-1 --revision 1 --by <named-actor>" . ApprovalCommandDigest::suffix($this->root, 'DEMO-1') . "\n", "\nContext:\nTask: DEMO-1\n"];
         $at = 0;
         foreach ($order as $block) {
             $found = strpos($text, $block, $at);
@@ -184,7 +184,7 @@ final class DecisionBriefTextOutputTest extends TestCase
         $details = $this->text('finish', ['DEMO-1', '--details']);
         self::assertStringContainsString("Complete: no\n\nDecision: Approve Contract DEMO-1 revision 1?\n", $details);
         self::assertStringContainsString("\nContract details:\n", $details);
-        self::assertStringContainsString("\nNext: agent-loop workflow approve DEMO-1 --revision 1 --by <named-actor>\n", $details);
+        self::assertStringContainsString("\nNext: agent-loop workflow approve DEMO-1 --revision 1 --by <named-actor>" . ApprovalCommandDigest::suffix($this->root, 'DEMO-1') . "\n", $details);
     }
 
     public function testASupersedingRevisionStatesWhatChangedOnTheShortForm(): void
@@ -195,7 +195,7 @@ final class DecisionBriefTextOutputTest extends TestCase
 
         $text = $this->text('enter', ['DEMO-1']);
 
-        self::assertStringContainsString("\n\n" . implode("\n", $brief) . "\n\nCommands:\n  Approve: agent-loop workflow approve DEMO-1 --revision 2 --by <named-actor>\n", $text);
+        self::assertStringContainsString("\n\n" . implode("\n", $brief) . "\n\nCommands:\n  Approve: agent-loop workflow approve DEMO-1 --revision 2 --by <named-actor>" . ApprovalCommandDigest::suffix($this->root, 'DEMO-1') . "\n", $text);
         self::assertStringContainsString("\nDecision: Approve Contract DEMO-1 revision 2?\nWhy now: ", $text);
         self::assertStringContainsString('Scope: + tests/FooTest.php', $text);
         self::assertStringNotContainsString('Changes since revision 1', $text, 'the Contract details print only with --details');
@@ -257,13 +257,13 @@ final class DecisionBriefTextOutputTest extends TestCase
         self::assertStringStartsWith("[OK] workflow plan: candidate Contract created for DEMO-1 revision 1\n[OK] workflow plan: durable source ", $text);
         self::assertStringEndsWith(
             "\n\n" . implode("\n", $brief) . "\n\nCommands:\n"
-            . "  Approve: agent-loop workflow approve DEMO-1 --revision 1 --by <named-actor>\n"
+            . "  Approve: agent-loop workflow approve DEMO-1 --revision 1 --by <named-actor>" . ApprovalCommandDigest::suffix($this->root, 'DEMO-1') . "\n"
             . "  Request changes: agent-loop workflow request-changes DEMO-1 --revision 1 --by <actor> --reason <reason>\n"
             . "  Reject: agent-loop workflow reject DEMO-1 --revision 1 --by <actor> --reason <reason>\n"
             . "  Abandon: agent-loop workflow retire DEMO-1 --revision 1 --status abandoned --reason <reason> --by <named-human>\n",
             $text,
         );
-        self::assertSame(1, substr_count($text, 'agent-loop workflow approve DEMO-1 --revision 1 --by <named-actor>'));
+        self::assertSame(1, substr_count($text, 'agent-loop workflow approve DEMO-1 --revision 1 --by <named-actor>' . ApprovalCommandDigest::suffix($this->root, 'DEMO-1')));
         self::assertStringNotContainsString('Contract details:', $text);
 
         $other = $this->newRoot();
@@ -271,7 +271,7 @@ final class DecisionBriefTextOutputTest extends TestCase
             $details = $this->plan('DEMO-1', [...self::PLAN, '--details'], $other);
             self::assertStringContainsString("\n\n" . implode("\n", $brief) . "\n\nDecision required: Contract approval\n", $details);
             self::assertStringContainsString("\nContract details:\nScope:\n  - src/Foo.php\n", $details);
-            self::assertStringEndsWith("Next:\n  agent-loop workflow approve DEMO-1 --revision 1 --by <named-actor>\n", $details);
+            self::assertStringEndsWith("Next:\n  agent-loop workflow approve DEMO-1 --revision 1 --by <named-actor>" . ApprovalCommandDigest::suffix($this->root, 'DEMO-1') . "\n", $details);
             self::assertStringNotContainsString("\nCommands:\n", $details);
 
             // The JSON of the same plan in two fresh projects differs only in where the project is.
@@ -303,7 +303,7 @@ final class DecisionBriefTextOutputTest extends TestCase
         $payload = $this->json('enter', ['DEMO-1']);
         self::assertSame('interaction_mode', $payload['session_question']['id'] ?? null);
         $continue = array_values(array_filter($payload['human_decision']['brief']['choices'], static fn (array $choice): bool => $choice['id'] === 'approve_and_continue'));
-        self::assertSame('agent-loop workflow approve DEMO-1 --revision 1 --by <named-actor> --continue-autonomously sess-new', $continue[0]['command'] ?? null);
+        self::assertSame('agent-loop workflow approve DEMO-1 --revision 1 --by <named-actor>' . ApprovalCommandDigest::suffix($this->root, 'DEMO-1') . ' --continue-autonomously sess-new', $continue[0]['command'] ?? null);
         self::assertStringNotContainsString('Ask the developer once', $this->text('enter', ['DEMO-1']));
         self::assertStringContainsString("\nAsk the developer once, before host work", $this->text('enter', ['DEMO-1', '--details']));
     }
@@ -324,8 +324,8 @@ final class DecisionBriefTextOutputTest extends TestCase
 
         self::assertSame(
             "agent-loop enter DEMO-1\nRun: task:DEMO-1:planned\nZustand: incomplete\n\n" . implode("\n", $brief['lines']) . "\n\nBefehle:\n"
-            . "  Freigeben: agent-loop workflow approve DEMO-1 --revision 1 --by <named-actor>\n"
-            . "  Freigeben und selbstständig weiterarbeiten: agent-loop workflow approve DEMO-1 --revision 1 --by <named-actor> --continue-autonomously sess-de\n"
+            . "  Freigeben: agent-loop workflow approve DEMO-1 --revision 1 --by <named-actor>" . ApprovalCommandDigest::suffix($this->root, 'DEMO-1') . "\n"
+            . "  Freigeben und selbstständig weiterarbeiten: agent-loop workflow approve DEMO-1 --revision 1 --by <named-actor>" . ApprovalCommandDigest::suffix($this->root, 'DEMO-1') . " --continue-autonomously sess-de\n"
             . "  Änderungen anfordern: agent-loop workflow request-changes DEMO-1 --revision 1 --by <actor> --reason <reason>\n"
             . "  Ablehnen: agent-loop workflow reject DEMO-1 --revision 1 --by <actor> --reason <reason>\n"
             . "  Aufgeben: agent-loop workflow retire DEMO-1 --revision 1 --status abandoned --reason <reason> --by <named-human>\n",

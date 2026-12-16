@@ -58,7 +58,7 @@ final class ContractApprovalChoicesTest extends TestCase
     public function testApproveAndContinueRecordsTheSameApprovalAndTheSessionMode(): void
     {
         $choice = $this->choice($this->plan('T-1'), 'approve_and_continue');
-        self::assertSame('agent-loop workflow approve T-1 --revision 1 --by <named-actor> --continue-autonomously sess-1', $choice['command']);
+        self::assertSame('agent-loop workflow approve T-1 --revision 1 --by <named-actor>' . ApprovalCommandDigest::suffix($this->root, 'T-1') . ' --continue-autonomously sess-1', $choice['command']);
         self::assertStringEndsWith('Later Contracts still need a human approval (committed policy: human).', $choice['effect']);
 
         [$exit, $output] = $this->workflow('approve', 'T-1', '--revision', '1', '--by', 'lars', '--continue-autonomously', 'sess-1', '--format=json');

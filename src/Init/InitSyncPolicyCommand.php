@@ -30,16 +30,9 @@ final readonly class InitSyncPolicyCommand
             return 1;
         }
 
-        $requestedAgent = OptionTokens::value($tokens, 'agent');
-        if ($requestedAgent === null) {
-            fwrite(\STDERR, "Missing required option: --agent\n");
-
-            return 1;
-        }
-
         try {
             $agent = InitAgent::parse(
-                $requestedAgent,
+                OptionTokens::value($tokens, 'agent'),
                 HostPolicyProjector::supportedAgents(),
                 true,
             );

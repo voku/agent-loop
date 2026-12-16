@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace voku\AgentLoop\Run;
 
+use voku\AgentLoop\Workflow\ContractApprovalCommand;
 use voku\AgentLoop\Workflow\ContractApprovalPolicy;
 use voku\AgentLoop\Workflow\TaskContract;
 use voku\AgentLoop\Workflow\TaskValidity;
@@ -619,22 +620,15 @@ final readonly class RunPolicyEvaluator
                 return $interview;
             }
             $revision = RunApprovalRevisionArgument::fromContractReference($references['contract'] ?? []);
+            $contentSha256 = ContractApprovalCommand::contractSha256($references['contract']['content_sha256'] ?? null);
             if (($references['approval']['delegated_approval'] ?? null) === ContractApprovalPolicy::AVAILABLE) {
                 // The committed delegated policy lets the acting agent approve this first revision under its own name.
-                return $this->command('agent-loop', ['workflow', 'approve', $taskId, '--revision', $revision, '--delegated', '--by', '<actor>'], true);
+                return $this->command('agent-loop', ContractApprovalCommand::arguments($taskId, $revision, $contentSha256, true), true);
             }
 
             return $this->command(
                 'agent-loop',
-                [
-                    'workflow',
-                    'approve',
-                    $taskId,
-                    '--revision',
-                    $revision,
-                    '--by',
-                    '<named-actor>',
-                ],
+                ContractApprovalCommand::arguments($taskId, $revision, $contentSha256),
                 true,
                 RunPolicyEvaluation::KIND_DECISION_REQUIRED,
             );

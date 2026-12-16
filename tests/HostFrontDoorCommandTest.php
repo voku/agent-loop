@@ -117,7 +117,7 @@ final class HostFrontDoorCommandTest extends TestCase
         // commands, and each command prints once.
         $short = $this->runBinary(['enter', 'TEXT-1']);
         self::assertSame(2, $short['exit'], $short['stderr']);
-        $approve = 'agent-loop workflow approve TEXT-1 --revision 1 --by <named-actor>';
+        $approve = 'agent-loop workflow approve TEXT-1 --revision 1 --by <named-actor>' . ApprovalCommandDigest::suffix($this->root, 'TEXT-1');
         self::assertStringStartsWith("agent-loop enter TEXT-1\nRun: task:TEXT-1:planned\nState: incomplete\n\nDecision: Approve Contract TEXT-1 revision 1?\nGoal: " . $goal . "\nMay change: src/Foo.php\n", $short['stdout']);
         $shortAuthority = strpos($short['stdout'], "What approval authorizes: work only within the Contract scope. It does not approve the\n  implementation, validation results, or Learning.");
         $shortNext = strpos($short['stdout'], "\nNext: a human answers. Full card: agent-loop enter TEXT-1 --details\n\nCommands:\n  Approve: " . $approve . "\n");

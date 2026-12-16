@@ -4,6 +4,29 @@
 
 - `agent-loop board card context <ID>` shows the external issue behind a card: description, comments, status and attachment references, and one screenshot or file on request. `GitHubIssueProvider` reads `github:owner/repo#number` through the GitHub CLI, `JiraIssueProvider` reads Jira Server or Data Center with `JIRA_*` environment settings. Both are read-only and keep no copy; a file is fetched only from the tracker's own hosts, and only Jira's own origin receives the Jira credential. `board external-sync` and `board external-update` use the same providers, so a board that sets `externalIssueSystem` to `github` or `jira` needs no `--provider-class`. `enter` and `finish` are unchanged: they ask no tracker by default. Needs `voku/agent-kanban` 0.5.7; Jira and file downloads need `ext-curl` (voku/agent-kanban#89).
 
+## [0.21.53] - 2026-12-16
+
+### Added
+
+- Contract approval can bind the content that was shown, not only its revision number. `.agent-loop/` is not committed, so two checkouts can hold different candidates under the same revision number. The approval command printed for one then approved the other, recorded under the name of a developer who never saw it (reproduced on 0.21.48 with two consumer copies). Every generated approval command (the lifecycle next action of `enter` and `workflow status`, `workflow plan`, the decision card and its approve-and-continue choice, and the delegated variants) now ends with `--contract-sha256 sha256:<digest>`. That is `TaskContract::contentSha256()`, the canonical digest of the Contract without decision, retirement and clock fields. `workflow approve` and `WorkflowHumanDecisionService::approveContract()` check it under the mutation lock and refuse other content without recording anything. The record stores the checked digest as `approved_contract_sha256`, written only when given, and a carried approval keeps it. The manifest Contract reference carries `content_sha256`. The approval reference and the `workflow approve` JSON report `content_binding`: `verified` with the digest, or `unverified` for an approval that named only the revision number. Such approvals, including every one recorded before this release, are still accepted; whether the binding becomes required is decided before 1.0 from real use. A carried approval reports the binding of the human approval it carries (#1868, #1699).
+
+## [0.21.52] - 2026-12-16
+
+### Changed
+
+- The `agent-loop-learning-boundary` skill says that a Finding's scope decides where Recall later offers the lesson: `finish --finding-*` gives it the Contract scope, where the fix happened, so a lesson that applies elsewhere is captured with `learn capture --scope <where it applies>`. Its capture example now shows `--scope`. In AmysEcho NG-76 the inherited scope kept the lesson from the files it applied to until a second Finding named them (#1868).
+
+## [0.21.51] - 2026-12-16
+
+### Changed
+
+- Setup commands share missing agent validation. The wizard uses the same action rules for displaying choices and validating answers.
+
+### Fixed
+
+- Workflow context now shares one Run manifest between Git commit authority and lifecycle guidance. This restores the task-page file access budgets in agent-ui.
+- The lifecycle policy no longer names `workflow status <task>` or `workflow manifest <task>` as the next command for the task itself. Both print the same evaluation again, so a host following them looped. It now returns `host_work`: the first blocker's repair when there is one, otherwise the Run state and its reference states with the manifest to inspect. Reached only by reference combinations the projector should not produce, such as an approved Contract without a current approval. `RunPolicyNextActionCensusTest` evaluates every reference state the policy branches on, one at a time, in each mode (#1868).
+
 ## [0.21.50] - 2026-12-16
 
 ### Changed
@@ -15,7 +38,6 @@
 
 ### Fixed
 
-- The lifecycle policy no longer names `workflow status <task>` or `workflow manifest <task>` as the next command for the task itself. Both print the same evaluation again, so a host following them looped. It now returns `host_work`: the first blocker's repair when there is one, otherwise the Run state and its reference states with the manifest to inspect. Reached only by reference combinations the projector should not produce, such as an approved Contract without a current approval. `RunPolicyNextActionCensusTest` evaluates every reference state the policy branches on, one at a time, in each mode (#1868).
 - A complete `finish` whose Run was frozen with a Learning root other than the configured one now names that root in the `finding_classify` follow-up (`learn finding-classify … --root <path>`). Before, the command targeted the configured root, where the Run's Findings are not. The `agent-loop-learning-boundary` skill now describes `optional_follow_ups`: the agent may classify listed Findings and author a LearningNote; the Run is already complete and neither step approves guidance.
 
 ## [0.21.49] - 2026-12-16

@@ -45,7 +45,7 @@ final class WorkflowPlanNextCommandTest extends TestCase
 
             self::assertSame(0, $exit, $output);
             // Default text: the approve command prints once, under its label, and never names the planner.
-            self::assertStringContainsString("\nCommands:\n  Approve: agent-loop workflow approve ABC-123 --revision 1 --by <named-actor>\n", $output);
+            self::assertStringContainsString("\nCommands:\n  Approve: agent-loop workflow approve ABC-123 --revision 1 --by <named-actor>" . ApprovalCommandDigest::suffix($root, 'ABC-123') . "\n", $output);
             self::assertSame(1, substr_count($output, 'agent-loop workflow approve '), $output);
             self::assertStringNotContainsString($actor, substr($output, (int) strpos($output, 'Next:')));
 
@@ -61,7 +61,7 @@ final class WorkflowPlanNextCommandTest extends TestCase
             ]);
             $details = (string) ob_get_clean();
             self::assertSame(0, $exit, $details);
-            self::assertStringContainsString("Next:\n  agent-loop workflow approve ABC-124 --revision 1 --by <named-actor>\n", $details);
+            self::assertStringContainsString("Next:\n  agent-loop workflow approve ABC-124 --revision 1 --by <named-actor>" . ApprovalCommandDigest::suffix($root, 'ABC-124') . "\n", $details);
             self::assertStringNotContainsString($actor, substr($details, (int) strpos($details, "Next:\n")));
 
             $contract = (new TaskContractStore($root))->load('ABC-123');

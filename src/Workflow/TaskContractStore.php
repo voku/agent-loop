@@ -539,6 +539,7 @@ final class TaskContractStore
                 preReviewValidation: $candidate->preReviewValidation,
                 surfaces: $candidate->surfaces,
                 approvalPolicy: $previous->approvalPolicy,
+                approvedContractSha256: $previous->approvedContractSha256,
             );
             if (!$this->runContinuationAllowsCarry($previous, $carried, $warnings)) {
                 return null;
@@ -693,6 +694,7 @@ final class TaskContractStore
                 preReviewValidation: $candidate->preReviewValidation,
                 surfaces: $candidate->surfaces,
                 approvalPolicy: $previous->approvalPolicy,
+                approvedContractSha256: $previous->approvedContractSha256,
             );
             if (!$this->runContinuationAllowsCarry($previous, $carried, $warnings)) {
                 return null;
@@ -888,10 +890,16 @@ final class TaskContractStore
      * Record the approval of the exact candidate revision. With `$delegated`, the acting agent records it under its own
      * name: ContractApprovalPolicy decides under the mutation lock, a refusal (`DELEGATED_APPROVAL_REFUSED`) writes
      * nothing, and the record says `approval_policy: delegated`. An agent never records a delegated approval for
-     * someone else, so `$recordedBy` is refused with it.
+     * someone else, so `$recordedBy` is refused with it. `$contractSha256`, when given, must equal the candidate's
+     * TaskContract::contentSha256(): the approver approves the content they were shown, not only its revision number,
+     * which another checkout can reuse for other content. An approval without it is still accepted, and records no
+     * `approved_contract_sha256`.
      */
-    public function approve(string $taskId, string $by, int $expectedRevision, ?string $expectedHead = null, ?string $recordedBy = null, ?string $explanation = null, bool $delegated = false): TaskContract
+    public function approve(string $taskId, string $by, int $expectedRevision, ?string $expectedHead = null, ?string $recordedBy = null, ?string $explanation = null, bool $delegated = false, ?string $contractSha256 = null): TaskContract
     {
+        if ($contractSha256 !== null && preg_match('/\Asha256:[a-f0-9]{64}\z/D', $contractSha256) !== 1) {
+            throw new RuntimeException('--contract-sha256 must be sha256:<64 lowercase hex>, as the approval command printed it. Nothing was approved.');
+        }
         $recordedBy = WorkflowActorAttribution::recorder($recordedBy);
         if (str_starts_with(trim($by), 'standing:')) {
             throw new RuntimeException('The standing: actor prefix is reserved and cannot approve a Task Contract.');
@@ -900,7 +908,7 @@ final class TaskContractStore
             throw new RuntimeException('A delegated approval is recorded by the approving agent under its own name; --recorded-by is refused with --delegated.');
         }
 
-        return $this->withMutationLock($taskId, function () use ($taskId, $by, $expectedRevision, $expectedHead, $recordedBy, $explanation, $delegated): TaskContract {
+        return $this->withMutationLock($taskId, function () use ($taskId, $by, $expectedRevision, $expectedHead, $recordedBy, $explanation, $delegated, $contractSha256): TaskContract {
             $this->assertExpectedHead($expectedHead);
             $contract = $this->load($taskId);
             if ($expectedRevision !== $contract->revision) {
@@ -908,6 +916,15 @@ final class TaskContractStore
                     'Contract revision changed since it was reviewed (reviewed %d, current %d); re-read it and approve again.',
                     $expectedRevision,
                     $contract->revision,
+                ));
+            }
+            if ($contractSha256 !== null && !hash_equals($contract->contentSha256(), $contractSha256)) {
+                throw new RuntimeException(sprintf(
+                    'Contract revision %d of %s here has other content than the one that was reviewed (reviewed %s, current %s); nothing was approved. Show the current Contract and approve it with the command it prints.',
+                    $contract->revision,
+                    $taskId,
+                    $contractSha256,
+                    $contract->contentSha256(),
                 ));
             }
             if ($contract->approvedBy !== null && str_starts_with(trim($contract->approvedBy), 'standing:')) {
@@ -972,6 +989,7 @@ final class TaskContractStore
                 surfaces: $contract->surfaces,
                 explanationDigest: $this->verifiedExplanation($taskId, $explanation)->digest,
                 approvalPolicy: $delegated ? TaskContract::APPROVAL_POLICY_DELEGATED : null,
+                approvedContractSha256: $contractSha256,
             );
             $this->write($approved);
 
@@ -1332,6 +1350,7 @@ final class TaskContractStore
             surfaces: $contract->surfaces,
             explanationDigest: $contract->explanationDigest,
             approvalPolicy: $contract->approvalPolicy,
+            approvedContractSha256: $contract->approvedContractSha256,
         );
         $this->atomicWrite($superseded->path, CanonicalJson::pretty($superseded->toArray()));
     }
@@ -1831,7 +1850,27 @@ final class TaskContractStore
             $surfaces,
             is_string($data['explanation_digest'] ?? null) && preg_match('/\Asha256:[a-f0-9]{64}\z/', $data['explanation_digest']) === 1 ? $data['explanation_digest'] : null,
             $approvalPolicy,
+            $this->approvedContractSha256($data, $path, $approvedBy),
         );
+    }
+
+    /**
+     * The content digest a recorded approval was verified against. It only accompanies an approval, so a malformed or
+     * orphaned value fails closed instead of reading as an unbound approval.
+     *
+     * @param array<string, mixed> $data
+     */
+    private function approvedContractSha256(array $data, string $path, ?string $approvedBy): ?string
+    {
+        if (!array_key_exists('approved_contract_sha256', $data)) {
+            return null;
+        }
+        $digest = $data['approved_contract_sha256'];
+        if ($approvedBy === null || !is_string($digest) || preg_match('/\Asha256:[a-f0-9]{64}\z/D', $digest) !== 1) {
+            throw new RuntimeException('Contract has a malformed or orphaned approved_contract_sha256 in ' . $path . '.');
+        }
+
+        return $digest;
     }
 
     /**
