@@ -130,6 +130,13 @@ final class HumanReviewHtmlRendererTest extends TestCase
                 ],
             ],
             ['stage_id' => 'blindspot-review', 'attempt' => 1, 'outcome' => 'changes_required', 'on_accepted_candidate' => false, 'summary' => 'Wrong limit.', 'observations' => []],
+            [
+                'stage_id' => 'scope-review', 'attempt' => 2, 'outcome' => 'pass', 'on_accepted_candidate' => true, 'summary' => 'Fixed.', 'observations' => [],
+                'findings' => [
+                    ['attempt' => 1, 'outcome' => 'changes_required', 'finding' => ['id' => 'B1', 'severity' => 'FAIL', 'message' => 'LIMIT must be <b>20</b>.', 'evidence' => ['src/Foo.php:3', "src/\u{202E}Bar.php"]]],
+                    ['attempt' => 2, 'outcome' => 'pass', 'finding' => ['id' => 'B2', 'severity' => 'INFO', 'message' => 'Name the constant.', 'evidence' => []]],
+                ],
+            ],
             ['stage_id' => 'architecture-review', 'attempt' => null, 'outcome' => null, 'on_accepted_candidate' => false, 'summary' => null, 'observations' => []],
         ];
         $with = $renderer->render($report, $findings, $diff, $stages);
@@ -150,6 +157,12 @@ final class HumanReviewHtmlRendererTest extends TestCase
         );
         self::assertStringContainsString('<span class="badge changes_required">changes_required</span></div><p class="meta">attempt 1 · on an earlier candidate</p><p>Wrong limit.</p></div>', $with);
         self::assertStringContainsString('<h3>architecture-review</h3><p class="empty">No result recorded.</p></div>', $with);
+        self::assertStringContainsString(
+            '<h3>Findings</h3><ul><li><span class="badge fail">FAIL</span> <code>B1</code> LIMIT must be &lt;b&gt;20&lt;/b&gt;.'
+            . ' <span class="meta">src/Foo.php:3, src/Bar.php</span> <span class="meta">(attempt 1, changes_required)</span></li>'
+            . '<li><span class="badge info">INFO</span> <code>B2</code> Name the constant.</li></ul></div>',
+            $with,
+        );
         self::assertStringNotContainsString('<script>alert("summary")</script>', $with);
         self::assertStringNotContainsString('<img src=x onerror=alert(2)>', $with);
 
@@ -161,6 +174,8 @@ final class HumanReviewHtmlRendererTest extends TestCase
             '<p class="meta">Versuch 2 · auf dem akzeptierten Kandidaten</p>',
             '<h3>Beobachtungen</h3>',
             '<span class="meta">(Versuch 1)</span>',
+            '<h3>Befunde</h3>',
+            '<span class="meta">(Versuch 1, changes_required)</span>',
             '<p class="empty">Kein Ergebnis festgehalten.</p>',
         ] as $text) {
             self::assertStringContainsString($text, $german);

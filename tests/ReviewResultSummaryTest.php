@@ -254,8 +254,31 @@ final class ReviewResultSummaryTest extends TestCase
         $projected = $summary->project($report, new HumanReviewDiff(true, str_repeat('c', 40), ['src/Foo.php'], [], ''), $stages, ReviewResultSummary::ROUTED_HUMAN_DECISION);
         $text = implode("\n", $summary->lines('RVW-1', $projected));
 
-        self::assertStringContainsString("  - (attempt 1) [B1] FAIL LIMIT must be 20. (src/Foo.php:3)\n", $text);
+        self::assertStringContainsString("  - (attempt 1, changes_required) [B1] FAIL LIMIT must be 20. (src/Foo.php:3)\n", $text);
         self::assertStringContainsString("  - [B2] INFO Name the constant.\n", $text);
+
+        // Like observations, the block prints five findings per stage and counts the rest; the summary data holds all.
+        // Seven WARN findings; the first $earlier come from attempt 1, which required changes.
+        $warnings = static fn (int $earlier): array => array_map(
+            static fn (int $i): array => ['attempt' => $i <= $earlier ? 1 : 2, 'outcome' => $i <= $earlier ? 'changes_required' : 'pass', 'finding' => ['id' => 'W' . $i, 'severity' => 'WARN', 'message' => 'Warning ' . $i . '.', 'evidence' => []]],
+            range(1, 7),
+        );
+        $stages[0]['findings'] = $warnings(0);
+        $projected = $summary->project($report, new HumanReviewDiff(true, str_repeat('c', 40), ['src/Foo.php'], [], ''), $stages, ReviewResultSummary::ROUTED_HUMAN_DECISION);
+        $text = implode("\n", $summary->lines('RVW-1', $projected));
+        self::assertStringContainsString("  - [W5] WARN Warning 5.\n  … (+2 more findings; the full report lists them)\n", $text);
+        self::assertStringNotContainsString('[W6]', $text);
+
+        $german = new ReviewResultSummary($this->root, MessageCatalog::forLanguage('de'));
+        $stages[0]['findings'] = $warnings(7);
+        $text = implode("\n", $german->lines('RVW-1', $german->project($report, new HumanReviewDiff(true, str_repeat('c', 40), ['src/Foo.php'], [], ''), $stages, ReviewResultSummary::ROUTED_HUMAN_DECISION)));
+        self::assertStringContainsString('  - (Versuch 1, changes_required) [W1] WARN Warning 1.', $text);
+        self::assertStringContainsString('  … (+2 weitere Befunde; der vollständige Bericht führt sie auf)', $text);
+
+        // An earlier attempt's findings come after the latest attempt's, so the cap counts them instead of current ones.
+        $stages[0]['findings'] = $warnings(6);
+        $text = implode("\n", $summary->lines('RVW-1', $summary->project($report, new HumanReviewDiff(true, str_repeat('c', 40), ['src/Foo.php'], [], ''), $stages, ReviewResultSummary::ROUTED_HUMAN_DECISION)));
+        self::assertMatchesRegularExpression('/  - \[W7\] WARN Warning 7\.\n  - \(attempt 1, changes_required\) \[W1\][\s\S]*\[W4\] WARN Warning 4\.\n  … \(\+2 more findings/', $text);
     }
 
     public function testStageTextCanNeitherWidenARowNorEscapeItsRowLimit(): void

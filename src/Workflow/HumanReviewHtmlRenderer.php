@@ -382,6 +382,19 @@ final readonly class HumanReviewHtmlRenderer
                 }
                 $html .= '</ul>';
             }
+            if (($stage['findings'] ?? []) !== []) {
+                $html .= '<h3>' . self::escape($this->t('Findings')) . '</h3><ul>';
+                foreach ($stage['findings'] as $entry) {
+                    $finding = $entry['finding'];
+                    // A finding of an earlier attempt names that attempt's outcome: a FAIL there blocked an earlier candidate.
+                    $html .= '<li>' . self::badge($finding['severity'], $finding['severity']) . ' <code>' . $text($finding['id']) . '</code> ' . $text($finding['message'])
+                        . ($finding['evidence'] === [] ? '' : ' <span class="meta">' . $text(implode(', ', $finding['evidence'])) . '</span>')
+                        . ($entry['attempt'] === $stage['attempt'] ? '' : ' <span class="meta">'
+                            . self::escape(sprintf($this->t('(attempt %d, %s)'), $entry['attempt'], $entry['outcome'])) . '</span>')
+                        . '</li>';
+                }
+                $html .= '</ul>';
+            }
             $html .= '</div>';
         }
 
