@@ -19,7 +19,10 @@ use voku\AgentLoop\Run\RunManifestTransitionWriter;
 use Throwable;
 use voku\AgentMap\Inspect\MapReadiness;
 use voku\AgentMap\Inspect\MapReadinessInspector;
+use voku\AgentMap\Build\StructuralOnlySemanticAnalyzer;
+use voku\AgentMap\Index\AgentMapBuilder;
 use voku\AgentMap\Index\AgentMapIndex;
+use voku\AgentMap\IO\SourceLanguage;
 use voku\AgentMap\MapArtifactPaths;
 use voku\AgentMap\Prepare\MapPreparationException;
 use voku\AgentMap\Prepare\MapPreparationRequest;
@@ -264,6 +267,7 @@ final readonly class WorkflowRunPreparer
             $searchWarning,
             $kanbanWarning,
             $transition,
+            $this->unindexedScopeWarning($contract, $mapReadiness),
         );
     }
 
@@ -400,7 +404,10 @@ final readonly class WorkflowRunPreparer
 
         $missingScope = [];
         foreach ($existingPhpScope as $relative) {
-            if ($map->file($relative) === null) {
+            // A file outside the recorded scope of a PHPStan-built map is reported as a warning
+            // (unindexedScopeWarning()), not refused: its refresh rebuilds only the recorded scope, so no repair
+            // this refusal could name would index it (#1867).
+            if ($map->file($relative) === null && !$this->outsideRecordedMapScope($map, $maps, $relative)) {
                 $missingScope[] = $relative;
             }
         }
@@ -436,6 +443,50 @@ final readonly class WorkflowRunPreparer
         }
 
         return false;
+    }
+
+    /**
+     * The warning for existing PHP Contract scope files that the map does not index because they lie outside its
+     * recorded scope, or null when there are none. Preparation goes on without map facts for them (#1867).
+     */
+    public function unindexedScopeWarning(TaskContract $contract, MapReadiness $readiness): ?string
+    {
+        $map = $readiness->currentMap();
+        $scope = $map?->fingerprint?->semanticScope;
+        if ($map === null || $scope === null) {
+            return null;
+        }
+        $maps = ProjectMapBuilder::forProject($this->rootPath);
+        $outside = array_values(array_filter(
+            $this->existingMapScope($contract, $maps),
+            fn (string $relative): bool => $map->file($relative) === null && $this->outsideRecordedMapScope($map, $maps, $relative),
+        ));
+        if ($outside === []) {
+            return null;
+        }
+
+        return 'Contract scope outside the agent-map scope (' . implode(', ', $scope->paths) . ') is not indexed: '
+            . implode(', ', $outside) . '. Governed preparation continues without map facts for '
+            . (count($outside) === 1 ? 'it' : 'them') . '; to index '
+            . (count($outside) === 1 ? 'it' : 'them') . ', add its directory to map.paths in .agent-loop/init.json'
+            . ' and rebuild the map (index: ' . $readiness->mapPath . ').';
+    }
+
+    /**
+     * Whether an existing PHP scope file lies outside what preparation can index without a new map scope: only
+     * for a PHPStan-built, PHP-only map without configured `map.paths`, whose refresh rebuilds just the recorded
+     * scope. agent-map patches such a file into a structural map, a configured scope is rebuilt as a union with
+     * the Contract scope, and a snapshot without a readable recorded scope or from another backend proves
+     * nothing, so in those cases the file stays required.
+     */
+    private function outsideRecordedMapScope(AgentMapIndex $map, ProjectMapBuilder $maps, string $relative): bool
+    {
+        return $maps->paths() === []
+            && !$maps->indexesBeyondPhp()
+            && $map->fingerprint?->semanticScope !== null
+            && $maps->isRecordedBackendCompatible($map)
+            && $map->backend !== AgentMapBuilder::forLanguages([SourceLanguage::PHP], new StructuralOnlySemanticAnalyzer())->backend()
+            && !$this->mapScopeCovers($map, $maps, $relative);
     }
 
     /**

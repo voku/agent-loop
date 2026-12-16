@@ -28,6 +28,8 @@ final readonly class WorkflowRunPreparationResult
         public ?string $searchWarning,
         public ?string $kanbanWarning,
         public string $transition,
+        /** Existing PHP scope outside the recorded map scope, which preparation does not index (#1867). */
+        public ?string $unindexedScopeWarning = null,
     ) {
     }
 }
