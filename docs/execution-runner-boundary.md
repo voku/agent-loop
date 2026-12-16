@@ -554,8 +554,11 @@ the selection as `review_policy.reviewers` and is refused on load if it does not
 name exactly its review stages in order. Absent keeps the profile's reviewers;
 an empty list, unknown or duplicate reviewers refuse plan preparation with
 `REVIEW_POLICY_INVALID`.
-Hardened keeps its fixed chain; manual neither freezes nor is refused for an invalid budget or reviewer list, but reads the section's shape and `review.required_reviewers` (below). A selected
-reviewer's stage prompt names its lens and the skill that carries it.
+Hardened keeps its fixed chain; manual neither freezes nor is refused for an invalid budget or reviewer list, but reads the section's shape and `review.required_reviewers` (below). Every review
+stage the reviewer catalog defines names its lens and the skill that carries it
+in its stage prompt, with or without a reviewer selection; this covers the
+standard and hardened chains' correctness, architecture and blindspot stages.
+A stage outside the catalog gets no lens line.
 
 `error-handling`, `simplicity` and `type-safety` use the shipped
 `code-review-error-handling`, `code-review-simplicity` and
@@ -599,8 +602,8 @@ list or task override that omits one is refused with `REVIEW_POLICY_REQUIRED`
 naming it, and an unreadable section or an unknown or unavailable required
 reviewer refuses every profile, manual included, with `REVIEW_POLICY_INVALID`.
 A plan whose required reviewers do not all review its final candidate is
-refused on load. A required reviewer's stage prompt names its lens and skill
-even without a reviewer selection. A task reviewer override binds to its
+refused on load. A required reviewer's stage prompt names its lens and skill,
+like every catalog review stage. A task reviewer override binds to its
 Contract revision like the profile: it is not carried to a superseding
 revision, and a carried revision whose compiled stages differ from the open
 Run's plan is refused at continuation. `quick` checks the policy before it

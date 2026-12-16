@@ -2,6 +2,8 @@
 
 ### Changed
 
+- Documentation: `docs/reference/configuration-coverage.md` now says that `git_actions.commit: permitted` is the one permission `git_actions` grants; `docs/reference/setup-wizard.md` raises its smallest-budget example to 768 bytes, which fits the `Git actions:` line with every action permitted; `docs/execution-runner-boundary.md` says that every catalog review stage names its lens, not only selected or required reviewers. The reviewer lens from 0.21.48 also applies to the hardened profile's correctness, architecture and blindspot review stages (#1868).
+
 - `git_actions.commit: permitted` in `.agent-loop/init.json` is now the project's standing permission for agents to commit finished work without asking each time. The protected `Git actions:` context line renders it as `commit permitted (init.json)`, says so and that project policy grants no other execution authority, and the Git action legend names it; `push`, `pull_request` and `merge` configured as `permitted` still read as `not prohibited by project policy`, which is not permission. A pipeline's `commit_authority` denial, approval, CI/merge gates and host and user rules stay binding, and setup defaults never grant it. First-time setup asks once, in the same question as the setup commit, how agents may commit from now on and stores the answer in `init.json`; the wizard's commit question names the three answers (#1868, decision 2).
 
 ## [0.21.49] - 2026-12-16

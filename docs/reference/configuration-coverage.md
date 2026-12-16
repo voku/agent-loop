@@ -82,7 +82,7 @@ These limits stay as they are; they protect a workflow invariant rather than exp
 
 - `interaction.control_plane.host` accepts only loopback hosts.
 - `host_policy.publication: host_managed` needs a non-empty reason.
-- `git_actions` grants no authority: pipeline `commit_authority`, approval, CI and merge gates, and host rules still win.
+- `git_actions` grants one permission only: `git_actions.commit: permitted` lets agents commit finished work without asking each time (#1868). A permitted push, pull request or merge is not permission, and for every action pipeline `commit_authority`, approval, CI and merge gates, and host rules still win.
 - An unreadable `contract.interview` makes the interview round required, and an unreadable `contract.validation.pre_review` refuses the plan; neither falls back to "none".
 - An unknown key under `review` is refused, so a misspelled review policy is never silently ignored.
 - An unreadable `contract.workspace` keeps the Run in the owner checkout (`workspace_error` on the approval card); it never creates a worktree nobody approved.
