@@ -13,9 +13,13 @@ use voku\AgentLoop\RecallOutputRoot;
 use voku\AgentLoop\Workflow\HostFrontDoorCommand;
 use voku\AgentLoop\Workflow\TaskContractStore;
 use voku\AgentLoop\Workflow\WorkflowApproveCommand;
+use voku\AgentMap\Build\PhpStanSemanticAnalyzer;
+use voku\AgentMap\Index\AgentMapBuilder;
 use voku\AgentMap\Index\AgentMapIndex;
 use voku\AgentMap\Index\AnalysisFingerprint;
 use voku\AgentMap\Index\IndexWriter;
+use voku\AgentMap\Index\SemanticScope;
+use voku\AgentMap\IO\SourceLanguage;
 use voku\AgentMap\Search\ChunkPolicy;
 use voku\AgentRecallCompiler\CompileRequest;
 use voku\AgentRecallCompiler\CompileResult;
@@ -83,6 +87,35 @@ final class WorkflowApproveSearchIndexEvidenceTest extends TestCase
             (string) ($result['payload']['warnings'][0]['message'] ?? ''),
         );
         self::assertNull($result['recallRequest']->mapSearchIndex);
+    }
+
+    public function testEnterWarnsAboutPhpScopeOutsideTheRecordedMapScopeInsteadOfRefusing(): void
+    {
+        // #1867: a PHPStan-built map refreshes only its recorded scope, so a translation file outside it cannot be indexed.
+        mkdir($this->root . '/resources/i18n', 0o775, true);
+        file_put_contents($this->root . '/resources/i18n/de.php', "<?php\n\nreturn [];\n");
+        (new IndexWriter())->write(
+            new AgentMapIndex(
+                schemaVersion: '2.0',
+                root: $this->root,
+                backend: AgentMapBuilder::forLanguages([SourceLanguage::PHP], new PhpStanSemanticAnalyzer())->backend(),
+                files: [],
+                fingerprint: new AnalysisFingerprint('2.2.0', 'sha256:config', 'sha256:lock', 'sha256:current', semanticScope: new SemanticScope(['src'], [], [])),
+            ),
+            $this->root . '/.agent-loop/map/php-symbols.json',
+        );
+        $store = new TaskContractStore($this->root);
+        $store->revise('ABC-123', 'Keep scope reviewable.', ['src/Foo.php', 'resources/i18n/de.php'], [], ['vendor/bin/phpunit'], 'lars');
+        self::assertSame(0, $this->approve());
+        $this->writeSearchSnapshot('sha256:current');
+
+        $result = $this->enter();
+
+        self::assertSame(0, $result['exit']);
+        self::assertTrue($result['payload']['mutation_ready'] ?? false);
+        self::assertSame('enter.scope_not_indexed', $result['payload']['warnings'][0]['code'] ?? null);
+        self::assertStringContainsString('not indexed: resources/i18n/de.php.', (string) ($result['payload']['warnings'][0]['message'] ?? ''));
+        self::assertStringContainsString('add its directory to map.paths', (string) ($result['payload']['warnings'][0]['message'] ?? ''));
     }
 
     public function testEnterStaysQuietWhenRankedMapEvidenceIsAvailable(): void

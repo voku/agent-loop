@@ -33,7 +33,7 @@ final class ReviewerCatalog
             'capabilities' => ['inspect', 'review'],
             'skill' => 'agent-loop-code-review',
             'available' => true,
-            'focus' => 'Judge whether the candidate does what the Contract requires, with exact evidence.',
+            'focus' => 'Judge whether the candidate does what the Contract requires and breaks no existing behaviour, with exact evidence.',
         ],
         'blindspot' => [
             'role' => 'blindspot-review',

@@ -120,8 +120,10 @@ step init-scaffold 0 - "$loop" init scaffold --prefix=ONBOARD --agent=claude
 step host-status 0 command "$loop" init host-status --agent=claude --format=json
 check '.next_action | contains("setup sync-policy")'
 step setup-sync-policy 0 - "$loop" setup sync-policy --agent=claude
-step host-status-after-sync 0 none "$loop" init host-status --agent=claude --format=json
+step host-status-after-sync 0 host_work "$loop" init host-status --agent=claude --format=json
+check '.next_action | contains("Commit the Agent Loop setup")'
 commit 'Scaffold Agent Loop'
+step host-status-after-commit 0 none "$loop" init host-status --agent=claude --format=json
 
 # --- Create the task and plan it (quick-start.md:46-69). ---
 step board-card-create 0 - "$loop" board card create "$task" --title='Double the retry delay' --lane=BACKLOG \
@@ -191,8 +193,8 @@ template="$(jq -r '.next_action' "$last")"
 [[ "$template" =~ (sha256:[0-9a-f]{64}) ]] || fail 'the review acknowledgement template carries no sha256 digest'
 sha="${BASH_REMATCH[1]}"
 step finish-review-digest 1 command_template "$loop" finish "$task" --reviewed-report-sha256 "$sha" --by "$fixture_recorder" --format=json
-# The reviews recorded observations, so no_durable_learning must not be offered (quick-start.md:134-139).
-check '.next_action | contains("--learning") and contains("follow_up_required") and contains("--follow-up-ref") and (contains("no_durable_learning") | not)'
+# The reviews recorded observations: no_durable_learning is offered only with a required reason (#1484).
+check '.next_action | contains("--learning") and contains("follow_up_required") and contains("--follow-up-ref") and contains("--learning-reason <required-for-no_durable_learning")'
 step finish-learning 0 none "$loop" finish "$task" --learning follow_up_required --follow-up-ref "$fixture_ref" --by "$fixture_recorder" --format=json
 check '.complete == true'
 step workflow-status 0 none "$loop" workflow status "$task" --format=json

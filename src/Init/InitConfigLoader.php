@@ -8,6 +8,7 @@ use stdClass;
 use voku\AgentLoop\FutureWorkMode;
 use voku\AgentLoop\HumanExplanationPolicy;
 use voku\AgentLoop\PathResolver;
+use voku\AgentLoop\ProjectLayout;
 
 /**
  * @phpstan-type InitConfig array{
@@ -138,8 +139,86 @@ final readonly class InitConfigLoader
     public const int DEFAULT_FOLLOW_UP_SLICES = 1;
     public const int MAX_FOLLOW_UP_SLICES = 10;
 
+    /**
+     * The leaves a developer may override in `.agent-loop/init.local.json` (#1845, #1868 decision 10): presentation
+     * only, so a local file can never change approval, validation, Git or review policy. Extend this list one key at a
+     * time; any other leaf in the local file is ignored with a warning.
+     */
+    public const array LOCAL_OVERRIDE_KEYS = ['prompting.language', 'prompting.blindspots.tone'];
+
     public function __construct(private string $rootPath)
     {
+    }
+
+    /**
+     * The project's prompting settings with the developer's local overrides applied: what prompts and presentation
+     * use. Setup, the wizard and Contract evidence read the project file alone.
+     *
+     * @return array{language: string, blindspots: array{tone: 'measured'|'direct'|'unflinching'}}
+     */
+    public function effectivePrompting(): array
+    {
+        return $this->localOverrides($this->load((new ProjectLayout($this->rootPath))->configPath())['prompting'])['prompting'];
+    }
+
+    /**
+     * Applies `.agent-loop/init.local.json` to the project's prompting settings. Only LOCAL_OVERRIDE_KEYS are read, by
+     * the same rules as the project file; an invalid value keeps the project's value and is reported.
+     *
+     * @param array{language: string, blindspots: array{tone: 'measured'|'direct'|'unflinching'}} $prompting
+     *
+     * @return array{prompting: array{language: string, blindspots: array{tone: 'measured'|'direct'|'unflinching'}}, overridden: array<string, string>, warnings: list<string>, present: bool}
+     */
+    public function localOverrides(array $prompting): array
+    {
+        $path = (new ProjectLayout($this->rootPath))->localConfigPath();
+        if (!is_file($path)) {
+            return ['prompting' => $prompting, 'overridden' => [], 'warnings' => [], 'present' => false];
+        }
+        $content = file_get_contents($path);
+        $shape = is_string($content) ? json_decode($content) : null;
+        $decoded = is_string($content) ? json_decode($content, true) : null;
+        if (!$shape instanceof stdClass || !is_array($decoded)) {
+            return ['prompting' => $prompting, 'overridden' => [], 'warnings' => ['[WARN] local config: ' . ProjectLayout::LOCAL_CONFIG_RELATIVE . ' must be a JSON object; ignored'], 'present' => true];
+        }
+
+        $warnings = [];
+        foreach (self::leaves($shape) as $leaf) {
+            if (!in_array($leaf, self::LOCAL_OVERRIDE_KEYS, true)) {
+                $warnings[] = '[WARN] local config: ' . self::untrustedValue($leaf) . ' cannot be overridden locally (only ' . implode(', ', self::LOCAL_OVERRIDE_KEYS) . '); ignored';
+            }
+        }
+        $promptingWarnings = [];
+        $result = self::prompting($shape, $decoded, $prompting, $promptingWarnings);
+        foreach ($promptingWarnings as $warning) {
+            $warnings[] = str_replace('[WARN] setup config:', '[WARN] local config:', $warning) . '; the project value applies';
+        }
+        $values = ['prompting.language' => $result['language'], 'prompting.blindspots.tone' => $result['blindspots']['tone']];
+        $overridden = [];
+        foreach (array_intersect(self::leaves($shape), self::LOCAL_OVERRIDE_KEYS) as $key) {
+            $rejected = array_filter($promptingWarnings, static fn (string $warning): bool => str_contains($warning, ' ' . $key . ' '));
+            if ($rejected === []) {
+                $overridden[$key] = $values[$key];
+            }
+        }
+
+        return ['prompting' => $result, 'overridden' => $overridden, 'warnings' => $warnings, 'present' => true];
+    }
+
+    /** @return list<string> the dotted paths of every non-object value below $node */
+    private static function leaves(stdClass $node, string $prefix = ''): array
+    {
+        $leaves = [];
+        foreach (get_object_vars($node) as $key => $value) {
+            $path = $prefix . $key;
+            if ($value instanceof stdClass && get_object_vars($value) !== []) {
+                array_push($leaves, ...self::leaves($value, $path . '.'));
+            } else {
+                $leaves[] = $path;
+            }
+        }
+
+        return $leaves;
     }
 
     /**

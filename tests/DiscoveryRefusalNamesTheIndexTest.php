@@ -8,6 +8,9 @@ use PHPUnit\Framework\TestCase;
 use RuntimeException;
 use voku\AgentLoop\Workflow\TaskContract;
 use voku\AgentLoop\Workflow\WorkflowRunPreparer;
+use voku\AgentMap\Build\PhpStanSemanticAnalyzer;
+use voku\AgentMap\Index\AgentMapBuilder;
+use voku\AgentMap\IO\SourceLanguage;
 
 /**
  * A discovery refusal has to name the index it judged.
@@ -76,6 +79,45 @@ final class DiscoveryRefusalNamesTheIndexTest extends TestCase
         $this->assertRefusal($this->contract(), ['scope not indexed', $this->governedIndex()]);
     }
 
+    public function testPhpScopeOutsideTheRecordedMapScopeWarnsInsteadOfRefusing(): void
+    {
+        // #1867: a PHPStan-built map refreshes only its recorded scope, so a translation file outside it can never be indexed.
+        if (!mkdir($this->root . '/resources/i18n', 0o775, true)) {
+            throw new RuntimeException('Unable to create resources fixture.');
+        }
+        file_put_contents($this->root . '/resources/i18n/de.php', "<?php\n\nreturn ['Findings' => 'Befunde'];\n");
+        $this->writeGovernedIndex('sha256:' . hash_file('sha256', $this->root . '/src/Greeter.php'), semanticScope: ['src'], backend: self::phpStanBackend());
+        $contract = $this->contract(['src/Greeter.php', 'resources/i18n/de.php']);
+        $preparer = new WorkflowRunPreparer($this->root);
+
+        $readiness = $preparer->discoveryReadiness($contract);
+
+        self::assertSame(
+            'Contract scope outside the agent-map scope (src) is not indexed: resources/i18n/de.php. Governed preparation'
+            . ' continues without map facts for it; to index it, add its directory to map.paths in .agent-loop/init.json'
+            . ' and rebuild the map (index: ' . $this->governedIndex() . ').',
+            $preparer->unindexedScopeWarning($contract, $readiness),
+        );
+        self::assertNull($preparer->unindexedScopeWarning($this->contract(), $readiness), 'Indexed scope warns about nothing.');
+    }
+
+    public function testAStructuralMapStillRequiresPhpScopeOutsideItsRecordedScope(): void
+    {
+        // agent-map patches such a file into a structural map, so preparation asks for it instead of warning.
+        mkdir($this->root . '/resources', 0o775, true);
+        file_put_contents($this->root . '/resources/de.php', "<?php\n\nreturn [];\n");
+        $this->writeGovernedIndex('sha256:' . hash_file('sha256', $this->root . '/src/Greeter.php'), semanticScope: ['src']);
+
+        $this->assertRefusal($this->contract(['src/Greeter.php', 'resources/de.php']), ['scope not indexed: resources/de.php']);
+    }
+
+    public function testPhpScopeInsideTheRecordedMapScopeThatTheSnapshotLacksIsStillRefused(): void
+    {
+        $this->writeGovernedIndex('sha256:' . hash_file('sha256', $this->root . '/src/Greeter.php'), indexTheFile: false, semanticScope: ['src'], backend: self::phpStanBackend());
+
+        $this->assertRefusal($this->contract(), ['scope not indexed', 'src/Greeter.php', $this->governedIndex()]);
+    }
+
     /**
      * @param list<string> $contains
      * @param list<string> $absent
@@ -98,12 +140,13 @@ final class DiscoveryRefusalNamesTheIndexTest extends TestCase
         self::fail('discovery readiness did not refuse.');
     }
 
-    private function contract(): TaskContract
+    /** @param list<string> $scope */
+    private function contract(array $scope = ['src/Greeter.php']): TaskContract
     {
         return new TaskContract(
             taskId: 'DISCOVERY-1',
             goal: 'Change one indexed file.',
-            scope: ['src/Greeter.php'],
+            scope: $scope,
             nonGoals: [],
             validation: ['composer ci'],
             status: TaskContract::APPROVED,
@@ -122,7 +165,13 @@ final class DiscoveryRefusalNamesTheIndexTest extends TestCase
         return $this->root . '/.agent-loop/map/php-symbols.json';
     }
 
-    private function writeGovernedIndex(string $sha256, bool $indexTheFile = true): string
+    private static function phpStanBackend(): string
+    {
+        return AgentMapBuilder::forLanguages([SourceLanguage::PHP], new PhpStanSemanticAnalyzer())->backend();
+    }
+
+    /** @param list<string>|null $semanticScope the recorded scope; null writes no fingerprint */
+    private function writeGovernedIndex(string $sha256, bool $indexTheFile = true, ?array $semanticScope = null, string $backend = 'simple-php-code-parser+structural-only'): string
     {
         $path = $this->governedIndex();
         $directory = dirname($path);
@@ -133,7 +182,7 @@ final class DiscoveryRefusalNamesTheIndexTest extends TestCase
         file_put_contents($path, json_encode([
             'schema_version' => '2.0',
             'root' => $this->root,
-            'backend' => 'simple-php-code-parser+structural-only',
+            'backend' => $backend,
             'files' => $indexTheFile ? [[
                 'path' => 'src/Greeter.php',
                 'sha256' => $sha256,
@@ -143,6 +192,7 @@ final class DiscoveryRefusalNamesTheIndexTest extends TestCase
             ]] : [],
             'relations' => [],
             'diagnostics' => [],
+            ...($semanticScope === null ? [] : ['fingerprint' => ['semantic_scope' => ['paths' => $semanticScope, 'excludes' => [], 'scan_directories' => []]]]),
         ], JSON_THROW_ON_ERROR));
 
         return $path;

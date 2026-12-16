@@ -86,7 +86,7 @@ Loop does not enforce:
 - **The value in a configuration change.** A Contract with `.agent-loop/init.json` in scope gets a human approval of its scope and goal, not of the value written later.
 - **A second task ID.** A new task over the same files gets its own first approval and a Run with fresh budgets; under `delegated` no human sees it.
 - **Unrecorded questions.** Loop sees only recorded questions. For a human look at requirements, commit `contract.interview: required`.
-- **Selection after approval.** After any approval, any actor may select the `manual` profile or a `--reviewers` override. `review.required_reviewers` is the floor that holds.
+- **Selection after approval.** After any approval, any actor may select the `manual` profile or a `--reviewers` override. `review.required_reviewers` is the floor that holds. A Contract whose whole scope matches the committed `review.documentation_paths` globs defaults to `manual` and is exempt from that floor; agent instruction files (`AGENTS.md`, `CLAUDE.md`, `GEMINI.md`, `SKILL.md`, `copilot-instructions.md`) never count as documentation (#1868, decision 9).
 - **Native actions.** File edits outside the Contract scope, a hand-edited `contract.json`, commits, pushes, merges, releases, deployments and host permission prompts are host matters.
 - **Other checkouts.** The HEAD rule is per checkout; a stale branch still says what it says.
 

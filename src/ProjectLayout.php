@@ -28,6 +28,9 @@ final readonly class ProjectLayout
     /** Repository configuration, tracked with the code, below the default state root. */
     public const string CONFIG_RELATIVE = '.agent-loop/init.json';
 
+    /** A developer's own git-ignored overrides of presentation settings (#1845); never committed, never Contract evidence. */
+    public const string LOCAL_CONFIG_RELATIVE = '.agent-loop/init.local.json';
+
     private const string DEFAULT_STATE_ROOT = '.agent-loop';
 
     private const string TRUSTED_EXTERNAL_STATE_PATHS_ENV = 'AGENT_LOOP_TRUSTED_EXTERNAL_STATE_PATHS';
@@ -565,6 +568,11 @@ final readonly class ProjectLayout
     public function configPath(): string
     {
         return $this->projectRoot() . '/' . self::CONFIG_RELATIVE;
+    }
+
+    public function localConfigPath(): string
+    {
+        return $this->projectRoot() . '/' . self::LOCAL_CONFIG_RELATIVE;
     }
 
     /** Renders an owned absolute path back to how a report or message should show it. */

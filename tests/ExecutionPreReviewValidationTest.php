@@ -271,7 +271,9 @@ final class ExecutionPreReviewValidationTest extends TestCase
             $failed = $gateway->runDeterministicStage('VER-1', 'pre-review-validation', $fixture->workspace);
             self::assertSame('build', $failed->currentStageId);
             self::assertNull($failed->attention);
-            self::assertStringContainsString('[FAIL] php -l src/Foo.php', $gateway->prepareStage('VER-1', 'build')->prompt);
+            $repairPrompt = $gateway->prepareStage('VER-1', 'build')->prompt;
+            self::assertStringContainsString('[FAIL] php -l src/Foo.php', $repairPrompt);
+            self::assertStringNotContainsString(ExecutionGateway::COMMAND_NOT_FOUND_HINT, $repairPrompt, 'Only exit 127 adds the hint.');
 
             $this->build($fixture, $gateway, "<?php\nfinal class Foo { public const int X = 1; }\n", 'ctx:linked-fix');
             self::assertSame('pre-review-validation', $gateway->projection('VER-1')->currentStageId);
@@ -570,6 +572,10 @@ final class ExecutionPreReviewValidationTest extends TestCase
             $fixture->reachPreReviewWith("<?php\nfinal class Foo {}\n", ['php -r "fwrite(STDERR, \'tool: not found\'); exit(127);"']);
             $failed = (new ExecutionGateway($fixture->root))->runDeterministicStage('VER-1', 'pre-review-validation', $fixture->workspace);
             self::assertSame('build', $failed->currentStageId);
+            $repairPrompt = (new ExecutionGateway($fixture->root))->prepareStage('VER-1', 'build')->prompt;
+            $hintAt = strpos($repairPrompt, ExecutionGateway::COMMAND_NOT_FOUND_HINT);
+            self::assertIsInt($hintAt, 'The first exit 127 already tells the builder to check its own change before the environment (#1868, decision 5).');
+            self::assertGreaterThan((int) strpos($repairPrompt, '</validation-failure-json>'), $hintAt, 'The hint is trusted text outside the untrusted output.');
 
             $manifest = (new RunManifestProjector($fixture->root))->project('VER-1');
             $reason = $manifest->references['verification']['reason'] ?? '';
