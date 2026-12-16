@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace voku\AgentLoop\Execution;
 
+use voku\AgentRecallCompiler\Review\ReviewSeverity;
+
 final readonly class ExecutionState
 {
     /**
@@ -42,6 +44,8 @@ final readonly class ExecutionState
      * without observations is no evidence that earlier ones were resolved. A
      * passing review's typed findings are non-blocking too and count here, one
      * line each (StageResult::findingLine()), so the Learning gate covers them.
+     * So do the INFO and WARN findings of a changes_required result: the rework
+     * resolves its FAIL findings, and the fresh re-review never sees the rest.
      *
      * @return list<non-empty-string>
      */
@@ -49,11 +53,17 @@ final readonly class ExecutionState
     {
         $observations = [];
         foreach ($this->history as $accepted) {
-            if ($accepted->result->outcome === StageOutcome::PASS) {
+            $outcome = $accepted->result->outcome;
+            if ($outcome === StageOutcome::PASS) {
                 foreach ($accepted->result->observations as $observation) {
                     $observations[] = $observation;
                 }
-                foreach ($accepted->result->findings as $finding) {
+            }
+            if ($outcome !== StageOutcome::PASS && $outcome !== StageOutcome::CHANGES_REQUIRED) {
+                continue;
+            }
+            foreach ($accepted->result->findings as $finding) {
+                if ($finding->severity !== ReviewSeverity::FAIL) {
                     $observations[] = StageResult::findingLine($finding);
                 }
             }

@@ -463,8 +463,12 @@ as `pipeline submit --finding '<json>'` or the completion marker's `findings`
 list. `StageResult` refuses a malformed finding (unknown keys, unknown severity,
 duplicate id, unbounded text); the owner authority refuses one on a non-review
 stage, on an outcome other than `pass` or `changes_required`, and a `FAIL`
-finding on `pass`. A pass's findings are non-blocking and count as review
-observations for the Learning gate. Plain `observations` strings stay accepted
+finding on `pass`. INFO and WARN findings are non-blocking and count as review
+observations for the Learning gate, also on `changes_required`: the rework
+resolves the FAIL findings, and the fresh re-review never sees the rest. After
+`changes_required` the repair stage, and a re-review of a disputed finding, get
+the findings with the summary, within a byte budget: the first finding that does
+not fit is shortened and marked `truncated`, the rest are counted as omitted. Plain `observations` strings stay accepted
 unchanged, and state written before typed findings existed reads as having none.
 
 The `submission_id` is the idempotency key across the critical restart window:
