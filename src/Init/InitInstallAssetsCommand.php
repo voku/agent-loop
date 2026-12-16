@@ -36,16 +36,9 @@ final readonly class InitInstallAssetsCommand
             echo $warning . "\n";
         }
 
-        $requestedAgent = OptionTokens::value($tokens, 'agent');
-        if ($requestedAgent === null) {
-            fwrite(\STDERR, "Missing required option: --agent\n");
-
-            return 1;
-        }
-
         try {
             $agent = InitAgent::parse(
-                $requestedAgent,
+                OptionTokens::value($tokens, 'agent'),
                 InitAgent::canonicalNames(),
                 true,
                 $config['agents'],

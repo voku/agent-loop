@@ -19,6 +19,7 @@ use voku\AgentLoop\PathResolver;
 use voku\AgentLoop\ProjectLayout;
 use voku\AgentLoop\RecallOutputRoot;
 use voku\AgentLoop\Run\GovernedRunStore;
+use voku\AgentLoop\Run\RunManifest;
 use voku\AgentLoop\Run\RunManifestProjector;
 use voku\AgentLoop\Workflow\Transparency\ContextCoverage;
 use voku\AgentLoop\Workflow\Transparency\ContextFutureWorkPolicy;
@@ -203,8 +204,9 @@ final readonly class WorkflowContextCommand
         $budget->add('header', 'Task: ' . $taskId);
         $budget->add('header', 'Run: ' . ($report['run_id'] ?? 'missing'));
         $budget->add('header', 'Session: ' . ($report['session']['id'] ?? 'missing'));
+        $manifest = (new RunManifestProjector($this->rootPath))->project($taskId);
         // Protected (authority) and ahead of every omittable line, so a bounded context never drops it (#1656).
-        $budget->add('authority', $repositoryPolicy['gitActions']->line($repositoryPolicy['publicationProjected'], $this->commitAuthority($taskId)));
+        $budget->add('authority', $repositoryPolicy['gitActions']->line($repositoryPolicy['publicationProjected'], $this->commitAuthority($taskId, $manifest)));
         foreach ($repositoryPolicy['warnings'] as $warning) {
             $budget->add('policy', $warning);
         }
@@ -239,7 +241,7 @@ final readonly class WorkflowContextCommand
         }
         $question = $hostSession['preference'] === 'unknown' ? $this->interactionQuestion((string) $hostSession['session_id']) : null;
 
-        $this->addLifecycleAuthority($budget, $taskId);
+        $this->addLifecycleAuthority($budget, $manifest);
 
         $contract = $report['contract'];
         if ($contract['status'] === 'missing') {
@@ -496,12 +498,12 @@ final readonly class WorkflowContextCommand
      * A complete pipeline whose candidate changed since (any drift but none or unchanged, as `pipeline status` routes it)
      * reads as candidate_changed. A failure reads as unreadable, which the line treats as a restriction.
      */
-    private function commitAuthority(string $taskId): CommitAuthority
+    private function commitAuthority(string $taskId, RunManifest $manifest): CommitAuthority
     {
         try {
             $run = (new GovernedRunStore($this->rootPath))->find($taskId);
             $runEnded = $run !== null && TaskValidity::runEnded($this->rootPath, $run);
-            $plan = (new RunManifestProjector($this->rootPath))->project($taskId)->references['execution_plan'] ?? null;
+            $plan = $manifest->references['execution_plan'] ?? null;
             $plan = is_array($plan) ? $plan : [];
             $pipeline = is_array($plan['pipeline'] ?? null) ? $plan['pipeline'] : [];
             $progress = is_string($pipeline['state'] ?? null) ? $pipeline['state'] : null;
@@ -532,10 +534,8 @@ final readonly class WorkflowContextCommand
         }
     }
 
-    private function addLifecycleAuthority(WorkflowContextBudget $budget, string $taskId): void
+    private function addLifecycleAuthority(WorkflowContextBudget $budget, RunManifest $manifest): void
     {
-        $manifest = (new RunManifestProjector($this->rootPath))->project($taskId);
-
         $budget->section('Lifecycle authority (agent-loop)');
         $budget->add('authority', '  State: ' . $manifest->state);
         $budget->add('authority', '  Next kind: ' . $manifest->nextActionKind);
