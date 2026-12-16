@@ -1,5 +1,7 @@
 ## [Unreleased]
 
+## [0.21.52] - 2026-12-16
+
 ### Changed
 
 - The `agent-loop-learning-boundary` skill says that a Finding's scope decides where Recall later offers the lesson: `finish --finding-*` gives it the Contract scope, where the fix happened, so a lesson that applies elsewhere is captured with `learn capture --scope <where it applies>`. Its capture example now shows `--scope`. In AmysEcho NG-76 the inherited scope kept the lesson from the files it applied to until a second Finding named them (#1868).
