@@ -1,5 +1,7 @@
 ## [Unreleased]
 
+## [0.21.48] - 2026-12-16
+
 ### Added
 
 - `.agent-loop/init.local.json`: a developer's own, git-ignored overrides for one project, loaded after `init.json` like `phpstan.neon` after `phpstan.neon.dist` (#1845, #1868 decision 10). Only `prompting.language` and `prompting.blindspots.tone` can be overridden (`InitConfigLoader::LOCAL_OVERRIDE_KEYS`); any other setting there is ignored with a warning, and an invalid value keeps the project value. Prompts, review preparation, the workflow context and decision text use the result; setup, the wizard and Contract evidence keep reading `init.json` alone. The response language now resolves session → `init.local.json` → user default → `init.json`. `init status` gains a *Local overrides* section that names each local value and the project value it overrides, and warns when Git would commit the file.
