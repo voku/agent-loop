@@ -94,6 +94,7 @@ final class RepositorySetupFirstUseTest extends TestCase
         self::assertStringStartsWith('Commit the Agent Loop setup so a Contract\'s base commit contains it: commit only .agent-loop, AGENTS.md, ', $action);
         self::assertStringContainsString('only if the developer already authorized commits; otherwise ask the developer once whether you may.', $action);
         self::assertStringContainsString('A setup default never authorizes a commit.', $action);
+        self::assertStringContainsString('In the same question, ask how agents may commit in this project from now on (git_actions.commit: permitted = commit finished work without asking, ask = ask each time, denied = never) and store the answer in .agent-loop/init.json before the setup commit.', $action);
         self::assertStringNotContainsString('debug.log', $action);
 
         file_put_contents($this->root . '/notes.txt', "mine\n");
@@ -104,6 +105,7 @@ final class RepositorySetupFirstUseTest extends TestCase
         self::assertStringStartsWith('Ask the developer once how to commit the Agent Loop setup: .agent-loop, AGENTS.md, ', $question);
         self::assertStringContainsString('are uncommitted together with other changes (notes.txt).', $question);
         self::assertStringContainsString('a setup default never authorizes a commit.', $question);
+        self::assertStringContainsString('In the same question, ask how agents may commit in this project from now on (git_actions.commit:', $question);
 
         unlink($this->root . '/notes.txt');
         $this->git->mustRun(['git', 'add', '--all']);

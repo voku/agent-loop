@@ -1,5 +1,9 @@
 ## [Unreleased]
 
+### Changed
+
+- `git_actions.commit: permitted` in `.agent-loop/init.json` is now the project's standing permission for agents to commit finished work without asking each time. The protected `Git actions:` context line renders it as `commit permitted (init.json)`, says so and that project policy grants no other execution authority, and the Git action legend names it; `push`, `pull_request` and `merge` configured as `permitted` still read as `not prohibited by project policy`, which is not permission. A pipeline's `commit_authority` denial, approval, CI/merge gates and host and user rules stay binding, and setup defaults never grant it. First-time setup asks once, in the same question as the setup commit, how agents may commit from now on and stores the answer in `init.json`; the wizard's commit question names the three answers (#1868, decision 2).
+
 ## [0.21.49] - 2026-12-16
 
 ### Fixed

@@ -11,8 +11,9 @@ use voku\AgentLoop\ProjectLayout;
  * The project's preference for the git actions an agent may take on its own: commit, push, pull request and merge
  * (#1656).
  *
- * It is workflow guidance, never permission and never a security boundary. `permitted` is only the project's
- * preference: an active pipeline's commit_authority denial, Contract approval, CI and merge gates, and host, sandbox
+ * It is workflow guidance and never a security boundary. Only `commit: permitted` in `.agent-loop/init.json` is a
+ * permission, the project's standing permission to commit finished work (#1868); a permitted push, pull request or
+ * merge is only the project's preference. For every action, an active pipeline's commit_authority denial, Contract approval, CI and merge gates, and host, sandbox
  * and user rules all take precedence. An action the project does not configure keeps the behavior it had before this
  * policy existed: commit states no preference, and push, pull request and merge follow the publication deny rules
  * agent-loop projects for the host (`host_policy.publication`). A malformed declaration reads as denied, never as
@@ -48,8 +49,14 @@ final readonly class GitActionPolicy
     public const string SOURCE_HOST_MANAGED = 'host_policy.publication=host_managed';
     public const string SOURCE_INVALID = 'invalid_config';
 
-    /** What every rendering of the policy states: it grants nothing, and the binding restrictions it names win. */
+    /** What the rendering states unless init.json permits commits: it grants nothing, and the binding restrictions it names win. */
     private const string NO_AUTHORITY = 'Project policy grants no execution authority; pipeline commit_authority, approval, CI/merge gates and workflow, host and user restrictions stay binding.';
+
+    /**
+     * Replaces NO_AUTHORITY when init.json permits commits and no pipeline denies them: that setting is the project's
+     * standing commit permission (#1868), and still the only permission the policy grants.
+     */
+    private const string COMMIT_PERMISSION = 'Commit permitted lets agents commit finished work without asking; project policy grants no other execution authority; pipeline commit_authority, approval, CI/merge gates and workflow, host and user restrictions stay binding.';
 
     /** Source labels for the one-line guidance, so a bounded context can always keep it. */
     private const array SHORT_SOURCES = [
@@ -122,8 +129,8 @@ final readonly class GitActionPolicy
         $groups = [];
         foreach ($this->actions as $action => $effective) {
             $key = $action === self::COMMIT && $pipeline?->status === CommitAuthority::DENIED
-                ? 'denied by the active pipeline (' . $pipeline->reasonCode . '; project: ' . self::rendered($effective['value']) . ')'
-                : self::rendered($effective['value']) . ' (' . self::SHORT_SOURCES[$effective['source']] . ')';
+                ? 'denied by the active pipeline (' . $pipeline->reasonCode . '; project: ' . self::rendered($action, $effective['value']) . ')'
+                : self::rendered($action, $effective['value']) . ' (' . self::SHORT_SOURCES[$effective['source']] . ')';
             $groups[$key][] = $action;
         }
         $parts = [];
@@ -138,21 +145,26 @@ final readonly class GitActionPolicy
             ? ' Host deny rules still cover ' . implode(', ', $overridden) . '.'
             : '';
 
-        return 'Git actions: ' . implode('; ', $parts) . '. ' . self::NO_AUTHORITY . $hostRules;
+        $commitPermitted = $this->actions[self::COMMIT]['value'] === self::PERMITTED
+            && $this->actions[self::COMMIT]['source'] === ProjectLayout::CONFIG_RELATIVE
+            && $pipeline?->status !== CommitAuthority::DENIED;
+
+        return 'Git actions: ' . implode('; ', $parts) . '. ' . ($commitPermitted ? self::COMMIT_PERMISSION : self::NO_AUTHORITY) . $hostRules;
     }
 
     /**
-     * A configured value as agents read it: `permitted` is rendered as what it is, the absence of a project
-     * objection, so the guidance never claims a permission nothing has determined (#1656).
+     * A configured value as agents read it. A permitted commit is the project's standing commit permission (#1868); a
+     * permitted push, pull request or merge stays the absence of a project objection, so the guidance never claims a
+     * publication permission nothing has determined (#1656).
      */
-    private static function rendered(string $value): string
+    private static function rendered(string $action, string $value): string
     {
-        return $value === self::PERMITTED ? 'not prohibited by project policy' : $value;
+        return $value === self::PERMITTED && $action !== self::COMMIT ? 'not prohibited by project policy' : $value;
     }
 
     /** What each value asks of an agent; context may omit it under a tight budget, the values line never. */
     public static function legend(): string
     {
-        return 'Git action values: denied = do not run it; ask = ask the developer each time; not prohibited by project policy (configured as permitted) = the project does not object, which is not permission: an active pipeline\'s commit_authority denial, Contract approval, CI and merge gates, and host, sandbox and user rules take precedence; unset = no project preference, host and repository rules decide. Sources: default (agent-loop), host_policy (host_policy.publication: denied when projected, unset when host_managed), init.json (.agent-loop/init.json git_actions), invalid config (read as denied). Read the pipeline commit_authority with `pipeline status <task-id>`.';
+        return 'Git action values: denied = do not run it; ask = ask the developer each time; commit permitted (init.json) = standing permission to commit finished work without asking each time; not prohibited by project policy (push, pull_request or merge configured as permitted) = the project does not object, which is not permission. For every value, an active pipeline\'s commit_authority denial, Contract approval, CI and merge gates, and host, sandbox and user rules take precedence; unset = no project preference, host and repository rules decide. Sources: default (agent-loop), host_policy (host_policy.publication: denied when projected, unset when host_managed), init.json (.agent-loop/init.json git_actions), invalid config (read as denied). Read the pipeline commit_authority with `pipeline status <task-id>`.';
     }
 }
