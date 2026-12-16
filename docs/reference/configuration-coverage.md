@@ -64,6 +64,7 @@ Every setting is in this class. The optional `project.advanced` question groups 
 | `review.attention_every_changes_required` | `InitReviewPolicySettings` | `3` | `wizard` | Question `review.attention_every_changes_required`. |
 | `review.reviewers` | `InitReviewPolicySettings` | profile preset | `wizard` | Question `review.reviewers`. |
 | `review.required_reviewers` | `InitReviewPolicySettings` | none | `wizard` | Question `review.required_reviewers`. |
+| `review.documentation_paths` | `InitReviewPolicySettings` | none | `wizard` | Question `project.advanced` (manual review). A Contract whose whole scope matches these globs defaults to the manual profile and is exempt from `review.required_reviewers`, so a wrong entry removes review. Agent instruction files (`AGENTS.md`, `CLAUDE.md`, `GEMINI.md`, `SKILL.md`, `copilot-instructions.md`) never match. |
 | `validation.reuse.git_independent_commands` | `InitValidationReuseSettings` | `[]` | `wizard` | Question `project.advanced` (manual review). Declares results reusable across commits; a wrong entry lets stale evidence pass. `init recommend` never proposes it, and the question shows the list committed at HEAD next to the working tree. |
 
 Three wizard questions propose no `init.json` setting:

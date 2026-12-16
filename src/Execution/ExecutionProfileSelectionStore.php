@@ -64,7 +64,10 @@ final readonly class ExecutionProfileSelectionStore
     {
         $selection = $this->find($contract->taskId);
         if ($selection === null || !$this->appliesTo($selection, $contract)) {
-            return ExecutionProfileName::STANDARD;
+            // A Contract whose whole scope is committed documentation runs without review stages (#1868, decision 9).
+            return (new InitReviewPolicySettings($this->rootPath))->documentationOnly($contract->baseCommit, $contract->scope)
+                ? ExecutionProfileName::MANUAL
+                : ExecutionProfileName::STANDARD;
         }
 
         return $selection->profile;

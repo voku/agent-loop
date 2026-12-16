@@ -1,5 +1,9 @@
 ## [Unreleased]
 
+### Added
+
+- `review.documentation_paths` in `.agent-loop/init.json`: repository-relative globs for documentation files (`*` within one segment, `**` for whole segments, so `docs/**` covers a directory). A Contract whose whole scope matches them, as committed at its base commit, defaults to the `manual` profile, so it runs no review stages, and `review.required_reviewers` does not apply to it; its Contract validation still runs. Agent instruction files (`AGENTS.md`, `CLAUDE.md`, `GEMINI.md`, `SKILL.md`, `copilot-instructions.md`) never count as documentation. An explicit `workflow execution-profile` selection still wins. The setup wizard offers the key in `project.advanced` (manual review) (#1868, decision 9).
+
 ### Changed
 
 - A validation command that exits 127 now adds a hint to the builder's repair prompt on its first failure, as trusted text outside the untrusted command output: first check whether you changed the command or its script yourself and repair it; otherwise check the environment, preferring the project's committed prepare commands, without changing product code for it; if that cannot be fixed, ask the developer. The retry limit (`MAX_VALIDATION_FAILURES = 3`) and Attention routing are unchanged (#1868, decision 5).

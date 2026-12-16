@@ -62,7 +62,11 @@ final readonly class EffectiveReviewPolicy
         // Read for manual too: a mandatory reviewer forbids manual, and unreadable config may hide one.
         $required = $settings->committedRequiredReviewers($contract->baseCommit);
         if ($name === ExecutionProfileName::MANUAL) {
-            self::assertSatisfiable($contract->taskId, $name, null, $required);
+            // A documentation-only Contract needs no review (#1868, decision 9): the committed
+            // review.documentation_paths list is as much committed policy as the required reviewers.
+            if (!$settings->documentationOnly($contract->baseCommit, $contract->scope)) {
+                self::assertSatisfiable($contract->taskId, $name, null, $required);
+            }
 
             return new self(ExecutionProfile::firstParty($name), null, null, self::SOURCE_PRESET, null, $required !== null);
         }
