@@ -230,12 +230,20 @@ and each `pipeline stage` also exited 0.
   this page.
 - In this run, `enter` exited 1 until the task was ready for mutation, and
   `finish` exited 1 until the Run was complete.
-- The table records the observed 0.20.112 run and is not rewritten. Since #1482,
-  `enter` and `finish` share one exit code: 0 once the Run is complete or the
-  task is retired, 1 while agent work remains, and 2 whenever the next step is a
-  human decision (`decision_required`, with or without a Run) or the task is
-  otherwise blocked. The `enter` (unapproved revision) row therefore exits 2 on a
-  current release; every other row is unchanged.
+- The table records the observed 0.20.112 run and is not rewritten.
+  `tools/published-consumer-onboarding.sh` replays it against a current release.
+  Three rows differ there:
+  - Since #1482, `enter` and `finish` share one exit code: 0 once the Run is
+    complete or the task is retired, 1 while agent work remains, and 2 whenever
+    the next step is a human decision (`decision_required`, with or without a
+    Run) or the task is otherwise blocked. The `enter` (unapproved revision) row
+    therefore exits 2.
+  - `init host-status` after `setup sync-policy` returns `host_work`, the setup
+    commit step, until `.agent-loop/init.json` is committed, and `none` after
+    that commit (#1854).
+  - The Learning template after the review acknowledgement also offers
+    `no_durable_learning`, which needs a `--learning-reason` while reviews
+    recorded observations (#1484).
 - There is no `--version` command (it exited 1 with "Unknown command"). The
   loaded release is visible through Composer (`composer show voku/agent-loop`).
 

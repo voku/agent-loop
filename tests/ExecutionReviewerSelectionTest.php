@@ -139,7 +139,7 @@ final class ExecutionReviewerSelectionTest extends TestCase
         self::assertSame('build', $this->projection()->currentStageId);
     }
 
-    public function testAnUnconfiguredRunKeepsItsStagesAndPromptWithoutAReviewerLens(): void
+    public function testAnUnconfiguredRunKeepsItsStagesAndGivesEachReviewerItsLens(): void
     {
         $this->bootstrap(null, 'standard');
         self::assertSame([0, 0, 0, 0], $this->enterExits, $this->enterOutput);
@@ -151,9 +151,19 @@ final class ExecutionReviewerSelectionTest extends TestCase
         self::assertArrayNotHasKey('review_policy', $this->persistedPlan());
 
         $this->submit(['--outcome', 'completed']);
+        self::assertStringNotContainsString('Reviewer: ', (new ExecutionGateway($this->root))->prepareStage('SUB-1', 'build')->prompt, 'A stage outside the catalog gets no lens.');
         file_put_contents($this->workspace . '/src/Foo.php', "<?php\nfinal class Foo { public int \$x = 1; }\n");
         $this->submit(['--outcome', 'completed', '--context-id', 'ctx:build', '--auto-verify']);
-        self::assertStringNotContainsString('Reviewer: ', (new ExecutionGateway($this->root))->prepareStage('SUB-1', 'correctness-review')->prompt);
+        $gateway = new ExecutionGateway($this->root);
+        $correctness = $gateway->prepareStage('SUB-1', 'correctness-review')->prompt;
+        self::assertStringContainsString('Reviewer: correctness. ' . ReviewerCatalog::focus('correctness'), $correctness);
+        self::assertStringContainsString('Use the `agent-loop-code-review` skill', $correctness);
+        self::assertStringNotContainsString('Reviewer: blindspot. ', $correctness);
+
+        $this->submit(['--outcome', 'pass', '--context-id', 'ctx:correctness', '--artifact', 'src/Foo.php']);
+        $blindspot = $gateway->prepareStage('SUB-1', 'blindspot-review')->prompt;
+        self::assertStringContainsString('Reviewer: blindspot. ' . ReviewerCatalog::focus('blindspot'), $blindspot);
+        self::assertStringContainsString('Use the `agent-loop-blindspot-review` skill', $blindspot);
     }
 
     public function testAHardenedRunKeepsItsFixedChainAndFreezesOnlyTheBudget(): void

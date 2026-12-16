@@ -3003,11 +3003,9 @@ final readonly class ExecutionGateway
             'Mutation allowed: ' . ($stage->mayMutate ? 'yes' : 'no'),
             'Context policy: ' . $stage->contextPolicy->value,
             'Context identity required: ' . ($plan->requiresContextId($stage->id) ? 'yes' : 'no'),
-            // A plan compiled from a reviewer selection names every reviewer's lens; otherwise every stage of a required
-            // reviewer does, preset or appended. Plans without reviewers or required reviewers keep their prompt bytes.
-            ...($stage->roleId !== null && ($plan->reviewers !== null || in_array(ReviewerCatalog::idForRole($stage->roleId), $plan->requiredReviewers ?? [], true))
-                ? ReviewerCatalog::promptLines($stage->roleId)
-                : []),
+            // Every review stage the catalog defines names its lens, so independent reviewers get distinct responsibilities.
+            // A role outside the catalog gets no lens line.
+            ...($stage->roleId !== null ? ReviewerCatalog::promptLines($stage->roleId) : []),
             '',
             'Goal: ' . $contract->goal,
             'Allowed scope: ' . implode(', ', $contract->scope),
