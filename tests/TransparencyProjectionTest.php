@@ -128,6 +128,62 @@ final class TransparencyProjectionTest extends TestCase
      * An empty change set is not the same claim as an unobservable repository,
      * and neither one satisfies an acceptance criterion.
      */
+    /**
+     * C3 (agent-loop#1868): after a clean close the task page counted Agent
+     * Loop's own Contract, run and card records as changed outside the scope.
+     * They are left out, as in `workflow review`; a real change outside the
+     * scope is still reported.
+     */
+    public function testAgentLoopRecordsAreNotChangesOutsideTheScope(): void
+    {
+        $this->requireGit();
+        $root = $this->governedProject();
+        // A consumer commits its records: nothing under the state root is ignored.
+        file_put_contents($root . '/.gitignore', "");
+        $this->git($root, ['add', '.gitignore']);
+        $this->git($root, ['commit', '-m', 'track records']);
+        $this->approvedContract($root, $this->head($root));
+
+        // Another task's run record: this task's own Run would be read as a governed Run.
+        mkdir($root . '/.agent-loop/runs/OTHER-1', 0o775, true);
+        file_put_contents($root . '/.agent-loop/runs/OTHER-1/run.json', "{}\n");
+        mkdir($root . '/.agent-loop/todo/cards', 0o775, true);
+        file_put_contents($root . '/.agent-loop/todo/cards/' . self::TASK_ID . '.md', "# card\n");
+        file_put_contents($root . '/src/Foo.php', "<?php\nreturn 'changed';\n");
+        $this->git($root, ['add', '.agent-loop/runs', 'src/Foo.php']);
+        $this->git($root, ['commit', '-m', 'task']);
+        file_put_contents($root . '/docs.md', "outside approved scope\n");
+
+        $projection = (new WorkflowTransparencyService($root))->task(self::TASK_ID);
+
+        // The observation keeps every path Git reports.
+        self::assertContains('.agent-loop/runs/OTHER-1/run.json', $projection->observation->changedFiles);
+        self::assertContains('.agent-loop/todo/cards/' . self::TASK_ID . '.md', $projection->observation->changedFiles);
+        self::assertTrue($projection->scopeCoverage->observed);
+        self::assertSame(['src/Foo.php'], $projection->scopeCoverage->changedInScope);
+        self::assertSame(['docs.md'], $projection->scopeCoverage->changedOutsideScope);
+    }
+
+    public function testAStateRootPathTheContractNamesStaysInScope(): void
+    {
+        $this->requireGit();
+        $root = $this->governedProject();
+        file_put_contents($root . '/.gitignore', "");
+        $this->git($root, ['add', '.gitignore']);
+        $this->git($root, ['commit', '-m', 'track records']);
+        // The Learning root is the part of the state root a Contract may name.
+        $this->approvedContract($root, $this->head($root), ['src', '.agent-loop/learning/notes']);
+
+        mkdir($root . '/.agent-loop/learning/notes', 0o775, true);
+        file_put_contents($root . '/.agent-loop/learning/notes/decision.md', "named by the Contract\n");
+        file_put_contents($root . '/.agent-loop/other.json', "{}\n");
+
+        $projection = (new WorkflowTransparencyService($root))->task(self::TASK_ID);
+
+        self::assertSame(['.agent-loop/learning/notes/decision.md'], $projection->scopeCoverage->changedInScope);
+        self::assertSame([], $projection->scopeCoverage->changedOutsideScope);
+    }
+
     public function testUnobservableRepositoryIsUnknownRatherThanAnEmptyCleanChangeSet(): void
     {
         $root = $this->governedProject(git: false);
@@ -322,13 +378,14 @@ final class TransparencyProjectionTest extends TestCase
         return $root;
     }
 
-    private function approvedContract(string $root, ?string $baseCommit): TaskContract
+    /** @param list<string> $scope */
+    private function approvedContract(string $root, ?string $baseCommit, array $scope = ['src']): TaskContract
     {
         $contracts = new TaskContractStore($root);
         $contracts->create(
             self::TASK_ID,
             'Change the value Foo returns.',
-            ['src'],
+            $scope,
             ['Do not touch documentation.'],
             ['php -r "exit(0);"'],
             'fixture-planner',

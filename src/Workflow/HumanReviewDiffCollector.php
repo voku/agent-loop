@@ -135,11 +135,14 @@ final readonly class HumanReviewDiffCollector
      * broad scope such as `.` does not promote generated workflow state into
      * implementation content.
      *
+     * The task-transparency scope coverage applies the same rule, so both views
+     * count the same changed files against the Contract scope.
+     *
      * @param list<string> $paths
      * @param list<string> $scope
      * @return list<string>
      */
-    private static function visibleChangedPaths(array $paths, array $scope, string $stateRoot): array
+    public static function visibleChangedPaths(array $paths, array $scope, string $stateRoot): array
     {
         return array_values(array_filter(
             $paths,

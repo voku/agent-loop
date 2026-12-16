@@ -4,6 +4,10 @@
 
 - `setup wizard` shows a developer's `.agent-loop/init.local.json` value next to the `prompting.language` and `prompting.blindspots.tone` questions it overrides, as `local_override` in JSON and as a line in `--interactive` (German included). The question's current value stays the project's, and the wizard neither reads nor proposes a change to the local file. This closes the wizard part of decision 10; `init status` already showed the source (#1845, #1868).
 
+### Fixed
+
+- `workflow transparency`, and with it agent-ui's task and Work pages, no longer counts Agent Loop's own records under the state root (the Contract, run records, the board card) as changed outside the Contract scope, unless the Contract names a path there. It now uses the rule `workflow review` already applied, shared rather than copied. In the C3 fresh-consumer run on 0.21.55 a clean close showed 26 files outside the scope while `workflow review` said 2, all inside. `observation.changed_files` still lists every path Git reports (#1868).
+
 ## [0.21.55] - 2026-12-16
 
 ### Added
