@@ -116,7 +116,7 @@ final class ReviewObservationCaptureTest extends TestCase
         self::assertStringContainsString('--observation', $review->prompt);
         // A marker-driven reviewer (agent-loop-runner) gets the same record in its one transport instruction.
         self::assertStringContainsString("completion marker's observations list", $review->prompt);
-        self::assertStringContainsString(',"validation_references":[],"observations":[]}', $review->prompt);
+        self::assertStringContainsString(',"validation_references":[],"observations":[],"findings":[]}', $review->prompt);
     }
 
     public function testNonReviewPromptMarkerOffersNoObservations(): void

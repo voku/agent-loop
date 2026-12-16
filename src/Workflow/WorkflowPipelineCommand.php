@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace voku\AgentLoop\Workflow;
 
 use InvalidArgumentException;
+use JsonException;
 use RuntimeException;
 use Throwable;
 use voku\AgentLoop\Cli\OptionTokens;
@@ -31,6 +32,8 @@ use voku\AgentLoop\Run\GovernedRunStore;
 use voku\AgentLoop\Run\RunManifestProjector;
 use voku\AgentLoop\Run\RunPolicyEvaluation;
 use voku\AgentLoop\Run\RunPolicyEvaluator;
+use voku\AgentRecallCompiler\Review\BlindSpotFinding;
+use voku\AgentRecallCompiler\Review\ReviewSeverity;
 
 /**
  * Turnkey multi-stage pipeline runner for governed execution profiles.
@@ -754,8 +757,9 @@ final readonly class WorkflowPipelineCommand
      */
     private function submit(string $taskIdString, array $tokens, string $format): int
     {
-        // Malformed observations first: their message names the actual mistake.
+        // Malformed observations and findings first: their message names the actual mistake.
         $observations = $this->observations($tokens);
+        $findings = $this->findings($tokens);
         $this->assertKnownSubmitOptions($tokens);
         $taskId = (new WorkflowTaskId($taskIdString))->value;
         $outcomeRaw = OptionTokens::value($tokens, "outcome");
@@ -820,6 +824,9 @@ final readonly class WorkflowPipelineCommand
         $bundle = $gateway->prepareStageForSubmission($taskId, $currentStageId);
         if ($observations !== []) {
             $this->assertObservationsAllowed($taskId, $bundle, $outcome);
+        }
+        if ($findings !== []) {
+            $this->assertFindingsAllowed($taskId, $bundle, $outcome, $findings);
         }
         // Only a completing submission claims the workspace; blocked/failed/clarification must stay reportable from any workspace.
         $completing = $outcome === StageOutcome::COMPLETED;
@@ -886,6 +893,7 @@ final readonly class WorkflowPipelineCommand
             $summary,
             $contextId,
             observations: $observations,
+            findings: $findings,
         );
 
         $newProjection = $gateway->submitStageResult($stageResult);
@@ -914,7 +922,7 @@ final readonly class WorkflowPipelineCommand
 
     private const array SUBMIT_OPTIONS = [
         'outcome', 'summary', 'candidate', 'context-id', 'artifact', 'artifacts-file',
-        'exclude-artifact', 'observation', 'auto-verify', 'workspace', 'format',
+        'exclude-artifact', 'observation', 'finding', 'auto-verify', 'workspace', 'format',
     ];
 
     /**
@@ -977,6 +985,63 @@ final readonly class WorkflowPipelineCommand
         }
 
         return $observations;
+    }
+
+    /**
+     * Every --finding carries one typed review finding as a JSON object in
+     * Recall's BlindSpotFinding shape (StageResult::FINDING_FORMAT). A malformed
+     * one is refused here with the format, never dropped or stored half-read.
+     *
+     * @param list<string> $tokens
+     *
+     * @return list<BlindSpotFinding>
+     */
+    private function findings(array $tokens): array
+    {
+        $findings = [];
+        $count = count($tokens);
+        for ($i = 0; $i < $count; ++$i) {
+            $token = $tokens[$i];
+            if (str_starts_with($token, '--finding=')) {
+                $value = substr($token, strlen('--finding='));
+            } elseif ($token === '--finding') {
+                $value = $tokens[$i + 1] ?? '';
+                ++$i;
+            } else {
+                continue;
+            }
+            try {
+                $decoded = json_decode($value, true, 8, JSON_THROW_ON_ERROR);
+            } catch (JsonException $exception) {
+                throw new InvalidArgumentException('--finding expects one JSON object: ' . StageResult::FINDING_FORMAT, 0, $exception);
+            }
+            $findings[] = StageResult::findingFromArray($decoded);
+        }
+
+        return $findings;
+    }
+
+    /**
+     * Typed findings belong to a review stage's pass or changes_required result;
+     * a FAIL finding is blocking and so never part of a pass.
+     *
+     * @param list<BlindSpotFinding> $findings
+     */
+    private function assertFindingsAllowed(string $taskId, StageExecutionBundle $bundle, StageOutcome $outcome, array $findings): void
+    {
+        if (!$this->isReviewStage($taskId, $bundle)) {
+            throw new InvalidArgumentException('--finding is only accepted on review stages; stage ' . $bundle->stageId . ' is not one.');
+        }
+        if ($outcome !== StageOutcome::PASS && $outcome !== StageOutcome::CHANGES_REQUIRED) {
+            throw new InvalidArgumentException('--finding is accepted with --outcome pass or changes_required.');
+        }
+        if ($outcome === StageOutcome::PASS) {
+            foreach ($findings as $finding) {
+                if ($finding->severity === ReviewSeverity::FAIL) {
+                    throw new InvalidArgumentException('--finding ' . $finding->id . ' is FAIL, a blocking finding: use --outcome changes_required, or INFO or WARN for a non-blocking one.');
+                }
+            }
+        }
     }
 
     /**
@@ -1577,10 +1642,13 @@ Usage:
   agent-loop pipeline status --all [--format text|json]
   agent-loop pipeline stage <task-id> [--workspace <path>] [--format text|json]
   agent-loop pipeline run <task-id> [--profile surgical|standard|hardened] [--by <actor>] [--workspace <path>] [--auto-verify] [--local-verify] [--format text|json]
-  agent-loop pipeline submit <task-id> --outcome <completed|pass|changes_required|blocked|needs_clarification|failed> [--summary "<text>"] [--candidate <rev>] [--context-id <opaque-id>] [--artifact <path|deleted-file:path>] [--artifacts-file <path>] [--exclude-artifact <path>=<reason>] [--observation "<non-blocking review finding>" ...] [--auto-verify] [--workspace <path>] [--format text|json]
+  agent-loop pipeline submit <task-id> --outcome <completed|pass|changes_required|blocked|needs_clarification|failed> [--summary "<text>"] [--candidate <rev>] [--context-id <opaque-id>] [--artifact <path|deleted-file:path>] [--artifacts-file <path>] [--exclude-artifact <path>=<reason>] [--observation "<non-blocking review finding>" ...] [--finding '<json>' ...] [--auto-verify] [--workspace <path>] [--format text|json]
   agent-loop pipeline recover <task-id> --candidate <content-addressed-revision> [--workspace <path>] [--format text|json]
   agent-loop pipeline remote-validation <task-id> --run <github-actions-run-url> [--by <named-human>] [--stage <verify|pre-review-validation>] [--workspace <path>] [--format text|json]
     --by is required unless the plan's base declares contract.validation.remote_acceptance (#1724).
+    --finding takes one typed review finding (Recall BlindSpotFinding) per option, only on a review stage:
+      {"id":"<id>","severity":"INFO|WARN|FAIL","message":"<problem and fix>","evidence":["<path>:<line>"]}
+    With --outcome pass only INFO or WARN; a FAIL finding needs --outcome changes_required.
 
 Automated multi-stage execution runner for governed task profiles.
 TXT;

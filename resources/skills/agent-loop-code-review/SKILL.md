@@ -76,6 +76,8 @@ STATUS: blocked
 UNKNOWN: <exact material evidence gap that prevents the default review>.
 ```
 
+In a governed pipeline a finding with an id may also be submitted typed, in Recall's `BlindSpotFinding` shape: one `pipeline submit --finding '{"id":"F1","severity":"WARN","message":"<problem>. <fix>.","evidence":["<path>:<line>"]}'` per finding. `pass` takes only `INFO` or `WARN`; a `FAIL` finding is blocking and needs `changes_required`. agent-loop refuses a malformed or misplaced finding.
+
 Write any prose around the result with `developer-communication` when it is installed. Where it meets this contract, this contract wins: the status block, every `OBSERVATION:`, `UNKNOWN:` and `HANDOFF:` line, `path:line` evidence and fixes stay complete and verbatim. Without the skill this contract is unchanged.
 
 Correctness comes from the guaranteed first-draft falsification contract plus exact source evidence. An installed engineering capability may deepen one concern, but its absence is not a failure of the default path. `agent-loop` owns scope, routing, persistence, and workflow progression.
