@@ -1,5 +1,11 @@
 ## [Unreleased]
 
+## [0.21.51] - 2026-12-16
+
+### Changed
+
+- Setup commands share missing agent validation. The wizard uses the same action rules for displaying choices and validating answers.
+
 ### Fixed
 
 - Workflow context now shares one Run manifest between Git commit authority and lifecycle guidance. This restores the task-page file access budgets in agent-ui.
