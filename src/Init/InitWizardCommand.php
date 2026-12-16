@@ -71,7 +71,7 @@ final readonly class InitWizardCommand
         'workflow.future_work.max_follow_up_slices' => 'Only invest uses this limit. Preparing candidates grants no execution authority.',
         'contract.interview_context' => 'Replaces the Markdown sources searched for project rules during interviews. An empty list clears them.',
         'contract.focused_test_paths' => 'After maintainer review and commit, matching test files may enter approved scope without another approval. Use narrow test globs.',
-        'project.advanced' => 'Review each named setting manually. Paths require migration, disabling packaged assets can remove workflow support, aliases redirect hosts, extra roots and manifests add trusted inputs, PHPStan config can execute code, the UI needs a trusted loopback endpoint, host-managed publication relaxes projected restrictions, incorrect Git independence can reuse stale checks and documentation paths remove review for the files they match. No permission is granted.',
+        'project.advanced' => 'Review each named setting manually. Paths require migration, disabling packaged assets can remove workflow support, aliases redirect hosts, extra roots and manifests add trusted inputs, PHPStan config can execute code, the UI needs a trusted loopback endpoint, host-managed publication relaxes projected restrictions, incorrect Git independence can reuse stale checks, documentation paths remove review for the files they match and tracked external issues let board commands write tracker text into card files (they need tracked_sources and tracked_destinations). The wizard writes nothing; a setting applies as soon as it is in init.json or, where its owner reads the committed file, once committed.',
         'runtime.container' => 'Generated hooks target the configured container after sync. If it is unavailable they fall back to the host. This proposal starts no container and changes no hooks.',
         'contract.approval' => 'Once committed at the Contract base and at HEAD, delegated lets the acting agent approve the first revision of a task under its own name. The record says delegated, never human. Later revisions, open questions, Attention, risk acceptance and Git permissions stay with you. To keep reviews mandatory, commit review.required_reviewers; to keep a human look at requirements, commit contract.interview: required. Invalid values read as human. A workflow preference, not a security boundary.',
     ];
@@ -1313,6 +1313,7 @@ final readonly class InitWizardCommand
             'interaction.control_plane.host', 'interaction.control_plane.port',
             'host_policy.publication', 'host_policy.reason', InitValidationReuseSettings::KEY,
             InitReviewPolicySettings::DOCUMENTATION_PATHS_KEY,
+            'external_issues.persistence', 'external_issues.tracked_sources', 'external_issues.tracked_destinations',
         ];
         $current = [];
         $fallback = [];

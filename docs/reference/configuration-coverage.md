@@ -70,6 +70,9 @@ A developer may keep their own presentation settings for one project in `.agent-
 | `review.required_reviewers` | `InitReviewPolicySettings` | none | `wizard` | Question `review.required_reviewers`. |
 | `review.documentation_paths` | `InitReviewPolicySettings` | none | `wizard` | Question `project.advanced` (manual review). A Contract whose whole scope matches these globs defaults to the manual profile and is exempt from `review.required_reviewers`, so a wrong entry removes review. Agent instruction files (`AGENTS.md`, `CLAUDE.md`, `GEMINI.md`, `SKILL.md`, `copilot-instructions.md`) never match. Other prompt templates match like any file, so keep their folders out of these globs. |
 | `validation.reuse.git_independent_commands` | `InitValidationReuseSettings` | `[]` | `wizard` | Question `project.advanced` (manual review). Declares results reusable across commits; a wrong entry lets stale evidence pass. `init recommend` never proposes it, and the question shows the list committed at HEAD next to the working tree. |
+| `external_issues.persistence` | `InitConfigLoader`, `ProjectIssuePersistencePolicy` | `none` | `wizard` | Question `project.advanced` (manual review). `tracked` lets `agent-loop board` write issue text into card files, which are usually committed; see [external issues](../external-issues.md#what-may-be-kept). |
+| `external_issues.tracked_sources` | `InitConfigLoader`, `ProjectIssuePersistencePolicy` | `[]` | `wizard` | Question `project.advanced` (manual review). Every reader of the destinations can then read these trackers' issues. |
+| `external_issues.tracked_destinations` | `InitConfigLoader`, `ProjectIssuePersistencePolicy` | `[]` | `wizard` | Question `project.advanced` (manual review). Only the visibility of github.com repositories is checked; another host is the project's own statement. |
 
 Three wizard questions propose no `init.json` setting:
 

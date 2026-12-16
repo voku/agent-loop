@@ -81,6 +81,9 @@ final class ProjectConfigurationCoverageTest extends TestCase
         'review.required_reviewers' => self::WIZARD,
         'review.documentation_paths' => self::WIZARD,
         'validation.reuse.git_independent_commands' => self::WIZARD,
+        'external_issues.persistence' => self::WIZARD,
+        'external_issues.tracked_sources' => self::WIZARD,
+        'external_issues.tracked_destinations' => self::WIZARD,
     ];
 
     /** Wizard question => the init.json leaves it proposes, or null when it proposes none. */
@@ -138,6 +141,9 @@ final class ProjectConfigurationCoverageTest extends TestCase
             'host_policy.reason',
             'validation.reuse.git_independent_commands',
             'review.documentation_paths',
+            'external_issues.persistence',
+            'external_issues.tracked_sources',
+            'external_issues.tracked_destinations',
         ],
         'contract.approval' => 'contract.approval',
     ];
@@ -250,6 +256,7 @@ final class ProjectConfigurationCoverageTest extends TestCase
             'git_actions' => ['commit' => 'permitted', 'push' => 'ask', 'pull_request' => 'ask', 'merge' => 'denied'],
             'review' => ['attention_every_changes_required' => 2, 'reviewers' => ['correctness', 'security'], 'required_reviewers' => ['security'], 'documentation_paths' => ['docs/**']],
             'validation' => ['reuse' => ['git_independent_commands' => ['make lint']]],
+            'external_issues' => ['persistence' => 'tracked', 'tracked_sources' => ['jira', 'github:owner/repo'], 'tracked_destinations' => ['git.example.com/team/project']],
         ];
         file_put_contents($root . '/.agent-loop/init.json', json_encode($config, JSON_THROW_ON_ERROR | JSON_PRETTY_PRINT));
         foreach ([['init', '-q'], ['add', '-A'], ['-c', 'user.name=t', '-c', 'user.email=t@example.invalid', 'commit', '-q', '-m', 'config'], ['rev-parse', 'HEAD']] as $arguments) {
@@ -289,6 +296,7 @@ final class ProjectConfigurationCoverageTest extends TestCase
             'runtime' => $loaded['runtime'],
             'host_policy' => $loaded['host_policy'],
             'git_actions' => $loaded['git_actions'],
+            'external_issues' => $loaded['external_issues'],
             'review' => array_intersect_key((new InitReviewPolicySettings($root))->committedPolicy($commit), $config['review']) + [
                 'documentation_paths' => array_map(
                     static fn (DocumentationPathPattern $pattern): string => $pattern->pattern,

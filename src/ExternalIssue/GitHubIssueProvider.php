@@ -30,8 +30,6 @@ final readonly class GitHubIssueProvider implements ExternalIssueProvider, Exter
 
     private const int MAX_PAGES = 30;
 
-    private const int TIMEOUT_SECONDS = 60;
-
     private const string UPLOADED_IMAGE = '#^https://private-user-images\.githubusercontent\.com/\d+/(\d+-([0-9a-f-]{36})\.[a-z0-9]+)\?#i';
 
     private const string LEGACY_IMAGE = '#^https://(?:user-images\.githubusercontent\.com|cloud\.githubusercontent\.com/assets)/\d+/(\d+[-/]([0-9a-f-]{36})\.[a-z0-9]+)$#i';
@@ -260,21 +258,6 @@ final readonly class GitHubIssueProvider implements ExternalIssueProvider, Exter
 
     private function api(string $endpoint): TrackerFields
     {
-        try {
-            $result = @$this->processes->run(
-                [...$this->command, 'api', '--method', 'GET', '-H', 'Accept: application/vnd.github.full+json', $endpoint],
-                (string) getcwd(),
-                self::TIMEOUT_SECONDS,
-            );
-        } catch (RuntimeException $exception) {
-            throw new TrackerRequestFailed('Could not run the GitHub CLI "gh"; install it and log in with "gh auth login".', previous: $exception);
-        }
-        if ($result->exitCode !== 0) {
-            $status = preg_match('/\(HTTP (\d{3})\)/', $result->stderr, $matches) === 1 ? (int) $matches[1] : null;
-
-            throw new TrackerRequestFailed(sprintf('gh api %s failed: %s', $endpoint, trim(mb_strcut(mb_scrub($result->stderr, 'UTF-8'), 0, 300, 'UTF-8'))), $status);
-        }
-
-        return TrackerFields::fromJson($result->stdout, 'gh api ' . $endpoint);
+        return (new GitHubCli($this->command, $this->processes))->get($endpoint);
     }
 }

@@ -118,6 +118,10 @@ Each of `commit`, `push`, `pull_request` and `merge` takes `denied`, `ask` or `p
 
 The policy is rendered into `workflow context` and is not a security boundary. `"commit": "permitted"` in `.agent-loop/init.json` is the project's standing permission for agents to commit finished work without asking each time, and first-time setup asks for it once with the setup commit (#1868). For `push`, `pull_request` and `merge`, a configured `permitted` is rendered as `not prohibited by project policy` and is not permission. Because that line is protected, a context at the minimum budget of `workflow context`, `enter` and `quick` (`--max-lines=12 --max-bytes=512`) can now fail closed with `Context budget cannot preserve protected projections; increase --max-lines/--max-bytes.`; raise the budget. For every action, an active pipeline's `commit_authority` denial, Contract approval, CI and merge gates, and host, sandbox and user rules take precedence. It does not change `host_policy.publication`, the host deny rules that setting projects, `CommitAuthority` or the stage prompts, which still forbid commits, pushes and merges while the pipeline owns the candidate.
 
+## External issue persistence
+
+`external_issues` in `.agent-loop/init.json` decides whether `agent-loop board` may keep text and files it read from GitHub or Jira: `persistence` is `none` (default), `local` or `tracked`, and `tracked` needs the allowed `tracked_sources` and `tracked_destinations`. Unlike `git_actions`, this setting is enforced by the commands that write. An invalid or unknown part is reported as `[WARN] setup config: external_issues…` and the whole section reads as `none`. See [what may be kept](../external-issues.md#what-may-be-kept).
+
 ## Deliberate boundaries
 
 This command **never writes**, runs Composer, executes PHP-CS-Fixer configs, calls a model, changes host policy, alters the review Attention safeguard, or installs tooling. It can safely inspect a Finder configuration's *presence*, not its effective execution-dependent scope.

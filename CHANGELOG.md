@@ -1,8 +1,18 @@
 ## [Unreleased]
 
-### Changed
+### Added
 
 - `setup wizard` shows a developer's `.agent-loop/init.local.json` value next to the `prompting.language` and `prompting.blindspots.tone` questions it overrides, as `local_override` in JSON and as a line in `--interactive` (German included). The question's current value stays the project's, and the wizard neither reads nor proposes a change to the local file. This closes the wizard part of decision 10; `init status` already showed the source (#1845, #1868).
+
+## [0.21.55] - 2026-12-16
+
+### Added
+
+- `external_issues` in `.agent-loop/init.json` decides whether `agent-loop board` may keep what it read from GitHub or Jira (voku/agent-kanban#89). `persistence` is `none` (default), `local` (attachments at paths Git ignores) or `tracked` (also issue text in card files, and `--details-dir`). `tracked` needs the issue's source in `tracked_sources` and every fetch and push address of the board's repository in `tracked_destinations`. A github.com destination is also asked for its visibility: a public one takes only issues of a public GitHub repository. Whatever cannot be established refuses. `.agent-loop/init.local.json` cannot change the policy.
+
+### Changed
+
+- **`board external-update --refresh-briefs`, `--import-missing`, `--refresh-summaries` and `--details-dir` are refused until the project allows them** with `external_issues.persistence: "tracked"`, and `card context --attachment` writes into a Git work tree only with `local` or `tracked`. 0.21.54 wrote without asking; a script that uses these `external-update` options now gets exit code 3. Reading issues, saving an attachment outside every work tree, and lane and status updates need no setting. Needs `voku/agent-kanban` 0.5.8.
 - The `review.documentation_paths` docs say to keep folders with prompt templates out of the globs. Only the five agent instruction file names are excluded by name; a prompt template under `docs/**` would otherwise skip review, against decision 9 (#1868, C2).
 - CI and the Docker images pull `composer`, `php` and `debian:bookworm-slim` from the Amazon ECR Public mirror of the Docker official images (`public.ecr.aws/docker/library/`) instead of Docker Hub, and the Dockerfiles drop `# syntax=docker/dockerfile:1`, which made BuildKit fetch its frontend image from Docker Hub before the first `FROM`; Docker's built-in frontend handles the secret mount they use. The pinned digests are unchanged; the mirror serves the same ones. On 2026-12-16 Docker Hub refused the hosted runners' pulls (`unauthorized`, `429 Too Many Requests`), which failed the packaging and image smoke jobs on `main` and every pull request.
 - Lock `voku/agent-skills` `v0.3.3` → `v0.3.5` (the constraint stays `^0.3.3`). Of the skills `setup install-assets` projects by default, only `code-review-performance` changes: 3.0.1 has a shorter entry point, puts the ban on load-testing shared systems there, and fixes a stampede example that could cache `false` while the lock was busy. It reports a small collection only when each item costs real time, such as a remote call per item. Its scope and output contract are unchanged. Opt-in skills in this range: `linux-strace` 2.0.0, `testing-best-practices` 3.1.0, `git-workflow` 3.0.0 and `code-slop` 3.0.0. Re-run `setup install-assets` to refresh installed copies (voku/agent-skills#103–#110, #1868 D1).

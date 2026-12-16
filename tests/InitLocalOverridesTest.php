@@ -55,16 +55,18 @@ final class InitLocalOverridesTest extends TestCase
 
     public function testTheLocalFileOverridesOnlyLanguageAndTone(): void
     {
-        $this->writeLocal('{"prompting":{"language":"de","blindspots":{"tone":"direct"}},"contract":{"approval":"delegated"},"git_actions":{"push":"permitted"}}');
+        $this->writeLocal('{"prompting":{"language":"de","blindspots":{"tone":"direct"}},"contract":{"approval":"delegated"},"git_actions":{"push":"permitted"},"external_issues":{"persistence":"tracked"}}');
         $loader = new InitConfigLoader($this->root);
         $project = $loader->load($this->root . '/.agent-loop/init.json');
         $local = $loader->localOverrides($project['prompting']);
 
         self::assertSame(['language' => 'de', 'blindspots' => ['tone' => 'direct']], $loader->effectivePrompting());
         self::assertSame(['prompting.language' => 'de', 'prompting.blindspots.tone' => 'direct'], $local['overridden']);
-        self::assertCount(2, $local['warnings']);
+        self::assertCount(3, $local['warnings']);
         self::assertStringContainsString('contract.approval cannot be overridden locally', $local['warnings'][0]);
         self::assertStringContainsString('git_actions.push cannot be overridden locally', $local['warnings'][1]);
+        self::assertStringContainsString('external_issues.persistence cannot be overridden locally', $local['warnings'][2]);
+        self::assertSame('none', $project['external_issues']['persistence']);
         self::assertSame([], $project['git_actions'], 'The project file stays the only source of everything else.');
     }
 
@@ -153,12 +155,15 @@ final class InitLocalOverridesTest extends TestCase
         $this->writeLocal('{"prompting":{"language":"de"}}');
         $wizard = new InitWizardCommand($this->root);
         $render = new ReflectionMethod(InitWizardInteractive::class, 'render');
-        $interactive = new InitWizardInteractive($wizard, static fn (): ?string => null, static function (string $text): void {
+        $printed = [];
+        $interactive = new InitWizardInteractive($wizard, static fn (): ?string => null, static function (string $text) use (&$printed): void {
+            $printed[] = $text;
         }, MessageCatalog::forLanguage('de'));
         $question = array_column($wizard->inspect()['questions'], null, 'id')['prompting.language'];
         $step = [...$question, 'actions' => [['action' => 'keep', 'effect' => 'No change.']], 'consequence' => 'No change.'];
 
         self::assertStringContainsString('deine .agent-loop/init.local.json überschreibt es nur für dich mit: de', $render->invoke($interactive, $step, ['position' => 1, 'total' => 1]));
+        self::assertSame([], $printed, 'render() returns the question; only run() prints it.');
     }
 
     private function writeLocal(string $content): void
