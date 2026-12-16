@@ -175,7 +175,7 @@ final class HostLifecycleGuidanceAuthorityTest extends TestCase
         self::assertStringContainsString('`developer-communication` shapes only your own lines; it never shortens the brief.', $workflow);
         self::assertStringContainsString("- Advice: one line starting `My advice (not agent-loop's):` with the choice verified evidence favors and that evidence, or `none` with the unresolved fact or risk.", $workflow);
         self::assertStringContainsString("Run the chosen choice's command from the result you showed, never from a newer one. When the owner refuses, or a newer result shows other brief lines or choice commands, present the current decision instead.", $workflow);
-        self::assertStringContainsString('Record under your own actor name; use the developer\'s only for a step they explicitly decided in this conversation.', $workflow);
+        self::assertStringContainsString('Record under your own actor name; use the developer\'s only for a step they explicitly decided in this conversation,', $workflow);
         self::assertStringContainsString('An acknowledgement waives nothing and approves nothing.', $workflow);
 
         // What a host must read at every decision stays short: the parts about the brief, the host's own lines,
