@@ -16,6 +16,8 @@
 
 ### Fixed
 
+- The `agent-loop-php-setup` skill no longer calls `init scaffold` a separate, approval-required write for a fresh project; it points to the scaffold step that `init host-status` returns, as its First setup section already does (follow-up to #1854).
+- The published-consumer onboarding check now installs 0.21.47 instead of 0.21.12 and expects the current steps: `init host-status` returns the setup commit step after `setup sync-policy` and `none` after that commit (#1854), and the Learning template offers `no_durable_learning` with a required reason (#1484). `docs/quick-start.md` lists both as rows that differ from its recorded 0.20.112 run.
 - `enter` no longer refuses a Contract whose scope holds an existing PHP file outside the recorded scope of a PHPStan-built agent-map, such as `resources/i18n/de.php` when the map indexes `src`, `tests` and `tools` (#1867). It reported `scope not indexed` with `agent-loop map refresh`, but that refresh rebuilds only the recorded scope and so could never index the file. For such a PHP-only map without configured `map.paths`, the file is now reported in `enter`'s `warnings` (`enter.scope_not_indexed`, owner `agent-map`), naming the file, the index and how to index it (add its directory to `map.paths` and rebuild), and preparation continues without map facts for it. A PHP scope file inside the recorded scope that the snapshot lacks is still refused before mutation. Structural maps (which agent-map patches such a file into), configured `map.paths`, snapshots without a recorded scope and maps from another backend behave as before.
 
 ## [0.21.47] - 2026-12-16
