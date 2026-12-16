@@ -1,5 +1,9 @@
 ## [Unreleased]
 
+### Changed
+
+- Lock `voku/agent-skills` `v0.3.3` → `v0.3.4` (the constraint stays `^0.3.3`). Of the skills `setup install-assets` projects by default, only `code-review-performance` changes: 3.0.0 has a shorter entry point, puts the ban on load-testing shared systems there, and fixes a stampede example that could cache `false` while the lock was busy. Its scope and output contract are unchanged. Opt-in skills in this release: `linux-strace` 2.0.0, `testing-best-practices` 3.1.0, `git-workflow` 3.0.0 and `code-slop` 3.0.0. Re-run `setup install-assets` to refresh installed copies (voku/agent-skills#103–#109, #1868 D1).
+
 ## [0.21.54] - 2026-12-16
 
 ### Added
