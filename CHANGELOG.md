@@ -1,5 +1,9 @@
 ## [Unreleased]
 
+### Added
+
+- Contract approval can bind the content that was shown, not only its revision number. `.agent-loop/` is not committed, so two checkouts can hold different candidates under the same revision number. The approval command printed for one then approved the other, recorded under the name of a developer who never saw it (reproduced on 0.21.48 with two consumer copies). Every generated approval command (the lifecycle next action of `enter` and `workflow status`, `workflow plan`, the decision card and its approve-and-continue choice, and the delegated variants) now ends with `--contract-sha256 sha256:<digest>`. That is `TaskContract::contentSha256()`, the canonical digest of the Contract without decision, retirement and clock fields. `workflow approve` and `WorkflowHumanDecisionService::approveContract()` check it under the mutation lock and refuse other content without recording anything. The record stores the checked digest as `approved_contract_sha256`, written only when given, and a carried approval keeps it. The manifest Contract reference carries `content_sha256`. The approval reference and the `workflow approve` JSON report `content_binding`: `verified` with the digest, or `unverified` for an approval that named only the revision number. Such approvals, including every one recorded before this release, are still accepted; whether the binding becomes required is decided before 1.0 from real use. A carried approval reports the binding of the human approval it carries (#1868, #1699).
+
 ## [0.21.52] - 2026-12-16
 
 ### Changed

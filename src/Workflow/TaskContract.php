@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace voku\AgentLoop\Workflow;
 
+use voku\AgentLoop\Run\CanonicalJson;
+
 final readonly class TaskContract
 {
     public const string CANDIDATE = 'candidate';
@@ -114,7 +116,50 @@ final readonly class TaskContract
         public ?string $explanationDigest = null,
         /** `delegated` when the approval was recorded under the delegated policy; null for any other approval or none. */
         public ?string $approvalPolicy = null,
+        /**
+         * The contentSha256() the approver presented with `--contract-sha256` and the store verified against this
+         * content. Null when the approval named no content (bound to the revision number only) or none was recorded.
+         * A carried approval keeps the digest of the revision the human approved.
+         */
+        public ?string $approvedContractSha256 = null,
     ) {
+    }
+
+    /**
+     * How a recorded approval is bound to this Contract's content: `verified` when the approver named the content
+     * digest and the store checked it, `unverified` when the approval named only the revision number (any approval
+     * recorded before the binding existed, or a command written without it). Null while no approval is recorded.
+     * A carried approval reports the binding of the human approval it carries.
+     *
+     * @return array{status: 'verified', contract_sha256: string}|array{status: 'unverified', reason: string}|null
+     */
+    public function approvalContentBinding(): ?array
+    {
+        if ($this->approvedBy === null || $this->approvedAt === null) {
+            return null;
+        }
+
+        return $this->approvedContractSha256 === null
+            ? ['status' => 'unverified', 'reason' => 'The approval named only the revision number, not the Contract content it saw.']
+            : ['status' => 'verified', 'contract_sha256' => $this->approvedContractSha256];
+    }
+
+    /**
+     * What an approval binds besides the revision number: the canonical digest of the Contract's content, without the
+     * fields a decision, a retirement or the clock writes. It is equal for a candidate and its approved record, and
+     * differs for two checkouts that hold different content under the same revision number. A field added later is
+     * covered unless it is listed here, so the digest errs towards refusing an approval rather than binding less.
+     */
+    public function contentSha256(): string
+    {
+        $content = array_diff_key($this->toArray(), array_flip([
+            'status', 'approved_by', 'approved_at', 'rejected_by', 'rejected_at', 'rejection_reason', 'rejection_kind',
+            'created_at', 'updated_at', 'approval_policy', 'recorded_by', 'authority_evidence', 'explanation_digest',
+            'approval_carried_from_revision', 'retired_by', 'retired_at', 'retirement_reason', 'retirement_recorded_by',
+            'approved_contract_sha256',
+        ]));
+
+        return 'sha256:' . hash('sha256', CanonicalJson::pretty($content));
     }
 
     /**
@@ -297,6 +342,7 @@ final readonly class TaskContract
             + ($this->approvalPolicy === null ? [] : ['approval_policy' => $this->approvalPolicy])
             + WorkflowActorAttribution::recorderFields($this->recordedBy)
             + ($this->explanationDigest === null ? [] : ['explanation_digest' => $this->explanationDigest])
+            + ($this->approvedContractSha256 === null ? [] : ['approved_contract_sha256' => $this->approvedContractSha256])
             + ($this->approvalCarriedFromRevision === null ? [] : [
                 'approval_carried_from_revision' => $this->approvalCarriedFromRevision,
                 'scope_extension' => $this->scopeExtension,

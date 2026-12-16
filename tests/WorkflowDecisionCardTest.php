@@ -86,7 +86,7 @@ final class WorkflowDecisionCardTest extends TestCase
         self::assertSame(['php -l src/Foo.php'], $card['proof']['validation']['planned']);
         self::assertSame(WorkflowDecisionCardFactory::NOT_RUN, $card['proof']['review']['state']);
         self::assertSame(['approve', 'request_changes', 'pause', 'reject', 'abandon'], array_column($card['choices'], 'id'));
-        self::assertSame('agent-loop workflow approve DEMO-1 --revision 1 --by <named-actor>', $card['choices'][0]['command']);
+        self::assertSame('agent-loop workflow approve DEMO-1 --revision 1 --by <named-actor>' . ApprovalCommandDigest::suffix($this->root, 'DEMO-1'), $card['choices'][0]['command']);
         self::assertSame('Work may begin within the described scope. The review profile is standard (independent correctness and blindspot reviews; surgical has one fresh review) unless another is selected with `agent-loop workflow execution-profile` before the first enter.', $card['choices'][0]['effect']);
         self::assertSame('agent-loop workflow request-changes DEMO-1 --revision 1 --by <actor> --reason <reason>', $card['choices'][1]['command']);
         self::assertNotSame([], $card['unknown']);
@@ -170,7 +170,7 @@ final class WorkflowDecisionCardTest extends TestCase
         self::assertSame($base, $decision['subject']['base_commit']);
         // The inherited base is no revision change (#1279), so only the base line names it.
         self::assertSame(['Scope: + src/Bar.php'], $card['why_now']['changes']);
-        self::assertSame('agent-loop workflow approve DEMO-1 --revision 2 --by <named-actor>', $card['choices'][0]['command']);
+        self::assertSame('agent-loop workflow approve DEMO-1 --revision 2 --by <named-actor>' . ApprovalCommandDigest::suffix($this->root, 'DEMO-1'), $card['choices'][0]['command']);
         self::assertSame('What approval authorizes: work only within the Contract scope. It does not approve the implementation, validation results, or Learning.', $card['authorizes']);
 
         ob_start();

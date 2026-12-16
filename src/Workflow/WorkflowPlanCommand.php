@@ -277,7 +277,7 @@ final readonly class WorkflowPlanCommand
         }
         $learningPrecedentProjector = new WorkflowLearningPrecedentProjector($this->rootPath);
         $learningPrecedents = $learningPrecedentProjector->project($taskId->value);
-        $nextAction = 'agent-loop workflow approve ' . $taskId->value . ' --revision ' . $contract->revision . ' --by <named-actor>';
+        $nextAction = ContractApprovalCommand::render($taskId->value, (string) $contract->revision, $contract->contentSha256());
         $projector = new WorkflowHumanDecisionProjector($this->rootPath);
         $decisionKind = \voku\AgentLoop\Run\RunPolicyEvaluation::KIND_DECISION_REQUIRED;
 
@@ -503,7 +503,7 @@ final readonly class WorkflowPlanCommand
     {
         $learningPrecedentProjector = new WorkflowLearningPrecedentProjector($this->rootPath);
         $learningPrecedents = $learningPrecedentProjector->project($taskId);
-        $nextAction = ContractApprovalPolicy::command($taskId, (string) $contract->revision);
+        $nextAction = ContractApprovalPolicy::command($taskId, (string) $contract->revision, $contract->contentSha256());
         if ($format === 'json') {
             echo json_encode([
                 'schema_version' => '1.0',

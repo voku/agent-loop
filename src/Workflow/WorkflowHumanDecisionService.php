@@ -127,9 +127,11 @@ final readonly class WorkflowHumanDecisionService
      * the store returns that approval unchanged, and still refuses a stale
      * revision or HEAD and a different recorder. `workflow approve` is a thin
      * adapter over this method. `$delegated` records the acting agent's approval
-     * under the committed delegated policy, which the store checks under its lock.
+     * under the committed delegated policy, which the store checks under its lock. `$contractSha256` binds the
+     * approval to the content that was shown (TaskContract::contentSha256()); without it the approval binds the
+     * revision number only and its record says so.
      */
-    public function approveContract(string $taskId, string $approvedBy, int $expectedRevision, ?string $expectedHead = null, ?string $recordedBy = null, ?string $explanation = null, bool $delegated = false): TaskContract
+    public function approveContract(string $taskId, string $approvedBy, int $expectedRevision, ?string $expectedHead = null, ?string $recordedBy = null, ?string $explanation = null, bool $delegated = false, ?string $contractSha256 = null): TaskContract
     {
         $task = new WorkflowTaskId($taskId);
         $contracts = new TaskContractStore($this->rootPath);
@@ -148,7 +150,7 @@ final readonly class WorkflowHumanDecisionService
             });
         }
 
-        return $contracts->approve($task->value, $approvedBy, $expectedRevision, $expectedHead, $recordedBy, $explanation, $delegated);
+        return $contracts->approve($task->value, $approvedBy, $expectedRevision, $expectedHead, $recordedBy, $explanation, $delegated, $contractSha256);
     }
 
     /**
@@ -160,7 +162,7 @@ final readonly class WorkflowHumanDecisionService
      *
      * @return array{contract: TaskContract, interaction: array{host_session: string, mode: 'autonomous'}}
      */
-    public function approveContractAndContinue(string $taskId, string $approvedBy, int $expectedRevision, string $hostSession, ?string $expectedHead = null, ?string $recordedBy = null, ?string $explanation = null, bool $delegated = false): array
+    public function approveContractAndContinue(string $taskId, string $approvedBy, int $expectedRevision, string $hostSession, ?string $expectedHead = null, ?string $recordedBy = null, ?string $explanation = null, bool $delegated = false, ?string $contractSha256 = null): array
     {
         if (!HostSessionBinding::isValidSessionId($hostSession)) {
             throw new RuntimeException('Host session identity must match [A-Za-z0-9._-]+ and be at most 128 bytes. Nothing was approved.');
@@ -169,7 +171,7 @@ final readonly class WorkflowHumanDecisionService
             HostSessionBinding::preferenceDirectory()
                 ?? throw new RuntimeException('Continuing autonomously needs a preference directory: set ' . HostSessionBinding::DIRECTORY_VARIABLE . ' (or HOME). Nothing was approved.'),
         );
-        $contract = $this->approveContract($taskId, $approvedBy, $expectedRevision, $expectedHead, $recordedBy, $explanation, $delegated);
+        $contract = $this->approveContract($taskId, $approvedBy, $expectedRevision, $expectedHead, $recordedBy, $explanation, $delegated, $contractSha256);
         try {
             $preferences->update($hostSession, 'autonomous', null);
         } catch (Throwable $exception) {

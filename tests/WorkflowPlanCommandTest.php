@@ -646,7 +646,7 @@ CARD,
             self::assertStringContainsString('Request changes:', $output);
             self::assertStringContainsString('Reject: Record a rejection and reason.', $output);
 
-            $approve = 'agent-loop workflow approve TASK-PLAN-SUBJECT-1003 --revision 1 --by <named-actor>';
+            $approve = 'agent-loop workflow approve TASK-PLAN-SUBJECT-1003 --revision 1 --by <named-actor>' . ApprovalCommandDigest::suffix($root, 'TASK-PLAN-SUBJECT-1003');
             $subjectPosition = strpos($output, 'Decision: Approve Contract TASK-PLAN-SUBJECT-1003 revision 1?');
             $nextPosition = strpos($output, "Next: a human answers. Full card: agent-loop enter TASK-PLAN-SUBJECT-1003 --details\n\nCommands:\n  Approve: " . $approve . "\n");
             self::assertIsInt($subjectPosition);
@@ -672,7 +672,7 @@ CARD,
             self::assertSame(0, $exit, $details);
             $briefPosition = strpos($details, 'Decision: Approve Contract TASK-PLAN-SUBJECT-1003 revision 2?');
             $cardPosition = strpos($details, 'Decision required: Contract approval');
-            $nextPosition = strpos($details, "Next:\n  agent-loop workflow approve TASK-PLAN-SUBJECT-1003 --revision 2 --by <named-actor>\n");
+            $nextPosition = strpos($details, "Next:\n  agent-loop workflow approve TASK-PLAN-SUBJECT-1003 --revision 2 --by <named-actor>" . ApprovalCommandDigest::suffix($root, 'TASK-PLAN-SUBJECT-1003') . "\n");
             self::assertIsInt($briefPosition);
             self::assertIsInt($cardPosition);
             self::assertIsInt($nextPosition);
@@ -711,7 +711,7 @@ CARD,
             self::assertSame('created', $decoded['action']);
             self::assertSame('Structured plan test.', $decoded['goal']);
             self::assertSame('decision_required', $decoded['next_action_kind']);
-            self::assertSame('agent-loop workflow approve ABC-JSON --revision 1 --by <named-actor>', $decoded['next_action']);
+            self::assertSame('agent-loop workflow approve ABC-JSON --revision 1 --by <named-actor>' . ApprovalCommandDigest::suffix($root, 'ABC-JSON'), $decoded['next_action']);
             self::assertSame('contract_approval', $decoded['human_decision']['type']);
             self::assertSame('human_required', $decoded['human_decision']['authority']);
             self::assertSame('Structured plan test.', $decoded['human_decision']['subject']['goal']);

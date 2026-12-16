@@ -44,10 +44,10 @@ final readonly class ContractApprovalPolicy
     {
     }
 
-    /** The agent command that records a delegated approval of `$revision`. */
-    public static function command(string $taskId, string $revision): string
+    /** The agent command that records a delegated approval of `$revision` with the content `$contractSha256`. */
+    public static function command(string $taskId, string $revision, ?string $contractSha256 = null): string
     {
-        return 'agent-loop workflow approve ' . $taskId . ' --revision ' . $revision . ' --delegated --by <actor>';
+        return ContractApprovalCommand::render($taskId, $revision, $contractSha256, true);
     }
 
     /** Why a named human approves, for `$reason` of evaluate() or NOT_DELEGATED. */
@@ -68,13 +68,12 @@ final readonly class ContractApprovalPolicy
     public static function refusal(TaskContract $contract, string $reason): string
     {
         return sprintf(
-            'DELEGATED_APPROVAL_REFUSED (%s): a named human approves Contract revision %d of %s because %s. Nothing was recorded; the human approves with agent-loop workflow approve %s --revision %d --by <named-actor>.',
+            'DELEGATED_APPROVAL_REFUSED (%s): a named human approves Contract revision %d of %s because %s. Nothing was recorded; the human approves with %s.',
             $reason,
             $contract->revision,
             $contract->taskId,
             self::explain($reason),
-            $contract->taskId,
-            $contract->revision,
+            ContractApprovalCommand::render($contract->taskId, (string) $contract->revision, $contract->contentSha256()),
         );
     }
 
