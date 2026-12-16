@@ -4,6 +4,12 @@
 
 - `git_actions.commit: permitted` in `.agent-loop/init.json` is now the project's standing permission for agents to commit finished work without asking each time. The protected `Git actions:` context line renders it as `commit permitted (init.json)`, says so and that project policy grants no other execution authority, and the Git action legend names it; `push`, `pull_request` and `merge` configured as `permitted` still read as `not prohibited by project policy`, which is not permission. A pipeline's `commit_authority` denial, approval, CI/merge gates and host and user rules stay binding, and setup defaults never grant it. First-time setup asks once, in the same question as the setup commit, how agents may commit from now on and stores the answer in `init.json`; the wizard's commit question names the three answers (#1868, decision 2).
 
+## [0.21.49] - 2026-12-16
+
+### Fixed
+
+- `quick` reports the same warning as `quick.scope_not_indexed` (owner `agent-map`); it prepared such a fast-path Contract silently before. The warning is computed before the first preparation write, so an error while computing it stops preparation before anything is written and can no longer fail a Run that is already prepared. A file the map's recorded or default excludes match is named as excluded instead of getting `map.paths` advice that the owner would refuse, and several files get plural wording (#1867).
+
 ## [0.21.48] - 2026-12-16
 
 ### Added

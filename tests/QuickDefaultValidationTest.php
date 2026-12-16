@@ -7,6 +7,13 @@ namespace voku\AgentLoop\Tests;
 use PHPUnit\Framework\TestCase;
 use RuntimeException;
 use voku\AgentLoop\Workflow\HostFrontDoorCommand;
+use voku\AgentMap\Build\PhpStanSemanticAnalyzer;
+use voku\AgentMap\Index\AgentMapBuilder;
+use voku\AgentMap\Index\AgentMapIndex;
+use voku\AgentMap\Index\AnalysisFingerprint;
+use voku\AgentMap\Index\IndexWriter;
+use voku\AgentMap\Index\SemanticScope;
+use voku\AgentMap\IO\SourceLanguage;
 
 /** #1142 item 14: `quick` without `--verify` derives a real check for non-PHP files instead of `git status --porcelain`. */
 final class QuickDefaultValidationTest extends TestCase
@@ -159,6 +166,33 @@ final class QuickDefaultValidationTest extends TestCase
         $this->commit('{"contract": {"validation": {"checks": ["composer ci"]}}}');
 
         self::assertSame(["php -l 'src/Foo.php'"], $this->quick('QUICK-PHP', 'src/Foo.php')['validation']);
+    }
+
+    public function testQuickWarnsAboutPhpScopeOutsideAPhpStanMapsRecordedScope(): void
+    {
+        // #1867: quick prepares like enter, so it reports the same warning instead of preparing silently.
+        mkdir($this->root . '/resources', 0o775, true);
+        file_put_contents($this->root . '/resources/de.php', "<?php\n\nreturn [];\n");
+        $this->commit('{}');
+        mkdir($this->root . '/.agent-loop/map', 0o775, true);
+        (new IndexWriter())->write(
+            new AgentMapIndex(
+                schemaVersion: '2.0',
+                root: $this->root,
+                backend: AgentMapBuilder::forLanguages([SourceLanguage::PHP], new PhpStanSemanticAnalyzer())->backend(),
+                files: [],
+                fingerprint: new AnalysisFingerprint('2.2.0', 'sha256:config', 'sha256:lock', 'sha256:current', semanticScope: new SemanticScope(['src'], [], [])),
+            ),
+            $this->root . '/.agent-loop/map/php-symbols.json',
+        );
+
+        $result = $this->quick('QUICK-UNINDEXED', 'resources/de.php');
+
+        $warnings = is_array($result['warnings'] ?? null) ? $result['warnings'] : [];
+        $warning = array_values(array_filter($warnings, static fn (mixed $entry): bool => is_array($entry) && ($entry['code'] ?? null) === 'quick.scope_not_indexed'))[0] ?? [];
+        self::assertSame('agent-map', $warning['owner'] ?? null);
+        self::assertStringContainsString('is not indexed: resources/de.php.', (string) ($warning['message'] ?? ''));
+        self::assertStringContainsString('add its directory to map.paths', (string) ($warning['message'] ?? ''));
     }
 
     public function testExplicitVerifyStillWins(): void

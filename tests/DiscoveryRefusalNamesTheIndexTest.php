@@ -95,10 +95,32 @@ final class DiscoveryRefusalNamesTheIndexTest extends TestCase
         self::assertSame(
             'Contract scope outside the agent-map scope (src) is not indexed: resources/i18n/de.php. Governed preparation'
             . ' continues without map facts for it; to index it, add its directory to map.paths in .agent-loop/init.json'
-            . ' and rebuild the map (index: ' . $this->governedIndex() . ').',
+            . ' and rebuild the map. Index: ' . $this->governedIndex() . '.',
             $preparer->unindexedScopeWarning($contract, $readiness),
         );
         self::assertNull($preparer->unindexedScopeWarning($this->contract(), $readiness), 'Indexed scope warns about nothing.');
+    }
+
+    public function testTheWarningNamesExcludedScopeAndUsesThePluralForSeveralFiles(): void
+    {
+        foreach (['resources/en.php', 'resources/de.php', 'src/Generated/Proxy.php'] as $file) {
+            if (!is_dir(dirname($this->root . '/' . $file))) {
+                mkdir(dirname($this->root . '/' . $file), 0o775, true);
+            }
+            file_put_contents($this->root . '/' . $file, "<?php\n\nreturn [];\n");
+        }
+        $this->writeGovernedIndex('sha256:' . hash_file('sha256', $this->root . '/src/Greeter.php'), semanticScope: ['src'], backend: self::phpStanBackend(), excludes: ['~/Generated/~']);
+        $contract = $this->contract(['src/Greeter.php', 'resources/en.php', 'resources/de.php', 'src/Generated/Proxy.php']);
+        $preparer = new WorkflowRunPreparer($this->root);
+
+        self::assertSame(
+            'Contract scope outside the agent-map scope (src) is not indexed: resources/en.php, resources/de.php. Governed'
+            . ' preparation continues without map facts for them; to index them, add their directories to map.paths in'
+            . ' .agent-loop/init.json and rebuild the map. Contract scope that the agent-map excludes is not indexed:'
+            . ' src/Generated/Proxy.php. Governed preparation continues without map facts for it; the map does not index'
+            . ' excluded paths. Index: ' . $this->governedIndex() . '.',
+            $preparer->unindexedScopeWarning($contract, $preparer->discoveryReadiness($contract)),
+        );
     }
 
     public function testAStructuralMapStillRequiresPhpScopeOutsideItsRecordedScope(): void
@@ -170,8 +192,11 @@ final class DiscoveryRefusalNamesTheIndexTest extends TestCase
         return AgentMapBuilder::forLanguages([SourceLanguage::PHP], new PhpStanSemanticAnalyzer())->backend();
     }
 
-    /** @param list<string>|null $semanticScope the recorded scope; null writes no fingerprint */
-    private function writeGovernedIndex(string $sha256, bool $indexTheFile = true, ?array $semanticScope = null, string $backend = 'simple-php-code-parser+structural-only'): string
+    /**
+     * @param list<string>|null $semanticScope the recorded scope; null writes no fingerprint
+     * @param list<string> $excludes the recorded excludes, written only with a recorded scope
+     */
+    private function writeGovernedIndex(string $sha256, bool $indexTheFile = true, ?array $semanticScope = null, string $backend = 'simple-php-code-parser+structural-only', array $excludes = []): string
     {
         $path = $this->governedIndex();
         $directory = dirname($path);
@@ -192,7 +217,7 @@ final class DiscoveryRefusalNamesTheIndexTest extends TestCase
             ]] : [],
             'relations' => [],
             'diagnostics' => [],
-            ...($semanticScope === null ? [] : ['fingerprint' => ['semantic_scope' => ['paths' => $semanticScope, 'excludes' => [], 'scan_directories' => []]]]),
+            ...($semanticScope === null ? [] : ['fingerprint' => ['semantic_scope' => ['paths' => $semanticScope, 'excludes' => $excludes, 'scan_directories' => []]]]),
         ], JSON_THROW_ON_ERROR));
 
         return $path;
