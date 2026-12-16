@@ -28,7 +28,8 @@ use voku\AgentLoop\Run\RunPolicyEvaluation;
  *     outcome: string|null,
  *     on_accepted_candidate: bool,
  *     summary: string|null,
- *     observations: list<array{attempt: int, text: string}>
+ *     observations: list<array{attempt: int, text: string}>,
+ *     findings?: list<array{attempt: int, outcome: string, finding: array{id: string, severity: string, message: string, evidence: list<string>}}>
  * }
  * @phpstan-type Acknowledgement 'agent_work'|'human_decision_pending'|'next_step_first'|'recorded'|'not_recorded'
  * @phpstan-type ValidationCounts array{declared: int, run: int, passed: int, reused: int, failed: list<string>, not_run: list<string>}
@@ -154,6 +155,7 @@ final readonly class ReviewResultSummary
 
         $latest = [];
         $observations = [];
+        $findings = [];
         foreach ($state->history as $accepted) {
             $result = $accepted->result;
             $latest[$result->stageId] = $result;
@@ -161,6 +163,10 @@ final readonly class ReviewResultSummary
                 foreach ($result->observations as $observation) {
                     $observations[$result->stageId][] = ['attempt' => $result->attempt, 'text' => $observation];
                 }
+            }
+            // Typed findings of every accepted review result, blocking ones of a changes_required attempt included.
+            foreach ($result->findings as $finding) {
+                $findings[$result->stageId][] = ['attempt' => $result->attempt, 'outcome' => $result->outcome->value, 'finding' => $finding->toArray()];
             }
         }
 
@@ -174,6 +180,7 @@ final readonly class ReviewResultSummary
                 'on_accepted_candidate' => $result !== null && $result->candidateRevision === $state->candidateRevision,
                 'summary' => $result?->summary,
                 'observations' => $observations[$stageId] ?? [],
+                'findings' => $findings[$stageId] ?? [],
             ];
         }
 
@@ -296,6 +303,13 @@ final readonly class ReviewResultSummary
             }
             if (count($stage['observations']) > self::OBSERVATIONS) {
                 $this->text($lines, '  ' . sprintf($this->t('… (+%d more observations; the full report lists them)'), count($stage['observations']) - self::OBSERVATIONS));
+            }
+            // All typed findings: each accepted result holds at most StageResult::MAX_FINDINGS.
+            foreach ($stage['findings'] ?? [] as $entry) {
+                $finding = $entry['finding'];
+                $earlier = $entry['attempt'] === $stage['attempt'] ? '' : sprintf($this->t('(attempt %d)'), $entry['attempt']) . ' ';
+                $this->text($lines, '  - ' . $earlier . self::clean('[' . $finding['id'] . '] ' . $finding['severity'] . ' ' . $finding['message']
+                    . ($finding['evidence'] === [] ? '' : ' (' . implode(', ', $finding['evidence']) . ')')), self::OBSERVATION_ROWS);
             }
         }
 

@@ -6,8 +6,10 @@ namespace voku\AgentLoop\Execution;
 
 use DateTimeImmutable;
 use DateTimeInterface;
+use InvalidArgumentException;
 use JsonException;
 use RuntimeException;
+use voku\AgentRecallCompiler\Review\BlindSpotFinding;
 use voku\AgentLoop\ProjectLayout;
 use voku\AgentLoop\GitWorkTree;
 use voku\AgentLoop\Run\CanonicalJson;
@@ -1361,7 +1363,31 @@ final readonly class ExecutionStateStore
                 : null,
             ExecutionArtifactValue::stringList($data['consistency_references'] ?? [], $path . '#consistency_references'),
             ExecutionArtifactValue::stringList($data['observations'] ?? [], $path . '#observations'),
+            $this->findings($data['findings'] ?? [], $path . '#findings'),
         );
+    }
+
+    /**
+     * Records written before typed findings existed carry none; a present but
+     * malformed list fails closed like any other corrupt state.
+     *
+     * @return list<BlindSpotFinding>
+     */
+    private function findings(mixed $value, string $path): array
+    {
+        if (!is_array($value) || !array_is_list($value)) {
+            throw new RuntimeException('Stage result findings must be a list in ' . $path . '.');
+        }
+        $findings = [];
+        foreach ($value as $index => $finding) {
+            try {
+                $findings[] = StageResult::findingFromArray($finding);
+            } catch (InvalidArgumentException $exception) {
+                throw new RuntimeException('Invalid stage result finding ' . $index . ' in ' . $path . ': ' . $exception->getMessage(), 0, $exception);
+            }
+        }
+
+        return $findings;
     }
 
     private function decodeHandoff(mixed $value, string $path): HandoffEnvelope

@@ -86,6 +86,7 @@ final class ReviewResultSummaryTest extends TestCase
                 'summary' => 'Second pass: LIMIT is 20.',
                 // The second review ran in a fresh context: its silence does not clear the first one's observation.
                 'observations' => [['attempt' => 1, 'text' => self::OBSERVATION]],
+                'findings' => [],
             ],
             [
                 'stage_id' => 'blindspot-review',
@@ -94,6 +95,7 @@ final class ReviewResultSummaryTest extends TestCase
                 'on_accepted_candidate' => false,
                 'summary' => 'LIMIT must be 20.',
                 'observations' => [],
+                'findings' => [],
             ],
         ], $summary->reviewStages('RVW-1'));
     }
@@ -232,6 +234,28 @@ final class ReviewResultSummaryTest extends TestCase
         foreach ($lines as $line) {
             self::assertLessThanOrEqual(ReviewResultSummary::WIDTH, mb_strwidth($line), $line);
         }
+    }
+
+    public function testTheTextBlockListsTypedFindingsWithTheirAttempt(): void
+    {
+        $summary = new ReviewResultSummary($this->root, MessageCatalog::forLanguage('en'));
+        $report = [
+            'review' => ['status' => 'unacknowledged', 'report_status' => 'pass', 'acknowledged_by' => null],
+            'scope' => ['outside_approved_scope' => []],
+            'validation' => [],
+        ];
+        $stages = [[
+            'stage_id' => 'blindspot-review', 'attempt' => 2, 'outcome' => 'pass', 'on_accepted_candidate' => true, 'summary' => 'Fixed.', 'observations' => [],
+            'findings' => [
+                ['attempt' => 1, 'outcome' => 'changes_required', 'finding' => ['id' => 'B1', 'severity' => 'FAIL', 'message' => 'LIMIT must be 20.', 'evidence' => ['src/Foo.php:3']]],
+                ['attempt' => 2, 'outcome' => 'pass', 'finding' => ['id' => 'B2', 'severity' => 'INFO', 'message' => 'Name the constant.', 'evidence' => []]],
+            ],
+        ]];
+        $projected = $summary->project($report, new HumanReviewDiff(true, str_repeat('c', 40), ['src/Foo.php'], [], ''), $stages, ReviewResultSummary::ROUTED_HUMAN_DECISION);
+        $text = implode("\n", $summary->lines('RVW-1', $projected));
+
+        self::assertStringContainsString("  - (attempt 1) [B1] FAIL LIMIT must be 20. (src/Foo.php:3)\n", $text);
+        self::assertStringContainsString("  - [B2] INFO Name the constant.\n", $text);
     }
 
     public function testStageTextCanNeitherWidenARowNorEscapeItsRowLimit(): void

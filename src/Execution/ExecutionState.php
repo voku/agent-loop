@@ -39,7 +39,9 @@ final readonly class ExecutionState
     /**
      * Observations of every accepted passing review result. Review stages run in
      * fresh contexts that never see earlier observations, so a later pass
-     * without observations is no evidence that earlier ones were resolved.
+     * without observations is no evidence that earlier ones were resolved. A
+     * passing review's typed findings are non-blocking too and count here, one
+     * line each (StageResult::findingLine()), so the Learning gate covers them.
      *
      * @return list<non-empty-string>
      */
@@ -50,6 +52,9 @@ final readonly class ExecutionState
             if ($accepted->result->outcome === StageOutcome::PASS) {
                 foreach ($accepted->result->observations as $observation) {
                     $observations[] = $observation;
+                }
+                foreach ($accepted->result->findings as $finding) {
+                    $observations[] = StageResult::findingLine($finding);
                 }
             }
         }

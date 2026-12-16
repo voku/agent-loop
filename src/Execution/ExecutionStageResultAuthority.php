@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace voku\AgentLoop\Execution;
 
 use RuntimeException;
+use voku\AgentRecallCompiler\Review\ReviewSeverity;
 use voku\AgentLoop\Workflow\TaskContractStore;
 
 final readonly class ExecutionStageResultAuthority
@@ -269,15 +270,34 @@ final readonly class ExecutionStageResultAuthority
      */
     private function assertObservations(ExecutionPlan $plan, ExecutionStage $stage, StageResult $result): void
     {
-        if ($result->observations === []) {
+        if ($result->observations === [] && $result->findings === []) {
             return;
         }
         $capabilities = $stage->roleId === null ? [] : $plan->role($stage->roleId)->requiredCapabilities;
-        if (!in_array('review', $capabilities, true) && !in_array('architecture-review', $capabilities, true)) {
-            throw new StageResultRejected('EVIDENCE_MISMATCH: only review stages may record observations.');
+        $reviewStage = in_array('review', $capabilities, true) || in_array('architecture-review', $capabilities, true);
+        if ($result->observations !== []) {
+            if (!$reviewStage) {
+                throw new StageResultRejected('EVIDENCE_MISMATCH: only review stages may record observations.');
+            }
+            if ($result->outcome !== StageOutcome::PASS) {
+                throw new StageResultRejected('EVIDENCE_MISMATCH: observations record non-blocking findings of a passing review; a blocking finding is changes_required.');
+            }
         }
-        if ($result->outcome !== StageOutcome::PASS) {
-            throw new StageResultRejected('EVIDENCE_MISMATCH: observations record non-blocking findings of a passing review; a blocking finding is changes_required.');
+        if ($result->findings === []) {
+            return;
+        }
+        if (!$reviewStage) {
+            throw new StageResultRejected('EVIDENCE_MISMATCH: only review stages may record review findings.');
+        }
+        if ($result->outcome !== StageOutcome::PASS && $result->outcome !== StageOutcome::CHANGES_REQUIRED) {
+            throw new StageResultRejected('EVIDENCE_MISMATCH: review findings belong to a pass or changes_required review result.');
+        }
+        if ($result->outcome === StageOutcome::PASS) {
+            foreach ($result->findings as $finding) {
+                if ($finding->severity === ReviewSeverity::FAIL) {
+                    throw new StageResultRejected('EVIDENCE_MISMATCH: review finding ' . $finding->id . ' is FAIL, a blocking finding; submit changes_required, or use INFO or WARN for a non-blocking one.');
+                }
+            }
         }
     }
 

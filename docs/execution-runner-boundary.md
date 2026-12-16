@@ -457,6 +457,16 @@ subagent files are not evidence that this runtime separation happened.
 `agent-loop` validates the result against current owner state before any
 transition is accepted. An exit code or model statement is not a passed gate.
 
+A review stage may also return typed `findings` in Recall's `BlindSpotFinding`
+shape: `{"id","severity":"INFO|WARN|FAIL","message","evidence":["<path>:<line>"]}`,
+as `pipeline submit --finding '<json>'` or the completion marker's `findings`
+list. `StageResult` refuses a malformed finding (unknown keys, unknown severity,
+duplicate id, unbounded text); the owner authority refuses one on a non-review
+stage, on an outcome other than `pass` or `changes_required`, and a `FAIL`
+finding on `pass`. A pass's findings are non-blocking and count as review
+observations for the Learning gate. Plain `observations` strings stay accepted
+unchanged, and state written before typed findings existed reads as having none.
+
 The `submission_id` is the idempotency key across the critical restart window:
 if `agent-loop` accepted a result but the external runner crashed before updating
 its own runtime record, submitting the exact same result again returns the

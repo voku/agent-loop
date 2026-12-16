@@ -1,5 +1,9 @@
 ## [Unreleased]
 
+### Added
+
+- Review stages can submit typed findings in Recall's `BlindSpotFinding` shape (`id`, `severity` INFO/WARN/FAIL, `message`, `evidence`) with `pipeline submit --finding '<json>'` or the completion marker's `findings` list. Malformed findings, findings on non-review stages or other outcomes, and a `FAIL` finding on `pass` are refused at the CLI and by the owner authority. They are stored with the stage result, shown in the review summary and, after `changes_required`, passed to the repair stage with the review summary (bounded, with an omitted count); a pass's findings count as review observations for the Learning gate. Plain `--observation` text is unchanged (#1844).
+
 ## [0.21.46] - 2026-12-16
 
 ### Added
