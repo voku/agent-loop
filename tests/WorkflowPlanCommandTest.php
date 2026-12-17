@@ -644,11 +644,11 @@ CARD,
             self::assertStringContainsString('vendor/bin/phpunit tests/ConsumerRequestTest.php', $output);
             self::assertStringContainsString('What approval authorizes:', $output);
             self::assertStringContainsString('Request changes:', $output);
-            self::assertStringContainsString('Reject: Record a rejection and reason.', $output);
+            self::assertStringContainsString('Reject: agent-loop workflow reject TASK-PLAN-SUBJECT-1003', $output);
 
             $approve = 'agent-loop workflow approve TASK-PLAN-SUBJECT-1003 --revision 1 --by <named-actor>' . ApprovalCommandDigest::suffix($root, 'TASK-PLAN-SUBJECT-1003');
             $subjectPosition = strpos($output, 'Decision: Approve Contract TASK-PLAN-SUBJECT-1003 revision 1?');
-            $nextPosition = strpos($output, "Next: a human answers. Full card: agent-loop enter TASK-PLAN-SUBJECT-1003 --details\n\nCommands:\n  Approve: " . $approve . "\n");
+            $nextPosition = strpos($output, "Full card: agent-loop enter TASK-PLAN-SUBJECT-1003 --details\n\nCommands:\n  Approve: " . $approve . "\n");
             self::assertIsInt($subjectPosition);
             self::assertIsInt($nextPosition);
             self::assertLessThan($nextPosition, $subjectPosition, 'The developer must see the decision before its approval command.');

@@ -7,6 +7,11 @@
 ### Changed
 
 - The generated router text recommends `init host-status --agent=<host> --format=json`. Without `--agent`, several coding hosts on `PATH` led to a `decision_required` that the agent can answer itself. Re-run `setup install-assets` or `init sync-instructions` to refresh the router block (#1918).
+- The decision brief no longer reads as one block of text (#1868):
+  - `brief.lines` separates its sections with a blank line: the decision, the scope, what is proposed, the facts, the choices.
+  - A Contract approval leaves out what every approval says alike: `Blocked:`, the standing note on what agent-loop does not know, and each choice's effect. It names its choices on one line, and its last line is `Full card: agent-loop enter <task-id> --details`. The full card is unchanged.
+  - `brief.markdown` is GitHub-flavored Markdown with bold labels, lists, code spans for paths and commands, and the proof as a table. Every other character is escaped. `brief.render` names the format and the constructs it uses.
+  - New `brief.blocks` carries the same entries as typed sections (`field`, `text`, `proof`) for a host that renders its own layout.
 
 ## [0.21.57] - 2026-12-17
 

@@ -324,8 +324,8 @@ return [
     'The developer interview record could not be read: %s' => 'Der Eintrag des Entwickler-Interviews konnte nicht gelesen werden: %s',
     'Warning: ' => 'Warnung: ',
     'Proof: validation %s · review %s' => 'Nachweis: Validierung %s · Review %s',
-    'agent-loop has no record of what triggered this plan, why the change is wanted, or the current behavior; the goal and the behavior anchors are what the Contract claims.' => 'agent-loop hat nicht festgehalten, was diesen Plan ausgelöst hat, warum die Änderung gewünscht ist und wie das aktuelle Verhalten ist; Ziel und Verhaltensanker sind Angaben des Contracts.',
     'Next: a human answers. Full card: ' => 'Nächster Schritt: Ein Mensch antwortet. Ganze Karte: ',
+    'Full card: ' => 'Ganze Karte: ',
 
     // Decision explanation pages (ExplanationWording)
     'Decision explanation' => 'Entscheidungserklärung',

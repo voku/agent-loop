@@ -34,10 +34,11 @@ final class ContractApprovalPolicyTest extends TestCase
      * updates these on purpose: `enter` changed when the Git actions legend began naming a permitted commit as standing
      * commit permission (#1868). `plan`, `plan_text`, `enter`, `approve` and `approval_reference` changed when the
      * approval command gained `--contract-sha256` and the approval its `content_binding`; `contract` did not change.
+     * `plan` and `plan_text` changed when the decision brief gained sections, real Markdown and `blocks` (#1868).
      */
     private const array GOLDEN = [
-        'plan' => '4ece80964c311b37d4b944365158e8191ee2344c6686a6ab5a5cf55605b167e2',
-        'plan_text' => '378ba8da9bccc57d83d15fb669cc67c6ab1a57f9a163b49b9db9707c553ec0d9',
+        'plan' => 'f3c245e424b8179ec8a522ddc171ada783db973d9c16a7ad4e447e122c028c5e',
+        'plan_text' => '5fce833b9aeb4e65c1f821b00b3b0eff9f7ab61f6579ec1ef40c5a299ad4385f',
         'enter' => 'c5ba67d43cceac1865338fe408fdda65e27c644f6930b984389b3943b3c6dcdc',
         'approve' => 'afbb4e7dfa63929aa9d635afb699085729298a907f1fc7041cd47ca5f360abd1',
         'contract' => 'd513355927a626b384811eda698d78bf0f67f5f838141cb5e39e371358923d3d',
