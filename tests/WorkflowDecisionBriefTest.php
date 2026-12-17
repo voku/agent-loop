@@ -270,14 +270,25 @@ final class WorkflowDecisionBriefTest extends TestCase
                 self::assertStringContainsString($entry, $joined);
             }
             // An approval names its choices; their effects are the same on every approval and stay in the full card.
+            // Only "Approve and continue autonomously" names the committed approval policy: the brief states it.
             self::assertStringContainsString(': ' . implode(' · ', array_column($card['choices'], 'label')) . "\n", $joined);
             foreach ($card['choices'] as $choice) {
+                if ($choice['id'] === 'approve_and_continue') {
+                    self::assertStringContainsString("\n" . $choice['label'] . ': ' . $choice['effect'] . "\n", $joined);
+
+                    continue;
+                }
                 self::assertStringNotContainsString($choice['effect'], $joined);
                 if ($choice['command'] !== null) {
                     self::assertStringNotContainsString($choice['command'], $joined, 'the brief carries no command');
                 }
             }
         }
+        // The session that chose German can be told to continue; the first enter had no session to tell.
+        self::assertNotContains('approve_and_continue', array_column($english['card']['choices'], 'id'));
+        self::assertContains('approve_and_continue', array_column($german['card']['choices'], 'id'));
+        self::assertStringContainsString('**Freigeben und selbstständig weiterarbeiten:** Freigeben, dann ohne weitere Rückfragen', $german['brief']['markdown']);
+        self::assertContains('Freigeben und selbstständig weiterarbeiten', array_column(array_merge(...$german['brief']['blocks']), 'label'));
 
         self::assertSame(self::rows(<<<'TEXT'
             Decision: Approve Contract DEMO-1 revision 2?
@@ -394,6 +405,11 @@ final class WorkflowDecisionBriefTest extends TestCase
 
             Auswahl: Freigeben · Freigeben und selbstständig weiterarbeiten · Änderungen anfordern ·
               Pausieren · Ablehnen · Aufgeben
+            Freigeben und selbstständig weiterarbeiten: Freigeben, dann ohne weitere Rückfragen durch
+              Umsetzung, Review, Prüfung und Reparatur im Umfang. Interview, Attention,
+              Reparaturfreigabe, akzeptiertes Risiko und Umfangsänderungen fragen weiterhin dich.
+              Spätere Contracts brauchen weiterhin eine menschliche Freigabe (eingecheckte Richtlinie:
+              human).
             Ganze Karte: agent-loop enter DEMO-1 --details
             TEXT), $german['brief']['lines']);
     }

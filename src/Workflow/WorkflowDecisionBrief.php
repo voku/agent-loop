@@ -14,7 +14,8 @@ use voku\AgentLoop\Presentation\MessageCatalog;
  *
  * Nothing an answer authorizes is left out. Only identifiers (digests, commits, record paths), default policy,
  * exact repeats and what every Contract approval states alike (that it blocks all work, the standing Unknown entries,
- * each choice's effect) stay in the card alone; WorkflowDecisionBriefCoverageTest classifies every card field. Two values
+ * each choice's effect but that of "Approve and continue autonomously", which names the committed approval policy)
+ * stay in the card alone; WorkflowDecisionBriefCoverageTest classifies every card field. Two values
  * are cut, each marked where it stops: the goal of a decision that is not a Contract approval, and the message a
  * stage wrote, unless that message is the clarification the human is asked to answer. Presentation only: the brief
  * records nothing and grants nothing.
@@ -148,8 +149,15 @@ final readonly class WorkflowDecisionBrief
         $taskId = $card->subject['task_id'] ?? null;
         $details = 'agent-loop enter ' . (is_string($taskId) ? self::clean($taskId) : '<task-id>') . ' --details';
         if ($approval) {
-            // Every approval offers the same choices with the same effects; the full card states each effect.
+            // Every approval offers its choices with the same effects; the full card states each effect.
             $this->entry($sections[4], $this->t('Choices:'), [implode(' · ', array_column($card->choices, 'label'))]);
+            foreach ($card->choices as $choice) {
+                // The one effect that is not the same on every approval: it names the committed approval policy,
+                // which decides whether later Contracts still come to a human.
+                if ($choice['id'] === 'approve_and_continue') {
+                    $this->entry($sections[4], $choice['label'], [$choice['effect']]);
+                }
+            }
             $this->entry($sections[4], $this->t('Full card: '), [$details], true);
         } else {
             $choices = array_map(static fn (array $choice): string => self::clean($choice['label'] . ': ' . $choice['effect']), $card->choices);

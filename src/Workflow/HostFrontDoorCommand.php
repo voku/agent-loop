@@ -492,7 +492,7 @@ final readonly class HostFrontDoorCommand
             if ($learningPrecedents !== null) {
                 echo (new WorkflowLearningPrecedentProjector($this->rootPath))->renderText($learningPrecedents);
             }
-            // The brief ends with its own Next line and the commands follow it: the action is not printed twice.
+            // The brief ends with how to answer and each choice's command: the action is not printed twice.
             if (!$short || !$briefShown) {
                 echo ($policy->nextActionKind === RunPolicyEvaluation::KIND_HOST_WORK ? $catalog->text('Next (your change): ') : $catalog->text('Next: '))
                     . $policy->nextAction . "\n";
@@ -1329,7 +1329,7 @@ final readonly class HostFrontDoorCommand
             } elseif ($boardRepair !== null) {
                 echo $catalog->text('Next: ') . $boardRepair . "\n";
             } elseif (!$short || !$briefShown) {
-                // The brief ends with its own Next line and the commands follow it: the action is not printed twice.
+                // The brief ends with how to answer and each choice's command: the action is not printed twice.
                 echo ($policy->nextActionKind === RunPolicyEvaluation::KIND_HOST_WORK ? $catalog->text('Next (your change): ') : $catalog->text('Next: '))
                     . $policy->nextAction . "\n";
             }
