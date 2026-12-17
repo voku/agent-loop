@@ -1,6 +1,6 @@
 FROM public.ecr.aws/docker/library/composer:2.11.4@sha256:872f2298b722b665f5f3e6d8589d77fdc37f509da946e6835e59d08b86d0f9d6 AS composer
 
-FROM public.ecr.aws/docker/library/php:8.6.0-cli-trixie@sha256:9bc69093cdff73d2dcf12bc34f4c308b8496a27dc3e6a4d0c332877289c6bf13
+FROM public.ecr.aws/docker/library/php:8.6.1-cli-trixie@sha256:f147b01a2bd734fd4e08e17dc2d94af736910522e9e6f7a7e36b404bbfc8859a
 
 RUN apt-get update \
     && apt-get install --no-install-recommends --yes \
