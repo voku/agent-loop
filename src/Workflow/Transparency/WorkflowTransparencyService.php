@@ -6,6 +6,7 @@ namespace voku\AgentLoop\Workflow\Transparency;
 
 use Throwable;
 use voku\AgentLearning\RunLearningDecisionStore;
+use voku\AgentLoop\ProjectLayout;
 use voku\AgentLoop\Run\GovernedRunStore;
 use voku\AgentLoop\Workflow\TaskContractStore;
 use voku\AgentLoop\Workflow\WorkflowContextCommand;
@@ -30,12 +31,18 @@ final readonly class WorkflowTransparencyService
         $contract = (new TaskContractStore($this->rootPath))->find($taskId);
         $scope = ApprovedScope::fromContract($contract);
         $observation = (new RepositoryObservationCollector($this->rootPath))->collect($contract);
+        $layout = new ProjectLayout($this->rootPath);
 
         return new TaskTransparencyProjection(
             taskId: $taskId,
             contract: $contract === null ? ContractBoundary::missing() : ContractBoundary::fromContract($contract),
             observation: $observation,
-            scopeCoverage: ScopeCoverage::fromObservation($observation, $scope),
+            scopeCoverage: ScopeCoverage::fromObservation(
+                $observation,
+                $scope,
+                $contract === null ? [] : $contract->scope,
+                $layout->display($layout->stateRoot()),
+            ),
             implementation: ImplementationIdentity::capture($this->rootPath, $contract),
             context: (new WorkflowContextCommand($this->rootPath))->coverage($taskId),
             review: (new WorkflowReviewReportReader($this->rootPath))->detail($taskId),
