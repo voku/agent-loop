@@ -1,5 +1,9 @@
 ## [Unreleased]
 
+### Changed
+
+- allow "voku/portable-utf8" `^7.0` next to `^6.x` (7.0 requires "voku/portable-ascii" `^3.0`); the tests pass with both
+
 ## [0.21.56] - 2026-12-17
 
 ### Added
