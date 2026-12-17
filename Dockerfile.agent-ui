@@ -1,4 +1,4 @@
-FROM public.ecr.aws/docker/library/composer:2.11.4@sha256:872f2298b722b665f5f3e6d8589d77fdc37f509da946e6835e59d08b86d0f9d6 AS composer
+FROM public.ecr.aws/docker/library/composer:2.11.4@sha256:d301f89c4b4af25be5c735b80cac42e3caaa06c638006b10fa81ab39c4d92646 AS composer
 
 FROM public.ecr.aws/docker/library/php:8.6.1-cli-trixie@sha256:f147b01a2bd734fd4e08e17dc2d94af736910522e9e6f7a7e36b404bbfc8859a
 
