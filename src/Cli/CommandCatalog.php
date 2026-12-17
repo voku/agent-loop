@@ -232,7 +232,8 @@ final class CommandCatalog
         $out .= "  agent-loop enter <task-id> [--details] [options]\n";
         $out .= "  agent-loop finish <task-id> [--details] [options]\n";
         $out .= "  agent-loop edit CLASS::METHOD [options] -- INSTRUCTION\n";
-        $out .= "  agent-loop <namespace> <command> [options]\n\n";
+        $out .= "  agent-loop <namespace> <command> [options]\n";
+        $out .= "  agent-loop --version\n\n";
         $out .= "Namespaces:\n";
 
         foreach (self::all() as $descriptor) {

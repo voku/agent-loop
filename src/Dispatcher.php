@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace voku\AgentLoop;
 
+use Composer\InstalledVersions;
 use voku\AgentKanban\Cli\CliApplication;
 use voku\AgentLearning\Cli as LearningCli;
 use voku\AgentLearning\FindingExporter;
@@ -53,6 +54,12 @@ final class Dispatcher
 
         $scriptName = $argv[0] ?? 'agent-loop';
         $rawNamespace = $argv[1] ?? 'help';
+        if ($rawNamespace === '--version') {
+            echo 'agent-loop ' . (InstalledVersions::getPrettyVersion('voku/agent-loop') ?? 'unknown') . "\n";
+
+            return 0;
+        }
+
         $rest = array_slice($argv, 2);
         $namespace = match ($rawNamespace) {
             '--help', '-h', '' => 'help',

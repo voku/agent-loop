@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace voku\AgentLoop\Tests;
 
+use Composer\InstalledVersions;
 use PHPUnit\Framework\TestCase;
 use RecursiveDirectoryIterator;
 use RecursiveIteratorIterator;
@@ -41,6 +42,16 @@ final class DispatcherTest extends TestCase
     public function testNoArgumentsShowsHelp(): void
     {
         $this->assertRun(['agent-loop'], 0, ['agent-loop - unified CLI']);
+    }
+
+    public function testVersionPrintsTheInstalledPackageVersion(): void
+    {
+        $version = InstalledVersions::getPrettyVersion('voku/agent-loop');
+        self::assertIsString($version);
+
+        $this->expectOutputString('agent-loop ' . $version . "\n");
+
+        self::assertSame(0, (new Dispatcher('.'))->run(['agent-loop', '--version']));
     }
 
     public function testUnknownNamespaceFails(): void
