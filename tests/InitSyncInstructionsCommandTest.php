@@ -210,6 +210,8 @@ final class InitSyncInstructionsCommandTest extends TestCase
         self::assertStringContainsString('`vendor/bin/agent-loop enter <task-id>', $consumerRouter);
         self::assertStringContainsString('`vendor/bin/agent-loop finish <task-id>', $consumerRouter);
         self::assertStringNotContainsString('{{agent_loop_cli}}', $consumerRouter);
+        // Without --agent, several coding hosts on PATH end in a decision the reading agent can answer itself.
+        self::assertStringContainsString('`vendor/bin/agent-loop init host-status --agent=<host> --format=json`', $consumerRouter);
 
         file_put_contents(
             $this->root . '/composer.json',

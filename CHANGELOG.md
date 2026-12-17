@@ -1,5 +1,13 @@
 ## [Unreleased]
 
+### Added
+
+- `agent-loop --version` prints the installed package version and exits 0 (#1917).
+
+### Changed
+
+- The generated router text recommends `init host-status --agent=<host> --format=json`. Without `--agent`, several coding hosts on `PATH` led to a `decision_required` that the agent can answer itself. Re-run `setup install-assets` or `init sync-instructions` to refresh the router block (#1918).
+
 ### Changed
 
 - allow "voku/portable-utf8" `^7.0` next to `^6.x` (7.0 requires "voku/portable-ascii" `^3.0`); the tests pass with both
