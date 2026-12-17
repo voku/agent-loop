@@ -600,7 +600,8 @@
                     "type": "tidelift"
                 }
             ],
-            "time": "2026-09-29T06:25:14+00:00"
+            "time": "2026-09-29T06:25:14+00:00",
+            "published-time": "2026-09-30T10:23:39+00:00"
         },
         {
             "name": "symfony/polyfill-intl-grapheme",
@@ -682,7 +683,8 @@
                     "type": "tidelift"
                 }
             ],
-            "time": "2026-09-25T15:46:47+00:00"
+            "time": "2026-09-25T15:46:47+00:00",
+            "published-time": "2026-09-30T10:23:37+00:00"
         },
         {
             "name": "symfony/polyfill-intl-normalizer",
@@ -767,7 +769,8 @@
                     "type": "tidelift"
                 }
             ],
-            "time": "2026-09-23T22:02:09+00:00"
+            "time": "2026-09-23T22:02:09+00:00",
+            "published-time": "2026-09-30T10:23:47+00:00"
         },
         {
             "name": "symfony/polyfill-mbstring",
@@ -852,7 +855,8 @@
                     "type": "tidelift"
                 }
             ],
-            "time": "2026-10-28T09:35:49+00:00"
+            "time": "2026-10-28T09:35:49+00:00",
+            "published-time": "2026-10-28T10:07:45+00:00"
         },
         {
             "name": "symfony/polyfill-php72",
@@ -917,7 +921,8 @@
                     "type": "tidelift"
                 }
             ],
-            "time": "2024-09-09T11:45:10+00:00"
+            "time": "2024-09-09T11:45:10+00:00",
+            "published-time": "2024-09-09T12:24:36+00:00"
         },
         {
             "name": "voku/agent-edit",
@@ -1509,6 +1514,7 @@
                 }
             ],
             "time": "2026-12-17T09:32:34+00:00"
+            "published-time": "2026-12-17T09:47:41+00:00"
         },
         {
             "name": "voku/portable-ascii-mapping-data",
@@ -1555,6 +1561,7 @@
                 "source": "https://github.com/voku/portable-ascii-mapping-data"
             },
             "time": "2026-12-10T22:03:53+00:00"
+            "published-time": "2026-12-10T22:04:23+00:00"
         },
         {
             "name": "voku/portable-utf8",
@@ -1655,6 +1662,7 @@
                 }
             ],
             "time": "2026-12-17T11:14:41+00:00"
+            "published-time": "2026-12-17T11:17:28+00:00"
         },
         {
             "name": "voku/portable-utf8-emoji-data",
@@ -1709,6 +1717,7 @@
                 "source": "https://github.com/voku/portable-utf8-emoji-data"
             },
             "time": "2026-12-11T00:58:26+00:00"
+            "published-time": "2026-12-11T01:08:07+00:00"
         },
         {
             "name": "voku/simple-cache",
