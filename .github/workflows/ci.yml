@@ -580,3 +580,25 @@ jobs:
           name: slop-scan-${{ env.CI_EXACT_HEAD }}
           if-no-files-found: warn
           path: build-slop-report.json
+
+  boundary:
+    name: Stable dependency boundary
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - name: No dev-only or path dependencies in require
+        run: |
+          bad=$(jq -r '[(.require // {}) | to_entries[] | select(.value | test("dev-|@dev")) | "\(.key): \(.value)"] + [(.repositories // []) | (if type == "object" then [.[]] else . end)[] | select(.type == "path") | "path repository: \(.url)"] | .[]' composer.json)
+          if [ -n "$bad" ]; then
+            echo "::error::main must depend on released owner versions, not dev-only or path dependencies:"
+            echo "$bad"
+            exit 1
+          fi
+      - name: No committed probe evidence
+        run: |
+          committed=$(git ls-files build/evidence)
+          if [ -n "$committed" ]; then
+            echo "::error::Probes belong in ignored build/evidence/ and are never committed:"
+            echo "$committed"
+            exit 1
+          fi

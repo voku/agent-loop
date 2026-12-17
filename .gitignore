@@ -28,7 +28,8 @@ composer.lock
 
 # Generated host projections and local Git-hook activation state.
 # `init install-assets` writes these; the canonical sources live under resources/.
-/.claude/
+/.claude/*
+!/.claude/settings.json
 /.codex/
 /.agents/
 /.gemini/
