@@ -1,5 +1,7 @@
 ## [Unreleased]
 
+## [0.21.56] - 2026-12-17
+
 ### Added
 
 - `setup wizard` shows a developer's `.agent-loop/init.local.json` value next to the `prompting.language` and `prompting.blindspots.tone` questions it overrides, as `local_override` in JSON and as a line in `--interactive` (German included). The question's current value stays the project's, and the wizard neither reads nor proposes a change to the local file. This closes the wizard part of decision 10; `init status` already showed the source (#1845, #1868).
