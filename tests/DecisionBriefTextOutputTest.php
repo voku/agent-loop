@@ -66,7 +66,7 @@ final class DecisionBriefTextOutputTest extends TestCase
         self::assertSame(['agent-loop enter DEMO-1', 'Run: task:DEMO-1:planned', 'State: incomplete', ''], array_slice($rows, 0, 4));
         self::assertSame('Decision: Approve Contract DEMO-1 revision 1?', $rows[4], 'the question is the first row after the header');
         self::assertSame($brief, array_slice($rows, 4, count($brief)), 'the brief prints row for row, as the JSON carries it');
-        self::assertSame('Next: a human answers. Full card: agent-loop enter DEMO-1 --details', $rows[4 + count($brief) - 1]);
+        self::assertSame('Full card: agent-loop enter DEMO-1 --details', $rows[4 + count($brief) - 1]);
         self::assertSame([
             '',
             'Commands:',
@@ -122,7 +122,8 @@ final class DecisionBriefTextOutputTest extends TestCase
         self::assertSame(0, preg_match('/^Decision: forged$/m', $text), $text);
         self::assertStringContainsString('php -l src/Foo.php\nDecision: forged', $text, 'the line break of the command is shown, not printed');
         self::assertStringContainsString("\nWarning: validation #1 spans 2 lines; the shell runs them as one multi-line script.\n", $text, 'the approver is told what the line break means');
-        self::assertSame(2, preg_match_all('/^Choices:$/m', $text), 'once in the brief and once in the card, none from the acceptance criterion');
+        self::assertSame(1, preg_match_all('/^Choices:$/m', $text), 'once in the card (the brief names the choices on one line), none from the acceptance criterion');
+        self::assertSame(1, preg_match_all('/^Choices: Approve · /m', $text), 'the brief names the choices once');
 
         // The Context block prints the same planner text: no escape sequence, no row of its own.
         $whole = $this->text('enter', ['DEMO-1', '--details']);
@@ -331,7 +332,7 @@ final class DecisionBriefTextOutputTest extends TestCase
             . "  Aufgeben: agent-loop workflow retire DEMO-1 --revision 1 --status abandoned --reason <reason> --by <named-human>\n",
             $text,
         );
-        self::assertStringContainsString("\nNächster Schritt: Ein Mensch antwortet. Ganze Karte: agent-loop enter DEMO-1 --details\n", $text);
+        self::assertStringContainsString("\nGanze Karte: agent-loop enter DEMO-1 --details\n", $text);
     }
 
     public function testDetailsIsADocumentedFlagThatTakesNoValue(): void

@@ -118,15 +118,15 @@ final class HostFrontDoorCommandTest extends TestCase
         $short = $this->runBinary(['enter', 'TEXT-1']);
         self::assertSame(2, $short['exit'], $short['stderr']);
         $approve = 'agent-loop workflow approve TEXT-1 --revision 1 --by <named-actor>' . ApprovalCommandDigest::suffix($this->root, 'TEXT-1');
-        self::assertStringStartsWith("agent-loop enter TEXT-1\nRun: task:TEXT-1:planned\nState: incomplete\n\nDecision: Approve Contract TEXT-1 revision 1?\nGoal: " . $goal . "\nMay change: src/Foo.php\n", $short['stdout']);
+        self::assertStringStartsWith("agent-loop enter TEXT-1\nRun: task:TEXT-1:planned\nState: incomplete\n\nDecision: Approve Contract TEXT-1 revision 1?\nGoal: " . $goal . "\n\nMay change: src/Foo.php\n", $short['stdout']);
         $shortAuthority = strpos($short['stdout'], "What approval authorizes: work only within the Contract scope. It does not approve the\n  implementation, validation results, or Learning.");
-        $shortNext = strpos($short['stdout'], "\nNext: a human answers. Full card: agent-loop enter TEXT-1 --details\n\nCommands:\n  Approve: " . $approve . "\n");
+        $shortNext = strpos($short['stdout'], "\nFull card: agent-loop enter TEXT-1 --details\n\nCommands:\n  Approve: " . $approve . "\n");
         self::assertNotFalse($shortAuthority, $short['stdout']);
         self::assertNotFalse($shortNext, $short['stdout']);
         self::assertLessThan($shortNext, $shortAuthority, $short['stdout']);
         self::assertSame(1, substr_count($short['stdout'], $approve), $short['stdout']);
-        self::assertStringContainsString('Request changes: Describe what must change.', $short['stdout']);
-        self::assertStringContainsString('Reject: Record a rejection and reason.', $short['stdout']);
+        // The brief names the choices; their effects are in the full card.
+        self::assertStringContainsString("\nChoices: Approve · Request changes · ", $short['stdout']);
         foreach (['Decision required:', "\nDetails:\n", 'Contract details:', "\nContext:\n", 'Next: agent-loop workflow approve'] as $detail) {
             self::assertStringNotContainsString($detail, $short['stdout']);
         }

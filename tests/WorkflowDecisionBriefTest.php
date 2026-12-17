@@ -50,12 +50,15 @@ final class WorkflowDecisionBriefTest extends TestCase
               nothing for it until a human decides: restore the card to continue
               (agent-loop board card restore DEMO-1), or give the task up
               (agent-loop workflow retire DEMO-1 --run run:DEMO-1:1 --status abandoned --reason <reason> --by <named-human>).
+
             Out of scope: Any implementation, validation or close while the board does not want the
               task.
+
             Proof: validation pending_close · review missing
             Blocked: Implementation, validation and close of DEMO-1.
             Nothing is approved here: continuing needs the board to want the task again; giving it up is
               recorded through agent-loop.
+
             Choices:
               Continue the task: Restore the card to its board; the task then continues where it
                 stopped.
@@ -78,12 +81,15 @@ final class WorkflowDecisionBriefTest extends TestCase
               then agent-loop workflow reject DEMO-1 --revision 2 --by <named-human> --reason <reason>,
               then
               agent-loop workflow retire DEMO-1 --revision 2 --status abandoned --reason <reason> --by <named-human>.
+
             Out of scope: Any implementation, validation or close while the board does not want the
               task.
+
             Proof: validation pending_close · review missing
             Blocked: Implementation, validation and close of DEMO-1.
             Nothing is approved here: continuing needs the board to want the task again; giving it up is
               recorded through agent-loop.
+
             Choices:
               Continue the task: Restore the card to its board; the task then continues where it
                 stopped.
@@ -105,12 +111,15 @@ final class WorkflowDecisionBriefTest extends TestCase
               run agent-loop workflow reject DEMO-1 --revision 1 --by <named-human> --reason <reason>,
               then
               agent-loop workflow retire DEMO-1 --revision 1 --status abandoned --reason <reason> --by <named-human>.
+
             Out of scope: Any implementation, validation or close while the board does not want the
               task.
+
             Proof: validation pending_close · review missing
             Blocked: Implementation, validation and close of DEMO-1.
             Nothing is approved here: continuing needs the board to want the task again; giving it up is
               recorded through agent-loop.
+
             Choices:
               Continue the task: Restore the card to its board; the task then continues where it
                 stopped.
@@ -128,12 +137,15 @@ final class WorkflowDecisionBriefTest extends TestCase
               nothing for it until a human decides: restore the card to continue
               (agent-loop board card restore DEMO-1), or give the task up
               (agent-loop workflow retire DEMO-1 --revision 1 --status abandoned --reason <reason> --by <named-human>).
+
             Out of scope: Any implementation, validation or close while the board does not want the
               task.
+
             Proof: validation pending_close · review missing
             Blocked: Implementation, validation and close of DEMO-1.
             Nothing is approved here: continuing needs the board to want the task again; giving it up is
               recorded through agent-loop.
+
             Choices:
               Continue the task: Restore the card to its board; the task then continues where it
                 stopped.
@@ -188,31 +200,48 @@ final class WorkflowDecisionBriefTest extends TestCase
         self::assertSame('1.0', $decision['card']['schema_version']);
         self::assertArrayNotHasKey('standing_unknown', $decision['card'], 'the marking the brief reads is no card field');
         self::assertCount(3, $decision['card']['unknown']);
-        self::assertSame(['language' => 'en', 'translate_to' => null, 'width' => 92], array_diff_key($decision['brief'], array_flip(['lines', 'markdown', 'render', 'choices'])));
+        self::assertSame(['language' => 'en', 'translate_to' => null, 'width' => 92], array_diff_key($decision['brief'], array_flip(['lines', 'markdown', 'blocks', 'render', 'choices'])));
+        // Every approval blocks all work and offers the same choices with the same effects: the full card states them.
         self::assertSame(self::rows(<<<'TEXT'
             Decision: Approve Contract DEMO-1 revision 1?
             Goal: Add a bar() method to Foo.
+
             May change: src/Foo.php
             Out of scope: No other class changes.
+
             Acceptance criteria: Foo::bar() returns the string bar.
             Validation: php -l src/Foo.php
-            Blocked: All work on DEMO-1: nothing is edited until a revision is approved.
-            Unknown: agent-loop has no record of what triggered this plan, why the change is wanted, or
-              the current behavior; the goal and the behavior anchors are what the Contract claims.
+
             What approval authorizes: work only within the Contract scope. It does not approve the
               implementation, validation results, or Learning.
-            Choices:
-              Approve: Work may begin within the described scope. The review profile is standard
-                (independent correctness and blindspot reviews; surgical has one fresh review) unless
-                another is selected with `agent-loop workflow execution-profile` before the first enter.
-              Request changes: Describe what must change. The Contract remains unapproved until a
-                revised version is presented and explicitly approved.
-              Pause: Leave it open; nothing is recorded. agent-loop enter DEMO-1 shows it again later.
-              Reject: Record a rejection and reason. The task stays blocked; only a human may decide to
-                re-plan it.
-              Abandon: Reject and retire revision 1; the task ends. Code, Git, records and board stay.
-            Next: a human answers. Full card: agent-loop enter DEMO-1 --details
+
+            Choices: Approve · Request changes · Pause · Reject · Abandon
+            Full card: agent-loop enter DEMO-1 --details
             TEXT), $decision['brief']['lines']);
+        self::assertSame(<<<'MARKDOWN'
+            **Decision:** Approve Contract DEMO-1 revision 1?
+
+            **Goal:** Add a bar() method to Foo.
+
+            **May change:** `src/Foo.php`
+
+            **Out of scope:** No other class changes.
+
+            **Acceptance criteria:** Foo::bar() returns the string bar.
+
+            **Validation:** `php -l src/Foo.php`
+
+            What approval authorizes: work only within the Contract scope. It does not approve the implementation, validation results, or Learning.
+
+            **Choices:** Approve · Request changes · Pause · Reject · Abandon
+
+            **Full card:** `agent-loop enter DEMO-1 --details`
+            MARKDOWN, $decision['brief']['markdown']);
+        self::assertSame(
+            [['field', 'field'], ['field', 'field'], ['field', 'field'], ['text'], ['field', 'field']],
+            array_map(static fn (array $section): array => array_column($section, 'kind'), $decision['brief']['blocks']),
+        );
+        self::assertSame(['kind' => 'field', 'label' => 'May change', 'values' => ['src/Foo.php'], 'literal' => true], $decision['brief']['blocks'][1][0]);
     }
 
     public function testARealSizeSupersedingApprovalKeepsEveryEntryWithinTheWidthInEnglishAndGerman(): void
@@ -240,8 +269,10 @@ final class WorkflowDecisionBriefTest extends TestCase
             foreach ([$card['goal'], ...$card['why_now']['changes'], ...$card['out_of_scope'], ...$card['proposed_outcomes']['acceptance_criteria'], ...$card['proof']['validation']['planned'], $card['authorizes']] as $entry) {
                 self::assertStringContainsString($entry, $joined);
             }
+            // An approval names its choices; their effects are the same on every approval and stay in the full card.
+            self::assertStringContainsString(': ' . implode(' · ', array_column($card['choices'], 'label')) . "\n", $joined);
             foreach ($card['choices'] as $choice) {
-                self::assertStringContainsString(' ' . $choice['label'] . ': ' . $choice['effect'], $joined);
+                self::assertStringNotContainsString($choice['effect'], $joined);
                 if ($choice['command'] !== null) {
                     self::assertStringNotContainsString($choice['command'], $joined, 'the brief carries no command');
                 }
@@ -266,6 +297,7 @@ final class WorkflowDecisionBriefTest extends TestCase
               decisions, report stays valid and deterministic without one); add one reviewed review
               example; point decision explanations and review summaries at the developer-communication
               skill
+
             May change (10):
               src/Workflow/HumanReviewHtmlRenderer.php
               src/Workflow/WorkflowHumanReviewCommand.php
@@ -280,6 +312,7 @@ final class WorkflowDecisionBriefTest extends TestCase
             Out of scope (2):
               No new renderer.
               No new dependency.
+
             Acceptance criteria (3):
               A report without an explanation document has the same bytes as today.
               A diagram block that fails validation is left out and named in the report.
@@ -297,22 +330,12 @@ final class WorkflowDecisionBriefTest extends TestCase
               approval.
             Warning: Validation #2 does not start with a runnable command (vendor/bin/phpunit):
               vendor/bin/phpunit tests/HumanReviewHtmlRendererTest.php
-            Blocked: All work on DEMO-1: nothing is edited until a revision is approved.
-            Unknown: agent-loop has no record of what triggered this plan, why the change is wanted, or
-              the current behavior; the goal and the behavior anchors are what the Contract claims.
+
             What approval authorizes: work only within the Contract scope. It does not approve the
               implementation, validation results, or Learning.
-            Choices:
-              Approve: Work may begin within the described scope. The review profile is standard
-                (independent correctness and blindspot reviews; surgical has one fresh review) unless
-                another is selected with `agent-loop workflow execution-profile` before the first enter.
-              Request changes: Describe what must change. The Contract remains unapproved until a
-                revised version is presented and explicitly approved.
-              Pause: Leave it open; nothing is recorded. agent-loop enter DEMO-1 shows it again later.
-              Reject: Record a rejection and reason. The task stays blocked; only a human may decide to
-                re-plan it.
-              Abandon: Reject and retire revision 2; the task ends. Code, Git, records and board stay.
-            Next: a human answers. Full card: agent-loop enter DEMO-1 --details
+
+            Choices: Approve · Request changes · Pause · Reject · Abandon
+            Full card: agent-loop enter DEMO-1 --details
             TEXT), $english['brief']['lines']);
         self::assertSame(self::rows(<<<'TEXT'
             Entscheidung: Contract DEMO-1 Revision 2 freigeben?
@@ -332,6 +355,7 @@ final class WorkflowDecisionBriefTest extends TestCase
               decisions, report stays valid and deterministic without one); add one reviewed review
               example; point decision explanations and review summaries at the developer-communication
               skill
+
             Darf ändern (10):
               src/Workflow/HumanReviewHtmlRenderer.php
               src/Workflow/WorkflowHumanReviewCommand.php
@@ -346,6 +370,7 @@ final class WorkflowDecisionBriefTest extends TestCase
             Nicht enthalten (2):
               No new renderer.
               No new dependency.
+
             Abnahmekriterien (3):
               A report without an explanation document has the same bytes as today.
               A diagram block that fails validation is left out and named in the report.
@@ -363,30 +388,13 @@ final class WorkflowDecisionBriefTest extends TestCase
               die Absicht, halte sie vor der Freigabe in einer neuen Contract-Revision fest.
             Warnung: Validierung #2 beginnt nicht mit einem ausführbaren Befehl (vendor/bin/phpunit):
               vendor/bin/phpunit tests/HumanReviewHtmlRendererTest.php
-            Blockiert: Alle Arbeit an DEMO-1: nichts wird bearbeitet, bevor eine Revision freigegeben
-              ist.
-            Unbekannt: agent-loop hat nicht festgehalten, was diesen Plan ausgelöst hat, warum die
-              Änderung gewünscht ist und wie das aktuelle Verhalten ist; Ziel und Verhaltensanker sind
-              Angaben des Contracts.
+
             Was die Freigabe erlaubt: Arbeit ausschließlich innerhalb des im Contract festgelegten
               Scope. Sie genehmigt weder die Implementierung noch Validierungsergebnisse oder Learning.
-            Auswahl:
-              Freigeben: Die Arbeit darf innerhalb des beschriebenen Scope beginnen. Das Review-Profil
-                ist standard (unabhängige Correctness- und Blindspot-Reviews; surgical hat ein Review in
-                frischem Kontext), sofern vor dem ersten enter kein anderes mit
-                `agent-loop workflow execution-profile` gewählt wird.
-              Freigeben und selbstständig weiterarbeiten: Freigeben, dann ohne weitere Rückfragen durch
-                Umsetzung, Review, Prüfung und Reparatur im Umfang. Interview, Attention,
-                Reparaturfreigabe, akzeptiertes Risiko und Umfangsänderungen fragen weiterhin dich.
-                Spätere Contracts brauchen weiterhin eine menschliche Freigabe (eingecheckte Richtlinie:
-                human).
-              Änderungen anfordern: Beschreibe die nötigen Änderungen. Der Contract bleibt nicht
-                freigegeben, bis eine neue Revision vorgelegt und ausdrücklich freigegeben wird.
-              Pausieren: Offen lassen; nichts festgehalten. agent-loop enter DEMO-1 zeigt sie wieder.
-              Ablehnen: Die Ablehnung mit Begründung festhalten. Die Aufgabe bleibt blockiert; nur ein
-                Mensch darf entscheiden, sie neu zu planen.
-              Aufgeben: Revision 2 ablehnen und beenden; die Aufgabe endet. Code, Git, Board bleiben.
-            Nächster Schritt: Ein Mensch antwortet. Ganze Karte: agent-loop enter DEMO-1 --details
+
+            Auswahl: Freigeben · Freigeben und selbstständig weiterarbeiten · Änderungen anfordern ·
+              Pausieren · Ablehnen · Aufgeben
+            Ganze Karte: agent-loop enter DEMO-1 --details
             TEXT), $german['brief']['lines']);
     }
 
@@ -400,13 +408,16 @@ final class WorkflowDecisionBriefTest extends TestCase
             Goal: Add a bar() method to Foo.
             Why now: The review report (status warn, 1 finding(s)) must be acknowledged before Learning
               and close.
+
             Out of scope (2):
               Approving the implementation.
               The Learning disposition.
+
             Proof: validation pending_close · review warn (1 finding(s) in the report)
             Blocked: Closing DEMO-1 waits for the acknowledgement.
             Acknowledging records that you read this exact report. It does not approve the
               implementation or Learning.
+
             Choices:
               Acknowledge: Bind the acknowledgement to this report digest.
               Inspect first: Open the report presentation; no decision is recorded.
@@ -421,10 +432,13 @@ final class WorkflowDecisionBriefTest extends TestCase
             Review observations (2):
               Budget 0 admits a target.
               The fallback branch has no test.
+
             Out of scope: Changing the implementation.
+
             Proof: validation pending_close · review missing
             Blocked: Closing DEMO-1 waits for the Learning disposition.
             The disposition records what this Run taught. It does not approve the implementation.
+
             Choices:
               no_durable_learning: Record that nothing reusable came out of this Run.
               findings_recorded: Record reviewed Findings for Learning.
@@ -442,10 +456,12 @@ final class WorkflowDecisionBriefTest extends TestCase
               "Review requested changes in 3 rounds; a human decides how to continue. bar() still
                 returns "Bar" with a capital B in the fallback branch; the acceptance criterion says the
                 string bar. Round 2 fixed the main branch only."
+
             Out of scope (2):
               A pending review acknowledgement or Learning disposition; each follows as its own
                 decision.
               Widening the approved Contract scope.
+
             Proof: validation pending_close · review missing
             Blocked: The pipeline of DEMO-1 stays stopped at the correctness-review stage.
             Unknown: The stage message is untrusted stage output; it is in subject.message as data, not
@@ -454,6 +470,7 @@ final class WorkflowDecisionBriefTest extends TestCase
               the build stage, which may change code again within the approved Contract scope. It does
               not fix a cause, approve the implementation or record Learning. Retiring the Run ends it
               instead; no stage runs again.
+
             Choices:
               Resolve and rework: Record the resolution; the pipeline continues at build.
               End the Run: Retire this exact Run as abandoned instead of continuing; the code and the
@@ -469,10 +486,12 @@ final class WorkflowDecisionBriefTest extends TestCase
               environment caused it. Retry validation on the unchanged candidate after fixing the
               environment, authorize one source repair in the build stage, or end the Run.
             Check output: [FAIL] vendor/bin/phpunit tests/FooTest.php (exit 2; 14.2s)
+
             Out of scope (2):
               A pending review acknowledgement or Learning disposition; each follows as its own
                 decision.
               Widening the approved Contract scope.
+
             Proof: validation pending_close · review missing
             Blocked: The pipeline of DEMO-1 stays stopped at the verify stage.
             Retrying records that you handled this exact Attention and runs the verify stage again on
@@ -480,6 +499,7 @@ final class WorkflowDecisionBriefTest extends TestCase
               source-repair transition to the build stage for this failed attempt, within the approved
               Contract scope. Neither fixes a cause, approves the implementation or records Learning.
               Retiring the Run ends it instead; no stage runs again.
+
             Choices:
               Fix the environment, then retry validation: Record the resolution; the verify stage runs
                 again on the unchanged candidate and changes no code.
@@ -502,10 +522,13 @@ final class WorkflowDecisionBriefTest extends TestCase
             Goal: Add a bar() method to Foo.
             Why now: Close is blocked; the owner allows it only with an explicitly accepted risk.
             Blockers: A required validation remains failed.
+
             Out of scope: Fixing the blocker.
+
             Proof: validation pending_close · review missing
             Blocked: Closing DEMO-1 stays blocked.
             Accepting records your name and reason for closing despite the blocker.
+
             Choices:
               Accept risk: Close with the named risk recorded.
               Fix the blocker: Leave the task open and repair the blocker first.
@@ -521,16 +544,19 @@ final class WorkflowDecisionBriefTest extends TestCase
             Evidence: src/Baz.php:41
             Evidence: src/Qux.php:17
             Also open: q3
+
             May change: src/Foo.php
             Out of scope (2):
               Approving the Contract: an answer binds only where the approved Contract states it, and
                 approval stays a separate decision.
               Any implementation.
+
             Proof: validation pending_close · review missing
             Blocked: Approval of DEMO-1 revision 1 waits until every interview question is answered or
               waived.
             Your answer is recorded with the Contract and shown on the approval card; the agent may turn
               it into acceptance criteria in a revised revision you approve. It approves nothing.
+
             Choices:
               Answer: State the rule in your own words; the agent must not answer for you.
               Ask the agent first: Ask the agent what you need to know before you answer; it responds
@@ -547,13 +573,16 @@ final class WorkflowDecisionBriefTest extends TestCase
             Decision: Contract DEMO-1 was rejected: how should the task continue?
             Goal: Add a bar() method to Foo.
             Why now: lars rejected revision 1: Wrong class: the method belongs in Bar, not Foo.
+
             Out of scope (2):
               Any implementation: the rejected revision authorizes no work.
               Approving a new revision: re-planning only creates a candidate.
+
             Proof: validation pending_close · review missing
             Blocked: All work on DEMO-1 stays blocked until a human decides.
             Re-planning records that a human chose to continue after the rejection; it creates an
               unapproved candidate revision that still needs its own approval.
+
             Choices:
               Re-plan: Plan a new candidate revision bound to the rejected revision; nothing is
                 approved.
@@ -567,10 +596,13 @@ final class WorkflowDecisionBriefTest extends TestCase
             Goal: Add a bar() method to Foo.
             Why now: Foo is final and generated; the method must live in Bar.
             Needed: Add src/Bar.php to the scope.
+
             May change: src/Foo.php
+
             Proof: validation pending_close · review missing
             Blocked: Work on DEMO-1 beyond the current Contract scope.
             Superseding creates a new candidate revision that still needs explicit approval.
+
             Choices:
               Revise: Plan a new revision; nothing is approved yet.
               Stop: Keep the current revision and stop work.
@@ -581,12 +613,14 @@ final class WorkflowDecisionBriefTest extends TestCase
             Goal: Add a bar() method to Foo.
             Why now: The owner reports blockers that only a human may resolve.
             Blockers: Governed Run Contract digest does not match the current Contract artifact.
+
             Proof: validation pending_close · review missing
             Blocked: Further work on DEMO-1 waits for this decision.
             Unknown (2):
               The owner provides no typed subject for this gate.
               A runnable command for: revise the approved Contract before continuing
             Only the action below; nothing else is approved.
+
             Choices:
               Perform the action: Run the owner action as written.
             Next: a human answers. Full card: agent-loop enter DEMO-1 --details
@@ -615,11 +649,14 @@ final class WorkflowDecisionBriefTest extends TestCase
               Contract, Run or receipt is created), or reopen it explicitly by moving the card back to
               DOING (agent-loop board card move DEMO-1 --to=DOING) and planning a new Contract with
               agent-loop workflow plan DEMO-1, which needs its own approval.
+
             Out of scope: Reconstructing a Contract, Run or verification receipt for the earlier work.
+
             Proof: validation pending_close · review missing
             Blocked: Further work on DEMO-1 waits for this decision.
             Keeping archives the card as completed work; reopening moves it back to DOING. Neither
               approves any implementation.
+
             Choices:
               Keep as completed: Archive the card as completed work; agent-loop stops asking about it.
                 Restoring the card reopens the question.
@@ -693,7 +730,7 @@ final class WorkflowDecisionBriefTest extends TestCase
             $from = (int) array_search('Stage message (written by the stage, not checked by agent-loop):', $lines, true);
             $rows = array_slice($lines, $from + 1, 5);
             self::assertStringStartsWith('  "', $rows[0], $name);
-            self::assertStringStartsWith('Out of scope', $rows[4], $name . ': the message takes four rows');
+            self::assertSame('', $rows[4], $name . ': the message takes four rows and ends its section');
             foreach (array_slice($rows, 0, 4) as $row) {
                 self::assertLessThanOrEqual(WorkflowDecisionBrief::WIDTH, mb_strwidth($row), $name . ': ' . $row);
             }
@@ -742,7 +779,7 @@ final class WorkflowDecisionBriefTest extends TestCase
             May change (2):
               src/Foo.php
               src/a  b.php
-            TEXT), array_slice($lines, 2, 3));
+            TEXT), array_slice($lines, 3, 3));
         $from = (int) array_search('Validation (2):', $lines, true);
         self::assertSame(self::rows(<<<'TEXT'
             Validation (2):
@@ -806,13 +843,13 @@ final class WorkflowDecisionBriefTest extends TestCase
         $german = $this->enter('DEMO-1')['human_decision'];
         self::assertSame(['de', 'de'], [$german['card']['language'], $german['card']['requested_language']], 'the German catalog serves de-DE');
         self::assertCount(3, $german['card']['unknown'], 'so the card states no translation gap');
-        self::assertSame(['language' => 'de', 'translate_to' => null, 'width' => 92], array_diff_key($german['brief'], array_flip(['lines', 'markdown', 'render', 'choices'])));
+        self::assertSame(['language' => 'de', 'translate_to' => null, 'width' => 92], array_diff_key($german['brief'], array_flip(['lines', 'markdown', 'blocks', 'render', 'choices'])));
         self::assertSame('Entscheidung: Contract DEMO-1 Revision 1 freigeben?', $german['brief']['lines'][0]);
 
         $this->sessionLanguage('fr-FR');
         $french = $this->enter('DEMO-1')['human_decision'];
         self::assertSame(['en', 'fr-fr'], [$french['card']['language'], $french['card']['requested_language']]);
-        self::assertSame(['language' => 'en', 'translate_to' => 'fr-fr', 'width' => 92], array_diff_key($french['brief'], array_flip(['lines', 'markdown', 'render', 'choices'])));
+        self::assertSame(['language' => 'en', 'translate_to' => 'fr-fr', 'width' => 92], array_diff_key($french['brief'], array_flip(['lines', 'markdown', 'blocks', 'render', 'choices'])));
         self::assertStringContainsString('fr-fr was requested', $french['card']['unknown'][3]);
         // translate_to carries the gap, so the lines are those of the English brief.
         $this->sessionLanguage('en');

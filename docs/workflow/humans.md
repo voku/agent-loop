@@ -145,31 +145,25 @@ Every decision card leads with three owner facts: `question` (the decision in on
 
 While a decision is pending, the text the CLI prints (`enter`, `finish`, `workflow plan`, and `pipeline status` while a pipeline waits on Attention) is short: the command's header rows, the brief described below, then each choice's exact command once under `Commands:`. Warnings, hook results, disagreements and learning precedents still print. The full card (`Details:`), the Contract details, the session question and the context print only with `--details` on `enter`, `finish` and `workflow plan`, after the brief. `--format=json` is the same with and without `--details` and always carries the complete card.
 
-agent-loop also writes the short form of each decision once, as `human_decision.brief`: the question first, then what your answer authorizes and each choice with its whole effect, wrapped for a terminal. `width` (92) is the target row width in display columns, not a guarantee: a path, a command or a word longer than a row keeps a row of its own and is not broken. Left out are identifiers, default policy, exact repeats, the choice commands and what the agent checks before it asks (of the recorded interview, the questions a human answered print with their answers, the rest is counted). A Contract approval prints the Contract's attribution text under `Contract attribution text (self-asserted, not authenticated)`, the owner's `Clarify before approval:` note when that text may conflict with criteria a human approved before, and the selected operating prompts with their arguments. Two values are cut where marked: a stage's own message after four rows (a clarification is shown whole) and the goal of a decision that is not a Contract approval after two. The last line names the command that prints the full card: `agent-loop enter <task-id> --details`. An agent relays these lines unchanged in one block, in the language agent-loop resolved; the chat language does not change it. It translates the prose only when `brief.translate_to` names a language agent-loop has no catalog for, and then says the translation is its own. Below the block the agent adds one line of its own that starts `My advice (not agent-loop's):` and names its evidence, or says `none`. While a decision stays open, the agent ends each message with the question of every open decision (its first brief line, joined with that line's indented rows).
+agent-loop also writes the short form of each decision once, as `human_decision.brief`: the question first, then what your answer authorizes and the choices, wrapped for a terminal. A blank line separates its sections: the decision, the scope, what is proposed, the facts, the choices. A Contract approval leaves out what every approval says alike (`Blocked:`, the standing note on what agent-loop does not know, each choice's effect) and names its choices on one line; the full card keeps them. Any other decision lists each choice with its whole effect. `width` (92) is the target row width in display columns, not a guarantee: a path, a command or a word longer than a row keeps a row of its own and is not broken. Left out are identifiers, default policy, exact repeats, the choice commands and what the agent checks before it asks (of the recorded interview, the questions a human answered print with their answers, the rest is counted). A Contract approval prints the Contract's attribution text under `Contract attribution text (self-asserted, not authenticated)`, the owner's `Clarify before approval:` note when that text may conflict with criteria a human approved before, and the selected operating prompts with their arguments. Two values are cut where marked: a stage's own message after four rows (a clarification is shown whole) and the goal of a decision that is not a Contract approval after two. The last line names the command that prints the full card: `agent-loop enter <task-id> --details`. The same entries come twice more: `brief.markdown` is GitHub-flavored Markdown (bold labels, lists, code spans for paths and commands, the proof as a table, every other character escaped; `brief.render.allowed` names the constructs it uses), and `brief.blocks` holds them as typed sections for a host that renders its own layout. An agent relays these lines unchanged in one block, in the language agent-loop resolved; the chat language does not change it. It translates the prose only when `brief.translate_to` names a language agent-loop has no catalog for, and then says the translation is its own. Below the block the agent adds one line of its own that starts `My advice (not agent-loop's):` and names its evidence, or says `none`. While a decision stays open, the agent ends each message with the question of every open decision (its first brief line, joined with that line's indented rows).
 
 The brief of a first Contract approval:
 
 ```text
 Decision: Approve Contract DEMO-1 revision 1?
 Goal: Add a bar() method to Foo.
+
 May change: src/Foo.php
 Out of scope: No other class changes.
+
 Acceptance criteria: Foo::bar() returns the string bar.
 Validation: php -l src/Foo.php
-Blocked: All work on DEMO-1: nothing is edited until a revision is approved.
-Unknown: agent-loop has no record of what triggered this plan, why the change is wanted, or
-  the current behavior; the goal and the behavior anchors are what the Contract claims.
+
 What approval authorizes: work only within the Contract scope. It does not approve the
   implementation, validation results, or Learning.
-Choices:
-  Approve: Work may begin within the described scope. The review profile is standard
-    (independent correctness and blindspot reviews; surgical has one fresh review) unless
-    another is selected with `agent-loop workflow execution-profile` before the first enter.
-  Request changes: Describe what must change. The Contract remains unapproved until a
-    revised version is presented and explicitly approved.
-  Reject: Record a rejection and reason. The task stays blocked; only a human may decide to
-    re-plan it.
-Next: a human answers. Full card: agent-loop enter DEMO-1 --details
+
+Choices: Approve · Request changes · Pause · Reject · Abandon
+Full card: agent-loop enter DEMO-1 --details
 ```
 
 You never need to type a card's command. Answer the agent in chat, with a choice's label or in your own words: an agent shows you the choices without commands, runs the choice you made from the result it showed you and records you with `--by` and itself with `--recorded-by` where the command supports it. That also works from a phone or a remote session, where a command cannot run. Ask the agent when you want to see the exact command. When several decisions are open, name the task in your answer.

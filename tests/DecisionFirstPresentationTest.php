@@ -89,7 +89,8 @@ final class DecisionFirstPresentationTest extends TestCase
             'A developer can understand',
             'payload stay unchanged.',
         ]);
-        self::assertStringContainsString("\nBlocked: All work on DEMO-1: nothing is edited until a revision is approved.\n", $short);
+        // Every approval blocks all work until a revision is approved: only the full card repeats it.
+        self::assertStringNotContainsString("\nBlocked: ", $short);
         self::assertStringContainsString("\n  src/Workflow/LongDecisionScopeFile14.php\nOut of scope: No new package.\n", $short, 'a long scope is listed whole, not cut');
         self::assertStringContainsString("\nCommands:\n  Approve: " . $approve . "\n", $short);
         self::assertSame(1, substr_count($short, $approve), 'each command prints once');
@@ -116,7 +117,7 @@ final class DecisionFirstPresentationTest extends TestCase
         $shortGerman = $this->enterText();
         self::assertSame('Entscheidung: Contract DEMO-1 Revision 1 freigeben?', explode("\n", $shortGerman)[4], $shortGerman);
         $this->assertOnFirstScreen($shortGerman, ['Entscheidung: Contract DEMO-1 Revision 1 freigeben?', 'A developer can understand']);
-        self::assertStringContainsString("\nBlockiert: Alle Arbeit an DEMO-1", $shortGerman);
+        self::assertStringNotContainsString("\nBlockiert: ", $shortGerman);
         self::assertStringContainsString("\nBefehle:\n", $shortGerman);
         // approve_and_continue extends the same command, so the plain one is counted as its own row.
         self::assertSame(1, substr_count($shortGerman, $approve . "\n"));

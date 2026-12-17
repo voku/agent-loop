@@ -197,8 +197,10 @@ final class WorkflowDecisionBriefCoverageTest extends TestCase
             [],
         );
         $brief = WorkflowDecisionBrief::forCard($card, []);
-        self::assertStringStartsWith("~~~~~\n", $brief['markdown']);
-        $table = explode("\n\n", $brief['markdown'])[1];
+        $blocks = explode("\n\n", $brief['markdown']);
+        // Card text is escaped: it opens no fence, no HTML, no emphasis.
+        self::assertSame('**Entscheidung:** \~\~\~\~ \<img\>', $blocks[0]);
+        $table = $blocks[1];
         self::assertSame(9, substr_count($table, '|'));
         self::assertStringNotContainsString('<', $table);
         self::assertStringNotContainsString('*', $table);
@@ -206,11 +208,11 @@ final class WorkflowDecisionBriefCoverageTest extends TestCase
         self::assertNull($brief['choices'][0]['command']);
     }
 
-    public function testMarkdownCarriesTheSameRowsAndOnlyTheDeclaredProofTable(): void
+    public function testMarkdownAndBlocksCarryTheSameEntriesAsTheLines(): void
     {
         foreach ($this->decisions() as $name => $decision) {
             $brief = $decision['brief'];
-            self::assertSame(['format' => 'gfm', 'allowed' => ['fenced_code', 'table']], $brief['render'], $name);
+            self::assertSame(['format' => 'gfm', 'allowed' => ['strong', 'list', 'code_span', 'table', 'backslash_escape', 'entity_reference']], $brief['render'], $name);
             self::assertSame(array_map(static fn (array $choice): array => [
                 'id' => $choice['id'],
                 'label' => $choice['label'],
@@ -218,25 +220,35 @@ final class WorkflowDecisionBriefCoverageTest extends TestCase
                 'command' => $choice['command'],
             ], $decision['card']['choices']), $brief['choices'], $name);
 
-            $blocks = explode("\n\n", $brief['markdown']);
-            self::assertContains(count($blocks), [1, 3]);
-            $rows = [];
-            foreach ($blocks as $index => $block) {
-                if ($index === 1) {
-                    self::assertMatchesRegularExpression('/^\| Validation \| Review \|\n\| --- \| --- \|\n\| ([^|\n]+) \| ([^|\n]+) \|$/D', $block);
-                    [$validation, $review] = explode(' | ', trim(explode("\n", $block)[2], '| '));
-                    $rows[] = html_entity_decode("Proof: validation $validation · review $review", ENT_QUOTES | ENT_HTML5);
-                    continue;
+            // The Markdown read as text, and the lines with their wrapped rows joined again.
+            $markdown = html_entity_decode((string) preg_replace(['/^\*\*(.+?)\*\*/m', '/\\\\([[:punct:]])/', '/`/'], ['$1', '$1', ''], $brief['markdown']), ENT_QUOTES | ENT_HTML5);
+            $lines = (string) preg_replace('/\n +/', ' ', implode("\n", $brief['lines']));
+            $markdownAt = 0;
+            $linesAt = 0;
+            $sections = 0;
+            foreach ($brief['blocks'] as $section) {
+                ++$sections;
+                self::assertNotSame([], $section, $name);
+                foreach ($section as $entry) {
+                    self::assertSame(['kind', 'label', 'values', 'literal'], array_keys($entry), $name);
+                    self::assertContains($entry['kind'], ['field', 'text', 'proof'], $name);
+                    foreach ($entry['values'] as $value) {
+                        // A `quoted` span stays a code span; read as text, its backticks are gone.
+                        $found = strpos($markdown, str_replace('`', '', $value), $markdownAt);
+                        self::assertIsInt($found, $name . ': ' . $value . ' in the Markdown');
+                        $markdownAt = $found;
+                        $found = strpos($lines, $value, $linesAt);
+                        self::assertIsInt($found, $name . ': ' . $value . ' in the lines');
+                        $linesAt = $found;
+                    }
                 }
-                $lines = explode("\n", $block);
-                $fence = array_shift($lines);
-                self::assertMatchesRegularExpression('/^~{3,}$/D', $fence);
-                self::assertSame($fence, array_pop($lines));
-                self::assertStringNotContainsString($fence, implode("\n", $lines));
-                array_push($rows, ...$lines);
             }
-            self::assertSame(preg_replace('/\n +/', ' ', implode("\n", $brief['lines'])), preg_replace('/\n +/', ' ', implode("\n", $rows)), $name);
-            self::assertSame($decision['card']['proof']['validation']['state'] !== 'not_run' || $decision['card']['proof']['review']['state'] !== 'not_run', count($blocks) === 3);
+            // One empty line between two sections, none elsewhere.
+            self::assertSame($sections - 1, count(array_keys($brief['lines'], '', true)), $name);
+            self::assertNotSame('', $brief['lines'][0], $name);
+            self::assertNotSame('', $brief['lines'][count($brief['lines']) - 1], $name);
+            self::assertStringNotContainsString('~~~', $brief['markdown'], $name);
+            self::assertSame($decision['card']['proof']['validation']['state'] !== 'not_run' || $decision['card']['proof']['review']['state'] !== 'not_run', str_contains($brief['markdown'], "\n| --- | --- |\n"), $name);
         }
     }
 
@@ -253,8 +265,11 @@ final class WorkflowDecisionBriefCoverageTest extends TestCase
                 if ($class === null) {
                     $unclassified[$path] = true;
                 }
-                // A first revision's summary only says that no earlier revision exists.
-                if ($class !== self::SHOWN || ($path === 'why_now.summary' && $decision['card']['why_now']['kind'] === 'first_revision')) {
+                // A first revision's summary only says that no earlier revision exists. Every Contract approval blocks
+                // all work and offers the same choices with the same effects: its brief names the choices, the full
+                // card states the rest.
+                if ($class !== self::SHOWN || ($path === 'why_now.summary' && $decision['card']['why_now']['kind'] === 'first_revision')
+                    || ($decision['card']['type'] === 'contract_approval' && in_array($path, ['blocked', 'choices.effect'], true))) {
                     continue;
                 }
                 $values = [$value];
@@ -340,7 +355,7 @@ final class WorkflowDecisionBriefCoverageTest extends TestCase
             'Base commit: ' . substr($subject['base_commit'], 0, 12) . ' (HEAD is ' . substr($subject['head_commit'], 0, 12) . '; exported validation starts from the base commit)',
             // The answer a human gave prints; the waived question is counted only.
             'Developer interview: 1 answered, 1 waived, 0 open q1: Lowercase or as typed? answer by lars: Lowercase.',
-        ], self::between($decisions['approval: configured project']['brief'], 'Validation: composer ci', 'Blocked: '));
+        ], self::between($decisions['approval: configured project']['brief'], 'Validation: composer ci', 'Unknown: '));
         self::assertNotSame($subject['base_commit'], $subject['head_commit']);
 
         $subject = $decisions['approval: waived interview round']['card']['subject'];
@@ -351,7 +366,7 @@ final class WorkflowDecisionBriefCoverageTest extends TestCase
             'Validation: php -l src/Foo.php',
             'Developer interview: 0 answered, 0 waived, 0 open; round waived by lars: docs/foo.md settles every rule.',
             'Warning: ' . $subject['focused_test_paths']['warnings'][0],
-        ], self::between($decisions['approval: waived interview round']['brief'], 'May change: src/Foo.php', 'Blocked: '));
+        ], self::between($decisions['approval: waived interview round']['brief'], 'May change: src/Foo.php', 'What approval authorizes: '));
         self::assertCount(1, $subject['focused_test_paths']['warnings']);
 
         $subject = $decisions['approval: unusable configuration']['card']['subject'];
@@ -361,7 +376,7 @@ final class WorkflowDecisionBriefCoverageTest extends TestCase
             'Warning: Remote acceptance: ' . $subject['remote_acceptance_error'],
             'Warning: The developer interview record could not be read: ' . $subject['developer_interview']['unreadable'],
             'Warning: Validation #1 does not start with a runnable command (vendor/bin/phpunit): vendor/bin/phpunit',
-        ], self::between($decisions['approval: unusable configuration']['brief'], 'Validation: vendor/bin/phpunit', 'Blocked: '));
+        ], self::between($decisions['approval: unusable configuration']['brief'], 'Validation: vendor/bin/phpunit', 'What approval authorizes: '));
     }
 
     /**
@@ -379,10 +394,40 @@ final class WorkflowDecisionBriefCoverageTest extends TestCase
         $rest = array_slice($lines, $from + 1);
         foreach ($rest as $index => $line) {
             if (str_starts_with($line, $before)) {
-                return array_slice($rest, 0, $index);
+                // The empty line that ends a section is layout.
+                return array_values(array_filter(array_slice($rest, 0, $index), static fn (string $row): bool => $row !== ''));
             }
         }
         self::fail('No line starts with ' . $before);
+    }
+
+    public function testCardTextFormsNoListOrLinkAndTheFullCardCommandIsCode(): void
+    {
+        $card = new WorkflowDecisionCard(
+            'execution_attention',
+            'en',
+            'en',
+            '1. Read https://x.example/a, www.example.com, _www.evil.example and a@b.co',
+            'No approval',
+            [],
+            ['kind' => 'first_revision', 'summary' => '', 'changes' => []],
+            [],
+            [],
+            ['validation' => ['state' => 'not_run', 'detail' => null, 'planned' => []], 'review' => ['state' => 'not_run', 'detail' => null]],
+            [['id' => 'wait', 'label' => 'Wait', 'effect' => 'No change', 'command' => null]],
+            [],
+        );
+        $brief = WorkflowDecisionBrief::forCard($card, []);
+        $blocks = explode("\n\n", $brief['markdown']);
+        // GFM escapes only punctuation: the list number keeps its digit, and no URL or address becomes a link.
+        self::assertSame('**Decision:** 1\. Read https\://x.example/a, www\.example.com, \_www\.evil.example and a\@b.co', $blocks[0]);
+        self::assertSame('**Next: a human answers. Full card:** `agent-loop enter <task-id> --details`', $blocks[count($blocks) - 1]);
+        // A quoted span stays a code span; uneven backtick runs are text, so they open no HTML, link or emphasis.
+        $prose = static fn (string $text): string => explode("\n\n", WorkflowDecisionBrief::forCard(new WorkflowDecisionCard('execution_attention', 'en', 'en', 'Q', $text, [], ['kind' => 'first_revision', 'summary' => '', 'changes' => []], [], [], ['validation' => ['state' => 'not_run', 'detail' => null, 'planned' => []], 'review' => ['state' => 'not_run', 'detail' => null]], [], []), [])['markdown'])[1];
+        self::assertSame('run `agent-loop enter X` now', $prose('run `agent-loop enter X` now'));
+        self::assertSame('\\`\\`\\`\\<b\\>x\\</b\\>\\`', $prose('```<b>x</b>`'));
+        self::assertSame('\\`\\`\\`\\[click\\](http\\://evil.example) \\*em\\*\\`', $prose('```[click](http://evil.example) *em*`'));
+        self::assertSame('Next: a human answers. Full card: agent-loop enter <task-id> --details', $brief['lines'][count($brief['lines']) - 1]);
     }
 
     /**
