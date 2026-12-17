@@ -126,6 +126,35 @@ final class InitDoctorCommandTest extends TestCase
         );
     }
 
+    public function testDoctorAllowsHostPhonyDeclarationNextToPackageInclude(): void
+    {
+        file_put_contents(
+            $this->root . '/Makefile',
+            ".PHONY: project_task\nproject_task:\n\t@echo project\n\n"
+            . "-include vendor/voku/agent-loop/resources/make/agent-loop.mk\n",
+        );
+
+        $result = $this->runDoctor([]);
+
+        self::assertStringNotContainsString('Make integration conflict:', $result['output']);
+    }
+
+    public function testDoctorNamesOnlyTheRedeclaredTargetWhenHostAlsoDeclaresPhony(): void
+    {
+        file_put_contents(
+            $this->root . '/Makefile',
+            ".PHONY: agent_workflow_enter\nagent_workflow_enter:\n\t@echo local-wrapper\n\n"
+            . "-include vendor/voku/agent-loop/resources/make/agent-loop.mk\n",
+        );
+
+        $result = $this->runDoctor([]);
+
+        self::assertStringContainsString(
+            'the host also defines package-owned target(s): agent_workflow_enter.',
+            $result['output'],
+        );
+    }
+
     public function testDoctorAllowsHostRuntimeCustomizationWithoutPackageTargetRedeclaration(): void
     {
         file_put_contents(

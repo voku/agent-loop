@@ -342,7 +342,8 @@ final readonly class RepositorySetupDiagnosticsInspector
     /** @return list<string> */
     private function makeTargetNames(string $content): array
     {
-        preg_match_all('~^([A-Za-z0-9_.-]+)[ \t]*:(?!=)~m', $content, $matches);
+        // Special targets such as .PHONY may be declared repeatedly, so they never conflict.
+        preg_match_all('~^(?!\.)([A-Za-z0-9_.-]+)[ \t]*:(?!=)~m', $content, $matches);
 
         /** @var list<string> $targets */
         $targets = array_values(array_unique($matches[1]));
