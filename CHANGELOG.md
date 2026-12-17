@@ -1,5 +1,9 @@
 ## [Unreleased]
 
+### Changed
+
+- allow "voku/portable-utf8" `^7.0` next to `^6.x` (7.0 requires "voku/portable-ascii" `^3.0`); the tests pass with both
+
 ### Fixed
 
 - `setup doctor` no longer reports `.PHONY` as a duplicate package-owned target when the host Makefile includes the package Make file and declares `.PHONY` itself. GNU Make allows special targets such as `.PHONY` to be declared repeatedly. A real duplicate target is still reported.
