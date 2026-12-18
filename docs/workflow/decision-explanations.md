@@ -24,13 +24,13 @@ The project setting `interaction.human_explanations` in `.agent-loop/init.json` 
 
 | value | what the agent does |
 | --- | --- |
-| `ask` (default) | Offer an explanation and write it only when the developer wants one. |
-| `always` | Write one for each pending human decision. |
+| `ask` (default) | Write one with a before/after diagram for a Contract approval. For any other decision, offer one and write it only when the developer wants one. |
+| `always` | Write one for each pending human decision; a Contract approval's includes the before/after diagram. |
 | `never` | Do not write one unless the developer asks. |
 
 `--template` prints the current value under `_policy`.
 
-For `ask`, offer the explanation when a human decision is pending in an interactive session; an unattended session skips it. `always` requests one in both cases. `never` skips it unless the developer explicitly requests one. The JSON handoff below can supply the view directly. Authored analysis still requires an agent.
+For `ask`, offer the explanation when a human decision other than a Contract approval is pending in an interactive session; an unattended session skips it. `always` requests one in both cases. `never` skips it unless the developer explicitly requests one. The JSON handoff below can supply the view directly. Authored analysis still requires an agent.
 
 `interaction.decision_presentation` is a separate preference for the agent-ui Contract approval view. Setting it to `html` does not generate this standalone explanation. The standalone page requires neither agent-ui nor a server.
 
@@ -47,8 +47,16 @@ To generate a view at each pending decision, merge the following into the existi
 With this setting, the ordinary `enter TASK-1 --format=json` and `finish TASK-1 --format=json` responses include `decision_visual.path` when a card can be rendered. To request just one page under any policy use `enter TASK-1 --format=json --visual`. No browser opens automatically.
 
 - `ready` provides the local path, source (`saved` or `card`), subject and explanation digests and archive status. The path is relative to the project root agent-loop ran in; a host resolves it against the developer's own checkout (on WSL, convert it with `wslpath -w` so it opens from Windows). When agent-ui is reachable (`control_plane_presentation.status` is `ready`) and the page was archived, `url` names the same page served by agent-ui (`/task/<id>/explanation.html?digest=<explanation_digest>`); it also opens from a container or from Windows. The host should link the URL, or else the path, alongside the question and use the choices from the same response. A matching saved explanation wins over an automatic snapshot. Identical page content reuses the same path.
-- `not_generated` describes the interactive and unattended behavior and gives the explicit card command. With `ask` or `never` the host handoff alone writes no page.
+- `not_generated` describes the interactive and unattended behavior and gives the explicit card command. With `never`, or with `ask` at a decision other than a Contract approval, the host handoff alone writes no page.
 - `unavailable` means the host relays the brief without a link. This includes a page whose bytes have changed on disk. A visual failure never authorizes or blocks work.
+
+A Contract approval gets this view without any setting, unless the project chose `never`. Until a current explanation is saved, the view carries what the agent still has to write:
+
+```json
+"agent_explanation": {"status": "missing", "diagram": "before_after", "command": ["agent-loop", "workflow", "explain", "TASK-1", "--template"]}
+```
+
+The template for a Contract approval already holds a diagram block with two groups, before and after. The agent draws in it the code or behavior today and after the Contract, saves the explanation with `--from <file> --save`, and links the page with the question. The next `enter` shows `source: saved` and no `agent_explanation`. The diagram is the agent's reading of the change, not a recorded fact; it approves nothing.
 
 No decision means no visual handoff. A page may contain commands and private project details. Keep it local, and relay the brief without a link when the developer cannot open the file. Refresh the installed skills for each host (`--agent=codex` or `--agent=claude`) before starting a new session.
 

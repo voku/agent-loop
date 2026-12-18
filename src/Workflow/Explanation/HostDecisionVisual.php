@@ -25,8 +25,9 @@ final readonly class HostDecisionVisual
     {
         $store = new DecisionExplanationStore($this->rootPath);
         $saved = $this->currentDocument($store, $taskId, $decision);
+        $approval = ($decision['type'] ?? null) === 'contract_approval';
         $result = ['human_decision' => $decision, 'decision_visual' => ['status' => 'unavailable']];
-        if ($saved !== null && ($decision['type'] ?? null) === 'contract_approval') {
+        if ($saved !== null && $approval) {
             // Preserve the established current-document binding even if offline rendering is unavailable.
             $result['human_decision'] = self::referenced($decision, $saved, $saved->digest());
         }
@@ -34,7 +35,9 @@ final readonly class HostDecisionVisual
         try {
             $config = (new InitConfigLoader($this->rootPath))->load((new ProjectLayout($this->rootPath))->configPath());
             $policy = HumanExplanationPolicy::from($config['interaction']['human_explanations']);
-            if (!$requested && $policy !== HumanExplanationPolicy::ALWAYS) {
+            // A Contract approval is explained with a before/after diagram unless the project turned explanations off.
+            $explained = $approval && $policy !== HumanExplanationPolicy::NEVER;
+            if (!$requested && !$explained && $policy !== HumanExplanationPolicy::ALWAYS) {
                 $result['decision_visual'] = [
                     'status' => 'not_generated',
                     'interactive' => $policy->interactiveBehavior(),
@@ -66,7 +69,11 @@ final readonly class HostDecisionVisual
                 'subject_digest' => $binding->pendingSubjectDigest(),
                 'explanation_digest' => $document->digest(),
                 'reference_status' => $reference->status,
-            ];
+            ] + ($explained && $saved === null ? ['agent_explanation' => [
+                'status' => 'missing',
+                'diagram' => 'before_after',
+                'command' => ['agent-loop', 'workflow', 'explain', $taskId, '--template'],
+            ]] : []);
             $result['human_decision'] = self::referenced($decision, $document, $reference->digest);
         } catch (Throwable) {
             // An optional view can never replace the decision, block a choice or change the exit status.

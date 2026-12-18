@@ -385,6 +385,11 @@ return [
     "card snapshot\x04Unknowns" => 'Offene Punkte',
     'Automatic card snapshot' => 'Automatische Momentaufnahme',
 
+    // Explanation template for a Contract approval (WorkflowExplainCommand)
+    'Before and after this change' => 'Vorher und nachher',
+    'Before' => 'Vorher',
+    'After' => 'Nachher',
+
     // Host front door (HostFrontDoorApplication)
     'agent-ui shows this decision in "%s", not in "%s"; the CLI shows the overview.' => 'agent-ui zeigt diese Entscheidung in „%s“, nicht in „%s“; die CLI zeigt die Übersicht.',
     'agent-ui view (%s): ' => 'agent-ui-Ansicht (%s): ',
