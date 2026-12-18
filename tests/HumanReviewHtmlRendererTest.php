@@ -6,12 +6,12 @@ namespace voku\AgentLoop\Tests;
 
 use PHPUnit\Framework\TestCase;
 use voku\AgentLoop\PackageResources;
-use voku\AgentLoop\Presentation\HtmlPage;
-use voku\AgentLoop\Presentation\Mermaid\MermaidRendererBundle;
 use voku\AgentLoop\Presentation\Mermaid\MermaidSubsetValidator;
 use voku\AgentLoop\Presentation\MessageCatalog;
 use voku\AgentLoop\Workflow\HumanReviewDiff;
 use voku\AgentLoop\Workflow\HumanReviewHtmlRenderer;
+use voku\AgentLoop\Workflow\RunHistory;
+use voku\AgentLoop\Workflow\RunHistorySvg;
 
 final class HumanReviewHtmlRendererTest extends TestCase
 {
@@ -218,74 +218,58 @@ final class HumanReviewHtmlRendererTest extends TestCase
         $validator = new MermaidSubsetValidator();
         $diagram = $validator->validate("sequenceDiagram\n    participant s1 as build\n    participant s2 as verify\n    s1 ->> s2: completed\n    Note over s2: Run is here, attempt 1\n");
         self::assertTrue($diagram->isValid());
+        $history = new RunHistory($diagram, ['build', 'verify'], [['from' => 0, 'to' => 1, 'label' => 'completed']], 1, 'Run is here, attempt 1');
 
         $without = $renderer->render($report, $findings, $diff);
         self::assertStringNotContainsString('<h3>Run history</h3>', $without);
         self::assertStringContainsString('</span></div><div class="section-body"><div class="file-row" data-searchable>', $without);
         // A diagram the renderer would not draw faithfully is left out: the page says nothing rather than guess.
-        self::assertSame($without, $renderer->render($report, $findings, $diff, [], $validator->validate("flowchart TD\n    a --> b\n    style a fill:#f00\n")));
+        $rejected = new RunHistory($validator->validate("flowchart TD\n    a --> b\n    style a fill:#f00\n"), ['a', 'b'], [['from' => 0, 'to' => 1, 'label' => 'x']], 1, 'note');
+        self::assertSame($without, $renderer->render($report, $findings, $diff, [], $rejected));
 
-        $with = $renderer->render($report, $findings, $diff, [], $diagram);
-        self::assertSame($with, $renderer->render($report, $findings, $diff, [], $diagram));
-        // Under the overview heading, labelled as derived and outside the digest before the drawing, with a text version
-        // that needs no JavaScript and the source the page script draws from.
+        $with = $renderer->render($report, $findings, $diff, [], $history);
+        self::assertSame($with, $renderer->render($report, $findings, $diff, [], $history));
+        // Under the overview heading, labelled as derived and outside the digest, drawn as static SVG, followed by a
+        // text version and the Mermaid source of the same content.
+        $svg = (new RunHistorySvg())->draw($history, 'Run history');
         self::assertStringContainsString(
             '<h2>Change overview</h2><span class="meta">1 changed file(s)</span></div><div class="section-body"><h3>Run history</h3>'
             . '<p class="callout">Derived by agent-loop from the frozen execution plan and the execution history of this Run, outside the acknowledged digest. ',
             $with,
         );
         self::assertStringContainsString(
-            '</p><figure data-diagram="run-history-source"><div class="diagram" data-failed="The drawing failed; read the text version below.">'
-            . '<p class="diagram-status">The drawing needs JavaScript; the text version below says the same.</p></div></figure>'
-            . '<details class="diagram-outline" open><summary>Text version</summary><ul><li>Participants: build (s1), verify (s2)</li>'
+            '</p><figure><div class="diagram">' . $svg . '</div></figure>'
+            . '<details class="diagram-outline"><summary>Text version</summary><ul><li>Participants: build (s1), verify (s2)</li>'
             . '<li>1. build -&gt; verify: completed</li><li>Note over verify: Run is here, attempt 1</li></ul></details>'
             . '<details><summary>Mermaid source</summary><pre id="run-history-source">' . htmlspecialchars($diagram->source, ENT_QUOTES) . '</pre></details>'
             . '<h3>Changed files</h3><div class="file-row" data-searchable>',
             $with,
         );
 
-        // The verified renderer, the page script that draws with it and the review script are inlined in that order,
-        // each allowed by its hash; the drawn SVG needs inline styles, and the renderer's licenses travel with it.
-        $bundle = MermaidRendererBundle::load();
-        $pageScript = (string) file_get_contents(PackageResources::visualRoot() . '/' . HtmlPage::PAGE_SCRIPT);
-        $hash = static fn (string $script): string => '&#039;sha256-' . base64_encode(hash('sha256', $script, true)) . '&#039;';
+        // No renderer bundle, page script or third-party notice: the page keeps the strict policy of the page without
+        // a diagram, one hashed stylesheet and one hashed script, and stays the size of its review.
+        $hash = static fn (string $source): string => '&#039;sha256-' . base64_encode(hash('sha256', $source, true)) . '&#039;';
         self::assertStringContainsString(
-            "style-src &#039;unsafe-inline&#039;; script-src {$hash($bundle->javascript)} {$hash($pageScript)} {$hash("document.documentElement.dataset.ready = '1';")}\">",
+            "default-src &#039;none&#039;; base-uri &#039;none&#039;; form-action &#039;none&#039;; img-src data:; "
+            . "style-src {$hash('body { color: CanvasText; }')}; script-src {$hash("document.documentElement.dataset.ready = '1';")}\">",
             $with,
         );
-        self::assertStringEndsWith(
-            '<script>' . $bundle->javascript . "</script>\n<script>" . $pageScript . "</script>\n<script>document.documentElement.dataset.ready = '1';</script>\n</body>\n</html>\n",
-            $with,
-        );
-        self::assertStringContainsString('<details><summary>Third-party licenses of the embedded diagram renderer</summary><pre>', $with);
-        self::assertStringContainsString('default-src &#039;none&#039;', $with);
-
-        // Without a verified renderer the text version is the content, and the page keeps its strict policy.
-        $empty = sys_get_temp_dir() . '/agent-loop-review-visual-' . bin2hex(random_bytes(5));
-        mkdir($empty);
-        try {
-            $undrawn = (new HumanReviewHtmlRenderer('body { color: CanvasText; }', "document.documentElement.dataset.ready = '1';", null, $empty))
-                ->render($report, $findings, $diff, [], $diagram);
-        } finally {
-            rmdir($empty);
-        }
-        self::assertStringContainsString(
-            '<figure><div class="diagram" data-failed="The drawing failed; read the text version below.">'
-            . '<p class="diagram-status">Drawing unavailable: the bundled renderer could not be loaded. The text version below is complete.</p></div></figure>',
-            $undrawn,
-        );
-        self::assertStringContainsString('<li>1. build -&gt; verify: completed</li>', $undrawn);
-        self::assertStringContainsString('style-src &#039;sha256-', $undrawn);
-        self::assertSame(1, substr_count($undrawn, '<script>'));
-        self::assertStringNotContainsString('Third-party licenses', $undrawn);
+        self::assertSame(1, substr_count($with, '<script>'));
+        self::assertStringEndsWith("<script>document.documentElement.dataset.ready = '1';</script>\n</body>\n</html>\n", $with);
+        self::assertStringNotContainsString('AgentLoopMermaid', $with);
+        self::assertStringNotContainsString('Third-party licenses', $with);
+        self::assertStringNotContainsString('unsafe-inline', $with);
+        self::assertStringNotContainsString(' style=', $svg);
+        self::assertStringNotContainsString('<style', $svg);
+        self::assertLessThan(strlen($without) + 8192, strlen($with));
 
         $german = (new HumanReviewHtmlRenderer('body { color: CanvasText; }', "document.documentElement.dataset.ready = '1';", MessageCatalog::forLanguage('de')))
-            ->render($report, $findings, $diff, [], $diagram);
+            ->render($report, $findings, $diff, [], $history);
         foreach ([
             '<h3>Run-Verlauf</h3><p class="callout">Von agent-loop aus dem eingefrorenen Ausführungsplan und dem Ausführungsverlauf dieses Runs abgeleitet, außerhalb des bestätigten Digests. ',
+            '<title id="run-history-title">Run-Verlauf</title>',
             '<summary>Textfassung</summary>',
             '<h3>Geänderte Dateien</h3>',
-            '<summary>Drittanbieter-Lizenzen des eingebetteten Diagramm-Renderers</summary>',
         ] as $text) {
             self::assertStringContainsString($text, $german);
         }

@@ -21,6 +21,7 @@ use voku\AgentLoop\Presentation\Mermaid\MermaidDiagram;
 use voku\AgentLoop\Presentation\Mermaid\MermaidSubsetValidator;
 use voku\AgentLoop\Presentation\MessageCatalog;
 use voku\AgentLoop\Run\CanonicalJson;
+use voku\AgentLoop\Workflow\RunHistory;
 use voku\AgentLoop\Workflow\RunHistoryDiagram;
 
 /**
@@ -95,6 +96,35 @@ final class RunHistoryDiagramTest extends TestCase
 
         self::assertStringContainsString("    participant s6 as verify\n    s1 ->> s2: completed\n    Note over s2: Run is here, attempt 1\n", $source);
         self::assertStringNotContainsString('participant done', $source);
+    }
+
+    public function testTheHistoryGivesTheDrawingItsColumnsArrowsAndNoteAsTheMermaidSourceNamesThem(): void
+    {
+        $plan = self::plan();
+        $attention = new AttentionRequest('attention:1', $plan->taskId, $plan->runId, AttentionKind::RUNNER_FAILED, self::SECRET, 'build', '2026-12-14T10:00:00+00:00');
+        $waiting = self::english()->history($plan, self::state($plan, 'build', 1, [
+            ['investigate', 1, StageOutcome::COMPLETED],
+            ['build', 1, StageOutcome::FAILED],
+        ], $attention));
+
+        self::assertInstanceOf(RunHistory::class, $waiting);
+        self::assertSame(['investigate', 'build', 'pre-review-validation', 'correctness-review', 'blindspot-review', 'verify'], $waiting->columns);
+        self::assertSame([['from' => 0, 'to' => 1, 'label' => 'completed'], ['from' => 1, 'to' => 1, 'label' => 'failed']], $waiting->arrows);
+        self::assertSame(1, $waiting->noteColumn);
+        self::assertSame('Run waits here for a human: runner_failed', $waiting->note);
+        self::assertSame($waiting->diagram->source, self::english()->diagram($plan, self::state($plan, 'build', 1, [
+            ['investigate', 1, StageOutcome::COMPLETED],
+            ['build', 1, StageOutcome::FAILED],
+        ], $attention))?->source);
+
+        // The end of the plan is a column of its own, after the stages, once an arrow or the note points there.
+        $complete = self::english()->history($plan, self::state($plan, null, 0, [['verify', 1, StageOutcome::PASS]]));
+        self::assertInstanceOf(RunHistory::class, $complete);
+        self::assertSame('end of the plan', $complete->columns[6]);
+        self::assertCount(7, $complete->columns);
+        self::assertSame([['from' => 5, 'to' => 6, 'label' => 'pass']], $complete->arrows);
+        self::assertSame(6, $complete->noteColumn);
+        self::assertSame('Run is here: the plan is complete', $complete->note);
     }
 
     public function testAFailedStageWithoutARouteStaysAtItsStageAndTheNoteNamesTheAttentionKind(): void

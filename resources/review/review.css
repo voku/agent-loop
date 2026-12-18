@@ -311,10 +311,8 @@ figure {
     margin: 10px 0 0;
 }
 
-/* The page script draws with the presentation page's colour names. */
+/* The Run history is drawn as static SVG; its shapes carry these classes instead of inline styles. */
 .diagram {
-    --surface: var(--panel);
-    --ink: var(--text);
     min-height: 48px;
     overflow-x: auto;
     border: 1px solid var(--border);
@@ -329,8 +327,27 @@ figure {
     margin: 0 auto;
 }
 
-.diagram-status {
-    color: var(--muted);
+.run-history .column {
+    fill: var(--panel-muted);
+    stroke: var(--border);
+}
+
+.run-history .lifeline {
+    stroke: var(--border);
+}
+
+.run-history .arrow {
+    stroke: var(--text);
+}
+
+.run-history .arrow-head,
+.run-history text {
+    fill: var(--text);
+}
+
+.run-history .note {
+    fill: var(--accent-soft);
+    stroke: var(--accent);
 }
 
 .diagram-outline,

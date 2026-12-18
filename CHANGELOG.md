@@ -1,5 +1,11 @@
 ## [Unreleased]
 
+### Changed
+
+- The human review report draws the Run history as a static SVG that agent-loop builds in PHP from the Run's stages and accepted results (#1936). It no longer inlines the 1.66 MB Mermaid renderer bundle, its page script and their third-party notices. A report with a Run history shrinks from about 1.7 MB to the size of its review; on the test fixture with eleven accepted results it is 20.5 KB. The page needs no JavaScript for the drawing. Its Content-Security-Policy allows only its own hashed stylesheet and script again, without `'unsafe-inline'` styles. The text version and the Mermaid source stay on the page; the text version is folded, since the drawing is always there. Decision explanation pages still use the bundled renderer.
+
+  Measured with the old renderer: rendering and writing a report with the bundle took about 17 ms, so the bundle accounts for the size of the report, not for the time `finish` takes.
+
 ## [0.21.61] - 2026-12-18
 
 ### Changed
