@@ -388,7 +388,7 @@ final readonly class WorkflowPlanCommand
         if ($learningPrecedents !== null) {
             echo $learningPrecedentProjector->renderText($learningPrecedents);
         }
-        // The brief ends with its own Next line and the commands follow it: the action is not printed twice.
+        // The brief ends with how to answer and each choice's command: the action is not printed twice.
         if ($details || $decision === null) {
             echo "Next:\n  " . $nextAction . "\n";
         }

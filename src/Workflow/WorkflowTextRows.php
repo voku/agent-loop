@@ -31,7 +31,7 @@ final class WorkflowTextRows
     }
 
     /**
-     * One cleaned line as rows of at most WIDTH columns; the rows after the first are indented two more spaces than
+     * One cleaned line as rows of at most $columns columns; the rows after the first are indented by $hang more than
      * the line. A row ends at a space, never at a NO_BREAK.
      *
      * @param bool $splitLongWords what happens to a word wider than a row: split across rows (model-written text,
@@ -40,9 +40,12 @@ final class WorkflowTextRows
      * @param int|null $limit the most rows the line may take; the rest is cut
      * @param (Closure(int): string)|null $more the mark of a cut, given the number of characters left out. The last
      *        row drops whole words, then characters, until the mark fits on it.
+     * @param int $columns the most columns a row takes: WIDTH for every row a host relays, the terminal's width for
+     *        the rows a person reads at a terminal (WorkflowDecisionTerminalRenderer)
+     * @param string $hang what the rows after the first are indented by, more than the line
      * @return list<string>
      */
-    public static function wrap(string $line, bool $splitLongWords = false, ?int $limit = null, ?Closure $more = null): array
+    public static function wrap(string $line, bool $splitLongWords = false, ?int $limit = null, ?Closure $more = null, int $columns = self::WIDTH, string $hang = '  '): array
     {
         $text = ltrim($line, ' ');
         $indent = substr($line, 0, strlen($line) - strlen($text));
@@ -53,26 +56,26 @@ final class WorkflowTextRows
         $ends = [];
         $row = $indent;
         $shown = 0;
-        $close = static function () use (&$rows, &$ends, &$row, &$shown, $indent): void {
+        $close = static function () use (&$rows, &$ends, &$row, &$shown, $indent, $hang): void {
             $rows[] = $row;
             $ends[] = $shown;
-            $row = $indent . '  ';
+            $row = $indent . $hang;
         };
         foreach (explode(' ', $text) as $index => $word) {
             // The space before every word but the first is a character of the text.
             $shown += $index === 0 ? 0 : 1;
             $fresh = trim($row) === '';
             // A word that fits on no row is split where it stands; any other word that does not fit starts a row.
-            $split = $splitLongWords && $width($indent . '  ' . $word) > self::WIDTH;
-            if (!$fresh && !$split && $width($row . ' ' . $word) > self::WIDTH) {
+            $split = $splitLongWords && $width($indent . $hang . $word) > $columns;
+            if (!$fresh && !$split && $width($row . ' ' . $word) > $columns) {
                 --$shown;
                 $close();
                 ++$shown;
             } elseif (!$fresh) {
                 $row .= ' ';
             }
-            while ($split && $width($row . $word) > self::WIDTH) {
-                $head = mb_strimwidth($word, 0, max(0, self::WIDTH - $width($row)), '', 'UTF-8');
+            while ($split && $width($row . $word) > $columns) {
+                $head = mb_strimwidth($word, 0, max(0, $columns - $width($row)), '', 'UTF-8');
                 if ($head === '' && trim($row) !== '') {
                     // Nothing of the word fits behind the text of this row: the row ends before the space.
                     $row = rtrim($row, ' ');
@@ -102,7 +105,7 @@ final class WorkflowTextRows
             $last = $rows[$limit - 1];
             $end = $ends[$limit - 1];
             $mark = static fn (int $end): string => $more === null ? '' : $more($total - $end);
-            while ($width($last . $mark($end)) > self::WIDTH && mb_strlen(ltrim($last)) > 1) {
+            while ($width($last . $mark($end)) > $columns && mb_strlen(ltrim($last)) > 1) {
                 $space = strrpos(ltrim($last), ' ');
                 // Without a space left on the row, the mark takes the place of its last characters.
                 $kept = $space === false ? mb_substr($last, 0, -1) : substr($last, 0, strlen($last) - strlen(ltrim($last)) + $space);

@@ -12,6 +12,13 @@
   - A Contract approval leaves out what every approval says alike: `Blocked:`, the standing note on what agent-loop does not know, and each choice's effect. It names its choices on one line, and its last line is `Full card: agent-loop enter <task-id> --details`. The full card is unchanged.
   - `brief.markdown` is GitHub-flavored Markdown with bold labels, lists, code spans for paths and commands, and the proof as a table. Every other character is escaped. `brief.render` names the format and the constructs it uses.
   - New `brief.blocks` carries the same entries as typed sections (`field`, `text`, `proof`) for a host that renders its own layout.
+- A pending decision written straight to a terminal is laid out for that terminal (#1868). Output that is not a terminal (a pipe, a file, a host that captures it) is unchanged.
+  - The question is the first row. From 72 columns on, each label stands beside its value. A label wider than 28 columns takes a row of its own, and on a narrower terminal every label does.
+  - Rows wrap at the terminal's width (`COLUMNS`, else `stty size`, else 92). A path, a glob or a command of the brief is never broken.
+  - Each choice prints once with its command. A long command continues near the left edge after ` \`, so pasting the rows runs the same command. A choice without a command shows its effect.
+  - When the card is taller than the terminal (`LINES`, else `stty size`, else 24), the question, the task and revision and the start of the goal print again directly above the choices.
+  - Colour marks the question, labels, paths and commands, and warnings. A non-empty `NO_COLOR` prints the same layout without colour.
+- When `Approve and continue autonomously` is offered, the Contract approval brief (`lines`, `markdown`, `blocks`) states its effect, including whether later Contracts still need a human approval (#1868).
 
 ## [0.21.57] - 2026-12-17
 

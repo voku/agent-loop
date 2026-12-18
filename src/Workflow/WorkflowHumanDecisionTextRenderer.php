@@ -58,13 +58,22 @@ final readonly class WorkflowHumanDecisionTextRenderer
      * that has one. The brief carries no commands, because a host runs the chosen one itself; a person at the
      * terminal needs each once. The rest of the card prints only with --details (renderCard).
      *
+     * Written straight to a terminal, the same entries are laid out for that terminal instead
+     * (WorkflowDecisionTerminalRenderer); a pipe, a file and a host that captures the text get the rows above.
+     *
      * @param array<array-key, mixed> $decision a projected human_decision
      * @param bool $commands false when the full card follows, which states each command itself
+     * @param WorkflowDecisionTerminalRenderer|false|null $terminal the terminal to lay the text out for, false for
+     *        the plain rows, null to find out where this process writes
      */
-    public static function renderBrief(array $decision, bool $commands = true): string
+    public static function renderBrief(array $decision, bool $commands = true, WorkflowDecisionTerminalRenderer|false|null $terminal = null): string
     {
         $brief = is_array($decision['brief'] ?? null) ? $decision['brief'] : [];
-        $lines = array_values(array_filter(is_array($brief['lines'] ?? null) ? $brief['lines'] : [], is_string(...)));
+        $terminal ??= WorkflowDecisionTerminalRenderer::detect() ?? false;
+        $lines = $terminal === false ? null : $terminal->rows($decision, $commands);
+        // The choices already stand in the terminal's rows, each with its command.
+        $commands = $commands && $lines === null;
+        $lines ??= array_values(array_filter(is_array($brief['lines'] ?? null) ? $brief['lines'] : [], is_string(...)));
         $card = is_array($decision['card'] ?? null) ? $decision['card'] : [];
         // Choices that share one command print it once, under all their labels.
         $labels = [];
