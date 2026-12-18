@@ -1109,7 +1109,9 @@ history each time the page is rendered; nothing is stored for it.
   Its label is the outcome token. It points at the stage the plan routes that
   outcome to: the end of the plan for a final route, its own stage for an
   outcome the plan routes nowhere. A repair is an arrow back to an earlier
-  column.
+  column. A verdict of a [review round](#the-review-round-of-a-standard-run)
+  points at the stage the Run moved to when it was accepted: the next open
+  review of the round, or where the complete round led.
 - A note marks where the Run stands. While the Run waits for a human, the note
   names the Attention kind.
 

@@ -20,6 +20,7 @@ use voku\AgentLoop\Presentation\MessageCatalog;
  * A column is a stage, in plan order. An arrow is one accepted result, in the order agent-loop accepted them,
  * labelled with its outcome and pointing at the stage the plan routes that outcome to: the end of the plan for a
  * final route, its own stage for an outcome the plan routes nowhere. A repair is an arrow back to an earlier column.
+ * A verdict of a review-round stage points at the stage the Run moved to instead, as its handoff records it.
  * The note marks where the Run stands. No outcome has a notation of its own, so a new token draws like every other.
  *
  * Stage ids, outcome tokens and the Attention kind appear as recorded. Model-written text (summaries, observations,
@@ -90,7 +91,12 @@ final readonly class RunHistoryDiagram
                 return null;
             }
             $outcome = $accepted->result->outcome->value;
+            // A review round keeps the chain's transitions in the plan, but its verdicts route by the whole round:
+            // the recorded handoff says where the Run moved, the next open review or where the complete round led.
+            $moved = $stage->reviewRound && in_array($outcome, ['pass', 'changes_required'], true) ? $accepted->handoff : null;
             $targets[] = $target = match (true) {
+                $moved !== null && $moved->toStage === null => self::END,
+                $moved !== null && isset($columns[$moved->toStage]) => $columns[$moved->toStage],
                 !array_key_exists($outcome, $stage->transitions) => $columns[$stage->id],
                 $stage->transitions[$outcome] === null => self::END,
                 default => $columns[$stage->transitions[$outcome]],

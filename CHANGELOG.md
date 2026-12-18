@@ -10,9 +10,19 @@
 
   What changes for a host that drives the stages itself: after a `changes_required` from `correctness-review` the next stage of a new standard Run is `blindspot-review`, not `build`. `workflow execution-profile` prints the round with `+` (`correctness-review + blindspot-review`).
 
+- The reviews of a review round are easier to start side by side and overlap less (#1868). The text format of `pipeline status` and `pipeline stage` prints the open reviews and the round guidance (`Open reviews:`, `Review round:`), which only the JSON carried, so a host that reads text also learns that it may start both reviews at once. The prompt of a round review names each other review of the round with its lens and asks the reviewer not to repeat that review's checks; a blocking defect outside the own lens is still reported. In the Run that introduced the round both reviewers had probed the same paths independently.
+
 - The human review report draws the Run history as a static SVG that agent-loop builds in PHP from the Run's stages and accepted results (#1936). It no longer inlines the 1.66 MB Mermaid renderer bundle, its page script and their third-party notices. A report with a Run history shrinks from about 1.7 MB to the size of its review; on the test fixture with eleven accepted results it is 20.5 KB. The page needs no JavaScript for the drawing. Its Content-Security-Policy allows only its own hashed stylesheet and script again, without `'unsafe-inline'` styles. The text version and the Mermaid source stay on the page; the text version is folded, since the drawing is always there. Decision explanation pages still use the bundled renderer.
 
   Measured with the old renderer: rendering and writing a report with the bundle took about 17 ms, so the bundle accounts for the size of the report, not for the time `finish` takes.
+
+### Fixed
+
+- A review-budget decision after a review round shows every finding (#1868). When both reviews of a round returned `changes_required` and the budget stopped the Run, the decision's stage message carried only the summary submitted last, so the developer decided on one of two findings. The message now names each as `<stage-id>: <summary>` in plan order; a round with one finding and every plan without a round keep their message.
+- The Run history diagram draws a review-round verdict to the stage the Run moved to (#1868). It used to follow the plan's transition, so after `correctness-review: changes_required` a passing `blindspot-review` pointed at `verify` although the Run went to `build`.
+- A human answer to a review of a review round reaches that review (#1868). The Run kept only the latest answered Attention, so when both reviews of a round asked a question before either ran again, the first answer was replaced by the second and its review never saw it; the same happened when `pipeline recover` reopened build while the other review was current. An answer to a round stage is now kept in `routed_review_attention_ids` until that stage returns its next result.
+- A saved decision explanation is linked by the next `enter` or `finish` (#1868). With the default `interaction.human_explanations: ask`, the JSON kept reporting `decision_visual.status: not_generated` after the agent had saved the explanation a Contract approval asks for, so a host had no `decision_visual.path` to link with the question. A current saved explanation is now reported as `ready` with source `saved` under every policy.
+- `agent-loop workflow <command> --help` (or `-h`) prints the workflow usage for every command (#1868). Only `plan` did; `approve`, `status`, `execution-profile` and the others read `--help` as a task id and failed with "Invalid workflow task id". `pipeline`, `repair`, `retention` and `quick` keep their own help.
 
 ## [0.21.61] - 2026-12-18
 

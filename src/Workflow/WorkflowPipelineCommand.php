@@ -543,6 +543,7 @@ final readonly class WorkflowPipelineCommand
             foreach ($observations as $observation) {
                 echo "Review observation: " . $observation . "\n";
             }
+            echo self::openReviewStagesText($taskId, $projection);
             if ($workspaceHint !== null) {
                 echo "Hint: " . $workspaceHint . "\n";
             }
@@ -696,6 +697,8 @@ final readonly class WorkflowPipelineCommand
             if ($workspaceHint !== null) {
                 echo "\nHint: " . $workspaceHint . "\n";
             }
+            $round = self::openReviewStagesText($taskId, $projection);
+            echo $round === '' ? '' : "\n" . $round;
             echo "\nNext: " . $nextAction . "\n";
         }
 
@@ -956,6 +959,18 @@ final readonly class WorkflowPipelineCommand
                 $taskId,
             ),
         ]);
+    }
+
+    /** The same facts for the text format, so a host that reads text also learns that the reviews may run side by side. */
+    private static function openReviewStagesText(string $taskId, ExecutionProjection $projection): string
+    {
+        $round = self::openReviewStages($taskId, $projection);
+        if ($round === []) {
+            return '';
+        }
+
+        return 'Open reviews: ' . implode(', ', $round['open_review_stages']) . "\n"
+            . (isset($round['review_round_guidance']) ? 'Review round: ' . $round['review_round_guidance'] . "\n" : '');
     }
 
     /**

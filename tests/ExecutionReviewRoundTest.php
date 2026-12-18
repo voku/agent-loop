@@ -164,6 +164,23 @@ final class ExecutionReviewRoundTest extends TestCase
         self::assertSame(['correctness-review', 'blindspot-review'], $other['open_review_stages']);
         self::assertSame($status['review_round_guidance'], $other['review_round_guidance']);
 
+        // Each review is told which other review reads the same candidate, and with which lens.
+        self::assertStringContainsString('Review round: blindspot-review reviews this same candidate separately (Reviewer: blindspot. ', (string) $current['prompt']);
+        self::assertStringContainsString('Review round: correctness-review reviews this same candidate separately (Reviewer: correctness. ', (string) $other['prompt']);
+        self::assertStringNotContainsString('Review round: blindspot-review', (string) $other['prompt']);
+        self::assertStringContainsString('a blocking defect you come across outside your lens is still yours to report', (string) $other['prompt']);
+
+        // The text format names the open reviews and the guidance too, before its Next line.
+        foreach ([['status', 'SUB-1'], ['stage', 'SUB-1', '--stage', 'blindspot-review', '--workspace', $this->workspace]] as $arguments) {
+            ob_start();
+            (new WorkflowPipelineCommand($this->root))->run($arguments);
+            $text = (string) ob_get_clean();
+            self::assertMatchesRegularExpression(
+                '/\nOpen reviews: correctness-review, blindspot-review\nReview round: These review stages form one review round and may be reviewed at the same time.*\n(\n)?Next: /',
+                $text,
+            );
+        }
+
         [$exit, $refused] = $this->pipeline(['stage', 'SUB-1', '--stage', 'verify', '--workspace', $this->workspace]);
         self::assertSame(1, $exit, (string) json_encode($refused));
 
@@ -173,6 +190,11 @@ final class ExecutionReviewRoundTest extends TestCase
         [, $status] = $this->pipeline(['status', 'SUB-1']);
         self::assertSame(['correctness-review'], $status['open_review_stages']);
         self::assertArrayNotHasKey('review_round_guidance', $status);
+        ob_start();
+        (new WorkflowPipelineCommand($this->root))->run(['status', 'SUB-1']);
+        $text = (string) ob_get_clean();
+        self::assertStringContainsString("\nOpen reviews: correctness-review\n", $text);
+        self::assertStringNotContainsString('Review round:', $text);
         [, $last] = $this->pipeline(['stage', 'SUB-1', '--workspace', $this->workspace]);
         self::assertStringNotContainsString('--stage correctness-review', (string) json_encode($last, JSON_UNESCAPED_SLASHES));
     }
@@ -270,6 +292,11 @@ final class ExecutionReviewRoundTest extends TestCase
         self::assertSame(AttentionKind::REVIEW_CHANGES_REQUIRED, $attention->kind);
         self::assertSame('blindspot-review', $attention->stageId);
         self::assertSame('blindspot-review', $this->projection()->currentStageId);
+        // The decision names every finding of the round by its stage, not the last one alone.
+        self::assertSame(
+            'Review requested changes in 3 rounds; a human decides how to continue. correctness-review: ' . self::CORRECTNESS . ' blindspot-review: ' . self::BLINDSPOT,
+            $attention->message,
+        );
         self::assertSame(ExecutionStateStore::MAX_REVIEW_ROUNDS, $this->plan()->changesRequiredRounds($this->results()));
         self::assertSame([], $this->projection()->openReviewStages);
 
@@ -313,6 +340,57 @@ final class ExecutionReviewRoundTest extends TestCase
         [$exit, $payload] = $this->review('correctness-review', 'pass');
         self::assertSame(0, $exit, (string) json_encode($payload));
         self::assertSame('verify', $this->projection()->currentStageId);
+    }
+
+    public function testEachQuestionOfARoundIsAnsweredToTheReviewThatAskedIt(): void
+    {
+        $this->setUpRun();
+        $this->reachRound();
+
+        // Both reviews ask before either has run again: the second answer must not replace the first.
+        $this->review('blindspot-review', 'needs_clarification', 'Is Foo::$x public API?');
+        $this->answer('Blind spot answer: it is internal.');
+        $this->review('correctness-review', 'needs_clarification', 'May Foo::$x stay unread?');
+        $this->answer('Correctness answer: yes, for now.');
+
+        self::assertSame(['correctness-review' => 2, 'blindspot-review' => 2], $this->projection()->openReviewStages);
+        $blindspot = $this->stagePrompt('blindspot-review');
+        self::assertStringContainsString('Blind spot answer: it is internal.', $blindspot);
+        self::assertStringNotContainsString('Correctness answer', $blindspot);
+        $correctness = $this->stagePrompt('correctness-review');
+        self::assertStringContainsString('Correctness answer: yes, for now.', $correctness);
+        self::assertStringNotContainsString('Blind spot answer', $correctness);
+
+        // An answer stays with its review until that review returns its next result, whichever review goes first.
+        [$exit, $payload] = $this->review('correctness-review', 'pass', null, 'ctx:correctness-2');
+        self::assertSame(0, $exit, (string) json_encode($payload));
+        self::assertStringContainsString('Blind spot answer: it is internal.', $this->stagePrompt('blindspot-review'));
+        [$exit, $payload] = $this->review('blindspot-review', 'pass', null, 'ctx:blindspot-2');
+        self::assertSame(0, $exit, (string) json_encode($payload));
+        self::assertSame('verify', $this->projection()->currentStageId);
+        self::assertSame([], (new ExecutionStateStore($this->root))->find('SUB-1')?->routedReviewAttentionIds);
+    }
+
+    public function testAnAnswerSurvivesARecoveryWhileAnotherReviewOfTheRoundIsCurrent(): void
+    {
+        $this->setUpRun();
+        $this->reachRound();
+        $this->review('blindspot-review', 'needs_clarification', 'Is Foo::$x public API?');
+        $this->answer('Blind spot answer: it is internal.');
+        self::assertSame('correctness-review', $this->projection()->currentStageId);
+
+        // The candidate changes under the open round: recovery reopens build while the asking review is not current.
+        file_put_contents($this->workspace . '/src/Foo.php', "<?php\nfinal class Foo { public int \$x = 2; }\n");
+        [, $status] = $this->pipeline(['status', 'SUB-1', '--workspace', $this->workspace]);
+        [$exit, $recovered] = $this->pipeline(['recover', 'SUB-1', '--candidate', (string) $status['workspace_candidate'], '--workspace', $this->workspace]);
+        self::assertSame(0, $exit, (string) json_encode($recovered));
+        self::assertSame('build', $this->projection()->currentStageId);
+
+        [$exit, $payload] = $this->submit(['--outcome', 'completed', '--context-id', 'ctx:build-2', '--auto-verify']);
+        self::assertSame(0, $exit, (string) json_encode($payload));
+        self::assertSame('correctness-review', $this->projection()->currentStageId);
+        self::assertStringContainsString('Blind spot answer: it is internal.', $this->stagePrompt('blindspot-review'));
+        self::assertStringNotContainsString('Blind spot answer', $this->stagePrompt('correctness-review'));
     }
 
     public function testTheReviewsOfARoundMayNotShareAContext(): void
@@ -448,6 +526,22 @@ final class ExecutionReviewRoundTest extends TestCase
         self::assertIsArray($decoded);
 
         return [$exit, $decoded];
+    }
+
+    private function answer(string $response): void
+    {
+        $attention = $this->projection()->attention;
+        self::assertNotNull($attention);
+        (new AttentionResolutionStore($this->root))->record($this->plan(), $attention, $this->projection()->currentAttempt, 'lars', $response);
+        (new ExecutionGateway($this->root))->resolveAttention('SUB-1', $attention->id);
+    }
+
+    private function stagePrompt(string $stageId): string
+    {
+        [$exit, $payload] = $this->pipeline(['stage', 'SUB-1', '--stage', $stageId, '--workspace', $this->workspace]);
+        self::assertSame(0, $exit, (string) json_encode($payload));
+
+        return (string) json_encode($payload, JSON_UNESCAPED_SLASHES);
     }
 
     private function closeGateReason(): string

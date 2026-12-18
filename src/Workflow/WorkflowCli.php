@@ -17,6 +17,11 @@ final readonly class WorkflowCli
     {
         $command = $args[0] ?? 'help';
         $rest = array_slice($args, 1);
+        // A task id never starts with a hyphen, so `workflow <command> --help` asks for help. Without this every
+        // command without its own help read it as a task id ("Invalid workflow task id").
+        if (in_array($rest[0] ?? null, ['--help', '-h'], true) && !in_array($command, ['quick', 'repair', 'pipeline', 'retention'], true)) {
+            return $this->printHelp();
+        }
 
         return match ($command) {
             'help', '--help', '-h', '' => $this->printHelp(),

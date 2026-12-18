@@ -165,6 +165,15 @@ final readonly class ExecutionStateStore
             $capHandoff = null;
             // The result an Attention is about and resumes from: the review the budget stops on, else this one.
             $stopped = $reviewRoundsExhausted ? $rejected : $result;
+            // What the budget decision shows of the review: after a round with several findings each of them, named
+            // by its stage in plan order, so the human does not decide on the last one alone.
+            $rejectedSummary = $stopped->summary;
+            if ($reviewRoundsExhausted && count($roundRejected) > 1) {
+                $rejectedSummary = implode(' ', array_map(
+                    static fn (string $stageId): string => trim($stageId . ': ' . $roundRejected[$stageId]->summary),
+                    array_values(array_filter($plan->reviewRound(), static fn (string $stageId): bool => isset($roundRejected[$stageId]))),
+                ));
+            }
             if ($reviewRoundsExhausted || $validationRepairsExhausted) {
                 // The cap cannot turn a stage-illegal outcome into durable Attention.
                 $stage->next($result->outcome);
@@ -196,7 +205,7 @@ final readonly class ExecutionStateStore
                         default => AttentionKind::RUNNER_FAILED,
                     },
                     match (true) {
-                        $reviewRoundsExhausted => trim(sprintf('Review requested changes in %d rounds; a human decides how to continue. %s', $reviewRounds, $stopped->summary)),
+                        $reviewRoundsExhausted => trim(sprintf('Review requested changes in %d rounds; a human decides how to continue. %s', $reviewRounds, $rejectedSummary)),
                         // Name the bound that fired (#1586): the same declared command, or any cause.
                         $validationRepairsExhausted && $sameCommandBound => trim(sprintf('%s failed the same way %d times in a row (same declared command, or could not complete); a human decides how to continue. %s', $stage->id, $sameFailures, $result->summary)),
                         $validationRepairsExhausted => trim(sprintf('%s failed %d times in a row with changing failures (limit %d for any cause); a human decides how to continue. %s', $stage->id, $validationFailures, self::MAX_CONSECUTIVE_VALIDATION_FAILURES, $result->summary)),
@@ -594,7 +603,11 @@ final readonly class ExecutionStateStore
                 $state->history,
                 $state->recoveryHistory,
                 $attentionId,
+                // A review round has several open stages but one last_attention_id: an answer to a round stage is kept
+                // by its id until that stage returns its next result, so a later question of another stage of the
+                // round, or a recovery, does not replace it.
                 $state->attention->kind === AttentionKind::REVIEW_CHANGES_REQUIRED
+                    || ($repairStageId === null && $plan->stage($state->currentStageId)->reviewRound)
                     ? $this->appendRoutedReviewAttentionId($state->routedReviewAttentionIds, $attentionId)
                     : $this->restoreLegacyRoutedReviewAttentionId($plan, $state),
                 // An authorized verify repair, like a capped validation, keeps its response for every repair stage

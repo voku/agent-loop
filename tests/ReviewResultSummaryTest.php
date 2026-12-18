@@ -366,7 +366,10 @@ final class ReviewResultSummaryTest extends TestCase
             (new WorkflowPipelineCommand($this->root))->run(['submit', 'RVW-1', '--outcome', 'pass', '--artifact', 'src/Foo.php', '--context-id', 'ctx:blindspot-' . $round, '--format=json']);
             ob_end_clean();
         }
-        self::assertSame('review_changes_required', (new ExecutionStateStore($this->root))->find('RVW-1')?->attention?->kind->value);
+        $attention = (new ExecutionStateStore($this->root))->find('RVW-1')?->attention;
+        self::assertSame('review_changes_required', $attention?->kind->value);
+        // One finding in the round: the decision's message is the single review's, without a stage prefix.
+        self::assertSame('Review requested changes in 3 rounds; a human decides how to continue. Round 3: still wrong.', $attention->message);
 
         [$exit, $text] = $this->finish([]);
         self::assertSame(2, $exit, $text);
