@@ -38,14 +38,20 @@ final readonly class RunHistoryDiagram
      * The diagram of the Run of the task's current Contract revision; null as diagram() says, when the task has no
      * plan or no state, and when the history on disk is that of the Run of an earlier revision.
      */
-    public function forTask(string $rootPath, string $taskId): ?MermaidDiagram
+    public function forTask(string $rootPath, string $taskId): ?RunHistory
     {
         $plan = (new ExecutionPlanStore($rootPath))->find($taskId);
         $state = (new ExecutionStateStore($rootPath))->find($taskId);
 
         return $plan === null || $state === null || !ReviewResultSummary::isHistoryOfCurrentRevision($rootPath, $taskId, $state->runId)
             ? null
-            : $this->diagram($plan, $state);
+            : $this->history($plan, $state);
+    }
+
+    /** The Mermaid form of history(). */
+    public function diagram(ExecutionPlan $plan, ExecutionState $state): ?MermaidDiagram
+    {
+        return $this->history($plan, $state)?->diagram;
     }
 
     /**
@@ -53,7 +59,7 @@ final readonly class RunHistoryDiagram
      * current stage the plan does not name, and when the source leaves the subset the renderer draws faithfully
      * (MermaidSubsetValidator, which also bounds its size: 120 arrows).
      */
-    public function diagram(ExecutionPlan $plan, ExecutionState $state): ?MermaidDiagram
+    public function history(ExecutionPlan $plan, ExecutionState $state): ?RunHistory
     {
         if ($state->history === [] || $state->executionPlanDigest !== $plan->digest()) {
             return null;
@@ -62,10 +68,12 @@ final readonly class RunHistoryDiagram
         // A stage id may be a Mermaid keyword ("end") and contains "-", so a column is named by its place in the plan.
         $columns = [];
         $stages = [];
+        $labels = [];
         $lines = ['sequenceDiagram'];
         foreach ($plan->stages as $index => $stage) {
             $columns[$stage->id] = 's' . ($index + 1);
             $stages[$stage->id] = $stage;
+            $labels[$columns[$stage->id]] = $stage->id;
             $lines[] = sprintf('participant %s as %s', $columns[$stage->id], $stage->id);
         }
         if ($state->currentStageId !== null && !isset($columns[$state->currentStageId])) {
@@ -74,6 +82,7 @@ final readonly class RunHistoryDiagram
         $position = $state->currentStageId === null ? self::END : $columns[$state->currentStageId];
 
         $arrows = [];
+        $edges = [];
         $targets = [$position];
         foreach ($state->history as $accepted) {
             $stage = $stages[$accepted->result->stageId] ?? null;
@@ -87,19 +96,33 @@ final readonly class RunHistoryDiagram
                 default => $columns[$stage->transitions[$outcome]],
             };
             $arrows[] = sprintf('%s ->> %s: %s', $columns[$stage->id], $target, $outcome);
+            $edges[] = [$columns[$stage->id], $target, $outcome];
         }
         if (in_array(self::END, $targets, true)) {
-            $lines[] = sprintf('participant %s as %s', self::END, $this->t('end of the plan'));
+            $labels[self::END] = $this->t('end of the plan');
+            $lines[] = sprintf('participant %s as %s', self::END, $labels[self::END]);
         }
 
-        $lines = [...$lines, ...$arrows, sprintf('Note over %s: %s', $position, match (true) {
+        $note = match (true) {
             $state->attention !== null => sprintf($this->t('Run waits here for a human: %s'), $state->attention->kind->value),
             $state->currentStageId === null => $this->t('Run is here: the plan is complete'),
             default => sprintf($this->t('Run is here, attempt %d'), $state->currentAttempt),
-        })];
+        };
+        $lines = [...$lines, ...$arrows, sprintf('Note over %s: %s', $position, $note)];
         $diagram = (new MermaidSubsetValidator())->validate(implode("\n    ", $lines) . "\n");
+        if (!$diagram->isValid()) {
+            return null;
+        }
 
-        return $diagram->isValid() ? $diagram : null;
+        $place = array_flip(array_keys($labels));
+
+        return new RunHistory(
+            $diagram,
+            array_values($labels),
+            array_map(static fn (array $edge): array => ['from' => $place[$edge[0]], 'to' => $place[$edge[1]], 'label' => $edge[2]], $edges),
+            $place[$position],
+            $note,
+        );
     }
 
     private function t(string $english): string

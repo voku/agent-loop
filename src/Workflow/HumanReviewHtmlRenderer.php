@@ -6,9 +6,6 @@ namespace voku\AgentLoop\Workflow;
 
 use RuntimeException;
 use voku\AgentLoop\PackageResources;
-use voku\AgentLoop\Presentation\HtmlPage;
-use voku\AgentLoop\Presentation\Mermaid\MermaidDiagram;
-use voku\AgentLoop\Presentation\Mermaid\MermaidRendererBundle;
 use voku\AgentLoop\Presentation\MessageCatalog;
 use voku\AgentLoop\Presentation\TerminalText;
 
@@ -24,13 +21,11 @@ final readonly class HumanReviewHtmlRenderer
 
     /**
      * @param MessageCatalog|null $catalog the page's language; null for English
-     * @param string|null $visualRoot where the diagram renderer and its page script are read from; null for the package's
      */
     public function __construct(
         private string $css,
         private string $javascript,
         ?MessageCatalog $catalog = null,
-        private ?string $visualRoot = null,
     ) {
         $this->catalog = $catalog ?? MessageCatalog::forLanguage(MessageCatalog::SOURCE_LANGUAGE);
     }
@@ -51,25 +46,21 @@ final readonly class HumanReviewHtmlRenderer
      * @param array<string, mixed> $report
      * @param list<array{id:string,severity:string,message:string,evidence:list<string>}> $findings
      * @param list<ReviewStage> $reviewStages ReviewResultSummary::reviewStages(); none for a Run without a pipeline review
-     * @param MermaidDiagram|null $runHistory RunHistoryDiagram::forTask(); null for a Run it draws nothing for
+     * @param RunHistory|null $runHistory RunHistoryDiagram::forTask(); null for a Run it draws nothing for
      * @param string|null $reviewerResultsNote why the page shows no reviewer result although a Run history may hold
      *        one (it could not be read, or it belongs to the Run of an earlier revision); printed in their place
      */
-    public function render(array $report, array $findings, HumanReviewDiff $diff, array $reviewStages = [], ?MermaidDiagram $runHistory = null, ?string $reviewerResultsNote = null): string
+    public function render(array $report, array $findings, HumanReviewDiff $diff, array $reviewStages = [], ?RunHistory $runHistory = null, ?string $reviewerResultsNote = null): string
     {
         $css = str_ireplace('</style', '<\\/style', $this->css);
         // Only a diagram the renderer draws faithfully is shown; a rejected one is left out, not shown as source.
-        $runHistory = $runHistory?->isValid() === true ? $runHistory : null;
-        $drawing = $runHistory === null ? null : $this->drawing();
-        $scripts = [...($drawing['scripts'] ?? []), str_ireplace('</script', '<\\/script', $this->translatedJavascript())];
-        // A drawn SVG brings its own <style> and style attributes, which cannot be hashed in advance (as in HtmlPage);
-        // the page still loads nothing, so an inline style has nowhere to send data.
-        $styleSource = $drawing === null ? "'sha256-" . base64_encode(hash('sha256', $css, true)) . "'" : "'unsafe-inline'";
+        $runHistory = $runHistory?->diagram->isValid() === true ? $runHistory : null;
+        $script = str_ireplace('</script', '<\\/script', $this->translatedJavascript());
+        // The Run history is drawn here as SVG without inline styles, so the page needs only its own stylesheet and
+        // script, each allowed by its hash, and loads nothing.
         $csp = "default-src 'none'; base-uri 'none'; form-action 'none'; img-src data:; "
-            . 'style-src ' . $styleSource . '; script-src ' . implode(' ', array_map(
-                static fn (string $script): string => "'sha256-" . base64_encode(hash('sha256', $script, true)) . "'",
-                $scripts,
-            ));
+            . "style-src 'sha256-" . base64_encode(hash('sha256', $css, true)) . "'; "
+            . "script-src 'sha256-" . base64_encode(hash('sha256', $script, true)) . "'";
 
         $taskIdValue = $report['task_id'] ?? null;
         $taskId = is_string($taskIdValue) ? $taskIdValue : 'unknown';
@@ -239,7 +230,7 @@ final readonly class HumanReviewHtmlRenderer
             . '</div></section>'
             . self::section($this->t('Change overview')) . '<span class="meta">'
             . self::escape(sprintf($this->t('%d changed file(s)'), $changedCount)) . '</span></div><div class="section-body">'
-            . $this->runHistory($runHistory, $drawing !== null)
+            . $this->runHistory($runHistory)
             . $fileHtml
             . '</div></section>'
             . self::section($this->t('Blind spots and uncertainty')) . '</div><div class="section-body">'
@@ -259,62 +250,33 @@ final readonly class HumanReviewHtmlRenderer
             . '<button type="button" data-details-action="close">' . self::escape($this->t('Collapse all details')) . '</button>'
             . '</div>'
             . '<footer>' . self::escape($this->t('Generated deterministically from current agent-loop audit evidence plus a non-authoritative scoped Git orientation.'))
-            // The renderer's licenses travel with every page that embeds it.
-            . ($drawing === null ? '' : '<details><summary>' . self::escape($this->t('Third-party licenses of the embedded diagram renderer'))
-                . '</summary><pre>' . self::escape($drawing['notices']) . '</pre></details>')
             . '</footer>'
-            . '</main>' . "\n";
-        foreach ($scripts as $script) {
-            $html .= '<script>' . $script . '</script>' . "\n";
-        }
+            . '</main>' . "\n"
+            . '<script>' . $script . '</script>' . "\n";
 
         return $html . '</body>' . "\n" . '</html>' . "\n";
     }
 
     /**
-     * What draws the diagram: the vendored renderer, then the presentation page script that inserts its sanitized
-     * SVG, and the renderer's third-party notices. Null when the bundle does not match its manifest or a script
-     * would close its own element; the diagram then keeps its text version and the page its strict style policy.
-     *
-     * @return array{scripts: list<string>, notices: string}|null
+     * The Run's stages and accepted results as one diagram, drawn as static SVG, with a text version and the Mermaid
+     * source of the same content.
      */
-    private function drawing(): ?array
+    private function runHistory(?RunHistory $history): string
     {
-        $bundle = MermaidRendererBundle::verified($this->visualRoot);
-        $pageScript = $bundle === null ? false : @file_get_contents($bundle->root . '/' . HtmlPage::PAGE_SCRIPT);
-        if ($bundle === null || !is_string($pageScript)
-            || stripos($bundle->javascript, '</script') !== false || stripos($pageScript, '</script') !== false) {
-            return null;
-        }
-
-        return ['scripts' => [$bundle->javascript, $pageScript], 'notices' => $bundle->notices];
-    }
-
-    /**
-     * The Run's stages and accepted results as one diagram. Its text version is on the page without JavaScript;
-     * the page script draws `figure[data-diagram]` from the source element it names and then folds the text.
-     */
-    private function runHistory(?MermaidDiagram $diagram, bool $drawable): string
-    {
-        if ($diagram === null) {
+        if ($history === null) {
             return '';
         }
 
         $html = '<h3>' . self::escape($this->t('Run history')) . '</h3><p class="callout">'
             . self::escape($this->t('Derived by agent-loop from the frozen execution plan and the execution history of this Run, outside the acknowledged digest. A column is a stage of the plan. An arrow is one accepted stage result, in the order agent-loop accepted them. It is labelled with its outcome and points at the stage the plan routes that outcome to; an arrow back to its own stage is an outcome the plan routes nowhere. The note marks where the Run stands.'))
-            . '</p><figure' . ($drawable ? ' data-diagram="run-history-source"' : '') . '>'
-            . '<div class="diagram" data-failed="' . self::escape($this->t('The drawing failed; read the text version below.')) . '"><p class="diagram-status">'
-            . self::escape($drawable
-                ? $this->t('The drawing needs JavaScript; the text version below says the same.')
-                : $this->t('Drawing unavailable: the bundled renderer could not be loaded. The text version below is complete.'))
-            . '</p></div></figure>'
-            . '<details class="diagram-outline" open><summary>' . self::escape($this->t('Text version')) . '</summary><ul>';
-        foreach ($diagram->outline as $line) {
+            . '</p><figure><div class="diagram">' . (new RunHistorySvg())->draw($history, $this->t('Run history')) . '</div></figure>'
+            . '<details class="diagram-outline"><summary>' . self::escape($this->t('Text version')) . '</summary><ul>';
+        foreach ($history->diagram->outline as $line) {
             $html .= '<li>' . self::escape($line) . '</li>';
         }
 
         return $html . '</ul></details><details><summary>' . self::escape($this->t('Mermaid source')) . '</summary><pre id="run-history-source">'
-            . self::escape($diagram->source) . '</pre></details><h3>' . self::escape($this->t('Changed files')) . '</h3>';
+            . self::escape($history->diagram->source) . '</pre></details><h3>' . self::escape($this->t('Changed files')) . '</h3>';
     }
 
     /** @param list<array{id:string,severity:string,message:string,evidence:list<string>}> $findings */
