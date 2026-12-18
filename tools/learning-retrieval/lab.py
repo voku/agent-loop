@@ -32,6 +32,9 @@ ap.add_argument('--availability', choices=('ref', 'created'), default='ref',
                 help="when a unit counts as available: 'ref' = once committed on --ref (an agent working on the ref); "
                      "'created' = its created_at (a workspace that already holds it locally)")
 ap.add_argument('--json', action='store_true')
+ap.add_argument('--issue-pattern', default=r'GH-(\d+)',
+                help='regex whose first group (or whole match) is the issue a task id belongs to; units of another task of the '
+                     'same issue are relevant as same-issue carry-over (B3), not as cross-task recurrence')
 ap.add_argument('--no-snapshots', action='store_true', help='use the current .agent-loop/map instead of per-query snapshots (leaks future code)')
 args = ap.parse_args()
 REPO = os.path.abspath(args.repo)
@@ -135,6 +138,14 @@ for u in UNITS.values():
 
 # ------------------------------------------------------------------ queries
 Q = []
+ISSUE_RE = re.compile(args.issue_pattern)
+def issue_key(m):
+    return m.group(1) if ISSUE_RE.groups else m.group(0)
+def issue_of(task):
+    m = ISSUE_RE.match(task or '')
+    return issue_key(m) if m else None
+def issues_in(text):
+    return {issue_key(m) for m in re.finditer(r'(?<![A-Za-z0-9])(?:' + args.issue_pattern + ')', text)}
 note_of = collections.defaultdict(set)
 for u in UNITS.values():
     for f in u.get('src', []):
@@ -153,11 +164,17 @@ for key, members in groups.items():
         earlier = [e for e in ms[:i] if e['task'] != u['task']]
         if not earlier or not u['scope']:
             continue
-        rel = {e['id'] for e in earlier}
-        for e in earlier:
-            rel |= {n for n in note_of[e['id']] if UNITS[n]['t'] < u['t']}
-        q = b1.setdefault(u['id'], dict(id='B1:' + u['id'], bench='B1', t=u['t'], tasks={u['task']}, files=sorted(set(u['scope'])), rel=set()))
-        q['rel'] |= rel
+        issue = issue_of(u['task'])
+        same = [e for e in earlier if issue is not None and issue_of(e['task']) == issue]
+        for bench, part in (('B1', [e for e in earlier if e not in same]), ('B3', same)):
+            if not part:
+                continue
+            rel = {e['id'] for e in part}
+            for e in part:
+                rel |= {n for n in note_of[e['id']] if UNITS[n]['t'] < u['t']}
+            q = b1.setdefault((bench, u['id']), dict(id=bench + ':' + u['id'], bench=bench, t=u['t'], tasks={u['task']},
+                                                     files=sorted(set(u['scope'])), rel=set()))
+            q['rel'] |= rel
 Q.extend(b1.values())
 KNOWN_TASKS = {u['task'] for u in UNITS.values() if u.get('task')}
 ID_RE = re.compile(r'(finding\.20\d\d-\d\d-\d\d\.[0-9a-f]+|learning-note\.20\d\d-\d\d-\d\d\.[0-9a-f]+|proposal\.20\d\d-\d\d-\d\d\.[0-9a-f]+)')
@@ -176,15 +193,25 @@ for block in git('log', args.ref, '--no-merges', '--format=@@%H|%at%n%B').split(
     for cid in cited:
         ids = [f for f in PROPOSALS.get(cid, {}).get('source_findings', [])] if cid.startswith('proposal.') else [cid]
         rel |= {i for i in ids if i in UNITS and UNITS[i]['t'] < at - 3600 and UNITS[i]['task'] not in tasks}
-    if files and rel:
-        Q.append(dict(id='B2:' + h[:10], bench='B2', t=at, tasks=tasks, files=files, rel=rel,
-                      base=git('rev-parse', '--verify', '--quiet', f'{h}^', check=False).strip() or None))
+    if not files:
+        continue
+    # The commit's issues: those of its known tasks and of every task-like id its message names.
+    issues = ({issue_of(t) for t in tasks} | issues_in(body)) - {None}
+    same = {i for i in rel if issue_of(UNITS[i]['task']) in issues}
+    base = git('rev-parse', '--verify', '--quiet', f'{h}^', check=False).strip() or None
+    for bench, part in (('B2', rel - same), ('B3', same)):
+        if part:
+            Q.append(dict(id=bench + ':' + h[:10], bench=bench, t=at, tasks=tasks, files=files, rel=part, base=base))
 Q.sort(key=lambda q: (q['t'], q['id']))
 assert len({q['id'] for q in Q}) == len(Q), 'duplicate query ids'
 if not Q:
     sys.exit(f'no queries: {len(UNITS)} learning units at {args.ref} and no proposal group or citation commit to measure against')
-for i, q in enumerate(Q):
-    q['split'] = 'dev' if i < int(len(Q) * (1 - args.holdout)) else 'holdout'
+# The time split covers cross-task recurrence (B1, B2) only; same-issue carry-over (B3) is reported apart.
+CROSS = [q for q in Q if q['bench'] != 'B3']
+for i, q in enumerate(CROSS):
+    q['split'] = 'dev' if i < int(len(CROSS) * (1 - args.holdout)) else 'holdout'
+for q in Q:
+    q.setdefault('split', None)
     if 'base' not in q:   # B1: the last commit on the ref before the finding existed
         q['base'] = next((c['h'] for c in reversed(COMMITS) if c['t'] < q['t']), None)
 
@@ -489,9 +516,13 @@ def run(curated):
             r2 = fn(S2, q, units)
             hashes[name].append([x[1] for x in r] == [x[1] for x in r2])
             m = metrics(r, rel)
-            timings[name] += dt
-            per_q[name][qi] = m
-            for split in (q['split'], q['bench'], 'all'):
+            if q['bench'] == 'B3':   # same-issue carry-over: never in all/dev/holdout, the paired statistics or timings
+                keys = ('B3',)
+            else:
+                timings[name] += dt
+                per_q[name][qi] = m
+                keys = (q['split'], q['bench'], 'all')
+            for split in keys:
                 for k, v in m.items():
                     results[name][(split, k)].append(v)
     return results, per_q, timings, hashes
@@ -511,7 +542,7 @@ def bootstrap(per_q, name, metric='r5', n=2000):
     rng = random.Random(1); bs = sorted(sum(v[rng.randrange(len(v))] for _ in v) / len(v) for _ in range(n))
     return sum(v) / len(v), bs[int(0.025 * n)], bs[int(0.975 * n)]
 
-report = dict(ref=args.ref, availability=args.availability, units=len(UNITS), queries=len(Q), b1=sum(q['bench'] == 'B1' for q in Q), b2=sum(q['bench'] == 'B2' for q in Q),
+report = dict(ref=args.ref, availability=args.availability, units=len(UNITS), queries=len(Q), b1=sum(q['bench'] == 'B1' for q in Q), b2=sum(q['bench'] == 'B2' for q in Q), b3=sum(q['bench'] == 'B3' for q in Q),
               dev=sum(q['split'] == 'dev' for q in Q), holdout=sum(q['split'] == 'holdout' for q in Q),
               lsa=HAVE_LSA, snapshots=not args.no_snapshots, corpora={},
               curated_notes=sum(1 for u in UNITS.values() if u['kind'] == 'note'),
@@ -522,7 +553,7 @@ cols = ['r5', 'r10', 'p5', 'fp5', 'mrr', 'ndcg10', 'r@1000tok', 'r@2000tok', 'to
 for corpus_name, curated in (('raw', False), ('curated', True)):
     results, per_q, timings, hashes = run(curated)
     c = report['corpora'][corpus_name] = {}
-    for split in ('all', 'dev', 'holdout', 'B1', 'B2'):
+    for split in ('all', 'dev', 'holdout', 'B1', 'B2', 'B3'):
         c[split] = {name: vals for name, vals in table(results, split, cols)}
     c['ci_r5'] = {name: bootstrap(per_q, name) for name in per_q}
     c['ms_per_query'] = {name: round(timings[name] / max(1, len(per_q[name])) * 1000, 1) for name in per_q}
@@ -534,7 +565,7 @@ for corpus_name, curated in (('raw', False), ('curated', True)):
 if args.json:
     print(json.dumps(report, indent=1, default=str))
     sys.exit(0)
-print(f"ref={args.ref} availability={args.availability} units={report['units']} queries={report['queries']} (B1 {report['b1']}, B2 {report['b2']}; "
+print(f"ref={args.ref} availability={args.availability} units={report['units']} queries={report['queries']} (B1 {report['b1']}, B2 {report['b2']}, same-issue B3 {report['b3']}; "
       f"dev {report['dev']}, holdout {report['holdout']}) lsa={'on' if HAVE_LSA else 'off (numpy/scikit-learn missing)'} "
       f"snapshots={'per query' if report['snapshots'] else 'OFF (current map: leaks future code)'} "
       f"empty_graph_queries={report['empty_graph_queries']} created_at_fallback_units={report['created_at_fallback_units']}")
@@ -543,7 +574,7 @@ for corpus_name, c in report['corpora'].items():
         print(f"\n== corpus={corpus_name}: no query had a relevant unit in this corpus at its query time "
               f"(published notes: {report['curated_notes']}); every strategy delivers nothing relevant ==")
         continue
-    for split in ('all', 'holdout', 'B1', 'B2'):
+    for split in ('all', 'holdout', 'B1', 'B2', 'B3'):
         rows = c[split]
         n = max((v['n'] for v in rows.values()), default=0)
         print(f"\n== corpus={corpus_name} split={split} (queries with a relevant unit: {n}) ==")
