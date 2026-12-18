@@ -379,6 +379,11 @@ final class WorkflowStatusCommandTest extends TestCase
         return [$exit, $out];
     }
 
+    /**
+     * Reads the current on-disk workflow state, so two calls can return different text.
+     *
+     * @phpstan-impure
+     */
     private function statusText(string $taskId): string
     {
         [$exit, $out] = $this->statusOf($taskId);

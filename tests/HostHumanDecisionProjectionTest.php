@@ -907,11 +907,12 @@ final class HostHumanDecisionProjectionTest extends TestCase
         self::assertSame(1, $learning['exit'], $learning['stderr']);
         self::assertSame('command_template', $learningPayload['next_action_kind'] ?? null);
         self::assertArrayNotHasKey('human_decision', $learningPayload);
+        $learningNextAction = $learningPayload['next_action'] ?? '';
         self::assertStringContainsString(
             '--learning <no_durable_learning|findings_recorded|follow_up_required>',
-            $learningPayload['next_action'] ?? '',
+            $learningNextAction,
         );
-        self::assertStringNotContainsString('--learning-reason', $learningPayload['next_action'] ?? '');
+        self::assertStringNotContainsString('--learning-reason', $learningNextAction);
 
         self::assertSame($session->id, $run->sessionId);
     }
