@@ -29,8 +29,9 @@ final class RecallDocumentManifestTest extends TestCase
         $document = $matches[0];
         self::assertSame('skill', $document['type'] ?? null);
         self::assertSame('dogfood/self-shaping.md', $document['source'] ?? null);
-        self::assertContains('tools/self-shape-dogfood.php', $document['scope'] ?? []);
-        self::assertContains('tools/Dogfood', $document['scope'] ?? []);
+        $scope = $document['scope'] ?? [];
+        self::assertContains('tools/self-shape-dogfood.php', $scope);
+        self::assertContains('tools/Dogfood', $scope);
         self::assertSame(12000, $document['max_chars'] ?? null);
     }
 }

@@ -650,14 +650,9 @@ final class AgentDisciplineHookTest extends TestCase
             'Claude workflow guardrail',
             $output['hookSpecificOutput']['permissionDecisionReason'] ?? '',
         );
-        self::assertStringContainsString(
-            'defense in depth',
-            $output['hookSpecificOutput']['additionalContext'] ?? '',
-        );
-        self::assertStringContainsString(
-            'does not claim universal shell or MCP coverage',
-            $output['hookSpecificOutput']['additionalContext'] ?? '',
-        );
+        $additionalContext = $output['hookSpecificOutput']['additionalContext'] ?? '';
+        self::assertStringContainsString('defense in depth', $additionalContext);
+        self::assertStringContainsString('does not claim universal shell or MCP coverage', $additionalContext);
     }
 
     public function testClaudeDirectPublicationRemainsOwnedByHardPermissionRules(): void
