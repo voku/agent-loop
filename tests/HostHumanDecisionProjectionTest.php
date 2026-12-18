@@ -274,6 +274,17 @@ final class HostHumanDecisionProjectionTest extends TestCase
         self::assertSame('ready', $after['decision_visual']['status']);
         self::assertSame('saved', $after['decision_visual']['source']);
         self::assertStringContainsString('Status in the overview', (string) file_get_contents($this->root . '/' . $after['decision_visual']['path']));
+
+        // An archive copy that cannot be written leaves the page ready and the decision bound to the saved explanation.
+        $history = $this->root . '/.agent-loop/explanations/VIEW-4/history';
+        array_map(unlink(...), glob($history . '/*.json') ?: []);
+        rmdir($history);
+        file_put_contents($history, 'not a directory');
+        $unarchived = $this->json($this->runBinary($args)['stdout']);
+        self::assertSame('ready', $unarchived['decision_visual']['status']);
+        self::assertSame('unavailable', $unarchived['decision_visual']['reference_status']);
+        self::assertSame($after['human_decision']['explanation_digest'], $unarchived['human_decision']['explanation_digest']);
+        self::assertSame($after['human_decision']['card']['choices'], $unarchived['human_decision']['card']['choices']);
     }
 
     public function testHostIgnoresSupersededExplanationAndPresentsTheNewRevision(): void

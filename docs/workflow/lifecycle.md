@@ -1111,7 +1111,9 @@ history each time the page is rendered; nothing is stored for it.
   outcome the plan routes nowhere. A repair is an arrow back to an earlier
   column. A verdict of a [review round](#the-review-round-of-a-standard-run)
   points at the stage the Run moved to when it was accepted: the next open
-  review of the round, or where the complete round led.
+  review of the round, or where the complete round led. When the review budget
+  stops the Run on a round that ends with a pass, that pass points at the
+  review whose finding the human decides on: the rework has not started.
 - A note marks where the Run stands. While the Run waits for a human, the note
   names the Attention kind.
 

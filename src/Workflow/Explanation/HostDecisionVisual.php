@@ -61,10 +61,13 @@ final readonly class HostDecisionVisual
                 return $result;
             }
             $reference = $store->archive($taskId, $document);
+            // A saved explanation stays the decision's reference when its archive copy cannot be written: the page
+            // and the handoff keep the binding they had before the page was rendered.
+            $digest = $reference->digest ?? $saved?->digest();
             $html = DecisionExplanationHtmlRenderer::fromPackageResources()->render(
                 $taskId,
                 $document,
-                $binding->withReference($reference->digest),
+                $binding->withReference($digest),
                 null,
                 $saved === null,
             );
@@ -77,7 +80,7 @@ final readonly class HostDecisionVisual
                 'explanation_digest' => $document->digest(),
                 'reference_status' => $reference->status,
             ] + $missing;
-            $result['human_decision'] = self::referenced($decision, $document, $reference->digest);
+            $result['human_decision'] = self::referenced($decision, $document, $digest);
         } catch (Throwable) {
             // An optional view can never replace the decision, block a choice or change the exit status.
         }

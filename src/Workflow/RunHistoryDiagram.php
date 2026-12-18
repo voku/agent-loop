@@ -95,6 +95,9 @@ final readonly class RunHistoryDiagram
             // the recorded handoff says where the Run moved, the next open review or where the complete round led.
             $moved = $stage->reviewRound && in_array($outcome, ['pass', 'changes_required'], true) ? $accepted->handoff : null;
             $targets[] = $target = match (true) {
+                // At the review budget a round that ends with a pass keeps the finding's handoff: the Run did not
+                // move to the rework, it waits at the review whose finding the human decides on.
+                $moved !== null && $moved->fromStage !== $stage->id && isset($columns[$moved->fromStage]) => $columns[$moved->fromStage],
                 $moved !== null && $moved->toStage === null => self::END,
                 $moved !== null && isset($columns[$moved->toStage]) => $columns[$moved->toStage],
                 !array_key_exists($outcome, $stage->transitions) => $columns[$stage->id],
