@@ -92,7 +92,12 @@ final class HostFrontDoorCommandTest extends TestCase
             'template_sha256' => $recipe->templateSha256,
             'error' => null,
         ];
-        $textBlock = "agent-recall-compiler recipe acceptance-criteria (authority none):\n  " . $recipe->content . "\n";
+        $contentLines = explode("\n", $recipe->content);
+        self::assertGreaterThan(1, count($contentLines));
+        $textBlock = "agent-recall-compiler recipe acceptance-criteria (authority none):\n";
+        foreach ($contentLines as $line) {
+            $textBlock .= ($line === '' ? '' : '  ' . $line) . "\n";
+        }
 
         // No Contract yet: the next action is the plan template, and the recipe comes with it.
         $missing = $this->json($this->runBinary(['enter', 'CRIT-1', '--format=json'])['stdout']);
