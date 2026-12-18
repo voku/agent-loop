@@ -150,6 +150,8 @@ final readonly class ExecutionPlan
         if ($validationPolicy !== null) {
             $profile = $profile->withVerifyRepair();
         }
+        // A new plan reviews in one round (#1868); a plan persisted before that is loaded with the stages it has.
+        $profile = $profile->withReviewRound($reviewers);
 
         return new self(
             $taskId,
@@ -290,6 +292,89 @@ final readonly class ExecutionPlan
         }
 
         return false;
+    }
+
+    /** @return list<string> the stages of this plan's review round, in plan order; empty for a plan without one */
+    public function reviewRound(): array
+    {
+        $round = [];
+        foreach ($this->stages as $stage) {
+            if ($stage->reviewRound) {
+                $round[] = $stage->id;
+            }
+        }
+
+        return $round;
+    }
+
+    /**
+     * The verdicts of the review round at the end of `$history`, by stage id: the pass and changes_required results of
+     * round stages accepted after the latest result of any other stage. Before a round that other result is always the
+     * candidate validation, so a verdict from before it never counts, also when the candidate is the same again.
+     *
+     * @param list<AcceptedStageResult> $history
+     *
+     * @return array<string, StageResult>
+     */
+    public function roundVerdicts(array $history): array
+    {
+        $round = $this->reviewRound();
+        $verdicts = [];
+        foreach (array_reverse($history) as $accepted) {
+            $result = $accepted->result;
+            if (!in_array($result->stageId, $round, true)) {
+                break;
+            }
+            if (in_array($result->outcome, [StageOutcome::PASS, StageOutcome::CHANGES_REQUIRED], true)) {
+                $verdicts[$result->stageId] ??= $result;
+            }
+        }
+
+        return $verdicts;
+    }
+
+    /**
+     * For each changes_required result of `$results`, in order, the number of the review round it belongs to. Every
+     * changes_required of a stage outside the plan's review round is a round of its own; inside it, the round's
+     * results share one number.
+     *
+     * @param list<StageResult> $results in the order they were accepted
+     *
+     * @return list<int>
+     */
+    public function changesRequiredRoundNumbers(array $results): array
+    {
+        $round = $this->reviewRound();
+        $numbers = [];
+        $count = 0;
+        $roundCounted = false;
+        foreach ($results as $result) {
+            $inRound = in_array($result->stageId, $round, true);
+            if (!$inRound) {
+                $roundCounted = false;
+            }
+            if ($result->outcome !== StageOutcome::CHANGES_REQUIRED) {
+                continue;
+            }
+            if (!$inRound || !$roundCounted) {
+                ++$count;
+            }
+            $roundCounted = $inRound;
+            $numbers[] = $count;
+        }
+
+        return $numbers;
+    }
+
+    /**
+     * How often review asked for changes in `$results`: the count the review budget uses, in which a review round
+     * with one or more changes_required counts once.
+     *
+     * @param list<StageResult> $results in the order they were accepted
+     */
+    public function changesRequiredRounds(array $results): int
+    {
+        return max([0, ...$this->changesRequiredRoundNumbers($results)]);
     }
 
     public function requiresContextId(string $stageId): bool

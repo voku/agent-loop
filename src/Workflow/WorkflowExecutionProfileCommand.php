@@ -38,6 +38,7 @@ final readonly class WorkflowExecutionProfileCommand
                     if ($plan->reviewers !== null || $plan->requiredReviewers !== null || $plan->reviewAttentionInterval !== null) {
                         $this->printReview(
                             EffectiveReviewPolicy::reviewStages($plan->roles, $plan->stages),
+                            $plan->reviewRound(),
                             'the execution plan of ' . $run->runId,
                             $plan->requiredReviewers,
                             $plan->reviewAttentionInterval,
@@ -135,18 +136,38 @@ final readonly class WorkflowExecutionProfileCommand
     /** What the execution plan will freeze, so the selection is checked before the Run exists. */
     private function printEffectiveReview(EffectiveReviewPolicy $policy): void
     {
-        $this->printReview($policy->reviewStageIds(), 'reviewers from ' . $policy->reviewersSource, $policy->requiredReviewers, $policy->reviewAttentionInterval);
+        // A new plan reviews in one round (ExecutionPlan::resolve()); show the stages as that plan will run them.
+        $round = array_map(
+            static fn (ExecutionStage $stage): string => $stage->id,
+            array_filter($policy->profile->withReviewRound($policy->reviewers)->stages, static fn (ExecutionStage $stage): bool => $stage->reviewRound),
+        );
+        $this->printReview($policy->reviewStageIds(), array_values($round), 'reviewers from ' . $policy->reviewersSource, $policy->requiredReviewers, $policy->reviewAttentionInterval);
     }
 
     /**
+     * The stages of a review round are joined with `+` (one verdict each, in any order), every other step with `->`.
+     *
      * @param list<string>      $stages
+     * @param list<string>      $round the stages of $stages that form the plan's review round
      * @param list<string>|null $required
      */
-    private function printReview(array $stages, string $source, ?array $required, ?int $interval): void
+    private function printReview(array $stages, array $round, string $source, ?array $required, ?int $interval): void
     {
+        $steps = [];
+        $roundStep = null;
+        foreach ($stages as $stage) {
+            if (!in_array($stage, $round, true)) {
+                $steps[] = $stage;
+            } elseif ($roundStep === null) {
+                $roundStep = count($steps);
+                $steps[] = $stage;
+            } else {
+                $steps[$roundStep] .= ' + ' . $stage;
+            }
+        }
         echo sprintf(
             "Review stages: %s (%s)\nRequired reviewers: %s\nReview budget: %s\n",
-            $stages === [] ? 'none' : implode(' -> ', $stages),
+            $steps === [] ? 'none' : implode(' -> ', $steps),
             $source,
             $required === null ? 'none' : implode(', ', $required),
             // A plan without a frozen budget runs the default one.

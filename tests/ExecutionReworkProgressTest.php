@@ -168,6 +168,29 @@ final class ExecutionReworkProgressTest extends TestCase
         self::assertStringContainsString('intentionally public', $prompt);
     }
 
+    public function testAPassThatEndsTheReviewRoundDoesNotExcuseAnUnchangedRework(): void
+    {
+        $this->setUpRun('standard');
+        file_put_contents($this->workspace . '/src/Foo.php', "<?php\nfinal class Foo { public int \$x = 1; }\n");
+        [$exit, $payload] = $this->submit(['--outcome', 'completed', '--context-id', 'ctx:build-1', '--auto-verify']);
+        self::assertSame(0, $exit, (string) json_encode($payload));
+        [$exit] = $this->submit(['--outcome', 'changes_required', '--artifact', 'src/Foo.php', '--summary', 'Correctness: Foo::$x is never read.', '--context-id', 'ctx:correctness-1']);
+        self::assertSame(0, $exit);
+        self::assertSame('blindspot-review', $this->projection()->currentStageId);
+        // The round's last accepted result is a pass; the correctness finding still rejected this candidate.
+        [$exit] = $this->submit(['--outcome', 'pass', '--artifact', 'src/Foo.php', '--context-id', 'ctx:blindspot-1']);
+        self::assertSame(0, $exit);
+        self::assertSame('build', $this->projection()->currentStageId);
+        $before = $this->historyCount();
+
+        [$exit, $payload] = $this->submit(['--outcome', 'completed', '--context-id', 'ctx:build-noop']);
+        self::assertSame(1, $exit);
+        self::assertStringContainsString('CANDIDATE_MISMATCH', (string) $payload->message);
+        self::assertStringContainsString('correctness-review rejected', (string) $payload->message);
+        self::assertSame($before, $this->historyCount());
+        self::assertSame('build', $this->projection()->currentStageId);
+    }
+
     public function testDisputeContextIsNotShownAfterARealRepairOrToAnotherReviewStage(): void
     {
         $this->setUpRun('surgical');

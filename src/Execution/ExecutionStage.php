@@ -11,6 +11,8 @@ final readonly class ExecutionStage
     /**
      * @param list<non-empty-string> $requires
      * @param array<string, non-empty-string|null> $transitions outcome value => next stage id, null when terminal
+     * @param bool $reviewRound whether this review belongs to the plan's review round: its stages each take one verdict
+     *                          on the validated candidate, in any order, and the Run moves on only when all have one
      */
     public function __construct(
         public string $id,
@@ -20,6 +22,7 @@ final readonly class ExecutionStage
         public array $requires,
         public array $transitions,
         public ExecutionContextPolicy $contextPolicy = ExecutionContextPolicy::REUSE_ALLOWED,
+        public bool $reviewRound = false,
     ) {
         if (preg_match('/^[a-z][a-z0-9-]*$/', $this->id) !== 1) {
             throw new InvalidArgumentException('Execution stage id must match [a-z][a-z0-9-]*.');
@@ -29,6 +32,9 @@ final readonly class ExecutionStage
         }
         if ($this->kind === ExecutionStageKind::DETERMINISTIC && $this->roleId !== null) {
             throw new InvalidArgumentException('Deterministic execution stages must not declare an agent role.');
+        }
+        if ($this->reviewRound && ($this->kind !== ExecutionStageKind::AGENT || $this->mayMutate)) {
+            throw new InvalidArgumentException('Only a read-only agent stage can belong to a review round.');
         }
         foreach ($this->requires as $requiredStage) {
             if (preg_match('/^[a-z][a-z0-9-]*$/', $requiredStage) !== 1) {
@@ -60,7 +66,8 @@ final readonly class ExecutionStage
      *     may_mutate: bool,
      *     requires: list<non-empty-string>,
      *     transitions: array<string, non-empty-string|null>,
-     *     context_policy?: string
+     *     context_policy?: string,
+     *     review_round?: true
      * }
      */
     public function toArray(): array
@@ -76,6 +83,10 @@ final readonly class ExecutionStage
 
         if ($this->contextPolicy !== ExecutionContextPolicy::REUSE_ALLOWED) {
             $payload['context_policy'] = $this->contextPolicy->value;
+        }
+        if ($this->reviewRound) {
+            // Written only for a round stage, so every other plan keeps its bytes and digest.
+            $payload['review_round'] = true;
         }
 
         return $payload;

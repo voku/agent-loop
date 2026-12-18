@@ -121,13 +121,29 @@ final readonly class ExecutionStateStore
                 throw new RuntimeException('Execution plan is already complete.');
             }
             $this->assertResultBinding($state, $plan, $result);
-            $stage = $plan->stage($state->currentStageId);
+            // The current stage, or another stage of the open review round.
+            $stage = $plan->stage($result->stageId);
             $this->authority()->assertAcceptable($plan, $state, $stage, $result);
             $acceptedAt = $this->now();
             $history = $state->history;
 
-            $reviewRoundsExhausted = $result->outcome === StageOutcome::CHANGES_REQUIRED
-                && ($this->changesRequiredCount($history) + 1) % $plan->reviewAttentionEvery() === 0;
+            // A review round takes one verdict per stage, in any order (#1868). While a stage has none the first such
+            // stage in plan order is current; the complete round goes on only if every verdict is a pass, and
+            // otherwise to one rework for all of them.
+            $roundVerdict = $stage->reviewRound && in_array($result->outcome, [StageOutcome::PASS, StageOutcome::CHANGES_REQUIRED], true);
+            $roundVerdicts = $roundVerdict ? [$stage->id => $result] + $plan->roundVerdicts($history) : [];
+            $roundOpen = $roundVerdict ? array_values(array_diff($plan->reviewRound(), array_keys($roundVerdicts))) : [];
+            $roundRejected = array_filter($roundVerdicts, static fn (StageResult $verdict): bool => $verdict->outcome === StageOutcome::CHANGES_REQUIRED);
+            // The result a due review budget stops on: this one, or for a round that ends with a pass the changes_required
+            // accepted last before it. A round counts once, and only when it is complete.
+            $rejected = match (true) {
+                !$roundVerdict => $result->outcome === StageOutcome::CHANGES_REQUIRED ? $result : null,
+                $roundOpen !== [] || $roundRejected === [] => null,
+                $result->outcome === StageOutcome::CHANGES_REQUIRED => $result,
+                default => $this->latestOf($roundRejected, $history),
+            };
+            $reviewRounds = $plan->changesRequiredRounds([...array_map(static fn (AcceptedStageResult $accepted): StageResult => $accepted->result, $history), $result]);
+            $reviewRoundsExhausted = $rejected !== null && $reviewRounds % $plan->reviewAttentionEvery() === 0;
             $repairStageId = $stage->transitions[StageOutcome::FAILED->value] ?? null;
             // A failed verify establishes failure, not its cause (#1528): it never
             // repairs source on its own; the human decides at its Attention.
@@ -147,21 +163,24 @@ final readonly class ExecutionStateStore
             $validationRepairsExhausted = $sameCommandBound
                 || ($validationRepair && $validationFailures % self::MAX_CONSECUTIVE_VALIDATION_FAILURES === 0);
             $capHandoff = null;
+            // The result an Attention is about and resumes from: the review the budget stops on, else this one.
+            $stopped = $reviewRoundsExhausted ? $rejected : $result;
             if ($reviewRoundsExhausted || $validationRepairsExhausted) {
                 // The cap cannot turn a stage-illegal outcome into durable Attention.
-                $reworkStageId = $stage->next($result->outcome);
-                // Keep this stage's findings as the handoff to its rework stage:
+                $stage->next($result->outcome);
+                $reworkStageId = $plan->stage($stopped->stageId)->next($stopped->outcome);
+                // Keep that stage's findings as the handoff to its rework stage:
                 // once a human resolves the cap, that stage resumes with them.
                 $capHandoff = new HandoffEnvelope(
                     $plan->taskId,
                     $plan->runId,
                     $plan->contractRevision,
-                    $stage->id,
+                    $stopped->stageId,
                     $reworkStageId,
                     $result->candidateRevision,
                     $plan->digest(),
-                    $result->artifactReferences,
-                    $result->validationReferences,
+                    $stopped->artifactReferences,
+                    $stopped->validationReferences,
                     $acceptedAt,
                 );
             }
@@ -177,13 +196,13 @@ final readonly class ExecutionStateStore
                         default => AttentionKind::RUNNER_FAILED,
                     },
                     match (true) {
-                        $reviewRoundsExhausted => trim(sprintf('Review requested changes in %d rounds; a human decides how to continue. %s', $this->changesRequiredCount($history) + 1, $result->summary)),
+                        $reviewRoundsExhausted => trim(sprintf('Review requested changes in %d rounds; a human decides how to continue. %s', $reviewRounds, $stopped->summary)),
                         // Name the bound that fired (#1586): the same declared command, or any cause.
                         $validationRepairsExhausted && $sameCommandBound => trim(sprintf('%s failed the same way %d times in a row (same declared command, or could not complete); a human decides how to continue. %s', $stage->id, $sameFailures, $result->summary)),
                         $validationRepairsExhausted => trim(sprintf('%s failed %d times in a row with changing failures (limit %d for any cause); a human decides how to continue. %s', $stage->id, $validationFailures, self::MAX_CONSECUTIVE_VALIDATION_FAILURES, $result->summary)),
                         default => trim($result->summary) !== '' ? trim($result->summary) : 'Execution stage requires human attention.',
                     },
-                    $stage->id,
+                    $stopped->stageId,
                     $acceptedAt,
                 );
                 $history[] = new AcceptedStageResult($result, $capHandoff, $acceptedAt, $failureSignature, $validationRepair);
@@ -192,15 +211,16 @@ final readonly class ExecutionStateStore
                     $state->runId,
                     $state->contractRevision,
                     $state->executionPlanDigest,
-                    $state->currentStageId,
-                    $state->currentAttempt,
+                    // The stage and attempt the Attention is about; outside a review round that is the current stage.
+                    $stopped->stageId,
+                    $stopped->attempt,
                     $result->candidateRevision,
                     $attention,
                     $history,
                     $state->recoveryHistory,
                     $state->lastAttentionId,
-                    $this->routedReviewAttentionIdsAfterAccept($plan, $state, $stage->id, $stage->id),
-                    $this->routedValidationAttentionIdsAfterAccept($plan, $state, $stage->id, $result->outcome, $stage->id),
+                    $this->routedReviewAttentionIdsAfterAccept($plan, $state, $stage->id, $stopped->stageId),
+                    $this->routedValidationAttentionIdsAfterAccept($plan, $state, $stage->id, $result->outcome, $stopped->stageId),
                 );
                 $this->write($next);
 
@@ -208,6 +228,13 @@ final readonly class ExecutionStateStore
             }
 
             $nextStageId = $stage->next($result->outcome);
+            if ($roundVerdict) {
+                // The plan keeps the chain's transitions: the round leaves where its last stage's pass leads, or to rework.
+                $round = $plan->reviewRound();
+                $nextStageId = $roundOpen[0] ?? ($roundRejected === []
+                    ? $plan->stage(end($round) ?: $stage->id)->next(StageOutcome::PASS)
+                    : $stage->next(StageOutcome::CHANGES_REQUIRED));
+            }
             $handoff = new HandoffEnvelope(
                 $plan->taskId,
                 $plan->runId,
@@ -233,7 +260,7 @@ final readonly class ExecutionStateStore
                 null,
                 $history,
                 $state->recoveryHistory,
-                $this->carriedAttentionId($plan, $state, $nextStageId),
+                $this->carriedAttentionId($plan, $state, $stage->id, $nextStageId),
                 $this->routedReviewAttentionIdsAfterAccept($plan, $state, $stage->id, $nextStageId),
                 $this->routedValidationAttentionIdsAfterAccept($plan, $state, $stage->id, $result->outcome, $nextStageId),
             );
@@ -406,9 +433,11 @@ final readonly class ExecutionStateStore
         // A review that stopped for Attention on this candidate (blocked, needs
         // clarification, failed) and was resumed after its resolution still waits
         // on the candidate its predecessor passed, as at verify above.
+        // A result of another stage of the same review round is not a predecessor either: whatever it says, this
+        // review still waits on the candidate the validation before the round passed.
         foreach (array_reverse($state->history) as $accepted) {
-            if ($accepted->result->stageId === $stage->id
-                && $accepted->result->outcome !== StageOutcome::PASS
+            $sibling = $stage->reviewRound && $accepted->result->stageId !== $stage->id && $plan->stage($accepted->result->stageId)->reviewRound;
+            if (($sibling || ($accepted->result->stageId === $stage->id && $accepted->result->outcome !== StageOutcome::PASS))
                 && hash_equals($accepted->result->candidateRevision, $state->candidateRevision)) {
                 continue;
             }
@@ -540,6 +569,17 @@ final readonly class ExecutionStateStore
                 }
                 $resumeStageId = $reworkStageId;
                 $resumeAttempt = $this->attemptFor($reworkStageId, $state->history);
+            } elseif ($plan->stage($state->currentStageId)->reviewRound) {
+                // The round is still open: its first stage without a verdict is current again, as before the Attention.
+                $verdicts = $plan->roundVerdicts($state->history);
+                foreach ($plan->reviewRound() as $roundStageId) {
+                    if (!isset($verdicts[$roundStageId])) {
+                        $resumeStageId = $roundStageId;
+                        $resumeAttempt = $this->attemptFor($roundStageId, $state->history);
+
+                        break;
+                    }
+                }
             }
 
             $next = new ExecutionState(
@@ -661,15 +701,60 @@ final readonly class ExecutionStateStore
         if ($result->taskId !== $plan->taskId
             || $result->runId !== $plan->runId
             || $result->contractRevision !== $plan->contractRevision
-            || !hash_equals($result->executionPlanDigest, $plan->digest())
-            || $result->stageId !== $state->currentStageId
-            || $result->attempt !== $state->currentAttempt) {
+            || !hash_equals($result->executionPlanDigest, $plan->digest())) {
+            throw new StageResultRejected('Stage result does not match the current execution stage binding.');
+        }
+        $attempt = $result->stageId === $state->currentStageId
+            ? $state->currentAttempt
+            : (self::openReviewStages($plan, $state)[$result->stageId] ?? null);
+        if ($attempt === null && self::openReviewStages($plan, $state) !== [] && in_array($result->stageId, $plan->reviewRound(), true)) {
+            throw new StageResultRejected('Stage result refused: review stage ' . $result->stageId . ' already has a result in the open review round.');
+        }
+        if ($result->attempt !== $attempt) {
             throw new StageResultRejected('Stage result does not match the current execution stage binding.');
         }
     }
 
+    /**
+     * The review-round stages that can take a result now, in plan order, each with the attempt that result must carry:
+     * those without a verdict in the open round. A round is open while the current stage is one of its stages; the
+     * list is empty otherwise and while the Run waits for Attention.
+     *
+     * @return array<string, int>
+     */
+    public static function openReviewStages(ExecutionPlan $plan, ExecutionState $state): array
+    {
+        if ($state->currentStageId === null || $state->attention !== null || !$plan->stage($state->currentStageId)->reviewRound) {
+            return [];
+        }
+        $verdicts = $plan->roundVerdicts($state->history);
+        $open = [];
+        foreach ($plan->reviewRound() as $stageId) {
+            if (!isset($verdicts[$stageId])) {
+                $open[$stageId] = $stageId === $state->currentStageId ? $state->currentAttempt : self::attemptFor($stageId, $state->history);
+            }
+        }
+
+        return $open;
+    }
+
+    /**
+     * @param non-empty-array<string, StageResult> $results
+     * @param list<AcceptedStageResult> $history
+     */
+    private function latestOf(array $results, array $history): StageResult
+    {
+        foreach (array_reverse($history) as $accepted) {
+            if (in_array($accepted->result, $results, true)) {
+                return $accepted->result;
+            }
+        }
+
+        return $results[array_key_first($results)];
+    }
+
     /** @param list<AcceptedStageResult> $history */
-    private function attemptFor(string $stageId, array $history): int
+    private static function attemptFor(string $stageId, array $history): int
     {
         $accepted = 0;
         foreach ($history as $entry) {
@@ -783,21 +868,22 @@ final readonly class ExecutionStateStore
      * binding without receiving the response; the mutation stage and target
      * review receive it, and the target review consumes it.
      */
-    private function carriedAttentionId(ExecutionPlan $plan, ExecutionState $state, ?string $nextStageId): ?string
+    private function carriedAttentionId(ExecutionPlan $plan, ExecutionState $state, string $acceptedStageId, ?string $nextStageId): ?string
     {
         if ($state->lastAttentionId === null || $nextStageId === null || $state->currentStageId === null) {
             return null;
         }
         $resolution = (new AttentionResolutionStore($this->rootPath))->load($plan->taskId, $state->lastAttentionId);
 
+        // The stage that just returned its result is the current one, or another stage of the open review round.
         $reviewRepairStage = $plan->stage($resolution->stageId)->transitions[StageOutcome::CHANGES_REQUIRED->value] ?? null;
         if ($reviewRepairStage !== null
-            && $resolution->stageId !== $state->currentStageId
+            && $resolution->stageId !== $acceptedStageId
             && $plan->canReachStage($reviewRepairStage, $nextStageId)) {
             return $state->lastAttentionId;
         }
 
-        return $resolution->stageId === $nextStageId && $resolution->stageId !== $state->currentStageId
+        return $resolution->stageId === $nextStageId && $resolution->stageId !== $acceptedStageId
             ? $state->lastAttentionId
             : null;
     }
@@ -916,19 +1002,6 @@ final readonly class ExecutionStateStore
     }
 
     /** @param list<AcceptedStageResult> $history */
-    private function changesRequiredCount(array $history): int
-    {
-        $count = 0;
-        foreach ($history as $entry) {
-            if ($entry->result->outcome === StageOutcome::CHANGES_REQUIRED) {
-                ++$count;
-            }
-        }
-
-        return $count;
-    }
-
-    /** @param list<AcceptedStageResult> $history */
     private function consecutiveFailures(string $stageId, array $history): int
     {
         $count = 0;
@@ -1020,6 +1093,7 @@ final readonly class ExecutionStateStore
             $state->attention,
             $handoffs,
             $state->candidateRevision,
+            self::openReviewStages($plan, $state),
         );
     }
 

@@ -460,6 +460,23 @@ final readonly class WorkflowCloseReadinessInspector
                 }
             }
 
+            // The reviews of one round do not require each other, so their independence is checked here (#1868).
+            foreach ($stage->reviewRound ? $reviewStages : [] as $sibling) {
+                if ($sibling->id === $stage->id || !$sibling->reviewRound) {
+                    continue;
+                }
+                foreach (array_reverse($state->history) as $accepted) {
+                    if ($accepted->result->stageId !== $sibling->id) {
+                        continue;
+                    }
+                    if ($accepted->result->contextId !== null && hash_equals($accepted->result->contextId, $result->contextId)) {
+                        return 'semantic review stage ' . $stage->id . ' shares its context with ' . $sibling->id . ' of the same review round';
+                    }
+
+                    break;
+                }
+            }
+
             $evidence = new ExecutionEvidenceStore($this->rootPath);
             foreach ($result->artifactReferences as $reference) {
                 try {
