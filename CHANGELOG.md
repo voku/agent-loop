@@ -1,5 +1,7 @@
 ## [Unreleased]
 
+## [0.21.62] - 2026-12-18
+
 ### Added
 
 - A Contract approval asks the agent for an explanation with a before/after diagram by default. Unless `interaction.human_explanations` is `never`, the `enter` and `finish` JSON for a pending Contract approval carries `decision_visual.agent_explanation` (`status: missing`, `diagram: before_after`, `command` = `workflow explain <task-id> --template`) until a current explanation is saved. Asking writes no file and changes no choice command; `decision_visual.status`, `interactive` and `unattended` keep their values. The template for a Contract approval holds a diagram block with two groups, before and after, titled in the card's language. The `agent-loop-workflow` skill tells the agent to draw the code or behavior today and after the Contract there, save it and link the page with the question. Other decisions keep `ask` as before: offered, written on request. The diagram is the agent's reading of the change and approves nothing. Re-run `init install-assets` to refresh installed skills.
