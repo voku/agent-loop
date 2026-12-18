@@ -9,10 +9,11 @@ use voku\AgentLoop\Presentation\MessageCatalog;
 
 /**
  * A pending decision as a person reads it at a terminal: the entries of the brief (brief.blocks) laid out for the
- * terminal's own width, then each choice with its command.
+ * terminal's own width, then each choice with its command. A card taller than the terminal ends with what is being
+ * decided, the choices and where the full card is.
  *
- * Presentation only. It states what the brief states and records nothing. A host or a pipe never gets it
- * (detect()): the rows a host relays stay the brief's own lines.
+ * Presentation only. It states what the brief states and records nothing. Output that is not a terminal never
+ * gets it (detect()): the rows a host relays stay the brief's own lines.
  */
 final readonly class WorkflowDecisionTerminalRenderer
 {
@@ -110,23 +111,26 @@ final readonly class WorkflowDecisionTerminalRenderer
             }
         }
 
+        $named = self::named($decision);
         $question = [];
         $goal = null;
         $rows = [];
-        $choicesAt = null;
+        $asked = null;
+        $warnings = 0;
+        $fullCard = null;
         foreach ($sections as $index => $section) {
             if ($index > 0) {
                 $rows[] = '';
             }
             foreach ($section as $position => $entry) {
                 if ($index === 0 && $position === 0 && $entry['label'] === $label('Decision: ')) {
-                    $question = $this->styled(WorkflowTextRows::wrap('? ' . $entry['values'][0], true, null, null, $this->width, '  '), self::BOLD);
+                    $question = $this->styled(WorkflowTextRows::wrap('? ' . WorkflowTextRows::bound($entry['values'][0], $named), true, null, null, $this->width, '  '), self::BOLD);
                     array_push($rows, ...$question, ...(count($section) > 1 ? [''] : []));
 
                     continue;
                 }
                 if ($entry['label'] === $label('Choices:') && $choices !== []) {
-                    $choicesAt = count($rows);
+                    $asked = $entry['label'];
                     // The brief lists a choice as "label: effect" exactly when the effects differ from decision to decision.
                     $effects = count($entry['values']) === count($choices);
                     foreach ($choices as $at => $choice) {
@@ -134,7 +138,7 @@ final readonly class WorkflowDecisionTerminalRenderer
                     }
                     $rows[] = $this->style('› ' . $entry['label'], self::BOLD);
                     foreach ($choices as $choice) {
-                        array_push($rows, ...$this->choice($choice, $effects || in_array($choice['label'], $stated, true), $column));
+                        array_push($rows, ...$this->choice($choice, $effects || in_array($choice['label'], $stated, true), $column, $named));
                     }
                     if ($position < count($section) - 1) {
                         $rows[] = '';
@@ -143,19 +147,37 @@ final readonly class WorkflowDecisionTerminalRenderer
                     continue;
                 }
                 $goal ??= $entry['label'] === $label('Goal') ? $entry : null;
-                array_push($rows, ...$this->entry($entry, $column, $catalog));
+                $warnings += $entry['label'] === $label('Warning: ') ? count($entry['values']) : 0;
+                $laidOut = $this->entry($entry, $column, $catalog, $named);
+                if (in_array($entry['label'], [$label('Full card: '), $label('Next: a human answers. Full card: ')], true)) {
+                    $fullCard = [count($rows), count($laidOut)];
+                }
+                array_push($rows, ...$laidOut);
             }
         }
 
-        // A card taller than the terminal has scrolled its question away by the time the choices show.
-        if ($choicesAt !== null && count($rows) > $this->height) {
-            array_splice($rows, $choicesAt, 0, [
+        // A card taller than the terminal has scrolled its question and its first choices away by the time its last
+        // rows show. Those rows are where the reader's eye is when the output stops: they say again what is being
+        // decided and which choices there are, without the commands, and they end with where the full card is.
+        if ($asked !== null && count($rows) > $this->height) {
+            $fullCard = $fullCard === null ? [] : array_splice($rows, $fullCard[0], $fullCard[1]);
+            while ($rows !== [] && $rows[count($rows) - 1] === '') {
+                array_pop($rows);
+            }
+            // A row ends between two parts (two choices, two counts), not inside one, unless a part is wider than a row.
+            $parts = fn (array $parts): string => implode(' ', array_map(
+                fn (string $part): string => mb_strwidth($part, 'UTF-8') <= $this->available($column) ? str_replace(' ', WorkflowTextRows::NO_BREAK, $part) : $part,
+                explode("\n", implode(" ·\n", $parts)),
+            ));
+            array_push(
+                $rows,
                 $this->style(str_repeat('─', $this->width), self::DIM),
                 ...$question,
-                ...WorkflowTextRows::wrap(($column === 0 ? '' : '  ') . $this->summary($decision, $catalog), true, null, null, $this->width),
-                ...($goal === null ? [] : $this->field($goal['label'], WorkflowTextRows::wrap($goal['values'][0], true, 2, static fn (): string => ' …', $this->available($column), ''), $column)),
-                '',
-            ]);
+                ...($goal === null ? [] : $this->field($goal['label'], WorkflowTextRows::wrap(WorkflowTextRows::bound($goal['values'][0], $named), true, 2, static fn (): string => ' …', $this->available($column), ''), $column)),
+                ...WorkflowTextRows::wrap(($column === 0 ? '' : '  ') . $parts($this->summary($decision, $catalog, $warnings)), true, null, null, $this->width),
+                ...$this->field($asked, $this->styled(WorkflowTextRows::wrap($parts(array_column($choices, 'label')), true, null, null, $this->available($column), ''), self::BOLD), $column),
+                ...$fullCard,
+            );
         }
 
         return $rows;
@@ -163,12 +185,15 @@ final readonly class WorkflowDecisionTerminalRenderer
 
     /**
      * One entry of the brief: its label, then its values. A warning is a row after a warning sign, a literal value
-     * (a path, a glob, a command) stays whole on one row so it can be copied, and other text wraps.
+     * (a path, a glob, a command) stays whole on one row so it can be copied, and other text wraps, with a command
+     * it holds kept on one row (WorkflowTextRows::bound()). A stage's own message is model-written: as in the plain
+     * rows, no span of it is kept whole.
      *
      * @param array{kind: string, label: string|null, values: list<string>, literal: bool} $entry
+     * @param list<string> $named the commands the brief's warnings name
      * @return list<string>
      */
-    private function entry(array $entry, int $column, MessageCatalog $catalog): array
+    private function entry(array $entry, int $column, MessageCatalog $catalog, array $named): array
     {
         if ($entry['label'] === null) {
             // A sentence of its own: it takes the whole width.
@@ -176,9 +201,10 @@ final readonly class WorkflowDecisionTerminalRenderer
 
             return $entry['literal']
                 ? [$indent . $this->style($entry['values'][0], self::CYAN)]
-                : WorkflowTextRows::wrap($indent . $entry['values'][0], true, null, null, $this->width, '');
+                : WorkflowTextRows::wrap($indent . WorkflowTextRows::bound($entry['values'][0], $named), true, null, null, $this->width, '');
         }
         $warning = $entry['label'] === rtrim($catalog->text('Warning: '), ': ');
+        $checked = $entry['label'] !== $catalog->text('Stage message (written by the stage, not checked by agent-loop)');
         $values = $entry['values'];
         if ($entry['kind'] === 'proof' && count($values) === 2) {
             // The brief's own sentence, without the label this layout prints beside it.
@@ -193,7 +219,7 @@ final readonly class WorkflowDecisionTerminalRenderer
                 continue;
             }
             $lead = $warning ? '⚠ ' : (count($values) > 1 ? '• ' : '');
-            $wrapped = WorkflowTextRows::wrap($lead . $value, true, null, null, $this->available($column), $lead === '' ? '' : '  ');
+            $wrapped = WorkflowTextRows::wrap($lead . ($checked ? WorkflowTextRows::bound($value, $named) : $value), true, null, null, $this->available($column), $lead === '' ? '' : '  ');
             array_push($rows, ...($warning ? $this->styled($wrapped, self::YELLOW) : $wrapped));
         }
 
@@ -208,9 +234,10 @@ final readonly class WorkflowDecisionTerminalRenderer
      * Contract digest still fits an 80-column terminal.
      *
      * @param array{label: string, effect: string, command: string|null} $choice
+     * @param list<string> $named the commands the brief's warnings name
      * @return list<string>
      */
-    private function choice(array $choice, bool $effect, int $column): array
+    private function choice(array $choice, bool $effect, int $column, array $named): array
     {
         $beside = $column > 0 && mb_strwidth($choice['label'], 'UTF-8') <= $column;
         $indent = $column === 0 ? '  ' : '    ';
@@ -218,9 +245,10 @@ final readonly class WorkflowDecisionTerminalRenderer
         if ($choice['command'] !== null) {
             $columns = max(self::MIN_COLUMNS - 2, $this->width - strlen($indent)) - 2;
             // A row ends where the shell continues the command: after " \", at a space outside quotes and, when
-            // both fit on one row, not between an option and its value.
+            // both fit on one row, not between an option and its value. A single-quoted argument runs on through
+            // '\'' (how the shell writes an apostrophe inside it), and a double-quoted one through an escaped quote.
             $bind = static fn (array $match): string => str_replace(' ', WorkflowTextRows::NO_BREAK, $match[0]);
-            $whole = preg_replace_callback('/"[^"]*"|\'[^\']*\'/', $bind, $choice['command']) ?? $choice['command'];
+            $whole = preg_replace_callback('/"(?:[^"\\\\]|\\\\.)*"|\'(?:[^\']|\'\\\\\'\')*\'/', $bind, $choice['command']) ?? $choice['command'];
             $whole = preg_replace_callback(
                 '/(?<=\s)--?[\w-]+ [^-\s]\S*/',
                 static fn (array $match): string => mb_strwidth($match[0], 'UTF-8') <= $columns - 2 ? $bind($match) : $match[0],
@@ -236,7 +264,7 @@ final readonly class WorkflowDecisionTerminalRenderer
         }
         if ($choice['effect'] !== '' && ($effect || $choice['command'] === null)) {
             $prefix = $beside ? str_repeat(' ', $column + 4) : $indent;
-            foreach (WorkflowTextRows::wrap($choice['effect'], true, null, null, max(self::MIN_COLUMNS - 2, $this->width - strlen($prefix)), '') as $row) {
+            foreach (WorkflowTextRows::wrap(WorkflowTextRows::bound($choice['effect'], $named), true, null, null, max(self::MIN_COLUMNS - 2, $this->width - strlen($prefix)), '') as $row) {
                 $values[] = ($values === [] && $beside ? '' : $prefix) . $row;
             }
         }
@@ -287,12 +315,13 @@ final readonly class WorkflowDecisionTerminalRenderer
     }
 
     /**
-     * What is being decided, in one line: the task, the Contract revision and, for a Contract approval, how many
-     * files and acceptance criteria it covers.
+     * What is being decided, as the parts of one line: the task, the Contract revision, for a Contract approval how
+     * many files and acceptance criteria it covers, and how many warnings the card states.
      *
      * @param array<array-key, mixed> $decision
+     * @return non-empty-list<string>
      */
-    private function summary(array $decision, MessageCatalog $catalog): string
+    private function summary(array $decision, MessageCatalog $catalog, int $warnings): array
     {
         $subject = is_array($decision['subject'] ?? null) ? $decision['subject'] : [];
         $card = is_array($decision['card'] ?? null) ? $decision['card'] : [];
@@ -307,8 +336,33 @@ final readonly class WorkflowDecisionTerminalRenderer
             $parts[] = $catalog->text('May change') . ': ' . count(is_array($card['may_change'] ?? null) ? $card['may_change'] : []);
             $parts[] = $catalog->text('Acceptance criteria') . ': ' . count(is_array($outcomes['acceptance_criteria'] ?? null) ? $outcomes['acceptance_criteria'] : []);
         }
+        if ($warnings > 0) {
+            $parts[] = sprintf($catalog->text('Warnings: %d'), $warnings);
+        }
 
-        return implode(' · ', $parts);
+        return $parts;
+    }
+
+    /**
+     * The commands the brief's warnings name: a planner finding ends with the Contract or project command it is
+     * about, as the card's subject states it.
+     *
+     * @param array<array-key, mixed> $decision
+     * @return list<string>
+     */
+    private static function named(array $decision): array
+    {
+        $card = is_array($decision['card'] ?? null) ? $decision['card'] : [];
+        $subject = is_array($card['subject'] ?? null) ? $card['subject'] : [];
+        $guidance = is_array($subject['validation_guidance'] ?? null) ? $subject['validation_guidance'] : [];
+        $named = [];
+        foreach (is_array($guidance['findings'] ?? null) ? $guidance['findings'] : [] as $finding) {
+            if (is_array($finding) && is_string($finding['command'] ?? null) && $finding['command'] !== '') {
+                $named[] = InitConfigLoader::oneLine($finding['command']);
+            }
+        }
+
+        return $named;
     }
 
     /** @param array{kind: string, label: string|null, values: list<string>, literal: bool} $entry */

@@ -76,6 +76,8 @@ final readonly class HostFrontDoorCommand
      * @param ExternalIssueProvider|null $externalIssueProvider an embedding host's tracker adapter; with it, enter
      *        and finish also ask it, once per command and with $externalIssueQuery, whether the task's issue is still
      *        active remotely (#1478); see HostFrontDoorApplication for how agent-kanban matches cards to issues
+     * @param WorkflowDecisionTerminalRenderer|false|null $terminal the terminal a pending decision is laid out for,
+     *        false for the plain rows, null to find out where this process writes
      */
     public function __construct(
         string $rootPath,
@@ -84,6 +86,7 @@ final readonly class HostFrontDoorCommand
         ?callable $targetEvidenceProjector = null,
         ?ExternalIssueProvider $externalIssueProvider = null,
         string $externalIssueQuery = '',
+        private WorkflowDecisionTerminalRenderer|false|null $terminal = null,
     ) {
         $this->rootPath = $rootPath;
         $this->remoteTaskValidity = $externalIssueProvider === null
@@ -484,7 +487,9 @@ final readonly class HostFrontDoorCommand
                     isset($continuation['approval']['approval_policy']) ? ' under the delegated policy' : '',
                 );
             }
-            $briefShown = $this->printHumanDecision($taskId->value, $policy, $showDecisionPresentation, !$short);
+            [$decision, $decisionLast] = $this->humanDecisionText($taskId->value, $policy, $showDecisionPresentation, !$short);
+            $briefShown = $decision !== null;
+            echo $decisionLast ? '' : $decision ?? '';
             if ($policy->nextActionKind === RunPolicyEvaluation::KIND_DECISION_REQUIRED && OptionTokens::hasFlag($tokens, 'visual')) {
                 // Optional presentation failure must never replace the policy exit code or canonical action.
                 (new WorkflowExplainCommand($this->rootPath))->run([$taskId->value, '--card']);
@@ -541,6 +546,7 @@ final readonly class HostFrontDoorCommand
                 echo "\nContext:\n";
                 echo self::terminalLines($context['lines']);
             }
+            echo $decisionLast ? $decision : '';
         }
 
         return self::exitCode(
@@ -767,16 +773,20 @@ final readonly class HostFrontDoorCommand
 
     /**
      * The pending human decision as text: the owner's brief with each choice's command, and with $details the
-     * full card after it. Returns whether the brief was printed, so the caller does not repeat the action.
+     * full card after it.
+     *
+     * @return array{?string, bool} the text, null when there is none to print (the caller then prints the action
+     *         itself), and whether it is the last thing the command prints: on a terminal the brief is, so that no
+     *         row below it scrolls it off the screen
      */
-    private function printHumanDecision(
+    private function humanDecisionText(
         string $taskId,
         RunPolicyEvaluation $policy,
         bool $showDecisionPresentation,
         bool $details,
-    ): bool {
+    ): array {
         if (!$showDecisionPresentation || $policy->nextActionKind !== RunPolicyEvaluation::KIND_DECISION_REQUIRED) {
-            return false;
+            return [null, false];
         }
 
         // The projection the JSON carries as human_decision: #1479 keeps a task-validity decision in front of
@@ -784,28 +794,28 @@ final readonly class HostFrontDoorCommand
         $projector = new WorkflowHumanDecisionProjector($this->rootPath);
         $projection = $projector->project($taskId, $policy->nextAction, $policy->nextActionKind, $policy->blockers);
         if ($projection === null) {
-            return false;
+            return [null, false];
         }
+        $terminal = $this->terminal ?? WorkflowDecisionTerminalRenderer::detect() ?? false;
         $card = $details && is_array($projection['card'] ?? null);
-        echo "\n" . WorkflowHumanDecisionTextRenderer::renderBrief($projection, !$card);
+        $text = "\n" . WorkflowHumanDecisionTextRenderer::renderBrief($projection, !$card, $terminal);
         if (!$card) {
-            return true;
+            return [$text, !$details && $terminal !== false];
         }
 
         $renderer = new WorkflowHumanDecisionTextRenderer($this->rootPath);
         $approval = $projection['type'] === 'contract_approval'
             ? $projector->projectContractApprovalPresentation($taskId, $policy->nextAction, $policy->nextActionKind)
             : null;
-        echo "\n" . ($approval !== null
+
+        return [$text . "\n" . ($approval !== null
             ? $renderer->renderContractApproval($approval)
             : $renderer->renderCard(WorkflowDecisionCardFactory::forRoot($this->rootPath)->forDecision(
                 (string) $projection['type'],
                 $taskId,
                 $policy->nextAction,
                 is_array($projection['subject'] ?? null) ? $projection['subject'] : [],
-            )));
-
-        return true;
+            ))), false];
     }
 
     /** @param list<string> $args */
@@ -1310,9 +1320,11 @@ final readonly class HostFrontDoorCommand
             if ($reviewLines !== [] && !$decisionPending) {
                 echo "\n" . implode("\n", $reviewLines) . "\n\n";
             }
-            $briefShown = $this->printHumanDecision($taskId->value, $policy, $showDecisionPresentation, !$short);
+            [$decision, $decisionLast] = $this->humanDecisionText($taskId->value, $policy, $showDecisionPresentation, !$short);
+            $briefShown = $decision !== null;
+            echo $decisionLast ? '' : $decision ?? '';
             if ($reviewLines !== [] && $decisionPending) {
-                // The decision comes first; what the reviewers recorded is the evidence under it.
+                // What the reviewers recorded is the evidence for the decision: under it, or above it on a terminal.
                 echo "\n" . implode("\n", $reviewLines) . "\n";
             }
             foreach (WorkflowCloseCommand::boardLines($taskId->value, $board) as $line) {
@@ -1349,6 +1361,7 @@ final readonly class HostFrontDoorCommand
             foreach ($learningMaintenance as $item) {
                 echo "\n" . $catalog->text('Learning maintenance (advisory): ') . $item['message'] . "\n  " . $item['review_command'] . "\n";
             }
+            echo $decisionLast ? $decision : '';
         }
 
         return self::exitCode($policy, $closeoutFailure !== null, $complete);

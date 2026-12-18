@@ -12,10 +12,13 @@ use voku\AgentLearning\RunLearningDecisionStatus;
 use voku\AgentLearning\RunLearningDecisionStore;
 use voku\AgentLoop\Run\GovernedRunStore;
 use voku\AgentLoop\Run\RunVerificationReceiptStore;
+use voku\AgentLoop\Workflow\HostFrontDoorCommand;
 use voku\AgentLoop\Workflow\ImplementationSnapshot;
 use voku\AgentLoop\Workflow\PostExecutionEvidenceBoundary;
 use voku\AgentLoop\Workflow\ReviewAcknowledgementStore;
 use voku\AgentLoop\Workflow\TaskContractStore;
+use voku\AgentLoop\Workflow\WorkflowDecisionTerminalRenderer;
+use voku\AgentLoop\Workflow\WorkflowPlanCommand;
 use voku\AgentLoop\Workflow\WorkflowReviewReportReader;
 use voku\AgentSession\Session;
 use voku\AgentSession\SessionStatus;
@@ -99,6 +102,55 @@ final class HostFrontDoorCommandTest extends TestCase
             $payload['policy']['next_action_invocation'],
             $payload['manifest']['next_action_invocation'],
         );
+    }
+
+    public function testOnATerminalThePendingDecisionIsTheLastThingEnterAndFinishPrint(): void
+    {
+        // A Run whose Contract is revised waits for the approval of revision 2. Enter then prints a row after the
+        // decision (the manifest's disagreement), and so does finish (a LearningNote that Recall withheld).
+        $this->prepareGovernedRun();
+        file_put_contents($this->root . '/.agent-loop/recall/ABC-123/facts.json', json_encode([
+            'schema_version' => '1.0',
+            'bundle_sha256' => str_repeat('a', 64),
+            'facts' => [[
+                'type' => 'learning_precedent',
+                'source_ref' => 'agent-learning:learning-note.2026-09-10.170d09',
+                'scope' => ['./src'],
+                'payload' => ['note_id' => 'learning-note.2026-09-10.170d09', 'pattern_key' => 'roles.desired_state', 'evidence_state' => 'review_needed', 'matching_task_files' => ['src/Foo.php'], 'matching_note_scope' => ['./src'], 'render' => false],
+            ]],
+        ], JSON_THROW_ON_ERROR));
+        $run = function (string $command, WorkflowDecisionTerminalRenderer|false|null $terminal, string ...$options): string {
+            ob_start();
+            try {
+                (new HostFrontDoorCommand($this->root, terminal: $terminal))->run($command, ['ABC-123', ...array_values($options)]);
+            } finally {
+                $output = (string) ob_get_clean();
+            }
+
+            return $output;
+        };
+        ob_start();
+        (new WorkflowPlanCommand($this->root))->run(['ABC-123', '--by', 'lars', '--supersede', '--file', 'src/Foo.php', '--goal', 'Exercise the host front door again.', '--validation', 'vendor/bin/phpunit']);
+        ob_end_clean();
+        $terminal = new WorkflowDecisionTerminalRenderer(80, 60, false);
+
+        foreach (['enter' => "\nDisagreements: 1\n", 'finish' => "\nLearning maintenance (advisory): "] as $command => $row) {
+            // Not a terminal: the decision first, the command's other rows after it, as before.
+            $plain = $run($command, null);
+            self::assertStringContainsString("\n\nDecision: Approve Contract ABC-123 revision 2?\n", $plain, $command);
+            self::assertGreaterThan(strpos($plain, "\nCommands:\n"), strpos($plain, $row), $plain);
+            self::assertSame($plain, $run($command, false), $command);
+
+            // A terminal: the same rows, the decision last.
+            $text = $run($command, $terminal);
+            self::assertMatchesRegularExpression('/\n  Full card +agent-loop enter ABC-123 --details\n$/', $text, $command);
+            self::assertLessThan(strpos($text, "\n\n? Approve Contract ABC-123 revision 2?\n"), strpos($text, $row), $text);
+            self::assertSame(1, substr_count($text, '? Approve Contract ABC-123 revision 2?'), $command);
+
+            // --details asks for everything: the full card follows the brief, and the order stays as it is.
+            $details = $run($command, $terminal, '--details');
+            self::assertGreaterThan(strpos($details, "\n\n? Approve Contract ABC-123 revision 2?\n"), strpos($details, $row), $details);
+        }
     }
 
     public function testEnterTextShowsTheDecisionAndApprovalBoundaryBeforeNextAction(): void

@@ -33,7 +33,11 @@ use voku\AgentSession\SessionStore;
  */
 final readonly class WorkflowPlanCommand
 {
-    public function __construct(private string $rootPath)
+    /**
+     * @param WorkflowDecisionTerminalRenderer|false|null $terminal the terminal the approval decision is laid out
+     *        for, false for the plain rows, null to find out where this process writes
+     */
+    public function __construct(private string $rootPath, private WorkflowDecisionTerminalRenderer|false|null $terminal = null)
     {
     }
 
@@ -354,8 +358,9 @@ final readonly class WorkflowPlanCommand
         $validity = $presentation === null ? $this->taskValidityDecision($taskId->value, $contract) : null;
         // The text is the decision's brief and each choice's command; --details adds the full card.
         $details = $options['details'];
+        $terminal = $this->terminal ?? WorkflowDecisionTerminalRenderer::detect() ?? false;
         if ($validity !== null) {
-            echo "\n" . WorkflowHumanDecisionTextRenderer::renderBrief($validity['human_decision'], !$details);
+            echo "\n" . WorkflowHumanDecisionTextRenderer::renderBrief($validity['human_decision'], !$details, $terminal);
             if ($details) {
                 $subject = $validity['human_decision']['subject'] ?? null;
                 echo "\n" . (new WorkflowHumanDecisionTextRenderer($this->rootPath))->renderCard(WorkflowDecisionCardFactory::forRoot($this->rootPath)->forDecision(
@@ -379,15 +384,17 @@ final readonly class WorkflowPlanCommand
             return 1;
         }
         $decision = $projector->project($taskId->value, $nextAction, $decisionKind);
+        // On a terminal the brief is the last thing printed, so that the precedents do not scroll it off the screen.
+        $precedents = $learningPrecedents === null ? '' : $learningPrecedentProjector->renderText($learningPrecedents);
+        $decisionLast = $decision !== null && !$details && $terminal !== false;
+        echo $decisionLast ? $precedents : '';
         if ($decision !== null) {
-            echo "\n" . WorkflowHumanDecisionTextRenderer::renderBrief($decision, !$details);
+            echo "\n" . WorkflowHumanDecisionTextRenderer::renderBrief($decision, !$details, $terminal);
         }
         if ($details || $decision === null) {
             echo "\n" . (new WorkflowHumanDecisionTextRenderer($this->rootPath))->renderContractApproval($presentation);
         }
-        if ($learningPrecedents !== null) {
-            echo $learningPrecedentProjector->renderText($learningPrecedents);
-        }
+        echo $decisionLast ? '' : $precedents;
         // The brief ends with how to answer and each choice's command: the action is not printed twice.
         if ($details || $decision === null) {
             echo "Next:\n  " . $nextAction . "\n";

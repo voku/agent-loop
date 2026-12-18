@@ -59,7 +59,8 @@ final readonly class WorkflowHumanDecisionTextRenderer
      * terminal needs each once. The rest of the card prints only with --details (renderCard).
      *
      * Written straight to a terminal, the same entries are laid out for that terminal instead
-     * (WorkflowDecisionTerminalRenderer); a pipe, a file and a host that captures the text get the rows above.
+     * (WorkflowDecisionTerminalRenderer); a pipe, a file and a buffer a program reads the output into get the rows
+     * above.
      *
      * @param array<array-key, mixed> $decision a projected human_decision
      * @param bool $commands false when the full card follows, which states each command itself
@@ -72,7 +73,10 @@ final readonly class WorkflowHumanDecisionTextRenderer
         $terminal ??= WorkflowDecisionTerminalRenderer::detect() ?? false;
         $lines = $terminal === false ? null : $terminal->rows($decision, $commands);
         // The choices already stand in the terminal's rows, each with its command.
-        $commands = $commands && $lines === null;
+        $laidOut = $lines !== null;
+        // With the choices, the terminal's rows are the last thing a command prints; without them the full card follows.
+        $last = $laidOut && $commands;
+        $commands = $commands && !$laidOut;
         $lines ??= array_values(array_filter(is_array($brief['lines'] ?? null) ? $brief['lines'] : [], is_string(...)));
         $card = is_array($decision['card'] ?? null) ? $decision['card'] : [];
         // Choices that share one command print it once, under all their labels.
@@ -90,9 +94,11 @@ final readonly class WorkflowHumanDecisionTextRenderer
             $language = is_string($brief['language'] ?? null) ? $brief['language'] : MessageCatalog::SOURCE_LANGUAGE;
             array_push($lines, '', MessageCatalog::forLanguage($language)->text('Commands:'), ...$runnable);
         }
-        // JSON names the gap in brief.translate_to; the text says it below the brief, outside the lines to relay.
+        // JSON names the gap in brief.translate_to; the text says it below the brief, outside the lines to relay. It
+        // stands above a decision whose own rows are the last thing printed.
         if (is_string($brief['translate_to'] ?? null) && is_string($brief['language'] ?? null)) {
-            array_push($lines, '', sprintf('Translate: this text is in %s; %s was requested. Translate the explanatory text for the human; keep commands and identifiers verbatim.', $brief['language'], $brief['translate_to']));
+            $note = sprintf('Translate: this text is in %s; %s was requested. Translate the explanatory text for the human; keep commands and identifiers verbatim.', $brief['language'], $brief['translate_to']);
+            $lines = $last ? [$note, '', ...$lines] : [...$lines, '', $note];
         }
 
         return implode("\n", $lines) . "\n";
