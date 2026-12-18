@@ -132,6 +132,44 @@ final class DecisionExplanationSurfaceTest extends TestCase
         self::assertSame(1, $counts['current_run_same_stage_candidate_validation_repeats']);
     }
 
+    public function testProcessReviewReportsStageTimesAndReworkRoundsOfTheCurrentRunFromAcceptedTimesOnly(): void
+    {
+        $at = static fn (string $stage, string $time, string $outcome = 'pass'): array => ['stage' => $stage, 'outcome' => $outcome, 'accepted_at' => '2026-12-18T' . $time . '+00:00', 'candidate' => 'a'];
+        $current = ['outcome' => 'approved', 'association' => 'unverified', 'delta' => null, 'execution' => ['stages' => [
+            $at('investigate', '01:00:00', 'completed'),
+            $at('build', '01:05:00', 'completed'),
+            $at('review', '01:15:00', 'changes_required'),
+            $at('build', '01:16:00', 'completed'),
+            $at('review', '01:18:30'),
+            $at('verify', '01:20:00'),
+        ]]];
+        $earlier = ['outcome' => 'superseded', 'delta' => null, 'execution' => ['stages' => [$at('investigate', '00:00:00', 'completed'), $at('build', '00:30:00', 'completed')]]];
+
+        self::assertSame([
+            'seconds_first_to_last_accepted_result' => 1200,
+            'stages' => [
+                // The Run's first result has no earlier one to measure from.
+                ['stage' => 'investigate', 'accepted_results' => 1, 'seconds' => null, 'changes_required' => 0],
+                ['stage' => 'build', 'accepted_results' => 2, 'seconds' => 360, 'changes_required' => 0],
+                ['stage' => 'review', 'accepted_results' => 2, 'seconds' => 750, 'changes_required' => 1],
+                ['stage' => 'verify', 'accepted_results' => 1, 'seconds' => 90, 'changes_required' => 0],
+            ],
+            'not_recorded' => ['reviewer_tokens', 'reviewer_turns'],
+        ], ProcessReviewCommand::cost([$earlier, $current]));
+
+        // A time that cannot be read is unknown, not zero, in every sum it belongs to.
+        $current['execution']['stages'][3]['accepted_at'] = 'not a time';
+        $cost = ProcessReviewCommand::cost([$current]);
+        self::assertNotNull($cost);
+        self::assertNull($cost['seconds_first_to_last_accepted_result']);
+        self::assertSame([null, null, null, 90], array_column($cost['stages'], 'seconds'));
+        self::assertSame([1, 2, 2, 1], array_column($cost['stages'], 'accepted_results'));
+
+        self::assertNull(ProcessReviewCommand::cost([['outcome' => 'approved', 'delta' => null, 'execution' => null]]));
+        // The existing counts are untouched by the cost report.
+        self::assertSame(1, ProcessReviewCommand::summarize([$earlier, $current])['current_run_changes_required']);
+    }
+
     public function testNothingSavedMeansNoSurface(): void
     {
         self::assertNull(DecisionExplanationSurface::forTask($this->root, 'EXPLAIN-1'));

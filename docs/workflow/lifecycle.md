@@ -1003,6 +1003,22 @@ review page. The summary and page grant no approval.
 Blind-spot/process review remains separate from ordinary engineering correctness
 review. Review artifacts are evidence, not approval merely because files exist.
 
+### What a review and a re-review are told
+
+The prompt of a review stage names the candidate it reviews (base commit,
+candidate tree, changed paths with added and removed lines), the command that
+prints the complete raw diff, and the pre-review validation commands that
+agent-loop ran itself and that passed on exactly this candidate. A re-review, which is a review stage with an accepted
+result on an earlier candidate, also gets that result, the paths that changed
+since, and the command that prints that delta. In the `surgical` and `standard`
+profiles it reviews the delta when the earlier result is a verdict (`pass` or
+`changes_required`) and the delta could be computed: each earlier finding first,
+then what changed and what that can affect, and its outcome is still the verdict
+on the whole candidate. In every other case, and in `hardened`, the review
+instruction is unchanged. The
+[execution boundary](../execution-runner-boundary.md#what-a-review-prompt-carries)
+has the details.
+
 When the exact current review is ready for acknowledgement, the ordinary front
 door materializes/surfaces the deterministic developer-facing HTML workbench plus
 the exact report SHA-256, verdict/findings and implementation identity through
