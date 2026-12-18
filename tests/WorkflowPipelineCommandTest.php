@@ -172,6 +172,14 @@ final class WorkflowPipelineCommandTest extends TestCase
         self::assertSame('agent-loop pipeline run ' . $taskId . ' --workspace "<workspace-with-candidate>"', $briefing['next_action']);
         self::assertStringNotContainsString("Use --workspace <path>", $briefing["prompt"]);
         self::assertStringNotContainsString('Experiments are not automatically regression tests', $briefing["prompt"]);
+
+        // status names the same template, and a complete command once the caller named the workspace.
+        $status = json_decode($this->captureRun($command, ["status", $taskId, "--format=json"])["stdout"], true, 512, JSON_THROW_ON_ERROR);
+        self::assertSame('command_template', $status['next_action_kind']);
+        self::assertSame($briefing['next_action'], $status['next_action']);
+        $named = json_decode($this->captureRun($command, ["status", $taskId, "--workspace", $this->root, "--format=json"])["stdout"], true, 512, JSON_THROW_ON_ERROR);
+        self::assertSame('command', $named['next_action_kind']);
+        self::assertSame('agent-loop pipeline run ' . $taskId . ' --workspace ' . escapeshellarg($this->root), $named['next_action']);
     }
 
     /** Persist a valid plan and its bound state with a deterministic stage marked mutating. */

@@ -15,6 +15,7 @@ use voku\AgentLoop\Execution\ExecutionProfile;
 use voku\AgentLoop\Execution\ExecutionProfileName;
 use voku\AgentLoop\Execution\ExecutionState;
 use voku\AgentLoop\Execution\ExecutionStateStore;
+use voku\AgentLoop\Execution\HandoffEnvelope;
 use voku\AgentLoop\Execution\StageOutcome;
 use voku\AgentLoop\Execution\StageResult;
 use voku\AgentLoop\Presentation\Mermaid\MermaidDiagram;
@@ -85,6 +86,45 @@ final class RunHistoryDiagramTest extends TestCase
         self::assertSame($diagram->source, self::english()->diagram($plan, $state)?->source);
         self::assertStringNotContainsString(self::SECRET, $diagram->source);
         self::assertStringNotContainsString('2026', $diagram->source);
+    }
+
+    public function testAReviewRoundVerdictIsDrawnToTheStageTheRunMovedTo(): void
+    {
+        // The plan of a review round keeps the chain's transitions (blindspot-review: pass -> verify), but a round
+        // with a finding leads to build. The recorded handoff says where the Run moved, in either submission order.
+        $plan = self::plan();
+        self::assertSame(['correctness-review', 'blindspot-review'], $plan->reviewRound());
+        $state = self::state($plan, 'build', 2, [
+            ['build', 1, StageOutcome::COMPLETED, 'pre-review-validation'],
+            ['pre-review-validation', 1, StageOutcome::PASS, 'correctness-review'],
+            ['correctness-review', 1, StageOutcome::CHANGES_REQUIRED, 'blindspot-review'],
+            ['blindspot-review', 1, StageOutcome::PASS, 'build'],
+        ]);
+        $source = (string) self::english()->diagram($plan, $state)?->source;
+        self::assertStringContainsString("    s3 ->> s4: pass
+    s4 ->> s5: changes_required
+    s5 ->> s2: pass
+    Note over s2: Run is here, attempt 2
+", $source);
+
+        $reversed = self::state($plan, 'build', 2, [
+            ['pre-review-validation', 1, StageOutcome::PASS, 'correctness-review'],
+            ['blindspot-review', 1, StageOutcome::PASS, 'correctness-review'],
+            ['correctness-review', 1, StageOutcome::CHANGES_REQUIRED, 'build'],
+        ]);
+        self::assertStringContainsString("    s5 ->> s4: pass
+    s4 ->> s2: changes_required
+", (string) self::english()->diagram($plan, $reversed)?->source);
+
+        // Only a round verdict follows its handoff: another outcome of a round stage, and every other stage, is
+        // drawn by the plan as before, whatever a handoff names.
+        $other = self::state($plan, 'blindspot-review', 2, [
+            ['build', 1, StageOutcome::COMPLETED, 'verify'],
+            ['blindspot-review', 1, StageOutcome::NEEDS_CLARIFICATION, 'build'],
+        ]);
+        self::assertStringContainsString("    s2 ->> s3: completed
+    s5 ->> s5: needs_clarification
+", (string) self::english()->diagram($plan, $other)?->source);
     }
 
     public function testARunInProgressIsMarkedAtItsCurrentStageAndHasNoEndColumnYet(): void
@@ -253,12 +293,13 @@ final class RunHistoryDiagramTest extends TestCase
     }
 
     /**
-     * @param list<array{string, int, StageOutcome}> $history stage id, attempt and outcome of each accepted result, in order
+     * @param list<array{0: string, 1: int, 2: StageOutcome, 3?: string}> $history stage id, attempt and outcome of each accepted result, in order, and the stage its recorded handoff names when it has one
      */
     private static function state(ExecutionPlan $plan, ?string $currentStageId, int $currentAttempt, array $history, ?AttentionRequest $attention = null): ExecutionState
     {
         $accepted = [];
-        foreach ($history as $index => [$stageId, $attempt, $outcome]) {
+        foreach ($history as $index => $entry) {
+            [$stageId, $attempt, $outcome] = $entry;
             $accepted[] = new AcceptedStageResult(
                 new StageResult(
                     'submission:' . $index,
@@ -277,7 +318,9 @@ final class RunHistoryDiagramTest extends TestCase
                     [],
                     [self::SECRET . ' observation'],
                 ),
-                null,
+                isset($entry[3])
+                    ? new HandoffEnvelope($plan->taskId, $plan->runId, $plan->contractRevision, $stageId, $entry[3], 'candidate:1', $plan->digest(), [], [], '2026-12-14T10:00:00+00:00')
+                    : null,
                 '2026-12-14T10:00:00+00:00',
             );
         }

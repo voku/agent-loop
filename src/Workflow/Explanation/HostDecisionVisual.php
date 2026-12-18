@@ -42,7 +42,9 @@ final readonly class HostDecisionVisual
                 'diagram' => 'before_after',
                 'command' => ['agent-loop', 'workflow', 'explain', $taskId, '--template'],
             ]] : [];
-            if (!$requested && $policy !== HumanExplanationPolicy::ALWAYS) {
+            // A saved explanation of this exact decision is shown without being asked for: the agent wrote it for
+            // this question, so the host gets its page to link instead of an offer to generate the card view.
+            if (!$requested && $saved === null && $policy !== HumanExplanationPolicy::ALWAYS) {
                 $result['decision_visual'] = [
                     'status' => 'not_generated',
                     'interactive' => $policy->interactiveBehavior(),

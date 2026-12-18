@@ -506,16 +506,25 @@ round.
   the round rejected the candidate, also when the round's last result was a
   pass.
 - **Independence.** A round stage's result is refused when its context id is the
-  one a sibling of the same round or a mutating stage submitted with, and the
-  close gate refuses a Run whose round results share a context id.
+  one a sibling's verdict of the same round or a mutating stage was submitted
+  with, and the close gate refuses a Run whose round verdicts share a context
+  id.
 - **Human decisions.** A `blocked`, `needs_clarification` or `failed` result of
   a round stage opens Attention as for any stage. While Attention is pending, no
   round result is accepted; resolving it resumes the first round stage without a
-  verdict. The review budget counts a round once (see below).
+  verdict. A human answer goes to the stage that asked and stays with it until
+  that stage returns its next result, also when another stage of the round asks
+  in between or `pipeline recover` reopens build. The review budget counts a
+  round once (see below).
 
 `pipeline status` and `pipeline stage` name the round stages that still take a
 result in `open_review_stages` and, while more than one is open, add one
-`review_round_guidance` line. Neither key is present when no round is open.
+`review_round_guidance` line. Neither key is present when no round is open. The
+text format prints the same as an `Open reviews:` and a `Review round:` line
+before `Next:`. The prompt of a round stage names each other review of the round
+with its lens (`Review round: <stage-id> reviews this same candidate separately,
+with the <reviewer> lens: …`) and asks the reviewer not to repeat that review's checks; a
+blocking defect outside the own lens is still reported.
 
 ### What a review prompt carries
 
@@ -595,7 +604,9 @@ of the Run, where N is the plan's review budget) creates
 `review_changes_required` Attention instead of returning to build on its own.
 A [review round](#the-review-round) with one or more `CHANGES_REQUIRED` counts
 once, and its Attention opens when the round's last result is accepted, bound to
-the round's latest `CHANGES_REQUIRED`.
+the round's latest `CHANGES_REQUIRED`. When more than one review of the round
+asked for changes, the Attention message names each of them as
+`<stage-id>: <summary>` in plan order, so the decision shows every finding.
 The budget defaults to `MAX_REVIEW_ROUNDS` (3). A project may set
 `review.attention_every_changes_required` in `.agent-loop/init.json` to an
 integer from 1 to 10; it is read from the config as committed at the Contract

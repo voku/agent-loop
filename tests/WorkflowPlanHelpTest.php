@@ -24,4 +24,28 @@ final class WorkflowPlanHelpTest extends TestCase
         self::assertStringContainsString('[--supersede]', $output);
         self::assertStringContainsString('[--replan-rejected <rejected-revision>]', $output);
     }
+
+    public function testEveryWorkflowCommandAnswersHelpInsteadOfReadingItAsATaskId(): void
+    {
+        $cli = new WorkflowCli(sys_get_temp_dir());
+
+        foreach (['approve', 'execution-profile', 'status', 'attention', 'explain', 'close'] as $command) {
+            foreach (['--help', '-h'] as $flag) {
+                ob_start();
+                $exit = $cli->run([$command, $flag]);
+                $output = (string) ob_get_clean();
+
+                self::assertSame(0, $exit, $command . ' ' . $flag);
+                self::assertStringContainsString('agent-loop workflow ' . $command . ' ', $output, $command . ' ' . $flag);
+            }
+        }
+
+        // A command with its own help keeps it.
+        ob_start();
+        $exit = $cli->run(['pipeline', '--help']);
+        $output = (string) ob_get_clean();
+        self::assertSame(0, $exit);
+        self::assertStringContainsString('agent-loop pipeline status <task-id>', $output);
+        self::assertStringNotContainsString('agent-loop workflow plan <task-id>', $output);
+    }
 }

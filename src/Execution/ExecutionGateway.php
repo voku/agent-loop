@@ -3166,6 +3166,35 @@ final readonly class ExecutionGateway
     }
 
     /**
+     * What a review of a review round is told about the round's other reviews (#1868): each names its lens, so two
+     * reviewers of the same candidate do not spend their effort on the same checks.
+     *
+     * @return list<string>
+     */
+    private static function reviewRoundLines(ExecutionPlan $plan, ExecutionStage $stage): array
+    {
+        if (!$stage->reviewRound) {
+            return [];
+        }
+        $lines = [];
+        foreach ($plan->reviewRound() as $siblingStageId) {
+            $siblingRole = $siblingStageId === $stage->id ? null : $plan->stage($siblingStageId)->roleId;
+            if ($siblingRole === null) {
+                continue;
+            }
+            // Not the "Reviewer: <id>." line: that one names the lens of the reviewer who reads the prompt.
+            $siblingId = ReviewerCatalog::idForRole($siblingRole);
+            $lines[] = 'Review round: ' . $siblingStageId . ' reviews this same candidate separately'
+                . ($siblingId === null ? '.' : ', with the ' . $siblingId . ' lens: ' . ReviewerCatalog::focus($siblingId));
+        }
+
+        return $lines === [] ? [] : [
+            ...$lines,
+            'Spend your effort on your own lens and do not repeat the checks of the other; a blocking defect you come across outside your lens is still yours to report.',
+        ];
+    }
+
+    /**
      * @param list<StageOutcome> $acceptedOutcomes
      * @param list<AttentionResolution> $routedReviewAttentionResolutions
      * @param list<AttentionResolution> $routedValidationAttentionResolutions
@@ -3207,6 +3236,7 @@ final readonly class ExecutionGateway
             // Every review stage the catalog defines names its lens, so independent reviewers get distinct responsibilities.
             // A role outside the catalog gets no lens line.
             ...($stage->roleId !== null ? ReviewerCatalog::promptLines($stage->roleId) : []),
+            ...self::reviewRoundLines($plan, $stage),
             '',
             'Goal: ' . $contract->goal,
             'Allowed scope: ' . implode(', ', $contract->scope),

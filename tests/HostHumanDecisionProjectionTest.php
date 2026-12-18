@@ -270,6 +270,10 @@ final class HostHumanDecisionProjectionTest extends TestCase
         self::assertSame($before['next_action'], $after['next_action']);
         self::assertArrayNotHasKey('agent_explanation', $after['decision_visual']);
         self::assertIsString($after['human_decision']['explanation_digest']);
+        // The saved explanation is the page to link with the question; the host does not have to ask for it.
+        self::assertSame('ready', $after['decision_visual']['status']);
+        self::assertSame('saved', $after['decision_visual']['source']);
+        self::assertStringContainsString('Status in the overview', (string) file_get_contents($this->root . '/' . $after['decision_visual']['path']));
     }
 
     public function testHostIgnoresSupersededExplanationAndPresentsTheNewRevision(): void
