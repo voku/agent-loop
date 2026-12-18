@@ -10,6 +10,7 @@ use RecursiveIteratorIterator;
 use RuntimeException;
 use voku\AgentLoop\Run\GovernedRunStore;
 use voku\AgentLoop\Workflow\Explanation\DecisionExplanationSurface;
+use voku\AgentLoop\Workflow\Explanation\HostDecisionVisual;
 use voku\AgentLoop\Workflow\ImplementationSnapshot;
 use voku\AgentLoop\Workflow\ReviewAcknowledgementStore;
 use voku\AgentLoop\Workflow\TaskContractStore;
@@ -196,13 +197,16 @@ final class HostHumanDecisionProjectionTest extends TestCase
         $ask = $this->json($this->runBinary($args)['stdout']);
         self::assertSame('ask', $ask['decision_visual']['interactive']);
         self::assertSame('skip', $ask['decision_visual']['unattended']);
+        self::assertSame('before_after', $ask['decision_visual']['agent_explanation']['diagram']);
         file_put_contents($this->root . '/.agent-loop/init.json', '{"interaction":{"human_explanations":"never"}}');
         $skip = $this->json($this->runBinary($args)['stdout']);
         self::assertSame('skip', $skip['decision_visual']['interactive']);
         self::assertSame('not_generated', $skip['decision_visual']['status']);
+        self::assertArrayNotHasKey('agent_explanation', $skip['decision_visual'], 'never asks for no before/after diagram');
         self::assertDirectoryDoesNotExist($this->root . '/.agent-loop/explanations/VIEW-2');
         $explicit = $this->json($this->runBinary([...$args, '--visual'])['stdout']);
         self::assertSame('ready', $explicit['decision_visual']['status']);
+        self::assertArrayNotHasKey('agent_explanation', $explicit['decision_visual']);
         self::assertSame($ask['next_action'], $explicit['next_action']);
         self::assertSame($ask['human_decision']['subject'], $explicit['human_decision']['subject']);
         $path = $this->root . '/' . $explicit['decision_visual']['path'];
@@ -211,6 +215,61 @@ final class HostHumanDecisionProjectionTest extends TestCase
         self::assertSame(['status' => 'unavailable'], $failed['decision_visual']);
         self::assertSame($skip['human_decision'], $failed['human_decision']);
         self::assertSame($skip['next_action'], $failed['next_action']);
+    }
+
+    public function testOtherDecisionsAreOnlyOfferedAnExplanationByDefault(): void
+    {
+        $visual = (new HostDecisionVisual($this->root))->project('VIEW-3', ['type' => 'review_acknowledgement'], false);
+
+        self::assertSame([
+            'status' => 'not_generated',
+            'interactive' => 'ask',
+            'unattended' => 'skip',
+            'command' => ['agent-loop', 'workflow', 'explain', 'VIEW-3', '--card'],
+        ], $visual['decision_visual']);
+        self::assertDirectoryDoesNotExist($this->root . '/.agent-loop/explanations/VIEW-3');
+    }
+
+    public function testContractApprovalAsksTheAgentForABeforeAfterDiagramByDefault(): void
+    {
+        (new TaskContractStore($this->root))->create('VIEW-4', 'Show status', ['src'], [], ['php -v'], 'planner');
+        $args = ['enter', 'VIEW-4', '--format=json'];
+
+        $before = $this->json($this->runBinary($args)['stdout']);
+        self::assertSame('decision_required', $before['next_action_kind']);
+        self::assertSame('not_generated', $before['decision_visual']['status']);
+        self::assertSame([
+            'status' => 'missing',
+            'diagram' => 'before_after',
+            'command' => ['agent-loop', 'workflow', 'explain', 'VIEW-4', '--template'],
+        ], $before['decision_visual']['agent_explanation']);
+        self::assertDirectoryDoesNotExist($this->root . '/.agent-loop/explanations/VIEW-4', 'Asking for the diagram writes nothing.');
+        self::assertArrayNotHasKey('explanation_digest', $before['human_decision'], 'Asking for the diagram changes no choice.');
+
+        $template = $this->json($this->runBinary(['workflow', 'explain', 'VIEW-4', '--template'])['stdout']);
+        $diagrams = array_values(array_filter($template['blocks'], static fn (array $block): bool => $block['kind'] === 'diagram'));
+        self::assertCount(1, $diagrams);
+        self::assertSame('Before and after this change', $diagrams[0]['title']);
+        self::assertStringContainsString('subgraph before [Before]', $diagrams[0]['mermaid']);
+        self::assertStringContainsString('subgraph after [After]', $diagrams[0]['mermaid']);
+
+        $template['title'] = 'Status in the overview';
+        $template['blocks'] = [[
+            'kind' => 'diagram',
+            'title' => 'Before and after this change',
+            'mermaid' => "flowchart LR\n  subgraph before [Before]\n    b1[Overview] -->|shows| b2[Name]\n  end\n  subgraph after [After]\n    a1[Overview] -->|shows| a2[Name and status]\n  end",
+            'evidence' => ['contract revision 1'],
+        ]];
+        $file = $this->root . '/explanation.json';
+        file_put_contents($file, json_encode($template, JSON_THROW_ON_ERROR));
+        $saved = $this->runBinary(['workflow', 'explain', 'VIEW-4', '--from', $file, '--save']);
+        self::assertSame(0, $saved['exit'], $saved['stderr']);
+        self::assertMatchesRegularExpression('#open: file://.*\.html#', $saved['stdout']);
+
+        $after = $this->json($this->runBinary($args)['stdout']);
+        self::assertSame($before['next_action'], $after['next_action']);
+        self::assertArrayNotHasKey('agent_explanation', $after['decision_visual']);
+        self::assertIsString($after['human_decision']['explanation_digest']);
     }
 
     public function testHostIgnoresSupersededExplanationAndPresentsTheNewRevision(): void

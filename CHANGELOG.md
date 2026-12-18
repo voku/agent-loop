@@ -1,5 +1,9 @@
 ## [Unreleased]
 
+### Added
+
+- A Contract approval asks the agent for an explanation with a before/after diagram by default. Unless `interaction.human_explanations` is `never`, the `enter` and `finish` JSON for a pending Contract approval carries `decision_visual.agent_explanation` (`status: missing`, `diagram: before_after`, `command` = `workflow explain <task-id> --template`) until a current explanation is saved. Asking writes no file and changes no choice command; `decision_visual.status`, `interactive` and `unattended` keep their values. The template for a Contract approval holds a diagram block with two groups, before and after, titled in the card's language. The `agent-loop-workflow` skill tells the agent to draw the code or behavior today and after the Contract there, save it and link the page with the question. Other decisions keep `ask` as before: offered, written on request. The diagram is the agent's reading of the change and approves nothing. Re-run `init install-assets` to refresh installed skills.
+
 ### Changed
 
 - The human review report draws the Run history as a static SVG that agent-loop builds in PHP from the Run's stages and accepted results (#1936). It no longer inlines the 1.66 MB Mermaid renderer bundle, its page script and their third-party notices. A report with a Run history shrinks from about 1.7 MB to the size of its review; on the test fixture with eleven accepted results it is 20.5 KB. The page needs no JavaScript for the drawing. Its Content-Security-Policy allows only its own hashed stylesheet and script again, without `'unsafe-inline'` styles. The text version and the Mermaid source stay on the page; the text version is folded, since the drawing is always there. Decision explanation pages still use the bundled renderer.
