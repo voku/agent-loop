@@ -36,6 +36,12 @@ There is no network access and no external model.
 - The code graph is taken at the citing commit's first parent.
 - The commit subject and body are **never** used as input, because the citing text repeats the cited learning (measured leakage: Recall@5 0.58 from the subject alone).
 
+**B3, same-issue carry-over.** A B1 or B2 relevant unit whose task belongs to the same issue as the query's task, for example `GH-1403-B` for a `GH-1403-C` commit. That is a follow-up slice continuing the same work, usually hours later, not a lesson recurring in other work, so it is split off and reported on its own.
+- A task's issue is the first group of `--issue-pattern` (default `GH-(\d+)`) matched at the start of its id. A task id without a match has no issue and is never same-issue.
+- For B2, the commit's issues are those of its known tasks and every `--issue-pattern` match in its message. A message that names another issue in passing makes that issue's units same-issue too; at `75159a66` no B2 query is affected.
+- A query whose relevant units are mixed is split: the other-issue units stay in B1 or B2, the same-issue units form the B3 query with the same inputs.
+- B3 is never part of `all`, `dev`, `holdout`, the bootstrap interval, the paired comparison or the timings. Those measure cross-task recurrence only.
+
 **Candidates.** Units created before the query time, from other tasks.
 
 **Corpora.**
@@ -68,7 +74,7 @@ There is no network access and no external model.
 - Explainability: the share of top-5 results that carry a stated reason.
 - Runtime per query, including all shared signals.
 
-Queries are split by time. The newest `--holdout` share (default 40%) is reported apart. No strategy is tuned on it, and the fusions use equal weights on purpose (a grid tuned on dev overfit in round 1).
+Cross-task queries (B1, B2) are split by time. The newest `--holdout` share (default 40%) is reported apart. No strategy is tuned on it, and the fusions use equal weights on purpose (a grid tuned on dev overfit in round 1).
 
 Not measured: whether a retrieved learning changes a later agent's decision or result. That needs a treatment/control run on independent future tasks (#457 Stage B).
 
