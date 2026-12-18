@@ -46,7 +46,15 @@ stale, unreadable, or unhelpful evidence is reported as an abstention. The
 command never builds or refreshes those indexes. Ranked candidates and
 structural references remain unverified navigation evidence: the host inspects
 source and chooses the Contract scope, and the human approval boundary is
-unchanged. Without `--request`, the existing PLAN response is unchanged.
+unchanged. Without `--request`, the PLAN response carries no `references.discovery`.
+
+Whenever `enter` returns a `workflow plan` template (no Contract yet, or a
+change request), it adds `references.acceptance_criteria_prompt`: Recall's
+`acceptance-criteria` recipe, rendered through Recall's typed catalog, with
+`owner: agent-recall-compiler` and `authority: none`. Text output prints the
+recipe under a line that names the owner and the recipe. It guides how the
+criteria are worded and decides nothing. For every other next action the
+reference is absent.
 
 Once the host can name the behavior it is changing, it can ask which files
 structurally depend on that symbol:

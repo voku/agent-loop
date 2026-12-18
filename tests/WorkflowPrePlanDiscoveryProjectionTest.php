@@ -87,7 +87,7 @@ PHP;
         self::assertSame($baseline['payload']['next_action'], $withRequest['payload']['next_action']);
         self::assertSame('command_template', $withRequest['payload']['next_action_kind']);
         self::assertFalse($withRequest['payload']['mutation_ready']);
-        self::assertArrayNotHasKey('references', $baseline['payload']);
+        self::assertArrayNotHasKey('discovery', $baseline['payload']['references'] ?? []);
 
         $discovery = $withRequest['payload']['references']['discovery'] ?? null;
         self::assertIsArray($discovery);
