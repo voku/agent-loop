@@ -1,5 +1,14 @@
 ## [Unreleased]
 
+### Added
+
+- `enter` offers Recall's `acceptance-criteria` recipe where it asks for a Contract plan (#1868). Whenever its next action is a `workflow plan` template (no Contract yet, or a change request), `references.acceptance_criteria_prompt` carries the recipe as Recall's catalog renders it (`owner: agent-recall-compiler`, `authority: none`, `level`, `content`, `template_sha256`), and text output prints it. For every other next action the reference is absent. Requires `voku/agent-recall-compiler` `^0.29.35`.
+
+### Changed
+
+- The `agent-loop-task-start` skill says how to propose an execution profile by what the change can break (`surgical`, `standard`, `hardened`), that the agent selects one only on the developer's word, and that a too-wide acceptance criterion is reworded alone in a new revision (#1868). Re-run `setup install-assets` to refresh installed skills.
+- The `agent-loop-code-review` skill and the `agent-loop-code-reviewer` subagent follow the stage prompt when a governed re-review asks for a delta re-review; every other review still reads the complete raw diff (#1868).
+
 ## [0.21.59] - 2026-12-18
 
 ### Changed

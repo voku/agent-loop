@@ -28,6 +28,12 @@ For a new task, the kernel returns a `command_template` PLAN command. Fill missi
 
 Approval records authority for the exact Contract revision; Run, Session and Recall preparation happens deterministically behind `enter`. Never fabricate an approval actor. Approve a Contract yourself only when the lifecycle returns `workflow approve ... --delegated` as a `command_template`; use your own agent name in `--by`, never a person's, and never add `--delegated` to a `decision_required` approval. After a delegated approval, do not select another profile or reviewers unless the developer asked. When you record a named human's explicit decision for them, keep their name in `--by` and pass `--recorded-by <your agent name>`; both are self-asserted attribution, not authenticated identity.
 
+When you present a Contract for approval, propose an execution profile with its reason. Select one (`workflow execution-profile`, before the first `enter`) only on the developer's word. Choose by what the change can break, not by its size:
+
+- `surgical` (one fresh review): a localized correction or addition with a regression test, such as one condition, one output field or a wording fix.
+- `standard` (independent correctness and blindspot reviews; the default): work across several components, and every change to what a safeguard enforces (review prompts and reviewer instructions, approval, commit authority, evidence acceptance). Such a change keeps two independent reviews.
+- `hardened` (adds architecture review, a hardening stage and independent verification): when the developer asks for it, or when a failure of the change would be hard to notice or to undo.
+
 ## Contract Intent & Scope
 
 A PLAN must carry enough durable intent that future agents do not need the chat context:
@@ -46,6 +52,10 @@ For a required **scope-only** expansion after approval, batch paths with
 acceptance and other Contract intent. A revision that needs a new approval
 drops any active working Session; a carried revision (below) keeps the Session
 of an open Run.
+When a review or a clarification shows that one acceptance criterion claims
+more than was meant, supersede with that criterion reworded and nothing else
+changed. It is a new revision that needs its own approval, never a new reading
+of the approved one.
 When every added path is a file matching the project's
 `contract.focused_test_paths` globs, as committed at the Contract base commit,
 the new revision carries the current approval only when the Run lifecycle
@@ -67,7 +77,7 @@ Never exempt scripts, documentation or tests from scope authority
 automatically.
 
 - **Validation (`--validation`):** Real executable command (`composer ci` or focused test), one command per flag. `finish` needs passing evidence for each entry on its own, so a `;`, `&&` or `||` chain is a single all-or-nothing obligation that tends to fail late and force a new Contract revision with a new approval; `workflow plan` warns about it.
-- **Acceptance:** Specific outcome criteria that must hold.
+- **Acceptance:** Specific outcome criteria that must hold. With the PLAN template, `enter` returns Recall's `acceptance-criteria` recipe under `references.acceptance_criteria_prompt` (text output prints it): apply it to every criterion before `workflow plan`.
 
 ### Bad vs Good Contract Plan
 

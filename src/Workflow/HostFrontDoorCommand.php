@@ -361,6 +361,7 @@ final readonly class HostFrontDoorCommand
         $discovery = $request !== null && $this->isPlanTemplate($policy)
             ? (new WorkflowPrePlanDiscoveryProjector($this->rootPath))->project($request)
             : null;
+        $criteriaPrompt = $this->isPlanTemplate($policy) ? AcceptanceCriteriaPrompt::project() : null;
         $targets = OptionTokens::values($tokens, 'target');
         $targetEvidence = null;
         if ($targets !== []) {
@@ -432,6 +433,9 @@ final readonly class HostFrontDoorCommand
         }
         if ($discovery !== null) {
             $payload['references']['discovery'] = $discovery;
+        }
+        if ($criteriaPrompt !== null) {
+            $payload['references']['acceptance_criteria_prompt'] = $criteriaPrompt;
         }
         if ($targetEvidence !== null) {
             $payload['references']['target_evidence'] = $targetEvidence;
@@ -529,6 +533,10 @@ final readonly class HostFrontDoorCommand
                 } else {
                     echo '  ' . $catalog->text('Abstained: ') . (is_string($discovery['reason'] ?? null) ? $discovery['reason'] : 'unavailable') . "\n";
                 }
+            }
+            if ($criteriaPrompt !== null && $criteriaPrompt['content'] !== null) {
+                // Identifiers only, so the line needs no translation; the recipe text is Recall's own.
+                echo $criteriaPrompt['owner'] . ' recipe ' . $criteriaPrompt['recipe'] . " (authority none):\n  " . $criteriaPrompt['content'] . "\n";
             }
             if ($targetEvidence !== null) {
                 echo WorkflowTargetEvidenceProjector::renderText($targetEvidence);

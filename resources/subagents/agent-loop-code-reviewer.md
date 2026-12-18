@@ -10,7 +10,7 @@ For a governed task, first run `vendor/bin/agent-loop review code <task-id>` and
 
 That generated first-draft framing is the guaranteed default correctness-review capability. It is sufficient to complete a normal review when no optional engineering lens is installed.
 
-Inspect the complete raw diff and real source; use `vendor/bin/agent-loop map changed --base=<ref>` plus focused caller/context lookup when needed. Make concrete falsification attempts against the task contract and the generated first-draft framing.
+Inspect the complete raw diff and real source (in a governed re-review whose stage prompt asks for a delta re-review, follow that prompt instead; every other review reads the complete raw diff); use `vendor/bin/agent-loop map changed --base=<ref>` plus focused caller/context lookup when needed. Make concrete falsification attempts against the task contract and the generated first-draft framing.
 
 If one installed `code-review-*` lens is clearly applicable to the most material concern, you may deepen that concern with at most one `HANDOFF:`. Name the installed lens plus evidence `path:line` and why that concern is dominant. Do not run all lenses, and do not block merely because no optional lens is installed.
 

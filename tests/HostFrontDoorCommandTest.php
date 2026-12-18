@@ -12,6 +12,7 @@ use voku\AgentLearning\RunLearningDecisionStatus;
 use voku\AgentLearning\RunLearningDecisionStore;
 use voku\AgentLoop\Run\GovernedRunStore;
 use voku\AgentLoop\Run\RunVerificationReceiptStore;
+use voku\AgentLoop\Workflow\AcceptanceCriteriaPrompt;
 use voku\AgentLoop\Workflow\HostFrontDoorCommand;
 use voku\AgentLoop\Workflow\ImplementationSnapshot;
 use voku\AgentLoop\Workflow\PostExecutionEvidenceBoundary;
@@ -20,6 +21,8 @@ use voku\AgentLoop\Workflow\TaskContractStore;
 use voku\AgentLoop\Workflow\WorkflowDecisionTerminalRenderer;
 use voku\AgentLoop\Workflow\WorkflowPlanCommand;
 use voku\AgentLoop\Workflow\WorkflowReviewReportReader;
+use voku\AgentRecallCompiler\OperatingPromptCatalog;
+use voku\AgentRecallCompiler\OperatingPromptRequest;
 use voku\AgentSession\Session;
 use voku\AgentSession\SessionStatus;
 use voku\AgentSession\SessionStore;
@@ -73,6 +76,45 @@ final class HostFrontDoorCommandTest extends TestCase
         ], $payload['next_action_invocation']);
         self::assertSame($payload['manifest']['next_action_invocation'], $payload['next_action_invocation']);
         self::assertSame($before, $this->snapshotFiles(), 'enter must not create or modify workflow state.');
+    }
+
+    public function testEnterOffersTheAcceptanceCriteriaRecipeOnlyWithAPlanTemplate(): void
+    {
+        $recipe = OperatingPromptCatalog::bundled()->preview(new OperatingPromptRequest(AcceptanceCriteriaPrompt::RECIPE));
+        self::assertTrue($recipe->validation->valid, implode('; ', $recipe->validation->errors));
+        self::assertIsString($recipe->content);
+        $expected = [
+            'owner' => 'agent-recall-compiler',
+            'recipe' => 'acceptance-criteria',
+            'authority' => 'none',
+            'level' => $recipe->level,
+            'content' => $recipe->content,
+            'template_sha256' => $recipe->templateSha256,
+            'error' => null,
+        ];
+        $textBlock = "agent-recall-compiler recipe acceptance-criteria (authority none):\n  " . $recipe->content . "\n";
+
+        // No Contract yet: the next action is the plan template, and the recipe comes with it.
+        $missing = $this->json($this->runBinary(['enter', 'CRIT-1', '--format=json'])['stdout']);
+        self::assertSame(['workflow', 'plan', 'CRIT-1', '--by'], array_slice($missing['next_action_invocation']['arguments'], 0, 4));
+        self::assertTrue($missing['next_action_invocation']['template']);
+        self::assertSame($expected, $missing['references']['acceptance_criteria_prompt']);
+        self::assertStringContainsString($textBlock, $this->runBinary(['enter', 'CRIT-1'])['stdout']);
+
+        // A planned Contract waits for its approval: another next action, so the recipe is absent.
+        (new TaskContractStore($this->root))->create('CRIT-1', 'Change Foo.', ['src/Foo.php'], [], ['vendor/bin/phpunit'], 'fixture-planner');
+        $planned = $this->json($this->runBinary(['enter', 'CRIT-1', '--format=json'])['stdout']);
+        self::assertSame('decision_required', $planned['next_action_kind']);
+        self::assertArrayNotHasKey('acceptance_criteria_prompt', $planned['references'] ?? []);
+        self::assertStringNotContainsString('recipe acceptance-criteria', $this->runBinary(['enter', 'CRIT-1'])['stdout']);
+
+        // A change request asks for a revised plan: the supersede template brings the recipe back.
+        $requested = $this->runBinary(['workflow', 'request-changes', 'CRIT-1', '--revision', '1', '--by', 'lars', '--reason', 'Name the checked output.']);
+        self::assertSame(0, $requested['exit'], $requested['stderr']);
+        $changeRequested = $this->json($this->runBinary(['enter', 'CRIT-1', '--format=json'])['stdout']);
+        self::assertSame(['workflow', 'plan', 'CRIT-1', '--supersede'], array_slice($changeRequested['next_action_invocation']['arguments'], 0, 4));
+        self::assertSame($expected, $changeRequested['references']['acceptance_criteria_prompt']);
+        self::assertStringContainsString($textBlock, $this->runBinary(['enter', 'CRIT-1'])['stdout']);
     }
 
     public function testWorkflowStatusProjectsTypedNextActionInvocationAlongsideLegacyAction(): void
