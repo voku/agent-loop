@@ -3,6 +3,11 @@
 ### Changed
 
 - The learning-retrieval lab (`tools/learning-retrieval`, dev-only) reports same-issue carry-over as its own bench B3 (#1868). A relevant unit from another task of the same issue, such as `GH-1403-B` for a `GH-1403-C` commit, used to count as cross-task recurrence in B1 or B2. `all`, `dev`, `holdout`, the bootstrap interval, the paired comparison and the timings now measure cross-task recurrence only. `--issue-pattern` (default `GH-(\d+)`) sets how a task id names its issue. At the 2026-12-02 corpus ref the report is unchanged; on main at `75159a66` the four queries added since then are all B3.
+- A review stage is told what it reviews, and a re-review what changed (#1868):
+  - The prompt of a review stage names the base commit and the candidate tree, each changed path with its added and removed lines, the `git diff` command for the complete raw diff, and the pre-review validation commands that agent-loop ran itself and that passed on exactly this candidate (a pass imported from a remote run is not listed). In the `surgical` and `standard` profiles it adds that the reviewer runs one of them again only to settle a doubt it names.
+  - A re-review also gets the stage's own earlier result as bounded untrusted data, the paths that differ between the two candidates and the `git diff` command for that delta. In the `surgical` and `standard` profiles, when that earlier result is a verdict (`pass` or `changes_required`) and the delta could be computed, it is asked to judge each earlier finding first and then the delta and what it can affect. In every other case, and in `hardened`, the review instruction is unchanged.
+  - Accepted outcomes, context separation and what a `pass` must cite are unchanged.
+- `workflow process-review` reports where the current Run's time went: the seconds from the first to the last accepted result and, per stage, the accepted results, their seconds and how many ended in `changes_required` (JSON: `current_run_cost`). It names reviewer tokens and turns as not recorded.
 
 ## [0.21.58] - 2026-12-18
 

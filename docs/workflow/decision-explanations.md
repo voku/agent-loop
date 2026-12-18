@@ -203,6 +203,8 @@ The minimal bundle omits explanation contents, actors, reasons and prompts. It i
 
 Use `agent-loop workflow process-review TASK-1 [--format json]` to count recorded Contract decisions, scope additions, available explanation links and repeated validation stages for the same candidate. Carried approvals are excluded from the decision count. Missing execution history yields unknown counts. Repeated checks may be necessary. The command performs no validation, changes no state and invokes no model.
 
+For the current Run it also reports where the time went, from the times at which the Run's results were accepted: the seconds from the first to the last accepted result and, per stage, the number of accepted results, their seconds and how many ended in `changes_required`. In JSON this is `current_run_cost` with `seconds_first_to_last_accepted_result`, `stages` (`stage`, `accepted_results`, `seconds`, `changes_required`) and `not_recorded`; it is `null` when no Run with accepted results is recorded. A result's seconds count from the previous accepted result, so they include the time the host waited, and the Run's first result has none. A time that cannot be read is reported as unknown (`null`), not as zero. `not_recorded` names what a Run does not hold, reviewer tokens and turns; nothing is estimated.
+
 ## Offline Run report
 
 ```bash

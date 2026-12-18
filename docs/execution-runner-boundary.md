@@ -465,11 +465,42 @@ duplicate id, unbounded text); the owner authority refuses one on a non-review
 stage, on an outcome other than `pass` or `changes_required`, and a `FAIL`
 finding on `pass`. INFO and WARN findings are non-blocking and count as review
 observations for the Learning gate, also on `changes_required`: the rework
-resolves the FAIL findings, and the fresh re-review never sees the rest. After
+resolves the FAIL findings, and a re-review of the same stage gets the earlier
+result back as data (see "What a review prompt carries" below). After
 `changes_required` the repair stage, and a re-review of a disputed finding, get
 the findings with the summary, within a byte budget: the first finding that does
 not fit is shortened and marked `truncated`, the rest are counted as omitted. Plain `observations` strings stay accepted
 unchanged, and state written before typed findings existed reads as having none.
+
+### What a review prompt carries
+
+A review stage here is a read-only agent stage after the build. Its prompt
+names the candidate: the base commit, the candidate tree, each changed path
+with its added and removed lines, and the `git diff <base> <tree>` command for
+the complete raw diff. When `pre-review-validation` or
+`pre-independent-validation` passed on exactly this candidate and agent-loop ran
+its commands itself, the prompt lists the commands that passed. In `surgical`
+and `standard` it adds that the reviewer runs one of them again only to settle a
+doubt it names. A pass imported from a remote run is not listed: agent-loop did
+not observe which commands that run executed.
+
+A re-review is a review stage whose latest accepted result in this Run and
+execution plan is on another candidate. Its prompt also carries that result as
+untrusted data (attempt, outcome, candidate, summary, typed findings and
+observations, each within a byte budget, with a cut marked or counted), the paths
+that differ between the two candidates and the `git diff` command for that
+delta. In `surgical` and `standard`, when that earlier result is a verdict
+(`pass` or `changes_required`) and the delta could be computed, the reviewer is
+asked to judge each earlier finding first, then the delta and what it can
+affect; the outcome is still the verdict on the whole candidate. After an
+earlier result that is `blocked`, `needs_clarification` or `failed`, without a
+computable delta, and in `hardened`, the instruction to review the complete raw
+diff is unchanged and the earlier result is still carried as data. A candidate
+that cannot be inspected, and a delta that cannot be computed, are named as such
+without a command.
+
+These lines are facts for the reviewer. The accepted outcomes, the context
+separation and the rule that a `pass` cites every changed file are unchanged.
 
 The `submission_id` is the idempotency key across the critical restart window:
 if `agent-loop` accepted a result but the external runner crashed before updating
