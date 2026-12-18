@@ -116,6 +116,17 @@ final class RunHistoryDiagramTest extends TestCase
     s4 ->> s2: changes_required
 ", (string) self::english()->diagram($plan, $reversed)?->source);
 
+        // At the review budget the round's last pass carries the finding's handoff (correctness-review -> build), but
+        // the Run waits at that review for the human: the pass is drawn to where the Run stands, not to a rework
+        // that has not started.
+        $capped = self::state($plan, 'correctness-review', 1, [
+            ['correctness-review', 1, StageOutcome::CHANGES_REQUIRED, 'blindspot-review'],
+            ['blindspot-review', 1, StageOutcome::PASS, 'build', 'correctness-review'],
+        ], new AttentionRequest('attention:1', $plan->taskId, $plan->runId, AttentionKind::REVIEW_CHANGES_REQUIRED, self::SECRET, 'correctness-review', '2026-12-14T10:00:00+00:00'));
+        self::assertStringContainsString("    s4 ->> s5: changes_required
+    s5 ->> s4: pass
+    Note over s4: ", (string) self::english()->diagram($plan, $capped)?->source);
+
         // Only a round verdict follows its handoff: another outcome of a round stage, and every other stage, is
         // drawn by the plan as before, whatever a handoff names.
         $other = self::state($plan, 'blindspot-review', 2, [
@@ -293,7 +304,7 @@ final class RunHistoryDiagramTest extends TestCase
     }
 
     /**
-     * @param list<array{0: string, 1: int, 2: StageOutcome, 3?: string}> $history stage id, attempt and outcome of each accepted result, in order, and the stage its recorded handoff names when it has one
+     * @param list<array{0: string, 1: int, 2: StageOutcome, 3?: string, 4?: string}> $history stage id, attempt and outcome of each accepted result, in order, the stage its recorded handoff names when it has one, and the stage that handoff comes from when it is not the result's own
      */
     private static function state(ExecutionPlan $plan, ?string $currentStageId, int $currentAttempt, array $history, ?AttentionRequest $attention = null): ExecutionState
     {
@@ -319,7 +330,7 @@ final class RunHistoryDiagramTest extends TestCase
                     [self::SECRET . ' observation'],
                 ),
                 isset($entry[3])
-                    ? new HandoffEnvelope($plan->taskId, $plan->runId, $plan->contractRevision, $stageId, $entry[3], 'candidate:1', $plan->digest(), [], [], '2026-12-14T10:00:00+00:00')
+                    ? new HandoffEnvelope($plan->taskId, $plan->runId, $plan->contractRevision, $entry[4] ?? $stageId, $entry[3], 'candidate:1', $plan->digest(), [], [], '2026-12-14T10:00:00+00:00')
                     : null,
                 '2026-12-14T10:00:00+00:00',
             );
