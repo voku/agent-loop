@@ -536,7 +536,10 @@ final readonly class HostFrontDoorCommand
             }
             if ($criteriaPrompt !== null && $criteriaPrompt['content'] !== null) {
                 // Identifiers only, so the line needs no translation; the recipe text is Recall's own.
-                echo $criteriaPrompt['owner'] . ' recipe ' . $criteriaPrompt['recipe'] . " (authority none):\n  " . $criteriaPrompt['content'] . "\n";
+                echo $criteriaPrompt['owner'] . ' recipe ' . $criteriaPrompt['recipe'] . " (authority none):\n";
+                foreach (explode("\n", $criteriaPrompt['content']) as $line) {
+                    echo ($line === '' ? '' : '  ' . $line) . "\n";
+                }
             }
             if ($targetEvidence !== null) {
                 echo WorkflowTargetEvidenceProjector::renderText($targetEvidence);

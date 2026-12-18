@@ -1,5 +1,7 @@
 ## [Unreleased]
 
+## [0.21.60] - 2026-12-18
+
 ### Added
 
 - `enter` offers Recall's `acceptance-criteria` recipe where it asks for a Contract plan (#1868). Whenever its next action is a `workflow plan` template (no Contract yet, or a change request), `references.acceptance_criteria_prompt` carries the recipe as Recall's catalog renders it (`owner: agent-recall-compiler`, `authority: none`, `level`, `content`, `template_sha256`), and text output prints it. For every other next action the reference is absent. Requires `voku/agent-recall-compiler` `^0.29.35`.
