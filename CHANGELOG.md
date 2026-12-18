@@ -1,5 +1,7 @@
 ## [Unreleased]
 
+## [0.21.59] - 2026-12-18
+
 ### Changed
 
 - The learning-retrieval lab (`tools/learning-retrieval`, dev-only) reports same-issue carry-over as its own bench B3 (#1868). A relevant unit from another task of the same issue, such as `GH-1403-B` for a `GH-1403-C` commit, used to count as cross-task recurrence in B1 or B2. `all`, `dev`, `holdout`, the bootstrap interval, the paired comparison and the timings now measure cross-task recurrence only. `--issue-pattern` (default `GH-(\d+)`) sets how a task id names its issue. At the 2026-12-02 corpus ref the report is unchanged; on main at `75159a66` the four queries added since then are all B3.
