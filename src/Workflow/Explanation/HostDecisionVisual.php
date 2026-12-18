@@ -35,15 +35,20 @@ final readonly class HostDecisionVisual
         try {
             $config = (new InitConfigLoader($this->rootPath))->load((new ProjectLayout($this->rootPath))->configPath());
             $policy = HumanExplanationPolicy::from($config['interaction']['human_explanations']);
-            // A Contract approval is explained with a before/after diagram unless the project turned explanations off.
-            $explained = $approval && $policy !== HumanExplanationPolicy::NEVER;
-            if (!$requested && !$explained && $policy !== HumanExplanationPolicy::ALWAYS) {
+            // Until the agent saved one, a Contract approval asks it for an explanation with a before/after diagram,
+            // unless the project turned explanations off. Asking writes nothing and changes no choice.
+            $missing = $approval && $saved === null && $policy !== HumanExplanationPolicy::NEVER ? ['agent_explanation' => [
+                'status' => 'missing',
+                'diagram' => 'before_after',
+                'command' => ['agent-loop', 'workflow', 'explain', $taskId, '--template'],
+            ]] : [];
+            if (!$requested && $policy !== HumanExplanationPolicy::ALWAYS) {
                 $result['decision_visual'] = [
                     'status' => 'not_generated',
                     'interactive' => $policy->interactiveBehavior(),
                     'unattended' => $policy->unattendedBehavior(),
                     'command' => ['agent-loop', 'workflow', 'explain', $taskId, '--card'],
-                ];
+                ] + $missing;
 
                 return $result;
             }
@@ -69,11 +74,7 @@ final readonly class HostDecisionVisual
                 'subject_digest' => $binding->pendingSubjectDigest(),
                 'explanation_digest' => $document->digest(),
                 'reference_status' => $reference->status,
-            ] + ($explained && $saved === null ? ['agent_explanation' => [
-                'status' => 'missing',
-                'diagram' => 'before_after',
-                'command' => ['agent-loop', 'workflow', 'explain', $taskId, '--template'],
-            ]] : []);
+            ] + $missing;
             $result['human_decision'] = self::referenced($decision, $document, $reference->digest);
         } catch (Throwable) {
             // An optional view can never replace the decision, block a choice or change the exit status.

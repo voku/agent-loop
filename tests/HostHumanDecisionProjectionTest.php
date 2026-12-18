@@ -194,16 +194,21 @@ final class HostHumanDecisionProjectionTest extends TestCase
         $store = new TaskContractStore($this->root);
         $store->create('VIEW-2', 'Show status', ['src'], [], ['php -v'], 'planner');
         $args = ['enter', 'VIEW-2', '--format=json'];
+        $ask = $this->json($this->runBinary($args)['stdout']);
+        self::assertSame('ask', $ask['decision_visual']['interactive']);
+        self::assertSame('skip', $ask['decision_visual']['unattended']);
+        self::assertSame('before_after', $ask['decision_visual']['agent_explanation']['diagram']);
         file_put_contents($this->root . '/.agent-loop/init.json', '{"interaction":{"human_explanations":"never"}}');
         $skip = $this->json($this->runBinary($args)['stdout']);
         self::assertSame('skip', $skip['decision_visual']['interactive']);
         self::assertSame('not_generated', $skip['decision_visual']['status']);
+        self::assertArrayNotHasKey('agent_explanation', $skip['decision_visual'], 'never asks for no before/after diagram');
         self::assertDirectoryDoesNotExist($this->root . '/.agent-loop/explanations/VIEW-2');
         $explicit = $this->json($this->runBinary([...$args, '--visual'])['stdout']);
         self::assertSame('ready', $explicit['decision_visual']['status']);
-        self::assertArrayNotHasKey('agent_explanation', $explicit['decision_visual'], 'never asks for no before/after diagram');
-        self::assertSame($skip['next_action'], $explicit['next_action']);
-        self::assertSame($skip['human_decision']['subject'], $explicit['human_decision']['subject']);
+        self::assertArrayNotHasKey('agent_explanation', $explicit['decision_visual']);
+        self::assertSame($ask['next_action'], $explicit['next_action']);
+        self::assertSame($ask['human_decision']['subject'], $explicit['human_decision']['subject']);
         $path = $this->root . '/' . $explicit['decision_visual']['path'];
         file_put_contents($path, 'altered');
         $failed = $this->json($this->runBinary([...$args, '--visual'])['stdout']);
@@ -232,13 +237,14 @@ final class HostHumanDecisionProjectionTest extends TestCase
 
         $before = $this->json($this->runBinary($args)['stdout']);
         self::assertSame('decision_required', $before['next_action_kind']);
-        self::assertSame('ready', $before['decision_visual']['status']);
-        self::assertSame('card', $before['decision_visual']['source']);
+        self::assertSame('not_generated', $before['decision_visual']['status']);
         self::assertSame([
             'status' => 'missing',
             'diagram' => 'before_after',
             'command' => ['agent-loop', 'workflow', 'explain', 'VIEW-4', '--template'],
         ], $before['decision_visual']['agent_explanation']);
+        self::assertDirectoryDoesNotExist($this->root . '/.agent-loop/explanations/VIEW-4', 'Asking for the diagram writes nothing.');
+        self::assertArrayNotHasKey('explanation_digest', $before['human_decision'], 'Asking for the diagram changes no choice.');
 
         $template = $this->json($this->runBinary(['workflow', 'explain', 'VIEW-4', '--template'])['stdout']);
         $diagrams = array_values(array_filter($template['blocks'], static fn (array $block): bool => $block['kind'] === 'diagram'));
@@ -258,12 +264,12 @@ final class HostHumanDecisionProjectionTest extends TestCase
         file_put_contents($file, json_encode($template, JSON_THROW_ON_ERROR));
         $saved = $this->runBinary(['workflow', 'explain', 'VIEW-4', '--from', $file, '--save']);
         self::assertSame(0, $saved['exit'], $saved['stderr']);
+        self::assertMatchesRegularExpression('#open: file://.*\.html#', $saved['stdout']);
 
         $after = $this->json($this->runBinary($args)['stdout']);
         self::assertSame($before['next_action'], $after['next_action']);
-        self::assertSame('saved', $after['decision_visual']['source']);
         self::assertArrayNotHasKey('agent_explanation', $after['decision_visual']);
-        self::assertStringContainsString('Name and status', (string) file_get_contents($this->root . '/' . $after['decision_visual']['path']));
+        self::assertIsString($after['human_decision']['explanation_digest']);
     }
 
     public function testHostIgnoresSupersededExplanationAndPresentsTheNewRevision(): void
