@@ -1,5 +1,9 @@
 ## [Unreleased]
 
+### Changed
+
+- The Composer dist archive ships only what an installed package needs: `src/`, `bin/`, `resources/`, `composer.json`, `README.md`, `CHANGELOG.md`, `UPGRADING.md` and `LICENSE`. Repository-only files are now `export-ignore`d: `docs/`, `examples/`, `tools/`, `phpstan/`, `docker/`, `.agent-loop/`, `.claude/`, `.release/`, the agent instruction files (`AGENTS.md`, `CLAUDE.md`, `GEMINI.md`, `MEMORY.md`), the contributor and security policies, Docker and Compose files, `composer.lock`, the coding-standard, slop-scan, Renovate and commit-template configuration, and the empty `Make-target`.
+
 ## [0.21.60] - 2026-12-18
 
 ### Added
