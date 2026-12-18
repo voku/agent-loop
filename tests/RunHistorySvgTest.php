@@ -54,10 +54,20 @@ final class RunHistorySvgTest extends TestCase
         $long = (new RunHistorySvg())->draw(self::history([str_repeat('s', 40), 'b'], [['from' => 0, 'to' => 1, 'label' => 'ok']], 0, 'n'), 'Run history');
         $note = (new RunHistorySvg())->draw(self::history(['a', 'b'], [['from' => 0, 'to' => 1, 'label' => 'ok']], 0, str_repeat('n', 80)), 'Run history');
 
+        $wide = (new RunHistorySvg())->draw(self::history([str_repeat('漢', 20), 'b'], [['from' => 0, 'to' => 1, 'label' => 'ok']], 1, 'n'), 'Run history');
+
         self::assertSame(240, self::width($short));
+        self::assertStringNotContainsString('<g transform', $short);
         self::assertSame(2 * (40 * 7 + 28), self::width($long));
-        self::assertSame(80 * 7 + 20 + 8, self::width($note));
-        self::assertMatchesRegularExpression('/<rect class="note" x="4" /', $note);
+        // A wide character takes two columns of the estimate.
+        self::assertSame(2 * (40 * 7 + 28), self::width($wide));
+        // A note wider than the space left of its column stays centred under it; the drawing shifts right instead.
+        $noteWidth = 80 * 7 + 20;
+        self::assertStringContainsString('<g transform="translate(234 0)">', $note);
+        self::assertStringContainsString('<rect class="note" x="' . (60 - $noteWidth / 2) . '" ', $note);
+        self::assertStringContainsString('<text class="note-label" x="60" ', $note);
+        self::assertSame(234 + (60 - $noteWidth / 2) + $noteWidth + 4, self::width($note));
+        self::assertStringEndsWith('</text></g></svg>', $note);
     }
 
     /**

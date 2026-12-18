@@ -35,16 +35,19 @@ final readonly class RunHistorySvg
         $firstRow = self::HEADER_TOP + self::HEADER_HEIGHT + self::ROW_HEIGHT;
         $noteTop = $firstRow + (count($history->arrows) - 1) * self::ROW_HEIGHT + 22;
         $noteWidth = max($columnWidth - 16, self::textWidth($history->note) + 20);
-        $width = max(count($history->columns) * $columnWidth, $noteWidth + 8);
+        $noteLeft = $center($history->noteColumn) - intdiv($noteWidth, 2);
+        // The note stays centred under its column: a note wider than the space left of it shifts the whole drawing.
+        $shift = max(0, 4 - $noteLeft);
+        $width = $shift + max(count($history->columns) * $columnWidth, $noteLeft + $noteWidth + 4);
         $height = $noteTop + self::NOTE_HEIGHT + 12;
-        $noteLeft = min(max(4, $center($history->noteColumn) - intdiv($noteWidth, 2)), $width - $noteWidth - 4);
 
         $svg = sprintf(
             '<svg class="run-history" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 %1$d %2$d" width="%1$d" height="%2$d" font-size="12" role="img" aria-labelledby="run-history-title">'
-            . '<title id="run-history-title">%3$s</title>',
+            . '<title id="run-history-title">%3$s</title>%4$s',
             $width,
             $height,
             self::escape($title),
+            $shift === 0 ? '' : sprintf('<g transform="translate(%d 0)">', $shift),
         );
 
         foreach ($history->columns as $column => $label) {
@@ -109,7 +112,7 @@ final readonly class RunHistorySvg
 
         return $svg . sprintf(
             '<rect class="note" x="%1$d" y="%2$d" width="%3$d" height="%4$d" rx="4" fill="none" stroke="currentColor"/>'
-            . '<text class="note-label" x="%5$d" y="%6$d" text-anchor="middle" fill="currentColor">%7$s</text></svg>',
+            . '<text class="note-label" x="%5$d" y="%6$d" text-anchor="middle" fill="currentColor">%7$s</text>%8$s</svg>',
             $noteLeft,
             $noteTop,
             $noteWidth,
@@ -117,12 +120,14 @@ final readonly class RunHistorySvg
             $noteLeft + intdiv($noteWidth, 2),
             $noteTop + 17,
             self::escape($history->note),
+            $shift === 0 ? '' : '</g>',
         );
     }
 
+    /** An estimate in pixels: display width counts a wide East Asian character as two. */
     private static function textWidth(string $text): int
     {
-        return mb_strlen($text) * self::CHAR_WIDTH;
+        return mb_strwidth($text, 'UTF-8') * self::CHAR_WIDTH;
     }
 
     private static function escape(string $value): string
