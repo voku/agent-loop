@@ -528,7 +528,7 @@ jobs:
           test -f .cursor/hooks/authority_policy.php
           grep -Fq '"command": "php .cursor/hooks/authority_policy.php"' .cursor/hooks.json
           grep -Fq '"failClosed": true' .cursor/hooks.json
-          php vendor/voku/agent-loop/tools/agent-discipline-dogfood.php vendor/voku/agent-loop \
+          php "${GITHUB_WORKSPACE}/tools/agent-discipline-dogfood.php" vendor/voku/agent-loop \
             > "${GITHUB_WORKSPACE}/build/installed-assets-dogfood.json"
       - name: Upload release-set evidence
         if: always()
