@@ -1,5 +1,7 @@
 ## [Unreleased]
 
+## [0.21.58] - 2026-12-18
+
 ### Added
 
 - `agent-loop --version` prints the installed package version and exits 0 (#1917).
