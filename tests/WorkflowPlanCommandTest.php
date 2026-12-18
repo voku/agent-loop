@@ -16,6 +16,7 @@ use voku\AgentLoop\Workflow\HostFrontDoorCommand;
 use voku\AgentLoop\Workflow\TaskContract;
 use voku\AgentLoop\Workflow\TaskContractStore;
 use voku\AgentLoop\Workflow\WorkflowApproveCommand;
+use voku\AgentLoop\Workflow\WorkflowDecisionTerminalRenderer;
 use voku\AgentLoop\Workflow\WorkflowPlanCommand;
 use voku\AgentMap\Index\AgentMapIndex;
 use voku\AgentMap\Index\AnalysisFingerprint;
@@ -680,6 +681,66 @@ CARD,
             self::assertLessThan($nextPosition, $cardPosition, 'The developer must see the decision before its approval command.');
             self::assertSame(TaskContract::CANDIDATE, (new TaskContractStore($root))->load('TASK-PLAN-SUBJECT-1003')->status);
             self::assertSame([], (new SessionStore())->all($root . '/.agent-loop/sessions'));
+        } finally {
+            $this->removeDirectory($root);
+        }
+    }
+
+    public function testOnATerminalTheApprovalDecisionIsTheLastThingPlanPrints(): void
+    {
+        $root = $this->root('plan-decision-last');
+
+        try {
+            // A LearningNote whose scope the task matches: plan names it as a precedent beside the decision.
+            mkdir($root . '/src', 0o775, true);
+            file_put_contents($root . '/src/CloseGate.php', "<?php\n\nfinal class CloseGate\n{\n}\n");
+            $write = static function (string $relative, array $data) use ($root): void {
+                mkdir(dirname($root . '/' . $relative), 0o775, true);
+                file_put_contents($root . '/' . $relative, json_encode($data, JSON_PRETTY_PRINT | JSON_THROW_ON_ERROR) . "\n");
+            };
+            $write('.agent-loop/learning/findings/validated/finding.2026-09-16.5c4992.json', [
+                'id' => 'finding.2026-09-16.5c4992', 'task_id' => 'GATE-0', 'session' => 'gate-0', 'created_at' => '2026-09-16T05:07:47+00:00', 'created_by' => 'tester', 'scope' => [],
+                'observation' => 'A multi-plan task could not close although every bundle passed.', 'hypothesis' => 'The gate resolves one bundle per task.', 'validated_conclusion' => 'Confirmed: sibling bundles are invisible to the gate.',
+                'confidence' => 'high', 'validation_status' => 'validated', 'status' => 'validated', 'sensitivity' => 'internal', 'evidence' => [['type' => 'runtime_observation', 'summary' => 'Three bundles passed; close failed.']],
+            ]);
+            $write('.agent-loop/learning/notes/active/learning-note.2026-09-17.c1e5c4.json', [
+                'schema_version' => '1.0', 'id' => 'learning-note.2026-09-17.c1e5c4', 'pattern_key' => 'workflow.close_gate.multi_plan_bundles', 'status' => 'active', 'scope' => ['src/CloseGate.php'], 'tags' => [],
+                'source_findings' => ['finding.2026-09-16.5c4992'], 'source_proposals' => [],
+                'validation_case' => ['given' => 'a multi-plan task', 'when' => 'close runs', 'then' => 'every bundle is checked'],
+                'repository_evidence' => [['source_ref' => 'src/CloseGate.php', 'sha256' => hash_file('sha256', $root . '/src/CloseGate.php')]],
+                'content' => [
+                    'title' => 'The close gate must see every edit bundle', 'context' => 'One bundle per applied plan.', 'guidance' => 'Enumerate every per-plan bundle of the task.', 'why_it_works' => 'The gate judges the real applied plans.',
+                    'when_to_apply' => 'When changing the edit-verification gate.', 'when_not_to_apply' => 'For tasks without edit plans.', 'verification' => 'Regression tests with several bundles.', 'failed_approaches' => [], 'examples' => [],
+                ],
+                'created_at' => '2026-09-17T00:00:00+00:00', 'updated_at' => '2026-09-17T00:00:00+00:00', 'retired_reason' => null,
+            ]);
+            $plan = static function (WorkflowDecisionTerminalRenderer|false|null $terminal, string ...$extra) use ($root): string {
+                ob_start();
+                try {
+                    (new WorkflowPlanCommand($root, $terminal))->run(['GATE-1', '--by', 'tester', '--file', 'src/CloseGate.php', '--goal', 'Fix the close gate.', '--validation', 'php -l src/CloseGate.php', ...array_values($extra)]);
+                } finally {
+                    $output = (string) ob_get_clean();
+                }
+
+                return $output;
+            };
+            $precedent = "\nLearning precedent (candidate contract): ";
+
+            // Not a terminal: the decision, then the precedent, as before.
+            foreach ([null, false] as $notATerminal) {
+                $plain = $plan($notATerminal);
+                self::assertStringContainsString("\n\nDecision: Approve Contract GATE-1 revision ", $plain);
+                self::assertGreaterThan(strpos($plain, "\nCommands:\n"), strpos($plain, $precedent), $plain);
+            }
+
+            // A terminal: the precedent first, the decision last.
+            $text = $plan(new WorkflowDecisionTerminalRenderer(80, 60, false));
+            self::assertLessThan(strpos($text, "\n\n? Approve Contract GATE-1 revision "), strpos($text, $precedent), $text);
+            self::assertMatchesRegularExpression('/\n  Full card +agent-loop enter GATE-1 --details\n$/', $text);
+
+            // --details asks for everything: the full card follows the brief, and the precedent stays below both.
+            $details = $plan(new WorkflowDecisionTerminalRenderer(80, 60, false), '--details');
+            self::assertGreaterThan(strpos($details, "\n\n? Approve Contract GATE-1 revision "), strpos($details, $precedent), $details);
         } finally {
             $this->removeDirectory($root);
         }

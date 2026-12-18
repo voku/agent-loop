@@ -142,7 +142,7 @@ final class WorkflowDecisionTerminalRendererTest extends TestCase
         );
         $decision = ['type' => 'contract_approval', 'task_id' => 'DEMO-1', 'subject' => ['contract_revision' => 2], 'card' => ['may_change' => $card->mayChange, 'proposed_outcomes' => $card->proposedOutcomes], 'brief' => WorkflowDecisionBrief::forCard($card, [])];
 
-        // Three rows of terminal: the card is taller, so the decision repeats above the choices at every width.
+        // Three rows of terminal: the card is taller, so the decision repeats below the choices at every width.
         $rows = (new WorkflowDecisionTerminalRenderer($width, 3, false))->rows($decision);
         self::assertNotNull($rows);
         foreach ($rows as $row) {
@@ -154,7 +154,7 @@ final class WorkflowDecisionTerminalRendererTest extends TestCase
         }
         $text = implode("\n", $rows);
         self::assertStringStartsWith('? ', $text);
-        self::assertSame(2, substr_count($text, "\n" . str_repeat('─', $width) . "\n? ") + 1, 'the question once on top and once above the choices');
+        self::assertSame(2, substr_count($text, "\n" . str_repeat('─', $width) . "\n? ") + 1, 'the question once on top and once below the choices');
         self::assertSame($language === 'de', str_contains($text, 'Abnahmekriterien (2)'));
         self::assertSame($language === 'en', str_contains($text, 'Acceptance criteria (2)'));
         self::assertStringContainsString($language === 'de' ? 'Aufgabe: DEMO-1 · Revision 2 ·' : 'Task: DEMO-1 · revision 2 ·', (string) preg_replace('/\n */', ' ', $text));
@@ -215,6 +215,9 @@ final class WorkflowDecisionTerminalRendererTest extends TestCase
         $decision = self::approval();
         $quoted = 'agent-loop workflow request-changes DEMO-1 --revision 1 --by <actor> --reason "the goal names two different outcomes and must name one"';
         $decision['brief']['choices'][] = ['id' => 'request_changes', 'label' => 'Request changes', 'effect' => 'Describe what must change.', 'command' => $quoted];
+        // A workspace path with an apostrophe and a space, as the shell quotes it: '\'' does not end the argument.
+        $workspace = 'agent-loop finish DEMO-1 --workspace ' . escapeshellarg(str_repeat('a', 48) . "O'Brien Smith/work") . ' --format=json';
+        $decision['brief']['choices'][] = ['id' => 'finish', 'label' => 'Finish', 'effect' => 'Close the task.', 'command' => $workspace];
 
         foreach ([40, 72, 100] as $width) {
             $text = implode("\n", (new WorkflowDecisionTerminalRenderer($width, 99, false))->rows($decision) ?? []);
@@ -223,9 +226,12 @@ final class WorkflowDecisionTerminalRendererTest extends TestCase
             $pasted = (string) preg_replace('/ \\\\\n +/', ' ', $text);
             self::assertStringContainsString(self::APPROVE, $pasted);
             self::assertStringContainsString($quoted, $pasted);
+            self::assertStringContainsString($workspace, $pasted);
             self::assertSame(1, substr_count($pasted, 'agent-loop workflow approve '));
             foreach (explode("\n", $text) as $row) {
+                // Inside quotes the shell keeps a backslash and a line break as they are, so joining proves nothing there.
                 self::assertSame(0, substr_count($row, '"') % 2, 'no row ends inside a quoted argument: ' . $row);
+                self::assertSame(0, substr_count(str_replace("'\\''", '', $row), "'") % 2, 'no row ends inside a quoted argument: ' . $row);
             }
             // The choice without a command shows what it does instead.
             self::assertSame(1, preg_match('/Pause\s+Leave it open; nothing is recorded\./', $text));
@@ -291,7 +297,7 @@ final class WorkflowDecisionTerminalRendererTest extends TestCase
         self::assertSame(1, substr_count(implode("\n", (new WorkflowDecisionTerminalRenderer(100, 99, false))->rows($decision, false) ?? []), 'Approve, then continue without'));
     }
 
-    public function testACardTallerThanTheTerminalRepeatsTheDecisionAboveTheChoicesAndAShortOneDoesNot(): void
+    public function testACardTallerThanTheTerminalEndsWithTheDecisionItsChoicesAndTheFullCardAndAShortOneDoesNot(): void
     {
         $decision = self::approval();
         $decision['brief']['blocks'][0][1]['values'] = ['Add a bar() method to Foo that returns the lowercase domain of an e-mail address, and keep every other method of the class as it is today, including the constructor.'];
@@ -302,23 +308,110 @@ final class WorkflowDecisionTerminalRendererTest extends TestCase
 
         self::assertCount(24, $fits);
         self::assertSame(1, count(array_keys($fits, '? Approve Contract DEMO-1 revision 1?', true)));
-        $at = (int) array_search('› Choices', $tall, true);
+        self::assertSame(['', '  Full card       agent-loop enter DEMO-1 --details'], array_slice($fits, -2));
+        // The last rows on screen, below the choices and their commands, where the output stops: what is decided,
+        // the goal, the choices without their commands, and where the full card is.
         self::assertSame([
+            '  Pause           Leave it open; nothing is recorded.',
             str_repeat('─', 72),
             '? Approve Contract DEMO-1 revision 1?',
-            '  Task: DEMO-1 · revision 1 · May change: 2 · Acceptance criteria: 3',
             '  Goal            Add a bar() method to Foo that returns the lowercase',
             '                  domain of an e-mail address, and keep every other …',
-            '',
-        ], array_slice($tall, $at - 6, 6));
-        // Nothing else changes: without the repeated rows the tall card is the card that fits.
-        array_splice($tall, $at - 6, 6);
-        self::assertSame($fits, $tall);
+            '  Task: DEMO-1 · revision 1 · May change: 2 · Acceptance criteria: 3 ·',
+            '    Warnings: 1',
+            '  Choices         Approve · Pause',
+            '  Full card       agent-loop enter DEMO-1 --details',
+        ], array_slice($tall, -9));
+        self::assertNotSame(str_repeat('─', 72), $tall[(int) array_search('› Choices', $tall, true) - 1], 'nothing is repeated above the choices');
+        self::assertCount(1, array_keys($tall, '  Full card       agent-loop enter DEMO-1 --details', true), 'the full-card command prints once, as the last row');
+        // Nothing else changes: above its last rows the tall card is the card that fits.
+        self::assertSame(array_slice($fits, 0, -2), array_slice($tall, 0, -8));
 
         // A decision that is not a Contract approval has no files or criteria to count, and its revision stands in
-        // the card's subject, as the projection of an Attention or a rejection carries it.
+        // the card's subject, as the projection of an Attention or a rejection carries it. Its brief ends with
+        // who answers and the full-card command, which moves to the last rows too.
         $other = ['type' => 'execution_attention', 'task_id' => 'DEMO-1', 'subject' => ['stage' => 'verify'], 'card' => ['subject' => ['contract_revision' => 3]], 'brief' => $decision['brief']];
-        self::assertContains('  Task: DEMO-1 · revision 3', (new WorkflowDecisionTerminalRenderer(72, 5, false))->rows($other) ?? []);
+        $other['brief']['blocks'][4][1]['label'] = 'Next: a human answers. Full card';
+        unset($other['brief']['blocks'][2][1]);
+        $rows = (new WorkflowDecisionTerminalRenderer(72, 5, false))->rows($other) ?? [];
+        self::assertSame([
+            '  Task: DEMO-1 · revision 3',
+            '  Choices         Approve · Pause',
+            '  Next: a human answers. Full card',
+            '                  agent-loop enter DEMO-1 --details',
+        ], array_slice($rows, -4), 'a card without a warning counts none');
+
+        // The task line is in the brief's language.
+        $german = $decision;
+        $german['brief']['language'] = 'de';
+        $german['brief']['blocks'][2][1]['label'] = 'Warnung';
+        $german['brief']['blocks'][4][0]['label'] = 'Auswahl';
+        self::assertContains('    Warnungen: 1', (new WorkflowDecisionTerminalRenderer(72, 5, false))->rows($german) ?? []);
+
+        // A row of the choices ends between two labels, never inside one.
+        $many = $decision;
+        $labels = ['Approve', 'Approve and continue autonomously', 'Request changes', 'Pause', 'Reject', 'Abandon'];
+        $many['brief']['choices'] = array_map(static fn (string $label): array => ['id' => strtolower($label), 'label' => $label, 'effect' => 'An effect.', 'command' => null], $labels);
+        foreach ([120, 80, 60, 46] as $width) {
+            $rows = (new WorkflowDecisionTerminalRenderer($width, 5, false))->rows($many) ?? [];
+            $from = (int) array_search(str_repeat('─', $width), $rows, true);
+            $listed = [];
+            foreach (array_slice($rows, $from) as $row) {
+                if (preg_match('/^\s+(?:Choices\s+)?((?:' . implode('|', array_reverse($labels)) . ')(?: · (?:' . implode('|', array_reverse($labels)) . '))*)(?: ·)?$/', $row, $match) === 1) {
+                    array_push($listed, ...explode(' · ', $match[1]));
+                }
+            }
+            self::assertSame($labels, $listed, 'at ' . $width . ' columns');
+        }
+        // The widest label and its separator fill the 44 columns a 46-column terminal leaves, and stay whole.
+        $many['brief']['choices'][1]['label'] = 'Freigeben und selbstständig weiterarbeiten';
+        self::assertContains('  Freigeben und selbstständig weiterarbeiten ·', (new WorkflowDecisionTerminalRenderer(46, 5, false))->rows($many) ?? []);
+        // A count stays with its label: at 115 columns "Warnings:" alone would still fit the first row.
+        $counted = $decision;
+        $counted['task_id'] = 'DEMO-1-with-a-task-id-that-fills-the-row';
+        self::assertContains('    Warnings: 1', (new WorkflowDecisionTerminalRenderer(115, 5, false))->rows($counted) ?? []);
+    }
+
+    public function testACommandInsideASentenceStaysOnOneRow(): void
+    {
+        $check = 'vendor/bin/phpunit --testsuite agent-loop --filter WorkflowDecisionBriefTest --stop-on-failure';
+        $decision = self::approval();
+        // What the card's subject says the warning is about, and the sentence the brief makes of it.
+        $decision['card']['subject'] = ['validation_guidance' => ['findings' => [['code' => 'declared_check_missing', 'command' => $check]]]];
+        $decision['brief']['blocks'][2][1]['values'] = ['The Contract omits the project check: ' . $check];
+        $decision['brief']['blocks'][1][1]['values'] = ['Nothing but Foo changes; `git status --short --untracked-files=all` stays empty for every other path of the repository.'];
+        $decision['brief']['choices'][1]['effect'] = 'Leave it open; nothing is recorded. agent-loop enter DEMO-1 shows it again later.';
+        // The question of a developer interview may name commands too, and one warned command may start with another.
+        $decision['brief']['blocks'][0][0]['values'] = ['Before each review, should the Run execute `composer ci --no-interaction --no-progress` or only agent-loop workflow status DEMO-1 --format=json?'];
+        $longer = 'composer ci -- --filter "a b" `x y` --stop-on-failure';
+        $decision['card']['subject']['validation_guidance']['findings'][] = ['code' => 'declared_check_missing', 'command' => 'composer ci'];
+        $decision['card']['subject']['validation_guidance']['findings'][] = ['code' => 'declared_check_missing', 'command' => $longer];
+        $decision['brief']['blocks'][2][] = ['kind' => 'field', 'label' => 'Warning', 'values' => ['The Contract omits the project check: ' . $longer], 'literal' => false];
+
+        foreach ([60, 80, 100] as $width) {
+            // Taller than the terminal: the question prints twice, on top and in the short form.
+            $rows = (new WorkflowDecisionTerminalRenderer($width, 5, false))->rows($decision) ?? [];
+            $whole = static fn (string $command): int => count(array_filter($rows, static fn (string $row): bool => str_contains($row, $command)));
+
+            self::assertSame(1, $whole($check), 'the command a warning names, at ' . $width);
+            self::assertSame(1, $whole($longer), 'a warned command that starts with another warned command, at ' . $width);
+            self::assertSame(1, $whole('`git status --short --untracked-files=all`'), 'a command in backticks, at ' . $width);
+            self::assertSame(1, $whole('agent-loop enter DEMO-1 shows it again later.'), 'an agent-loop command in running text, at ' . $width);
+            self::assertSame(2, $whole('`composer ci --no-interaction --no-progress`'), 'a command in the question, at ' . $width);
+            self::assertSame(2, $whole('agent-loop workflow status DEMO-1 --format=json?'), 'an agent-loop command in the question, at ' . $width);
+        }
+        // A command wider than the row takes a row of its own instead of being split: the text before it ends the
+        // row above, and the terminal wraps what does not fit, which copies as one line.
+        $rows = (new WorkflowDecisionTerminalRenderer(72, 99, false))->rows($decision) ?? [];
+        $at = (int) array_search('                    ' . $check, $rows, true);
+        self::assertSame('                  ⚠ The Contract omits the project check:', $rows[$at - 1] ?? null);
+
+        // A stage's own message is model-written and not checked: as in the plain rows, no span of it is kept
+        // whole, so text written inside one pair of backticks still wraps at the terminal's width.
+        $decision['brief']['blocks'][2][] = ['kind' => 'field', 'label' => 'Stage message (written by the stage, not checked by agent-loop)', 'values' => ['"`' . str_repeat('every word of this answer stands inside one pair of backticks ', 6) . '`"'], 'literal' => false];
+        foreach ((new WorkflowDecisionTerminalRenderer(72, 99, false))->rows($decision) ?? [] as $row) {
+            self::assertFalse(str_contains($row, 'backticks') && mb_strwidth($row, 'UTF-8') > 72, $row);
+        }
     }
 
     public function testWithTheFullCardBelowTheChoicesAreNamedWithoutTheirCommands(): void
@@ -383,15 +476,19 @@ final class WorkflowDecisionTerminalRendererTest extends TestCase
         self::assertSame("Decision: DEMO-1: human decision required\nNext: agent-loop workflow approve DEMO-1\n", WorkflowHumanDecisionTextRenderer::renderBrief($decision, true, $terminal));
     }
 
-    public function testATranslationGapIsNamedBelowTheTerminalCardToo(): void
+    public function testATranslationGapIsNamedAboveTheTerminalCardAndBelowThePlainRows(): void
     {
         $decision = self::approval();
         $decision['brief']['translate_to'] = 'fr-fr';
+        $note = 'Translate: this text is in en; fr-fr was requested. Translate the explanatory text for the human; keep commands and identifiers verbatim.';
 
-        self::assertStringEndsWith(
-            "\n\nTranslate: this text is in en; fr-fr was requested. Translate the explanatory text for the human; keep commands and identifiers verbatim.\n",
-            WorkflowHumanDecisionTextRenderer::renderBrief($decision, true, new WorkflowDecisionTerminalRenderer(100, 40, false)),
-        );
+        // On a terminal the decision's own rows are the last thing printed.
+        $terminal = WorkflowHumanDecisionTextRenderer::renderBrief($decision, true, new WorkflowDecisionTerminalRenderer(100, 40, false));
+        self::assertStringStartsWith($note . "\n\n? Approve Contract DEMO-1 revision 1?\n", $terminal);
+        self::assertStringEndsWith("\n  Full card       agent-loop enter DEMO-1 --details\n", $terminal);
+        self::assertStringEndsWith("\n\n" . $note . "\n", WorkflowHumanDecisionTextRenderer::renderBrief($decision, true, false));
+        // Before the full card (--details) the note keeps its place below the brief.
+        self::assertStringEndsWith("\n\n" . $note . "\n", WorkflowHumanDecisionTextRenderer::renderBrief($decision, false, new WorkflowDecisionTerminalRenderer(100, 40, false)));
     }
 
     /**

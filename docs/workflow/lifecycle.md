@@ -159,8 +159,10 @@ allocate the governed Run, Session or Recall output.
 
 While that decision (or any other human decision) is pending, the text output of
 `enter`, `finish` and `workflow plan` is short: the header rows (command, Run,
-state), the lines of `human_decision.brief`, and each choice's command once
-under `Commands:`. `--details` adds the full decision card, the Contract
+state), the lines of `human_decision.brief`, and each choice's command once:
+under `Commands:`, or beside its choice when the text goes straight to a
+terminal, where the decision is also the last thing the command prints.
+`--details` adds the full decision card, the Contract
 details, the session question and the context after the brief. JSON output is
 the same with and without `--details`. See
 [humans.md](humans.md#presenting-a-human-decision).

@@ -22,6 +22,7 @@ use voku\AgentLoop\Workflow\TaskContractStore;
 use voku\AgentLoop\Workflow\WorkflowApproveCommand;
 use voku\AgentLoop\Workflow\WorkflowContextCommand;
 use voku\AgentLoop\Workflow\WorkflowExecutionProfileCommand;
+use voku\AgentLoop\Workflow\WorkflowDecisionTerminalRenderer;
 use voku\AgentLoop\Workflow\WorkflowPipelineCommand;
 use voku\AgentLoop\Workflow\WorkflowPlanCommand;
 use voku\AgentLoop\Workflow\WorkflowRejectCommand;
@@ -638,6 +639,32 @@ final class WorkflowPipelineCommandTest extends TestCase
         $this->captureRun($command, ["submit", "PIPE-COMMIT-ATT", "--outcome=needs_clarification", "--summary=Which behaviour is intended?"]);
 
         self::assertSame(CommitAuthority::DENIED, $this->commitAuthority($command, "PIPE-COMMIT-ATT", "waiting_for_attention")["status"]);
+    }
+
+    public function testOnATerminalThePendingDecisionIsTheLastThingAPipelineCommandPrints(): void
+    {
+        $this->prepareSurgicalRun("PIPE-LAST");
+        $terminal = new WorkflowPipelineCommand($this->root, terminal: new WorkflowDecisionTerminalRenderer(80, 60, false));
+        $fullCard = "agent-loop enter PIPE-LAST --details\n";
+
+        // The transition that stops on Attention: its own rows first, then the decision.
+        $submit = $this->captureRun($terminal, ["submit", "PIPE-LAST", "--outcome=needs_clarification", "--summary=Which behaviour is intended?"])["stdout"];
+        self::assertStringStartsWith("[WAIT] Pipeline requires attention: ", $submit);
+        self::assertStringEndsWith($fullCard, $submit);
+        self::assertGreaterThan(strpos($submit, "\nResolve: "), strpos($submit, "\n\n? "), $submit);
+
+        // Status: the status rows first, then the decision.
+        $status = $this->captureRun($terminal, ["status", "PIPE-LAST"])["stdout"];
+        self::assertStringStartsWith("agent-loop pipeline status PIPE-LAST\n", $status);
+        self::assertStringEndsWith($fullCard, $status);
+        self::assertGreaterThan(strpos($status, "\nNext: "), strpos($status, "\n\n? "), $status);
+        self::assertSame(1, substr_count($status, "\n? "), "a card that fits the terminal says its question once");
+
+        // Anywhere else the decision stays first (#1185) and the status rows follow it.
+        $plain = $this->captureRun(new WorkflowPipelineCommand($this->root), ["status", "PIPE-LAST"])["stdout"];
+        self::assertStringStartsWith("Decision: ", $plain);
+        self::assertMatchesRegularExpression('/\nNext: agent-loop workflow attention PIPE-LAST --resolve \S+ --by <actor>\n$/', $plain);
+        self::assertSame($plain, $this->captureRun(new WorkflowPipelineCommand($this->root, terminal: false), ["status", "PIPE-LAST"])["stdout"]);
     }
 
     public function testCommitAuthorityIsDeniedForAChangedCandidate(): void

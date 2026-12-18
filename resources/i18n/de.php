@@ -323,6 +323,7 @@ return [
     'Developer interview: %d answered, %d waived, %d open' => 'Entwickler-Interview: %d beantwortet, %d verzichtet, %d offen',
     'The developer interview record could not be read: %s' => 'Der Eintrag des Entwickler-Interviews konnte nicht gelesen werden: %s',
     'Warning: ' => 'Warnung: ',
+    'Warnings: %d' => 'Warnungen: %d',
     'Proof: validation %s · review %s' => 'Nachweis: Validierung %s · Review %s',
     'Next: a human answers. Full card: ' => 'Nächster Schritt: Ein Mensch antwortet. Ganze Karte: ',
     'Full card: ' => 'Ganze Karte: ',

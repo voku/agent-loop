@@ -4,7 +4,6 @@ declare(strict_types=1);
 
 namespace voku\AgentLoop\Workflow;
 
-use voku\AgentLoop\Cli\CommandId;
 use voku\AgentLoop\Init\InitConfigLoader;
 use voku\AgentLoop\Init\InitReviewPolicySettings;
 use voku\AgentLoop\Presentation\MessageCatalog;
@@ -542,15 +541,7 @@ final readonly class WorkflowDecisionBrief
      */
     private function rows(string $line): array
     {
-        // A command in running text is `quoted`, or starts at agent-loop and one of its commands and ends with the
-        // clause it stands in. "agent-loop records ..." is prose.
-        $commands = implode('|', array_map(static fn (CommandId $command): string => preg_quote($command->value, '/'), CommandId::cases()));
-
-        return WorkflowTextRows::wrap(preg_replace_callback(
-            '/`[^`]*`|\bagent-loop (?:' . $commands . ')(?![^ ,;:.)])(?: [^ ]*[^ ,;:.)])*(?: [^ ]+)?/u',
-            static fn (array $match): string => str_replace(' ', WorkflowTextRows::NO_BREAK, $match[0]),
-            $line,
-        ) ?? $line);
+        return WorkflowTextRows::wrap(WorkflowTextRows::bound($line));
     }
 
     /** Owner and planner text as one line: runs of whitespace become one space, control characters are escaped. */

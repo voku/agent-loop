@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace voku\AgentLoop\Workflow;
 
 use Closure;
+use voku\AgentLoop\Cli\CommandId;
 use voku\AgentLoop\Init\InitConfigLoader;
 
 /**
@@ -31,12 +32,34 @@ final class WorkflowTextRows
     }
 
     /**
+     * The line with every space inside a command in running text replaced by NO_BREAK, so that wrap() keeps the
+     * command on one row. A command is one of $named, or is `quoted`, or starts at agent-loop and one of its
+     * commands and ends with the clause it stands in ("agent-loop records ..." is prose).
+     *
+     * @param list<string> $named commands the line names without quoting them, such as the one a warning is about
+     */
+    public static function bound(string $line, array $named = []): string
+    {
+        // One pass over the line, the longest name first: a name may start with another name or hold a quoted span.
+        usort($named, static fn (string $a, string $b): int => strlen($b) <=> strlen($a));
+        $names = implode('', array_map(static fn (string $command): string => $command === '' ? '' : preg_quote($command, '/') . '|', $named));
+        $commands = implode('|', array_map(static fn (CommandId $command): string => preg_quote($command->value, '/'), CommandId::cases()));
+
+        return preg_replace_callback(
+            '/' . $names . '`[^`]*`|\bagent-loop (?:' . $commands . ')(?![^ ,;:.)])(?: [^ ]*[^ ,;:.)])*(?: [^ ]+)?/u',
+            static fn (array $match): string => str_replace(' ', self::NO_BREAK, $match[0]),
+            $line,
+        ) ?? $line;
+    }
+
+    /**
      * One cleaned line as rows of at most $columns columns; the rows after the first are indented by $hang more than
      * the line. A row ends at a space, never at a NO_BREAK.
      *
      * @param bool $splitLongWords what happens to a word wider than a row: split across rows (model-written text,
      *        which must not push later lines out of place), or kept whole on a row of its own that exceeds the width
-     *        (a path, a glob or a command must stay copyable, and a split looks like a space)
+     *        (a path, a glob or a command must stay copyable, and a split looks like a space). A word that holds a
+     *        NO_BREAK is a command and is never split.
      * @param int|null $limit the most rows the line may take; the rest is cut
      * @param (Closure(int): string)|null $more the mark of a cut, given the number of characters left out. The last
      *        row drops whole words, then characters, until the mark fits on it.
@@ -66,7 +89,7 @@ final class WorkflowTextRows
             $shown += $index === 0 ? 0 : 1;
             $fresh = trim($row) === '';
             // A word that fits on no row is split where it stands; any other word that does not fit starts a row.
-            $split = $splitLongWords && $width($indent . $hang . $word) > $columns;
+            $split = $splitLongWords && !str_contains($word, self::NO_BREAK) && $width($indent . $hang . $word) > $columns;
             if (!$fresh && !$split && $width($row . ' ' . $word) > $columns) {
                 --$shown;
                 $close();

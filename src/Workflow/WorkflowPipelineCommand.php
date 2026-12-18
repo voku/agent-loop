@@ -43,8 +43,15 @@ use voku\AgentRecallCompiler\Review\ReviewSeverity;
  */
 final readonly class WorkflowPipelineCommand
 {
-    public function __construct(private string $rootPath, private ?RemoteValidationRunSource $remoteRuns = null)
-    {
+    /**
+     * @param WorkflowDecisionTerminalRenderer|false|null $terminal the terminal a pending decision is laid out for,
+     *        false for the plain rows, null to find out where this process writes
+     */
+    public function __construct(
+        private string $rootPath,
+        private ?RemoteValidationRunSource $remoteRuns = null,
+        private WorkflowDecisionTerminalRenderer|false|null $terminal = null,
+    ) {
     }
 
     /**
@@ -508,10 +515,10 @@ final readonly class WorkflowPipelineCommand
             $payload = $this->withHumanDecision($payload, $taskId, $nextAction, $nextActionKind);
             echo json_encode($payload, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES | JSON_THROW_ON_ERROR) . "\n";
         } else {
-            if ($projection->attention !== null) {
-                // #1185: the decision first; the status lines and the stage's own message follow as details.
-                $this->printDecision($taskId, $nextAction, $nextActionKind);
-            }
+            // #1185: the decision first; the status lines and the stage's own message follow as details. On a
+            // terminal the decision is the last thing printed instead, so that those lines do not scroll it away.
+            $decision = $projection->attention !== null ? $this->decisionText($taskId, $nextAction, $nextActionKind) : null;
+            echo $decision !== null && !$decision[1] ? $decision[0] . "\n" : '';
             echo "agent-loop pipeline status " . $taskId . "\n";
             echo "Profile: " . $projection->profile->value . "\n";
             echo "Status: " . $statusStr . "\n";
@@ -539,6 +546,7 @@ final readonly class WorkflowPipelineCommand
                 echo "Hint: " . $workspaceHint . "\n";
             }
             echo "Next: " . $nextAction . "\n";
+            echo $decision !== null && $decision[1] ? "\n" . $decision[0] : '';
         }
 
         return 0;
@@ -1576,20 +1584,27 @@ final readonly class WorkflowPipelineCommand
     }
 
     /**
-     * Text form of the pending human decision, decision first (#1185): the owner's brief and each choice's
-     * command, as enter and finish print it. Presentation only: when it cannot be built, nothing is printed and
-     * the gate stays visible in the Next/Resolve line.
+     * Text form of the pending human decision: the owner's brief and each choice's command, as enter and finish
+     * print it. Presentation only: when it cannot be built, there is no text and the gate stays visible in the
+     * Next/Resolve line.
+     *
+     * @return array{string, bool}|null the text, and whether it is the last thing the command prints: it is first
+     *         (#1185) except on a terminal, where the rows after it would scroll it off the screen
      */
-    private function printDecision(string $taskId, string $nextAction, string $nextActionKind): void
+    private function decisionText(string $taskId, string $nextAction, string $nextActionKind): ?array
     {
         try {
             $projection = (new WorkflowHumanDecisionProjector($this->rootPath))->project($taskId, $nextAction, $nextActionKind);
             if ($projection !== null) {
-                echo WorkflowHumanDecisionTextRenderer::renderBrief($projection) . "\n";
+                $terminal = $this->terminal ?? WorkflowDecisionTerminalRenderer::detect() ?? false;
+
+                return [WorkflowHumanDecisionTextRenderer::renderBrief($projection, true, $terminal), $terminal !== false];
             }
         } catch (Throwable) {
             // The brief is presentation; failing to build it must not hide the gate itself.
         }
+
+        return null;
     }
 
     /** @param list<string>|null $candidateFiles */
@@ -1617,10 +1632,12 @@ final readonly class WorkflowPipelineCommand
             echo "[OK] Pipeline execution complete for " . $taskId . ".\n";
             echo "Next: " . $nextAction . "\n";
         } elseif ($projection->attention !== null) {
-            $this->printDecision($taskId, $nextAction, RunPolicyEvaluation::KIND_DECISION_REQUIRED);
+            $decision = $this->decisionText($taskId, $nextAction, RunPolicyEvaluation::KIND_DECISION_REQUIRED);
+            echo $decision !== null && !$decision[1] ? $decision[0] . "\n" : '';
             echo "[WAIT] Pipeline requires attention: " . $projection->attention->message . "\n";
             echo "Attention ID: " . $projection->attention->id . "\n";
             echo "Resolve: " . $nextAction . "\n";
+            echo $decision !== null && $decision[1] ? "\n" . $decision[0] : '';
         } else {
             echo "Pipeline active: " . $taskId . "\n";
             echo "Profile: " . $projection->profile->value . "\n";
