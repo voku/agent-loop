@@ -88,6 +88,9 @@ final class ExecutionRepairFindingProjectionTest extends TestCase
         $this->setUpRun('standard');
         $this->build(1);
         $this->ok(['--outcome', 'changes_required', '--artifact', 'src/Foo.php', '--summary', 'Correctness: Foo::$x is unused.', '--context-id', 'ctx:correctness-1']);
+        // The review round ends before the rework starts: the blind-spot review gives its verdict on the same candidate.
+        self::assertSame('blindspot-review', $this->currentStage());
+        $this->ok(['--outcome', 'pass', '--artifact', 'src/Foo.php', '--context-id', 'ctx:blindspot-0']);
         $this->build(2);
         $this->ok(['--outcome', 'pass', '--artifact', 'src/Foo.php', '--context-id', 'ctx:correctness-2']);
         $this->ok(['--outcome', 'changes_required', '--artifact', 'src/Foo.php', '--summary', 'Blind spot: Foo::$x leaks state.', '--context-id', 'ctx:blindspot-1']);

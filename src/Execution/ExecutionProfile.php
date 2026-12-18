@@ -237,6 +237,7 @@ final readonly class ExecutionProfile
                 $stage->requires,
                 array_replace($stage->transitions, [StageOutcome::PASS->value => $appended[0]['id']]),
                 $stage->contextPolicy,
+                $stage->reviewRound,
             );
         }
         if ($tail === null || $tail === '') {
@@ -252,6 +253,55 @@ final readonly class ExecutionProfile
         $stages[] = self::deterministic('verify', [$tail], [StageOutcome::PASS->value => null]);
 
         return new self($this->name, $roles, $stages);
+    }
+
+    /**
+     * This profile with its review chain as one review round, for a new plan: the chain is the given selection, or the
+     * preset's own reviews without one. Each round stage then takes one verdict on the validated candidate, in any
+     * order: it requires what the first review required, and verify, when it follows the round, requires every round stage.
+     * The transitions stay those of the chain, so the plan still reads as one path; which stage is current while the
+     * round is open, and where the complete round leads, is decided from the verdicts (ExecutionStateStore::accept()).
+     * A chain of one review, the hardened profile and reviews appended for required reviewers are returned as they
+     * are; so is the preset, which plans persisted before the round are compared with.
+     *
+     * @param non-empty-list<string>|null $reviewers the selection this profile was compiled with, if any
+     */
+    public function withReviewRound(?array $reviewers = null): self
+    {
+        if (!in_array($this->name, [ExecutionProfileName::SURGICAL, ExecutionProfileName::STANDARD], true)) {
+            return $this;
+        }
+        $round = $reviewers !== null
+            ? array_map(ReviewerCatalog::roleId(...), $reviewers)
+            : array_map(
+                static fn (ExecutionStage $stage): string => $stage->id,
+                array_filter(self::firstParty($this->name)->stages, static fn (ExecutionStage $stage): bool => $stage->contextPolicy === ExecutionContextPolicy::FRESH_REQUIRED),
+            );
+        $round = array_values(array_filter($round, static fn (string $id): bool => $id !== ''));
+        $byId = [];
+        foreach ($this->stages as $stage) {
+            $byId[$stage->id] = $stage;
+        }
+        if (count($round) < 2 || array_diff($round, array_keys($byId)) !== []) {
+            return $this;
+        }
+        $first = $byId[$round[0]];
+        $last = $round[array_key_last($round)];
+
+        $stages = [];
+        foreach ($this->stages as $stage) {
+            if (in_array($stage->id, $round, true)) {
+                $stages[] = new ExecutionStage($stage->id, $stage->kind, $stage->roleId, $stage->mayMutate, $first->requires, $stage->transitions, $stage->contextPolicy, true);
+            } elseif ($stage->requires === [$last] && $stage->kind !== ExecutionStageKind::AGENT) {
+                // The deterministic stage after the round waits for the whole round. A review stage appended for a
+                // required reviewer is built as before: it follows the round's last stage.
+                $stages[] = new ExecutionStage($stage->id, $stage->kind, $stage->roleId, $stage->mayMutate, $round, $stage->transitions, $stage->contextPolicy);
+            } else {
+                $stages[] = $stage;
+            }
+        }
+
+        return new self($this->name, $this->roles, $stages);
     }
 
     /**
@@ -278,6 +328,7 @@ final readonly class ExecutionProfile
                 $stage->requires,
                 $stage->transitions + [StageOutcome::FAILED->value => 'build'],
                 $stage->contextPolicy,
+                $stage->reviewRound,
             );
             $changed = true;
         }

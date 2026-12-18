@@ -362,6 +362,8 @@ final class ReviewResultSummaryTest extends TestCase
             }
             ob_start();
             (new WorkflowPipelineCommand($this->root))->run(['submit', 'RVW-1', '--outcome', 'changes_required', '--artifact', 'src/Foo.php', '--context-id', 'ctx:correctness-' . $round, '--summary', "Round $round: still wrong.", '--format=json']);
+            // The review round is complete, and its changes_required counts, only once the other review has a verdict.
+            (new WorkflowPipelineCommand($this->root))->run(['submit', 'RVW-1', '--outcome', 'pass', '--artifact', 'src/Foo.php', '--context-id', 'ctx:blindspot-' . $round, '--format=json']);
             ob_end_clean();
         }
         self::assertSame('review_changes_required', (new ExecutionStateStore($this->root))->find('RVW-1')?->attention?->kind->value);

@@ -245,12 +245,14 @@ final readonly class ExecutionStageResultAuthority
             || $claim->runId !== $plan->runId
             || $claim->contractRevision !== $plan->contractRevision
             || !hash_equals($claim->executionPlanDigest, $plan->digest())
-            || $claim->stageId !== $state->currentStageId
-            || $claim->attempt !== $state->currentAttempt) {
+            // The current stage, or another stage of the open review round with the attempt its result must carry.
+            || $claim->attempt !== ($claim->stageId === $state->currentStageId
+                ? $state->currentAttempt
+                : (ExecutionStateStore::openReviewStages($plan, $state)[$claim->stageId] ?? null))) {
             throw new RuntimeException('EVIDENCE_MISMATCH: evidence claim does not match the current execution stage binding.');
         }
 
-        $stage = $plan->stage($state->currentStageId);
+        $stage = $plan->stage($claim->stageId);
         if ($claim->kind === ExecutionEvidenceKind::CANDIDATE) {
             $this->assertCandidateClaim($plan, $state, $stage, $claim);
 
@@ -346,6 +348,19 @@ final readonly class ExecutionStageResultAuthority
             }
         }
 
+        // The reviews of one round are independent of each other: none requires another, so each verdict of the round
+        // so far is checked here instead.
+        if ($stage->reviewRound) {
+            foreach ($plan->roundVerdicts($state->history) as $siblingStageId => $sibling) {
+                if ($siblingStageId !== $stage->id && $sibling->contextId !== null && hash_equals($sibling->contextId, $result->contextId)) {
+                    throw new StageResultRejected(
+                        'CONTEXT_REUSE_FORBIDDEN: fresh stage ' . $stage->id
+                        . ' reused the context of ' . $siblingStageId . ' in the same review round.',
+                    );
+                }
+            }
+        }
+
         // A fresh stage must also be independent of every context that mutated
         // the candidate, not only of its direct predecessor (e.g. a blind-spot
         // review after a correctness review must not reuse the builder).
@@ -392,7 +407,15 @@ final readonly class ExecutionStageResultAuthority
         if ($latestKey === null) {
             return;
         }
+        // After a review round every changes_required of it rejected the candidate, whichever verdict came last.
         $rejected = $state->history[$latestKey]->result;
+        foreach ($plan->roundVerdicts($state->history) as $verdict) {
+            if ($verdict->outcome === StageOutcome::CHANGES_REQUIRED) {
+                $rejected = $verdict;
+
+                break;
+            }
+        }
         if ($rejected->outcome !== StageOutcome::CHANGES_REQUIRED
             || ($plan->stage($rejected->stageId)->transitions[StageOutcome::CHANGES_REQUIRED->value] ?? null) !== $stage->id
             || !hash_equals($rejected->candidateRevision, $result->candidateRevision)

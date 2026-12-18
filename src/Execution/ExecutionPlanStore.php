@@ -527,6 +527,11 @@ final readonly class ExecutionPlanStore
             if (!$contextPolicy instanceof ExecutionContextPolicy) {
                 throw new RuntimeException('Unsupported execution stage context_policy in ' . $path . '.');
             }
+            $reviewRound = $entry['review_round'] ?? false;
+            if (!is_bool($reviewRound) || (array_key_exists('review_round', $entry) && !$reviewRound)) {
+                // Only `true` is ever written; any other value would re-encode to different bytes.
+                throw new RuntimeException('Execution stage review_round must be true when present in ' . $path . '.');
+            }
             $transitionData = $entry['transitions'] ?? null;
             if (!is_array($transitionData)) {
                 throw new RuntimeException('Execution stage transitions must be an object in ' . $path . '.');
@@ -549,6 +554,7 @@ final readonly class ExecutionPlanStore
                 ExecutionArtifactValue::stringList($entry['requires'] ?? null, $entryPath . '.requires'),
                 $transitions,
                 $contextPolicy,
+                $reviewRound,
             );
         }
 

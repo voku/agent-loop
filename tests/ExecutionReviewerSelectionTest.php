@@ -146,7 +146,9 @@ final class ExecutionReviewerSelectionTest extends TestCase
 
         $plan = (new ExecutionPlanStore($this->root))->load('SUB-1');
         self::assertNull($plan->reviewers);
-        self::assertEquals(ExecutionProfile::firstParty(ExecutionProfileName::STANDARD)->stages, $plan->stages);
+        // A new plan has the preset's stages, with its two reviews as one review round (#1868).
+        self::assertEquals(ExecutionProfile::firstParty(ExecutionProfileName::STANDARD)->withReviewRound()->stages, $plan->stages);
+        self::assertSame(['correctness-review', 'blindspot-review'], $plan->reviewRound());
         self::assertNotContains('simulated-user-review', array_map(static fn (ExecutionStage $stage): string => $stage->id, $plan->stages), 'simulated-user runs only when selected.');
         self::assertArrayNotHasKey('review_policy', $this->persistedPlan());
 

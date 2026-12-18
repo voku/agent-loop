@@ -1604,6 +1604,8 @@ final class PipelineCandidateDriftTest extends TestCase
         for ($round = 0; $this->state()->attention === null; ++$round) {
             self::assertLessThan(5, $round, 'The review cap raises an Attention.');
             $this->run->submit($gateway, $gateway->prepareStage('VER-1', 'correctness-review'), StageOutcome::CHANGES_REQUIRED, $this->state()->candidateRevision, 'ctx:correctness-' . $round);
+            // The round, and with it the review budget, is settled once the other review has its verdict.
+            $this->run->submit($gateway, $gateway->prepareStage('VER-1', 'blindspot-review'), StageOutcome::PASS, $this->state()->candidateRevision, 'ctx:blindspot-' . $round);
             if ($this->state()->attention === null) {
                 $this->rebuild($gateway, 20 + $round);
             }

@@ -42,7 +42,7 @@ surgical
   investigate -> build -> pre-review-validation -> review -> verify
 
 standard
-  investigate -> build -> pre-review-validation -> correctness-review -> blindspot-review -> verify
+  investigate -> build -> pre-review-validation -> correctness-review + blindspot-review -> verify
 
 hardened
   investigate -> build -> pre-review-validation -> correctness-review -> architecture-review
@@ -472,6 +472,51 @@ the findings with the summary, within a byte budget: the first finding that does
 not fit is shortened and marked `truncated`, the rest are counted as omitted. Plain `observations` strings stay accepted
 unchanged, and state written before typed findings existed reads as having none.
 
+### The review round
+
+In a new `standard` plan the two reviews form one review round (`+` above): both
+review the same validated candidate, each in its own fresh context, and a host
+may run them at the same time. The same holds for a `surgical` or `standard`
+plan built from a `review.reviewers` selection of two or more reviewers. A plan
+with one reviewer, `hardened`, and a review stage appended for a required
+reviewer are not part of a round. A plan prepared before the round existed keeps
+its stages, its digest and its one-after-the-other order: a round stage is
+marked `review_round: true` in the stored plan, and only such a plan has a
+round.
+
+- **Which results belong to the round.** The `pass` and `changes_required`
+  results of round stages accepted after the latest result of any other stage,
+  which before a round is always the candidate validation. A verdict from before
+  that validation does not count, also when a disputed rework kept the same
+  candidate: every round stage is then open again.
+- **Any order.** While the round is open, `pipeline stage --stage <id>` prepares
+  and `pipeline submit --stage <id>` records any round stage that has no verdict
+  in the round yet. Without `--stage` both address the current stage, which is
+  the first open round stage in plan order. A second result for a stage that has
+  its verdict, and a result for a stage outside the round, are refused. Results
+  are accepted one at a time under the execution-state lock.
+- **Where the round leads.** Only a complete round moves the Run: to the stage
+  after the round when every verdict is `pass`, to one rework at build when at
+  least one is `changes_required`. Build is never current while a round stage is
+  open, so a host cannot start the rework on half of the findings.
+- **What the rework receives.** Every `changes_required` submission of the
+  round, each as its own `<review-finding-json>` block with its stage id; after a
+  round with one such submission the prompt is the same as for a single review.
+  The rule against an unchanged rework applies when any `changes_required` of
+  the round rejected the candidate, also when the round's last result was a
+  pass.
+- **Independence.** A round stage's result is refused when its context id is the
+  one a sibling of the same round or a mutating stage submitted with, and the
+  close gate refuses a Run whose round results share a context id.
+- **Human decisions.** A `blocked`, `needs_clarification` or `failed` result of
+  a round stage opens Attention as for any stage. While Attention is pending, no
+  round result is accepted; resolving it resumes the first round stage without a
+  verdict. The review budget counts a round once (see below).
+
+`pipeline status` and `pipeline stage` name the round stages that still take a
+result in `open_review_stages` and, while more than one is open, add one
+`review_round_guidance` line. Neither key is present when no round is open.
+
 ### What a review prompt carries
 
 A review stage here is a read-only agent stage after the build. Its prompt
@@ -548,6 +593,9 @@ Resolving pending Attention starts a new attempt of its routed stage.
 A review that requests changes once too often (every Nth `CHANGES_REQUIRED`
 of the Run, where N is the plan's review budget) creates
 `review_changes_required` Attention instead of returning to build on its own.
+A [review round](#the-review-round) with one or more `CHANGES_REQUIRED` counts
+once, and its Attention opens when the round's last result is accepted, bound to
+the round's latest `CHANGES_REQUIRED`.
 The budget defaults to `MAX_REVIEW_ROUNDS` (3). A project may set
 `review.attention_every_changes_required` in `.agent-loop/init.json` to an
 integer from 1 to 10; it is read from the config as committed at the Contract
@@ -580,7 +628,8 @@ non-empty list of `ReviewerCatalog` ids (`correctness`, `blindspot`,
 read from the config committed at the Contract base commit and compiled into
 the plan's stages: after pre-review validation, one read-only,
 `fresh_required` review stage per reviewer in the listed order, each returning
-to build on `CHANGES_REQUIRED`, the last passing to verify. The plan freezes
+to build on `CHANGES_REQUIRED`, the last passing to verify; two or more selected
+reviewers form one [review round](#the-review-round). The plan freezes
 the selection as `review_policy.reviewers` and is refused on load if it does not
 name exactly its review stages in order. Absent keeps the profile's reviewers;
 an empty list, unknown or duplicate reviewers refuse plan preparation with

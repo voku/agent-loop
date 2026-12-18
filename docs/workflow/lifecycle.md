@@ -1011,6 +1011,23 @@ review page. The summary and page grant no approval.
 Blind-spot/process review remains separate from ordinary engineering correctness
 review. Review artifacts are evidence, not approval merely because files exist.
 
+### The review round of a standard Run
+
+The two reviews of a new `standard` Run (`correctness-review` and
+`blindspot-review`), and the reviews of a `surgical` or `standard` Run with two
+or more selected reviewers, form one review round. Both review the same
+validated candidate, each in its own fresh context, in any order; a host may
+start them at the same time. `pipeline status` and `pipeline stage` list the
+reviews that still take a result as `open_review_stages`, and
+`pipeline stage <task-id> --stage <id>` and `pipeline submit <task-id> --stage <id>`
+address one of them. The Run moves on only when every review of the round has
+its result: to `verify` when all passed, otherwise to one rework at build, whose
+prompt carries every `changes_required` submission of the round. A round with
+findings counts once toward the review budget. A Run whose plan was prepared
+before the round existed reviews one after the other as before. The
+[execution boundary](../execution-runner-boundary.md#the-review-round) has the
+rules.
+
 ### What a review and a re-review are told
 
 The prompt of a review stage names the candidate it reviews (base commit,

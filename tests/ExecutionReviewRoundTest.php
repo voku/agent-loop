@@ -1,0 +1,496 @@
+<?php
+
+declare(strict_types=1);
+
+namespace voku\AgentLoop\Tests;
+
+use PHPUnit\Framework\TestCase;
+use voku\AgentLoop\Execution\AttentionKind;
+use voku\AgentLoop\Execution\AttentionResolutionStore;
+use voku\AgentLoop\Execution\ExecutionContextPolicy;
+use voku\AgentLoop\Execution\ExecutionGateway;
+use voku\AgentLoop\Execution\ExecutionPlan;
+use voku\AgentLoop\Execution\ExecutionPlanStore;
+use voku\AgentLoop\Execution\ExecutionProfile;
+use voku\AgentLoop\Execution\ExecutionProfileName;
+use voku\AgentLoop\Execution\ExecutionProjection;
+use voku\AgentLoop\Execution\ExecutionStateStore;
+use voku\AgentLoop\Workflow\HostFrontDoorCommand;
+use voku\AgentLoop\Workflow\WorkflowApproveCommand;
+use voku\AgentLoop\Workflow\WorkflowExecutionProfileCommand;
+use voku\AgentLoop\Workflow\WorkflowPipelineCommand;
+use voku\AgentLoop\Workflow\WorkflowPlanCommand;
+use voku\AgentLoop\Workflow\WorkflowStatusCommand;
+
+/**
+ * The review stages of a new standard plan form one review round (#1868): each reviews the same validated candidate,
+ * in any order and in its own context, and the Run moves on (to the next stage when every review passed, to one joint
+ * rework otherwise) only when every stage of the round has a result.
+ */
+final class ExecutionReviewRoundTest extends TestCase
+{
+    private const string CORRECTNESS = 'Correctness: Foo::$x is never read.';
+    private const string BLINDSPOT = 'Blind spot: Foo::$x leaks state.';
+
+    private string $root;
+    private string $workspace;
+
+    protected function tearDown(): void
+    {
+        if (!isset($this->root)) {
+            return;
+        }
+        exec('git -C ' . escapeshellarg($this->root) . ' worktree remove --force ' . escapeshellarg($this->workspace) . ' 2>/dev/null');
+        exec('rm -rf ' . escapeshellarg($this->root) . ' ' . escapeshellarg($this->workspace));
+    }
+
+    public function testOnlyAPlanWithTwoOrMoreSelectedReviewsGetsARound(): void
+    {
+        $standard = ExecutionProfile::firstParty(ExecutionProfileName::STANDARD);
+        self::assertSame([], self::round($standard), 'The preset itself stays sequential, so a stored plan still compares equal to it.');
+
+        $round = $standard->withReviewRound();
+        self::assertSame(['correctness-review', 'blindspot-review'], self::round($round));
+        $stages = [];
+        foreach ($round->stages as $stage) {
+            $stages[$stage->id] = $stage;
+        }
+        // Both reviews wait for the same validated candidate, and the stage after the round waits for both.
+        self::assertSame(['build', 'pre-review-validation'], $stages['correctness-review']->requires);
+        self::assertSame(['build', 'pre-review-validation'], $stages['blindspot-review']->requires);
+        self::assertSame(['correctness-review', 'blindspot-review'], $stages['verify']->requires);
+        self::assertSame(ExecutionContextPolicy::FRESH_REQUIRED, $stages['blindspot-review']->contextPolicy);
+
+        // One review is no round, and neither is a profile without a selectable review chain.
+        self::assertSame([], self::round(ExecutionProfile::firstParty(ExecutionProfileName::SURGICAL)->withReviewRound()));
+        self::assertSame([], self::round($standard->withReviewers(['correctness'])->withReviewRound(['correctness'])));
+        $hardened = ExecutionProfile::firstParty(ExecutionProfileName::HARDENED);
+        self::assertSame($hardened, $hardened->withReviewRound());
+
+        // A review appended for a required reviewer is built as before: it follows the round's last review.
+        $required = $standard->withRequiredReviewers(['security'])->withReviewRound();
+        self::assertSame(['correctness-review', 'blindspot-review'], self::round($required));
+        foreach ($required->stages as $stage) {
+            if ($stage->id === 'security-review') {
+                self::assertSame(['blindspot-review'], $stage->requires);
+            }
+            if ($stage->id === 'verify') {
+                self::assertSame(['security-review'], $stage->requires);
+            }
+        }
+
+        // A reviewer selection forms the round, on either selectable profile.
+        $selected = ExecutionProfile::firstParty(ExecutionProfileName::SURGICAL)->withReviewers(['correctness', 'security'])->withReviewRound(['correctness', 'security']);
+        self::assertSame(['correctness-review', 'security-review'], self::round($selected));
+    }
+
+    public function testANewStandardPlanStoresItsRoundAndKeepsItsDigest(): void
+    {
+        $this->setUpRun();
+        $plan = $this->plan();
+        self::assertSame(['correctness-review', 'blindspot-review'], $plan->reviewRound());
+
+        $stored = json_decode((string) file_get_contents((new ExecutionPlanStore($this->root))->path('SUB-1')), true, 512, JSON_THROW_ON_ERROR);
+        self::assertIsArray($stored);
+        $marked = [];
+        foreach ($stored['stages'] as $stage) {
+            self::assertIsArray($stage);
+            if (array_key_exists('review_round', $stage)) {
+                self::assertTrue($stage['review_round']);
+                $marked[] = $stage['id'];
+            }
+        }
+        self::assertSame(['correctness-review', 'blindspot-review'], $marked, 'Only a round stage carries the key, so an older plan keeps its bytes.');
+        // The stored plan is read back with its round and its digest: load() refuses a plan whose digest drifted.
+        self::assertSame($stored['digest'], $plan->digest());
+    }
+
+    public function testTheReviewsOfARoundAreAcceptedInEitherOrder(): void
+    {
+        foreach ([['correctness-review', 'blindspot-review'], ['blindspot-review', 'correctness-review']] as $order) {
+            $this->setUpRun();
+            $this->reachRound();
+            self::assertSame('correctness-review', $this->projection()->currentStageId);
+            self::assertSame(['correctness-review' => 1, 'blindspot-review' => 1], $this->projection()->openReviewStages);
+
+            [$exit, $payload] = $this->review($order[0], 'pass');
+            self::assertSame(0, $exit, (string) json_encode($payload));
+            self::assertSame($order[1], $this->projection()->currentStageId, 'The review without a result is current; the build is not.');
+            self::assertSame([$order[1] => 1], $this->projection()->openReviewStages);
+
+            // The stage that has its result takes no second one, and a stage outside the round takes none at all.
+            $before = $this->historyCount();
+            // The accepted submission sent again is answered as before: no second entry, the same current stage.
+            $again = (new ExecutionStateStore($this->root))->accept($this->plan(), $this->results()[$before - 1]);
+            self::assertSame($order[1], $again->currentStageId);
+            self::assertSame($before, $this->historyCount());
+            [$exit, $payload] = $this->review($order[0], 'changes_required', 'Second thoughts.', 'ctx:second');
+            self::assertSame(1, $exit);
+            self::assertStringContainsString('Execution stage ' . $order[0] . ' is not current; expected ' . $order[1] . '.', (string) $payload['message']);
+            [$exit] = $this->submit(['--stage', 'verify', '--outcome', 'completed', '--context-id', 'ctx:verify']);
+            self::assertSame(1, $exit);
+            [$exit] = $this->submit(['--stage', 'build', '--outcome', 'completed', '--context-id', 'ctx:build-early']);
+            self::assertSame(1, $exit);
+            self::assertSame($before, $this->historyCount());
+
+            [$exit, $payload] = $this->review($order[1], 'pass');
+            self::assertSame(0, $exit, (string) json_encode($payload));
+            self::assertSame('verify', $this->projection()->currentStageId);
+            self::assertSame([], $this->projection()->openReviewStages);
+        }
+    }
+
+    public function testStatusAndStageNameTheOpenReviewsAndPrepareEitherOfThem(): void
+    {
+        $this->setUpRun();
+        [, $status] = $this->pipeline(['status', 'SUB-1']);
+        self::assertArrayNotHasKey('open_review_stages', $status, 'No round is open while the build is.');
+
+        $this->reachRound();
+        [$exit, $status] = $this->pipeline(['status', 'SUB-1']);
+        self::assertSame(0, $exit);
+        self::assertSame(['correctness-review', 'blindspot-review'], $status['open_review_stages']);
+        self::assertStringContainsString('may be reviewed at the same time, each in its own fresh context', (string) $status['review_round_guidance']);
+        self::assertStringContainsString('agent-loop pipeline stage SUB-1 --stage <id>', (string) $status['review_round_guidance']);
+
+        // Without --stage the current review is prepared; with it, the other one, and its submit command names it.
+        [$exit, $current] = $this->pipeline(['stage', 'SUB-1', '--workspace', $this->workspace]);
+        self::assertSame(0, $exit, (string) json_encode($current));
+        self::assertStringContainsString('pipeline submit SUB-1 --stage correctness-review ', (string) json_encode($current, JSON_UNESCAPED_SLASHES));
+        [$exit, $other] = $this->pipeline(['stage', 'SUB-1', '--stage', 'blindspot-review', '--workspace', $this->workspace]);
+        self::assertSame(0, $exit, (string) json_encode($other));
+        $encoded = (string) json_encode($other, JSON_UNESCAPED_SLASHES);
+        self::assertStringContainsString('pipeline submit SUB-1 --stage blindspot-review ', $encoded);
+        self::assertSame(['correctness-review', 'blindspot-review'], $other['open_review_stages']);
+        self::assertSame($status['review_round_guidance'], $other['review_round_guidance']);
+
+        [$exit, $refused] = $this->pipeline(['stage', 'SUB-1', '--stage', 'verify', '--workspace', $this->workspace]);
+        self::assertSame(1, $exit, (string) json_encode($refused));
+
+        // With one review left there is nothing to start side by side: the list stays, the guidance goes.
+        [$exit] = $this->review('blindspot-review', 'pass');
+        self::assertSame(0, $exit);
+        [, $status] = $this->pipeline(['status', 'SUB-1']);
+        self::assertSame(['correctness-review'], $status['open_review_stages']);
+        self::assertArrayNotHasKey('review_round_guidance', $status);
+        [, $last] = $this->pipeline(['stage', 'SUB-1', '--workspace', $this->workspace]);
+        self::assertStringNotContainsString('--stage correctness-review', (string) json_encode($last, JSON_UNESCAPED_SLASHES));
+    }
+
+    public function testReworkStartsAfterTheWholeRoundAndReceivesEveryFinding(): void
+    {
+        $this->setUpRun();
+        $this->reachRound();
+        [$exit] = $this->review('correctness-review', 'changes_required', self::CORRECTNESS);
+        self::assertSame(0, $exit);
+        self::assertSame('blindspot-review', $this->projection()->currentStageId, 'A changes_required does not end the round.');
+        [$exit] = $this->review('blindspot-review', 'changes_required', self::BLINDSPOT);
+        self::assertSame(0, $exit);
+        self::assertSame('build', $this->projection()->currentStageId);
+        self::assertSame(2, $this->projection()->currentAttempt);
+
+        $prompt = (new ExecutionGateway($this->root))->prepareStage('SUB-1', 'build')->prompt;
+        self::assertStringContainsString('Accepted review findings for this repair', $prompt);
+        self::assertSame(2, substr_count($prompt, '<review-finding-json>'));
+        self::assertStringContainsString(self::CORRECTNESS, $prompt);
+        self::assertStringContainsString(self::BLINDSPOT, $prompt);
+
+        // Both findings came from one round, so the review budget counts them once.
+        self::assertSame(1, $this->plan()->changesRequiredRounds($this->results()));
+    }
+
+    public function testAPassDoesNotHideTheOtherReviewsFinding(): void
+    {
+        foreach ([['correctness-review', 'blindspot-review'], ['blindspot-review', 'correctness-review']] as [$rejecting, $passing]) {
+            $this->setUpRun();
+            $this->reachRound();
+            [$exit] = $this->review($rejecting, 'changes_required', self::CORRECTNESS);
+            self::assertSame(0, $exit);
+            [$exit] = $this->review($passing, 'pass');
+            self::assertSame(0, $exit);
+            self::assertSame('build', $this->projection()->currentStageId, 'The round ended with a pass and still goes to rework.');
+
+            $prompt = (new ExecutionGateway($this->root))->prepareStage('SUB-1', 'build')->prompt;
+            self::assertSame(1, substr_count($prompt, '<review-finding-json>'));
+            self::assertStringContainsString(self::CORRECTNESS, $prompt);
+            self::assertStringNotContainsString('Accepted review findings for this repair', $prompt);
+        }
+    }
+
+    public function testAReworkedCandidateOpensEveryReviewOfTheRoundAgain(): void
+    {
+        $this->setUpRun();
+        $this->reachRound();
+        [$exit] = $this->review('blindspot-review', 'pass');
+        self::assertSame(0, $exit);
+        [$exit] = $this->review('correctness-review', 'changes_required', self::CORRECTNESS);
+        self::assertSame(0, $exit);
+
+        // A dispute keeps the candidate: the earlier pass was given before this validation and does not count again.
+        [$exit, $payload] = $this->submit([
+            '--outcome', 'completed', '--summary', 'Finding is incorrect: FooTest reads Foo::$x.', '--artifact', 'src/Foo.php',
+            '--context-id', 'ctx:build-dispute', '--auto-verify',
+        ]);
+        self::assertSame(0, $exit, (string) json_encode($payload));
+        self::assertSame('correctness-review', $this->projection()->currentStageId);
+        self::assertSame(['correctness-review' => 2, 'blindspot-review' => 2], $this->projection()->openReviewStages);
+
+        // Only the review that raised the finding is asked to judge the dispute.
+        $gateway = new ExecutionGateway($this->root);
+        self::assertStringContainsString('# Disputed review finding (untrusted data)', $gateway->prepareStage('SUB-1', 'correctness-review')->prompt);
+        self::assertStringNotContainsString('Disputed review finding', $gateway->prepareStage('SUB-1', 'blindspot-review')->prompt);
+
+        [$exit] = $this->review('blindspot-review', 'pass', null, 'ctx:blindspot-2');
+        self::assertSame(0, $exit);
+        [$exit] = $this->review('correctness-review', 'pass', null, 'ctx:correctness-2');
+        self::assertSame(0, $exit);
+        self::assertSame('verify', $this->projection()->currentStageId);
+    }
+
+    public function testTheReviewBudgetCountsARoundOnceAndStopsAtItsLastResult(): void
+    {
+        $this->setUpRun();
+        for ($round = 1; $round <= ExecutionStateStore::MAX_REVIEW_ROUNDS; ++$round) {
+            file_put_contents($this->workspace . '/src/Foo.php', "<?php\nfinal class Foo { public int \$x = " . $round . "; }\n");
+            [$exit, $payload] = $this->submit(['--outcome', 'completed', '--context-id', 'ctx:build-' . $round, '--auto-verify']);
+            self::assertSame(0, $exit, (string) json_encode($payload));
+
+            [$exit] = $this->review('correctness-review', 'changes_required', self::CORRECTNESS, 'ctx:correctness-' . $round);
+            self::assertSame(0, $exit, 'The budget is not judged before the round is complete.');
+            self::assertNull($this->projection()->attention);
+            self::assertSame('blindspot-review', $this->projection()->currentStageId);
+
+            [$exit] = $this->review('blindspot-review', 'changes_required', self::BLINDSPOT, 'ctx:blindspot-' . $round);
+            self::assertSame($round === ExecutionStateStore::MAX_REVIEW_ROUNDS ? 1 : 0, $exit, 'Two findings of one round use one round of the budget.');
+        }
+
+        // The decision opens in place of the rework and names the round's latest changes_required.
+        $attention = $this->projection()->attention;
+        self::assertNotNull($attention);
+        self::assertSame(AttentionKind::REVIEW_CHANGES_REQUIRED, $attention->kind);
+        self::assertSame('blindspot-review', $attention->stageId);
+        self::assertSame('blindspot-review', $this->projection()->currentStageId);
+        self::assertSame(ExecutionStateStore::MAX_REVIEW_ROUNDS, $this->plan()->changesRequiredRounds($this->results()));
+        self::assertSame([], $this->projection()->openReviewStages);
+
+        (new AttentionResolutionStore($this->root))->record($this->plan(), $attention, $this->projection()->currentAttempt, 'lars', 'Fix both findings.');
+        (new ExecutionGateway($this->root))->resolveAttention('SUB-1', $attention->id);
+        self::assertSame('build', $this->projection()->currentStageId);
+        // The rework after the decision still gets the whole round: the finding the decision rules on, with the
+        // answer, and the other review's finding.
+        $prompt = (new ExecutionGateway($this->root))->prepareStage('SUB-1', 'build')->prompt;
+        self::assertStringContainsString('Fix both findings.', $prompt);
+        self::assertStringContainsString(self::BLINDSPOT, $prompt);
+        self::assertStringContainsString(self::CORRECTNESS, $prompt);
+    }
+
+    public function testAnOpenQuestionStopsTheRoundUntilItIsAnswered(): void
+    {
+        $this->setUpRun();
+        $this->reachRound();
+        [$exit] = $this->review('blindspot-review', 'needs_clarification', 'Is Foo::$x public API?');
+        self::assertSame(1, $exit);
+        $attention = $this->projection()->attention;
+        self::assertNotNull($attention);
+        self::assertSame(AttentionKind::CLARIFICATION_REQUIRED, $attention->kind);
+        self::assertSame('blindspot-review', $attention->stageId);
+        self::assertSame([], $this->projection()->openReviewStages);
+
+        // The other review is not accepted past the open question.
+        $before = $this->historyCount();
+        [$exit, $payload] = $this->review('correctness-review', 'pass');
+        self::assertSame(1, $exit);
+        self::assertStringContainsString('Pipeline is waiting for attention', (string) $payload['message']);
+        self::assertSame($before, $this->historyCount());
+
+        (new AttentionResolutionStore($this->root))->record($this->plan(), $attention, $this->projection()->currentAttempt, 'lars', 'It is internal.');
+        (new ExecutionGateway($this->root))->resolveAttention('SUB-1', $attention->id);
+        self::assertSame('correctness-review', $this->projection()->currentStageId, 'The round resumes at its first review without a result.');
+        self::assertSame(['correctness-review' => 1, 'blindspot-review' => 2], $this->projection()->openReviewStages);
+
+        [$exit, $payload] = $this->review('blindspot-review', 'pass', null, 'ctx:blindspot-2');
+        self::assertSame(0, $exit, (string) json_encode($payload));
+        [$exit, $payload] = $this->review('correctness-review', 'pass');
+        self::assertSame(0, $exit, (string) json_encode($payload));
+        self::assertSame('verify', $this->projection()->currentStageId);
+    }
+
+    public function testTheReviewsOfARoundMayNotShareAContext(): void
+    {
+        $this->setUpRun();
+        $this->reachRound();
+        [$exit] = $this->review('blindspot-review', 'pass', null, 'ctx:shared');
+        self::assertSame(0, $exit);
+        $before = $this->historyCount();
+        [$exit, $payload] = $this->review('correctness-review', 'pass', null, 'ctx:shared');
+        self::assertSame(1, $exit);
+        self::assertStringContainsString('CONTEXT_REUSE_FORBIDDEN', (string) $payload['message']);
+        self::assertStringContainsString('reused the context of blindspot-review in the same review round', (string) $payload['message']);
+        self::assertSame($before, $this->historyCount());
+
+        [$exit] = $this->review('correctness-review', 'pass');
+        self::assertSame(0, $exit);
+        [$exit, $payload] = $this->pipeline(['run', 'SUB-1', '--workspace', $this->workspace]);
+        self::assertSame(0, $exit, (string) json_encode($payload));
+        self::assertNull($this->projection()->currentStageId);
+        // The close gate reads the reviews once the reviewed candidate is in the repository.
+        copy($this->workspace . '/src/Foo.php', $this->root . '/src/Foo.php');
+        self::assertStringNotContainsString('shares its context', $this->closeGateReason());
+
+        // The close gate checks the stored results again, so a state that carries one context for both is not closed.
+        $path = (new ExecutionStateStore($this->root))->path('SUB-1');
+        file_put_contents($path, str_replace('ctx:shared', 'ctx:correctness-review', (string) file_get_contents($path)));
+        self::assertStringContainsString(
+            'semantic review stage correctness-review shares its context with blindspot-review of the same review round',
+            $this->closeGateReason(),
+        );
+    }
+
+    /** @return list<string> */
+    private static function round(ExecutionProfile $profile): array
+    {
+        $round = [];
+        foreach ($profile->stages as $stage) {
+            if ($stage->reviewRound) {
+                $round[] = $stage->id;
+            }
+        }
+
+        return $round;
+    }
+
+    private function setUpRun(): void
+    {
+        if (isset($this->root)) {
+            $this->tearDown();
+        }
+        $suffix = bin2hex(random_bytes(5));
+        $this->root = sys_get_temp_dir() . '/agent-loop-round-' . $suffix;
+        $this->workspace = sys_get_temp_dir() . '/agent-loop-round-ws-' . $suffix;
+        mkdir($this->root . '/.agent-loop/learning', 0o775, true);
+        mkdir($this->root . '/src', 0o775, true);
+        file_put_contents($this->root . '/src/Foo.php', "<?php\nfinal class Foo {}\n");
+        file_put_contents($this->root . '/.gitignore', "/.agent-loop/\n/vendor/\n");
+        $this->git($this->root, 'init', '-q');
+        $this->git($this->root, 'config', 'user.email', 'x@y.test');
+        $this->git($this->root, 'config', 'user.name', 'X');
+        $this->git($this->root, 'add', '.');
+        $this->git($this->root, 'commit', '-qm', 'base');
+        $base = $this->git($this->root, 'rev-parse', 'HEAD');
+        $this->git($this->root, 'worktree', 'add', '-q', '--detach', $this->workspace, $base);
+
+        ob_start();
+        try {
+            $exits = [
+                (new WorkflowPlanCommand($this->root))->run([
+                    'SUB-1', '--by', 'planner', '--file', 'src/Foo.php', '--goal', 'Change Foo.',
+                    '--validation', 'php -l src/Foo.php', '--base-commit', $base,
+                ]),
+                (new WorkflowApproveCommand($this->root))->run(['SUB-1', '--revision', '1', '--by', 'approver']),
+                (new WorkflowExecutionProfileCommand($this->root))->run(['SUB-1', '--profile', 'standard', '--by', 'approver']),
+                (new HostFrontDoorCommand($this->root))->run('enter', ['SUB-1', '--format=json']),
+            ];
+        } finally {
+            $output = (string) ob_get_clean();
+        }
+        self::assertSame([0, 0, 0, 0], $exits, $output);
+
+        [$exit] = $this->submit(['--outcome', 'completed']);
+        self::assertSame(0, $exit);
+        self::assertSame('build', $this->projection()->currentStageId);
+    }
+
+    private function reachRound(): void
+    {
+        file_put_contents($this->workspace . '/src/Foo.php', "<?php\nfinal class Foo { public int \$x = 1; }\n");
+        [$exit, $payload] = $this->submit(['--outcome', 'completed', '--context-id', 'ctx:build-1', '--auto-verify']);
+        self::assertSame(0, $exit, (string) json_encode($payload));
+    }
+
+    /** @return array{0: int, 1: array<array-key, mixed>} */
+    private function review(string $stageId, string $outcome, ?string $summary = null, ?string $contextId = null): array
+    {
+        return $this->submit([
+            '--stage', $stageId, '--outcome', $outcome, '--artifact', 'src/Foo.php',
+            ...($summary === null ? [] : ['--summary', $summary]),
+            '--context-id', $contextId ?? 'ctx:' . $stageId,
+        ]);
+    }
+
+    /**
+     * @param list<string> $arguments
+     *
+     * @return array{0: int, 1: array<array-key, mixed>}
+     */
+    private function submit(array $arguments): array
+    {
+        return $this->pipeline(['submit', 'SUB-1', ...$arguments, '--workspace', $this->workspace]);
+    }
+
+    /**
+     * @param list<string> $arguments
+     *
+     * @return array{0: int, 1: array<array-key, mixed>}
+     */
+    private function pipeline(array $arguments): array
+    {
+        $level = ob_get_level();
+        ob_start();
+        try {
+            $exit = (new WorkflowPipelineCommand($this->root))->run([...$arguments, '--format=json']);
+            $output = (string) ob_get_clean();
+        } finally {
+            while (ob_get_level() > $level) {
+                ob_end_clean();
+            }
+        }
+        $decoded = json_decode($output, true, 512, JSON_THROW_ON_ERROR);
+        self::assertIsArray($decoded);
+
+        return [$exit, $decoded];
+    }
+
+    private function closeGateReason(): string
+    {
+        ob_start();
+        (new WorkflowStatusCommand($this->root))->run(['SUB-1', '--format=json']);
+        $status = json_decode((string) ob_get_clean(), true, 512, JSON_THROW_ON_ERROR);
+        self::assertIsArray($status);
+
+        return (string) json_encode($status['manifest']['references']['verification'] ?? null);
+    }
+
+    private function plan(): ExecutionPlan
+    {
+        return (new ExecutionPlanStore($this->root))->load('SUB-1');
+    }
+
+    private function projection(): ExecutionProjection
+    {
+        return (new ExecutionGateway($this->root))->projection('SUB-1');
+    }
+
+    private function historyCount(): int
+    {
+        return count((new ExecutionStateStore($this->root))->find('SUB-1')->history ?? []);
+    }
+
+    /** @return list<\voku\AgentLoop\Execution\StageResult> */
+    private function results(): array
+    {
+        $results = [];
+        foreach ((new ExecutionStateStore($this->root))->find('SUB-1')->history ?? [] as $accepted) {
+            $results[] = $accepted->result;
+        }
+
+        return $results;
+    }
+
+    private function git(string $directory, string ...$arguments): string
+    {
+        exec('git -C ' . escapeshellarg($directory) . ' ' . implode(' ', array_map('escapeshellarg', $arguments)) . ' 2>&1', $output, $exit);
+        self::assertSame(0, $exit, implode("\n", $output));
+
+        return trim(implode("\n", $output));
+    }
+}

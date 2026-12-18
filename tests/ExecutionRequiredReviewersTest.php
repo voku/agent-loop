@@ -241,7 +241,7 @@ final class ExecutionRequiredReviewersTest extends TestCase
     {
         $this->approve('{"review":{"required_reviewers":["security"]}}');
         $output = $this->query();
-        self::assertStringStartsWith("standard\nReview stages: correctness-review -> blindspot-review -> security-review (reviewers from preset)\nRequired reviewers: security\n", $output);
+        self::assertStringStartsWith("standard\nReview stages: correctness-review + blindspot-review -> security-review (reviewers from preset)\nRequired reviewers: security\n", $output);
 
         exec('rm -rf ' . escapeshellarg($this->root . '/.git') . ' ' . escapeshellarg($this->root . '/.agent-loop/init.json') . ' ' . escapeshellarg($this->root . '/.agent-loop/contracts'));
         $this->approve(null);
@@ -314,7 +314,7 @@ final class ExecutionRequiredReviewersTest extends TestCase
         $run = $this->enter()->runId;
 
         self::assertSame(
-            "standard\nReview stages: correctness-review -> security-review (the execution plan of {$run})\nRequired reviewers: security\nReview budget: default (3)\n",
+            "standard\nReview stages: correctness-review + security-review (the execution plan of {$run})\nRequired reviewers: security\nReview budget: default (3)\n",
             $this->query(),
         );
     }

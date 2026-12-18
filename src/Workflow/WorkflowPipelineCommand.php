@@ -507,6 +507,7 @@ final readonly class WorkflowPipelineCommand
             "handoffs" => $handoffs,
             "review_observations" => $observations,
             "commit_authority" => $commitAuthority->toArray($taskId, $plan->runId),
+        ] + self::openReviewStages($taskId, $projection) + [
             "next_action" => $nextAction,
             "next_action_kind" => $nextActionKind,
         ];
@@ -586,7 +587,8 @@ final readonly class WorkflowPipelineCommand
             ));
         }
 
-        $currentStageId = $projection->currentStageId;
+        // --stage names another stage of the open review round (#1868); the gateway refuses any other stage.
+        $currentStageId = OptionTokens::value($tokens, 'stage') ?? $projection->currentStageId;
         if ($currentStageId === null) {
             throw new RuntimeException("No current execution stage available.");
         }
@@ -634,8 +636,10 @@ final readonly class WorkflowPipelineCommand
         $nextAction = $bundle->kind === ExecutionStageKind::DETERMINISTIC
             ? ($publication !== null ? $this->publicationHostWork($taskId, $publication, $candidateWorkspace) : 'agent-loop pipeline run ' . $taskId . ($boundWorkspace === null ? ' --workspace "<workspace-with-candidate>"' : ''))
             : sprintf(
-                "agent-loop pipeline submit %s --outcome %s --summary \"<summary>\"%s%s%s",
+                "agent-loop pipeline submit %s%s --outcome %s --summary \"<summary>\"%s%s%s",
                 $taskId,
+                // Named whenever more than one review of the round is open, so each reviewer submits its own stage.
+                count($projection->openReviewStages) > 1 ? ' --stage ' . $bundle->stageId : '',
                 $outcomeArgument,
                 $bundle->contextIdRequired ? ' --context-id "<host-context-id>"' : '',
                 $bundle->mayMutate && $boundWorkspace === null ? ' --workspace "<workspace-with-edits>"' : '',
@@ -663,7 +667,7 @@ final readonly class WorkflowPipelineCommand
             "completion_marker" => $bundle->completionMarker,
             "prompt" => $bundle->prompt,
             "workspace_hint" => $workspaceHint,
-        ] + ($boundWorkspace === null ? [] : ["workspace" => $boundWorkspace]) + [
+        ] + self::openReviewStages($taskId, $projection) + ($boundWorkspace === null ? [] : ["workspace" => $boundWorkspace]) + [
             "next_action" => $nextAction,
             "next_action_kind" => $bundle->kind === ExecutionStageKind::DETERMINISTIC && $publication === null
                 ? ($boundWorkspace === null ? RunPolicyEvaluation::KIND_COMMAND_TEMPLATE : RunPolicyEvaluation::KIND_COMMAND)
@@ -824,7 +828,7 @@ final readonly class WorkflowPipelineCommand
             throw new RuntimeException("Pipeline is waiting for attention: " . $projection->attention->message);
         }
 
-        $currentStageId = $projection->currentStageId;
+        $currentStageId = OptionTokens::value($tokens, 'stage') ?? $projection->currentStageId;
         if ($currentStageId === null) {
             throw new RuntimeException("No current stage to submit.");
         }
@@ -930,8 +934,29 @@ final readonly class WorkflowPipelineCommand
 
     private const array SUBMIT_OPTIONS = [
         'outcome', 'summary', 'candidate', 'context-id', 'artifact', 'artifacts-file',
-        'exclude-artifact', 'observation', 'finding', 'auto-verify', 'workspace', 'format',
+        'exclude-artifact', 'observation', 'finding', 'auto-verify', 'workspace', 'format', 'stage',
     ];
+
+    /**
+     * The review-round stages that still take a result, for `pipeline status` and `pipeline stage` (#1868). Absent
+     * when no round is open; the guidance is given only when a host can start more than one review.
+     *
+     * @return array{}|array{open_review_stages: list<string>, review_round_guidance?: string}
+     */
+    private static function openReviewStages(string $taskId, ExecutionProjection $projection): array
+    {
+        $open = array_keys($projection->openReviewStages);
+        if ($open === []) {
+            return [];
+        }
+
+        return ['open_review_stages' => $open] + (count($open) < 2 ? [] : [
+            'review_round_guidance' => sprintf(
+                'These review stages form one review round and may be reviewed at the same time, each in its own fresh context: prepare each with agent-loop pipeline stage %s --stage <id> and submit it with --stage <id>. Rework starts only after every stage has a result.',
+                $taskId,
+            ),
+        ]);
+    }
 
     /**
      * A misspelled option (`--observations`) would otherwise be ignored and the
@@ -1657,9 +1682,9 @@ final readonly class WorkflowPipelineCommand
 Usage:
   agent-loop pipeline status <task-id> [--workspace <path>] [--format text|json]
   agent-loop pipeline status --all [--format text|json]
-  agent-loop pipeline stage <task-id> [--workspace <path>] [--format text|json]
+  agent-loop pipeline stage <task-id> [--stage <open-review-stage>] [--workspace <path>] [--format text|json]
   agent-loop pipeline run <task-id> [--profile surgical|standard|hardened] [--by <actor>] [--workspace <path>] [--auto-verify] [--local-verify] [--format text|json]
-  agent-loop pipeline submit <task-id> --outcome <completed|pass|changes_required|blocked|needs_clarification|failed> [--summary "<text>"] [--candidate <rev>] [--context-id <opaque-id>] [--artifact <path|deleted-file:path>] [--artifacts-file <path>] [--exclude-artifact <path>=<reason>] [--observation "<non-blocking review finding>" ...] [--finding '<json>' ...] [--auto-verify] [--workspace <path>] [--format text|json]
+  agent-loop pipeline submit <task-id> [--stage <open-review-stage>] --outcome <completed|pass|changes_required|blocked|needs_clarification|failed> [--summary "<text>"] [--candidate <rev>] [--context-id <opaque-id>] [--artifact <path|deleted-file:path>] [--artifacts-file <path>] [--exclude-artifact <path>=<reason>] [--observation "<non-blocking review finding>" ...] [--finding '<json>' ...] [--auto-verify] [--workspace <path>] [--format text|json]
   agent-loop pipeline recover <task-id> --candidate <content-addressed-revision> [--workspace <path>] [--format text|json]
   agent-loop pipeline remote-validation <task-id> --run <github-actions-run-url> [--by <named-human>] [--stage <verify|pre-review-validation>] [--workspace <path>] [--format text|json]
     --by is required unless the plan's base declares contract.validation.remote_acceptance (#1724).
