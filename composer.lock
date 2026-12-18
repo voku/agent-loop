@@ -6285,16 +6285,16 @@
         },
         {
             "name": "voku/itp-context",
-            "version": "0.4.1",
+            "version": "0.4.2",
             "source": {
                 "type": "git",
                 "url": "https://github.com/voku/itp-context.git",
-                "reference": "fff29fd7f639be8b53ac415046a0846d1de26b32"
+                "reference": "20d11368583c67b9842c09372e3df4d683aaaab4"
             },
             "dist": {
                 "type": "zip",
-                "url": "https://api.github.com/repos/voku/itp-context/zipball/fff29fd7f639be8b53ac415046a0846d1de26b32",
-                "reference": "fff29fd7f639be8b53ac415046a0846d1de26b32",
+                "url": "https://api.github.com/repos/voku/itp-context/zipball/20d11368583c67b9842c09372e3df4d683aaaab4",
+                "reference": "20d11368583c67b9842c09372e3df4d683aaaab4",
                 "shasum": ""
             },
             "require": {
@@ -6349,7 +6349,8 @@
                 "issues": "https://github.com/voku/itp-context/issues",
                 "source": "https://github.com/voku/itp-context"
             },
-            "time": "2026-11-27T13:36:40+00:00"
+            "time": "2026-12-18T11:10:10+00:00",
+            "published-time": "2026-12-18T11:15:29+00:00"
         },
         {
             "name": "voku/phpstan-agent-format",
