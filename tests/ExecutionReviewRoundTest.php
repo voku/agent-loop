@@ -165,8 +165,9 @@ final class ExecutionReviewRoundTest extends TestCase
         self::assertSame($status['review_round_guidance'], $other['review_round_guidance']);
 
         // Each review is told which other review reads the same candidate, and with which lens.
-        self::assertStringContainsString('Review round: blindspot-review reviews this same candidate separately (Reviewer: blindspot. ', (string) $current['prompt']);
-        self::assertStringContainsString('Review round: correctness-review reviews this same candidate separately (Reviewer: correctness. ', (string) $other['prompt']);
+        self::assertStringContainsString('Review round: blindspot-review reviews this same candidate separately, with the blindspot lens: ', (string) $current['prompt']);
+        self::assertStringContainsString('Review round: correctness-review reviews this same candidate separately, with the correctness lens: ', (string) $other['prompt']);
+        self::assertStringNotContainsString('Reviewer: correctness. ', (string) $other['prompt'], 'The Reviewer line stays the reader\'s own lens.');
         self::assertStringNotContainsString('Review round: blindspot-review', (string) $other['prompt']);
         self::assertStringContainsString('a blocking defect you come across outside your lens is still yours to report', (string) $other['prompt']);
 

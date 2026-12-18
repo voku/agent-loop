@@ -522,8 +522,8 @@ result in `open_review_stages` and, while more than one is open, add one
 `review_round_guidance` line. Neither key is present when no round is open. The
 text format prints the same as an `Open reviews:` and a `Review round:` line
 before `Next:`. The prompt of a round stage names each other review of the round
-with its lens (`Review round: <stage-id> reviews this same candidate separately
-(Reviewer: …)`) and asks the reviewer not to repeat that review's checks; a
+with its lens (`Review round: <stage-id> reviews this same candidate separately,
+with the <reviewer> lens: …`) and asks the reviewer not to repeat that review's checks; a
 blocking defect outside the own lens is still reported.
 
 ### What a review prompt carries

@@ -3182,9 +3182,10 @@ final readonly class ExecutionGateway
             if ($siblingRole === null) {
                 continue;
             }
-            $lens = ReviewerCatalog::promptLines($siblingRole)[0] ?? null;
+            // Not the "Reviewer: <id>." line: that one names the lens of the reviewer who reads the prompt.
+            $siblingId = ReviewerCatalog::idForRole($siblingRole);
             $lines[] = 'Review round: ' . $siblingStageId . ' reviews this same candidate separately'
-                . ($lens === null ? '.' : ' (' . $lens . ').');
+                . ($siblingId === null ? '.' : ', with the ' . $siblingId . ' lens: ' . ReviewerCatalog::focus($siblingId));
         }
 
         return $lines === [] ? [] : [

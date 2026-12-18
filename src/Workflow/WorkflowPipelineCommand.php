@@ -467,8 +467,14 @@ final readonly class WorkflowPipelineCommand
         } elseif ($currentStageKind === ExecutionStageKind::DETERMINISTIC->value) {
             // An isolated Run's deterministic stage runs in its bound worktree (#1724): nothing is left to fill in.
             $bound = (new ExecutionPlanStore($this->rootPath))->boundWorkspace($taskId);
-            $nextActionKind = $bound === null ? RunPolicyEvaluation::KIND_COMMAND_TEMPLATE : RunPolicyEvaluation::KIND_COMMAND;
-            $nextAction = "agent-loop pipeline run " . $taskId . ($bound === null ? ' --workspace "<workspace-with-candidate>"' : '');
+            // A workspace the caller named is the one to run in: the command is complete, as for an agent stage.
+            $named = $bound === null ? OptionTokens::value($tokens, 'workspace') : null;
+            $nextActionKind = $bound === null && $named === null ? RunPolicyEvaluation::KIND_COMMAND_TEMPLATE : RunPolicyEvaluation::KIND_COMMAND;
+            $nextAction = "agent-loop pipeline run " . $taskId . match (true) {
+                $bound !== null => '',
+                $named !== null => ' --workspace ' . escapeshellarg($named),
+                default => ' --workspace "<workspace-with-candidate>"',
+            };
         } else {
             $nextAction = $this->stageCommand($gateway, $taskId, OptionTokens::value($tokens, 'workspace'));
         }
