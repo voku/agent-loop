@@ -7,6 +7,7 @@ namespace voku\AgentLoop\Tests\Workflow\Explanation;
 use PHPUnit\Framework\TestCase;
 use RecursiveDirectoryIterator;
 use RecursiveIteratorIterator;
+use voku\AgentLoop\Presentation\Mermaid\MermaidSubsetValidator;
 use voku\AgentLoop\Presentation\Mermaid\NodeMermaidAsciiRenderer;
 use voku\AgentLoop\Workflow\Explanation\DecisionExplanation;
 use voku\AgentLoop\Workflow\Explanation\DecisionExplanationInvalid;
@@ -73,6 +74,28 @@ final class WorkflowExplainCommandTest extends TestCase
         self::assertSame('contract_approval', $template['decision']['type']);
         self::assertMatchesRegularExpression('/\Asha256:[0-9a-f]{64}\z/', $template['decision']['subject_digest']);
         self::assertSame('ask', $template['_policy']['human_explanations']);
+    }
+
+    public function testContractApprovalTemplateDrawsBeforeAndAfterInTheCardLanguage(): void
+    {
+        file_put_contents($this->root . '/.agent-loop/init.json', json_encode([
+            'prompting' => ['language' => 'de-DE'],
+        ], JSON_THROW_ON_ERROR));
+
+        [$exit, $out] = $this->explain(['EXPLAIN-1', '--template']);
+        $template = json_decode($out, true);
+
+        self::assertSame(0, $exit, $out);
+        self::assertIsArray($template);
+        self::assertStringContainsString('Keep the before/after diagram', $template['_guide']);
+        $diagrams = array_values(array_filter($template['blocks'], static fn (array $block): bool => $block['kind'] === 'diagram'));
+        self::assertCount(1, $diagrams);
+        self::assertSame('Vorher und nachher', $diagrams[0]['title']);
+        self::assertSame(
+            "flowchart LR\n  subgraph before [Vorher]\n    b1[...] -->|...| b2[...]\n  end\n  subgraph after [Nachher]\n    a1[...] -->|...| a2[...]\n  end",
+            $diagrams[0]['mermaid'],
+        );
+        self::assertTrue((new MermaidSubsetValidator())->validate($diagrams[0]['mermaid'])->isValid(), 'The skeleton is in the drawn subset.');
     }
 
     public function testConfiguredHumanExplanationsPolicyIsProjectedIntoTemplate(): void

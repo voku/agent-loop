@@ -7,6 +7,7 @@ namespace voku\AgentLoop\Workflow\Explanation;
 use RuntimeException;
 use Throwable;
 use voku\AgentLoop\Init\InitConfigLoader;
+use voku\AgentLoop\Presentation\MessageCatalog;
 use voku\AgentLoop\Presentation\Mermaid\NodeMermaidAsciiRenderer;
 use voku\AgentLoop\Presentation\TerminalText;
 use voku\AgentLoop\ProjectLayout;
@@ -93,15 +94,30 @@ final readonly class WorkflowExplainCommand
         $view = DecisionBinding::resolve(null, $pending);
         $card = $view->cardView();
         $policy = (new InitConfigLoader($this->rootPath))->load((new ProjectLayout($this->rootPath))->configPath());
+        $language = $card?->optional('language') ?? 'en';
+        $approval = $view->pendingView()?->text('type') === 'contract_approval';
+        $diagram = ['kind' => 'diagram', 'title' => '', 'mermaid' => "flowchart LR\n  a[Before] --> b[After]", 'evidence' => []];
+        if ($approval) {
+            $catalog = MessageCatalog::forLanguage($language);
+            $diagram = [
+                'kind' => 'diagram',
+                'title' => $catalog->text('Before and after this change'),
+                'mermaid' => "flowchart LR\n"
+                    . '  subgraph before [' . $catalog->text('Before') . "]\n    b1[...] -->|...| b2[...]\n  end\n"
+                    . '  subgraph after [' . $catalog->text('After') . "]\n    a1[...] -->|...| a2[...]\n  end",
+                'evidence' => [],
+            ];
+        }
 
         return [
             '_guide' => 'Fill in title, summary and blocks, delete what you do not need, then run: agent-loop workflow explain ' . $taskId . ' --from <file> '
                 . '(add --save so a host such as agent-ui can show it next to the decision). '
                 . 'Keep verified facts, assumptions and unknowns apart; every fact needs evidence a developer can check. '
-                . 'A preference is optional advisory text: add one only when the evidence supports it. See docs/workflow/decision-explanations.md.',
+                . 'A preference is optional advisory text: add one only when the evidence supports it. See docs/workflow/decision-explanations.md.'
+                . ($approval ? ' Keep the before/after diagram: draw the code or behavior today and after this Contract, with short labels and a label on every arrow.' : ''),
             '_policy' => [
                 'human_explanations' => $policy['interaction']['human_explanations'],
-                'meaning' => 'ask: offer an explanation and write it only when the developer wants one; always: write one for each decision; never: do not write one unless asked.',
+                'meaning' => 'ask: write one with a before/after diagram for a Contract approval, offer one for other decisions and write it only when the developer wants one; always: write one for each decision; never: do not write one unless asked.',
             ],
             '_pending' => $pending === null ? null : [
                 'type' => $view->pendingView()?->text('type'),
@@ -109,7 +125,7 @@ final readonly class WorkflowExplainCommand
                 'title' => $card?->optional('title'),
             ],
             'schema' => DecisionExplanation::SCHEMA,
-            'language' => $card?->optional('language') ?? 'en',
+            'language' => $language,
             'title' => '',
             'summary' => null,
             'decision' => $pending === null ? null : [
@@ -120,7 +136,7 @@ final readonly class WorkflowExplainCommand
             'blocks' => [
                 ['kind' => 'facts', 'items' => [['statement' => '', 'basis' => 'code', 'evidence' => ['path/to/file.php:42']]]],
                 ['kind' => 'unknowns', 'items' => [['statement' => '', 'blocking' => false]]],
-                ['kind' => 'diagram', 'title' => '', 'mermaid' => "flowchart LR\n  a[Before] --> b[After]", 'evidence' => []],
+                $diagram,
                 ['kind' => 'alternatives', 'items' => [
                     ['id' => 'option-a', 'label' => '', 'summary' => '', 'consequences' => [], 'evidence' => []],
                     ['id' => 'option-b', 'label' => '', 'summary' => '', 'consequences' => [], 'evidence' => []],
