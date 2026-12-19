@@ -412,6 +412,36 @@ final class WorkflowPipelineCommandTest extends TestCase
         self::assertSame("build", json_decode($result["stdout"], true, 512, JSON_THROW_ON_ERROR)["current_stage"]);
     }
 
+    public function testReviewStageAlsoNamesHowAnOutcomeThatIsNoVerdictIsRecorded(): void
+    {
+        $stage = $this->reviewStageAfterDeletingFooAndAddingNew("PIPE-NON-VERDICT");
+
+        // #1958: the verdict template stays as it is; the other outcomes the review accepts get their own command,
+        // with the same arguments and no artifact citation, finding or observation.
+        self::assertSame(["changes_required", "pass", "blocked", "needs_clarification", "failed"], $stage["accepted_outcomes"]);
+        self::assertSame(["blocked", "needs_clarification", "failed"], $stage["non_verdict_submission"]["outcomes"]);
+        self::assertSame(
+            'agent-loop pipeline submit PIPE-NON-VERDICT --outcome "<blocked|needs_clarification|failed>" --summary "<summary>" --context-id "<host-context-id>"',
+            $stage["non_verdict_submission"]["next_action"],
+        );
+        self::assertSame(
+            "A review that ends with blocked, needs_clarification or failed records that outcome with this command instead of the Next command:"
+            . " the summary states the question or what stopped the review; no --artifact is needed, and --finding and --observation are not taken.",
+            $stage["non_verdict_submission"]["guidance"],
+        );
+
+        $text = $this->captureRun(new WorkflowPipelineCommand($this->root), ["stage", "PIPE-NON-VERDICT"])["stdout"];
+        self::assertStringContainsString(
+            "\nOther outcomes: " . $stage["non_verdict_submission"]["guidance"] . "\nOther outcomes command: " . $stage["non_verdict_submission"]["next_action"] . "\n",
+            $text,
+        );
+
+        // A build stage records its outcomes with its Next command and gets no second one.
+        $this->prepareSurgicalRun("PIPE-NON-VERDICT-BUILD");
+        $build = json_decode($this->captureRun(new WorkflowPipelineCommand($this->root), ["stage", "PIPE-NON-VERDICT-BUILD", "--format=json"])["stdout"], true, 512, JSON_THROW_ON_ERROR);
+        self::assertArrayNotHasKey("non_verdict_submission", $build);
+    }
+
     public function testDeletionOnlyReviewTemplateAlsoAsksForAnExistingCandidateFile(): void
     {
         $this->prepareSurgicalRun("PIPE-TEMPLATE-5", validation: ["true"], files: ["src"]);
