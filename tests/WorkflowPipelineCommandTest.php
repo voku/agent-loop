@@ -383,6 +383,27 @@ final class WorkflowPipelineCommandTest extends TestCase
         self::assertStringContainsString("On pipeline submit each entry is one --artifact <path>", $stage["prompt"]);
     }
 
+    public function testSurgicalReviewerUsesTheReviewerBriefing(): void
+    {
+        $task = "PIPE-RECALL";
+        $this->reviewStageAfterDeletingFooAndAddingNew($task);
+        $directory = $this->root . '/.agent-loop/recall/' . $task;
+        if (!is_dir($directory)) {
+            mkdir($directory, 0775, true);
+        }
+        file_put_contents($directory . '/system.md', 'BUILDER BRIEFING');
+        file_put_contents($directory . '/system.reviewer.md', 'REVIEWER BRIEFING');
+        file_put_contents($directory . '/meta.json', json_encode([
+            'task_id' => $task,
+            'output_hashes' => ['system.reviewer.md' => hash('sha256', 'REVIEWER BRIEFING')],
+        ], JSON_THROW_ON_ERROR));
+        $result = $this->captureRun(new WorkflowPipelineCommand($this->root), ['stage', $task, '--format=json']);
+        self::assertSame(0, $result['exit'], $result['stdout']);
+        $stage = json_decode($result['stdout'], true, 512, JSON_THROW_ON_ERROR);
+        self::assertStringContainsString('REVIEWER BRIEFING', $stage['prompt']);
+        self::assertStringNotContainsString('BUILDER BRIEFING', $stage['prompt']);
+    }
+
     public function testReviewPassBuiltFromTheStageTemplatePassesTheEvidenceCheck(): void
     {
         $stage = $this->reviewStageAfterDeletingFooAndAddingNew("PIPE-TEMPLATE-2");

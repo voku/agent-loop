@@ -2586,7 +2586,7 @@ final readonly class ExecutionGateway
         $taskDirectory = (new ProjectLayout($this->rootPath))->recallTaskDirectory($taskId);
         $path = (new CompiledRecallOutputPaths($taskDirectory))->briefing();
         $reviewer = null;
-        if ($stage->roleId !== null && ReviewerCatalog::idForRole($stage->roleId) !== null) {
+        if ($stage->roleId === 'reviewer' || ($stage->roleId !== null && ReviewerCatalog::idForRole($stage->roleId) !== null)) {
             $reviewerPath = (new CompiledRecallOutputPaths($taskDirectory))->reviewerBriefing();
             if (is_link($reviewerPath)) {
                 throw new RuntimeException('Governed reviewer Recall source is a symbolic link: ' . $reviewerPath);
