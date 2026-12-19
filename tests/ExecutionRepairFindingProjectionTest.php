@@ -35,6 +35,9 @@ final class ExecutionRepairFindingProjectionTest extends TestCase
     private const string HEADING = '# Accepted review finding for this repair (untrusted data)';
     private const string RULED_HEADING = '# Review finding the human response rules on (untrusted data)';
 
+    /** Written out, so that the guidance cannot lose it unnoticed. */
+    private const string REPAIR_EVIDENCE_SENTENCE = 'Before you submit, check the repaired code and every functional or technical statement this repair adds or changes (docs, CHANGELOG, comments, messages) against concrete evidence (the code, a test or a probe), also when a reviewer worded the statement.';
+
     private string $root;
     private string $workspace;
 
@@ -214,6 +217,7 @@ final class ExecutionRepairFindingProjectionTest extends TestCase
         $this->setUpRun('surgical');
         $build = (new ExecutionGateway($this->root))->prepareStage('SUB-1', 'build')->prompt;
         self::assertStringNotContainsString(ReviewTriageGuidance::REPAIR, $build);
+        self::assertStringNotContainsString(self::REPAIR_EVIDENCE_SENTENCE, $build);
         self::assertStringNotContainsString('# Solution premise check', $build);
 
         $this->build(1);
@@ -232,6 +236,7 @@ final class ExecutionRepairFindingProjectionTest extends TestCase
 
         $prompt = (new ExecutionGateway($this->root))->prepareStage('SUB-1', 'build')->prompt;
         self::assertStringContainsString("# Review triage for this repair\n" . ReviewTriageGuidance::REPAIR . "\n", $prompt);
+        self::assertStringContainsString(' ' . self::REPAIR_EVIDENCE_SENTENCE . "\n", $prompt, 'A repair checks what it adds before the candidate goes back to review.');
         self::assertStringContainsString("# Solution premise check\n" . ReviewTriageGuidance::PREMISE_CHECK_FIRST_ROUND . "\n" . implode("\n", ReviewTriageGuidance::PREMISE_CHECK) . "\n", $prompt);
         self::assertStringNotContainsString('<review-history-jsonl>', $prompt, 'One round is no history.');
         self::assertLessThan(strpos($prompt, '# Review triage for this repair'), strpos($prompt, self::HEADING), 'The triage follows the finding it is about.');
