@@ -143,8 +143,15 @@ final class WorkflowPipelineCommandTest extends TestCase
         self::assertStringContainsString('optional except for an intentional revert to the base', $build["prompt"]);
         self::assertStringContainsString('checked against the workspace', $build["prompt"]);
 
+        // A build stage records no observations or findings; the text prints the line directly before Next.
+        $recording = "the stage's agent ends with the completion marker line of the prompt; record that result with the Next command"
+            . ' (outcome as --outcome, summary as --summary, each artifact_references entry as one --artifact; validation_references is not passed).';
+        self::assertSame($recording, $build["result_recording"]);
+        self::assertSame($recording, $investigate["result_recording"]);
+
         $text = $this->captureRun($command, ["stage", "PIPE-WORKSPACE"]);
         self::assertSame(0, $text["exit"]);
+        self::assertStringEndsWith("\n\nResult: " . $recording . "\nNext: " . $build["next_action"] . "\n", $text["stdout"]);
         self::assertStringContainsString('--workspace "<workspace-with-edits>"', $text["stdout"]);
         self::assertStringContainsString('--candidate <identity>', $text["stdout"]);
     }
@@ -180,10 +187,31 @@ final class WorkflowPipelineCommandTest extends TestCase
         $named = json_decode($this->captureRun($command, ["status", $taskId, "--workspace", $this->root, "--format=json"])["stdout"], true, 512, JSON_THROW_ON_ERROR);
         self::assertSame('command', $named['next_action_kind']);
         self::assertSame('agent-loop pipeline run ' . $taskId . ' --workspace ' . escapeshellarg($this->root), $named['next_action']);
+
+        // stage names the complete command for a named workspace too (#1868), and a deterministic stage has no
+        // result to record.
+        $namedStage = json_decode($this->captureRun($command, ["stage", $taskId, "--workspace", $this->root, "--format=json"])["stdout"], true, 512, JSON_THROW_ON_ERROR);
+        self::assertSame(['command', $named['next_action']], [$namedStage['next_action_kind'], $namedStage['next_action']]);
+        self::assertArrayNotHasKey('result_recording', $briefing);
+        self::assertArrayNotHasKey('result_recording', $namedStage);
+        $text = $this->captureRun($command, ["stage", $taskId, "--workspace", $this->root])["stdout"];
+        self::assertStringEndsWith("\n\nNext: " . $named['next_action'] . "\n", $text);
+        self::assertStringNotContainsString("Result:", $text);
+
+        // A Run bound to its own worktree needs no workspace, named or not.
+        $this->persistDeterministicMutatingVerifyStage($taskId, $this->root);
+        foreach ([[], ["--workspace", $this->root]] as $workspace) {
+            $bound = json_decode($this->captureRun($command, ["stage", $taskId, ...$workspace, "--format=json"])["stdout"], true, 512, JSON_THROW_ON_ERROR);
+            self::assertSame(['command', 'agent-loop pipeline run ' . $taskId], [$bound['next_action_kind'], $bound['next_action']]);
+        }
     }
 
-    /** Persist a valid plan and its bound state with a deterministic stage marked mutating. */
-    private function persistDeterministicMutatingVerifyStage(string $taskId): void
+    /**
+     * Persist a valid plan and its bound state with a deterministic stage marked mutating.
+     *
+     * @param string|null $workspace the worktree the Run is bound to, if any
+     */
+    private function persistDeterministicMutatingVerifyStage(string $taskId, ?string $workspace = null): void
     {
         $planStore = new ExecutionPlanStore($this->root);
         $original = $planStore->load($taskId);
@@ -203,6 +231,7 @@ final class WorkflowPipelineCommandTest extends TestCase
             $original->roles,
             $stages,
             $original->preparedAt,
+            workspace: $workspace === null ? null : ExecutionPlan::workspace(['path' => $workspace, 'prepare' => []]),
         );
         self::assertNotFalse(file_put_contents($planStore->path($taskId), json_encode($plan->toArray(), JSON_THROW_ON_ERROR)));
 
@@ -341,6 +370,15 @@ final class WorkflowPipelineCommandTest extends TestCase
             $stage["next_action"],
         );
         self::assertSame("host_work", $stage["next_action_kind"]);
+        // How the marker's result becomes the Next command (#1868); a review stage also records observations and findings.
+        self::assertSame(
+            "the stage's agent ends with the completion marker line of the prompt; record that result with the Next command"
+            . ' (outcome as --outcome, summary as --summary, each artifact_references entry as one --artifact,'
+            . ' each observations entry as one --observation, each findings entry as one --finding; validation_references is not passed).',
+            $stage["result_recording"],
+        );
+        $text = $this->captureRun(new WorkflowPipelineCommand($this->root), ["stage", "PIPE-TEMPLATE-1"]);
+        self::assertStringEndsWith("\n\nResult: " . $stage["result_recording"] . "\nNext: " . $stage["next_action"] . "\n", $text["stdout"]);
         self::assertStringContainsString("artifact_references must hold at least one file that exists in the current candidate", $stage["prompt"]);
         self::assertStringContainsString("On pipeline submit each entry is one --artifact <path>", $stage["prompt"]);
     }

@@ -171,13 +171,14 @@ final class ExecutionReviewRoundTest extends TestCase
         self::assertStringNotContainsString('Review round: blindspot-review', (string) $other['prompt']);
         self::assertStringContainsString('a blocking defect you come across outside your lens is still yours to report', (string) $other['prompt']);
 
-        // The text format names the open reviews and the guidance too, before its Next line.
+        // The text format names the open reviews and the guidance too, before its Next line; stage also says how
+        // the review's result is recorded.
         foreach ([['status', 'SUB-1'], ['stage', 'SUB-1', '--stage', 'blindspot-review', '--workspace', $this->workspace]] as $arguments) {
             ob_start();
             (new WorkflowPipelineCommand($this->root))->run($arguments);
             $text = (string) ob_get_clean();
             self::assertMatchesRegularExpression(
-                '/\nOpen reviews: correctness-review, blindspot-review\nReview round: These review stages form one review round and may be reviewed at the same time.*\n(\n)?Next: /',
+                '/\nOpen reviews: correctness-review, blindspot-review\nReview round: These review stages form one review round and may be reviewed at the same time.*\n(\n' . ($arguments[0] === 'stage' ? 'Result: [^\n]+\n' : '') . ')?Next: /',
                 $text,
             );
         }
@@ -293,11 +294,13 @@ final class ExecutionReviewRoundTest extends TestCase
         self::assertSame(AttentionKind::REVIEW_CHANGES_REQUIRED, $attention->kind);
         self::assertSame('blindspot-review', $attention->stageId);
         self::assertSame('blindspot-review', $this->projection()->currentStageId);
-        // The decision names every finding of the round by its stage, not the last one alone.
+        // The decision names every finding of the round by its stage, not the last one alone: one line each, the
+        // form the decision brief reads to start every finding on a row of its own.
         self::assertSame(
-            'Review requested changes in 3 rounds; a human decides how to continue. correctness-review: ' . self::CORRECTNESS . ' blindspot-review: ' . self::BLINDSPOT,
+            "Review requested changes in 3 rounds; a human decides how to continue.\ncorrectness-review: " . self::CORRECTNESS . "\nblindspot-review: " . self::BLINDSPOT,
             $attention->message,
         );
+        self::assertSame(['correctness-review: ' . self::CORRECTNESS, 'blindspot-review: ' . self::BLINDSPOT], ExecutionStateStore::roundFindings($attention->message));
         self::assertSame(ExecutionStateStore::MAX_REVIEW_ROUNDS, $this->plan()->changesRequiredRounds($this->results()));
         self::assertSame([], $this->projection()->openReviewStages);
 

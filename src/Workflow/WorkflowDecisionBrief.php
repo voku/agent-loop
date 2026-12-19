@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace voku\AgentLoop\Workflow;
 
+use voku\AgentLoop\Execution\ExecutionStateStore;
 use voku\AgentLoop\Init\InitConfigLoader;
 use voku\AgentLoop\Init\InitReviewPolicySettings;
 use voku\AgentLoop\Presentation\MessageCatalog;
@@ -362,15 +363,16 @@ final readonly class WorkflowDecisionBrief
 
     /**
      * The message of an agent stage, quoted and cut: model-written text that agent-loop did not check. A
-     * clarification is the question the human answers, so it is quoted whole. A deterministic stage's message is
-     * not quoted; its failing checks are the card's own lines.
+     * clarification is the question the human answers, so it is quoted whole. The findings of a review round are
+     * quoted one by one. A deterministic stage's message is not quoted; its failing checks are the card's own lines.
      *
      * @param list<array{kind: string, label: string|null, values: list<string>, literal: bool, rows: list<string>}> $section
      * @param array<string, mixed> $subject
      */
     private function stageMessage(array &$section, array $subject): void
     {
-        $message = is_string($subject['message'] ?? null) ? self::clean($subject['message']) : '';
+        $stored = is_string($subject['message'] ?? null) ? $subject['message'] : '';
+        $message = self::clean($stored);
         if ($message === '' || ($subject['message_source'] ?? null) !== 'untrusted_stage_output') {
             return;
         }
@@ -378,9 +380,19 @@ final readonly class WorkflowDecisionBrief
         // The closing quote is no character of the message.
         $more = fn (int $hidden): string => '" ' . sprintf($this->t('… (+%d characters)'), $hidden - 1);
         $limit = ($subject['attention_kind'] ?? null) === 'clarification_required' ? null : self::STAGE_MESSAGE_ROWS;
-        // No span of model-written text is kept whole: a word wider than a row is split, so the cut holds.
-        $rows = WorkflowTextRows::wrap('  "' . $message . '"', true, $limit, $more);
-        $this->add($section, 'field', $label, [self::joined($rows)], false, [$label . ':', ...$rows]);
+        // After a review round with several findings the budget decision is about each of them (#1868): the opening
+        // sentence and every finding start on a row of their own and are cut separately, so a long finding hides none.
+        $findings = ($subject['attention_kind'] ?? null) === 'review_changes_required' ? ExecutionStateStore::roundFindings($stored) : [];
+        $parts = $findings === [] ? [$message] : array_map(self::clean(...), [explode("\n", $stored, 2)[0], ...$findings]);
+        $values = [];
+        $rows = [];
+        foreach ($parts as $part) {
+            // No span of model-written text is kept whole: a word wider than a row is split, so the cut holds.
+            $partRows = WorkflowTextRows::wrap('  "' . $part . '"', true, $limit, $more);
+            $values[] = self::joined($partRows);
+            $rows = [...$rows, ...$partRows];
+        }
+        $this->add($section, 'field', $label, $values, false, [$label . ':', ...$rows]);
     }
 
     /**

@@ -97,6 +97,14 @@ compiled Recall artifacts and source context. The installed `code-review-*`
 engineering lens still owns the concrete technical review; Recall supplies the
 evidence boundary and `agent-loop` owns workflow progression.
 
+A reviewer inside a pipeline review stage does not run `review code`. The stage
+prompt from `agent-loop pipeline stage` is that review's basis: it carries the
+Contract, the candidate identity with its diff command, the validation that
+passed and the Recall briefing. The `agent-loop-code-review` skill and the
+`agent-loop-code-reviewer` definition state the first-draft falsification
+stance for that case themselves. Every other review of a governed task still
+starts with `review code <task-id>`.
+
 When the review method itself must be compiled from project evidence, select
 Recall's bundled L2 `adversarial-review` recipe during PLAN using the installed
 manifest:
