@@ -7,16 +7,23 @@ namespace voku\AgentLoop\Tests;
 use PHPUnit\Framework\TestCase;
 use RecursiveDirectoryIterator;
 use RecursiveIteratorIterator;
+use voku\AgentLoop\Init\AgentAssetSourcePaths;
+use voku\AgentLoop\Init\InitAgent;
 use voku\AgentLoop\Init\InitDoctorCommand;
 use voku\AgentLoop\Init\InitInstallAssetsCommand;
 use voku\AgentLoop\Init\InitStatusCommand;
+use voku\AgentLoop\Init\InitSyncManifest;
 use voku\AgentLoop\Init\InitSyncSubagentsCommand;
+use voku\AgentLoop\Init\ManagedAssetTargetCatalog;
+use voku\AgentLoop\Init\RepositorySetupService;
 use voku\AgentLoop\Tests\Support\InstalledProjectionFixture;
 
 /** @internal */
 final class InitStatusInstalledProjectionTest extends TestCase
 {
     private string $root;
+
+    private const string NAME_CONFLICT = 'Multiple subagent sources own the same entry: agent-loop-code-reviewer';
 
     /** @var array<string, string|false> */
     private array $envBackup = [];
@@ -151,6 +158,84 @@ final class InitStatusInstalledProjectionTest extends TestCase
         self::assertSame(self::otherLines($withoutTheFile), self::otherLines($doctor), 'Every other line is the one a run without the file reports.');
     }
 
+    public function testStatusReportsANameTwoSubagentSourcesOwnOnTheSubagentTargetsOnly(): void
+    {
+        $selected = $this->fooInstalledAndAnotherSubagentRootSelected();
+        $withoutTheFile = $this->statusOutput([$selected]);
+        $this->selectedRootRepeatsAPackagedSubagentName();
+
+        $status = $this->statusOutput([$selected]);
+
+        // #1868: resolving the subagent sources raised here and ended the report under `Target manifests`.
+        self::assertSame([
+            '[OK] claude subagents: manifest found (1 managed entrie(s))',
+            '[INFO] claude subagents: stale entries not checked (source invalid)',
+            '[WARN] claude subagents: ' . self::NAME_CONFLICT,
+        ], self::linesContaining($status, ' claude subagents: '));
+        foreach ($this->subagentManifestPathsOfHostsWithoutOne() as $host => $manifestPath) {
+            self::assertSame(
+                ['[INFO] ' . $host . ' subagents: no manifest at ' . $manifestPath . '; source invalid: ' . self::NAME_CONFLICT],
+                self::linesContaining($status, ' ' . $host . ' subagents: '),
+            );
+        }
+        self::assertStringContainsString('[OK] claude skills: current: ', $status);
+        self::assertSame(
+            self::otherLines($withoutTheFile, '\w+ subagents'),
+            self::otherLines($status, '\w+ subagents'),
+            'Every line outside the subagent targets is the one a run without the file reports.',
+        );
+    }
+
+    public function testDoctorReportsANameTwoSubagentSourcesOwnOnTheSubagentTargetsOnly(): void
+    {
+        $selected = $this->fooInstalledAndAnotherSubagentRootSelected();
+        $withoutTheFile = $this->doctorOutput([$selected]);
+        $this->selectedRootRepeatsAPackagedSubagentName();
+
+        $doctor = $this->doctorOutput([$selected]);
+
+        // #1868: resolving the subagent sources raised here, so the doctor printed only its heading.
+        self::assertSame(
+            ['[WARN] Managed assets [claude subagents]: ' . self::NAME_CONFLICT],
+            self::linesContaining($doctor, ' Managed assets [claude subagents]: '),
+        );
+        foreach ($this->subagentManifestPathsOfHostsWithoutOne() as $host => $manifestPath) {
+            self::assertSame(
+                ['[INFO] Managed assets [' . $host . ' subagents]: no manifest at ' . $manifestPath . '; source invalid: ' . self::NAME_CONFLICT],
+                self::linesContaining($doctor, ' Managed assets [' . $host . ' subagents]: '),
+            );
+        }
+        self::assertSame(1, preg_match('/^\[OK\] Managed assets \[claude skills\]: current=\d+$/m', $doctor));
+        self::assertSame(
+            self::otherLines($withoutTheFile, '\w+ subagents'),
+            self::otherLines($doctor, '\w+ subagents'),
+            'Every line outside the subagent targets is the one a run without the file reports.',
+        );
+    }
+
+    public function testSetupPlansAndTheDriftTheyReadStillRefuseANameTwoSubagentSourcesOwn(): void
+    {
+        $this->fooInstalledAndAnotherSubagentRootSelected();
+        $this->selectedRootRepeatsAPackagedSubagentName();
+        $paths = AgentAssetSourcePaths::fromSources($this->root, [], ['subagents-root' => 'selected-subagents']);
+        $setup = new RepositorySetupService($this->root);
+
+        // Only the two reports turn the conflict into a line. What an install or a removal is planned from, and what
+        // the setup state token is derived from, keeps failing closed.
+        foreach ([
+            'install plan' => static fn (): mixed => $setup->planInstall('claude', false, $paths),
+            'uninstall plan' => static fn (): mixed => $setup->planUninstall('claude', false, $paths),
+            'managed asset drift' => static fn (): mixed => $setup->managedAssetDrift($paths),
+        ] as $name => $read) {
+            try {
+                $read();
+                self::fail('The ' . $name . ' did not refuse the name conflict.');
+            } catch (\InvalidArgumentException $exception) {
+                self::assertSame(self::NAME_CONFLICT, $exception->getMessage(), $name);
+            }
+        }
+    }
+
     private function install(): void
     {
         ob_start();
@@ -179,6 +264,34 @@ final class InitStatusInstalledProjectionTest extends TestCase
         self::assertSame(0, $exit, $output);
 
         return '--subagents-root=selected-subagents';
+    }
+
+    /** Puts a file named like a subagent the package ships into the second root, so two sources own that name. */
+    private function selectedRootRepeatsAPackagedSubagentName(): void
+    {
+        file_put_contents(
+            $this->root . '/selected-subagents/agent-loop-code-reviewer.md',
+            "---\nname: agent-loop-code-reviewer\ndescription: Project copy.\n---\n\nAgent body.\n",
+        );
+    }
+
+    /**
+     * The subagent manifest path of every host nothing was installed for.
+     *
+     * @return array<string, string> host => absolute manifest path
+     */
+    private function subagentManifestPathsOfHostsWithoutOne(): array
+    {
+        $catalog = new ManagedAssetTargetCatalog($this->root);
+        $paths = [];
+        foreach (InitAgent::canonicalNames() as $host) {
+            if ($host !== 'claude') {
+                $paths[$host] = rtrim($catalog->subagentsTargetRoot($host), '/') . '/' . InitSyncManifest::fileName();
+            }
+        }
+        self::assertCount(6, $paths);
+
+        return $paths;
     }
 
     /** @param list<string> $tokens */
@@ -212,16 +325,23 @@ final class InitStatusInstalledProjectionTest extends TestCase
     }
 
     /**
-     * The output without the lines of the Claude subagents target and of the subagent source that feeds it.
+     * The output without the lines of the Claude subagents target (or of the targets $targets matches) and of the
+     * subagent source that feeds it.
      *
      * @return list<string>
      */
-    private static function otherLines(string $output): array
+    private static function otherLines(string $output, string $targets = 'claude subagents'): array
     {
         return array_values(array_filter(
             explode("\n", $output),
-            static fn (string $line): bool => preg_match('/claude subagents\b|subagents-root: |^\[\w+\] Subagents: /', $line) !== 1,
+            static fn (string $line): bool => preg_match('/' . $targets . '\b|subagents-root: |^\[\w+\] Subagents: /', $line) !== 1,
         ));
+    }
+
+    /** @return list<string> */
+    private static function linesContaining(string $output, string $needle): array
+    {
+        return array_values(array_filter(explode("\n", $output), static fn (string $line): bool => str_contains($line, $needle)));
     }
 
     /** The one output line that starts with $prefix. */

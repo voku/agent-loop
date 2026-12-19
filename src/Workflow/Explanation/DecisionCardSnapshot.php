@@ -46,7 +46,7 @@ final class DecisionCardSnapshot
         if ($pending['type'] === 'contract_approval' && is_int($previous)) {
             // A revision after the first (#1868): why it is asked again, the complete current Contract, and only then
             // what differs from the earlier revision. A difference the card marks as restated stands whole above it
-            // and is cut to one row.
+            // and is cut to one row; an added scope path is not among them.
             foreach (is_array($whyNow['restated'] ?? null) ? $whyNow['restated'] : [] as $index) {
                 if (is_int($index) && isset($changes[$index])) {
                     $changes[$index] = WorkflowTextRows::oneRow(WorkflowTextRows::clean($changes[$index]), WorkflowDecisionCardFactory::ADDED);

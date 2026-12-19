@@ -582,9 +582,9 @@ final readonly class WorkflowHumanDecisionTextRenderer
     }
 
     /**
-     * What differs from the earlier revision, last on the card. An added scope path, validation command, non-goal or
-     * acceptance criterion is cut to one row, because the card states it whole above as part of the current Contract;
-     * a removed entry and the previous goal are no part of it and stay whole (#1868).
+     * What differs from the earlier revision, last on the card. An added validation command, non-goal or acceptance
+     * criterion is cut to one row, because the card states it whole above as part of the current Contract; a removed
+     * entry and the previous goal are no part of it and stay whole, and so does an added scope path (#1868).
      *
      * @param list<string> $lines
      */

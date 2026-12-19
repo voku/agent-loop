@@ -88,7 +88,7 @@ final readonly class InitStatusCommand
         echo "Target manifests:\n";
         // The digests the install plan compares with, so an entry install-assets would replace is not listed as current.
         $projectedDigests = (new RepositorySetupService($this->rootPath))->projectedDigests($paths);
-        foreach ((new ManagedAssetTargetCatalog($this->rootPath))->targets($paths) as $target) {
+        foreach ((new ManagedAssetTargetCatalog($this->rootPath))->reportTargets($paths) as $target) {
             [$manifestLine, $staleLine, $targetDriftLines] = $this->reportManifestTarget($target, $projectedDigests);
             echo $manifestLine . "\n";
             if ($staleLine !== null) {
@@ -244,8 +244,12 @@ final readonly class InitStatusCommand
         $desiredEntries = $target->desiredEntries();
 
         if (!$target->hasManifest()) {
+            // A subagent target names the error that keeps its sources from resolving although nothing is installed
+            // for its host; a hook target keeps its line.
+            $sourceError = $target->kind === ManagedAssetKind::SUBAGENTS ? $target->expectation->failure : null;
+
             return [
-                '[INFO] ' . $label . ': no manifest at ' . $target->manifestPath(),
+                '[INFO] ' . $label . ': no manifest at ' . $target->manifestPath() . ($sourceError === null ? '' : '; source invalid: ' . $sourceError),
                 null,
                 $this->unmanagedTargetLines($label, $targetRoot, $desiredEntries),
             ];

@@ -374,9 +374,9 @@ final readonly class WorkflowDecisionBrief
     /**
      * What differs from the revision a Contract approval compares with, as one entry whose label names that revision
      * (#1868): the human reads the complete current Contract first and needs no earlier revision to follow it. A
-     * difference the card marks as restated (an added path, non-goal, criterion or validation command) stands whole
-     * in the Contract above and is cut to one row; a removed entry and the replaced goal stand nowhere else and stay
-     * whole. A first revision has no differences and prints nothing.
+     * difference the card marks as restated (an added non-goal, criterion or validation command) stands whole in the
+     * Contract above and is cut to one row; a removed entry and the replaced goal stand nowhere else and stay whole,
+     * and so does an added scope path. A first revision has no differences and prints nothing.
      *
      * @param list<array{kind: string, label: string|null, values: list<string>, literal: bool, rows: list<string>}> $section
      */

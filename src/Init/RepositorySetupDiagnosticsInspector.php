@@ -564,7 +564,7 @@ final readonly class RepositorySetupDiagnosticsInspector
         $projectedDigests = (new RepositorySetupService($this->rootPath))->projectedDigests($paths);
 
         $diagnostics = [];
-        foreach ($catalog->targets($paths) as $target) {
+        foreach ($catalog->reportTargets($paths) as $target) {
             $projection = $projector->projectTarget($target, $projectedDigests);
             $diagnostics[] = $this->driftDiagnostic($projection);
         }
@@ -583,10 +583,14 @@ final readonly class RepositorySetupDiagnosticsInspector
         ];
 
         if ($projection->manifestState === ManagedAssetDriftProjection::MANIFEST_MISSING) {
+            // As `init status` does: a subagent target names the error that keeps its sources from resolving although
+            // nothing is installed for its host; a hook target keeps its line.
+            $sourceError = $target->kind === ManagedAssetKind::SUBAGENTS ? $target->expectation->failure : null;
+
             return new RepositorySetupDiagnostic(
                 RepositorySetupDiagnosticKind::MANAGED_ASSET_DRIFT,
                 RepositorySetupDiagnosticLevel::INFO,
-                'Managed assets [' . $target->label . ']: no manifest at ' . $target->manifestPath(),
+                'Managed assets [' . $target->label . ']: no manifest at ' . $target->manifestPath() . ($sourceError === null ? '' : '; source invalid: ' . $sourceError),
                 $target->host,
                 $facts,
             );
