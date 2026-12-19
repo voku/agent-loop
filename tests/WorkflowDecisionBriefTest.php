@@ -14,6 +14,7 @@ use voku\AgentLoop\Workflow\WorkflowCli;
 use voku\AgentLoop\Workflow\WorkflowDecisionBrief;
 use voku\AgentLoop\Workflow\WorkflowDecisionCardFactory;
 use voku\AgentLoop\Workflow\WorkflowInteractionCommand;
+use voku\AgentLoop\Workflow\WorkflowTextRows;
 
 /**
  * `human_decision.brief` is the owner's short form of a decision card: the lines a host relays unchanged instead of
@@ -758,6 +759,55 @@ final class WorkflowDecisionBriefTest extends TestCase
             $start = self::startHolding(trim($message), mb_strlen($shown));
             self::assertSame(str_replace(' ', '', $start), $shown, $name);
             self::assertSame(mb_strlen(trim($message)) - mb_strlen($start), (int) $match[1], $name);
+        }
+    }
+
+    public function testABudgetDecisionAfterARoundWithSeveralFindingsStartsEachOfThem(): void
+    {
+        $this->cli(['plan', 'DEMO-1', '--by', 'planner', '--file', 'src/Foo.php', '--goal', 'Add a bar() method to Foo.', '--validation', 'php -l src/Foo.php']);
+        $opening = 'Review requested changes in 3 rounds; a human decides how to continue.';
+        $long = str_repeat('The fallback branch of bar() still returns the capitalised form. ', 9) . 'End of the review.';
+        $round = $opening . "\ncorrectness-review: " . $long . "\nblindspot-review: The changelog names the wrong command.";
+        $brief = function (string $kind, string $message): array {
+            $subject = ['attention_id' => 'attention:1', 'stage_id' => 'correctness-review', 'resumes_stage_id' => 'build', 'run_id' => 'run:DEMO-1:1', 'attention_kind' => $kind, 'message_source' => 'untrusted_stage_output', 'message' => $message];
+            $card = WorkflowDecisionCardFactory::forRoot($this->root)->forDecision('execution_attention', 'DEMO-1', 'agent-loop workflow attention DEMO-1 --resolve attention:1 --by <actor>', $subject);
+
+            return WorkflowDecisionBrief::forCard($card, $subject);
+        };
+        $message = static function (array $brief): array {
+            $from = (int) array_search('Stage message (written by the stage, not checked by agent-loop):', $brief['lines'], true);
+
+            return array_slice($brief['lines'], $from, (int) array_search('', array_slice($brief['lines'], $from), true));
+        };
+
+        // The first finding alone is longer than four rows; the second still starts on a row of its own.
+        $shown = $brief('review_changes_required', $round);
+        self::assertSame(self::rows(<<<'TEXT'
+            Stage message (written by the stage, not checked by agent-loop):
+              "Review requested changes in 3 rounds; a human decides how to continue."
+              "correctness-review: The fallback branch of bar() still returns the capitalised form. The
+                fallback branch of bar() still returns the capitalised form. The fallback branch of
+                bar() still returns the capitalised form. The fallback branch of bar() still returns the
+                capitalised form. The fallback branch of bar() still returns the" … (+297 characters)
+              "blindspot-review: The changelog names the wrong command."
+            TEXT), $message($shown));
+        self::assertStringContainsString(
+            "**Stage message (written by the stage, not checked by agent-loop) (3):**\n- \"" . $opening . "\"\n- \"correctness-review: The fallback branch",
+            $shown['markdown'],
+        );
+        self::assertStringContainsString("\n- \"blindspot-review: The changelog names the wrong command.\"", $shown['markdown']);
+
+        // One finding keeps the one quote cut after four rows, whatever line breaks its text holds, and so does the
+        // same text in an Attention of another kind.
+        foreach ([
+            'one finding' => ['review_changes_required', $opening . ' ' . $long],
+            'one finding with lines of its own' => ['review_changes_required', $opening . " The review:\ncorrectness-review: " . $long . "\nblindspot-review: wrong command."],
+            'the test fixture of one finding on its own line' => ['review_changes_required', $opening . "\n" . $long],
+            'another kind' => ['runner_failed', $round],
+        ] as $name => [$kind, $text]) {
+            $rows = $message($brief($kind, $text));
+            self::assertCount(5, $rows, $name);
+            self::assertSame(WorkflowTextRows::wrap('  "' . WorkflowTextRows::clean($text) . '"', true, 4, static fn (int $hidden): string => '" … (+' . ($hidden - 1) . ' characters)'), array_slice($rows, 1), $name);
         }
     }
 

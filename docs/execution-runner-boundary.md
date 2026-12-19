@@ -69,7 +69,21 @@ stage passes; it never crosses into another Run or Contract revision. The
 bounded command output is untrusted evidence, not instructions.
 `pipeline stage --format=json` reports a `pipeline run`
 command template for deterministic stages; use it with the workspace that holds
-the accepted candidate.
+the accepted candidate. Given `--workspace <path>`, or for a Run bound to its
+own worktree, it reports the complete command instead (`next_action_kind:
+command`), except while a remote-acceptance publication is pending: then it
+names that host work, as before. At a deterministic stage it does not check
+the named workspace; `pipeline run` does.
+
+For an agent stage `pipeline stage` also says how the stage's result is
+recorded: a `Result:` line directly before `Next:` in the text, and
+`result_recording` in the JSON. The stage's agent ends with the completion
+marker line of the prompt, and the host records exactly that result with the
+`Next` command: `outcome` as `--outcome`, `summary` as `--summary`, each
+`artifact_references` entry as one `--artifact`, and on a review stage each
+`observations` entry as one `--observation` and each `findings` entry as one
+`--finding`. `validation_references` is not passed. A deterministic stage has
+neither the line nor the key.
 
 The repair briefing retains the latest failed validation for the same candidate
 if the build stage asks for human clarification and then resumes. A newer
@@ -606,7 +620,9 @@ A [review round](#the-review-round) with one or more `CHANGES_REQUIRED` counts
 once, and its Attention opens when the round's last result is accepted, bound to
 the round's latest `CHANGES_REQUIRED`. When more than one review of the round
 asked for changes, the Attention message names each of them as
-`<stage-id>: <summary>` in plan order, so the decision shows every finding.
+`<stage-id>: <summary>` in plan order, one line each after its opening
+sentence, and the decision brief starts every finding on a row of its own and
+cuts each one separately, so a long finding hides no other.
 The budget defaults to `MAX_REVIEW_ROUNDS` (3). A project may set
 `review.attention_every_changes_required` in `.agent-loop/init.json` to an
 integer from 1 to 10; it is read from the config as committed at the Contract

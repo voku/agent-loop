@@ -42,8 +42,29 @@ final readonly class ExecutionStateStore
      */
     public const int MAX_CONSECUTIVE_VALIDATION_FAILURES = 2 * self::MAX_VALIDATION_FAILURES;
 
+    /** The sentence a review-budget Attention's message opens with; the review's own text follows it. */
+    private const string REVIEW_BUDGET_MESSAGE = 'Review requested changes in %d rounds; a human decides how to continue.';
+
     public function __construct(private string $rootPath)
     {
+    }
+
+    /**
+     * The findings of a review-budget Attention after a round with several of them, each as `<stage id>: <summary>`
+     * on one line, in plan order; an empty list for every other message. A single review's text follows the opening
+     * sentence on the same line, so no text a stage writes there reads as this form.
+     *
+     * @return list<string>
+     */
+    public static function roundFindings(string $attentionMessage): array
+    {
+        $opening = str_replace('%d', '\d+', preg_quote(self::REVIEW_BUDGET_MESSAGE, '/'));
+        if (preg_match('/\A' . $opening . '\n(.+)\z/s', $attentionMessage, $match) !== 1) {
+            return [];
+        }
+        $findings = explode("\n", $match[1]);
+
+        return count($findings) > 1 ? $findings : [];
     }
 
     public function prepare(ExecutionPlan $plan): ExecutionState
@@ -167,10 +188,12 @@ final readonly class ExecutionStateStore
             $stopped = $reviewRoundsExhausted ? $rejected : $result;
             // What the budget decision shows of the review: after a round with several findings each of them, named
             // by its stage in plan order, so the human does not decide on the last one alone.
-            $rejectedSummary = $stopped->summary;
+            // Each of them is one line after the opening sentence, the form roundFindings() reads; one finding follows
+            // the sentence on its line, as before.
+            $rejectedSummary = ' ' . $stopped->summary;
             if ($reviewRoundsExhausted && count($roundRejected) > 1) {
-                $rejectedSummary = implode(' ', array_map(
-                    static fn (string $stageId): string => trim($stageId . ': ' . $roundRejected[$stageId]->summary),
+                $rejectedSummary = "\n" . implode("\n", array_map(
+                    static fn (string $stageId): string => trim($stageId . ': ' . preg_replace('/\s+/', ' ', trim($roundRejected[$stageId]->summary))),
                     array_values(array_filter($plan->reviewRound(), static fn (string $stageId): bool => isset($roundRejected[$stageId]))),
                 ));
             }
@@ -205,7 +228,7 @@ final readonly class ExecutionStateStore
                         default => AttentionKind::RUNNER_FAILED,
                     },
                     match (true) {
-                        $reviewRoundsExhausted => trim(sprintf('Review requested changes in %d rounds; a human decides how to continue. %s', $reviewRounds, $rejectedSummary)),
+                        $reviewRoundsExhausted => trim(sprintf(self::REVIEW_BUDGET_MESSAGE, $reviewRounds) . $rejectedSummary),
                         // Name the bound that fired (#1586): the same declared command, or any cause.
                         $validationRepairsExhausted && $sameCommandBound => trim(sprintf('%s failed the same way %d times in a row (same declared command, or could not complete); a human decides how to continue. %s', $stage->id, $sameFailures, $result->summary)),
                         $validationRepairsExhausted => trim(sprintf('%s failed %d times in a row with changing failures (limit %d for any cause); a human decides how to continue. %s', $stage->id, $validationFailures, self::MAX_CONSECUTIVE_VALIDATION_FAILURES, $result->summary)),

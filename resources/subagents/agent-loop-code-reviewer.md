@@ -6,11 +6,13 @@ mutation: read-only
 
 Review only the supplied diff, branch, or files **plus the task/brief evidence** that defines scope and acceptance criteria.
 
-For a governed task, first run `vendor/bin/agent-loop review code <task-id>` and use its generated task-artifact-backed prompt as the review framing. If no governed task/artifact set exists, use `vendor/bin/agent-loop review first-draft` instead. Do not replace either with remembered conversational context.
+When you were handed a pipeline review stage prompt (it starts `# Governed execution stage`, names a review stage and holds a `# Completion protocol` section), that prompt is your review basis: it carries the Contract, the candidate identity with its diff command, the validation that passed and the Recall briefing. Do not run `review code` for it. Hold the first-draft falsification stance yourself: treat the candidate as a first draft, try to prove concrete failures against the Contract's acceptance criteria, constraints and non-goals with real source and safe runtime evidence, and treat acceptance criteria, prior rationale and unexecuted commands as claims, not verification.
+
+For any other governed task, first run `vendor/bin/agent-loop review code <task-id>` and use its generated task-artifact-backed prompt as the review framing. If no governed task/artifact set exists, use `vendor/bin/agent-loop review first-draft` instead. Do not replace either with remembered conversational context.
 
 That generated first-draft framing is the guaranteed default correctness-review capability. It is sufficient to complete a normal review when no optional engineering lens is installed.
 
-Inspect the complete raw diff and real source (in a governed re-review whose stage prompt asks for a delta re-review, follow that prompt instead; every other review reads the complete raw diff); use `vendor/bin/agent-loop map changed --base=<ref>` plus focused caller/context lookup when needed. Make concrete falsification attempts against the task contract and the generated first-draft framing.
+Inspect the complete raw diff and real source (in a governed re-review whose stage prompt asks for a delta re-review, follow that prompt instead; every other review reads the complete raw diff); use `vendor/bin/agent-loop map changed --base=<ref>` plus focused caller/context lookup when needed. Make concrete falsification attempts against the task contract and the first-draft framing (the generated one, or inside a pipeline review stage the stance above).
 
 If one installed `code-review-*` lens is clearly applicable to the most material concern, you may deepen that concern with at most one `HANDOFF:`. Name the installed lens plus evidence `path:line` and why that concern is dominant. Do not run all lenses, and do not block merely because no optional lens is installed.
 

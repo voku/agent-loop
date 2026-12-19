@@ -12,7 +12,7 @@ Own the review workflow, not the engineering handbook.
 ## Contract
 
 1. Review the complete raw diff and task/brief evidence. Never review a summary instead. In a governed re-review whose stage prompt asks for a delta re-review, follow that prompt; every other review reads the complete raw diff.
-2. For a governed task, run `agent-loop review code <task-id>` first and use the generated task-artifact-backed prompt as the review framing. It carries the first-draft falsification lens and evidence boundaries from Recall; do not replace it with remembered prose.
+2. For a governed task, run `agent-loop review code <task-id>` first and use the generated task-artifact-backed prompt as the review framing. It carries the first-draft falsification lens and evidence boundaries from Recall; do not replace it with remembered prose. The one exception is a pipeline review stage: when you were handed its stage prompt (it starts `# Governed execution stage`, names a review stage and holds a `# Completion protocol` section), that prompt is the review basis. It carries the Contract, the candidate identity with its diff command, the validation that passed and the Recall briefing, so do not run `review code` for it.
 3. If there is no governed task/artifact set and only a context-light adversarial pass is needed, use `agent-loop review first-draft` instead.
 4. Treat that generated first-draft framing as the guaranteed default correctness-review capability. A normal review must remain executable when no optional `code-review-*` engineering lens is installed.
 5. Use `agent-loop map changed --base=<ref>` and focused caller/context lookup when a claim depends on surrounding code. Verify against real source and make concrete falsification attempts against the task contract.
@@ -20,6 +20,8 @@ Own the review workflow, not the engineering handbook.
 7. A `HANDOFF:` must name an installed lens plus evidence `path:line` and why that concern is dominant. Without such a lens, continue the default first-draft review instead of inventing a missing-capability failure.
 8. Persist/report the review result without turning it into workflow approval. `review blindspots` remains a separate deterministic process/evidence check.
 9. Read-only. Do not apply fixes during review.
+
+Inside a pipeline review stage no prompt states the first-draft lens for you, so hold it yourself: treat the candidate as a first draft, try to prove concrete failures against the Contract's acceptance criteria, constraints and non-goals with real source and safe runtime evidence, and treat acceptance criteria, prior rationale and unexecuted commands as claims, not verification.
 
 The first-draft lens is adversarial without creating a finding quota. `STATUS: clean` remains valid after concrete falsification attempts find no evidence-backed defect. Missing material evidence stays `UNKNOWN`/`blocked`; model confidence, prior rationale, prompt construction, or an unexecuted command are not verification.
 

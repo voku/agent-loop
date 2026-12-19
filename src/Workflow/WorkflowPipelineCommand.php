@@ -640,8 +640,14 @@ final readonly class WorkflowPipelineCommand
             : null;
         // An isolated Run's commands take its bound worktree when --workspace is omitted (#1724).
         $boundWorkspace = $plans->boundWorkspace($taskId);
+        // A workspace the caller named is the one to run in: the command is complete, as pipeline status prints it.
+        $namedRunWorkspace = $boundWorkspace === null ? $candidateWorkspace : null;
         $nextAction = $bundle->kind === ExecutionStageKind::DETERMINISTIC
-            ? ($publication !== null ? $this->publicationHostWork($taskId, $publication, $candidateWorkspace) : 'agent-loop pipeline run ' . $taskId . ($boundWorkspace === null ? ' --workspace "<workspace-with-candidate>"' : ''))
+            ? ($publication !== null ? $this->publicationHostWork($taskId, $publication, $candidateWorkspace) : 'agent-loop pipeline run ' . $taskId . match (true) {
+                $boundWorkspace !== null => '',
+                $namedRunWorkspace !== null => ' --workspace ' . escapeshellarg($namedRunWorkspace),
+                default => ' --workspace "<workspace-with-candidate>"',
+            })
             : sprintf(
                 "agent-loop pipeline submit %s%s --outcome %s --summary \"<summary>\"%s%s%s",
                 $taskId,
@@ -654,6 +660,13 @@ final readonly class WorkflowPipelineCommand
                 // next review stage it names compares the same workspace again (#1407).
                 $artifactArguments . ($namedReviewWorkspace === null || $boundWorkspace !== null ? '' : ' --workspace ' . escapeshellarg($namedReviewWorkspace)),
             );
+
+        // The prompt's completion marker and the Next command name the same result (#1868): whoever works an agent
+        // stage reports with the marker line, and the host records exactly that with Next.
+        $resultRecording = $bundle->kind === ExecutionStageKind::DETERMINISTIC ? null : sprintf(
+            'the stage\'s agent ends with the completion marker line of the prompt; record that result with the Next command (outcome as --outcome, summary as --summary, each artifact_references entry as one --artifact%s; validation_references is not passed).',
+            $this->isReviewStage($taskId, $bundle) ? ', each observations entry as one --observation, each findings entry as one --finding' : '',
+        );
 
         $payload = [
             "schema_version" => "1.0",
@@ -674,10 +687,10 @@ final readonly class WorkflowPipelineCommand
             "completion_marker" => $bundle->completionMarker,
             "prompt" => $bundle->prompt,
             "workspace_hint" => $workspaceHint,
-        ] + self::openReviewStages($taskId, $projection) + ($boundWorkspace === null ? [] : ["workspace" => $boundWorkspace]) + [
+        ] + self::openReviewStages($taskId, $projection) + ($boundWorkspace === null ? [] : ["workspace" => $boundWorkspace]) + ($resultRecording === null ? [] : ["result_recording" => $resultRecording]) + [
             "next_action" => $nextAction,
             "next_action_kind" => $bundle->kind === ExecutionStageKind::DETERMINISTIC && $publication === null
-                ? ($boundWorkspace === null ? RunPolicyEvaluation::KIND_COMMAND_TEMPLATE : RunPolicyEvaluation::KIND_COMMAND)
+                ? ($boundWorkspace === null && $namedRunWorkspace === null ? RunPolicyEvaluation::KIND_COMMAND_TEMPLATE : RunPolicyEvaluation::KIND_COMMAND)
                 : RunPolicyEvaluation::KIND_HOST_WORK,
         ];
 
@@ -705,7 +718,8 @@ final readonly class WorkflowPipelineCommand
             }
             $round = self::openReviewStagesText($taskId, $projection);
             echo $round === '' ? '' : "\n" . $round;
-            echo "\nNext: " . $nextAction . "\n";
+            echo $resultRecording === null ? "\n" : "\nResult: " . $resultRecording . "\n";
+            echo "Next: " . $nextAction . "\n";
         }
 
         return 0;
