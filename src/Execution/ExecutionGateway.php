@@ -2593,6 +2593,9 @@ final readonly class ExecutionGateway
             }
             $reviewer = (new \voku\AgentRecallCompiler\Output\CompiledRecallOutputReader())->reviewerBriefingForTask($recallRoot, $taskId);
             if ($reviewer !== null) {
+                if (is_link($reviewer->path)) {
+                    throw new RuntimeException('Governed reviewer Recall source is a symbolic link: ' . $reviewer->path);
+                }
                 $path = $reviewer->path;
             }
         }

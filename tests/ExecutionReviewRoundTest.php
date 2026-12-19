@@ -173,6 +173,11 @@ final class ExecutionReviewRoundTest extends TestCase
         unlink($directory . '/system.reviewer.md');
         [$exit] = $this->pipeline(['stage', 'SUB-1', '--stage', 'blindspot-review', '--workspace', $this->workspace]);
         self::assertNotSame(0, $exit);
+        file_put_contents($directory . '/target.md', 'COMPACT REVIEW CONTEXT');
+        self::assertTrue(symlink($directory . '/target.md', $directory . '/system.reviewer.md'));
+        [$exit] = $this->pipeline(['stage', 'SUB-1', '--stage', 'blindspot-review', '--workspace', $this->workspace]);
+        self::assertNotSame(0, $exit);
+        unlink($directory . '/system.reviewer.md');
         file_put_contents($directory . '/meta.json', json_encode(['task_id' => 'SUB-1', 'output_hashes' => []], JSON_THROW_ON_ERROR));
         [$exit, $legacy] = $this->pipeline(['stage', 'SUB-1', '--stage', 'blindspot-review', '--workspace', $this->workspace]);
         self::assertSame(0, $exit);
