@@ -157,6 +157,8 @@ final class WorkflowDecisionTerminalRendererTest extends TestCase
         self::assertSame(2, substr_count($text, "\n" . str_repeat('─', $width) . "\n? ") + 1, 'the question once on top and once below the choices');
         self::assertSame($language === 'de', str_contains($text, 'Abnahmekriterien (2)'));
         self::assertSame($language === 'en', str_contains($text, 'Acceptance criteria (2)'));
+        // This card names no earlier revision (the factory always does): its differences keep a neutral label.
+        self::assertStringContainsString($language === 'de' ? 'Änderungen (2)' : 'Changes (2)', $text);
         self::assertStringContainsString($language === 'de' ? 'Aufgabe: DEMO-1 · Revision 2 ·' : 'Task: DEMO-1 · revision 2 ·', (string) preg_replace('/\n */', ' ', $text));
         // Nothing of the text is lost to the layout: without its row breaks every character is still there.
         $unbroken = static fn (string $value): string => (string) preg_replace('/\s+/u', '', $value);

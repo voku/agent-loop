@@ -6,6 +6,8 @@ namespace voku\AgentLoop\Workflow\Explanation;
 
 use RuntimeException;
 use voku\AgentLoop\Presentation\MessageCatalog;
+use voku\AgentLoop\Workflow\WorkflowDecisionCardFactory;
+use voku\AgentLoop\Workflow\WorkflowTextRows;
 
 /** Reuse the explanation schema and its renderers without authoring advice or copying executable choices. */
 final class DecisionCardSnapshot
@@ -20,7 +22,8 @@ final class DecisionCardSnapshot
         }
 
         $catalog = MessageCatalog::forLanguage($card->text('language'));
-        $why = new ExplanationBlock(is_array($pending['card']['why_now'] ?? null) ? $pending['card']['why_now'] : []);
+        $whyNow = is_array($pending['card']['why_now'] ?? null) ? $pending['card']['why_now'] : [];
+        $why = new ExplanationBlock($whyNow);
         $proof = $pending['card']['proof'] ?? [];
         $validation = new ExplanationBlock(is_array($proof['validation'] ?? null) ? $proof['validation'] : []);
         $review = new ExplanationBlock(is_array($proof['review'] ?? null) ? $proof['review'] : []);
@@ -33,15 +36,29 @@ final class DecisionCardSnapshot
                 ['Review', $review->optional('state') ?? 'unknown'],
             ],
         ]];
-        foreach ([
-            [$catalog->text('Goal'), [$card->text('goal')]],
-            [$catalog->text('Why now'), [$why->text('summary')]],
-            [$catalog->text('Changes'), $why->strings('changes')],
-            ['Scope', $card->strings('may_change')],
-            [$catalog->text('Excluded'), $card->strings('out_of_scope')],
-            [$catalog->text('Planned checks'), $validation->strings('planned')],
-            [$catalog->text('Unknowns', 'card snapshot'), $card->strings('unknown')],
-        ] as [$title, $items]) {
+        $goal = [$catalog->text('Goal'), [$card->text('goal')]];
+        $reason = [$catalog->text('Why now'), [$why->text('summary')]];
+        $changes = $why->strings('changes');
+        $scope = [['Scope', $card->strings('may_change')], [$catalog->text('Excluded'), $card->strings('out_of_scope')]];
+        $checks = [$catalog->text('Planned checks'), $validation->strings('planned')];
+        $unknowns = [$catalog->text('Unknowns', 'card snapshot'), $card->strings('unknown')];
+        $previous = $whyNow['previous_revision'] ?? null;
+        if ($pending['type'] === 'contract_approval' && is_int($previous)) {
+            // A revision after the first (#1868): why it is asked again, the complete current Contract, and only then
+            // what differs from the earlier revision. A difference the card marks as restated stands whole above it
+            // and is cut to one row.
+            foreach (is_array($whyNow['restated'] ?? null) ? $whyNow['restated'] : [] as $index) {
+                if (is_int($index) && isset($changes[$index])) {
+                    $changes[$index] = WorkflowTextRows::oneRow(WorkflowTextRows::clean($changes[$index]), WorkflowDecisionCardFactory::ADDED);
+                }
+            }
+            $outcomes = new ExplanationBlock(is_array($pending['card']['proposed_outcomes'] ?? null) ? $pending['card']['proposed_outcomes'] : []);
+            $criteria = [$catalog->text('Acceptance criteria'), $outcomes->strings('acceptance_criteria')];
+            $sections = [$reason, $goal, ...$scope, $criteria, $checks, [sprintf($catalog->text('Changes since revision %d'), $previous), $changes], $unknowns];
+        } else {
+            $sections = [$goal, $reason, [$catalog->text('Changes'), $changes], ...$scope, $checks, $unknowns];
+        }
+        foreach ($sections as [$title, $items]) {
             $body = implode("\n", $items);
             if (trim($body) !== '') {
                 $blocks[] = ['kind' => 'text', 'title' => $title, 'body' => $body];

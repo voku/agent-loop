@@ -15,10 +15,11 @@ use voku\AgentLoop\Presentation\MessageCatalog;
  * Nothing an answer authorizes is left out. Only identifiers (digests, commits, record paths), default policy,
  * exact repeats and what every Contract approval states alike (that it blocks all work, the standing Unknown entries,
  * each choice's effect but that of "Approve and continue autonomously", which names the committed approval policy)
- * stay in the card alone; WorkflowDecisionBriefCoverageTest classifies every card field. Two values
- * are cut, each marked where it stops: the goal of a decision that is not a Contract approval, and the message a
- * stage wrote, unless that message is the clarification the human is asked to answer. Presentation only: the brief
- * records nothing and grants nothing.
+ * stay in the card alone; WorkflowDecisionBriefCoverageTest classifies every card field. Three values
+ * are cut, each marked where it stops: the goal of a decision that is not a Contract approval, the message a
+ * stage wrote, unless that message is the clarification the human is asked to answer, and, in the approval of a
+ * revision after the first, a difference whose full text stands in the Contract above it (changes()). Presentation
+ * only: the brief records nothing and grants nothing.
  */
 final readonly class WorkflowDecisionBrief
 {
@@ -90,7 +91,7 @@ final readonly class WorkflowDecisionBrief
         $sections = [[], [], [], [], []];
         $this->entry($sections[0], $this->t('Decision: '), [$card->question ?? $card->title]);
         if ($approval) {
-            // What changed since the revision the human last saw comes before the Contract it led to.
+            // Why a revision after the first is asked; what differs from the earlier one follows the Contract (#1868).
             $this->whyNow($sections[0], $card);
         }
         if ($card->goal !== null) {
@@ -127,6 +128,10 @@ final readonly class WorkflowDecisionBrief
             $this->operatingPrompts($sections[2], $subject);
             $this->attribution($sections[2], $card);
             $this->policy($sections[2], $card->subject);
+        }
+        $changes = [];
+        if ($approval) {
+            $this->changes($changes, $card);
         }
 
         $validation = $card->proof['validation'];
@@ -171,6 +176,8 @@ final readonly class WorkflowDecisionBrief
             $this->labelled($sections[4], $this->t('Next: a human answers. Full card: '), $details, true);
         }
 
+        // The differences from the earlier revision are a group of their own, below the Contract they led to.
+        array_splice($sections, 3, 0, [$changes]);
         $sections = array_values(array_filter($sections, static fn (array $section): bool => $section !== []));
         $lines = [];
         $markdown = [];
@@ -333,7 +340,8 @@ final readonly class WorkflowDecisionBrief
 
     /**
      * Why the decision is pending, then what the owner lists for it. A first revision has no earlier one to
-     * compare with, so its summary carries nothing.
+     * compare with, so its summary carries nothing. A Contract approval lists nothing here: what differs from the
+     * earlier revision follows the Contract (changes()).
      *
      * @param list<array{kind: string, label: string|null, values: list<string>, literal: bool, rows: list<string>}> $section
      */
@@ -341,6 +349,9 @@ final readonly class WorkflowDecisionBrief
     {
         if ($card->whyNow['kind'] !== 'first_revision') {
             $this->entry($section, $this->t('Why now: '), [$card->whyNow['summary']]);
+        }
+        if ($card->type === 'contract_approval') {
+            return;
         }
         if ($card->type === 'contract_interview') {
             // Each entry carries its own label: why it is asked, the evidence, the other open questions.
@@ -351,7 +362,6 @@ final readonly class WorkflowDecisionBrief
             return;
         }
         $label = match ($card->type) {
-            'contract_approval' => $this->t('Changes in this revision'),
             'learning_disposition' => $this->t('Review observations'),
             'execution_attention' => $this->t('Check output'),
             'contract_supersession' => $this->t('Needed'),
@@ -359,6 +369,35 @@ final readonly class WorkflowDecisionBrief
         };
         // A deterministic stage's own check lines name commands: kept whole.
         $this->entry($section, $label, $card->whyNow['changes'], $card->type === 'execution_attention');
+    }
+
+    /**
+     * What differs from the revision a Contract approval compares with, as one entry whose label names that revision
+     * (#1868): the human reads the complete current Contract first and needs no earlier revision to follow it. A
+     * difference the card marks as restated (an added path, non-goal, criterion or validation command) stands whole
+     * in the Contract above and is cut to one row; a removed entry and the replaced goal stand nowhere else and stay
+     * whole. A first revision has no differences and prints nothing.
+     *
+     * @param list<array{kind: string, label: string|null, values: list<string>, literal: bool, rows: list<string>}> $section
+     */
+    private function changes(array &$section, WorkflowDecisionCard $card): void
+    {
+        $changes = array_map(self::clean(...), $card->whyNow['changes']);
+        if ($changes === []) {
+            return;
+        }
+        $previous = $card->whyNow['previous_revision'] ?? null;
+        $label = $previous === null ? $this->t('Changes') : sprintf($this->t('Changes since revision %d'), $previous);
+        $prefix = count($changes) > 1 ? '  ' : $label . ': ';
+        $rows = count($changes) > 1 ? [sprintf('%s (%d):', $label, count($changes))] : [];
+        $values = [];
+        foreach ($changes as $index => $change) {
+            $restated = in_array($index, $card->whyNow['restated'] ?? [], true);
+            $changeRows = $restated ? [WorkflowTextRows::oneRow($prefix . $change, WorkflowDecisionCardFactory::ADDED)] : $this->rows($prefix . $change);
+            $values[] = $restated ? substr(self::joined($changeRows), strlen(ltrim($prefix))) : $change;
+            array_push($rows, ...$changeRows);
+        }
+        $this->add($section, 'field', $label, $values, false, $rows);
     }
 
     /**

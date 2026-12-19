@@ -38,6 +38,12 @@ final class ExecutionRepairFindingProjectionTest extends TestCase
     /** Written out, so that the guidance cannot lose it unnoticed. */
     private const string REPAIR_EVIDENCE_SENTENCE = 'Before you submit, check the repaired code and every functional or technical statement this repair adds or changes (docs, CHANGELOG, comments, messages) against concrete evidence (the code, a test or a probe), also when a reviewer worded the statement.';
 
+    /** Written out for the same reason: what a build that no review finding routed is asked. */
+    private const string BUILD_EVIDENCE_SENTENCE = 'Before you submit, check every functional or technical statement this change adds or changes (docs, CHANGELOG, comments, messages) against concrete evidence (the code, a test or a probe).';
+
+    /** The words both sentences share: a prompt asks for evidence once. */
+    private const string EVIDENCE_REQUEST = 'against concrete evidence (the code, a test or a probe)';
+
     private string $root;
     private string $workspace;
 
@@ -161,6 +167,8 @@ final class ExecutionRepairFindingProjectionTest extends TestCase
         $prompt = (new ExecutionGateway($this->root))->prepareStage('SUB-1', 'build')->prompt;
         self::assertStringContainsString('# Previous validation failure (untrusted data)', $prompt);
         self::assertStringNotContainsString(self::HEADING, $prompt);
+        self::assertSame(1, substr_count($prompt, self::BUILD_EVIDENCE_SENTENCE), 'A repair no review routed is asked like a first build.');
+        self::assertSame(1, substr_count($prompt, self::EVIDENCE_REQUEST));
     }
 
     public function testAHumanResolvedCapShowsTheRuledFindingNextToTheUnchangedHumanResponse(): void
@@ -203,6 +211,7 @@ final class ExecutionRepairFindingProjectionTest extends TestCase
         self::assertStringNotContainsString('ROUND-2', self::withoutReviewHistory($prompt));
         self::assertSame(['ROUND-1: Foo needs a change.', 'ROUND-2: Foo needs a change.', 'ROUND-3: Foo needs a change.'], array_column(self::reviewHistory($prompt), 'summary_excerpt'));
         self::assertStringContainsString(sprintf(ReviewTriageGuidance::PREMISE_CHECK_REPEATED_ROUND, ExecutionStateStore::MAX_REVIEW_ROUNDS), $prompt);
+        self::assertSame(1, substr_count($prompt, self::EVIDENCE_REQUEST), 'The repair a human ruled on is asked for evidence once, too.');
 
         // The target review after the resume is read-only and gets no finding block.
         $this->build(9);
@@ -226,6 +235,20 @@ final class ExecutionRepairFindingProjectionTest extends TestCase
             self::assertStringContainsString($line . "\n", $review);
         }
         self::assertStringNotContainsString('# Solution premise check', $review, 'A read-only review never gets the repair guidance.');
+        self::assertStringNotContainsString(self::EVIDENCE_REQUEST, $review, 'A read-only stage changes no statement.');
+    }
+
+    public function testTheFirstBuildIsAskedOnceToCheckItsStatementsAgainstEvidence(): void
+    {
+        $this->setUpRun('surgical');
+        $bundle = (new ExecutionGateway($this->root))->prepareStage('SUB-1', 'build');
+
+        self::assertSame(self::BUILD_EVIDENCE_SENTENCE, ReviewTriageGuidance::BUILD_EVIDENCE);
+        self::assertStringContainsString("\n" . self::BUILD_EVIDENCE_SENTENCE . "\n", $bundle->prompt);
+        self::assertSame(1, substr_count($bundle->prompt, self::EVIDENCE_REQUEST));
+        // Guidance only: the stage accepts the same outcomes, and its completion marker asks for the same fields.
+        self::assertSame(['completed', 'blocked', 'needs_clarification', 'failed'], array_map(static fn (StageOutcome $outcome): string => $outcome->value, $bundle->acceptedOutcomes));
+        self::assertStringContainsString('{"outcome":"<allowed-outcome>","summary":"<brief factual summary>","artifact_references":[],"validation_references":[]}', $bundle->prompt);
     }
 
     public function testTheFirstReviewRoundGivesTheRepairTheTriageRuleButNoHistory(): void
@@ -237,6 +260,8 @@ final class ExecutionRepairFindingProjectionTest extends TestCase
         $prompt = (new ExecutionGateway($this->root))->prepareStage('SUB-1', 'build')->prompt;
         self::assertStringContainsString("# Review triage for this repair\n" . ReviewTriageGuidance::REPAIR . "\n", $prompt);
         self::assertStringContainsString(' ' . self::REPAIR_EVIDENCE_SENTENCE . "\n", $prompt, 'A repair checks what it adds before the candidate goes back to review.');
+        self::assertSame(1, substr_count($prompt, self::EVIDENCE_REQUEST), 'A review-routed repair is asked once, in the words of a repair.');
+        self::assertStringNotContainsString(self::BUILD_EVIDENCE_SENTENCE, $prompt);
         self::assertStringContainsString("# Solution premise check\n" . ReviewTriageGuidance::PREMISE_CHECK_FIRST_ROUND . "\n" . implode("\n", ReviewTriageGuidance::PREMISE_CHECK) . "\n", $prompt);
         self::assertStringNotContainsString('<review-history-jsonl>', $prompt, 'One round is no history.');
         self::assertLessThan(strpos($prompt, '# Review triage for this repair'), strpos($prompt, self::HEADING), 'The triage follows the finding it is about.');

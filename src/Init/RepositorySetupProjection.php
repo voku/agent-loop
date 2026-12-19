@@ -8,6 +8,8 @@ final readonly class RepositorySetupProjection
 {
     /**
      * @param list<RepositorySetupContributor> $contributors
+     * @param list<string> $outdated managed skills and subagents of the host, as `<kind>/<entry>`, whose installed copy is
+     *        as the last install wrote it while its source, or what this agent-loop projects from it, changed since
      */
     public function __construct(
         public ?string $host,
@@ -20,6 +22,7 @@ final readonly class RepositorySetupProjection
         public RepositorySetupNextActionKind $nextActionKind,
         public ?string $nextAction,
         public array $contributors = [],
+        public array $outdated = [],
     ) {
     }
 
@@ -35,6 +38,7 @@ final readonly class RepositorySetupProjection
      *     runtime_boundary: string|null,
      *     next_action_kind: string,
      *     next_action: string|null,
+     *     outdated: list<string>,
      *     contributors: list<array{
      *         owner: non-empty-string,
      *         scope: RepositorySetupContributor::SCOPE_CONSUMER|RepositorySetupContributor::SCOPE_OWNER_REPOSITORY|RepositorySetupContributor::SCOPE_PROJECT|RepositorySetupContributor::SCOPE_LOCAL,
@@ -57,6 +61,7 @@ final readonly class RepositorySetupProjection
             'runtime_boundary' => $this->runtimeBoundary,
             'next_action_kind' => $this->nextActionKind->value,
             'next_action' => $this->nextAction,
+            'outdated' => $this->outdated,
             'contributors' => array_map(
                 static fn (RepositorySetupContributor $contributor): array => $contributor->toArray(),
                 $this->contributors,

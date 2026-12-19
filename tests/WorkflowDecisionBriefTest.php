@@ -7,6 +7,7 @@ namespace voku\AgentLoop\Tests;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 use voku\AgentLoop\Run\RunManifestProjector;
+use voku\AgentLoop\Workflow\Explanation\DecisionCardSnapshot;
 use voku\AgentLoop\Workflow\HostFrontDoorApplication;
 use voku\AgentLoop\Workflow\TaskContract;
 use voku\AgentLoop\Workflow\TaskValidity;
@@ -243,6 +244,47 @@ final class WorkflowDecisionBriefTest extends TestCase
             array_map(static fn (array $section): array => array_column($section, 'kind'), $decision['brief']['blocks']),
         );
         self::assertSame(['kind' => 'field', 'label' => 'May change', 'values' => ['src/Foo.php'], 'literal' => true], $decision['brief']['blocks'][1][0]);
+        // No earlier revision: the card names none, and the decision page has no block of differences.
+        self::assertSame(['kind', 'summary', 'changes'], array_keys($decision['card']['why_now']));
+        self::assertSame(
+            ['Evidence status', 'Goal', 'Why now', 'Scope', 'Excluded', 'Planned checks', 'Unknowns'],
+            array_column(self::page('DEMO-1', $decision), 'title'),
+        );
+    }
+
+    public function testTheDecisionPageOfALaterRevisionShowsTheCurrentContractBeforeItsDifferencesInEnglishAndGerman(): void
+    {
+        $this->planRealSizeRevisionTwo();
+        $english = self::page('DEMO-1', $this->enter('DEMO-1')['human_decision']);
+        $this->sessionLanguage('de');
+        $german = self::page('DEMO-1', $this->enter('DEMO-1')['human_decision']);
+
+        self::assertSame(
+            ['Evidence status', 'Why now', 'Goal', 'Scope', 'Excluded', 'Acceptance criteria', 'Planned checks', 'Changes since revision 1', 'Unknowns'],
+            array_column($english, 'title'),
+        );
+        self::assertSame(
+            ['Nachweisstand', 'Anlass', 'Ziel', 'Scope', 'Ausgeschlossen', 'Abnahmekriterien', 'Geplante Prüfungen', 'Änderungen seit Revision 1', 'Offene Punkte'],
+            array_column($german, 'title'),
+        );
+        $body = array_column($english, 'body', 'title');
+        self::assertSame(self::GOAL, $body['Goal']);
+        self::assertSame(implode("\n", self::SCOPE), $body['Scope']);
+        self::assertSame("No new renderer.\nNo new dependency.", $body['Excluded']);
+        self::assertSame(implode("\n", self::CRITERIA), $body['Acceptance criteria']);
+        self::assertSame("php -l src/Workflow/HumanReviewHtmlRenderer.php\nvendor/bin/phpunit tests/HumanReviewHtmlRendererTest.php", $body['Planned checks']);
+        // A row here is one difference: the added criterion is longer than 92 columns and is cut, because the page
+        // states it whole under Acceptance criteria; the old goal and what was removed stand nowhere else.
+        self::assertSame(<<<'TEXT'
+            Goal changed (was: Render diagram blocks in the human review report.)
+            Scope: + CHANGELOG.md
+            Scope: - docs/review.md
+            Non-goals: + No new dependency.
+            Acceptance criteria: + A diagram block that fails validation is left out and named in the …
+            Acceptance criteria: + The reviewed example passes DecisionExplanationExamplesTest.
+            Acceptance criteria: - docs/review.md shows a report with a diagram.
+            TEXT, $body['Changes since revision 1']);
+        self::assertStringContainsString("\nAbnahmekriterien: - docs/review.md shows a report with a diagram.", array_column($german, 'body', 'title')['Änderungen seit Revision 1']);
     }
 
     public function testARealSizeSupersedingApprovalKeepsEveryEntryWithinTheWidthInEnglishAndGerman(): void
@@ -267,9 +309,31 @@ final class WorkflowDecisionBriefTest extends TestCase
             }
             // A wrapped entry continues on the next row; joined again, every entry is there whole.
             $joined = (string) preg_replace('/\n +/', ' ', implode("\n", $lines));
-            foreach ([$card['goal'], ...$card['why_now']['changes'], ...$card['out_of_scope'], ...$card['proposed_outcomes']['acceptance_criteria'], ...$card['proof']['validation']['planned'], $card['authorizes']] as $entry) {
+            // The differences are the last thing compared: an added entry stands whole in the Contract above and is
+            // cut to one row there; the replaced goal and a removed entry stand nowhere else and stay whole.
+            self::assertSame(1, $card['why_now']['previous_revision']);
+            self::assertSame([1, 3, 4, 5], $card['why_now']['restated']);
+            $whole = array_values(array_diff_key($card['why_now']['changes'], array_flip($card['why_now']['restated'])));
+            self::assertCount(3, $whole, 'the replaced goal, the removed path and the removed criterion');
+            foreach ([$card['goal'], ...$whole, ...$card['out_of_scope'], ...$card['proposed_outcomes']['acceptance_criteria'], ...$card['proof']['validation']['planned'], $card['authorizes']] as $entry) {
                 self::assertStringContainsString($entry, $joined);
             }
+            self::assertStringNotContainsString($card['why_now']['changes'][4], $joined, 'the added criterion is longer than a row: cut');
+            self::assertStringContainsString(mb_substr($card['why_now']['changes'][4], 0, 80), $joined);
+            // Decision, reason, the complete current Contract, and only then the block named after the earlier revision.
+            $markdown = $decision['brief']['markdown'];
+            $label = $decision['brief']['language'] === 'de' ? 'Änderungen seit Revision 1' : 'Changes since revision 1';
+            $order = array_map(static fn (string $needle): int|false => strpos($markdown, $needle), [
+                $card['question'], $card['why_now']['summary'], $card['goal'], '`' . $card['may_change'][0] . '`', $card['out_of_scope'][0],
+                '- ' . $card['proposed_outcomes']['acceptance_criteria'][0], '`' . $card['proof']['validation']['planned'][0] . '`', '**' . $label . ' (7):**', $card['authorizes'],
+            ]);
+            self::assertNotContains(false, $order, $markdown);
+            $sorted = $order;
+            sort($sorted);
+            self::assertSame($sorted, $order, $markdown);
+            self::assertSame(1, substr_count($markdown, $label), 'one block of differences');
+            $labels = array_map(static fn (array $block): array => array_column($block, 'label'), $decision['brief']['blocks']);
+            self::assertSame([$label], $labels[3], 'the differences are a block of their own, after the Contract');
             // An approval names its choices; their effects are the same on every approval and stay in the full card.
             // Only "Approve and continue autonomously" names the committed approval policy: the brief states it.
             self::assertStringContainsString(': ' . implode(' · ', array_column($card['choices'], 'label')) . "\n", $joined);
@@ -295,15 +359,6 @@ final class WorkflowDecisionBriefTest extends TestCase
             Decision: Approve Contract DEMO-1 revision 2?
             Why now: Revision 2 answers the change request lars made on revision 1: Drop the docs page
               and add the changelog. Say what happens to a diagram that fails validation.
-            Changes in this revision (7):
-              Goal changed (was: Render diagram blocks in the human review report.)
-              Scope: + CHANGELOG.md
-              Scope: - docs/review.md
-              Non-goals: + No new dependency.
-              Acceptance criteria: + A diagram block that fails validation is left out and named in the
-                report.
-              Acceptance criteria: + The reviewed example passes DecisionExplanationExamplesTest.
-              Acceptance criteria: - docs/review.md shows a report with a diagram.
             Goal: Human review report: when the task has a valid explanation document, render its
               diagram blocks under Change overview (opt-in, same validation and Mermaid renderer as
               decisions, report stays valid and deterministic without one); add one reviewed review
@@ -343,6 +398,15 @@ final class WorkflowDecisionBriefTest extends TestCase
             Warning: Validation #2 does not start with a runnable command (vendor/bin/phpunit):
               vendor/bin/phpunit tests/HumanReviewHtmlRendererTest.php
 
+            Changes since revision 1 (7):
+              Goal changed (was: Render diagram blocks in the human review report.)
+              Scope: + CHANGELOG.md
+              Scope: - docs/review.md
+              Non-goals: + No new dependency.
+              Acceptance criteria: + A diagram block that fails validation is left out and named in …
+              Acceptance criteria: + The reviewed example passes DecisionExplanationExamplesTest.
+              Acceptance criteria: - docs/review.md shows a report with a diagram.
+
             What approval authorizes: work only within the Contract scope. It does not approve the
               implementation, validation results, or Learning.
 
@@ -353,15 +417,6 @@ final class WorkflowDecisionBriefTest extends TestCase
             Entscheidung: Contract DEMO-1 Revision 2 freigeben?
             Warum jetzt: Revision 2 beantwortet die Änderungsanforderung von lars an Revision 1: Drop
               the docs page and add the changelog. Say what happens to a diagram that fails validation.
-            Änderungen in dieser Revision (7):
-              Ziel geändert (vorher: Render diagram blocks in the human review report.)
-              Scope: + CHANGELOG.md
-              Scope: - docs/review.md
-              Ausgeschlossen: + No new dependency.
-              Abnahmekriterien: + A diagram block that fails validation is left out and named in the
-                report.
-              Abnahmekriterien: + The reviewed example passes DecisionExplanationExamplesTest.
-              Abnahmekriterien: - docs/review.md shows a report with a diagram.
             Ziel: Human review report: when the task has a valid explanation document, render its
               diagram blocks under Change overview (opt-in, same validation and Mermaid renderer as
               decisions, report stays valid and deterministic without one); add one reviewed review
@@ -400,6 +455,15 @@ final class WorkflowDecisionBriefTest extends TestCase
               die Absicht, halte sie vor der Freigabe in einer neuen Contract-Revision fest.
             Warnung: Validierung #2 beginnt nicht mit einem ausführbaren Befehl (vendor/bin/phpunit):
               vendor/bin/phpunit tests/HumanReviewHtmlRendererTest.php
+
+            Änderungen seit Revision 1 (7):
+              Ziel geändert (vorher: Render diagram blocks in the human review report.)
+              Scope: + CHANGELOG.md
+              Scope: - docs/review.md
+              Ausgeschlossen: + No new dependency.
+              Abnahmekriterien: + A diagram block that fails validation is left out and named in the …
+              Abnahmekriterien: + The reviewed example passes DecisionExplanationExamplesTest.
+              Abnahmekriterien: - docs/review.md shows a report with a diagram.
 
             Was die Freigabe erlaubt: Arbeit ausschließlich innerhalb des im Contract festgelegten
               Scope. Sie genehmigt weder die Implementierung noch Validierungsergebnisse oder Learning.
@@ -996,6 +1060,21 @@ final class WorkflowDecisionBriefTest extends TestCase
         self::assertIsArray($decoded);
 
         return $decoded;
+    }
+
+    /**
+     * The text blocks of the decision page (`workflow explain <task-id> --card`) and its first table, in order.
+     *
+     * @param array<string, mixed> $decision a projected human_decision
+     * @return list<array<string, mixed>>
+     */
+    private static function page(string $taskId, array $decision): array
+    {
+        $document = json_decode(DecisionCardSnapshot::document($taskId, $decision), true, 512, JSON_THROW_ON_ERROR);
+        self::assertIsArray($document);
+        self::assertSame($decision['card']['question'], $document['summary'], 'the decision is the page summary');
+
+        return $document['blocks'];
     }
 
     /** The start of $message that holds $characters characters other than spaces: a row ends at a space or inside a word. */

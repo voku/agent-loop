@@ -31,6 +31,17 @@ final readonly class WorkflowDecisionCardFactory
     public const string UNKNOWN = 'unknown';
 
     /**
+     * The Contract lists (as WorkflowContractApprovalPresentation::revisionDelta() names them) whose entries the card
+     * states whole in may_change, out_of_scope, proposed_outcomes.acceptance_criteria and proof.validation.planned.
+     *
+     * @var list<string>
+     */
+    public const array RESTATED_LISTS = ['Scope', 'Non-goals', 'Acceptance criteria', 'Validation'];
+
+    /** Stands between the label of a Contract list and an entry the revision added, in a line of why_now.changes. */
+    public const string ADDED = ': + ';
+
+    /**
      * Every choice id a card can offer, per card (#1355). A choice outside this catalog is refused
      * when the card is built, so each new choice is declared here, where
      * WorkflowDecisionCardServiceMapTest requires a typed method or an explicit classification for it.
@@ -106,7 +117,8 @@ final readonly class WorkflowDecisionCardFactory
                     $decisionKind === TaskContract::REJECTION => sprintf($this->t('Revision %d replaces revision %d, which %s rejected: %s'), $delta['to_revision'], $delta['from_revision'], $decidedBy, $decisionReason),
                     default => sprintf($this->t('Revision %d replaces revision %d, which was never approved.'), $delta['to_revision'], $delta['from_revision']),
                 },
-                'changes' => $this->deltaLines($delta),
+                ...$this->deltaLines($delta),
+                'previous_revision' => $delta['from_revision'],
             ];
         }
 
@@ -827,12 +839,18 @@ final readonly class WorkflowDecisionCardFactory
     }
 
     /**
+     * The differences between the earlier revision and this one, one line each, and which of them the card states
+     * whole elsewhere: an added scope path (may_change), non-goal (out_of_scope), acceptance criterion
+     * (proposed_outcomes) or validation command (proof.validation.planned). A rendering may shorten those lines; a
+     * removed entry, the replaced goal and every other addition are not among those fields (#1868).
+     *
      * @param array{lists: array<string, array{added: list<string>, removed: list<string>}>, previous_goal: string|null, base_commit_change: array{from: string|null, to: string|null}|null, empty: bool} $delta
-     * @return list<string>
+     * @return array{changes: list<string>, restated: list<int>}
      */
     private function deltaLines(array $delta): array
     {
         $lines = [];
+        $restated = [];
         if ($delta['previous_goal'] !== null) {
             $lines[] = $this->t('Goal changed (was: ') . $delta['previous_goal'] . ')';
         }
@@ -841,10 +859,13 @@ final readonly class WorkflowDecisionCardFactory
             $lines[] = $this->t('Base commit changed: ')
                 . ($delta['base_commit_change']['from'] ?? $none) . ' -> ' . ($delta['base_commit_change']['to'] ?? $none);
         }
-        foreach ($delta['lists'] as $label => $changes) {
-            $label = $this->t($label);
+        foreach ($delta['lists'] as $list => $changes) {
+            $label = $this->t($list);
             foreach ($changes['added'] as $item) {
-                $lines[] = $label . ': + ' . $item;
+                if (in_array($list, self::RESTATED_LISTS, true)) {
+                    $restated[] = count($lines);
+                }
+                $lines[] = $label . self::ADDED . $item;
             }
             foreach ($changes['removed'] as $item) {
                 $lines[] = $label . ': - ' . $item;
@@ -854,7 +875,7 @@ final readonly class WorkflowDecisionCardFactory
             $lines[] = $this->t('No Contract field changed.');
         }
 
-        return $lines;
+        return ['changes' => $lines, 'restated' => $restated];
     }
 
     /** @return list<string> */

@@ -9,6 +9,9 @@ final readonly class ManagedAssetDriftInspector
 {
     /**
      * @param list<string>|null $desiredEntries
+     * @param (callable(string): ?string)|null $desiredDigest representation digest this project would project for an
+     *        entry now, the one the install plan compares an installed entry with; null (also per entry) leaves the
+     *        entry to the recorded digests alone
      * @return array{
      *     current:list<string>,
      *     locally_modified:list<string>,
@@ -23,6 +26,7 @@ final readonly class ManagedAssetDriftInspector
         string $targetRoot,
         string $agent,
         ?array $desiredEntries,
+        ?callable $desiredDigest = null,
     ): array {
         $states = [
             'current' => [],
@@ -83,6 +87,16 @@ final readonly class ManagedAssetDriftInspector
 
             $sourceDigest = InitSyncManifest::digestPath($sourcePath);
             if ($sourceDigest === null || !hash_equals($metadata['source_sha256'], $sourceDigest)) {
+                $states['stale'][] = $entry;
+
+                continue;
+            }
+
+            // The file is as the last install wrote it and its source is unchanged, but this agent-loop would project
+            // it differently now, for example after an upgrade that changed only how a host's file is rendered
+            // (#1868). Install replaces it like any other stale entry.
+            $projected = $desiredDigest === null ? null : $desiredDigest($entry);
+            if ($projected !== null && !hash_equals($projected, $representationDigest)) {
                 $states['stale'][] = $entry;
 
                 continue;

@@ -26,7 +26,12 @@ final readonly class ManagedAssetDriftProjector
         return $projections;
     }
 
-    public function projectTarget(ManagedAssetTarget $target): ManagedAssetDriftProjection
+    /**
+     * @param (\Closure(ManagedAssetTarget, string): ?string)|null $desiredDigest representation digest this project
+     *        would project for an entry now ({@see RepositorySetupService::projectedDigests()}); with it an entry
+     *        that is installed unchanged but would be projected differently is stale, not current
+     */
+    public function projectTarget(ManagedAssetTarget $target, ?\Closure $desiredDigest = null): ManagedAssetDriftProjection
     {
         $expectationFailure = $target->expectation->failure;
         if ($expectationFailure !== null && $target->hasManifest()) {
@@ -58,6 +63,7 @@ final readonly class ManagedAssetDriftProjector
             $target->targetRoot,
             $target->host,
             $target->desiredEntries(),
+            $desiredDigest === null ? null : static fn (string $entry): ?string => $desiredDigest($target, $entry),
         );
 
         if ($target->host === 'claude' && $target->kind === ManagedAssetKind::HOOKS) {

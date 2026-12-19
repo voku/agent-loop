@@ -78,6 +78,9 @@ final readonly class InitHostStatusCommand
                 . ', policy=' . $status->integration->policy->value
                 . ', git_integration=' . $status->integration->gitIntegration->value . "\n";
         }
+        if ($status->outdated !== []) {
+            echo 'Outdated: ' . implode(', ', $status->outdated) . "\n";
+        }
         if ($status->runtimeBoundary !== null) {
             echo 'Runtime boundary: ' . $status->runtimeBoundary . "\n";
         }

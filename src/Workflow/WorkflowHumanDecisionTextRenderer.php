@@ -131,7 +131,9 @@ final readonly class WorkflowHumanDecisionTextRenderer
             }
         }
         $lines[] = $catalog->text('Why now: ') . $card->whyNow['summary'];
-        foreach ($card->whyNow['changes'] as $change) {
+        // A Contract approval of a revision after the first lists its differences once, below the Contract details
+        // (appendRevisionDelta), so the current Contract reads before them (#1868).
+        foreach (isset($card->whyNow['previous_revision']) ? [] : $card->whyNow['changes'] as $change) {
             $lines[] = '  - ' . $change;
         }
         if ($card->proposedOutcomes !== null) {
@@ -579,7 +581,13 @@ final readonly class WorkflowHumanDecisionTextRenderer
         }
     }
 
-    /** @param list<string> $lines */
+    /**
+     * What differs from the earlier revision, last on the card. An added scope path, validation command, non-goal or
+     * acceptance criterion is cut to one row, because the card states it whole above as part of the current Contract;
+     * a removed entry and the previous goal are no part of it and stay whole (#1868).
+     *
+     * @param list<string> $lines
+     */
     private function appendRevisionDelta(
         array &$lines,
         WorkflowContractApprovalPresentation $decision,
@@ -610,7 +618,9 @@ final readonly class WorkflowHumanDecisionTextRenderer
         foreach ($delta['lists'] as $label => $changes) {
             $lines[] = '  ' . $this->revisionLabel($label, $catalog) . ':';
             foreach ($changes['added'] as $item) {
-                $lines[] = '    + ' . $item;
+                $lines[] = in_array($label, WorkflowDecisionCardFactory::RESTATED_LISTS, true)
+                    ? WorkflowTextRows::oneRow('    + ' . WorkflowTextRows::clean($item), '+ ')
+                    : '    + ' . $item;
             }
             foreach ($changes['removed'] as $item) {
                 $lines[] = '    - ' . $item;
