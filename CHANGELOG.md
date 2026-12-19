@@ -1,5 +1,7 @@
 ## [Unreleased]
 
+## [0.21.64] - 2026-12-19
+
 ### Changed
 
 - On Claude Code, a read-only role is offered only the tools it uses (#1868). The Claude projection of a subagent definition with `mutation: read-only` now carries the frontmatter line `tools: Read, Grep, Glob, Bash, Skill`: the four package roles (code reviewer, blind-spot reviewer, investigator, solution triager) and a project's own role with that intent. Before, such a role was offered every tool of the session, and its context started with the schema of each.
