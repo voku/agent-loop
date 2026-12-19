@@ -1331,3 +1331,5 @@ an undeclared fast-path change.
   gaps;
 - human Contract/risk/changed-intent authority is never fabricated;
 - falsify a phase's completion claim before declaring it done.
+
+The review stage uses the Recall reviewer briefing when advertised by the current compilation. Older compilations use the full briefing. An invalid advertised briefing stops stage preparation.
