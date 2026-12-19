@@ -242,57 +242,89 @@ final class DecisionBriefTextOutputTest extends TestCase
     }
 
     /**
-     * The only difference is one added scope path that does not fit on its row. Its row shows how the path starts:
-     * a row that keeps only whole words would show the label and the mark alone, and the approval would not say
-     * which path was added.
+     * The only difference is one added scope path that does not fit on its row. Every rendering shows the path whole
+     * (#1868): a cut path names no file, so the block of differences would not say which path was added.
      *
-     * @param array{brief: string, card: string, page: string} $rows
+     * @param list<string> $brief the rows of the brief's block of differences
      */
     #[DataProvider('longAddedScopePaths')]
-    public function testAnAddedScopePathLongerThanItsRowIsCutInsideThePathInTheBriefTheFullCardAndTheDecisionPage(string $path, array $rows): void
+    public function testAnAddedScopePathLongerThanItsRowIsShownWholeInTheBriefTheFullCardAndTheDecisionPage(string $path, array $brief): void
     {
         $this->plan('DEMO-1');
         $this->plan('DEMO-1', ['--supersede', ...array_slice(self::PLAN, 0, 4), '--file', $path, ...array_slice(self::PLAN, 4)]);
 
         $decision = $this->json('enter', ['DEMO-1'])['human_decision'];
         self::assertSame(['Scope: + ' . $path], $decision['card']['why_now']['changes'], 'the card keeps the difference whole');
-        self::assertContains($rows['brief'], $decision['brief']['lines']);
-        self::assertStringContainsString("\n\n**Changes since revision 1:** " . str_replace('Changes since revision 1: ', '', $rows['brief']) . "\n\n", $decision['brief']['markdown']);
+
+        // The brief wraps: the path does not fit behind its label and takes the next row, whole.
+        self::assertSame('  ' . $path, $brief[1]);
+        self::assertStringContainsString("\n\n" . implode("\n", $brief) . "\n\nWhat approval authorizes: ", $this->text('enter', ['DEMO-1']));
+        self::assertStringContainsString("\n" . implode("\n", $brief) . "\n", "\n" . implode("\n", $decision['brief']['lines']) . "\n");
+        self::assertStringContainsString("\n\n**Changes since revision 1:** Scope: + " . $path . "\n\n", $decision['brief']['markdown']);
         self::assertContains(
-            ['kind' => 'field', 'label' => 'Changes since revision 1', 'values' => [str_replace('Changes since revision 1: ', '', $rows['brief'])], 'literal' => false],
+            ['kind' => 'field', 'label' => 'Changes since revision 1', 'values' => ['Scope: + ' . $path], 'literal' => false],
             array_merge(...$decision['brief']['blocks']),
         );
-        self::assertStringContainsString("\n\n" . $rows['brief'] . "\n\nWhat approval authorizes: ", $this->text('enter', ['DEMO-1']));
 
-        self::assertStringContainsString("\nChanges since revision 1 (new revision 2):\n  Scope:\n" . $rows['card'] . "\nNext: ", $this->text('enter', ['DEMO-1', '--details']));
+        // The full card does not wrap: one row.
+        self::assertStringContainsString("\nChanges since revision 1 (new revision 2):\n  Scope:\n    + " . $path . "\nNext: ", $this->text('enter', ['DEMO-1', '--details']));
 
         $page = json_decode(DecisionCardSnapshot::document('DEMO-1', $decision), true, 512, JSON_THROW_ON_ERROR);
-        self::assertSame($rows['page'], array_column($page['blocks'], 'body', 'title')['Changes since revision 1']);
+        self::assertSame('Scope: + ' . $path, array_column($page['blocks'], 'body', 'title')['Changes since revision 1']);
 
-        foreach ($rows as $row) {
-            self::assertLessThanOrEqual(WorkflowTextRows::WIDTH, mb_strwidth($row, 'UTF-8'), $row);
+        foreach ([$this->text('enter', ['DEMO-1']), $this->text('enter', ['DEMO-1', '--details']), $decision['brief']['markdown'], DecisionCardSnapshot::document('DEMO-1', $decision)] as $rendering) {
+            self::assertStringNotContainsString('…', $rendering);
         }
-        // The Contract above the differences states the path whole, in every rendering.
-        self::assertContains($path, $decision['card']['may_change']);
-        self::assertStringContainsString("\n  - " . $path . "\n", $this->text('enter', ['DEMO-1', '--details']));
-        self::assertStringContainsString("\n" . $path, array_column($page['blocks'], 'body', 'title')['Scope']);
+        self::assertSame([], $decision['card']['why_now']['restated'], 'the card marks the difference as one no rendering may cut');
     }
 
-    /** @return iterable<string, array{string, array{brief: string, card: string, page: string}}> */
+    /** @return iterable<string, array{string, list<string>}> */
     public static function longAddedScopePaths(): iterable
     {
-        // 60 characters: longer than what its label leaves of the brief's row, and it fits the two other rows.
+        // 60 characters: longer than what its label leaves of the brief's row.
         yield 'a path that fits a row of its own' => ['src/Workflow/Explanation/DecisionExplanationHtmlRenderer.php', [
-            'brief' => 'Changes since revision 1: Scope: + src/Workflow/Explanation/DecisionExplanationHtmlRendere …',
-            'card' => '    + src/Workflow/Explanation/DecisionExplanationHtmlRenderer.php',
-            'page' => 'Scope: + src/Workflow/Explanation/DecisionExplanationHtmlRenderer.php',
+            'Changes since revision 1: Scope: +',
+            '  src/Workflow/Explanation/DecisionExplanationHtmlRenderer.php',
         ]];
-        // 94 characters: longer than every row.
+        // 94 characters: longer than every row, so its row in the brief exceeds the width.
         yield 'a path longer than a row' => ['src/Workflow/Explanation/Rendering/Html/Blocks/DecisionExplanationDiagramBlockHtmlRenderer.php', [
-            'brief' => 'Changes since revision 1: Scope: + src/Workflow/Explanation/Rendering/Html/Blocks/Decision …',
-            'card' => '    + src/Workflow/Explanation/Rendering/Html/Blocks/DecisionExplanationDiagramBlockHtmlRe …',
-            'page' => 'Scope: + src/Workflow/Explanation/Rendering/Html/Blocks/DecisionExplanationDiagramBlockHtm …',
+            'Changes since revision 1: Scope: +',
+            '  src/Workflow/Explanation/Rendering/Html/Blocks/DecisionExplanationDiagramBlockHtmlRenderer.php',
         ]];
+    }
+
+    /**
+     * Unlike an added scope path, an added non-goal, acceptance criterion or validation command longer than its row
+     * still takes one row that ends with the mark, in every rendering: the Contract above states it whole.
+     */
+    public function testAnAddedNonGoalCriterionOrValidationCommandLongerThanItsRowIsStillCutToOneRow(): void
+    {
+        $nonGoal = 'No change to any other method of Foo, to the classes that call Foo, or to the documentation that describes them.';
+        $criterion = 'Foo::bye() returns the string bye, which the new unit test in tests/FooTest.php asserts by calling the method on a fresh instance.';
+        $validation = 'vendor/bin/phpunit --fail-on-warning tests/FooTest.php tests/BarTest.php tests/BazTest.php tests/QuxTest.php tests/QuuxTest.php';
+        $this->plan('DEMO-1');
+        $this->plan('DEMO-1', ['--supersede', ...self::PLAN, '--non-goal', $nonGoal, '--acceptance', $criterion, '--validation', $validation]);
+
+        $decision = $this->json('enter', ['DEMO-1'])['human_decision'];
+        self::assertSame(['Validation: + ' . $validation, 'Non-goals: + ' . $nonGoal, 'Acceptance criteria: + ' . $criterion], $decision['card']['why_now']['changes']);
+        self::assertSame([0, 1, 2], $decision['card']['why_now']['restated']);
+
+        $brief = $this->text('enter', ['DEMO-1']);
+        $card = $this->text('enter', ['DEMO-1', '--details']);
+        $page = array_column(json_decode(DecisionCardSnapshot::document('DEMO-1', $decision), true, 512, JSON_THROW_ON_ERROR)['blocks'], 'body', 'title')['Changes since revision 1'];
+        foreach (['Non-goals' => $nonGoal, 'Acceptance criteria' => $criterion, 'Validation' => $validation] as $label => $entry) {
+            foreach ([
+                'brief' => [$brief, '  ' . $label . ': + '],
+                'card' => [substr($card, (int) strpos($card, "\nChanges since revision 1 (new revision 2):\n")), '    + '],
+                'page' => ["\n" . $page . "\n", $label . ': + '],
+            ] as $rendering => [$text, $lead]) {
+                $rows = array_values(array_filter(explode("\n", $text), static fn (string $row): bool => str_starts_with($row, $lead . substr($entry, 0, 40))));
+                self::assertCount(1, $rows, $rendering . ': ' . $label);
+                self::assertStringEndsWith(' …', $rows[0]);
+                self::assertLessThanOrEqual(WorkflowTextRows::WIDTH, mb_strwidth($rows[0], 'UTF-8'), $rows[0]);
+                self::assertStringNotContainsString(substr($entry, -20), $rows[0]);
+            }
+        }
     }
 
     public function testADecisionThatIsNoApprovalListsOnlyTheChoicesThatHaveACommand(): void

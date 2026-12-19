@@ -31,12 +31,14 @@ final readonly class WorkflowDecisionCardFactory
     public const string UNKNOWN = 'unknown';
 
     /**
-     * The Contract lists (as WorkflowContractApprovalPresentation::revisionDelta() names them) whose entries the card
-     * states whole in may_change, out_of_scope, proposed_outcomes.acceptance_criteria and proof.validation.planned.
+     * The Contract lists (as WorkflowContractApprovalPresentation::revisionDelta() names them) whose added entries a
+     * rendering of the differences may cut to one row, because the card states them whole in out_of_scope,
+     * proposed_outcomes.acceptance_criteria and proof.validation.planned. Scope is not among them although may_change
+     * states an added path whole too: a cut path names no file (#1868).
      *
      * @var list<string>
      */
-    public const array RESTATED_LISTS = ['Scope', 'Non-goals', 'Acceptance criteria', 'Validation'];
+    public const array RESTATED_LISTS = ['Non-goals', 'Acceptance criteria', 'Validation'];
 
     /** Stands between the label of a Contract list and an entry the revision added, in a line of why_now.changes. */
     public const string ADDED = ': + ';
@@ -839,10 +841,10 @@ final readonly class WorkflowDecisionCardFactory
     }
 
     /**
-     * The differences between the earlier revision and this one, one line each, and which of them the card states
-     * whole elsewhere: an added scope path (may_change), non-goal (out_of_scope), acceptance criterion
-     * (proposed_outcomes) or validation command (proof.validation.planned). A rendering may shorten those lines; a
-     * removed entry, the replaced goal and every other addition are not among those fields (#1868).
+     * The differences between the earlier revision and this one, one line each, and which of them a rendering may
+     * shorten because the card states them whole elsewhere: an added non-goal (out_of_scope), acceptance criterion
+     * (proposed_outcomes) or validation command (proof.validation.planned). A removed entry, the replaced goal and
+     * every other addition are not among those fields, and an added scope path is never shortened (#1868).
      *
      * @param array{lists: array<string, array{added: list<string>, removed: list<string>}>, previous_goal: string|null, base_commit_change: array{from: string|null, to: string|null}|null, empty: bool} $delta
      * @return array{changes: list<string>, restated: list<int>}

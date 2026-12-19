@@ -1,5 +1,14 @@
 ## [Unreleased]
 
+### Fixed
+
+- `init status` and `init doctor` report a subagent entry name that two sources own instead of ending with an uncaught exception (#1868). When the selected subagents root (`--subagents-root`, or `paths.subagents_root` in the project config) holds a file named like a subagent the package ships, resolving the subagent sources raised `Multiple subagent sources own the same entry: <name>` and both commands ended with exit status 255: `init status` stopped right after its `Target manifests:` heading, and `init doctor` printed only its heading. Now both exit with status 0 and every subagent target names the conflict:
+  - For a host with a subagent manifest, `init status` prints `[INFO] <host> subagents: stale entries not checked (source invalid)` and, as that target's only line under `Managed asset drift`, `[WARN] <host> subagents: Multiple subagent sources own the same entry: <name>`. `init doctor` prints `[WARN] Managed assets [<host> subagents]: Multiple subagent sources own the same entry: <name>` in place of that target's counts.
+  - For a host without a subagent manifest, the target's `no manifest at <path>` line ends with `; source invalid: Multiple subagent sources own the same entry: <name>` in both commands.
+  - The lines of every skill and hook target are the ones a run without the duplicate prints.
+  - What plans or applies a change still refuses the conflict: with the duplicate in `paths.subagents_root`, `init install-assets --dry-run`, `init uninstall-assets`, `init sync-subagents --dry-run` and `init host-status` end with exit status 1 and `Multiple subagent sources own the same entry: <name>`, and print what they printed before.
+- The approval of a revised Contract shows an added scope path whole (#1868). In the block `Changes since revision N`, an added scope path longer than its row was cut and ended with ` …` in the decision brief, in the full card (`--details`) and in the card snapshot of the decision page, so the block did not say which path was added. Now the brief continues on the next row with the whole path, the full card and the card snapshot show the path whole on its line, and the card's `why_now.restated` no longer lists an added scope path. An added non-goal, acceptance criterion or validation command longer than its row is still cut to one row that ends with ` …`.
+
 ## [0.21.65] - 2026-12-19
 
 ### Fixed

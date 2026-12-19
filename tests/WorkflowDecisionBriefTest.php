@@ -309,12 +309,13 @@ final class WorkflowDecisionBriefTest extends TestCase
             }
             // A wrapped entry continues on the next row; joined again, every entry is there whole.
             $joined = (string) preg_replace('/\n +/', ' ', implode("\n", $lines));
-            // The differences are the last thing compared: an added entry stands whole in the Contract above and is
-            // cut to one row there; the replaced goal and a removed entry stand nowhere else and stay whole.
+            // The differences are the last thing compared: an added non-goal or criterion stands whole in the Contract
+            // above and is cut to one row there; the replaced goal and a removed entry stand nowhere else and stay
+            // whole, and so does an added scope path (#1868).
             self::assertSame(1, $card['why_now']['previous_revision']);
-            self::assertSame([1, 3, 4, 5], $card['why_now']['restated']);
+            self::assertSame([3, 4, 5], $card['why_now']['restated']);
             $whole = array_values(array_diff_key($card['why_now']['changes'], array_flip($card['why_now']['restated'])));
-            self::assertCount(3, $whole, 'the replaced goal, the removed path and the removed criterion');
+            self::assertCount(4, $whole, 'the replaced goal, the added path, the removed path and the removed criterion');
             foreach ([$card['goal'], ...$whole, ...$card['out_of_scope'], ...$card['proposed_outcomes']['acceptance_criteria'], ...$card['proof']['validation']['planned'], $card['authorizes']] as $entry) {
                 self::assertStringContainsString($entry, $joined);
             }

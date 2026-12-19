@@ -28,6 +28,27 @@ final readonly class ManagedAssetTargetCatalog
     /** @return list<ManagedAssetTarget> */
     public function targets(AgentAssetSourcePaths $paths): array
     {
+        return $this->buildTargets($paths, false);
+    }
+
+    /**
+     * The targets for a read-only report (`init status`, `init doctor`).
+     *
+     * As {@see targets()}, except that subagent sources that cannot be resolved, for example because two sources own
+     * the same entry name, become the failure of every subagent target's expectation instead of an exception, so the
+     * report can name the error on those targets and still report the others. Everything that plans or applies a
+     * change keeps asking {@see targets()} and so keeps failing closed.
+     *
+     * @return list<ManagedAssetTarget>
+     */
+    public function reportTargets(AgentAssetSourcePaths $paths): array
+    {
+        return $this->buildTargets($paths, true);
+    }
+
+    /** @return list<ManagedAssetTarget> */
+    private function buildTargets(AgentAssetSourcePaths $paths, bool $reportSubagentSourceError): array
+    {
         $skillEntries = $this->skillEntries($paths);
 
         $targets = [];
@@ -46,7 +67,7 @@ final readonly class ManagedAssetTargetCatalog
                 $agent,
                 ManagedAssetKind::SUBAGENTS,
                 $this->subagentsTargetRoot($agent),
-                ManagedAssetEntryExpectation::known($this->subagentEntries($paths, $this->subagentSuffix($agent))),
+                $this->subagentExpectation($paths, $this->subagentSuffix($agent), $reportSubagentSourceError),
             );
         }
 
@@ -198,6 +219,21 @@ final readonly class ManagedAssetTargetCatalog
         sort($entries, SORT_STRING);
 
         return $entries;
+    }
+
+    private function subagentExpectation(AgentAssetSourcePaths $paths, string $targetSuffix, bool $reportSourceError): ManagedAssetEntryExpectation
+    {
+        try {
+            return ManagedAssetEntryExpectation::known($this->subagentEntries($paths, $targetSuffix));
+        } catch (InvalidArgumentException $exception) {
+            if (!$reportSourceError) {
+                throw $exception;
+            }
+
+            return ManagedAssetEntryExpectation::unknown(
+                $exception->getMessage() !== '' ? $exception->getMessage() : 'Subagent sources could not be resolved.',
+            );
+        }
     }
 
     /**
