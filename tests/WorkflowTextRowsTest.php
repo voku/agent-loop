@@ -92,6 +92,39 @@ final class WorkflowTextRowsTest extends TestCase
         self::assertSame(['short enough'], WorkflowTextRows::wrap('short enough', true, 3, $mark), 'text within the limit carries no mark');
     }
 
+    public function testOneRowReturnsALineThatFitsUnchanged(): void
+    {
+        self::assertSame('    + a short entry', WorkflowTextRows::oneRow('    + a short entry', '+ '));
+
+        $full = '    + ' . str_repeat('x', WorkflowTextRows::WIDTH - 6);
+        self::assertSame($full, WorkflowTextRows::oneRow($full, '+ '), 'a line as wide as the row fits');
+    }
+
+    public function testOneRowEndsALongerLineAtAWordFollowedByTheMark(): void
+    {
+        $line = '    + ' . trim(str_repeat('word ', 30));
+
+        $row = WorkflowTextRows::oneRow($line, '+ ');
+
+        self::assertSame('    + ' . trim(str_repeat('word ', 17)) . ' …', $row);
+        self::assertSame(WorkflowTextRows::WIDTH, mb_strwidth($row), 'an eighteenth word would not fit before the mark');
+        self::assertSame('    + ' . trim(str_repeat('word ', 16)) . ' (more)', WorkflowTextRows::oneRow($line, '+ ', ' (more)'));
+        // One word of the entry fits, so the row ends at it and the word behind it is not cut.
+        self::assertSame('    + see …', WorkflowTextRows::oneRow('    + see src/' . str_repeat('Folder/', 20) . 'File.php', '+ '));
+    }
+
+    public function testOneRowCutsInsideAFirstWordThatDoesNotFitAndMarksIt(): void
+    {
+        $path = 'src/' . str_repeat('Folder/', 20) . 'File.php';
+
+        $row = WorkflowTextRows::oneRow('    + ' . $path . ' and the rest', '+ ');
+
+        // Not "    + …": the row shows how the entry starts.
+        self::assertSame('    + ' . substr($path, 0, WorkflowTextRows::WIDTH - 8) . ' …', $row);
+        self::assertStringEndsWith('/Fol …', $row);
+        self::assertSame(WorkflowTextRows::WIDTH, mb_strwidth($row));
+    }
+
     public function testCleanedTextIsOneLineWithoutACharacterThatOnlyLooksBlank(): void
     {
         // U+2800 and the Hangul fillers are no whitespace to a terminal's line wrap, but look like it.
