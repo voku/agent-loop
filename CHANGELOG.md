@@ -1,5 +1,17 @@
 ## [Unreleased]
 
+### Changed
+
+- On Claude Code, a read-only role is offered only the tools it uses (#1868). The Claude projection of a subagent definition with `mutation: read-only` now carries the frontmatter line `tools: Read, Grep, Glob, Bash, Skill`: the four package roles (code reviewer, blind-spot reviewer, investigator, solution triager) and a project's own role with that intent. Before, such a role was offered every tool of the session, and its context started with the schema of each.
+
+  Measured on Claude Code CLI 2.1.353 with the projected code reviewer as the session's agent (`claude -p --agent`), one turn without a tool call. Without a permission flag: 36 tools and 31,773 tokens start context without the line; Read, Bash and Skill and 18,836 tokens with it. With `--allowedTools` naming the five tools: 38 tools and 33,395 tokens without the line; all five and 20,454 tokens with it. Without that flag the build offered Grep and Glob to neither variant. A role started as a subagent of a running session, other Claude versions and other hosts were not measured.
+
+  What changes for such a role: it is offered no tool outside the list, so Edit, Write, the web search and the agent tool are gone. It still reads files, loads skills, and reproduces a finding or runs an agent-loop command through Bash. The line selects tools; it changes no permission setting, and because Bash stays it is no read-only guarantee: `subagent-read-only-enforcement` stays `unsupported` for Claude. The write role and the projections for every other host are unchanged.
+
+  An existing installation receives the line for the package roles with `agent-loop init install-assets --agent=claude`; `init sync-subagents --agent=claude` covers only the roles of a project's own subagent root. `init host-status` does not announce the step: it keeps reporting the subagents as `ready`, because neither the installed files nor the role sources changed since the last install. Claude Code reads the agent files again in a new session.
+
+- The repair guidance of a review-routed repair stage asks for evidence before the candidate returns to review (#1868). Under `# Review triage for this repair` one sentence is new: before submit, the repaired code and every functional or technical statement the repair adds or changes (docs, CHANGELOG, comments, messages) are checked against the code, a test or a probe, also when a reviewer worded the statement. In the Run of #1948 one of the two reworks removed a sentence that the first rework had taken over from a reviewer's wording without a check. It is guidance, not a gate, and a first build prompt does not carry it.
+
 ## [0.21.63] - 2026-12-19
 
 ### Changed

@@ -37,6 +37,15 @@ final readonly class SubagentDefinition
 
     private const string MUTATION_WRITE = 'write';
 
+    /**
+     * The tools a read-only role has on Claude Code: reading, searching, a shell for reproduction and
+     * agent-loop commands, and skills. It selects tools and so keeps every other tool schema out of the
+     * role's context. Bash stays, so it is no read-only guarantee.
+     *
+     * @var list<string>
+     */
+    private const array CLAUDE_READ_ONLY_TOOLS = ['Read', 'Grep', 'Glob', 'Bash', 'Skill'];
+
     private function __construct(
         private string $name,
         private string $description,
@@ -123,13 +132,16 @@ final readonly class SubagentDefinition
             : ['name' => $this->name, 'description' => $this->description];
 
         $cursorReadOnly = false;
+        $claudeToolList = false;
         if (in_array($client, ['gemini', 'antigravity'], true)) {
             $frontmatter['kind'] = 'local';
             $frontmatter['max_turns'] = '12';
             $frontmatter['temperature'] = '0.2';
         } elseif ($client === 'cursor') {
             $cursorReadOnly = $this->mutation === self::MUTATION_READ_ONLY;
-        } elseif (!in_array($client, ['opencode', 'copilot', 'claude'], true)) {
+        } elseif ($client === 'claude') {
+            $claudeToolList = $this->mutation === self::MUTATION_READ_ONLY;
+        } elseif (!in_array($client, ['opencode', 'copilot'], true)) {
             throw new InvalidArgumentException('Unsupported subagent sync target: ' . $client);
         }
 
@@ -146,6 +158,9 @@ final readonly class SubagentDefinition
         }
         if ($cursorReadOnly) {
             $lines[] = 'readonly: true';
+        }
+        if ($claudeToolList) {
+            $lines[] = 'tools: ' . implode(', ', self::CLAUDE_READ_ONLY_TOOLS);
         }
         $lines[] = '---';
         $lines[] = '';

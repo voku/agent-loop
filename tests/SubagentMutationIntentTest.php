@@ -60,6 +60,42 @@ final class SubagentMutationIntentTest extends TestCase
         }
     }
 
+    public function testReadOnlyIntentSelectsTheToolsOfAClaudeRoleAndOfNoOtherHost(): void
+    {
+        $root = dirname(__DIR__) . '/resources/subagents';
+        foreach ([
+            'agent-loop-investigator',
+            'agent-loop-solution-triager',
+            'agent-loop-blindspot-reviewer',
+            'agent-loop-code-reviewer',
+        ] as $name) {
+            $definition = SubagentDefinition::fromCanonicalFile($root . '/' . $name . '.md');
+
+            // One line inside the frontmatter, after name and description.
+            self::assertMatchesRegularExpression(
+                '/\A---\nname: "[^\n]*"\ndescription: "[^\n]*"\ntools: Read, Grep, Glob, Bash, Skill\n---\n\n/',
+                $definition->renderForClient('claude'),
+            );
+            self::assertSame(1, substr_count($definition->renderForClient('claude'), "\ntools: "));
+
+            foreach (['codex', 'cursor', 'copilot', 'opencode', 'gemini', 'antigravity'] as $client) {
+                self::assertStringNotContainsString("\ntools: ", $definition->renderForClient($client), $name . ' on ' . $client);
+            }
+        }
+
+        $builder = SubagentDefinition::fromCanonicalFile($root . '/agent-loop-surgical-builder.md');
+        foreach (['claude', 'codex', 'cursor', 'copilot', 'opencode', 'gemini', 'antigravity'] as $client) {
+            self::assertStringNotContainsString("\ntools: ", $builder->renderForClient($client), 'builder on ' . $client);
+        }
+    }
+
+    public function testARoleWithoutMutationIntentKeepsEveryToolOnClaude(): void
+    {
+        $path = $this->fixture("---\nname: fixture\ndescription: Fixture role.\n---\n\nInspect the repository.\n");
+
+        self::assertStringNotContainsString("\ntools: ", SubagentDefinition::fromCanonicalFile($path)->renderForClient('claude'));
+    }
+
     public function testWritableFirstPartyRoleDoesNotReceiveReadOnlySandbox(): void
     {
         $path = dirname(__DIR__) . '/resources/subagents/agent-loop-surgical-builder.md';
