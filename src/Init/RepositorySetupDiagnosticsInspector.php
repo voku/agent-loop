@@ -560,10 +560,12 @@ final readonly class RepositorySetupDiagnosticsInspector
     {
         $catalog = new ManagedAssetTargetCatalog($this->rootPath);
         $projector = new ManagedAssetDriftProjector();
+        // As `init status` does: an entry install-assets would replace is stale here too, not current (#1868).
+        $projectedDigests = (new RepositorySetupService($this->rootPath))->projectedDigests($paths);
 
         $diagnostics = [];
         foreach ($catalog->targets($paths) as $target) {
-            $projection = $projector->projectTarget($target);
+            $projection = $projector->projectTarget($target, $projectedDigests);
             $diagnostics[] = $this->driftDiagnostic($projection);
         }
 

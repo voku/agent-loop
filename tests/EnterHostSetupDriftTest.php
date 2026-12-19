@@ -198,6 +198,23 @@ final class EnterHostSetupDriftTest extends TestCase
         );
     }
 
+    /** #1868: the file is as an older agent-loop rendered it; enter names the install command as for any drift. */
+    public function testAProjectionOnlyAnOlderAgentLoopRenderedIsReportedWithoutBlocking(): void
+    {
+        $this->installAssets('claude');
+        Support\InstalledProjectionFixture::withoutClaudeToolsLine($this->root . '/.claude/agents', 'agent-loop-code-reviewer.md');
+        $this->approvedContract();
+
+        $result = $this->enter();
+
+        self::assertSame(0, $result['exit']);
+        self::assertTrue($result['payload']['mutation_ready'] ?? false);
+        self::assertSame(
+            ['Projected claude subagents do not match the installed agent-loop guidance; run `vendor/bin/agent-loop setup install-assets --agent=claude`.'],
+            array_column($this->warnings($result['payload'], 'enter.host_setup_drift'), 'message'),
+        );
+    }
+
     public function testALocallyEditedSkillIsNamedBecauseInstallAssetsOverwritesIt(): void
     {
         $this->installAssets('opencode');

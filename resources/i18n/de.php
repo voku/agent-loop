@@ -306,7 +306,7 @@ return [
     'The Contract omits the project check: ' => 'Der Contract lässt den Projekt-Check aus: ',
 
     // Decision brief (WorkflowDecisionBrief): the lines a host relays unchanged.
-    'Changes in this revision' => 'Änderungen in dieser Revision',
+    'Changes since revision %d' => 'Änderungen seit Revision %d',
     'Review observations' => 'Review-Beobachtungen',
     'Check output' => 'Prüfausgabe',
     'Needed' => 'Nötig',

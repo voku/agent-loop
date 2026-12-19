@@ -29,6 +29,12 @@ final class ReviewTriageGuidance
     /** Every repair stage that a review finding routed. */
     public const string REPAIR = 'A review finding is not an implementation order. If it is not a defect against the approved Contract, dispute it: submit completed with a --summary rebuttal and at least one --artifact <current candidate file>, and a fresh review judges it. When concrete evidence already shows that a fix needs new infrastructure or more scope, or cannot remove the cause, check the solution premise below before you change the candidate. Before you submit, check the repaired code and every functional or technical statement this repair adds or changes (docs, CHANGELOG, comments, messages) against concrete evidence (the code, a test or a probe), also when a reviewer worded the statement.';
 
+    /**
+     * Every other mutating agent stage: a first build, and a repair that no review finding routed. REPAIR ends with
+     * the same request in the words of a repair, so a stage prompt carries one of the two, never both.
+     */
+    public const string BUILD_EVIDENCE = 'Before you submit, check every functional or technical statement this change adds or changes (docs, CHANGELOG, comments, messages) against concrete evidence (the code, a test or a probe).';
+
     /** Lead of the premise check for the first review round of a Run. */
     public const string PREMISE_CHECK_FIRST_ROUND = 'This repair answers the first review round of this Run. Check the premise now only when concrete evidence calls for it; from the second round on it is required.';
 

@@ -86,8 +86,10 @@ final readonly class InitStatusCommand
         $staleLines = [];
         $driftLines = [];
         echo "Target manifests:\n";
+        // The digests the install plan compares with, so an entry install-assets would replace is not listed as current.
+        $projectedDigests = (new RepositorySetupService($this->rootPath))->projectedDigests($paths);
         foreach ((new ManagedAssetTargetCatalog($this->rootPath))->targets($paths) as $target) {
-            [$manifestLine, $staleLine, $targetDriftLines] = $this->reportManifestTarget($target);
+            [$manifestLine, $staleLine, $targetDriftLines] = $this->reportManifestTarget($target, $projectedDigests);
             echo $manifestLine . "\n";
             if ($staleLine !== null) {
                 $staleLines[] = $staleLine;
@@ -232,9 +234,10 @@ final readonly class InitStatusCommand
     }
 
     /**
+     * @param \Closure(ManagedAssetTarget, string): ?string $projectedDigests
      * @return array{0: string, 1: ?string, 2: list<string>}
      */
-    private function reportManifestTarget(ManagedAssetTarget $target): array
+    private function reportManifestTarget(ManagedAssetTarget $target, \Closure $projectedDigests): array
     {
         $label = $target->label;
         $targetRoot = $target->targetRoot;
@@ -266,7 +269,7 @@ final readonly class InitStatusCommand
                 : '[WARN] ' . $label . ': stale managed entries: ' . implode(', ', $staleEntries);
         }
 
-        $projection = (new ManagedAssetDriftProjector())->projectTarget($target);
+        $projection = (new ManagedAssetDriftProjector())->projectTarget($target, $projectedDigests);
         if ($projection->failure !== null) {
             if (!$manifest->hasDriftEvidence()) {
                 return [$manifestLine, $staleLine, $this->driftLines($label, [

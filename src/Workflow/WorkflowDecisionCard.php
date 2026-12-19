@@ -13,7 +13,9 @@ final readonly class WorkflowDecisionCard
 {
     /**
      * @param array<string, mixed> $subject
-     * @param array{kind: string, summary: string, changes: list<string>} $whyNow
+     * @param array{kind: string, summary: string, changes: list<string>, restated?: list<int>, previous_revision?: int} $whyNow
+     *        a Contract approval of a revision after the first also names the revision `changes` compares with
+     *        (previous_revision) and the indexes of the `changes` whose full text the card states elsewhere (restated)
      * @param list<string> $mayChange
      * @param list<string> $outOfScope
      * @param array{validation: array{state: string, detail: string|null, planned: list<string>}, review: array{state: string, detail: string|null}} $proof

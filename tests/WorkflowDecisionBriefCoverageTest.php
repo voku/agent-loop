@@ -108,7 +108,12 @@ final class WorkflowDecisionBriefCoverageTest extends TestCase
         'subject.developer_interview.unreadable' => self::SHOWN,
         'why_now.kind' => self::IDENTIFIER,
         'why_now.summary' => self::SHOWN,
+        // Whole, except what a Contract approval of a later revision marks as restated: cut to one row below the
+        // Contract that states it whole (WorkflowDecisionBriefTest pins the cut).
         'why_now.changes' => self::SHOWN,
+        'why_now.restated' => self::SHOWN_DERIVED,
+        // In the label of the differences: "Changes since revision N".
+        'why_now.previous_revision' => self::SHOWN_DERIVED,
         'may_change' => self::SHOWN,
         'out_of_scope' => self::SHOWN,
         // One Proof line once either state is no longer the "not_run" of a decision before any Run.
@@ -355,6 +360,8 @@ final class WorkflowDecisionBriefCoverageTest extends TestCase
             'Base commit: ' . substr($subject['base_commit'], 0, 12) . ' (HEAD is ' . substr($subject['head_commit'], 0, 12) . '; exported validation starts from the base commit)',
             // The answer a human gave prints; the waived question is counted only.
             'Developer interview: 1 answered, 1 waived, 0 open q1: Lowercase or as typed? answer by lars: Lowercase.',
+            // What differs from revision 1 follows the Contract and its policy, in a block of its own.
+            'Changes since revision 1 (2): Non-goals: + No other class changes. Acceptance criteria: + Foo::bar() returns the string bar.',
         ], self::between($decisions['approval: configured project']['brief'], 'Validation: composer ci', 'Unknown: '));
         self::assertNotSame($subject['base_commit'], $subject['head_commit']);
 

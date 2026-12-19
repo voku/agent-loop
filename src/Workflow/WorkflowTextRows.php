@@ -140,4 +140,23 @@ final class WorkflowTextRows
 
         return array_values(str_replace(self::NO_BREAK, ' ', $rows));
     }
+
+    /**
+     * A line that ends in an entry, as one row of at most WIDTH columns; a longer line ends with $mark. The entry
+     * starts behind the first $sign of the line (a list sign such as "+ "). The row ends at a word, as in wrap(),
+     * while a word of the entry stays on it. When none would stay, for example because the entry starts with a path
+     * that does not fit behind what stands before it, the row is cut inside that word instead, so it shows how the
+     * entry starts.
+     */
+    public static function oneRow(string $line, string $sign, string $mark = ' …'): string
+    {
+        $row = self::wrap($line, true, 1, static fn (): string => $mark)[0];
+        $at = strpos($line, $sign);
+        $lead = $at === false ? '' : rtrim(substr($line, 0, $at + strlen($sign)));
+        if (mb_strwidth($line, 'UTF-8') <= self::WIDTH || mb_strlen($row) > mb_strlen($lead . $mark)) {
+            return $row;
+        }
+
+        return rtrim(mb_strimwidth($line, 0, self::WIDTH - mb_strwidth($mark, 'UTF-8'), '', 'UTF-8')) . $mark;
+    }
 }

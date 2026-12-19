@@ -5,12 +5,14 @@ declare(strict_types=1);
 namespace voku\AgentLoop\Tests;
 
 use JsonException;
+use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 use RecursiveDirectoryIterator;
 use RecursiveIteratorIterator;
 use RuntimeException;
 use voku\AgentLoop\Dogfood\ProcessRunner;
 use voku\AgentLoop\Init\HostRuntimeProbe;
+use voku\AgentLoop\Init\InitAgent;
 use voku\AgentLoop\Init\InitConfigLoader;
 use voku\AgentLoop\Init\InitHostStatusCommand;
 use voku\AgentLoop\Init\InitInstallAssetsCommand;
@@ -19,15 +21,37 @@ use voku\AgentLoop\Init\InitSyncInstructionsCommand;
 use voku\AgentLoop\Init\InitSyncPolicyCommand;
 use voku\AgentLoop\Init\RepositorySetupOperation;
 use voku\AgentLoop\Init\RepositorySetupService;
+use voku\AgentLoop\Tests\Support\InstalledProjectionFixture;
 
 final class InitHostStatusCommandTest extends TestCase
 {
+    /** The four package roles whose Claude projection carries a tools line since #1951. */
+    private const array CLAUDE_READ_ONLY_ROLES = [
+        'agent-loop-blindspot-reviewer.md',
+        'agent-loop-code-reviewer.md',
+        'agent-loop-investigator.md',
+        'agent-loop-solution-triager.md',
+    ];
+
     private string $root;
 
     private string $binRoot;
 
+    /** @var array<string, string|false> */
+    private array $environment = [];
+
     protected function setUp(): void
     {
+        // A host root set in the developer's shell must not move a fixture's target roots out of its directory.
+        foreach (InitAgent::canonicalNames() as $agent) {
+            foreach (['_SKILLS_DIR', '_AGENTS_DIR'] as $suffix) {
+                $this->environment[strtoupper($agent) . $suffix] = getenv(strtoupper($agent) . $suffix);
+            }
+        }
+        $this->environment['CODEX_HOME'] = getenv('CODEX_HOME');
+        foreach (array_keys($this->environment) as $name) {
+            putenv($name);
+        }
         $this->root = sys_get_temp_dir() . '/agent-loop-host-status-' . bin2hex(random_bytes(6));
         $this->binRoot = $this->root . '/bin';
         if (!mkdir($this->binRoot, 0o775, true) && !is_dir($this->binRoot)) {
@@ -38,6 +62,9 @@ final class InitHostStatusCommandTest extends TestCase
 
     protected function tearDown(): void
     {
+        foreach ($this->environment as $name => $value) {
+            putenv($value === false ? $name : $name . '=' . $value);
+        }
         $this->removeDirectory($this->root);
     }
 
@@ -390,6 +417,141 @@ final class InitHostStatusCommandTest extends TestCase
         self::assertSame('vendor/bin/agent-loop setup install-assets --agent=opencode', $status['next_action']);
     }
 
+    public function testAProjectionOnlyAnOlderAgentLoopRenderedIsOutdatedUntilInstallAssetsRan(): void
+    {
+        $this->installAssets('claude');
+        $agents = $this->root . '/.claude/agents';
+        $current = $this->hostStatus(['--agent=claude', '--format=json']);
+        self::assertSame('ready', $current['integration']['subagents'] ?? null, 'An unchanged projection is ready.');
+        self::assertSame([], $current['outdated']);
+
+        // What an upgrade from 0.21.63 leaves: files and sources as the last install recorded them, no tools line.
+        foreach (self::CLAUDE_READ_ONLY_ROLES as $role) {
+            InstalledProjectionFixture::withoutClaudeToolsLine($agents, $role);
+        }
+
+        $status = $this->hostStatus(['--agent=claude', '--format=json']);
+        self::assertSame('missing', $status['integration']['subagents'] ?? null);
+        self::assertSame('ready', $status['integration']['skills'] ?? null, 'The skills of the same host are not affected.');
+        self::assertSame(array_map(static fn (string $role): string => 'subagents/' . $role, self::CLAUDE_READ_ONLY_ROLES), $status['outdated']);
+        self::assertSame('command', $status['next_action_kind']);
+        self::assertSame('vendor/bin/agent-loop setup install-assets --agent=claude', $status['next_action']);
+
+        $text = $this->capture(fn (): int => (new InitHostStatusCommand($this->root, new HostRuntimeProbe($this->binRoot, self::pathExt())))->run(['--agent=claude']));
+        self::assertStringContainsString("\nOutdated: subagents/agent-loop-blindspot-reviewer.md, subagents/agent-loop-code-reviewer.md, subagents/agent-loop-investigator.md, subagents/agent-loop-solution-triager.md\n", $text['output']);
+
+        // The next action is the command whose dry run lists exactly these updates.
+        $dryRun = $this->capture(fn (): int => (new InitInstallAssetsCommand($this->root))->run(['--agent=claude', '--dry-run']));
+        self::assertSame(0, $dryRun['exit'], $dryRun['output']);
+        self::assertSame(count(self::CLAUDE_READ_ONLY_ROLES), substr_count($dryRun['output'], '[DRY-RUN] sync subagents: update '));
+        foreach (self::CLAUDE_READ_ONLY_ROLES as $role) {
+            self::assertStringContainsString('[DRY-RUN] sync subagents: update ' . $role . ' -> ', $dryRun['output']);
+        }
+
+        $this->installAssets('claude');
+
+        $installed = $this->hostStatus(['--agent=claude', '--format=json']);
+        self::assertSame('ready', $installed['integration']['subagents'] ?? null);
+        self::assertSame([], $installed['outdated']);
+        self::assertNotSame('vendor/bin/agent-loop setup install-assets --agent=claude', $installed['next_action']);
+        foreach (self::CLAUDE_READ_ONLY_ROLES as $role) {
+            self::assertStringContainsString("\ntools: Read, Grep, Glob, Bash, Skill\n", (string) file_get_contents($agents . '/' . $role));
+        }
+    }
+
+    public function testASkillOnlyAnOlderAgentLoopRenderedIsOutdatedLikeASubagent(): void
+    {
+        $this->installAssets('claude');
+        $skills = $this->root . '/.claude/skills';
+        $installed = (string) file_get_contents($skills . '/agent-loop-discipline/SKILL.md');
+        // Stands in for another rendering of the same source: the manifest records this content as installed.
+        InstalledProjectionFixture::installedAs($skills, 'agent-loop-discipline', $installed . "\nRendered by an older agent-loop.\n", 'SKILL.md');
+
+        $status = $this->hostStatus(['--agent=claude', '--format=json']);
+        self::assertSame('missing', $status['integration']['skills'] ?? null);
+        self::assertSame('ready', $status['integration']['subagents'] ?? null);
+        self::assertSame(['skills/agent-loop-discipline'], $status['outdated']);
+        self::assertSame('vendor/bin/agent-loop setup install-assets --agent=claude', $status['next_action']);
+
+        $this->installAssets('claude');
+
+        $after = $this->hostStatus(['--agent=claude', '--format=json']);
+        self::assertSame('ready', $after['integration']['skills'] ?? null);
+        self::assertSame([], $after['outdated']);
+        self::assertSame($installed, file_get_contents($skills . '/agent-loop-discipline/SKILL.md'));
+    }
+
+    public function testALocallyModifiedOrAdoptedFileIsNeverCalledOutdated(): void
+    {
+        $agents = $this->root . '/.claude/agents';
+        self::assertTrue(mkdir($agents, 0o775, true));
+        // A file the project wrote itself before the first install: adopted, never replaced.
+        self::assertNotFalse(file_put_contents($agents . '/agent-loop-investigator.md', "---\nname: agent-loop-investigator\ndescription: The project's own.\n---\n\nOwn body.\n"));
+        $install = $this->capture(fn (): int => (new InitInstallAssetsCommand($this->root))->run(['--agent=claude', '--adopt-existing']));
+        self::assertSame(0, $install['exit'], $install['output']);
+        $adopted = $this->hostStatus(['--agent=claude', '--format=json']);
+        self::assertSame('ready', $adopted['integration']['subagents'] ?? null);
+        self::assertSame([], $adopted['outdated'], 'An adopted file differs from the projection and stays project-owned.');
+
+        // A local edit that also removes the tools line: the installed file differs from what the install recorded.
+        $role = $agents . '/agent-loop-code-reviewer.md';
+        $edited = preg_replace('/^tools: .*\n/m', '', (string) file_get_contents($role)) . "\nLocal note.\n";
+        self::assertNotFalse(file_put_contents($role, $edited));
+
+        $status = $this->hostStatus(['--agent=claude', '--format=json']);
+        self::assertSame('missing', $status['integration']['subagents'] ?? null);
+        self::assertSame([], $status['outdated']);
+        self::assertSame('vendor/bin/agent-loop setup install-assets --agent=claude', $status['next_action']);
+        self::assertSame($edited, file_get_contents($role), 'Reporting never writes.');
+        self::assertStringContainsString("Own body.\n", (string) file_get_contents($agents . '/agent-loop-investigator.md'));
+    }
+
+    public function testAnOutdatedClaudeProjectionChangesNothingForAnotherHostOrAnotherAssetKind(): void
+    {
+        $this->installAssets('opencode');
+        $this->installAssets('claude');
+        $before = [
+            'opencode' => $this->hostStatus(['--agent=opencode', '--format=json']),
+            'claude' => $this->hostStatus(['--agent=claude', '--format=json']),
+        ];
+        self::assertSame('ready', $before['opencode']['integration']['subagents'] ?? null);
+        self::assertSame([], $before['opencode']['outdated']);
+
+        foreach (self::CLAUDE_READ_ONLY_ROLES as $role) {
+            InstalledProjectionFixture::withoutClaudeToolsLine($this->root . '/.claude/agents', $role);
+        }
+
+        self::assertSame($before['opencode'], $this->hostStatus(['--agent=opencode', '--format=json']), 'Another host reports what it reported before.');
+        $claude = $this->hostStatus(['--agent=claude', '--format=json']);
+        self::assertSame($before['claude']['integration']['skills'] ?? null, $claude['integration']['skills'] ?? null);
+        self::assertSame($before['claude']['integration']['instructions'] ?? null, $claude['integration']['instructions'] ?? null);
+        self::assertCount(count(self::CLAUDE_READ_ONLY_ROLES), $claude['outdated']);
+        foreach ($claude['outdated'] as $entry) {
+            self::assertStringStartsWith('subagents/', $entry, 'No skill is outdated.');
+        }
+    }
+
+    /** @return iterable<string, array{string}> */
+    public static function hosts(): iterable
+    {
+        foreach (InitAgent::canonicalNames() as $agent) {
+            yield $agent => [$agent];
+        }
+    }
+
+    #[DataProvider('hosts')]
+    public function testRightAfterAnInstallNoHostReportsAnOutdatedSkillOrSubagent(string $agent): void
+    {
+        $this->installAssets($agent);
+
+        $status = $this->hostStatus(['--agent=' . $agent, '--format=json']);
+
+        self::assertSame('ready', $status['integration']['skills'] ?? null);
+        self::assertSame('ready', $status['integration']['subagents'] ?? null);
+        self::assertSame([], $status['outdated']);
+        self::assertNotSame('vendor/bin/agent-loop setup install-assets --agent=' . $agent, $status['next_action']);
+    }
+
     public function testStaleManagedRouterReopensInstructionRepairInsteadOfTrustingMarkers(): void
     {
         $this->installAssets('opencode');
@@ -638,7 +800,8 @@ final class InitHostStatusCommandTest extends TestCase
      *     policy_path: string|null,
      *     runtime_boundary: string|null,
      *     next_action_kind: string,
-     *     next_action: string|null
+     *     next_action: string|null,
+     *     outdated: list<string>
      * }
      */
     private function hostStatus(array $tokens = ['--format=json']): array
@@ -661,7 +824,7 @@ final class InitHostStatusCommandTest extends TestCase
         }
         self::assertIsArray($decoded);
 
-        /** @var array{schema_version:int,host:string|null,selection:string,runtime:array<string,mixed>|null,integration:array<string,mixed>|null,policy_detail:string|null,policy_path:string|null,runtime_boundary:string|null,next_action_kind:string,next_action:string|null} $decoded */
+        /** @var array{schema_version:int,host:string|null,selection:string,runtime:array<string,mixed>|null,integration:array<string,mixed>|null,policy_detail:string|null,policy_path:string|null,runtime_boundary:string|null,next_action_kind:string,next_action:string|null,outdated:list<string>} $decoded */
         return $decoded;
     }
 

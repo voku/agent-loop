@@ -45,6 +45,28 @@ final readonly class RepositorySetupService
         );
     }
 
+    /**
+     * What this project would project now for an entry of a skills or subagents target, as its representation digest;
+     * null for every other entry. The install plan compares an installed entry with it, and so do `setup status`,
+     * `setup doctor` and `setup host-status`, so all four agree on which entry an install would replace.
+     *
+     * @return \Closure(ManagedAssetTarget, string): ?string
+     */
+    public function projectedDigests(?AgentAssetSourcePaths $paths = null): \Closure
+    {
+        $resolved = $paths ?? $this->defaultSourcePaths();
+        $skills = $this->skillDigests($resolved, null);
+        $subagents = [];
+
+        return function (ManagedAssetTarget $target, string $entry) use ($resolved, $skills, &$subagents): ?string {
+            return match ($target->kind) {
+                ManagedAssetKind::SKILLS => $skills($entry),
+                ManagedAssetKind::SUBAGENTS => ($subagents[$target->host] ??= $this->subagentDigests($resolved, $target->host, null))($entry),
+                default => null,
+            };
+        };
+    }
+
     /** Exactly what an install would change, before anything is written. */
     public function planInstall(string $agent, bool $withHooks = false, ?AgentAssetSourcePaths $paths = null): ManagedAssetChangePlan
     {
@@ -63,13 +85,7 @@ final readonly class RepositorySetupService
      */
     private function installPlanFor(string $host, bool $withHooks, AgentAssetSourcePaths $resolved, array $drift): ManagedAssetChangePlan
     {
-        $digests = [
-            ManagedAssetKind::SKILLS->value => $this->skillDigests($resolved, null),
-            ManagedAssetKind::SUBAGENTS->value => $this->subagentDigests($resolved, $host, null),
-        ];
-        $desiredDigest = static fn (ManagedAssetTarget $target, string $entry): ?string => isset($digests[$target->kind->value]) && $target->host === $host
-            ? $digests[$target->kind->value]($entry)
-            : null;
+        $desiredDigest = $this->projectedDigests($resolved);
         $sourcePaths = [
             ManagedAssetKind::SKILLS->value => $this->skillSourcePaths($resolved, null),
             ManagedAssetKind::SUBAGENTS->value => $this->subagentSourcePaths($resolved, $host, null),
@@ -830,6 +846,7 @@ final readonly class RepositorySetupService
             nextActionKind: $next['kind'],
             nextAction: $next['action'],
             contributors: $contributors,
+            outdated: [...$skills['outdated'], ...$subagents['outdated']],
         );
     }
 
@@ -922,8 +939,12 @@ final readonly class RepositorySetupService
      * ready only when it already equals this project's projection, recorded extras are ignored, and an entry
      * install-assets would refuse to replace yields `decision` instead of another install-assets advice.
      *
+     * `outdated` names the desired entries the drift inspection calls stale: the installed copy is as the last install
+     * wrote it, while its source, or what this agent-loop projects from it for this host, changed since. install-assets
+     * updates them and discards no local content.
+     *
      * @param callable(string): ?string $desiredDigest representation this project would project for a desired entry
-     * @return array{ready:bool,installable:bool,halts:bool,decision:non-empty-string|null,overwrites:list<string>,unmanaged:list<string>,unverified:bool}
+     * @return array{ready:bool,installable:bool,halts:bool,decision:non-empty-string|null,overwrites:list<string>,unmanaged:list<string>,unverified:bool,outdated:list<string>}
      */
     private function manifestState(string $targetRoot, string $kind, string $agent, array $desiredEntries, callable $desiredDigest): array
     {
@@ -934,7 +955,7 @@ final readonly class RepositorySetupService
         if ($kind === 'skills') {
             $refusal = ManagedTargetOwnership::skillWriteRefusal($this->rootPath, $targetRoot);
             if ($refusal !== null) {
-                return ['ready' => false, 'installable' => false, 'halts' => true, 'decision' => $refusal, 'overwrites' => [], 'unmanaged' => [], 'unverified' => false];
+                return ['ready' => false, 'installable' => false, 'halts' => true, 'decision' => $refusal, 'overwrites' => [], 'unmanaged' => [], 'unverified' => false, 'outdated' => []];
             }
         }
         $ownership = ManagedTargetOwnership::of($this->rootPath, $targetRoot);
@@ -953,13 +974,13 @@ final readonly class RepositorySetupService
             }
         }
         if ($manifest === null) {
-            return ['ready' => false, 'installable' => true, 'halts' => false, 'decision' => null, 'overwrites' => [], 'unmanaged' => $unmanaged, 'unverified' => false];
+            return ['ready' => false, 'installable' => true, 'halts' => false, 'decision' => null, 'overwrites' => [], 'unmanaged' => $unmanaged, 'unverified' => false, 'outdated' => []];
         }
         if (!$manifest->hasDriftEvidence()) {
-            return ['ready' => false, 'installable' => true, 'halts' => false, 'decision' => null, 'overwrites' => [], 'unmanaged' => $unmanaged, 'unverified' => $manifest->managedEntries() !== []];
+            return ['ready' => false, 'installable' => true, 'halts' => false, 'decision' => null, 'overwrites' => [], 'unmanaged' => $unmanaged, 'unverified' => $manifest->managedEntries() !== [], 'outdated' => []];
         }
 
-        $states = ManagedAssetDriftInspector::inspect($manifest, $targetRoot, $agent, $desiredEntries);
+        $states = ManagedAssetDriftInspector::inspect($manifest, $targetRoot, $agent, $desiredEntries, $desiredDigest);
         $allManaged = array_filter($desiredEntries, static fn (string $entry): bool => !$manifest->isManaged($entry)) === [];
         $overwrites = $states['locally_modified'];
         foreach ([...$states['stale'], ...$states['incompatible'], ...$states['project_owned']] as $entry) {
@@ -990,13 +1011,17 @@ final readonly class RepositorySetupService
             'overwrites' => array_map(static fn (string $entry): string => $kind . '/' . $entry, $overwrites),
             'unmanaged' => $unmanaged,
             'unverified' => $states['unverifiable'] !== [],
+            'outdated' => array_map(
+                static fn (string $entry): string => $kind . '/' . $entry,
+                array_values(array_intersect($states['stale'], $desiredEntries)),
+            ),
         ];
     }
 
     /**
      * @param list<string> $desiredEntries
      * @param callable(string): ?string $desiredDigest
-     * @return array{ready:bool,installable:bool,halts:bool,decision:non-empty-string|null,overwrites:list<string>,unmanaged:list<string>,unverified:bool}
+     * @return array{ready:bool,installable:bool,halts:bool,decision:non-empty-string|null,overwrites:list<string>,unmanaged:list<string>,unverified:bool,outdated:list<string>}
      */
     private function unestablishedState(ManagedTargetOwnership $ownership, string $kind, string $agent, array $desiredEntries, callable $desiredDigest): array
     {
@@ -1018,6 +1043,7 @@ final readonly class RepositorySetupService
                 'overwrites' => [],
                 'unmanaged' => [],
                 'unverified' => true,
+                'outdated' => [],
             ];
         }
 
@@ -1044,6 +1070,7 @@ final readonly class RepositorySetupService
             'overwrites' => [],
             'unmanaged' => $unmanaged,
             'unverified' => false,
+            'outdated' => [],
         ];
     }
 
