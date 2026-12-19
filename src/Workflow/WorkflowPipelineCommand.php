@@ -642,24 +642,37 @@ final readonly class WorkflowPipelineCommand
         $boundWorkspace = $plans->boundWorkspace($taskId);
         // A workspace the caller named is the one to run in: the command is complete, as pipeline status prints it.
         $namedRunWorkspace = $boundWorkspace === null ? $candidateWorkspace : null;
+        $submitCommand = static fn (string $outcome, string $artifacts): string => sprintf(
+            "agent-loop pipeline submit %s%s --outcome %s --summary \"<summary>\"%s%s%s",
+            $taskId,
+            // Named whenever more than one review of the round is open, so each reviewer submits its own stage.
+            count($projection->openReviewStages) > 1 ? ' --stage ' . $bundle->stageId : '',
+            $outcome,
+            $bundle->contextIdRequired ? ' --context-id "<host-context-id>"' : '',
+            $bundle->mayMutate && $boundWorkspace === null ? ' --workspace "<workspace-with-edits>"' : '',
+            // A review submit ignores the workspace for the candidate; it carries it so the
+            // next review stage it names compares the same workspace again (#1407).
+            $artifacts . ($namedReviewWorkspace === null || $boundWorkspace !== null ? '' : ' --workspace ' . escapeshellarg($namedReviewWorkspace)),
+        );
         $nextAction = $bundle->kind === ExecutionStageKind::DETERMINISTIC
             ? ($publication !== null ? $this->publicationHostWork($taskId, $publication, $candidateWorkspace) : 'agent-loop pipeline run ' . $taskId . match (true) {
                 $boundWorkspace !== null => '',
                 $namedRunWorkspace !== null => ' --workspace ' . escapeshellarg($namedRunWorkspace),
                 default => ' --workspace "<workspace-with-candidate>"',
             })
-            : sprintf(
-                "agent-loop pipeline submit %s%s --outcome %s --summary \"<summary>\"%s%s%s",
-                $taskId,
-                // Named whenever more than one review of the round is open, so each reviewer submits its own stage.
-                count($projection->openReviewStages) > 1 ? ' --stage ' . $bundle->stageId : '',
-                $outcomeArgument,
-                $bundle->contextIdRequired ? ' --context-id "<host-context-id>"' : '',
-                $bundle->mayMutate && $boundWorkspace === null ? ' --workspace "<workspace-with-edits>"' : '',
-                // A review submit ignores the workspace for the candidate; it carries it so the
-                // next review stage it names compares the same workspace again (#1407).
-                $artifactArguments . ($namedReviewWorkspace === null || $boundWorkspace !== null ? '' : ' --workspace ' . escapeshellarg($namedReviewWorkspace)),
-            );
+            : $submitCommand($outcomeArgument, $artifactArguments);
+
+        // A review's Next command records a verdict; a review may also end with an outcome that is no verdict (#1958).
+        // The evidence owner asks such a result for no artifact citation and refuses findings and observations on it.
+        $nonVerdictOutcomes = $this->isReviewStage($taskId, $bundle) ? array_values(array_intersect(
+            $acceptedOutcomes,
+            [StageOutcome::NEEDS_CLARIFICATION->value, StageOutcome::BLOCKED->value, StageOutcome::FAILED->value],
+        )) : [];
+        $nonVerdictSubmission = $nonVerdictOutcomes === [] ? null : [
+            'outcomes' => $nonVerdictOutcomes,
+            'next_action' => $submitCommand(count($nonVerdictOutcomes) === 1 ? $nonVerdictOutcomes[0] : '"<' . implode('|', $nonVerdictOutcomes) . '>"', ''),
+            'guidance' => 'A review that ends with ' . (count($nonVerdictOutcomes) === 1 ? $nonVerdictOutcomes[0] : implode(', ', array_slice($nonVerdictOutcomes, 0, -1)) . ' or ' . $nonVerdictOutcomes[count($nonVerdictOutcomes) - 1]) . ' records that outcome with this command instead of the Next command: the summary states the question or what stopped the review; no --artifact is needed, and --finding and --observation are not taken.',
+        ];
 
         // The prompt's completion marker and the Next command name the same result (#1868): whoever works an agent
         // stage reports with the marker line, and the host records exactly that with Next.
@@ -687,7 +700,7 @@ final readonly class WorkflowPipelineCommand
             "completion_marker" => $bundle->completionMarker,
             "prompt" => $bundle->prompt,
             "workspace_hint" => $workspaceHint,
-        ] + self::openReviewStages($taskId, $projection) + ($boundWorkspace === null ? [] : ["workspace" => $boundWorkspace]) + ($resultRecording === null ? [] : ["result_recording" => $resultRecording]) + [
+        ] + self::openReviewStages($taskId, $projection) + ($boundWorkspace === null ? [] : ["workspace" => $boundWorkspace]) + ($resultRecording === null ? [] : ["result_recording" => $resultRecording]) + ($nonVerdictSubmission === null ? [] : ["non_verdict_submission" => $nonVerdictSubmission]) + [
             "next_action" => $nextAction,
             "next_action_kind" => $bundle->kind === ExecutionStageKind::DETERMINISTIC && $publication === null
                 ? ($boundWorkspace === null && $namedRunWorkspace === null ? RunPolicyEvaluation::KIND_COMMAND_TEMPLATE : RunPolicyEvaluation::KIND_COMMAND)
@@ -715,6 +728,9 @@ final readonly class WorkflowPipelineCommand
             echo $bundle->prompt . "\n";
             if ($workspaceHint !== null) {
                 echo "\nHint: " . $workspaceHint . "\n";
+            }
+            if ($nonVerdictSubmission !== null) {
+                echo "\nOther outcomes: " . $nonVerdictSubmission['guidance'] . "\n" . 'Other outcomes command: ' . $nonVerdictSubmission['next_action'] . "\n";
             }
             $round = self::openReviewStagesText($taskId, $projection);
             echo $round === '' ? '' : "\n" . $round;

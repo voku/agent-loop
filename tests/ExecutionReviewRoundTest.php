@@ -15,6 +15,7 @@ use voku\AgentLoop\Execution\ExecutionProfile;
 use voku\AgentLoop\Execution\ExecutionProfileName;
 use voku\AgentLoop\Execution\ExecutionProjection;
 use voku\AgentLoop\Execution\ExecutionStateStore;
+use voku\AgentLoop\Execution\StageResult;
 use voku\AgentLoop\Workflow\HostFrontDoorCommand;
 use voku\AgentLoop\Workflow\WorkflowApproveCommand;
 use voku\AgentLoop\Workflow\WorkflowExecutionProfileCommand;
@@ -344,6 +345,81 @@ final class ExecutionReviewRoundTest extends TestCase
         [$exit, $payload] = $this->review('correctness-review', 'pass');
         self::assertSame(0, $exit, (string) json_encode($payload));
         self::assertSame('verify', $this->projection()->currentStageId);
+    }
+
+    public function testEveryOutcomeOfARoundIsRecordedThroughTheEmittedGuidance(): void
+    {
+        $this->setUpRun();
+        $this->reachRound();
+
+        // (c) A reviewer question goes through the command for outcomes that are no verdict (#1958): it names the
+        // stage, the context and the workspace like the verdict template, and cites no artifact.
+        [, $blindspot] = $this->pipeline(['stage', 'SUB-1', '--stage', 'blindspot-review', '--workspace', $this->workspace]);
+        $question = $blindspot['non_verdict_submission']['next_action'];
+        self::assertSame(['blocked', 'needs_clarification', 'failed'], $blindspot['non_verdict_submission']['outcomes']);
+        self::assertSame(
+            'agent-loop pipeline submit SUB-1 --stage blindspot-review --outcome "<blocked|needs_clarification|failed>" --summary "<summary>"'
+            . ' --context-id "<host-context-id>" --workspace ' . escapeshellarg($this->workspace),
+            $question,
+        );
+        ob_start();
+        (new WorkflowPipelineCommand($this->root))->run(['stage', 'SUB-1', '--stage', 'blindspot-review', '--workspace', $this->workspace]);
+        self::assertStringContainsString("\nOther outcomes command: " . $question . "\n", (string) ob_get_clean());
+        [$exit, $payload] = $this->pipeline($this->fromTemplate($question, [
+            '"<blocked|needs_clarification|failed>"' => 'needs_clarification', '<summary>' => 'Is Foo::$x public API?', '<host-context-id>' => 'ctx:blindspot',
+        ]));
+        self::assertSame(1, $exit, (string) json_encode($payload));
+        self::assertSame('waiting_for_attention', $payload['status'], (string) json_encode($payload));
+        $attention = $this->projection()->attention;
+        self::assertNotNull($attention);
+        self::assertSame(AttentionKind::CLARIFICATION_REQUIRED, $attention->kind);
+        self::assertSame('blindspot-review', $attention->stageId);
+        self::assertSame('Is Foo::$x public API?', $attention->message);
+        $this->answer('It is internal.');
+
+        // Both reviews are open again; each takes its verdict through its own template.
+        [, $blindspot] = $this->pipeline(['stage', 'SUB-1', '--stage', 'blindspot-review', '--workspace', $this->workspace]);
+        [, $correctness] = $this->pipeline(['stage', 'SUB-1', '--stage', 'correctness-review', '--workspace', $this->workspace]);
+        self::assertStringContainsString(' --stage correctness-review ', $correctness['non_verdict_submission']['next_action']);
+
+        // (a) A pass.
+        [$exit, $payload] = $this->pipeline($this->fromTemplate($blindspot['next_action'], [
+            '"<pass|changes_required>"' => 'pass', '<summary>' => 'Reviewed the complete diff.', '<host-context-id>' => 'ctx:blindspot-2',
+        ]));
+        self::assertSame(0, $exit, (string) json_encode($payload));
+        self::assertSame('correctness-review', $this->projection()->currentStageId);
+
+        // (b) A changes_required with a typed finding, as the Result line describes.
+        $finding = '{"id":"unread-property","severity":"FAIL","message":"Foo::$x is never read.","evidence":["src/Foo.php:2"]}';
+        [$exit, $payload] = $this->pipeline([...$this->fromTemplate($correctness['next_action'], [
+            '"<pass|changes_required>"' => 'changes_required', '<summary>' => self::CORRECTNESS, '<host-context-id>' => 'ctx:correctness',
+        ]), '--finding', $finding]);
+        self::assertSame(0, $exit, (string) json_encode($payload));
+        self::assertSame('build', $this->projection()->currentStageId);
+
+        // No exceptional outcome was recorded as a pass.
+        $reviews = array_values(array_filter($this->results(), static fn (StageResult $result): bool => str_ends_with($result->stageId, '-review')));
+        self::assertSame(
+            [['blindspot-review', 'needs_clarification'], ['blindspot-review', 'pass'], ['correctness-review', 'changes_required']],
+            array_map(static fn (StageResult $result): array => [$result->stageId, $result->outcome->value], $reviews),
+        );
+    }
+
+    /**
+     * Fill a submit template's placeholders the way a host would and split it like a shell.
+     *
+     * @param array<string, string> $placeholders
+     *
+     * @return list<string>
+     */
+    private function fromTemplate(string $template, array $placeholders): array
+    {
+        self::assertStringStartsWith('agent-loop pipeline submit ', $template);
+        $filled = strtr(substr($template, strlen('agent-loop pipeline ')), $placeholders);
+        self::assertStringNotContainsString('<', $filled, 'Every placeholder of the template must be one this test fills.');
+        preg_match_all('/"([^"]*)"|\'([^\']*)\'|(\S+)/', $filled, $matches, PREG_SET_ORDER);
+
+        return array_map(static fn (array $match): string => $match[count($match) - 1], $matches);
     }
 
     public function testEachQuestionOfARoundIsAnsweredToTheReviewThatAskedIt(): void
