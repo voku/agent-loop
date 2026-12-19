@@ -1,5 +1,11 @@
 ## [Unreleased]
 
+## [0.21.66] - 2026-12-19
+
+### Changed
+
+- Require `voku/agent-recall-compiler` `^0.31.0` and use Recall reviewer briefings in review stages (#1960).
+
 ### Fixed
 
 - `pipeline stage` names how a review records an outcome that is no verdict (#1958). The Next command of a review stage offers only `pass` and `changes_required`, with the artifact citations a verdict needs, so a reviewer that ended with `needs_clarification`, `blocked` or `failed` had no command to follow. For a review stage the JSON payload now carries `non_verdict_submission` (`outcomes`, `next_action`, `guidance`), and the text output prints it on the lines `Other outcomes:` and `Other outcomes command:`. The command uses the existing submit arguments of the Next command (`--stage` while more than one review is open, `--context-id` when required, the named `--workspace`) without `--artifact`; `--finding` and `--observation` stay refused for these outcomes. The Next command, the `Result:` line and every existing JSON field are unchanged, and a non-review stage gets no new field.
