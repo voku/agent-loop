@@ -1,5 +1,7 @@
 ## [Unreleased]
 
+## [0.21.65] - 2026-12-19
+
 ### Fixed
 
 - `init status` and `init doctor` report an invalid subagent definition in the selected source root instead of ending with an uncaught exception (#1868). Since the 0.21.64 change that lists an outdated managed file as `stale`, both compare each installed managed file with what the project would project now. When a subagent was installed for a host from one root and `--subagents-root` selected another root whose file of the same name is not a valid definition, that comparison raised and both commands ended with exit status 255: `init status` stopped under `Target manifests` before the line of the affected target, and `init doctor` printed only its heading. Now both exit with status 0 and report the error on the affected target:
