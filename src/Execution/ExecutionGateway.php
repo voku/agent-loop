@@ -1997,7 +1997,7 @@ final readonly class ExecutionGateway
 
         $stage = $plan->stage($stageId);
         $executionContract = $this->executionContractForStage($taskId, $stage);
-        $recall = $this->recallProjection($taskId);
+        $recall = $this->recallProjection($taskId, $stage);
         if ($environment !== null) {
             if ($stage->kind !== ExecutionStageKind::AGENT) {
                 throw new RuntimeException('ENVIRONMENT_MISMATCH: bounded environment observation is accepted only for agent stages.');
@@ -2580,11 +2580,22 @@ final readonly class ExecutionGateway
      *     content: string|null
      * }
      */
-    private function recallProjection(string $taskId): array
+    private function recallProjection(string $taskId, ExecutionStage $stage): array
     {
         $recallRoot = (new ProjectLayout($this->rootPath))->recallRoot();
         $taskDirectory = (new ProjectLayout($this->rootPath))->recallTaskDirectory($taskId);
         $path = (new CompiledRecallOutputPaths($taskDirectory))->briefing();
+        $reviewer = null;
+        if ($stage->roleId !== null && ReviewerCatalog::idForRole($stage->roleId) !== null) {
+            $reviewerPath = (new CompiledRecallOutputPaths($taskDirectory))->reviewerBriefing();
+            if (is_link($reviewerPath)) {
+                throw new RuntimeException('Governed reviewer Recall source is a symbolic link: ' . $reviewerPath);
+            }
+            $reviewer = (new \voku\AgentRecallCompiler\Output\CompiledRecallOutputReader())->reviewerBriefingForTask($recallRoot, $taskId);
+            if ($reviewer !== null) {
+                $path = $reviewer->path;
+            }
+        }
         if (!is_file($path)) {
             return ['source' => null, 'content' => null];
         }
@@ -2623,6 +2634,9 @@ final readonly class ExecutionGateway
             throw new RuntimeException('Unable to read governed Recall source: ' . $path);
         }
 
+        if ($reviewer !== null && !hash_equals($reviewer->sha256, 'sha256:' . hash('sha256', $content))) {
+            throw new RuntimeException('Governed reviewer Recall source changed after integrity verification.');
+        }
         $relative = PathResolver::relativeTo($this->rootPath, $path);
         if ($relative === '') {
             throw new RuntimeException('Unable to resolve governed Recall source path.');

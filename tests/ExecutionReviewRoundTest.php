@@ -141,6 +141,44 @@ final class ExecutionReviewRoundTest extends TestCase
         }
     }
 
+    public function testReviewerUsesAdvertisedBriefingAndRejectsTampering(): void
+    {
+        $this->setUpRun();
+        $directory = $this->root . '/.agent-loop/recall/SUB-1';
+        if (!is_dir($directory)) {
+            mkdir($directory, 0775, true);
+        }
+        file_put_contents($directory . '/system.md', 'FULL BUILDER CONTEXT');
+        file_put_contents($directory . '/system.reviewer.md', 'COMPACT REVIEW CONTEXT');
+        file_put_contents($directory . '/meta.json', json_encode([
+            'task_id' => 'SUB-1',
+            'output_hashes' => ['system.reviewer.md' => hash('sha256', 'COMPACT REVIEW CONTEXT')],
+        ], JSON_THROW_ON_ERROR));
+        [$exit, $build] = $this->pipeline(['stage', 'SUB-1', '--workspace', $this->workspace]);
+        self::assertSame(0, $exit);
+        self::assertStringContainsString('FULL BUILDER CONTEXT', $build['prompt']);
+        $this->reachRound();
+        file_put_contents($directory . '/system.md', 'FULL BUILDER CONTEXT');
+        file_put_contents($directory . '/system.reviewer.md', 'COMPACT REVIEW CONTEXT');
+        file_put_contents($directory . '/meta.json', json_encode(['task_id' => 'SUB-1', 'output_hashes' => ['system.reviewer.md' => hash('sha256', 'COMPACT REVIEW CONTEXT')]], JSON_THROW_ON_ERROR));
+        foreach (['correctness-review', 'blindspot-review'] as $role) {
+            [$exit, $review] = $this->pipeline(['stage', 'SUB-1', '--stage', $role, '--workspace', $this->workspace]);
+            self::assertSame(0, $exit, (string) json_encode($review));
+            self::assertStringContainsString('COMPACT REVIEW CONTEXT', $review['prompt']);
+            self::assertStringNotContainsString('FULL BUILDER CONTEXT', $review['prompt']);
+        }
+        file_put_contents($directory . '/system.reviewer.md', 'TAMPERED');
+        [$exit] = $this->pipeline(['stage', 'SUB-1', '--stage', 'blindspot-review', '--workspace', $this->workspace]);
+        self::assertNotSame(0, $exit);
+        unlink($directory . '/system.reviewer.md');
+        [$exit] = $this->pipeline(['stage', 'SUB-1', '--stage', 'blindspot-review', '--workspace', $this->workspace]);
+        self::assertNotSame(0, $exit);
+        file_put_contents($directory . '/meta.json', json_encode(['task_id' => 'SUB-1', 'output_hashes' => []], JSON_THROW_ON_ERROR));
+        [$exit, $legacy] = $this->pipeline(['stage', 'SUB-1', '--stage', 'blindspot-review', '--workspace', $this->workspace]);
+        self::assertSame(0, $exit);
+        self::assertStringContainsString('FULL BUILDER CONTEXT', $legacy['prompt']);
+    }
+
     public function testStatusAndStageNameTheOpenReviewsAndPrepareEitherOfThem(): void
     {
         $this->setUpRun();
@@ -259,6 +297,18 @@ final class ExecutionReviewRoundTest extends TestCase
         self::assertSame(0, $exit, (string) json_encode($payload));
         self::assertSame('correctness-review', $this->projection()->currentStageId);
         self::assertSame(['correctness-review' => 2, 'blindspot-review' => 2], $this->projection()->openReviewStages);
+
+        $recall = $this->root . '/.agent-loop/recall/SUB-1';
+        if (!is_dir($recall)) {
+            mkdir($recall, 0775, true);
+        }
+        file_put_contents($recall . '/system.reviewer.md', 'REVIEW AGAIN');
+        file_put_contents($recall . '/meta.json', json_encode([
+            'task_id' => 'SUB-1', 'output_hashes' => ['system.reviewer.md' => hash('sha256', 'REVIEW AGAIN')],
+        ], JSON_THROW_ON_ERROR));
+        foreach (['correctness-review', 'blindspot-review'] as $reviewer) {
+            self::assertStringContainsString('REVIEW AGAIN', (new ExecutionGateway($this->root))->prepareStage('SUB-1', $reviewer)->prompt);
+        }
 
         // Only the review that raised the finding is asked to judge the dispute.
         $gateway = new ExecutionGateway($this->root);
