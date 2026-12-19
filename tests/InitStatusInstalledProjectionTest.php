@@ -10,6 +10,7 @@ use RecursiveIteratorIterator;
 use voku\AgentLoop\Init\InitDoctorCommand;
 use voku\AgentLoop\Init\InitInstallAssetsCommand;
 use voku\AgentLoop\Init\InitStatusCommand;
+use voku\AgentLoop\Init\InitSyncSubagentsCommand;
 use voku\AgentLoop\Tests\Support\InstalledProjectionFixture;
 
 /** @internal */
@@ -119,6 +120,37 @@ final class InitStatusInstalledProjectionTest extends TestCase
         self::assertStringNotContainsString('claude subagents: stale: ', $status);
     }
 
+    public function testStatusReportsAnInvalidDefinitionInTheSelectedSubagentRootOnItsTargetOnly(): void
+    {
+        $selected = $this->fooInstalledAndAnotherSubagentRootSelected();
+        $withoutTheFile = $this->statusOutput([$selected]);
+        file_put_contents($this->root . '/selected-subagents/foo.md', "Not a subagent definition.\n");
+
+        $status = $this->statusOutput([$selected]);
+
+        // #1868: the comparison with what the project would project now raised here and ended the report.
+        self::assertSame([
+            '[OK] claude subagents: manifest found (1 managed entrie(s))',
+            '[OK] claude subagents: no stale managed entries',
+            '[WARN] claude subagents: Invalid subagent foo.md: No YAML frontmatter found',
+        ], array_values(array_filter(explode("\n", $status), static fn (string $line): bool => str_contains($line, ' claude subagents: '))));
+        self::assertStringContainsString('[OK] claude skills: current: ', $status);
+        self::assertSame(self::otherLines($withoutTheFile), self::otherLines($status), 'Every other line is the one a run without the file reports.');
+    }
+
+    public function testDoctorReportsAnInvalidDefinitionInTheSelectedSubagentRootOnItsTargetOnly(): void
+    {
+        $selected = $this->fooInstalledAndAnotherSubagentRootSelected();
+        $withoutTheFile = $this->doctorOutput([$selected]);
+        file_put_contents($this->root . '/selected-subagents/foo.md', "Not a subagent definition.\n");
+
+        $doctor = $this->doctorOutput([$selected]);
+
+        self::assertSame('[WARN] Managed assets [claude subagents]: Invalid subagent foo.md: No YAML frontmatter found', self::line($doctor, '[WARN] Managed assets [claude subagents]: '));
+        self::assertSame(1, preg_match('/^\[OK\] Managed assets \[claude skills\]: current=\d+$/m', $doctor));
+        self::assertSame(self::otherLines($withoutTheFile), self::otherLines($doctor), 'Every other line is the one a run without the file reports.');
+    }
+
     private function install(): void
     {
         ob_start();
@@ -128,23 +160,68 @@ final class InitStatusInstalledProjectionTest extends TestCase
         self::assertSame(0, $exit, $output);
     }
 
-    private function statusOutput(): string
+    /**
+     * Installs foo.md for Claude from one subagent root and creates a second root that holds no file yet.
+     *
+     * @return string the option that selects the second root
+     */
+    private function fooInstalledAndAnotherSubagentRootSelected(): string
+    {
+        $this->install();
+        mkdir($this->root . '/installed-subagents');
+        mkdir($this->root . '/selected-subagents');
+        file_put_contents($this->root . '/installed-subagents/foo.md', "---\nname: foo\ndescription: Foo agent.\n---\n\nAgent body.\n");
+
+        ob_start();
+        $exit = (new InitSyncSubagentsCommand($this->root))->run(['--agent=claude', '--subagents-root=installed-subagents']);
+        $output = (string) ob_get_clean();
+
+        self::assertSame(0, $exit, $output);
+
+        return '--subagents-root=selected-subagents';
+    }
+
+    /** @param list<string> $tokens */
+    private function statusOutput(array $tokens = []): string
     {
         ob_start();
-        $exit = (new InitStatusCommand($this->root))->run([]);
-        $output = (string) ob_get_clean();
+        try {
+            $exit = (new InitStatusCommand($this->root))->run($tokens);
+        } finally {
+            $output = (string) ob_get_clean();
+        }
 
         self::assertSame(0, $exit, $output);
 
         return $output;
     }
 
-    private function doctorOutput(): string
+    /** @param list<string> $tokens */
+    private function doctorOutput(array $tokens = []): string
     {
         ob_start();
-        (new InitDoctorCommand($this->root))->run([]);
+        try {
+            $exit = (new InitDoctorCommand($this->root))->run($tokens);
+        } finally {
+            $output = (string) ob_get_clean();
+        }
 
-        return (string) ob_get_clean();
+        self::assertSame(0, $exit, $output);
+
+        return $output;
+    }
+
+    /**
+     * The output without the lines of the Claude subagents target and of the subagent source that feeds it.
+     *
+     * @return list<string>
+     */
+    private static function otherLines(string $output): array
+    {
+        return array_values(array_filter(
+            explode("\n", $output),
+            static fn (string $line): bool => preg_match('/claude subagents\b|subagents-root: |^\[\w+\] Subagents: /', $line) !== 1,
+        ));
     }
 
     /** The one output line that starts with $prefix. */

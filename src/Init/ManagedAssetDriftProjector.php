@@ -29,7 +29,8 @@ final readonly class ManagedAssetDriftProjector
     /**
      * @param (\Closure(ManagedAssetTarget, string): ?string)|null $desiredDigest representation digest this project
      *        would project for an entry now ({@see RepositorySetupService::projectedDigests()}); with it an entry
-     *        that is installed unchanged but would be projected differently is stale, not current
+     *        that is installed unchanged but would be projected differently is stale, not current; an
+     *        InvalidArgumentException it raises becomes the failure of an unreadable projection
      */
     public function projectTarget(ManagedAssetTarget $target, ?\Closure $desiredDigest = null): ManagedAssetDriftProjection
     {
@@ -58,13 +59,20 @@ final readonly class ManagedAssetDriftProjector
         // The target expectation is the owner-computed desired set. Manifest
         // provenance never widens it: an entry the resolved config no longer
         // wants is stale here exactly as it is for sync.
-        $states = ManagedAssetDriftInspector::inspect(
-            $manifest,
-            $target->targetRoot,
-            $target->host,
-            $target->desiredEntries(),
-            $desiredDigest === null ? null : static fn (string $entry): ?string => $desiredDigest($target, $entry),
-        );
+        try {
+            $states = ManagedAssetDriftInspector::inspect(
+                $manifest,
+                $target->targetRoot,
+                $target->host,
+                $target->desiredEntries(),
+                $desiredDigest === null ? null : static fn (string $entry): ?string => $desiredDigest($target, $entry),
+            );
+        } catch (InvalidArgumentException $exception) {
+            // What the project would project now cannot be computed, for example because the selected source of an
+            // installed subagent is not a valid definition (#1868). The target's entries cannot be classified, so
+            // it is reported with that error instead of ending the caller's whole report.
+            return ManagedAssetDriftProjection::unreadable($target, $exception->getMessage());
+        }
 
         if ($target->host === 'claude' && $target->kind === ManagedAssetKind::HOOKS) {
             $states = $this->withClaudeRegistrationState($target, $states);
