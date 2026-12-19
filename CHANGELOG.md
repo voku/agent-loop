@@ -1,5 +1,9 @@
 ## [Unreleased]
 
+### Changed
+
+- Loop requires `voku/agent-learning` `^0.27.0` and `voku/agent-recall-compiler` `^0.30.0` (voku/agent-learning#260). Recall's `log-outcome` now writes one line per compilation to `history/recall-selections.jsonl`, and agent-learning reads both that record and the older per-event lines, so close readiness and Learning see the same selection events. `agent-learning history-compact` can rewrite an existing selection history into that form without losing an event.
+
 ## [0.21.62] - 2026-12-18
 
 ### Added
