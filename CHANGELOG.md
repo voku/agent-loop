@@ -4,6 +4,7 @@
 
 - Review and validation repair prompts distinguish an in-scope repair in the current Run from a change that needs the existing Contract decision path (#1868). The approval and scope rules are unchanged.
 - `workflow status` returns a JSON error for case-insensitive or whitespace-padded JSON format values that it accepts on successful requests.
+- `workflow status` uses the last requested output format for errors as well as successful results when format options are repeated.
 
 ## [0.21.67] - 2026-12-20
 

@@ -8,7 +8,6 @@ use DateTimeImmutable;
 use InvalidArgumentException;
 use Throwable;
 use voku\AgentLoop\AgentOutput;
-use voku\AgentLoop\Cli\OptionTokens;
 use voku\AgentLoop\Presentation\MessageCatalog;
 use voku\AgentLoop\Run\CanonicalJson;
 use voku\AgentLoop\Run\RunManifest;
@@ -712,16 +711,31 @@ final readonly class WorkflowStatusCommand
     /** @param list<string> $args */
     private static function wantsJson(array $args): bool
     {
-        if (OptionTokens::wantsJson($args)) {
-            return true;
-        }
-        foreach (OptionTokens::values($args, 'format') as $format) {
-            if (strtolower(trim($format)) === 'json') {
-                return true;
+        // Keep the last recognised format, as parseOptions does on successful requests.
+        $format = 'text';
+        foreach ($args as $index => $token) {
+            if ($token === '--json') {
+                $format = 'json';
+                continue;
+            }
+            if ($token === '--toon') {
+                $format = 'toon';
+                continue;
+            }
+            $value = match (true) {
+                str_starts_with($token, '--format=') => substr($token, strlen('--format=')),
+                $token === '--format' => $args[$index + 1] ?? null,
+                default => null,
+            };
+            if ($value !== null) {
+                $value = strtolower(trim($value));
+                if (in_array($value, ['text', 'json', 'toon'], true)) {
+                    $format = $value;
+                }
             }
         }
 
-        return false;
+        return $format === 'json';
     }
 
     /** @return 'text'|'json'|'toon' */
