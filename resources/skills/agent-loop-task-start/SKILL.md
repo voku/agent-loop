@@ -141,5 +141,5 @@ Return to:
 ```bash
 vendor/bin/agent-loop enter <task-id> --format=json
 ```
-For `decision_required`, follow the decision presentation guidance in `agent-loop-workflow`. When `decision_visual.status` is `ready`, include the accessible `decision_visual.path` link with the question and choices. Relay the brief alone if the host cannot share the file.
+For `decision_required`, follow the decision presentation guidance in `agent-loop-workflow`.
 Obey the canonical next step from `next_action`. Lower-level tools (`map`, `session`, `recall`) are diagnostics/recovery tools, not mandatory startup choreography.

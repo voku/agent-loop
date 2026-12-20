@@ -96,12 +96,20 @@ final class InitSyncInstructionsCommandTest extends TestCase
             $exit = (new InitInstallAssetsCommand($this->root))->run(['--agent=' . $host]);
             $output = (string) ob_get_clean();
             self::assertSame(0, $exit, $output);
-            foreach (['agent-loop-workflow', 'agent-loop-task-start'] as $skill) {
-                $path = $this->root . '/.' . $host . '/skills/' . $skill . '/SKILL.md';
-                self::assertStringContainsString('decision_visual.path', (string) file_get_contents($path));
-            }
+            $workflow = (string) file_get_contents($this->root . '/.' . $host . '/skills/agent-loop-workflow/SKILL.md');
+            $taskStart = (string) file_get_contents($this->root . '/.' . $host . '/skills/agent-loop-task-start/SKILL.md');
+            self::assertStringContainsString('Prefer `decision_visual.url` when present', $workflow);
+            self::assertStringContainsString('do not open it in a source preview or print it', $workflow);
+            self::assertStringContainsString('convert the resolved path with `wslpath -w`', $workflow);
+            self::assertStringContainsString('Present saved and freshly generated explanations using the same decision-visual delivery rule above.', $workflow);
+            self::assertStringContainsString('deliver the diagram through the same decision-visual rule above', $workflow);
+            self::assertStringNotContainsString('Hand over the HTML page as described above in every session', $workflow);
+            self::assertStringContainsString('follow the decision presentation guidance in `agent-loop-workflow`', $taskStart);
+            self::assertStringNotContainsString('decision_visual.path', $taskStart);
         }
-        self::assertStringContainsString('decision_visual.path', (string) file_get_contents($this->root . '/AGENTS.md'));
+        $router = (string) file_get_contents($this->root . '/AGENTS.md');
+        self::assertStringContainsString('read the installed `agent-loop-workflow` skill', $router);
+        self::assertStringNotContainsString('decision_visual.path', $router);
         self::assertStringContainsString('@AGENTS.md', (string) file_get_contents($this->root . '/CLAUDE.md'));
     }
 

@@ -1,5 +1,9 @@
 ## [Unreleased]
 
+### Fixed
+
+- Managed decision guidance now uses one link policy for Codex and Claude. Prefer the served decision URL; on WSL use a browser-accessible local path when available. When the host can only show HTML source, keep the terminal decision brief instead.
+
 ## [0.21.66] - 2026-12-19
 
 ### Changed
