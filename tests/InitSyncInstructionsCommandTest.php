@@ -101,8 +101,9 @@ final class InitSyncInstructionsCommandTest extends TestCase
             self::assertStringContainsString('Prefer `decision_visual.url` when present', $workflow);
             self::assertStringContainsString('do not open it in a source preview or print it', $workflow);
             self::assertStringContainsString('convert the resolved path with `wslpath -w`', $workflow);
-            self::assertStringContainsString('Present saved and freshly generated explanations using the same decision-visual delivery rule above.', $workflow);
-            self::assertStringContainsString('deliver the diagram through the same decision-visual rule above', $workflow);
+            self::assertStringContainsString('Never reuse an earlier `decision_visual.url` for newly generated output', $workflow);
+            self::assertStringContainsString('use the path printed by this invocation', $workflow);
+            self::assertStringContainsString('deliver that invocation\'s output using the generated-explanation rule above', $workflow);
             self::assertStringNotContainsString('Hand over the HTML page as described above in every session', $workflow);
             self::assertStringContainsString('follow the decision presentation guidance in `agent-loop-workflow`', $taskStart);
             self::assertStringNotContainsString('decision_visual.path', $taskStart);
