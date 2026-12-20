@@ -847,6 +847,7 @@ final readonly class RepositorySetupService
             nextAction: $next['action'],
             contributors: $contributors,
             outdated: [...$skills['outdated'], ...$subagents['outdated']],
+            nextActionEffects: $next['effects'] ?? null,
         );
     }
 
@@ -1174,7 +1175,7 @@ final readonly class RepositorySetupService
      * @param bool $installable install-assets would change a skill or subagent target that is not ready
      * @param bool $halts install-assets stops at a skill or subagent root before it changes anything
      * @param string $decision human decision about target roots whose ownership is not established, or ''
-     * @return array{kind:RepositorySetupNextActionKind,action:non-empty-string|null}
+     * @return array{kind:RepositorySetupNextActionKind,action:non-empty-string|null,effects?:non-empty-string}
      */
     private function nextAction(
         string $host,
@@ -1191,7 +1192,13 @@ final readonly class RepositorySetupService
             return ['kind' => RepositorySetupNextActionKind::DECISION_REQUIRED, 'action' => $decision];
         }
         if ($integration->instructions === RepositorySetupIntegrationState::MISSING || $installable) {
-            return ['kind' => RepositorySetupNextActionKind::COMMAND, 'action' => $this->installAssetsCommand($host, $adoptExisting)];
+            $command = $this->installAssetsCommand($host, $adoptExisting);
+
+            return [
+                'kind' => RepositorySetupNextActionKind::COMMAND,
+                'action' => $command,
+                'effects' => 'This may update managed instructions in AGENTS.md, host instruction imports, project-local skills and subagents, and configured Git integration. Inspect the proposed changes with ' . $command . ' --dry-run.',
+            ];
         }
         if ($decision !== '') {
             return ['kind' => RepositorySetupNextActionKind::DECISION_REQUIRED, 'action' => $decision];
