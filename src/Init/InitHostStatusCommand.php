@@ -90,6 +90,9 @@ final readonly class InitHostStatusCommand
                 $status->contributors,
             )) . "\n";
         }
+        if ($status->nextActionEffects !== null) {
+            echo 'Next action effects: ' . $status->nextActionEffects . "\n";
+        }
         echo 'next_action_kind=' . $status->nextActionKind->value . "\n";
         echo 'next_action=' . ($status->nextAction ?? 'none') . "\n";
     }

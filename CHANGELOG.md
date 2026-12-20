@@ -1,5 +1,9 @@
 ## [Unreleased]
 
+### Changed
+
+- `setup host-status` describes the possible project changes when recommending `install-assets` and gives its matching dry-run command in text and JSON.
+
 ### Fixed
 
 - Review and validation repair prompts distinguish an in-scope repair in the current Run from a change that needs the existing Contract decision path (#1868). The approval and scope rules are unchanged.
