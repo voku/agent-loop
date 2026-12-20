@@ -23,6 +23,7 @@ final readonly class RepositorySetupProjection
         public ?string $nextAction,
         public array $contributors = [],
         public array $outdated = [],
+        public ?string $nextActionEffects = null,
     ) {
     }
 
@@ -38,6 +39,7 @@ final readonly class RepositorySetupProjection
      *     runtime_boundary: string|null,
      *     next_action_kind: string,
      *     next_action: string|null,
+     *     next_action_effects: string|null,
      *     outdated: list<string>,
      *     contributors: list<array{
      *         owner: non-empty-string,
@@ -61,6 +63,7 @@ final readonly class RepositorySetupProjection
             'runtime_boundary' => $this->runtimeBoundary,
             'next_action_kind' => $this->nextActionKind->value,
             'next_action' => $this->nextAction,
+            'next_action_effects' => $this->nextActionEffects,
             'outdated' => $this->outdated,
             'contributors' => array_map(
                 static fn (RepositorySetupContributor $contributor): array => $contributor->toArray(),

@@ -68,6 +68,30 @@ final class InitHostStatusCommandTest extends TestCase
         $this->removeDirectory($this->root);
     }
 
+    public function testInstallGuidanceNamesTheManagedInstructionChange(): void
+    {
+        $original = "# Project instructions\nKeep our own guidance.\n";
+        file_put_contents($this->root . '/AGENTS.md', $original);
+        $status = $this->hostStatus();
+        self::assertSame('vendor/bin/agent-loop setup install-assets --agent=opencode', $status['next_action']);
+        self::assertIsString($status['next_action_effects']);
+        self::assertStringContainsString('AGENTS.md', $status['next_action_effects']);
+        self::assertStringContainsString('--dry-run', $status['next_action_effects']);
+        self::assertSame($original, file_get_contents($this->root . '/AGENTS.md'));
+        $text = $this->capture(fn (): int => (new InitHostStatusCommand($this->root, new HostRuntimeProbe($this->binRoot, self::pathExt())))->run([]));
+        self::assertStringContainsString($status['next_action_effects'], $text['output']);
+        $dryRun = $this->capture(fn (): int => (new InitInstallAssetsCommand($this->root))->run(['--agent=opencode', '--dry-run']));
+        self::assertSame(0, $dryRun['exit'], $dryRun['output']);
+        self::assertStringContainsString('AGENTS.md', $dryRun['output']);
+        self::assertSame($original, file_get_contents($this->root . '/AGENTS.md'));
+        $this->installAssets('opencode');
+        $updated = file_get_contents($this->root . '/AGENTS.md');
+        self::assertIsString($updated);
+        self::assertStringContainsString('Keep our own guidance.', $updated);
+        self::assertStringContainsString('agent-loop:project-instructions:begin', $updated);
+        self::assertNull($this->hostStatus()['next_action_effects']);
+    }
+
     public function testOpenCodeSelfDiscoveryConvergesThroughCanonicalRepositoryActions(): void
     {
         $initial = $this->hostStatus();
@@ -801,6 +825,7 @@ final class InitHostStatusCommandTest extends TestCase
      *     runtime_boundary: string|null,
      *     next_action_kind: string,
      *     next_action: string|null,
+     *     next_action_effects: string|null,
      *     outdated: list<string>
      * }
      */
@@ -824,7 +849,7 @@ final class InitHostStatusCommandTest extends TestCase
         }
         self::assertIsArray($decoded);
 
-        /** @var array{schema_version:int,host:string|null,selection:string,runtime:array<string,mixed>|null,integration:array<string,mixed>|null,policy_detail:string|null,policy_path:string|null,runtime_boundary:string|null,next_action_kind:string,next_action:string|null,outdated:list<string>} $decoded */
+        /** @var array{schema_version:int,host:string|null,selection:string,runtime:array<string,mixed>|null,integration:array<string,mixed>|null,policy_detail:string|null,policy_path:string|null,runtime_boundary:string|null,next_action_kind:string,next_action:string|null,next_action_effects:string|null,outdated:list<string>} $decoded */
         return $decoded;
     }
 
