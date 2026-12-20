@@ -2117,7 +2117,9 @@ final readonly class ExecutionGateway
         );
         $reviewTriageContext = self::reviewTriageContext($plan, $state, $run->runId, $reviewFindingContext);
         $reviewFindingContext .= $reviewTriageContext;
-        $repairContractBoundary = $stage->mayMutate && ($repairFeedback !== null || $reviewTriageContext !== '')
+        $repairContractBoundary = $stage->mayMutate
+            && ($repairFeedback !== null || $reviewTriageContext !== ''
+                || self::resumesReviewRepairAfterClarification($plan, $state, $stageId, $stageAttentionResolution))
             ? "\n\n" . ReviewTriageGuidance::REPAIR_CONTRACT_BOUNDARY
             : '';
 
@@ -2952,6 +2954,33 @@ final readonly class ExecutionGateway
         }
 
         return '';
+    }
+
+    private static function resumesReviewRepairAfterClarification(
+        ExecutionPlan $plan,
+        ?ExecutionState $state,
+        string $stageId,
+        ?AttentionResolution $resolution,
+    ): bool {
+        if ($state === null || $resolution?->attentionKind !== AttentionKind::CLARIFICATION_REQUIRED
+            || $resolution->stageId !== $stageId) {
+            return false;
+        }
+
+        // Skip only clarifications from this repair. The preceding handoff identifies the route, not reusable evidence.
+        for ($i = count($state->history) - 1; $i >= 0; --$i) {
+            $accepted = $state->history[$i];
+            $result = $accepted->result;
+            if ($result->stageId === $stageId && $result->outcome === StageOutcome::NEEDS_CLARIFICATION) {
+                continue;
+            }
+
+            return $accepted->handoff?->toStage === $stageId
+                && self::isReviewStage($plan, $result->stageId)
+                && ($plan->stage($result->stageId)->transitions[StageOutcome::CHANGES_REQUIRED->value] ?? null) === $stageId;
+        }
+
+        return false;
     }
 
     /**

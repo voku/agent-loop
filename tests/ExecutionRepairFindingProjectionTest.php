@@ -58,6 +58,25 @@ final class ExecutionRepairFindingProjectionTest extends TestCase
         exec('rm -rf ' . escapeshellarg($this->root) . ' ' . escapeshellarg($this->workspace));
     }
 
+    public function testReviewRepairKeepsItsBoundaryAfterClarification(): void
+    {
+        $this->setUpRun('surgical');
+        $this->build(1);
+        $this->ok(['--outcome', 'changes_required', '--artifact', 'src/Foo.php', '--summary', 'Modify existing Foo.', '--context-id', 'ctx:review-1']);
+
+        $prompt = $this->resumeBuildAfterClarification();
+        self::assertStringNotContainsString(self::HEADING, $prompt, 'The earlier review evidence is not re-injected.');
+        self::assertSameContractRepairGuidance($prompt);
+    }
+
+    public function testFirstBuildDoesNotAcquireARepairBoundaryAfterClarification(): void
+    {
+        $this->setUpRun('surgical');
+
+        $prompt = $this->resumeBuildAfterClarification();
+        self::assertStringNotContainsString(self::SAME_CONTRACT_REPAIR, $prompt);
+    }
+
     public function testSurgicalRepairReceivesTheRoutingReviewSummaryWithItsBinding(): void
     {
         $this->setUpRun('surgical');
@@ -483,6 +502,25 @@ final class ExecutionRepairFindingProjectionTest extends TestCase
         }
 
         return array_map(static fn (string $line): array => json_decode($line, true, 512, JSON_THROW_ON_ERROR), explode("\n", $match[1]));
+    }
+
+    private function resumeBuildAfterClarification(): string
+    {
+        [$exit] = $this->submit(['--outcome', 'needs_clarification', '--summary', 'Which in-scope approach?', '--context-id', 'ctx:build-clarification']);
+        self::assertSame(1, $exit);
+        $gateway = new ExecutionGateway($this->root);
+        $projection = $gateway->projection('SUB-1');
+        $attention = $projection->attention;
+        self::assertNotNull($attention);
+        $plan = (new ExecutionPlanStore($this->root))->load('SUB-1');
+        (new AttentionResolutionStore($this->root))->record($plan, $attention, $projection->currentAttempt, 'lars', 'Use the smaller implementation.');
+        $gateway->resolveAttention('SUB-1', $attention->id);
+        self::assertSame('build', $this->currentStage());
+
+        $prompt = $gateway->prepareStage('SUB-1', 'build')->prompt;
+        self::assertStringContainsString('Use the smaller implementation.', $prompt);
+
+        return $prompt;
     }
 
     private static function assertSameContractRepairGuidance(string $prompt): void
