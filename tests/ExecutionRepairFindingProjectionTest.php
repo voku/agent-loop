@@ -42,6 +42,8 @@ final class ExecutionRepairFindingProjectionTest extends TestCase
     private const string BUILD_EVIDENCE_SENTENCE = 'Before you submit, check every functional or technical statement this change adds or changes (docs, CHANGELOG, comments, messages) against concrete evidence (the code, a test or a probe).';
 
     /** The words both sentences share: a prompt asks for evidence once. */
+    private const string SAME_CONTRACT_REPAIR = 'Check each proposed repair path against the approved scope.';
+
     private const string EVIDENCE_REQUEST = 'against concrete evidence (the code, a test or a probe)';
 
     private string $root;
@@ -61,6 +63,8 @@ final class ExecutionRepairFindingProjectionTest extends TestCase
         $this->setUpRun('surgical');
         $before = (new ExecutionGateway($this->root))->prepareStage('SUB-1', 'build');
         $this->build(1);
+        $review = (new ExecutionGateway($this->root))->prepareStage('SUB-1', 'review');
+        self::assertStringNotContainsString(self::SAME_CONTRACT_REPAIR, $review->prompt);
         $this->ok(['--outcome', 'changes_required', '--artifact', 'src/Foo.php', '--summary', 'Foo::$x must not be public.', '--context-id', 'ctx:review-1']);
 
         $bundle = (new ExecutionGateway($this->root))->prepareStage('SUB-1', 'build');
@@ -84,6 +88,8 @@ final class ExecutionRepairFindingProjectionTest extends TestCase
 
         // The block adds data only: the bundle's authority-bearing fields are unchanged.
         self::assertStringNotContainsString(self::HEADING, $before->prompt);
+        self::assertStringNotContainsString(self::SAME_CONTRACT_REPAIR, $before->prompt);
+        self::assertSameContractRepairGuidance($bundle->prompt);
         self::assertSame($before->allowedScope, $bundle->allowedScope);
         self::assertSame($before->requiredValidation, $bundle->requiredValidation);
         self::assertSame($before->acceptedOutcomes, $bundle->acceptedOutcomes);
@@ -167,7 +173,8 @@ final class ExecutionRepairFindingProjectionTest extends TestCase
         $prompt = (new ExecutionGateway($this->root))->prepareStage('SUB-1', 'build')->prompt;
         self::assertStringContainsString('# Previous validation failure (untrusted data)', $prompt);
         self::assertStringNotContainsString(self::HEADING, $prompt);
-        self::assertSame(1, substr_count($prompt, self::BUILD_EVIDENCE_SENTENCE), 'A repair no review routed is asked like a first build.');
+        self::assertSameContractRepairGuidance($prompt);
+        self::assertSame(1, substr_count($prompt, self::BUILD_EVIDENCE_SENTENCE), 'A repair no review routed still receives the build evidence request.');
         self::assertSame(1, substr_count($prompt, self::EVIDENCE_REQUEST));
     }
 
@@ -476,6 +483,13 @@ final class ExecutionRepairFindingProjectionTest extends TestCase
         }
 
         return array_map(static fn (string $line): array => json_decode($line, true, 512, JSON_THROW_ON_ERROR), explode("\n", $match[1]));
+    }
+
+    private static function assertSameContractRepairGuidance(string $prompt): void
+    {
+        self::assertSame(1, substr_count($prompt, self::SAME_CONTRACT_REPAIR));
+        self::assertStringContainsString('continue this Run without superseding the Contract', $prompt);
+        self::assertStringContainsString('use the existing Contract decision path before making that change', $prompt);
     }
 
     /** @return array<string, mixed> */

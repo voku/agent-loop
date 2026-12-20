@@ -58,7 +58,7 @@ final class ReviewTriageGuidanceTest extends TestCase
         self::assertSame(2, ReviewTriageGuidance::PREMISE_CHECK_FROM_ROUND, 'The second review round of a Run triggers the check.');
         self::assertStringContainsString('only when concrete evidence calls for it', ReviewTriageGuidance::PREMISE_CHECK_FIRST_ROUND);
         self::assertStringContainsString('continue fixing', $check);
-        self::assertStringContainsString('replan to the simpler route within the approved scope', $check);
+        self::assertStringContainsString('use the simpler route within this Run and the approved scope', $check);
         self::assertStringContainsString('dispute a finding that is not a defect against the Contract', $check);
         self::assertStringContainsString('return needs_clarification when the better route would change the goal, the acceptance criteria or the scope', $check);
         self::assertStringContainsString('Do not widen the scope or add infrastructure only to keep the current approach viable.', $check);

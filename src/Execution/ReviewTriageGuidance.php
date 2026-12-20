@@ -26,6 +26,9 @@ final class ReviewTriageGuidance
     /** How REVIEW maps to the outcomes of a governed review stage. */
     public const string REVIEW_STAGE_OUTCOMES = 'In this stage, a blocking finding is changes_required, a non-blocking observation is an entry of observations with pass, and a question for the developer is needs_clarification.';
 
+    /** The Contract boundary is identical for review- and validation-routed repair. */
+    public const string REPAIR_CONTRACT_BOUNDARY = 'Check each proposed repair path against the approved scope. If it is covered and the approved Contract intent is unchanged, continue this Run without superseding the Contract. If the repair needs a scope or other approval-relevant Contract change, stop and use the existing Contract decision path before making that change.';
+
     /** Every repair stage that a review finding routed. */
     public const string REPAIR = 'A review finding is not an implementation order. If it is not a defect against the approved Contract, dispute it: submit completed with a --summary rebuttal and at least one --artifact <current candidate file>, and a fresh review judges it. When concrete evidence already shows that a fix needs new infrastructure or more scope, or cannot remove the cause, check the solution premise below before you change the candidate. Before you submit, check the repaired code and every functional or technical statement this repair adds or changes (docs, CHANGELOG, comments, messages) against concrete evidence (the code, a test or a probe), also when a reviewer worded the statement.';
 
@@ -47,7 +50,7 @@ final class ReviewTriageGuidance
         '2. Which assumption of the current approach makes each new fix necessary?',
         '3. Does the evidence (how often the problem occurs, its impact, whether a change here can remove it) still support that assumption?',
         '4. Is there a materially simpler route to the same approved outcome within the approved scope?',
-        'Then choose one: continue fixing; replan to the simpler route within the approved scope and remove what it no longer needs; dispute a finding that is not a defect against the Contract, as above; or return needs_clarification when the better route would change the goal, the acceptance criteria or the scope.',
+        'Then choose one: continue fixing; use the simpler route within this Run and the approved scope and remove what it no longer needs; dispute a finding that is not a defect against the Contract, as above; or return needs_clarification when the better route would change the goal, the acceptance criteria or the scope.',
         'Do not widen the scope or add infrastructure only to keep the current approach viable. This check is not a new phase and needs no separate record: state your choice and its reason in your summary.',
     ];
 
