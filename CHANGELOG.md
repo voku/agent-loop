@@ -1,5 +1,9 @@
 ## [Unreleased]
 
+### Fixed
+
+- `workflow status` returns a JSON error for case-insensitive or whitespace-padded JSON format values that it accepts on successful requests.
+
 ## [0.21.67] - 2026-12-20
 
 ### Changed
