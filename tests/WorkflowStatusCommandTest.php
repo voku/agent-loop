@@ -119,6 +119,28 @@ final class WorkflowStatusCommandTest extends TestCase
         self::assertStringNotContainsString('Gesamt', $json);
     }
 
+    public function testMixedCaseJsonFormatIsHonouredWhenTaskIdIsInvalid(): void
+    {
+        foreach ([['--format=JSON'], ['--format', ' JSON ']] as $options) {
+            [$exit, $output] = $this->statusOf('bad/id', $options);
+            $status = json_decode($output, true, 512, JSON_THROW_ON_ERROR);
+
+            self::assertSame(1, $exit);
+            self::assertSame('error', $status['status'] ?? null);
+            self::assertSame('bad/id', $status['task_id'] ?? null);
+        }
+    }
+
+    public function testMixedCaseJsonFormatIsHonouredForAllTasksErrors(): void
+    {
+        [$exit, $output] = $this->statusOf('--all', ['--format=JSON', '--expect=blocked']);
+        $status = json_decode($output, true, 512, JSON_THROW_ON_ERROR);
+
+        self::assertSame(1, $exit);
+        self::assertSame('error', $status['status'] ?? null);
+        self::assertSame('project', $status['scope'] ?? null);
+    }
+
     public function testATaskIdThatIsNotUtf8GetsTheJsonErrorObject(): void
     {
         // Before #1406's fix the error path's json_encode threw, so the CLI ended in a PHP fatal with exit 255.
