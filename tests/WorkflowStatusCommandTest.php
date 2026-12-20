@@ -131,6 +131,31 @@ final class WorkflowStatusCommandTest extends TestCase
         }
     }
 
+    public function testLastFormatOptionAlsoDeterminesTheErrorFormat(): void
+    {
+        foreach ([['--json', '--format=text'], ['--format=json', '--format', 'text']] as $options) {
+            [$successExit, $successOutput] = $this->statusOf('ABC-123', $options);
+            [$errorExit, $errorOutput] = $this->statusOf('bad/id', $options);
+
+            self::assertSame(0, $successExit);
+            self::assertStringContainsString('Task ABC-123', $successOutput);
+            self::assertSame(1, $errorExit);
+            self::assertSame('', $errorOutput, 'Text-mode errors must not emit a JSON document on stdout.');
+        }
+
+        [$exit, $output] = $this->statusOf('bad/id', ['--format=text', '--format=JSON']);
+        self::assertSame(1, $exit);
+        self::assertSame('error', json_decode($output, true, 512, JSON_THROW_ON_ERROR)['status']);
+
+        [$exit, $output] = $this->statusOf('--all', ['--json', '--format=text', '--expect=blocked']);
+        self::assertSame(1, $exit);
+        self::assertSame('', $output);
+
+        [$exit, $output] = $this->statusOf('--all', ['--format=text', '--format=JSON', '--expect=blocked']);
+        self::assertSame(1, $exit);
+        self::assertSame('project', json_decode($output, true, 512, JSON_THROW_ON_ERROR)['scope']);
+    }
+
     public function testMixedCaseJsonFormatIsHonouredForAllTasksErrors(): void
     {
         [$exit, $output] = $this->statusOf('--all', ['--format=JSON', '--expect=blocked']);
