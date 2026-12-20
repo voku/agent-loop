@@ -2962,16 +2962,26 @@ final readonly class ExecutionGateway
         string $stageId,
         ?AttentionResolution $resolution,
     ): bool {
-        if ($state === null || $resolution?->attentionKind !== AttentionKind::CLARIFICATION_REQUIRED
-            || $resolution->stageId !== $stageId) {
+        if ($state === null || $state->history === [] || $resolution === null || $resolution->stageId !== $stageId) {
+            return false;
+        }
+        if ($resolution->attentionKind === null) {
+            // Old resolutions omit the kind. Only the exact stopped attempt can establish that it was a clarification.
+            $last = $state->history[array_key_last($state->history)]->result;
+            if ($last->stageId !== $stageId || $last->attempt !== $resolution->attempt
+                || $last->outcome !== StageOutcome::NEEDS_CLARIFICATION) {
+                return false;
+            }
+        } elseif ($resolution->attentionKind !== AttentionKind::CLARIFICATION_REQUIRED) {
             return false;
         }
 
-        // Skip only clarifications from this repair. The preceding handoff identifies the route, not reusable evidence.
+        // Skip stopped attempts of this repair, never a handoff. The preceding handoff identifies the route, not reusable evidence.
         for ($i = count($state->history) - 1; $i >= 0; --$i) {
             $accepted = $state->history[$i];
             $result = $accepted->result;
-            if ($result->stageId === $stageId && $result->outcome === StageOutcome::NEEDS_CLARIFICATION) {
+            if ($result->stageId === $stageId && $accepted->handoff === null
+                && in_array($result->outcome, [StageOutcome::NEEDS_CLARIFICATION, StageOutcome::BLOCKED, StageOutcome::FAILED], true)) {
                 continue;
             }
 
