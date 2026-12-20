@@ -930,16 +930,16 @@
         },
         {
             "name": "voku/agent-edit",
-            "version": "0.8.7",
+            "version": "0.8.8",
             "source": {
                 "type": "git",
                 "url": "https://github.com/voku/agent-edit.git",
-                "reference": "d6c25b23a327c085a2693eb751d50547ab887fa1"
+                "reference": "8a8bc0aa4a1b4f1da1b30a29b75835e8bc171e80"
             },
             "dist": {
                 "type": "zip",
-                "url": "https://api.github.com/repos/voku/agent-edit/zipball/d6c25b23a327c085a2693eb751d50547ab887fa1",
-                "reference": "d6c25b23a327c085a2693eb751d50547ab887fa1",
+                "url": "https://api.github.com/repos/voku/agent-edit/zipball/8a8bc0aa4a1b4f1da1b30a29b75835e8bc171e80",
+                "reference": "8a8bc0aa4a1b4f1da1b30a29b75835e8bc171e80",
                 "shasum": ""
             },
             "require": {
@@ -990,7 +990,8 @@
                 "issues": "https://github.com/voku/agent-edit/issues",
                 "source": "https://github.com/voku/agent-edit"
             },
-            "time": "2026-12-18T11:08:37+00:00"
+            "time": "2026-12-20T16:15:55+00:00",
+            "published-time": "2026-12-20T16:19:38+00:00"
         },
         {
             "name": "voku/agent-graph",
