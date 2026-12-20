@@ -1,5 +1,9 @@
 ## [Unreleased]
 
+### Changed
+
+- `setup host-status` describes the possible project changes when recommending `install-assets` and gives its matching dry-run command in text and JSON.
+
 ## [0.21.66] - 2026-12-19
 
 ### Changed
