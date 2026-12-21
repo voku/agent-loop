@@ -38,6 +38,10 @@ final readonly class WorkflowHistoryCommand
             if ($format === 'bundle') {
                 $items = [];
                 foreach ($rows as $row) {
+                    if (is_array($row['execution'])) {
+                        // The bundle names no actor.
+                        unset($row['execution']['attention_resolutions']);
+                    }
                     $items[] = array_intersect_key($row, array_flip(['revision', 'base_commit', 'outcome', 'association', 'explanation_digest', 'execution']));
                 }
                 $payload = ['schema' => 'agent-loop.history/1', 'task' => $task, 'items' => $items];
@@ -123,6 +127,19 @@ final readonly class WorkflowHistoryCommand
                             }
                         }
                         unset($value['stages']);
+                        $resolutions = $value['attention_resolutions'] ?? null;
+                        if (is_array($resolutions)) {
+                            foreach ($resolutions as $resolution) {
+                                if (is_array($resolution)) {
+                                    $output .= '|   ' . TerminalText::line(self::display($resolution['stage'] ?? null, $catalog) . ' · ' . sprintf(
+                                        $catalog->text('Attention resolved by %s at %s'),
+                                        self::display($resolution['resolved_by'] ?? null, $catalog),
+                                        self::display($resolution['resolved_at'] ?? null, $catalog),
+                                    )) . "\n";
+                                }
+                            }
+                            unset($value['attention_resolutions']);
+                        }
                     } elseif ($field === 'explanation') {
                         $value = $value['title'] ?? null;
                     }

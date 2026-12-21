@@ -1235,6 +1235,10 @@ final class CarriedRunContinuationTest extends TestCase
         self::assertSame('delegated', $enter['manifest']['references']['run_continuation']['approval']['approval_policy']);
         self::assertSame('delegated', $this->decode($this->workflowHistory())['revisions'][1]['approval_policy']);
         self::assertSame('carried', $this->decode($this->workflowHistory())['revisions'][1]['outcome']);
+        // One Run worked under both revisions; its results show once, under the revision it continued to.
+        [$left, $current] = $this->decode($this->workflowHistory())['revisions'];
+        self::assertNull($left['execution']);
+        self::assertSame(['investigate'], array_column($current['execution']['stages'], 'stage'));
     }
 
     /** A Run replaced by a revision that carries a delegated approval names the label in its supersession record. */

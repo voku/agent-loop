@@ -117,8 +117,16 @@ final readonly class AttentionResolutionStore
     /** @return list<AttentionResolution> */
     public function listForTask(string $taskId): array
     {
-        $layout = new ProjectLayout($this->rootPath);
-        $directory = $layout->executionAttentionResolutionsRoot($taskId);
+        return $this->listIn((new ProjectLayout($this->rootPath))->executionAttentionResolutionsRoot($taskId), $taskId);
+    }
+
+    /**
+     * The resolutions of a current or an archived Run, with the same checks.
+     *
+     * @return list<AttentionResolution>
+     */
+    public function listIn(string $directory, string $taskId): array
+    {
         if (!is_dir($directory)) {
             return [];
         }
@@ -131,7 +139,10 @@ final readonly class AttentionResolutionStore
             if (preg_match('/^[a-f0-9]{64}\.json$/D', $entry) !== 1) {
                 continue;
             }
-            $path = $layout->runChildFile($taskId, 'attention-resolutions/' . $entry);
+            $path = $directory . '/' . $entry;
+            if (is_link($path)) {
+                throw new RuntimeException('Attention resolution must not be a symbolic link: ' . $path);
+            }
             $resolution = $this->loadPath($path);
             if ($resolution->taskId !== $taskId || !hash_equals(substr($entry, 0, 64), hash('sha256', $resolution->attentionId))) {
                 throw new RuntimeException('ATTENTION_RESOLUTION_STALE: resolution identity does not match its task and path.');
