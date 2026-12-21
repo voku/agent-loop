@@ -126,7 +126,7 @@ final class MessageCatalogTest extends TestCase
             preg_match_all("/'([A-Z](?:[^'\\\\]|\\\\.)*\\?(?:[^'\\\\]|\\\\.)*)'/", (string) file_get_contents(dirname(__DIR__) . '/' . $source), $questions);
             array_push($prompts, ...array_map('stripcslashes', $questions[1]));
         }
-        self::assertCount(25, array_unique($prompts), 'The wizard question literals moved; update this test.');
+        self::assertCount(27, array_unique($prompts), 'The wizard question literals moved; update this test.');
         array_push($english, ...$prompts, ...array_values(InitWizardCommand::PROMPT_TEMPLATES));
         $english[] = 'Which languages should agent-map index? ' . InitRecommendCommand::TYPESCRIPT_TRUST;
         array_push($english, ...array_values((new ReflectionClassConstant(InitWizardCommand::class, 'CONSEQUENCES'))->getValue()));

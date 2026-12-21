@@ -27,7 +27,7 @@ final class InitWizardInteractiveTest extends TestCase
     private const string CORE_SCRIPT = "php,typescript\n\ns\ntest\nde\n\ns\n4\ncorrectness, security, blindspot\nsecurity\nalways\nhtml\n";
 
     /** The git action answers: commit permitted, push kept (Enter), pull_request ask, merge kept (Enter); the policy answers through contract.approval. */
-    private const string GIT_SCRIPT = "permitted\n\nask\n\ndirect\ninvest\nrequired\nisolated\n{\"checks\":[\"npm test\"]}\n3\n[\"docs/rules.md\"]\n[\"tests/*Test.php\"]\n{\"service\":\"app\"}\n{\"package_skills\":false}\ndelegated\n";
+    private const string GIT_SCRIPT = "permitted\n\nask\n\ns\ns\ndirect\ninvest\nrequired\nisolated\n{\"checks\":[\"npm test\"]}\n3\n[\"docs/rules.md\"]\n[\"tests/*Test.php\"]\n{\"service\":\"app\"}\n{\"package_skills\":false}\ndelegated\n";
 
     private const string SCRIPT = self::CORE_SCRIPT . self::GIT_SCRIPT;
 
@@ -49,6 +49,8 @@ final class InitWizardInteractiveTest extends TestCase
         'git_actions.push' => ['action' => 'keep'],
         'git_actions.pull_request' => 'ask',
         'git_actions.merge' => ['action' => 'keep'],
+        'planning.prose_review_profile' => ['action' => 'skip'],
+        'planning.blindspot_policy' => ['action' => 'skip'],
         'prompting.blindspots.tone' => 'direct',
         'workflow.future_work.mode' => 'invest',
         'contract.interview' => 'required',
@@ -290,13 +292,13 @@ final class InitWizardInteractiveTest extends TestCase
         $stdout = '';
         $stderr = '';
         try {
-            self::assertTrue($this->waitFor($pipes[2], $stderr, '[1/27] map.languages'));
+            self::assertTrue($this->waitFor($pipes[2], $stderr, '[1/29] map.languages'));
             foreach (explode("\n", substr(self::SCRIPT, 0, -1)) as $index => $line) {
                 // stdin stays open: the wizard must not need the next line to show the next question.
                 fwrite($pipes[0], $line . "\n");
                 fflush($pipes[0]);
-                if ($index < 25) {
-                    self::assertTrue($this->waitFor($pipes[2], $stderr, sprintf('[%d/27] %s', $index + 2, InitWizardCommand::QUESTION_IDS[$index + 1])), 'Prompt ' . ($index + 2) . ' did not appear: ' . $stderr);
+                if ($index < count(InitWizardCommand::QUESTION_IDS) - 1) {
+                    self::assertTrue($this->waitFor($pipes[2], $stderr, sprintf('[%d/29] %s', $index + 2, InitWizardCommand::QUESTION_IDS[$index + 1])), 'Prompt ' . ($index + 2) . ' did not appear: ' . $stderr);
                 }
             }
             self::assertTrue($this->waitFor($pipes[1], $stdout, '"answers_document"'), 'The result must not wait for the end of input.');
@@ -314,7 +316,7 @@ final class InitWizardInteractiveTest extends TestCase
 
         $first = $wizard->next([]);
         self::assertSame('map.languages', $first['step']['id']);
-        self::assertSame(['position' => 1, 'total' => 27, 'answered' => []], $first['progress']);
+        self::assertSame(['position' => 1, 'total' => 29, 'answered' => []], $first['progress']);
         self::assertSame(['recommended', 'change'], array_column($first['step']['actions'], 'action'), 'Nothing to keep yet, and a required question cannot be skipped.');
 
         $partial = ['map.languages' => ['php'], 'map.paths' => ['src']];

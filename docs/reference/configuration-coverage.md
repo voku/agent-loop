@@ -47,6 +47,8 @@ A developer may keep their own presentation settings for one project in `.agent-
 | `contract.workspace` | `InitContractSettings` | `shared` | `wizard` | Question `contract.workspace`. `shared` or `isolated` (#1724); an unknown value keeps the Run in the owner checkout and is shown on the approval card. |
 | `contract.approval` | `InitContractSettings` | `human` | `wizard` | Question `contract.approval`. `human` or `delegated`, read at the Contract base commit and at HEAD; under `delegated` the acting agent may approve a task's first Contract revision under its own name, recorded as `approval_policy: delegated`. The wizard always recommends `human`. |
 | `prompting.language` | `InitConfigLoader` | `en` | `wizard` | Question `prompting.language`. |
+| `planning.prose_review_profile` | `InitReviewPolicySettings` | project default | `wizard` | Advisory profile for confirmed pure prose; no-review is unavailable when a reviewer is required. |
+| `planning.blindspot_policy` | `InitReviewPolicySettings` | project default | `wizard` | Advisory use of an independent blind-spot reviewer when concrete evidence warrants it. |
 | `prompting.blindspots.tone` | `InitConfigLoader` | `measured` | `wizard` | Question `prompting.blindspots.tone`. `measured`, `direct` or `unflinching` ([prompting preferences](../prompting-preferences.md)). |
 | `interaction.human_explanations` | `InitConfigLoader` | `ask` | `wizard` | Question `interaction.human_explanations`. |
 | `interaction.decision_presentation` | `InitConfigLoader` | `cli` | `wizard` | Question `interaction.decision_presentation`. |
