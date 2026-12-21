@@ -299,13 +299,25 @@ final class WorkflowPlanPreReviewDefaultTest extends TestCase
     /** #1724: a declaration the plan would refuse is shown on the card instead of being dropped. */
     public function testTheCardShowsARemoteAcceptanceDeclarationThePlanWouldRefuse(): void
     {
-        $remote = ['provider' => 'github_actions', 'workflow' => '.github/workflows/ci.yml', 'events' => ['pull_request'], 'covers' => ['composer test' => ['tests' => ['Run CI']]]];
+        $remote = ['provider' => 'other_ci', 'workflow' => '.github/workflows/ci.yml', 'events' => ['pull_request'], 'covers' => ['composer ci' => ['tests' => ['Run CI']]]];
         $this->commitConfig(['contract' => ['validation' => ['pre_review' => self::DEFAULT, 'remote_acceptance' => $remote]]]);
         self::assertSame(0, $this->plan([])[0]);
         $card = $this->card();
 
         self::assertSame(['pre_review' => self::DEFAULT, 'acceptance' => ['composer ci']], $card->subject['validation_policy'] ?? null);
         self::assertStringStartsWith('REMOTE_ACCEPTANCE_CONFIG: ', (string) ($card->subject['remote_acceptance_error'] ?? ''));
+    }
+
+    /** #1974: the approver sees that a coverage of another acceptance list is not used, with both lists. */
+    public function testTheCardSaysThatVerifyRunsLocallyWhenTheCoverageNamesOtherCommands(): void
+    {
+        $remote = ['provider' => 'github_actions', 'workflow' => '.github/workflows/ci.yml', 'events' => ['pull_request'], 'covers' => ['composer test' => ['tests' => ['Run CI']]]];
+        $this->commitConfig(['contract' => ['validation' => ['remote_acceptance' => $remote]]]);
+        self::assertSame(0, $this->plan([])[0]);
+        $card = $this->card();
+
+        self::assertArrayNotHasKey('remote_acceptance', $card->subject);
+        self::assertSame('contract.validation.remote_acceptance covers composer test, not exactly the acceptance commands of this Contract (composer ci), so verify runs the complete acceptance list locally.', $card->subject['remote_acceptance_error'] ?? null);
     }
 
     public function testTheCardSaysWhenTheListDiffersFromTheProjectDefault(): void

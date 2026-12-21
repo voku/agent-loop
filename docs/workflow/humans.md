@@ -298,6 +298,8 @@ else: no other commit, no pull request, merge, approval or repair. A run that
 failed a covered job or step on the exact candidate stops `verify` for you like
 a local failure, with the job and step named. If CI is unavailable, `pipeline
 run <task-id> --local-verify` runs the suite locally.
+When the card warns that the coverage names other commands than this Contract,
+`verify` runs the Contract's complete list locally instead (#1974).
 
 An embedding host such as agent-ui records the same decision through
 `WorkflowHumanDecisionService::retireRejectedContract()`, which the CLI also

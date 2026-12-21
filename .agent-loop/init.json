@@ -37,7 +37,27 @@
         "composer install --no-interaction --no-progress",
         "composer ci:pre-review-static",
         "vendor/bin/paratest --functional --exclude-group slow --fail-on-warning"
-      ]
+      ],
+      "remote_acceptance": {
+        "provider": "github_actions",
+        "workflow": ".github/workflows/ci.yml",
+        "events": [
+          "pull_request"
+        ],
+        "covers": {
+          "composer ci": {
+            "tests (8.3)": [
+              "Run composer ci"
+            ],
+            "tests (8.4)": [
+              "Run composer ci"
+            ],
+            "tests (8.5)": [
+              "Run composer ci"
+            ]
+          }
+        }
+      }
     }
   },
   "validation": {

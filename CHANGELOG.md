@@ -4,6 +4,10 @@
 
 - Add reviewable project planning choices for confirmed prose and evidence-based blind-spot review (#1974). `enter` delivers the committed choices to the planner, and the task-start skill says how to turn them into a proposed review profile.
 
+### Changed
+
+- `contract.validation.remote_acceptance` no longer blocks Contracts with another acceptance list (#1974). When its `covers` keys are not exactly a Contract's acceptance commands, `verify` runs the complete list locally and the approval card says why; before, `enter` refused the Contract with `REMOTE_ACCEPTANCE_CONFIG`. A malformed declaration is still refused. The reference now says that matrix jobs need their full GitHub name, such as `tests (8.3)`.
+
 ## [0.21.68] - 2026-12-21
 
 ### Added

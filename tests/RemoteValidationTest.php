@@ -525,13 +525,63 @@ final class RemoteValidationTest extends TestCase
     /** #1724: an invalid declaration refuses the plan with a named error; enter writes no plan. */
     public function testAnInvalidRemoteAcceptanceDeclarationRefusesThePlan(): void
     {
-        [$exits, $output] = $this->tryEnterOptedIn([], self::coverage('composer ci'));
+        [$exits, $output] = $this->tryEnterOptedIn([], ['provider' => 'other_ci'] + self::coverage($this->command));
 
         self::assertSame([0, 0, 0], array_slice($exits, 0, 3), $output);
         self::assertNotSame(0, $exits[3], $output);
         self::assertStringContainsString('REMOTE_ACCEPTANCE_CONFIG', $output);
-        self::assertStringContainsString('covers must name exactly the acceptance commands', $output);
+        self::assertStringContainsString('provider must be github_actions', $output);
         self::assertFileDoesNotExist((new ProjectLayout($this->fixture->root))->executionPlanPath('VER-1'));
+    }
+
+    /** @return iterable<string, array{list<string>}> the covered commands; %s stands for the Contract's only acceptance command */
+    public static function otherCoverage(): iterable
+    {
+        yield 'another command' => [['composer ci']];
+        yield 'the acceptance command and one more' => [['%s', 'composer ci']];
+    }
+
+    /**
+     * #1974: a coverage of another acceptance list serves other Contracts of the project. This one verifies as without a
+     * declaration: enter plans it, no CI run is taken without a named human, commits stay denied, and verify runs here.
+     *
+     * @param list<string> $covered
+     */
+    #[DataProvider('otherCoverage')]
+    public function testACoverageOfAnotherAcceptanceListVerifiesTheCompleteListLocally(array $covered): void
+    {
+        $covers = [];
+        foreach ($covered as $command) {
+            $covers[$command === '%s' ? $this->command : $command] = ['tests' => ['Run tests']];
+        }
+        $base = $this->enterOptedIn([], ['covers' => $covers] + self::coverage($this->command));
+        $this->assertVerifiesLocally($base);
+    }
+
+    /** #1974: a list that is covered only in part runs locally as a whole. */
+    public function testAPartlyCoveredAcceptanceListVerifiesLocallyAsAWhole(): void
+    {
+        $covered = $this->command;
+        $this->command = 'php -r ' . escapeshellarg("file_put_contents('second-ran-locally.txt', 'x');");
+        $base = $this->enterOptedIn([], self::coverage($covered), acceptance: [$covered, $this->command]);
+        $this->assertVerifiesLocally($base);
+        self::assertFileExists($this->fixture->root . '/second-ran-locally.txt');
+    }
+
+    private function assertVerifiesLocally(string $base): void
+    {
+        ExecutionVerifyCandidateValidationTest::reachPolicyVerify($this->fixture, $base, self::VALID);
+        self::assertSame('verify', $this->gateway()->projection('VER-1')->currentStageId);
+        $run = $this->declaredRun($this->candidateCommit());
+        self::assertStringContainsString('named human (--by)', $this->refusal(fn () => $this->gateway()->acceptRemoteValidation('VER-1', 'verify', $run, null)));
+        [, $status] = $this->pipeline(['status', 'VER-1', '--format=json']);
+        self::assertSame('denied', $status['commit_authority']['status'] ?? null);
+
+        self::assertFileDoesNotExist($this->fixture->root . '/ran-locally.txt');
+        [$exit, $result] = $this->pipeline(['run', 'VER-1', '--format=json']);
+        self::assertSame(0, $exit, json_encode($result, JSON_THROW_ON_ERROR));
+        self::assertTrue($result['complete'] ?? null);
+        self::assertFileExists($this->fixture->root . '/ran-locally.txt');
     }
 
     /** Enters an opted-in Run and reaches verify with the candidate in place; returns the base commit. */
@@ -547,10 +597,11 @@ final class RemoteValidationTest extends TestCase
     /**
      * @param list<string> $extraScope
      * @param array<string, mixed>|null $coverage
+     * @param list<string>|null $acceptance
      */
-    private function enterOptedIn(array $extraScope = [], ?array $coverage = null, bool $preReview = true): string
+    private function enterOptedIn(array $extraScope = [], ?array $coverage = null, bool $preReview = true, ?array $acceptance = null): string
     {
-        [$exits, $output, $base] = $this->tryEnterOptedIn($extraScope, $coverage, $preReview);
+        [$exits, $output, $base] = $this->tryEnterOptedIn($extraScope, $coverage, $preReview, $acceptance);
         self::assertSame([0, 0, 0, 0], $exits, $output);
 
         return $base;
@@ -563,9 +614,10 @@ final class RemoteValidationTest extends TestCase
      *
      * @param list<string> $extraScope
      * @param array<string, mixed>|null $coverage
+     * @param list<string>|null $acceptance the acceptance commands; `$this->command` alone by default
      * @return array{list<int>, string, string}
      */
-    private function tryEnterOptedIn(array $extraScope = [], ?array $coverage = null, bool $preReview = true): array
+    private function tryEnterOptedIn(array $extraScope = [], ?array $coverage = null, bool $preReview = true, ?array $acceptance = null): array
     {
         $root = $this->fixture->root;
         mkdir($root . '/.github/workflows', 0o775, true);
@@ -588,7 +640,8 @@ final class RemoteValidationTest extends TestCase
         try {
             $exits = [
                 (new WorkflowPlanCommand($root))->run([
-                    'VER-1', '--by', 'planner', '--file', 'src/Foo.php', '--goal', 'Change Foo.', '--validation', $this->command,
+                    'VER-1', '--by', 'planner', '--file', 'src/Foo.php', '--goal', 'Change Foo.',
+                    ...array_merge(...array_map(static fn (string $command): array => ['--validation', $command], $acceptance ?? [$this->command])),
                     ...($preReview ? ['--pre-review-validation', 'php -l src/Foo.php'] : []), '--base-commit', $base,
                     ...array_merge(...array_map(static fn (string $path): array => ['--file', $path], $extraScope)),
                 ]),

@@ -240,9 +240,10 @@ final readonly class InitContractSettings
      * for the acceptance commands `$acceptance` (#1724), or null when the commit is unknown, the file is not committed
      * there, or it declares none: verify then runs the acceptance list locally. A file that is committed but cannot be
      * read (not a JSON object, or `contract` or `contract.validation` not an object) also yields null, so verify runs
-     * locally, but it is not taken for an unconfigured project: a warning in `$warnings` names the problem. A declared
-     * value that is not valid, including `covers` keys that differ from `$acceptance`, throws: the plan is refused
-     * rather than verified with a coverage nobody approved.
+     * locally, but it is not taken for an unconfigured project: a warning in `$warnings` names the problem. A valid
+     * declaration whose `covers` keys differ from `$acceptance` also yields null and a warning: CI evidence for part of
+     * the list proves nothing about the rest, so verify runs the complete list locally. A declared value that is not
+     * valid in itself throws: the plan is refused rather than verified with a coverage nobody approved.
      *
      * @param list<string> $acceptance
      * @param list<string> $warnings
@@ -274,6 +275,17 @@ final readonly class InitContractSettings
             return null;
         }
         try {
+            $covered = array_map(strval(...), array_keys(ExecutionPlan::remoteAcceptance($validation['remote_acceptance'], null)['covers']));
+            if (array_diff($covered, $acceptance) !== [] || array_diff($acceptance, $covered) !== []) {
+                $warnings[] = sprintf(
+                    'contract.validation.remote_acceptance covers %s, not exactly the acceptance commands of this Contract (%s), so verify runs the complete acceptance list locally.',
+                    implode(', ', $covered),
+                    implode(', ', $acceptance),
+                );
+
+                return null;
+            }
+
             return ExecutionPlan::remoteAcceptance($validation['remote_acceptance'], $acceptance);
         } catch (InvalidArgumentException $invalid) {
             throw new RuntimeException(sprintf(
