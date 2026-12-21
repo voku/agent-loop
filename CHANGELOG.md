@@ -11,6 +11,7 @@
 - `workflow status` returns a JSON error for case-insensitive or whitespace-padded JSON format values that it accepts on successful requests.
 - `workflow status` selects JSON errors according to the final recognised format when format options are repeated, matching the successful-output precedence.
 - The HTML review page filters, searches and counts the findings of the reviewer results together with those of the blind-spot audit (#1868). Its severity buttons left them unfiltered and its counter left them out. Their lists are now headed "Stage findings"; the fail and warn totals of the review hotspots still count only the audit.
+- A search on the HTML review page that matches a review stage by its name, summary or observations shows the findings of that stage again (#1868). It kept the stage but hid its findings. The "Stage findings" heading is hidden when a filter leaves none of its findings visible.
 
 ## [0.21.67] - 2026-12-20
 

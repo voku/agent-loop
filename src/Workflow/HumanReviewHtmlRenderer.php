@@ -346,7 +346,7 @@ final readonly class HumanReviewHtmlRenderer
                 $html .= '</ul>';
             }
             if (($stage['findings'] ?? []) !== []) {
-                $html .= '<h3>' . self::escape($this->t('Stage findings')) . '</h3><ul>';
+                $html .= '<div data-finding-list><h3>' . self::escape($this->t('Stage findings')) . '</h3><ul>';
                 foreach ($stage['findings'] as $entry) {
                     $finding = $entry['finding'];
                     // A finding of an earlier attempt names that attempt's outcome: a FAIL there blocked an earlier candidate.
@@ -357,7 +357,7 @@ final readonly class HumanReviewHtmlRenderer
                             . self::escape(sprintf($this->t('(attempt %d, %s)'), $entry['attempt'], $entry['outcome'])) . '</span>')
                         . '</li>';
                 }
-                $html .= '</ul>';
+                $html .= '</ul></div>';
             }
             $html .= '</div>';
         }
