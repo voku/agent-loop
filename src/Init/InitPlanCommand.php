@@ -105,6 +105,47 @@ final readonly class InitPlanCommand
     }
 
     /**
+     * Preview one typed planning setting against the exact working config and committed review policy.
+     *
+     * @return array{evidence_sha256: string, before: mixed, after: string}
+     */
+    public function inspectPlanning(string $key, string $value): array
+    {
+        if (!in_array($key, InitReviewPolicySettings::PLANNING_KEYS, true)) {
+            throw new InvalidArgumentException('Unknown planning setting.');
+        }
+        $head = \voku\AgentLoop\GitWorkTree::headCommit($this->rootPath);
+        $review = new InitReviewPolicySettings($this->rootPath);
+        $allowed = $key === 'prose_review_profile'
+            ? ['project_default', ...$review->planningProseProfiles($head)]
+            : ['project_default', 'when_evidence'];
+        $path = $this->rootPath . '/.agent-loop/init.json';
+        if (is_link($path) || !is_file($path) || filesize($path) > 1048576) {
+            throw new RuntimeException('An existing regular bounded init.json is required.');
+        }
+        $raw = file_get_contents($path);
+        if (!is_string($raw)) {
+            throw new RuntimeException('Cannot read init.json.');
+        }
+        if ($key === 'prose_review_profile' && InitReviewPolicySettings::workingTreePolicyFromContent($raw)['required_reviewers'] !== null) {
+            $allowed = array_values(array_diff($allowed, ['manual']));
+        }
+        if (!in_array($value, $allowed, true)) {
+            throw new InvalidArgumentException('Planning choice is invalid or prohibited by the review policy.');
+        }
+        $root = json_decode($raw, false, 64, JSON_THROW_ON_ERROR);
+        if (!$root instanceof \stdClass || (isset($root->planning) && !$root->planning instanceof \stdClass)) {
+            throw new RuntimeException('Project config or planning section is not an object.');
+        }
+        $before = $root->planning->{$key} ?? null;
+        return [
+            'evidence_sha256' => hash('sha256', json_encode([$head, $raw, $key, $value], JSON_THROW_ON_ERROR)),
+            'before' => $before,
+            'after' => $value,
+        ];
+    }
+
+    /**
      * @return array{
      *   id: 'map.scope',
      *   kind: 'map_command',

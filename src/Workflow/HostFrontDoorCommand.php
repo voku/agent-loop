@@ -362,6 +362,24 @@ final readonly class HostFrontDoorCommand
             ? (new WorkflowPrePlanDiscoveryProjector($this->rootPath))->project($request)
             : null;
         $criteriaPrompt = $this->isPlanTemplate($policy) ? AcceptanceCriteriaPrompt::project() : null;
+        $planning = null;
+        $planningWarning = null;
+        if ($this->isPlanTemplate($policy)) {
+            try {
+                $head = GitWorkTree::headCommit($this->rootPath);
+                $choices = (new InitReviewPolicySettings($this->rootPath))->committedPlanningRecommendations($head);
+                if ($choices !== []) {
+                    $planning = [
+                        'source' => 'committed_project_config',
+                        'commit' => $head,
+                        'choices' => $choices,
+                        'instruction' => 'Advisory only: classify from the actual changes, never file extension alone. Templates, commands and agent instructions are not automatically pure prose; if uncertain, keep the normal path. Never remove a required reviewer or approved check. When proposing blind-spot review, put the candidate-specific reason, a concrete question and any already-found finding summary and reference in the Contract goal so reviewers receive it; do not copy the whole history.',
+                    ];
+                }
+            } catch (Throwable $exception) {
+                $planningWarning = '[WARN] Committed planning recommendations are unavailable: ' . $exception->getMessage();
+            }
+        }
         $targets = OptionTokens::values($tokens, 'target');
         $targetEvidence = null;
         if ($targets !== []) {
@@ -371,6 +389,9 @@ final readonly class HostFrontDoorCommand
             $targetEvidence = WorkflowTargetEvidenceProjector::abstainOnFailure(fn (): array => ($this->targetEvidenceProjector)($targets, $contract));
         }
         $warnings = [];
+        if ($planningWarning !== null) {
+            $warnings[] = ['code' => 'enter.planning_unavailable', 'owner' => 'agent-loop', 'message' => $planningWarning];
+        }
         if ($preparationResult?->searchWarning !== null) {
             $warnings[] = [
                 'code' => 'enter.ranked_search_unavailable',
@@ -436,6 +457,9 @@ final readonly class HostFrontDoorCommand
         }
         if ($criteriaPrompt !== null) {
             $payload['references']['acceptance_criteria_prompt'] = $criteriaPrompt;
+        }
+        if ($planning !== null) {
+            $payload['references']['project_planning'] = $planning;
         }
         if ($targetEvidence !== null) {
             $payload['references']['target_evidence'] = $targetEvidence;
@@ -509,6 +533,11 @@ final readonly class HostFrontDoorCommand
             // The session question waits until the pending decision is answered; the JSON keeps it.
             if ($context['interaction']['question'] !== null && !$short) {
                 echo WorkflowContextCommand::questionLine($context['interaction']['question']) . "\n";
+            }
+            if ($planning !== null) {
+                echo 'Project planning recommendations (advisory; committed at ' . $planning['commit'] . "):\n";
+                echo '  ' . json_encode($planning['choices'], JSON_UNESCAPED_SLASHES | JSON_THROW_ON_ERROR) . "\n";
+                echo '  ' . $planning['instruction'] . "\n";
             }
             if ($discovery !== null) {
                 echo sprintf($catalog->text('Pre-PLAN discovery (agent-map, %s):'), $discovery['status']) . "\n";
