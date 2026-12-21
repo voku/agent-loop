@@ -5,6 +5,7 @@
 - Review and validation repair prompts distinguish an in-scope repair in the current Run from a change that needs the existing Contract decision path (#1868). The approval and scope rules are unchanged.
 - `workflow status` returns a JSON error for case-insensitive or whitespace-padded JSON format values that it accepts on successful requests.
 - `workflow status` selects JSON errors according to the final recognised format when format options are repeated, matching the successful-output precedence.
+- The HTML review page filters, searches and counts the findings of the reviewer results together with those of the blind-spot audit (#1868). Its severity buttons left them unfiltered and its counter left them out. Their lists are now headed "Stage findings"; the fail and warn totals of the review hotspots still count only the audit.
 
 ## [0.21.67] - 2026-12-20
 
