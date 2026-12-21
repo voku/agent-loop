@@ -25,6 +25,11 @@ final readonly class UpgradeScenario
 
 final class ReleaseUpgradeDogfood
 {
+    /** --from-version value for the newest release the candidate contains. */
+    private const string LATEST_RELEASE = 'latest';
+
+    private const string LEARNING_ROOT = '.agent-loop/learning';
+
     /** @var list<array<string, mixed>> */
     private array $scenarios = [];
 
@@ -35,7 +40,7 @@ final class ReleaseUpgradeDogfood
 
     public function __construct(
         private readonly string $workspace,
-        private readonly string $fromVersion,
+        private string $fromVersion,
         private readonly string $toRef,
         private readonly string $toBranch,
         private readonly string $repositoryUrl,
@@ -51,10 +56,14 @@ final class ReleaseUpgradeDogfood
         $this->makeDirectory($this->workspace);
 
         try {
+            if ($this->fromVersion === self::LATEST_RELEASE) {
+                $this->fromVersion = $this->latestReleaseInCandidate();
+            }
             $this->prepareCandidateArchive();
             $this->scenarios[] = $this->legalResume();
             $this->scenarios[] = $this->prunedSessionResume();
             $this->scenarios[] = $this->staleAuthorityAndSupersession();
+            $this->scenarios[] = $this->learningHistory();
             $this->writeReport('passed', null);
             echo sprintf("Release upgrade proof passed: %s -> %s@%s\n", $this->fromVersion, $this->toBranch, $this->toRef);
 
@@ -245,6 +254,117 @@ final class ReleaseUpgradeDogfood
         ];
     }
 
+    /** @return array<string, mixed> */
+    private function learningHistory(): array
+    {
+        $scenario = $this->newScenario('learning-history');
+        file_put_contents($scenario->projectRoot . '/tokens.md', "Compare tokens with hash_equals().\n");
+        $this->installBaseline($scenario);
+        $noteId = $this->publishLearningNote($scenario, 'UPGRADE-NOTE-1');
+        $before = $this->learningNote($scenario, $noteId);
+        if (($before['status'] ?? null) !== 'active' || ($before['evidence_state'] ?? null) !== 'current') {
+            throw new RuntimeException('Baseline LearningNote ' . $noteId . ' is not active and current before upgrade.');
+        }
+
+        $this->installCandidate($scenario);
+        $this->learning($scenario, 'agent-learning', ['validate']);
+        $after = $this->learningNote($scenario, $noteId);
+        if (array_intersect_key($after, $before) !== $before) {
+            throw new RuntimeException('LearningNote ' . $noteId . ' reads differently after the package upgrade.');
+        }
+
+        $this->startTask($scenario, 'UPGRADE-NOTE-2', 'Receive the LearningNote written before the upgrade.');
+        $enter = $this->agentLoopJson($scenario, ['enter', 'UPGRADE-NOTE-2', '--format=json']);
+        $precedents = $enter['learning_precedents']['precedents'] ?? null;
+        if (!is_array($precedents) || !in_array($noteId, array_column($precedents, 'note_id'), true)) {
+            throw new RuntimeException('A new task did not receive LearningNote ' . $noteId . ' after the package upgrade.');
+        }
+
+        return [
+            'scenario' => 'learning_history_stays_readable',
+            'before_upgrade' => $before,
+            'after_upgrade' => $after,
+            'delivered_to_new_task' => true,
+            'result' => 'passed',
+        ];
+    }
+
+    /** @return non-empty-string */
+    private function publishLearningNote(UpgradeScenario $scenario, string $taskId): string
+    {
+        $finding = $this->learning($scenario, 'agent-learning', [
+            'finding-create',
+            '--task', $taskId,
+            '--session', 'upgrade-fixture-session',
+            '--by', 'upgrade-fixture',
+            '--scope', 'README.md',
+            '--observation', 'A plain string comparison of tokens leaks timing.',
+            '--hypothesis', 'hash_equals() does not leak timing.',
+            '--conclusion', 'Compare secret tokens with hash_equals().',
+            '--confidence', 'high',
+            '--sensitivity', 'public',
+            '--evidence-json', '{"type":"manual_verification","summary":"Upgrade fixture."}',
+        ]);
+        $findingId = $this->nonEmpty(is_string($finding['id'] ?? null) ? $finding['id'] : '', 'Finding id');
+        $this->learning($scenario, 'agent-learning', [
+            'finding-classify', $findingId, 'ADD_LEARNING_NOTE',
+            '--pattern-key', 'upgrade.token_comparison',
+            '--given', 'Two secret tokens.',
+            '--when', 'hash_equals() compares them.',
+            '--then', 'The duration does not depend on the matching prefix.',
+            '--by', 'upgrade-fixture',
+        ]);
+        $candidate = $scenario->root . '/learning-note-candidate.json';
+        $this->writeJson($candidate, [
+            'source_findings' => [$findingId],
+            'repository_evidence' => [[
+                'source_ref' => 'tokens.md',
+                'sha256' => hash_file('sha256', $scenario->projectRoot . '/tokens.md'),
+            ]],
+            'content' => [
+                'title' => 'Compare tokens in constant time',
+                'context' => 'Checking a secret token.',
+                'guidance' => 'Use hash_equals().',
+                'why_it_works' => 'It always reads the whole string.',
+                'when_to_apply' => 'Comparing secrets.',
+                'when_not_to_apply' => 'Comparing public values.',
+                'verification' => 'Read the comparison.',
+            ],
+        ]);
+        $note = $this->learning($scenario, 'agent-learning-note', ['publish', '--input', $candidate]);
+
+        return $this->nonEmpty(is_string($note['id'] ?? null) ? $note['id'] : '', 'LearningNote id');
+    }
+
+    /** @return array<string, mixed> */
+    private function learningNote(UpgradeScenario $scenario, string $noteId): array
+    {
+        $notes = $this->learning($scenario, 'agent-learning-note', ['status'])['notes'] ?? null;
+        foreach (is_array($notes) ? $notes : [] as $note) {
+            if (is_array($note) && ($note['id'] ?? null) === $noteId) {
+                return $note;
+            }
+        }
+
+        throw new RuntimeException('Learning owner does not list LearningNote ' . $noteId . '.');
+    }
+
+    /**
+     * @param 'agent-learning'|'agent-learning-note' $binary
+     * @param list<string> $args
+     * @return array<string, mixed> decoded output, or an empty array for a command that prints text
+     */
+    private function learning(UpgradeScenario $scenario, string $binary, array $args): array
+    {
+        $result = $this->execute([
+            $scenario->projectRoot . '/vendor/bin/' . $binary, ...$args,
+            '--root', self::LEARNING_ROOT, '--project-root', '.',
+        ], $scenario->projectRoot);
+        $decoded = json_decode($result->stdout, true);
+
+        return is_array($decoded) ? $decoded : [];
+    }
+
     private function newScenario(string $name): UpgradeScenario
     {
         $root = $this->workspace . '/' . $name;
@@ -381,6 +501,21 @@ final class ReleaseUpgradeDogfood
         }
     }
 
+    /** @return non-empty-string */
+    private function latestReleaseInCandidate(): string
+    {
+        // Only releases the candidate contains: a branch behind the newest tag would otherwise test a downgrade.
+        $tags = $this->execute(
+            ['git', '-C', $this->candidateRepositoryRoot, 'tag', '--merged', $this->toRef, '--sort=-version:refname'],
+            $this->candidateRepositoryRoot,
+        );
+        if (preg_match('/^\d+\.\d+\.\d+$/m', $tags->stdout, $matches) !== 1) {
+            throw new RuntimeException('Candidate ' . $this->toRef . ' contains no release tag to upgrade from.');
+        }
+
+        return $matches[0];
+    }
+
     private function prepareCandidateArchive(): void
     {
         $archive = $this->workspace . '/agent-loop-candidate-' . $this->toRef . '.zip';
@@ -450,6 +585,7 @@ final class ReleaseUpgradeDogfood
         ]);
         $this->agentLoop($scenario, [
             'workflow', 'approve', $taskId,
+            '--revision', (string) $this->contractRevision($scenario, $taskId),
             '--by', 'upgrade-fixture-human',
         ]);
         $this->agentLoop($scenario, [
