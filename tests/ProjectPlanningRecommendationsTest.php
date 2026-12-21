@@ -148,6 +148,25 @@ final class ProjectPlanningRecommendationsTest extends TestCase
         }
     }
 
+    public function testWizardRefusesNoReviewWhenTheSameAnswersAddARequiredReviewer(): void
+    {
+        $root = sys_get_temp_dir() . '/loop-planning-' . bin2hex(random_bytes(6));
+        mkdir($root . '/.agent-loop', 0o775, true);
+        try {
+            file_put_contents($root . '/.agent-loop/init.json', '{}');
+            $git = 'git -C ' . escapeshellarg($root);
+            exec($git . ' init -q && ' . $git . ' add . && ' . $git . ' -c user.name=Tests -c user.email=tests@example.test commit -qm initial', $output, $status);
+            self::assertSame(0, $status);
+            $wizard = new InitWizardCommand($root);
+            $questions = array_column($wizard->inspect(['review.required_reviewers' => ['correctness']])['questions'], null, 'id');
+            self::assertNotContains('manual', $questions['planning.prose_review_profile']['options']);
+            $this->expectException(\InvalidArgumentException::class);
+            $wizard->inspect(['planning.prose_review_profile' => 'manual', 'review.required_reviewers' => ['correctness']]);
+        } finally {
+            exec('rm -rf ' . escapeshellarg($root));
+        }
+    }
+
     public function testThePlanTemplateReceivesOnlyCommittedPlanningChoices(): void
     {
         $root = sys_get_temp_dir() . '/loop-planning-' . bin2hex(random_bytes(6));

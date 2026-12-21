@@ -274,6 +274,27 @@ final readonly class InitWizardCommand
         $interaction = $interactionSettings->inspect($config);
         $gitActions = GitActionPolicy::fromConfig($config);
         $policyQuestions = $this->policyQuestions($configUnreadable, $reviewPolicy['committed']['commit']);
+        $reviewQuestions = $this->reviewQuestions($reviewPolicy['working_tree'], $reviewPolicy['committed']);
+        if ($answers !== null && array_key_exists('review.required_reviewers', $answers)) {
+            $requiredQuestion = array_column($reviewQuestions, null, 'id')['review.required_reviewers'];
+            $proposedRequired = $this->normalizeAnswer($requiredQuestion, $answers['review.required_reviewers']);
+            if (is_array($proposedRequired) && $proposedRequired !== []) {
+                foreach ($policyQuestions as &$question) {
+                    if ($question['id'] !== 'planning.prose_review_profile') {
+                        continue;
+                    }
+                    $question['options'] = array_values(array_diff($question['options'], ['manual']));
+                    unset($question['profile_descriptions']['manual']);
+                    if ($question['current'] === 'manual') {
+                        $question['current'] = null;
+                        $question['current_source'] = 'invalid_config';
+                        $question['default'] = 'project_default';
+                        $question['default_source'] = 'agent-loop default';
+                    }
+                }
+                unset($question);
+            }
+        }
         $container = $config['runtime']['container'];
         $runtimeWarnings = array_values(array_filter($config['warnings'], static fn (string $warning): bool => str_starts_with($warning, '[WARN] setup config: runtime')));
         $policyQuestions[] = $this->question('runtime.container', 'project', 'container_json', false, sprintf(self::PROMPT_TEMPLATES['runtime.container'], implode(', ', InitConfigLoader::RUNTIME_CONTAINER_KEYS)), [
@@ -291,7 +312,7 @@ final readonly class InitWizardCommand
         $policyQuestions[] = $this->choiceQuestion(self::configRoot($this->rootPath), $configUnreadable, $reviewPolicy['committed']['commit'], 'contract.approval', 'Who approves a new Contract: a named human, or the acting agent under its own name?', [InitContractSettings::APPROVAL_HUMAN, InitContractSettings::APPROVAL_DELEGATED], InitContractSettings::APPROVAL_HUMAN);
         $allQuestions = [
             ...$this->questions($evidence, $config, $configUnreadable, $preference, $defaultLanguage),
-            ...$this->reviewQuestions($reviewPolicy['working_tree'], $reviewPolicy['committed']),
+            ...$reviewQuestions,
             ...$interaction['questions'],
             ...$this->gitActionQuestions($gitActions, $config['warnings']),
             ...$policyQuestions,
