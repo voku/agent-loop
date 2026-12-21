@@ -63,6 +63,7 @@ final class ProjectPlanningRecommendationsTest extends TestCase
             $result = $wizard->inspect(['planning.prose_review_profile' => 'manual']);
             self::assertSame($original, file_get_contents($path), 'Preview never writes.');
             self::assertSame('supported', $result['changes'][0]['apply']['status']);
+            self::assertStringContainsString('rerun the wizard', $result['changes'][0]['apply']['instruction']);
             $plan = (new \voku\AgentLoop\Init\InitPlanCommand($root))->inspectPlanning('prose_review_profile', 'manual');
             $args = ['--planning-key=prose_review_profile', '--planning-value=manual', '--evidence-sha256=' . $plan['evidence_sha256'], '--accept=planning'];
             $changed = '{"version":1,"map":{"paths":["lib"]}}';

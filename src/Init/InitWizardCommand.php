@@ -377,7 +377,7 @@ final readonly class InitWizardCommand
                     try {
                         $planningPlan = (new InitPlanCommand($this->rootPath))->inspectPlanning($key, $value);
                         $base = sprintf('vendor/bin/agent-loop setup apply --planning-key=%s --planning-value=%s --evidence-sha256=%s --accept=planning', $key, $value, $planningPlan['evidence_sha256']);
-                        $apply = ['status' => 'supported', 'preview' => $base . ' --dry-run', 'command' => $base . ' --yes'];
+                        $apply = ['status' => 'supported', 'preview' => $base . ' --dry-run', 'command' => $base . ' --yes', 'instruction' => 'After applying a planning choice, rerun the wizard for any other choice so its evidence reflects the updated config.'];
                     } catch (RuntimeException | InvalidArgumentException | JsonException $exception) {
                         $apply = ['status' => 'prerequisite_required', 'prerequisite' => $exception->getMessage()];
                     }
