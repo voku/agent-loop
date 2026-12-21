@@ -1,5 +1,13 @@
 ## [Unreleased]
 
+### Changed
+
+- The filter bar of the HTML review page stands above the reviewer results (#1868). It also filters them, but stood below them in "Review hotspots".
+
+### Fixed
+
+- A search on the HTML review page that matches a review stage by its name, summary or observations shows the findings of that stage again (#1868). It kept the stage but hid its findings. If the search also matches findings of the stage, only those are shown. The "Stage findings" heading is hidden when a filter leaves none of its findings visible.
+
 ## [0.21.69] - 2026-12-21
 
 ### Added

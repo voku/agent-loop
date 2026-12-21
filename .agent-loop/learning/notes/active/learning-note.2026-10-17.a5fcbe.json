@@ -24,10 +24,6 @@
     },
     "repository_evidence": [
         {
-            "source_ref": "src/Init/ManagedAssetTargetCatalog.php",
-            "sha256": "6c9d460007dcc1b975cebcbd355133b7dac3ecadec2e0f180510fdd4a30dcc9e"
-        },
-        {
             "source_ref": "tests/HostAssetPathOwnershipTest.php",
             "sha256": "8631d425126ce22b4db2a408fd755779718bc1f11ca8535e4fec618bc69f488f"
         }
@@ -51,6 +47,6 @@
         ]
     },
     "created_at": "2026-10-17T19:53:37+00:00",
-    "updated_at": "2026-10-17T19:53:37+00:00",
+    "updated_at": "2026-12-21T22:15:58+00:00",
     "retired_reason": null
 }
