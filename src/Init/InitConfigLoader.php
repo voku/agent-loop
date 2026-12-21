@@ -343,6 +343,7 @@ final readonly class InitConfigLoader
 
         $result['host_policy'] = self::hostPolicy($decodedShape, $result['host_policy'], $result['warnings']);
         $result['git_actions'] = self::gitActions($decodedShape, $result['git_actions'], $result['warnings']);
+        self::checkPlanning($decodedShape, $result['warnings']);
         $result['external_issues'] = self::externalIssues($decodedShape, $result['warnings']);
         $result['runtime'] = self::runtime($decodedShape, $decoded, $result['runtime'], $result['warnings']);
 
@@ -805,6 +806,31 @@ final readonly class InitConfigLoader
         }
 
         return ['publication' => self::PUBLICATION_HOST_MANAGED, 'reason' => $reason];
+    }
+
+    /**
+     * Report a malformed planning section. The planner reads the committed choices itself, so nothing is loaded here.
+     *
+     * @param list<string> $warnings
+     */
+    private static function checkPlanning(stdClass $decodedShape, array &$warnings): void
+    {
+        if (!property_exists($decodedShape, 'planning')) {
+            return;
+        }
+        if (!$decodedShape->planning instanceof stdClass) {
+            $warnings[] = '[WARN] setup config: planning must be an object';
+
+            return;
+        }
+        foreach (get_object_vars($decodedShape->planning) as $key => $value) {
+            $allowed = InitReviewPolicySettings::PLANNING_VALUES[$key] ?? null;
+            if ($allowed === null) {
+                $warnings[] = '[WARN] setup config: planning has unknown setting ' . self::untrustedValue(sprintf('%s', $key)) . '; expected ' . implode(', ', InitReviewPolicySettings::PLANNING_KEYS);
+            } elseif (!in_array($value, $allowed, true)) {
+                $warnings[] = '[WARN] setup config: planning.' . $key . ' must be ' . implode(', ', array_slice($allowed, 0, -1)) . ' or ' . $allowed[count($allowed) - 1];
+            }
+        }
     }
 
     /**

@@ -434,7 +434,7 @@ final class ContractApprovalPolicyTest extends TestCase
 
         $questions = array_column($wizard->inspect()['questions'], null, 'id');
         $question = $questions['contract.approval'];
-        self::assertSame(27, $question['order']);
+        self::assertSame(count(InitWizardCommand::QUESTION_IDS), $question['order']);
         self::assertSame(['human', 'delegated'], $question['options']);
         self::assertSame('delegated', $question['current']);
         self::assertSame('human', $question['default'], 'a working tree that says delegated never becomes the recommendation');

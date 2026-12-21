@@ -58,6 +58,8 @@ final class ProjectConfigurationCoverageTest extends TestCase
         'contract.workspace' => self::WIZARD,
         'contract.approval' => self::WIZARD,
         'prompting.language' => self::WIZARD,
+        'planning.prose_review_profile' => self::WIZARD,
+        'planning.blindspot_policy' => self::WIZARD,
         'prompting.blindspots.tone' => self::WIZARD,
         'interaction.human_explanations' => self::WIZARD,
         'interaction.decision_presentation' => self::WIZARD,
@@ -106,6 +108,8 @@ final class ProjectConfigurationCoverageTest extends TestCase
         'git_actions.push' => 'git_actions.push',
         'git_actions.pull_request' => 'git_actions.pull_request',
         'git_actions.merge' => 'git_actions.merge',
+        'planning.prose_review_profile' => 'planning.prose_review_profile',
+        'planning.blindspot_policy' => 'planning.blindspot_policy',
         'prompting.blindspots.tone' => 'prompting.blindspots.tone',
         'workflow.future_work.mode' => 'workflow.future_work.mode',
         'contract.interview' => 'contract.interview',
@@ -197,6 +201,9 @@ final class ProjectConfigurationCoverageTest extends TestCase
         // Read at a Contract's base commit by their own owners, not by the loader.
         foreach (InitReviewPolicySettings::REVIEW_KEYS as $key) {
             $owned[] = 'review.' . $key;
+        }
+        foreach (InitReviewPolicySettings::PLANNING_KEYS as $key) {
+            $owned[] = 'planning.' . $key;
         }
         foreach (InitContractSettings::VALIDATION_KEYS as $key) {
             $owned[] = 'contract.validation.' . $key;
