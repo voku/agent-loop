@@ -1,5 +1,15 @@
 ## [Unreleased]
 
+### Changed
+
+- The filter bar of the HTML review page stands above the reviewer results (#1868). It also filters them, but stood below them in "Review hotspots".
+
+### Fixed
+
+- A search on the HTML review page that matches a review stage by its name, summary or observations shows the findings of that stage again (#1868). It kept the stage but hid its findings. If the search also matches findings of the stage, only those are shown. The "Stage findings" heading is hidden when a filter leaves none of its findings visible.
+
+## [0.21.69] - 2026-12-21
+
 ### Added
 
 - Add reviewable project planning choices for confirmed prose and evidence-based blind-spot review (#1974). `enter` delivers the committed choices to the planner, and the task-start skill says how to turn them into a proposed review profile.
@@ -7,12 +17,6 @@
 ### Changed
 
 - `contract.validation.remote_acceptance` no longer blocks Contracts with another acceptance list (#1974). When its `covers` keys are not exactly a Contract's acceptance commands, `verify` runs the complete list locally and the approval card says why; before, `enter` refused the Contract with `REMOTE_ACCEPTANCE_CONFIG`. A malformed declaration is still refused. The reference now says that matrix jobs need their full GitHub name, such as `tests (8.3)`.
-
-- The filter bar of the HTML review page stands above the reviewer results (#1868). It also filters them, but stood below them in "Review hotspots".
-
-### Fixed
-
-- A search on the HTML review page that matches a review stage by its name, summary or observations shows the findings of that stage again (#1868). It kept the stage but hid its findings. If the search also matches findings of the stage, only those are shown. The "Stage findings" heading is hidden when a filter leaves none of its findings visible.
 
 ## [0.21.68] - 2026-12-21
 
