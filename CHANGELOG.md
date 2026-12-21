@@ -1,11 +1,14 @@
 ## [Unreleased]
 
+## [0.21.68] - 2026-12-21
+
 ### Added
 
 - `init install-assets` tells a project that uses Codex how to show skill descriptions to the model. Codex 0.176.0 and later list skills by name only by default. The note names the setting for `.codex/config.toml` and stops once that file names the key; agent-loop does not write it.
 
 ### Fixed
 
+- Managed decision guidance now uses one link policy for Codex and Claude. Prefer the served decision URL; on WSL use a browser-accessible local path when available. When the host can only show HTML source, keep the terminal decision brief instead.
 - The `agent-loop-review-close` and `agent-loop-l2-context` skills no longer ask for a second correctness review after the pipeline's review stages passed on the accepted candidate. The guidance for every other Run is unchanged. Re-run `init install-assets` to refresh installed skills.
 - Review and validation repair prompts distinguish an in-scope repair in the current Run from a change that needs the existing Contract decision path (#1868). The approval and scope rules are unchanged.
 - `workflow status` returns a JSON error for case-insensitive or whitespace-padded JSON format values that it accepts on successful requests.
@@ -17,10 +20,6 @@
 ### Changed
 
 - `setup host-status` describes the possible project changes when recommending `install-assets` and gives its matching dry-run command in text and JSON.
-
-### Fixed
-
-- Managed decision guidance now uses one link policy for Codex and Claude. Prefer the served decision URL; on WSL use a browser-accessible local path when available. When the host can only show HTML source, keep the terminal decision brief instead.
 
 ## [0.21.66] - 2026-12-19
 
