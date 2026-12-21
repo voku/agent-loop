@@ -74,6 +74,15 @@ final readonly class InitReviewPolicySettings
      */
     public const string DOCUMENTATION_PATHS_KEY = 'review.documentation_paths';
 
+    /** Stable project planning recommendation keys; absent values leave current behavior unchanged. */
+    public const array PLANNING_KEYS = ['prose_review_profile', 'blindspot_policy'];
+
+    /** Every value a planning key can hold; planningProseProfiles() withholds manual while a reviewer is required. */
+    public const array PLANNING_VALUES = [
+        'prose_review_profile' => ['project_default', 'manual', 'surgical', 'standard'],
+        'blindspot_policy' => ['project_default', 'when_evidence'],
+    ];
+
     /** Where an invalid policy was read, for its diagnostic. */
     private const string COMMITTED = 'committed';
     private const string WORKING_TREE = 'working_tree';
@@ -142,6 +151,62 @@ final readonly class InitReviewPolicySettings
     }
 
     /**
+     * Profiles the new planning recommendation may offer for a confirmed prose task.
+     * A missing commit cannot prove that mandatory project reviewers are absent.
+     *
+     * @return list<'manual'|'surgical'|'standard'>
+     */
+    public function planningProseProfiles(?string $commit): array
+    {
+        return $commit !== null && $this->committedRequiredReviewers($commit) === null
+            ? ['manual', 'surgical', 'standard']
+            : ['surgical', 'standard'];
+    }
+
+    /**
+     * Read advisory planning choices from the committed project configuration, never the local override.
+     *
+     * @return array{prose_review_profile?: string, blindspot_policy?: string}
+     */
+    public function committedPlanningRecommendations(?string $commit): array
+    {
+        if ($commit === null) {
+            return [];
+        }
+        $content = GitWorkTree::fileAt($this->rootPath, $commit, ProjectLayout::CONFIG_RELATIVE);
+        if ($content === null) {
+            return [];
+        }
+        $root = json_decode($content, false, 512, JSON_THROW_ON_ERROR);
+        if (!$root instanceof stdClass) {
+            throw new RuntimeException('PLANNING_CONFIG_INVALID: committed project config must be an object.');
+        }
+        if (!property_exists($root, 'planning')) {
+            return [];
+        }
+        if (!$root->planning instanceof stdClass) {
+            throw new RuntimeException('PLANNING_CONFIG_INVALID: planning must be an object.');
+        }
+        $choices = (array) $root->planning;
+        if (array_diff(array_keys($choices), self::PLANNING_KEYS) !== []) {
+            throw new RuntimeException('PLANNING_CONFIG_INVALID: unknown planning recommendation.');
+        }
+        foreach ($choices as $key => $value) {
+            $allowed = $key === 'prose_review_profile'
+                ? ['project_default', ...$this->planningProseProfiles($commit)]
+                : self::PLANNING_VALUES[$key];
+            if ($key === 'prose_review_profile' && $value === 'manual' && !in_array($value, $allowed, true)) {
+                throw new RuntimeException('PLANNING_CONFIG_INVALID: planning.prose_review_profile manual is unavailable because review.required_reviewers is configured.');
+            }
+            if (!is_string($value) || !in_array($value, $allowed, true)) {
+                throw new RuntimeException('PLANNING_CONFIG_INVALID: invalid or unavailable planning choice ' . $key . '.');
+            }
+        }
+
+        return $choices;
+    }
+
+    /**
      * The documentation globs `review.documentation_paths` declares as committed at $commit; empty when none.
      *
      * @return list<DocumentationPathPattern>
@@ -207,7 +272,17 @@ final readonly class InitReviewPolicySettings
         if ($content === false) {
             throw self::invalid('init config is not readable', self::WORKING_TREE);
         }
-        $review = $content === null ? null : self::section(trim($content), self::WORKING_TREE);
+        return $content === null ? self::NONE : self::workingTreePolicyFromContent($content);
+    }
+
+    /**
+     * Validate the exact config bytes being reviewed or written, without rereading the file.
+     *
+     * @return array{attention_every_changes_required: int|null, reviewers: non-empty-list<string>|null, required_reviewers: non-empty-list<string>|null}
+     */
+    public static function workingTreePolicyFromContent(string $content): array
+    {
+        $review = self::section(trim($content), self::WORKING_TREE);
 
         return $review === null ? self::NONE : self::policy($review, self::WORKING_TREE);
     }

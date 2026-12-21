@@ -137,7 +137,7 @@ vendor/bin/agent-loop init sync-tools
 
 Run `map build` only with confirmed paths. Execute Composer installs, existing test/formatter scripts, executable host hooks (`--with-hooks`), Git hook registration and security-policy updates **only with their own justified approval and trust boundary**. A generic request to "set up Agent Loop" does not implicitly approve privilege escalation or execution of arbitrary repository scripts.
 
-If no changes are necessary, report that instead of creating new files. If a proposed config edit lacks a supported safe owner command, present its minimal diff and stop at the approval boundary. The supported `init plan` is **read-only**. Only the explicit `prompting.language` field has a narrow supported `init apply` writer.
+If no changes are necessary, report that instead of creating new files. If a proposed config edit lacks a supported safe owner command, present its minimal diff and stop at the approval boundary. The supported `init plan` is **read-only**. Only the explicit `prompting.language` field and the wizard’s typed planning choices have narrow supported `init apply` writers.
 
 **Use the developer's explicitly chosen language for every language-specific preview and apply.** In the examples below, set `LANGUAGE=fr-FR` for a French preference or `LANGUAGE=de-DE` for a German preference; `de-DE` is only an example, not a default. If no language was chosen, do not invent one or apply a language change. The language-specific `init plan` and both `init apply` calls must use the same value, and `evidence_sha256` must come from that exact language-specific plan.
 
@@ -152,7 +152,7 @@ vendor/bin/agent-loop init apply --language="${LANGUAGE}" --evidence-sha256=<SHA
 vendor/bin/agent-loop init apply --language="${LANGUAGE}" --evidence-sha256=<SHA256> --accept=prompting.language --yes
 ```
 
-This scoped writer fails on stale or language-mismatched evidence or malformed configuration, refuses symlinked destinations, and preserves unrelated JSON fields. Its lock coordinates calls to this writer; it cannot protect against an uncoordinated external edit in the tiny interval between the last comparison and atomic rename. Avoid concurrent edits and preserve a recoverable version-control diff. The lock file is created inside the existing `.agent-loop` directory; `init scaffold` must prepare that directory first. No other `init apply` fields, arbitrary patching, LLM grants, or executable tooling are supported. Do not invent a generic `init diff` or assume that `review_diffs` are already approved.
+This scoped writer fails on stale or language-mismatched evidence or malformed configuration, refuses symlinked destinations, and preserves unrelated JSON fields. Its lock coordinates calls to this writer; it cannot protect against an uncoordinated external edit in the tiny interval between the last comparison and atomic rename. Avoid concurrent edits and preserve a recoverable version-control diff. The lock file is created inside the existing `.agent-loop` directory; `init scaffold` must prepare that directory first. The wizard can also provide evidence-bound preview and apply commands for each typed planning choice; use the exact generated commands after review, and regenerate them when config or the committed review policy changes. No arbitrary patching, LLM grants, or executable tooling are supported. Do not invent a generic `init diff` or assume that `review_diffs` are already approved.
 
 ## 4. Verify and hand off
 
@@ -168,3 +168,7 @@ Run the **real project validation commands found in Composer / CI** only after t
 Report: installed host, source-backed map scope, preserved and changed configs, existing validation commands, executed checks with exact results, outstanding decisions, and the first actionable next step. Once a durable coding task starts, hand control to `agent-loop-workflow` and the canonical `enter` / `finish` router.
 
 **Done:** A developer can hand the PHP repository to a coding agent, and that agent can explain, install and verify an Agent Loop setup without a second LLM integration, invented project policy or unapproved host mutation.
+
+### Project-aware planning
+
+Use the wizard's typed choices for prose, focused checks and evidence-based blind-spot reviews. Inspect the actual change; uncertainty keeps the normal path. Preserve required reviews and checks. When you propose a blind-spot review, put the candidate-specific reason, a question and the summary and reference of any relevant finding in the Contract goal, so the reviewer receives them. Loop has no nonblocking handoff to external CI: `remote_acceptance` blocks until its proof exists, and external CI never counts as passed without evidence.

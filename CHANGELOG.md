@@ -1,5 +1,9 @@
 ## [Unreleased]
 
+### Added
+
+- Add reviewable project planning choices for confirmed prose and evidence-based blind-spot review (#1974). `enter` delivers the committed choices to the planner, and the task-start skill says how to turn them into a proposed review profile.
+
 ### Fixed
 
 - A search on the HTML review page that matches a review stage by its name, summary or observations shows the findings of that stage again (#1868). It kept the stage but hid its findings. The "Stage findings" heading is hidden when a filter leaves none of its findings visible.

@@ -149,7 +149,15 @@ final readonly class InitWizardInteractive
                 $text .= '  ' . sprintf($this->t('preset %s review stages:'), $profile) . ' ' . implode(', ', $stages) . "\n";
             }
         }
-        if (isset($question['option_details'])) {
+        if (isset($question['agent_prompt'])) {
+            $text .= '  ' . $this->t('Ask your coding agent:') . ' ' . $this->catalog->text($question['agent_prompt']) . "\n";
+        }
+        if (isset($question['profile_descriptions'])) {
+            $text .= '  ' . rtrim($this->t('options:     ')) . "\n";
+            foreach ($question['profile_descriptions'] as $id => $description) {
+                $text .= sprintf("    %s (%s)\n", $this->prompt($description), $id);
+            }
+        } elseif (isset($question['option_details'])) {
             $text .= '  ' . rtrim($this->t('options:     ')) . "\n";
             foreach ($question['option_details'] as $id => $detail) {
                 // The first sentence of the catalog focus: enough to tell the lenses apart. A sentence ends at a period

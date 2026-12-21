@@ -23,6 +23,44 @@ final readonly class InitLanguageConfigWriter
     /** @return 'applied'|'unchanged' */
     public function apply(string $language, string $expectedEvidenceSha256): string
     {
+        return $this->locked(fn (string $root, string $directory): string => $this->applyLocked($root, $directory, $language, $expectedEvidenceSha256));
+    }
+
+    /** @return 'applied'|'unchanged' */
+    public function applyPlanning(string $key, string $value, string $expectedEvidenceSha256): string
+    {
+        return $this->locked(function (string $root, string $directory) use ($key, $value, $expectedEvidenceSha256): string {
+            $plan = (new InitPlanCommand($root))->inspectPlanning($key, $value);
+            if (!hash_equals($plan['evidence_sha256'], $expectedEvidenceSha256)) {
+                throw new RuntimeException('Setup evidence changed before write; refresh the reviewed plan.');
+            }
+            if ($plan['before'] === $value) {
+                return 'unchanged';
+            }
+            $target = $directory . '/init.json';
+            $original = $this->readTarget($target);
+            $head = \voku\AgentLoop\GitWorkTree::headCommit($root);
+            $actual = hash('sha256', json_encode([$head, $original, $key, $value], JSON_THROW_ON_ERROR));
+            if (!hash_equals($expectedEvidenceSha256, $actual)) {
+                throw new RuntimeException('Setup config changed before write; refresh the reviewed plan.');
+            }
+            $object = $this->decodeConfig($original);
+            $object->planning ??= new stdClass();
+            if (!$object->planning instanceof stdClass) {
+                throw new RuntimeException('Existing planning config is not an object.');
+            }
+            $object->planning->{$key} = $value;
+            $updated = json_encode($object, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES | JSON_THROW_ON_ERROR) . "\n";
+            $this->publishAtomic($directory, $target, $original, $updated);
+            return 'applied';
+        });
+    }
+
+    /** @param callable(string, string): ('applied'|'unchanged') $action
+     * @return 'applied'|'unchanged'
+     */
+    private function locked(callable $action): string
+    {
         $root = realpath($this->rootPath);
         if ($root === false || !is_dir($root)) {
             throw new RuntimeException('Repository root is not an existing directory.');
@@ -52,7 +90,7 @@ final readonly class InitLanguageConfigWriter
                 throw new RuntimeException('Init language lock changed while waiting for the lock.');
             }
 
-            return $this->applyLocked($root, $directory, $language, $expectedEvidenceSha256);
+            return $action($root, $directory);
         } finally {
             flock($handle, LOCK_UN);
             fclose($handle);
