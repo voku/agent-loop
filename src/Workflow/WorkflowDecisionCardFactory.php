@@ -1013,7 +1013,8 @@ final readonly class WorkflowDecisionCardFactory
      * The remote acceptance coverage verify will use, read from `.agent-loop/init.json` at the Contract base (#1724),
      * is shown for every Contract, with or without such a list, as `remote_acceptance`, so approving the Contract is the
      * human authority for which CI jobs and steps stand for each acceptance command; a declaration the plan would
-     * refuse, or a committed init.json that cannot be read (verify then runs locally), is shown as `remote_acceptance_error`.
+     * refuse, one that covers another acceptance list, or a committed init.json that cannot be read (verify then runs
+     * locally in both cases) is shown as `remote_acceptance_error`.
      *
      * @return array<string, mixed>
      */
@@ -1069,7 +1070,8 @@ final readonly class WorkflowDecisionCardFactory
             return ['remote_acceptance_error' => $invalid->getMessage()];
         }
 
-        // A committed init.json that cannot be read is not an unconfigured project: show why verify runs locally.
+        // A declaration for another acceptance list, or an unreadable init.json, is not an unconfigured project: show
+        // why verify runs locally.
         return ($remote === null ? [] : ['remote_acceptance' => $remote])
             + ($warnings === [] ? [] : ['remote_acceptance_error' => implode(' ', $warnings)]);
     }

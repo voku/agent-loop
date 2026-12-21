@@ -39,11 +39,11 @@ use voku\AgentMap\IO\SourceLanguage;
 final readonly class InitWizardCommand
 {
     public const string SCHEMA = 'agent-loop.setup-wizard';
-    /** Version 11 adds the container runtime (#1632); version 13 adds contract.approval. */
-    public const int VERSION = 13;
+    /** Version 11 adds the container runtime (#1632); version 13 adds contract.approval; version 14 the planning choices (#1974). */
+    public const int VERSION = 14;
 
     /** Answers files of every version share one shape. */
-    private const array ANSWERS_VERSIONS = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13];
+    private const array ANSWERS_VERSIONS = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14];
 
     /** What answering a question touches; nothing runs without confirmation. */
     private const array CONSEQUENCES = [
@@ -57,6 +57,8 @@ final readonly class InitWizardCommand
         'review.attention_every_changes_required' => self::REVIEW_CONSEQUENCE,
         'review.reviewers' => self::REVIEW_CONSEQUENCE,
         'review.required_reviewers' => self::REVIEW_CONSEQUENCE,
+        'planning.prose_review_profile' => 'Proposes a profile for confirmed pure-prose tasks; required reviewers and Contract approval remain authoritative.',
+        'planning.blindspot_policy' => 'Guides the planner about when to propose a blind-spot review; the selected plan and required reviewers remain authoritative.',
         'interaction.human_explanations' => 'Proposes when agents generate decision explanations; approval authority is unchanged.',
         'interaction.decision_presentation' => 'Proposes the preferred decision presentation (CLI or HTML); approval authority is unchanged.',
         'git_actions.commit' => self::GIT_COMMIT_CONSEQUENCE,
@@ -90,6 +92,7 @@ final readonly class InitWizardCommand
         'checks' => 'Which declared %s scripts should be offered as Contract validation candidates?',
         'runtime.container' => 'Advanced: change the hook runtime? Enter a JSON object with %s. Omit unchanged keys.',
         'project.advanced' => 'Advanced: change individual settings as a JSON object with dotted keys. Omit unchanged settings. agents replaces the alias map (status, maps_to). Null defaults mean inherited or unset. Defaults: %s. Git-independent commands committed at HEAD: %s',
+        'planning.review_stages' => 'Review stages after applying the committed project policy: %s.',
     ];
 
     /** The review.reviewers answer that removes the key, so each profile keeps its own reviewers. */
@@ -123,6 +126,8 @@ final readonly class InitWizardCommand
         'git_actions.push',
         'git_actions.pull_request',
         'git_actions.merge',
+        'planning.prose_review_profile',
+        'planning.blindspot_policy',
         'prompting.blindspots.tone',
         'workflow.future_work.mode',
         'contract.interview',
@@ -270,6 +275,27 @@ final readonly class InitWizardCommand
         $interaction = $interactionSettings->inspect($config);
         $gitActions = GitActionPolicy::fromConfig($config);
         $policyQuestions = $this->policyQuestions($configUnreadable, $reviewPolicy['committed']['commit']);
+        $reviewQuestions = $this->reviewQuestions($reviewPolicy['working_tree'], $reviewPolicy['committed']);
+        if ($answers !== null && array_key_exists('review.required_reviewers', $answers)) {
+            $requiredQuestion = array_column($reviewQuestions, null, 'id')['review.required_reviewers'];
+            $proposedRequired = $this->normalizeAnswer($requiredQuestion, $answers['review.required_reviewers']);
+            if (is_array($proposedRequired) && $proposedRequired !== []) {
+                foreach ($policyQuestions as &$question) {
+                    if ($question['id'] !== 'planning.prose_review_profile') {
+                        continue;
+                    }
+                    $question['options'] = array_values(array_diff($question['options'], ['manual']));
+                    unset($question['profile_descriptions']['manual']);
+                    if ($question['current'] === 'manual') {
+                        $question['current'] = null;
+                        $question['current_source'] = 'invalid_config';
+                        $question['default'] = 'project_default';
+                        $question['default_source'] = 'agent-loop default';
+                    }
+                }
+                unset($question);
+            }
+        }
         $container = $config['runtime']['container'];
         $runtimeWarnings = array_values(array_filter($config['warnings'], static fn (string $warning): bool => str_starts_with($warning, '[WARN] setup config: runtime')));
         $policyQuestions[] = $this->question('runtime.container', 'project', 'container_json', false, sprintf(self::PROMPT_TEMPLATES['runtime.container'], implode(', ', InitConfigLoader::RUNTIME_CONTAINER_KEYS)), [
@@ -287,7 +313,7 @@ final readonly class InitWizardCommand
         $policyQuestions[] = $this->choiceQuestion(self::configRoot($this->rootPath), $configUnreadable, $reviewPolicy['committed']['commit'], 'contract.approval', 'Who approves a new Contract: a named human, or the acting agent under its own name?', [InitContractSettings::APPROVAL_HUMAN, InitContractSettings::APPROVAL_DELEGATED], InitContractSettings::APPROVAL_HUMAN);
         $allQuestions = [
             ...$this->questions($evidence, $config, $configUnreadable, $preference, $defaultLanguage),
-            ...$this->reviewQuestions($reviewPolicy['working_tree'], $reviewPolicy['committed']),
+            ...$reviewQuestions,
             ...$interaction['questions'],
             ...$this->gitActionQuestions($gitActions, $config['warnings']),
             ...$policyQuestions,
@@ -368,6 +394,16 @@ final readonly class InitWizardCommand
                     $fragment = [$key => $fragment];
                 }
                 $apply = ['status' => 'manual_review', 'fragment' => $fragment];
+                if (str_starts_with($id, 'planning.')) {
+                    $key = substr($id, strlen('planning.'));
+                    try {
+                        $planningPlan = (new InitPlanCommand($this->rootPath))->inspectPlanning($key, $value);
+                        $base = sprintf('vendor/bin/agent-loop setup apply --planning-key=%s --planning-value=%s --evidence-sha256=%s --accept=planning', $key, $value, $planningPlan['evidence_sha256']);
+                        $apply = ['status' => 'supported', 'preview' => $base . ' --dry-run', 'command' => $base . ' --yes', 'instruction' => 'Commit .agent-loop/init.json after applying: enter reads only the committed values. Before applying another planning choice, rerun the wizard so its evidence reflects the updated config.'];
+                    } catch (RuntimeException | InvalidArgumentException | JsonException $exception) {
+                        $apply = ['status' => 'prerequisite_required', 'prerequisite' => $exception->getMessage()];
+                    }
+                }
                 if ($id === 'runtime.container') {
                     $apply['instruction'] = 'Merge only the named keys under runtime.container. Review the target and sync Git hooks separately.';
                 } elseif ($id === 'contract.validation') {
@@ -1517,6 +1553,45 @@ final readonly class InitWizardCommand
     {
         $root = self::configRoot($this->rootPath);
         $questions = [];
+        $profiles = ['surgical', 'standard'];
+        try {
+            $review = new InitReviewPolicySettings($this->rootPath);
+            $committedProfiles = $review->planningProseProfiles($head);
+            $working = $review->workingTreePolicy();
+            $profiles = $committedProfiles;
+            if ($working['required_reviewers'] !== null) {
+                $profiles = array_values(array_diff($profiles, ['manual']));
+            }
+        } catch (RuntimeException) {
+            // Unreadable policy cannot establish that omitting review is permitted.
+        }
+        $prose = $this->choiceQuestion($root, $unreadable, $head, 'planning.prose_review_profile', 'For a confirmed pure-prose change, what review should the planner propose?', ['project_default', ...$profiles], 'project_default');
+        $prose['agent_prompt'] = 'Inspect this repository and propose evidence-backed answers for the planning, focused-check and blind-spot questions in setup wizard. Explain the effects and preserve required reviews and checks.';
+        $prose['profile_descriptions'] = [
+            'project_default' => 'Keep the existing project and task review policy.',
+            ...(!in_array('manual', $profiles, true) ? [] : ['manual' => 'No Loop review round, only when no required reviewer is configured.']),
+            'surgical' => 'One independent review unless the project policy selects different reviewers.',
+            'standard' => 'Correctness and blind-spot reviews unless the project policy selects different reviewers.',
+        ];
+        if ($head !== null) {
+            $candidate = new \voku\AgentLoop\Workflow\TaskContract('SETUP-PREVIEW', 'Preview review policy', ['__unclassified__'], [], [], 'candidate', 1, '', '', '', 'setup', $head);
+            foreach (['surgical', 'standard'] as $profileName) {
+                try {
+                    $effective = \voku\AgentLoop\Execution\EffectiveReviewPolicy::forSelection($this->rootPath, $candidate, \voku\AgentLoop\Execution\ExecutionProfileName::from($profileName), null);
+                    $stages = $effective->reviewStageIds();
+                    $prose['profile_descriptions'][$profileName] = sprintf(self::PROMPT_TEMPLATES['planning.review_stages'], $stages === [] ? 'none' : implode(', ', $stages));
+                } catch (RuntimeException) {
+                    $prose['profile_descriptions'][$profileName] = 'The committed review policy cannot currently be resolved; fix it before selecting a profile.';
+                }
+            }
+        }
+        $questions[] = $prose;
+        $blindspot = $this->choiceQuestion($root, $unreadable, $head, 'planning.blindspot_policy', 'When should the planner propose an independent blind-spot review?', InitReviewPolicySettings::PLANNING_VALUES['blindspot_policy'], 'project_default');
+        $blindspot['profile_descriptions'] = [
+            'project_default' => 'Keep the existing project and task review policy.',
+            'when_evidence' => 'Without concrete evidence, propose the correctness review alone; add the blind-spot reviewer when a concrete risk, recurrence or relevant finding warrants it. Required reviewers and changes to safeguards keep their reviews.',
+        ];
+        $questions[] = $blindspot;
         foreach ([
             'prompting.blindspots.tone' => ['How should blind-spot reviews phrase criticism?', InitConfigLoader::BLINDSPOT_TONES, InitConfigLoader::BLINDSPOT_TONES[0]],
             'workflow.future_work.mode' => ['After completion, stop (focus), report opportunities (discover) or prepare candidates (invest)?', array_column(FutureWorkMode::cases(), 'value'), FutureWorkMode::FOCUS->value],
@@ -1528,7 +1603,7 @@ final readonly class InitWizardCommand
 
         $validation = $root->contract->validation ?? null;
         $invalid = $unreadable || ($validation !== null && !$validation instanceof stdClass);
-        $questions[] = $this->question('contract.validation', 'project', 'validation_json', false, 'Advanced: change validation? Enter one JSON object with prepare, checks or pre_review command lists or a remote_acceptance object. Omit unchanged keys.', [
+        $questions[] = $this->question('contract.validation', 'project', 'validation_json', false, 'Which existing checks should Loop run before review and before completion? Enter a JSON object with prepare, checks or pre_review command lists or a remote_acceptance object. Omit unchanged keys.', [
             'current' => $validation instanceof stdClass ? json_encode($validation, JSON_THROW_ON_ERROR | JSON_UNESCAPED_SLASHES) : null,
             'current_source' => $invalid ? 'invalid_config' : ($validation === null ? 'not_configured' : ProjectLayout::CONFIG_RELATIVE),
             'default' => '{}',

@@ -47,6 +47,8 @@ A developer may keep their own presentation settings for one project in `.agent-
 | `contract.workspace` | `InitContractSettings` | `shared` | `wizard` | Question `contract.workspace`. `shared` or `isolated` (#1724); an unknown value keeps the Run in the owner checkout and is shown on the approval card. |
 | `contract.approval` | `InitContractSettings` | `human` | `wizard` | Question `contract.approval`. `human` or `delegated`, read at the Contract base commit and at HEAD; under `delegated` the acting agent may approve a task's first Contract revision under its own name, recorded as `approval_policy: delegated`. The wizard always recommends `human`. |
 | `prompting.language` | `InitConfigLoader` | `en` | `wizard` | Question `prompting.language`. |
+| `planning.prose_review_profile` | `InitReviewPolicySettings` | project default | `wizard` | Advisory profile for confirmed pure prose; no-review is unavailable when a reviewer is required. |
+| `planning.blindspot_policy` | `InitReviewPolicySettings` | project default | `wizard` | Advisory use of an independent blind-spot reviewer when concrete evidence warrants it. |
 | `prompting.blindspots.tone` | `InitConfigLoader` | `measured` | `wizard` | Question `prompting.blindspots.tone`. `measured`, `direct` or `unflinching` ([prompting preferences](../prompting-preferences.md)). |
 | `interaction.human_explanations` | `InitConfigLoader` | `ask` | `wizard` | Question `interaction.human_explanations`. |
 | `interaction.decision_presentation` | `InitConfigLoader` | `cli` | `wizard` | Question `interaction.decision_presentation`. |
@@ -90,7 +92,7 @@ These limits stay as they are; they protect a workflow invariant rather than exp
 - An unknown key under `review` is refused, so a misspelled review policy is never silently ignored.
 - An unreadable `contract.workspace` keeps the Run in the owner checkout (`workspace_error` on the approval card); it never creates a worktree nobody approved.
 - An absent, uncommitted, unreadable or unknown `contract.approval` is `human`; only the exact string `delegated`, committed at the Contract base commit and at HEAD, lets the agent approve.
-- An invalid `contract.validation.remote_acceptance`, including `covers` keys that differ from the Contract's acceptance list, refuses the plan (`REMOTE_ACCEPTANCE_CONFIG`). Without it, verify runs the acceptance list locally, as before.
+- An invalid `contract.validation.remote_acceptance` refuses the plan (`REMOTE_ACCEPTANCE_CONFIG`). A valid one whose `covers` keys differ from the Contract's acceptance list is not used for that Contract: verify runs the complete list locally, as without a declaration, and the approval card says so (`remote_acceptance_error`).
 
 The audit found no hard-coded default with a concrete, reported project need for a new setting. A candidate needs that evidence before it is added.
 

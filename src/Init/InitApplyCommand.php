@@ -19,6 +19,9 @@ final readonly class InitApplyCommand
     public function run(array $tokens): int
     {
         try {
+            if (in_array('--accept=planning', $tokens, true)) {
+                return $this->applyPlanning($tokens);
+            }
             $options = $this->parse($tokens);
             $plan = (new InitPlanCommand($this->rootPath))->inspect($options['language']);
             if (!hash_equals($plan['evidence_sha256'], $options['evidence_sha256'])) {
@@ -43,6 +46,38 @@ final readonly class InitApplyCommand
 
             return 1;
         }
+    }
+
+    /** @param list<string> $tokens */
+    private function applyPlanning(array $tokens): int
+    {
+        $values = [];
+        foreach ($tokens as $token) {
+            if (in_array($token, ['--accept=planning', '--yes', '--dry-run'], true)) {
+                if (isset($values[$token])) {
+                    throw new InvalidArgumentException('Duplicate setup option.');
+                }
+                $values[$token] = true;
+                continue;
+            }
+            if (preg_match('/\A--(planning-key|planning-value|evidence-sha256)=(.*)\z/', $token, $match) !== 1 || isset($values[$match[1]])) {
+                throw new InvalidArgumentException('Unsupported planning setup option.');
+            }
+            $values[$match[1]] = $match[2];
+        }
+        if (!isset($values['planning-key'], $values['planning-value'], $values['evidence-sha256']) || (isset($values['--yes']) && isset($values['--dry-run']))) {
+            throw new InvalidArgumentException('Planning key, value and evidence are required; choose either --yes or --dry-run.');
+        }
+        $key = $values['planning-key'];
+        $value = $values['planning-value'];
+        $digest = $values['evidence-sha256'];
+        $plan = (new InitPlanCommand($this->rootPath))->inspectPlanning($key, $value);
+        if (!hash_equals($plan['evidence_sha256'], $digest)) {
+            throw new RuntimeException('Setup evidence changed since review. Generate and review a new setup plan.');
+        }
+        $status = isset($values['--yes']) ? (new InitLanguageConfigWriter($this->rootPath))->applyPlanning($key, $value, $digest) : 'dry_run';
+        echo json_encode(['status' => $status, 'field' => 'planning.' . $key, 'target' => '.agent-loop/init.json', 'review_diff' => $plan], JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES | JSON_THROW_ON_ERROR) . "\n";
+        return 0;
     }
 
     /**

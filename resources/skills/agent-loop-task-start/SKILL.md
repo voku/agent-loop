@@ -26,7 +26,7 @@ vendor/bin/agent-loop enter <task-id> --format=json
 
 For a new task, the kernel returns a `command_template` PLAN command. Fill missing Contract inputs from the request and repository evidence, execute without extra human confirmation, then call `enter` again and obey the structured `next_action_kind` / `next_action`.
 
-Approval records authority for the exact Contract revision; Run, Session and Recall preparation happens deterministically behind `enter`. Never fabricate an approval actor. Approve a Contract yourself only when the lifecycle returns `workflow approve ... --delegated` as a `command_template`; use your own agent name in `--by`, never a person's, and never add `--delegated` to a `decision_required` approval. After a delegated approval, do not select another profile or reviewers unless the developer asked. When you record a named human's explicit decision for them, keep their name in `--by` and pass `--recorded-by <your agent name>`; both are self-asserted attribution, not authenticated identity.
+Approval records authority for the exact Contract revision; Run, Session and Recall preparation happens deterministically behind `enter`. Never fabricate an approval actor. Approve a Contract yourself only when the lifecycle returns `workflow approve ... --delegated` as a `command_template`; use your own agent name in `--by`, never a person's, and never add `--delegated` to a `decision_required` approval. After a delegated approval, do not select another profile or reviewers unless the developer asked; the one exception is a committed `prose_review_profile` for a confirmed pure-prose task (see below). When you record a named human's explicit decision for them, keep their name in `--by` and pass `--recorded-by <your agent name>`; both are self-asserted attribution, not authenticated identity.
 
 When you present a Contract for approval, propose an execution profile with its reason. Select one (`workflow execution-profile`, before the first `enter`) only on the developer's word. Choose by what the change can break, not by its size:
 
@@ -34,12 +34,20 @@ When you present a Contract for approval, propose an execution profile with its 
 - `standard` (independent correctness and blindspot reviews; the default): work across several components, and every change to what a safeguard enforces (review prompts and reviewer instructions, approval, commit authority, evidence acceptance). Such a change keeps two independent reviews.
 - `hardened` (adds architecture review, a hardening stage and independent verification): when the developer asks for it, or when a failure of the change would be hard to notice or to undo.
 
+When `enter` returned `references.project_planning`, the project committed planning choices. Use them for this proposal:
+
+- `prose_review_profile`: for a task whose actual changes are confirmed pure prose, propose this profile with its reason in the approval message (it can be `manual`, which runs no review), then select it after approval and before the next `enter`. The developer's approval of the message that names the profile is the word to select it. Under delegated approval the committed value counts as the developer's word for a confirmed pure-prose task and for nothing else. If the finished diff is no longer pure prose, supersede the Contract and use the normal profile.
+- `blindspot_policy: when_evidence`: for any other task, propose the correctness review alone (`--profile standard --reviewers correctness`; `--reviewers` replaces a configured `review.reviewers` list, so name its other reviewers too) unless concrete evidence (a concrete risk, a cross-component effect, a recurrence, a relevant finding) calls for the blind-spot reviewer too. `hardened` still applies where the list above calls for it.
+- `project_default`: propose nothing because of this setting.
+
+Keep the normal choice above when the classification is uncertain, or when the change touches templates, commands, agent instructions or what a safeguard enforces. Required reviewers always stay.
+
 ## Contract Intent & Scope
 
 A PLAN must carry enough durable intent that future agents do not need the chat context:
 - **Task ID:** Reuse a supplied stable external identifier (e.g. `ISSUE-123`). For an explicitly requested new local card without one, follow `agent-loop-workflow` to obtain the Kanban owner's generated card ID and reuse it unchanged. Never derive an ID by incrementing a branch-local maximum.
 - **Scope (`--file` / `--scope`):** Smallest stable boundary containing the change (single file or cohesive component directory plus tests; never the entire repo root).
-Before requesting Contract approval, identify the behavior being changed and inspect existing tests that assert it, including CLI inputs, persisted fields, outputs and error cases. Include affected test files in the proposed scope. Treat filename matches and search hits as leads, not proof of affected behavior.
+Before requesting Contract approval, identify the behavior being changed and inspect existing tests that assert it, including CLI inputs, persisted fields, outputs and error cases. Include affected test files and directly required companion files, such as the translation catalog for changed user-facing text, in the proposed scope. Inspect the owning integration rather than waiting for a test failure to reveal an obvious companion. Treat filename matches and search hits as leads, not proof of affected behavior.
 
 With `enter TASK --request '<task description>' --format=json`, inspect the available ranked Map candidates, bounded structural slices and blind spots before proposing scope. When the *separate, optional developer tool* `itp-context-source-hints` is installed, run it against relevant exact PHP files from those Map results (for example `vendor/bin/itp-context-source-hints --root=. --file=src/Ui/View.php`). It returns bounded, syntax-only `#[Rule]` identifiers and source digests, without loading project rule definitions. Do not infer absent dependencies from unavailable or stale Map evidence, absent ITP tooling, or a rule-free file.
 
