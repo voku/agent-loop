@@ -6,6 +6,7 @@ namespace voku\AgentLoop\Tests;
 
 use PHPUnit\Framework\Attributes\After;
 use PHPUnit\Framework\TestCase;
+use Symfony\Component\Yaml\Yaml;
 use voku\AgentLoop\Init\GitActionPolicy;
 use voku\AgentLoop\Init\InitConfigLoader;
 use voku\AgentLoop\Init\InitContractSettings;
@@ -365,6 +366,34 @@ final class ProjectConfigurationCoverageTest extends TestCase
             rmdir($dir);
         }
         $this->tempDirs = [];
+    }
+
+    /**
+     * #1974: this repository lets a trusted CI run stand for `composer ci`. The declared jobs are the whole PHP matrix, by
+     * the names GitHub reports, their step runs that command, and they check out the pull request's head, not its merge.
+     */
+    public function testTheDeclaredRemoteAcceptanceMatchesTheCiWorkflow(): void
+    {
+        $config = json_decode((string) file_get_contents(__DIR__ . '/../.agent-loop/init.json'), true, 512, JSON_THROW_ON_ERROR);
+        $declared = $config['contract']['validation']['remote_acceptance'] ?? null;
+        self::assertIsArray($declared);
+        $workflow = Yaml::parseFile(__DIR__ . '/../' . $declared['workflow']);
+        $tests = $workflow['jobs']['tests'];
+
+        self::assertSame(['pull_request'], $declared['events']);
+        self::assertArrayHasKey('pull_request', $workflow['on']);
+        self::assertArrayNotHasKey('name', $tests, 'a job name would replace the declared ones');
+        self::assertArrayNotHasKey('if', $tests);
+        self::assertSame(['php'], array_keys($tests['strategy']['matrix']));
+        $jobs = array_map(static fn (string $php): string => 'tests (' . $php . ')', $tests['strategy']['matrix']['php']);
+        self::assertSame(['composer ci' => array_fill_keys($jobs, ['Run composer ci'])], $declared['covers']);
+
+        $steps = array_values(array_filter($tests['steps'], static fn (array $step): bool => ($step['run'] ?? null) === 'composer ci'));
+        self::assertCount(1, $steps);
+        self::assertSame([], array_intersect(['name', 'if', 'continue-on-error'], array_keys($steps[0])), 'GitHub names an unnamed step after its command');
+        self::assertArrayNotHasKey('continue-on-error', $tests);
+        self::assertStringStartsWith('actions/checkout@', $tests['steps'][0]['uses']);
+        self::assertSame('${{ github.event.pull_request.head.sha || github.sha }}', $tests['steps'][0]['with']['ref']);
     }
 
     /**
