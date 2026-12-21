@@ -8,7 +8,15 @@
 [![PHP Version Require](https://poser.pugx.org/voku/agent-loop/require/php)](https://packagist.org/packages/voku/agent-loop)
 [![GitHub Stars](https://img.shields.io/github/stars/voku/agent-loop?style=flat-square)](https://github.com/voku/agent-loop/stargazers)
 
-**Your coding agent forgets the task, guesses the next step and says “done” without proof. Agent Loop replaces that with an approved Contract, one explicit next action at a time, and evidence before “done”.**
+**Agent Loop is an AI coding workflow for existing PHP projects.** Keep the
+agent and tools you already use. Give the agent an approved Contract, let it
+follow one explicit next action, and require evidence before it says “done”.
+
+PHP is the focus for 1.0, including legacy projects. Start with the project's
+Composer scripts, tests and static analysis where configured. Configured
+commands for other languages still work; a first-class setup for every
+language is not a 1.0 goal. Follow the
+[PHP task walkthrough](docs/quick-start.md#existing-composer-project-one-governed-task-end-to-end).
 
 You get:
 

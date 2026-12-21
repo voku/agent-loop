@@ -19,6 +19,10 @@
 
 - `setup host-status` describes the possible project changes when recommending `install-assets` and gives its matching dry-run command in text and JSON.
 
+### Fixed
+
+- Managed decision guidance now uses one link policy for Codex and Claude. Prefer the served decision URL; on WSL use a browser-accessible local path when available. When the host can only show HTML source, keep the terminal decision brief instead.
+
 ## [0.21.66] - 2026-12-19
 
 ### Changed
