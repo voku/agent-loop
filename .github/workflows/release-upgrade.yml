@@ -5,9 +5,9 @@ on:
   workflow_dispatch:
     inputs:
       from_version:
-        description: Previous supported agent-loop release
+        description: agent-loop release to upgrade from (0.20.68 or newer), or latest for the newest one the tested commit contains
         required: false
-        default: 0.18.5
+        default: latest
 
 permissions:
   contents: read
@@ -17,7 +17,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 30
     env:
-      FROM_VERSION: ${{ inputs.from_version || '0.18.5' }}
+      FROM_VERSION: ${{ inputs.from_version || 'latest' }}
       TO_REF: ${{ github.event.pull_request.head.sha || github.sha }}
       TO_BRANCH: ${{ github.head_ref || github.ref_name }}
     steps:
@@ -48,12 +48,13 @@ jobs:
           jq -e --arg from "${FROM_VERSION}" --arg ref "${TO_REF}" '
             (.schema_version == "1.0")
             and (.result == "passed")
-            and (.from_version == $from)
+            and (if $from == "latest" then (.from_version | test("^[0-9]+[.][0-9]+[.][0-9]+$")) else .from_version == $from end)
             and (.to.ref == $ref)
             and ((.scenarios | map(.scenario)) == [
               "interrupted_run_legal_resume",
               "pruned_session_exact_id_rehydration",
-              "stale_authority_and_contract_supersession"
+              "stale_authority_and_contract_supersession",
+              "learning_history_stays_readable"
             ])
             and (.scenarios[0].from == .scenarios[0].after_upgrade)
             and (.scenarios[0].from == .scenarios[0].after_resume)
@@ -63,6 +64,9 @@ jobs:
             and (.scenarios[2].drift_closure_state == "closed")
             and (.scenarios[2].revision_two.contract_revision > .scenarios[2].revision_one.contract_revision)
             and (.scenarios[2].revision_two.run_id != .scenarios[2].revision_one.run_id)
+            and (.scenarios[3].before_upgrade.id == .scenarios[3].after_upgrade.id)
+            and (.scenarios[3].after_upgrade.evidence_state == "current")
+            and (.scenarios[3].delivered_to_new_task == true)
           ' build/release-upgrade-report.json >/dev/null
       - name: Upload upgrade evidence
         if: always()
