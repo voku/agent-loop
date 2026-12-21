@@ -134,6 +134,20 @@ final class ProjectPlanningRecommendationsTest extends TestCase
         }
     }
 
+    public function testBlindspotChoiceRefusesAnInvalidReviewPolicy(): void
+    {
+        $root = sys_get_temp_dir() . '/loop-planning-' . bin2hex(random_bytes(6));
+        mkdir($root . '/.agent-loop', 0o775, true);
+        try {
+            file_put_contents($root . '/.agent-loop/init.json', '{"review":{"required_reviewers":"correctness"}}');
+            $this->expectException(\RuntimeException::class);
+            $this->expectExceptionMessage('REVIEW_POLICY_INVALID');
+            (new \voku\AgentLoop\Init\InitPlanCommand($root))->inspectPlanning('blindspot_policy', 'when_evidence');
+        } finally {
+            exec('rm -rf ' . escapeshellarg($root));
+        }
+    }
+
     public function testThePlanTemplateReceivesOnlyCommittedPlanningChoices(): void
     {
         $root = sys_get_temp_dir() . '/loop-planning-' . bin2hex(random_bytes(6));

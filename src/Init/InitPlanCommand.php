@@ -127,7 +127,8 @@ final readonly class InitPlanCommand
         if (!is_string($raw)) {
             throw new RuntimeException('Cannot read init.json.');
         }
-        if ($key === 'prose_review_profile' && InitReviewPolicySettings::workingTreePolicyFromContent($raw)['required_reviewers'] !== null) {
+        $workingReview = InitReviewPolicySettings::workingTreePolicyFromContent($raw);
+        if ($key === 'prose_review_profile' && $workingReview['required_reviewers'] !== null) {
             $allowed = array_values(array_diff($allowed, ['manual']));
         }
         if (!in_array($value, $allowed, true)) {
