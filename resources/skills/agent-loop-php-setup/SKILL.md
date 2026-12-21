@@ -171,6 +171,4 @@ Report: installed host, source-backed map scope, preserved and changed configs, 
 
 ### Project-aware planning
 
-Use the setup wizard to review the existing project choices for confirmed pure-prose review, focused validation and evidence-based blind-spot review. Inspect actual changes: a file extension alone does not establish that a template, command or agent instruction is pure prose. If uncertain, preserve the normal path. Never propose no review through the new planning choice when any required reviewer is configured. Keep approved checks and existing documentation-only behavior unchanged.
-
-Choose existing project commands, put the exact focused commands and appropriate tests in the Contract, and state when a behavior remains unverified. For a justified blind-spot review, put the specific risk, question and any already-found relevant finding summary and reference in the Contract goal; do not copy the whole history. For a project with existing CI, explain that an external-only full-regression handoff is not currently modeled by the validation owner; do not describe it as passed or silently reinterpret blocking `remote_acceptance`.
+Use the wizard's typed choices for prose, focused checks and evidence-based blind-spot reviews. Inspect the actual change; uncertainty keeps the normal path. Preserve required reviews and checks. For the evidence handoff and CI limitation, see `docs/reference/setup-wizard.md`.
