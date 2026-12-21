@@ -227,6 +227,12 @@ final readonly class InitInstallAssetsCommand
             ? '[IMPORTANT] install assets: executable host hooks were explicitly requested with --with-hooks.' . "\n"
             : '[INFO] install assets: executable host hooks were not registered; rerun with --with-hooks to opt in.' . "\n";
 
+        if (in_array('codex', $agents, true) && !$this->codexConfigNamesSkillDescriptions()) {
+            echo '[INFO] install assets: Codex 0.176.0 and later show the model skill names without their descriptions. '
+                . 'To show the descriptions, set `omit_skill_descriptions = false` under `[features]` in .codex/config.toml '
+                . '(Codex reads it in trusted projects only); `true` keeps the Codex default. Either value ends this note.' . "\n";
+        }
+
         $extraSources = [];
         if (is_dir($configuredSkillsRoot) && !in_array($configuredSkillsRoot, $this->firstPartySkillRoots($packageRoot, $this->rootPath), true)) {
             $extraSources[] = 'configured repository guidance';
@@ -246,6 +252,20 @@ final readonly class InitInstallAssetsCommand
             : '[OK] install assets: installed ' . $sourceDescription . ' without downloading remote code.' . "\n";
 
         return 0;
+    }
+
+    /**
+     * Whether the project already decided how Codex lists skills. The file stays the project's own: only the key's
+     * presence is read, and nothing is written.
+     */
+    private function codexConfigNamesSkillDescriptions(): bool
+    {
+        $path = rtrim($this->rootPath, '/') . '/.codex/config.toml';
+        if (!is_file($path) || !is_readable($path)) {
+            return false;
+        }
+
+        return str_contains((string) file_get_contents($path), 'omit_skill_descriptions');
     }
 
     /**

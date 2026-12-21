@@ -1,5 +1,9 @@
 ## [Unreleased]
 
+### Added
+
+- `init install-assets` tells a project that uses Codex how to show skill descriptions to the model. Codex 0.176.0 and later list skills by name only by default. The note names the setting for `.codex/config.toml` and stops once that file names the key; agent-loop does not write it.
+
 ### Fixed
 
 - Review and validation repair prompts distinguish an in-scope repair in the current Run from a change that needs the existing Contract decision path (#1868). The approval and scope rules are unchanged.
