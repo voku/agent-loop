@@ -1,5 +1,9 @@
 ## [Unreleased]
 
+### Fixed
+
+- The texts around remote acceptance say when it applies (#1974). `pipeline remote-validation` without `--by`, its help and the evidence check name the condition that the declaration covers exactly the plan's acceptance commands. Where only `pull_request` runs count, the host work at `verify` says that the workflow starts only for an open pull request.
+
 ## [0.21.69] - 2026-12-21
 
 ### Added

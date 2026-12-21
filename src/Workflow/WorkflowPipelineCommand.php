@@ -1367,7 +1367,7 @@ final readonly class WorkflowPipelineCommand
         $taskId = (new WorkflowTaskId($taskIdString))->value;
         $runUrl = OptionTokens::value($tokens, "run");
         $attestedBy = OptionTokens::value($tokens, "by");
-        $missing = new InvalidArgumentException("pipeline remote-validation requires --run <github-actions-run-url> and --by <named-human>.");
+        $missing = new InvalidArgumentException("pipeline remote-validation requires --run <github-actions-run-url> and --by <named-human>; --by can be left out only at verify of a plan whose base declares contract.validation.remote_acceptance for exactly its acceptance commands.");
         if ($runUrl === null) {
             throw $missing;
         }
@@ -1470,22 +1470,26 @@ final readonly class WorkflowPipelineCommand
 
     /**
      * The host work while a Run waits at verify for trusted CI evidence (#1724): publish exactly the candidate, let the
-     * trusted workflow run on it, and attach the run. It names the local fallback for when CI is unavailable.
+     * trusted workflow run on it, and attach the run. It names the local fallback for when CI is unavailable, and that
+     * GitHub starts a `pull_request` run only for an open pull request when no push starts the workflow.
      *
      * @param array{base_commit: string, candidate_revision: string, candidate_tree: string, workflow: string, events: non-empty-list<string>} $publication
      */
     private function publicationHostWork(string $taskId, array $publication, ?string $candidateWorkspace): string
     {
         $workspace = $candidateWorkspace === null ? '' : ' --workspace ' . escapeshellarg($candidateWorkspace);
+        $needsPullRequest = in_array('pull_request', $publication['events'], true) && !in_array('push', $publication['events'], true);
 
         return sprintf(
-            'publish the reviewed candidate for trusted CI: commit exactly the candidate tree %1$s with the base %2$s as its only parent (for example git commit-tree %1$s -p %2$s -m "<message>"), push that commit fast-forward, without force, to the branch you are authorized to push, and wait until the trusted workflow %3$s (%4$s) completes on it; then run agent-loop pipeline remote-validation %5$s --run <github-actions-run-url>%6$s. If CI is unavailable, run agent-loop pipeline run %5$s --local-verify%6$s instead.',
+            'publish the reviewed candidate for trusted CI: commit exactly the candidate tree %1$s with the base %2$s as its only parent (for example git commit-tree %1$s -p %2$s -m "<message>"), push that commit fast-forward, without force, to the branch you are authorized to push,%7$s and wait until the trusted workflow %3$s (%4$s) completes on it; then run agent-loop pipeline remote-validation %5$s --run <github-actions-run-url>%6$s. If CI is unavailable%8$s, run agent-loop pipeline run %5$s --local-verify%6$s instead.',
             $publication['candidate_tree'],
             $publication['base_commit'],
             $publication['workflow'],
             implode(' or ', $publication['events']),
             $taskId,
             $workspace,
+            $needsPullRequest ? ' make sure a pull request is open for it (the workflow starts only for an open one; open one only where the project or the developer allows it),' : '',
+            $needsPullRequest ? ' or you may not open the pull request' : '',
         );
     }
 
@@ -1738,7 +1742,7 @@ Usage:
   agent-loop pipeline submit <task-id> [--stage <open-review-stage>] --outcome <completed|pass|changes_required|blocked|needs_clarification|failed> [--summary "<text>"] [--candidate <rev>] [--context-id <opaque-id>] [--artifact <path|deleted-file:path>] [--artifacts-file <path>] [--exclude-artifact <path>=<reason>] [--observation "<non-blocking review finding>" ...] [--finding '<json>' ...] [--auto-verify] [--workspace <path>] [--format text|json]
   agent-loop pipeline recover <task-id> --candidate <content-addressed-revision> [--workspace <path>] [--format text|json]
   agent-loop pipeline remote-validation <task-id> --run <github-actions-run-url> [--by <named-human>] [--stage <verify|pre-review-validation>] [--workspace <path>] [--format text|json]
-    --by is required unless the plan's base declares contract.validation.remote_acceptance (#1724).
+    --by is required unless the plan's base declares contract.validation.remote_acceptance for exactly its acceptance commands (#1724).
     --finding takes one typed review finding (Recall BlindSpotFinding) per option, only on a review stage:
       {"id":"<id>","severity":"INFO|WARN|FAIL","message":"<problem and fix>","evidence":["<path>:<line>"]}
     With --outcome pass only INFO or WARN; a FAIL finding needs --outcome changes_required.
