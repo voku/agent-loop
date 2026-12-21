@@ -28,6 +28,35 @@ The commands below are representative of that run: actor names, the workspace
 path and long goal, brief and acceptance values are replaced by placeholders or
 shortened. The exit codes and returned steps are the observed ones.
 
+### Read the timeline of a PHP task
+
+In EMAIL-1, the developer approved one behavior change: domain-list lookups
+should ignore case. The agent changed the PHP code and its tests within the
+approved files. The Contract named `vendor/bin/phpunit` for validation. The
+pipeline ran its checks, recorded two independent reviews, then ran verify.
+`finish` closed the Run after the report acknowledgement and a Learning
+follow-up. That follow-up was not proof that a future task benefited.
+
+For your own task, start with the commands your project already trusts. In a
+legacy checkout this might be an existing Composer script, Codeception, or
+PHPUnit plus the repository's configured PHPStan check. Inspect
+[`composer.json` and CI before proposing the exact commands](reference/project-commands.md).
+Do not swap tools, drop checks, or claim a per-tool pass for a command whose
+only recorded result is an aggregate exit code.
+
+Use `enter` and `finish` for the next action. To see what was approved and what
+happened on your task, read its recorded history:
+
+```bash
+vendor/bin/agent-loop workflow history TASK-1
+```
+
+Replace `TASK-1` with your own task ID. This is a read-only view of Contract
+decisions and retained evidence for the current Run, not a reconstruction of
+the agent's chat. See [what the history records](workflow/decision-explanations.md#contract-decision-history).
+The command is for your current installation; it was not part of the EMAIL-1
+transcript below.
+
 ### Install and set up the host
 
 ```bash
