@@ -297,7 +297,7 @@ final class InitWizardInteractiveTest extends TestCase
                 // stdin stays open: the wizard must not need the next line to show the next question.
                 fwrite($pipes[0], $line . "\n");
                 fflush($pipes[0]);
-                if ($index < 25) {
+                if ($index < count(InitWizardCommand::QUESTION_IDS) - 1) {
                     self::assertTrue($this->waitFor($pipes[2], $stderr, sprintf('[%d/29] %s', $index + 2, InitWizardCommand::QUESTION_IDS[$index + 1])), 'Prompt ' . ($index + 2) . ' did not appear: ' . $stderr);
                 }
             }

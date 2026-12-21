@@ -1,6 +1,8 @@
 ## [Unreleased]
 
-- Add reviewable project planning choices for confirmed prose and evidence-based blind-spot review.
+### Added
+
+- Add reviewable project planning choices for confirmed prose and evidence-based blind-spot review (#1974). `enter` delivers the committed choices to the planner, and the task-start skill says how to turn them into a proposed review profile.
 
 ### Fixed
 

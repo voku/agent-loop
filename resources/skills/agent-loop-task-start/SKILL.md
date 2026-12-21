@@ -26,13 +26,21 @@ vendor/bin/agent-loop enter <task-id> --format=json
 
 For a new task, the kernel returns a `command_template` PLAN command. Fill missing Contract inputs from the request and repository evidence, execute without extra human confirmation, then call `enter` again and obey the structured `next_action_kind` / `next_action`.
 
-Approval records authority for the exact Contract revision; Run, Session and Recall preparation happens deterministically behind `enter`. Never fabricate an approval actor. Approve a Contract yourself only when the lifecycle returns `workflow approve ... --delegated` as a `command_template`; use your own agent name in `--by`, never a person's, and never add `--delegated` to a `decision_required` approval. After a delegated approval, do not select another profile or reviewers unless the developer asked. When you record a named human's explicit decision for them, keep their name in `--by` and pass `--recorded-by <your agent name>`; both are self-asserted attribution, not authenticated identity.
+Approval records authority for the exact Contract revision; Run, Session and Recall preparation happens deterministically behind `enter`. Never fabricate an approval actor. Approve a Contract yourself only when the lifecycle returns `workflow approve ... --delegated` as a `command_template`; use your own agent name in `--by`, never a person's, and never add `--delegated` to a `decision_required` approval. After a delegated approval, do not select another profile or reviewers unless the developer asked; the one exception is a committed `prose_review_profile` for a confirmed pure-prose task (see below). When you record a named human's explicit decision for them, keep their name in `--by` and pass `--recorded-by <your agent name>`; both are self-asserted attribution, not authenticated identity.
 
 When you present a Contract for approval, propose an execution profile with its reason. Select one (`workflow execution-profile`, before the first `enter`) only on the developer's word. Choose by what the change can break, not by its size:
 
 - `surgical` (one fresh review): a localized correction or addition with a regression test, such as one condition, one output field or a wording fix.
 - `standard` (independent correctness and blindspot reviews; the default): work across several components, and every change to what a safeguard enforces (review prompts and reviewer instructions, approval, commit authority, evidence acceptance). Such a change keeps two independent reviews.
 - `hardened` (adds architecture review, a hardening stage and independent verification): when the developer asks for it, or when a failure of the change would be hard to notice or to undo.
+
+When `enter` returned `references.project_planning`, the project committed planning choices. Use them for this proposal:
+
+- `prose_review_profile`: for a task whose actual changes are confirmed pure prose, propose this profile with its reason in the approval message (it can be `manual`, which runs no review), then select it after approval and before the next `enter`. The developer's approval of the message that names the profile is the word to select it. Under delegated approval the committed value counts as the developer's word for a confirmed pure-prose task and for nothing else. If the finished diff is no longer pure prose, supersede the Contract and use the normal profile.
+- `blindspot_policy: when_evidence`: for any other task, propose the correctness review alone (`--profile standard --reviewers correctness`; `--reviewers` replaces a configured `review.reviewers` list, so name its other reviewers too) unless concrete evidence (a concrete risk, a cross-component effect, a recurrence, a relevant finding) calls for the blind-spot reviewer too. `hardened` still applies where the list above calls for it.
+- `project_default`: propose nothing because of this setting.
+
+Keep the normal choice above when the classification is uncertain, or when the change touches templates, commands, agent instructions or what a safeguard enforces. Required reviewers always stay.
 
 ## Contract Intent & Scope
 

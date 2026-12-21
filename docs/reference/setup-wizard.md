@@ -11,7 +11,7 @@ vendor/bin/agent-loop setup wizard --format=json                                
 
 The wizard turns the existing [project-aware setup evidence](project-aware-init.md) into a versioned question contract. All four forms use the same questions, the same validation and the same result. It never writes a file, never runs a project script and never calls a model, so it is safe to run again at any time. The same evidence, answers, project config and user preferences give byte-identical output.
 
-## Question contract (`agent-loop.setup-wizard`, version 13)
+## Question contract (`agent-loop.setup-wizard`, version 14)
 
 Every run asks the core questions in this order. The two check questions and `agent_skills.optional` are asked only when their evidence exists; otherwise they appear under `skipped` with a reason and keep their position number.
 
@@ -33,17 +33,19 @@ Every run asks the core questions in this order. The two check questions and `ag
 | 14 | `git_actions.push` | project | `single_choice` (`denied`, `ask`, `permitted`) | always; optional |
 | 15 | `git_actions.pull_request` | project | `single_choice` (`denied`, `ask`, `permitted`) | always; optional |
 | 16 | `git_actions.merge` | project | `single_choice` (`denied`, `ask`, `permitted`) | always; optional |
-| 17 | `prompting.blindspots.tone` | project | `single_choice` (`measured`, `direct`, `unflinching`) | optional, defaults to `measured`. Merge the reviewed tone into `prompting.blindspots` and preserve sibling settings. |
-| 18 | `workflow.future_work.mode` | project | `single_choice` (`focus`, `discover`, `invest`) | optional. Stop, report opportunities or prepare candidates after completion. No execution grant. |
-| 19 | `contract.interview` | project | `single_choice` (`off`, `required`) | optional. A committed requirement makes a human answer or waive interview questions before approval. |
-| 20 | `contract.workspace` | project | `single_choice` (`shared`, `isolated`) | optional. Keep the current checkout or prepare a separate Git worktree per Run. |
-| 21 | `contract.validation` | project | `validation_json` | optional. Enter one JSON object or skip to preserve all settings. |
-| 22 | `workflow.future_work.max_follow_up_slices` | project | `integer_range` | optional. Only `invest` uses this limit (1–10, default 1). |
-| 23 | `contract.interview_context` | project | `contract_paths` | optional. Markdown files or directories for interview evidence. |
-| 24 | `contract.focused_test_paths` | project | `contract_paths` | optional. Test globs eligible for scope extensions. |
-| 25 | `runtime.container` | project | `container_json` | optional. Select a Compose service or running image, absolute container workdir and user. |
-| 26 | `project.advanced` | project | `advanced_json` | optional. Review paths, host aliases, package assets, extra skill roots, Recall manifests, PHPStan input, control plane, publication policy and validation reuse. |
-| 27 | `contract.approval` | project | `single_choice` (`human`, `delegated`) | optional. Who approves a task's first Contract revision. The default and the recommendation are always `human`, whatever the working tree says; the question also shows the value committed at HEAD. |
+| 17 | `planning.prose_review_profile` | project | `single_choice` (`project_default`, `manual`, `surgical`, `standard`) | optional. The review profile the planner proposes for confirmed pure prose. `manual` is offered only when no reviewer is required. |
+| 18 | `planning.blindspot_policy` | project | `single_choice` (`project_default`, `when_evidence`) | optional. `when_evidence`: propose the correctness review alone, and add the blind-spot reviewer when concrete evidence calls for it. |
+| 19 | `prompting.blindspots.tone` | project | `single_choice` (`measured`, `direct`, `unflinching`) | optional, defaults to `measured`. Merge the reviewed tone into `prompting.blindspots` and preserve sibling settings. |
+| 20 | `workflow.future_work.mode` | project | `single_choice` (`focus`, `discover`, `invest`) | optional. Stop, report opportunities or prepare candidates after completion. No execution grant. |
+| 21 | `contract.interview` | project | `single_choice` (`off`, `required`) | optional. A committed requirement makes a human answer or waive interview questions before approval. |
+| 22 | `contract.workspace` | project | `single_choice` (`shared`, `isolated`) | optional. Keep the current checkout or prepare a separate Git worktree per Run. |
+| 23 | `contract.validation` | project | `validation_json` | optional. Enter one JSON object or skip to preserve all settings. |
+| 24 | `workflow.future_work.max_follow_up_slices` | project | `integer_range` | optional. Only `invest` uses this limit (1–10, default 1). |
+| 25 | `contract.interview_context` | project | `contract_paths` | optional. Markdown files or directories for interview evidence. |
+| 26 | `contract.focused_test_paths` | project | `contract_paths` | optional. Test globs eligible for scope extensions. |
+| 27 | `runtime.container` | project | `container_json` | optional. Select a Compose service or running image, absolute container workdir and user. |
+| 28 | `project.advanced` | project | `advanced_json` | optional. Review paths, host aliases, package assets, extra skill roots, Recall manifests, PHPStan input, control plane, publication policy and validation reuse. |
+| 29 | `contract.approval` | project | `single_choice` (`human`, `delegated`) | optional. Who approves a task's first Contract revision. The default and the recommendation are always `human`, whatever the working tree says; the question also shows the value committed at HEAD. |
 
 Each question has `default` and `default_source` (the evidence the default comes from), plus `current` and `current_source` (what is in effect now and where it comes from). `allowed_actions` lists the answer actions the question accepts, in the order `keep`, `recommended`, `change`, `skip`: `keep` only with a current value, `recommended` unless the question is required and its default is empty, `change` always, and `skip` only for an optional question. Any other action is refused with the same message as before. The list says which actions exist, not whether a value or the resulting section is valid: a `change` value is still checked, and answers can still fail together (see [Review policy](#review-policy)). The `--next` step's `actions` are the same list with each action's value and effect.
 
@@ -60,7 +62,7 @@ In the terminal, enter a single line such as `{"prepare":["npm ci"],"pre_review"
 
 Focused pre-review commands catch mistakes early. Full acceptance still requires local verification or trusted CI on the exact candidate. For `remote_acceptance`, inspect the workflow before supplying its provider, workflow path, events and command-to-job-and-step coverage. The wizard checks the shape only. Planning checks coverage against the actual acceptance commands. The wizard cannot run commands, authorize CI or change a frozen plan.
 
-Questions 22–24 keep valid working-tree values by default. Enter a JSON array in either interface for each path list. For example, `["AGENTS.md","docs/adr"]` replaces the interview sources and `["tests/*Test.php"]` proposes a focused test pattern. An explicit `[]` clears the corresponding list. Skip to leave the setting untouched. Review test globs carefully because matching files may join approved scope without another approval. The wizard only proposes fragments for manual review.
+Questions 24–26 keep valid working-tree values by default. Enter a JSON array in either interface for each path list. For example, `["AGENTS.md","docs/adr"]` replaces the interview sources and `["tests/*Test.php"]` proposes a focused test pattern. An explicit `[]` clears the corresponding list. Skip to leave the setting untouched. Review test globs carefully because matching files may join approved scope without another approval. The wizard only proposes fragments for manual review.
 
 ### Container runtime
 
@@ -68,7 +70,7 @@ For a project with a Compose service named `app`, enter `{"service":"app","workd
 
 For advanced settings, use dotted keys from the [coverage table](configuration-coverage.md). For example, enter `{"package_skills":true,"interaction.control_plane.port":8090}` or pass that object as the `value` of a `change` answer. An explicit default pins the value. Keep, skip and the recommended empty patch leave the file alone. The special key `agents` replaces the alias map, e.g. `{"agents":{"old":{"status":"legacy_alias","maps_to":"codex"}}}`. The question shows stored overrides and defaults separately. Review and merge only the named settings. Paths need a migration plan. Verify all new inputs and local endpoints. Only a human can authorize a publication waiver with a reason or declare checks independent of Git. The committed reuse list at HEAD is shown separately because a Run uses its approved base.
 
-Adding, removing or reordering a question, or changing what one means, requires a new schema version. Version 2 changed `personal.language` from the current host session's language to your default language for every session. Version 3 adds a reviewed `map.paths` fragment for `.agent-loop/init.json` when the selected scope differs from the current setting. Version 4 adds `agent_skills.optional`. Version 5 appends the three review questions. Version 6 appends the two interaction questions. Version 7 appends the four git action questions. Version 8 includes the blind-spot tone and adds future work and Contract interviews. Version 9 adds workspace and validation. Version 10 adds the follow-up limit, interview context and focused test globs. Version 11 adds an optional container runtime question. Version 12 adds the optional advanced project settings. Version 13 appends `contract.approval`. Versions 1–12 remain readable. Conditional questions depend only on recorded evidence.
+Adding, removing or reordering a question, or changing what one means, requires a new schema version. Version 2 changed `personal.language` from the current host session's language to your default language for every session. Version 3 adds a reviewed `map.paths` fragment for `.agent-loop/init.json` when the selected scope differs from the current setting. Version 4 adds `agent_skills.optional`. Version 5 appends the three review questions. Version 6 appends the two interaction questions. Version 7 appends the four git action questions. Version 8 includes the blind-spot tone and adds future work and Contract interviews. Version 9 adds workspace and validation. Version 10 adds the follow-up limit, interview context and focused test globs. Version 11 adds an optional container runtime question. Version 12 adds the optional advanced project settings. Version 13 appends `contract.approval`. Version 14 adds the two planning questions before the blind-spot tone. Versions 1–13 remain readable. Conditional questions depend only on recorded evidence.
 
 ## Human interaction
 
@@ -197,6 +199,6 @@ After a manual edit, run `vendor/bin/agent-loop setup status`. It loads `init.js
 
 ### Project-aware planning choices
 
-The wizard presents typed choices for the review profile proposed for confirmed pure prose and for an evidence-based blind-spot review. It shows a preview and, for these choices, a command to apply the reviewed value to `.agent-loop/init.json`; commit that file for future planning. The plan reads the committed values, not local overrides. Pure prose requires inspection of the actual change: an extension alone is insufficient, and templates, commands and agent instructions do not automatically qualify. Uncertainty preserves the existing path. The new no-review recommendation is unavailable when any required reviewer is configured; the existing documentation-only exception remains unchanged.
+The wizard presents typed choices for the review profile proposed for confirmed pure prose and for an evidence-based blind-spot review. It shows a preview and, for these choices, a command to apply the reviewed value to `.agent-loop/init.json`; commit that file for future planning. The plan reads the committed values, not local overrides. Pure prose requires inspection of the actual change: an extension alone is insufficient, and templates, commands and agent instructions do not automatically qualify. Uncertainty preserves the existing path. The new no-review recommendation is unavailable when any required reviewer is configured; the existing documentation-only exception remains unchanged. Like any other `[WARN] setup config` line, a malformed `planning` section also stops the preparation of a governed Run until it is fixed.
 
 Use the existing validation question to select real focused commands; the Contract remains authoritative. A blind-spot recommendation needs a candidate-specific reason, a question and the summary and reference of any relevant finding already found. Existing `remote_acceptance` is blocking: the validation owner does not yet model a nonblocking, external-only CI handoff. Do not mark external CI as passed without evidence.

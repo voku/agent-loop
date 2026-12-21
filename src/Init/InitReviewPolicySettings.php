@@ -77,6 +77,12 @@ final readonly class InitReviewPolicySettings
     /** Stable project planning recommendation keys; absent values leave current behavior unchanged. */
     public const array PLANNING_KEYS = ['prose_review_profile', 'blindspot_policy'];
 
+    /** Every value a planning key can hold; planningProseProfiles() withholds manual while a reviewer is required. */
+    public const array PLANNING_VALUES = [
+        'prose_review_profile' => ['project_default', 'manual', 'surgical', 'standard'],
+        'blindspot_policy' => ['project_default', 'when_evidence'],
+    ];
+
     /** Where an invalid policy was read, for its diagnostic. */
     private const string COMMITTED = 'committed';
     private const string WORKING_TREE = 'working_tree';
@@ -188,7 +194,10 @@ final readonly class InitReviewPolicySettings
         foreach ($choices as $key => $value) {
             $allowed = $key === 'prose_review_profile'
                 ? ['project_default', ...$this->planningProseProfiles($commit)]
-                : ['project_default', 'when_evidence'];
+                : self::PLANNING_VALUES[$key];
+            if ($key === 'prose_review_profile' && $value === 'manual' && !in_array($value, $allowed, true)) {
+                throw new RuntimeException('PLANNING_CONFIG_INVALID: planning.prose_review_profile manual is unavailable because review.required_reviewers is configured.');
+            }
             if (!is_string($value) || !in_array($value, $allowed, true)) {
                 throw new RuntimeException('PLANNING_CONFIG_INVALID: invalid or unavailable planning choice ' . $key . '.');
             }

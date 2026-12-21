@@ -39,7 +39,7 @@ use voku\AgentMap\IO\SourceLanguage;
 final readonly class InitWizardCommand
 {
     public const string SCHEMA = 'agent-loop.setup-wizard';
-    /** Version 11 adds the container runtime (#1632); version 13 adds contract.approval. */
+    /** Version 11 adds the container runtime (#1632); version 13 adds contract.approval; version 14 the planning choices (#1974). */
     public const int VERSION = 14;
 
     /** Answers files of every version share one shape. */
@@ -92,6 +92,7 @@ final readonly class InitWizardCommand
         'checks' => 'Which declared %s scripts should be offered as Contract validation candidates?',
         'runtime.container' => 'Advanced: change the hook runtime? Enter a JSON object with %s. Omit unchanged keys.',
         'project.advanced' => 'Advanced: change individual settings as a JSON object with dotted keys. Omit unchanged settings. agents replaces the alias map (status, maps_to). Null defaults mean inherited or unset. Defaults: %s. Git-independent commands committed at HEAD: %s',
+        'planning.review_stages' => 'Review stages after applying the committed project policy: %s.',
     ];
 
     /** The review.reviewers answer that removes the key, so each profile keeps its own reviewers. */
@@ -398,7 +399,7 @@ final readonly class InitWizardCommand
                     try {
                         $planningPlan = (new InitPlanCommand($this->rootPath))->inspectPlanning($key, $value);
                         $base = sprintf('vendor/bin/agent-loop setup apply --planning-key=%s --planning-value=%s --evidence-sha256=%s --accept=planning', $key, $value, $planningPlan['evidence_sha256']);
-                        $apply = ['status' => 'supported', 'preview' => $base . ' --dry-run', 'command' => $base . ' --yes', 'instruction' => 'After applying a planning choice, rerun the wizard for any other choice so its evidence reflects the updated config.'];
+                        $apply = ['status' => 'supported', 'preview' => $base . ' --dry-run', 'command' => $base . ' --yes', 'instruction' => 'Commit .agent-loop/init.json after applying: enter reads only the committed values. Before applying another planning choice, rerun the wizard so its evidence reflects the updated config.'];
                     } catch (RuntimeException | InvalidArgumentException | JsonException $exception) {
                         $apply = ['status' => 'prerequisite_required', 'prerequisite' => $exception->getMessage()];
                     }
@@ -1578,17 +1579,17 @@ final readonly class InitWizardCommand
                 try {
                     $effective = \voku\AgentLoop\Execution\EffectiveReviewPolicy::forSelection($this->rootPath, $candidate, \voku\AgentLoop\Execution\ExecutionProfileName::from($profileName), null);
                     $stages = $effective->reviewStageIds();
-                    $prose['profile_descriptions'][$profileName] = 'Review stages after applying the committed project policy: ' . ($stages === [] ? 'none' : implode(', ', $stages)) . '.';
+                    $prose['profile_descriptions'][$profileName] = sprintf(self::PROMPT_TEMPLATES['planning.review_stages'], $stages === [] ? 'none' : implode(', ', $stages));
                 } catch (RuntimeException) {
                     $prose['profile_descriptions'][$profileName] = 'The committed review policy cannot currently be resolved; fix it before selecting a profile.';
                 }
             }
         }
         $questions[] = $prose;
-        $blindspot = $this->choiceQuestion($root, $unreadable, $head, 'planning.blindspot_policy', 'When should the planner propose an independent blind-spot review?', ['project_default', 'when_evidence'], 'project_default');
+        $blindspot = $this->choiceQuestion($root, $unreadable, $head, 'planning.blindspot_policy', 'When should the planner propose an independent blind-spot review?', InitReviewPolicySettings::PLANNING_VALUES['blindspot_policy'], 'project_default');
         $blindspot['profile_descriptions'] = [
             'project_default' => 'Keep the existing project and task review policy.',
-            'when_evidence' => 'Propose a blind-spot review when a concrete risk, recurrence or relevant finding warrants it.',
+            'when_evidence' => 'Without concrete evidence, propose the correctness review alone; add the blind-spot reviewer when a concrete risk, recurrence or relevant finding warrants it. Required reviewers and changes to safeguards keep their reviews.',
         ];
         $questions[] = $blindspot;
         foreach ([

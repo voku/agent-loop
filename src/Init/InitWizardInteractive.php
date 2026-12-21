@@ -155,7 +155,7 @@ final readonly class InitWizardInteractive
         if (isset($question['profile_descriptions'])) {
             $text .= '  ' . rtrim($this->t('options:     ')) . "\n";
             foreach ($question['profile_descriptions'] as $id => $description) {
-                $text .= sprintf("    %s (%s)\n", $this->catalog->text($description), $id);
+                $text .= sprintf("    %s (%s)\n", $this->prompt($description), $id);
             }
         } elseif (isset($question['option_details'])) {
             $text .= '  ' . rtrim($this->t('options:     ')) . "\n";

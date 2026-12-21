@@ -171,4 +171,4 @@ Report: installed host, source-backed map scope, preserved and changed configs, 
 
 ### Project-aware planning
 
-Use the wizard's typed choices for prose, focused checks and evidence-based blind-spot reviews. Inspect the actual change; uncertainty keeps the normal path. Preserve required reviews and checks. For the evidence handoff and CI limitation, see `docs/reference/setup-wizard.md`.
+Use the wizard's typed choices for prose, focused checks and evidence-based blind-spot reviews. Inspect the actual change; uncertainty keeps the normal path. Preserve required reviews and checks. When you propose a blind-spot review, put the candidate-specific reason, a question and the summary and reference of any relevant finding in the Contract goal, so the reviewer receives them. Loop has no nonblocking handoff to external CI: `remote_acceptance` blocks until its proof exists, and external CI never counts as passed without evidence.

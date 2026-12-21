@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace voku\AgentLoop\Tests;
 
 use PHPUnit\Framework\TestCase;
+use voku\AgentLoop\Init\InitConfigLoader;
 use voku\AgentLoop\Init\InitReviewPolicySettings;
 use voku\AgentLoop\Init\InitWizardCommand;
 use voku\AgentLoop\Workflow\HostFrontDoorCommand;
@@ -64,6 +65,7 @@ final class ProjectPlanningRecommendationsTest extends TestCase
             self::assertSame($original, file_get_contents($path), 'Preview never writes.');
             self::assertSame('supported', $result['changes'][0]['apply']['status']);
             self::assertStringContainsString('rerun the wizard', $result['changes'][0]['apply']['instruction']);
+            self::assertStringContainsString('Commit .agent-loop/init.json after applying: enter reads only the committed values.', $result['changes'][0]['apply']['instruction']);
             $plan = (new \voku\AgentLoop\Init\InitPlanCommand($root))->inspectPlanning('prose_review_profile', 'manual');
             $args = ['--planning-key=prose_review_profile', '--planning-value=manual', '--evidence-sha256=' . $plan['evidence_sha256'], '--accept=planning'];
             $changed = '{"version":1,"map":{"paths":["lib"]}}';
@@ -193,6 +195,14 @@ final class ProjectPlanningRecommendationsTest extends TestCase
             self::assertSame(1, substr_count($output, '"project_planning"'));
             self::assertStringContainsString('agent instructions are not automatically pure prose', $data['references']['project_planning']['instruction']);
             self::assertStringContainsString('if uncertain, keep the normal path', $data['references']['project_planning']['instruction']);
+            self::assertStringContainsString('without concrete evidence propose the correctness review alone', $data['references']['project_planning']['instruction']);
+            self::assertStringContainsString('with evidence add the blind-spot reviewer', $data['references']['project_planning']['instruction']);
+            self::assertStringContainsString('a change to what a safeguard enforces keeps both reviews', $data['references']['project_planning']['instruction']);
+            self::assertStringContainsString('Never remove a required reviewer', $data['references']['project_planning']['instruction']);
+            self::assertStringContainsString('--reviewers replaces a configured review.reviewers list', $data['references']['project_planning']['instruction']);
+            self::assertStringContainsString("Under delegated approval select only prose_review_profile without the developer's word.", $data['references']['project_planning']['instruction']);
+            self::assertStringContainsString('project_default proposes nothing', $data['references']['project_planning']['instruction']);
+            self::assertStringContainsString('workflow execution-profile <task-id> --profile <profile> [--reviewers <id,...>] --by <actor>', $data['references']['project_planning']['instruction']);
 
             ob_start();
             try {
@@ -209,5 +219,112 @@ final class ProjectPlanningRecommendationsTest extends TestCase
         } finally {
             exec('rm -rf ' . escapeshellarg($root));
         }
+    }
+
+    public function testSetupReportsAMalformedPlanningSectionAndStaysSilentForAValidOne(): void
+    {
+        $warnings = static fn (string $config): array => (new InitConfigLoader(sys_get_temp_dir()))->load('init.json', $config)['warnings'];
+
+        self::assertSame(['[WARN] setup config: planning must be an object'], $warnings('{"planning":["manual"]}'));
+        self::assertSame(['[WARN] setup config: planning has unknown setting prose_review_profil; expected prose_review_profile, blindspot_policy'], $warnings('{"planning":{"prose_review_profil":"manual"}}'));
+        self::assertSame(
+            [
+                '[WARN] setup config: planning.prose_review_profile must be project_default, manual, surgical or standard',
+                '[WARN] setup config: planning.blindspot_policy must be project_default or when_evidence',
+            ],
+            $warnings('{"planning":{"prose_review_profile":true,"blindspot_policy":"never"}}'),
+        );
+        self::assertSame([], $warnings('{"planning":{"prose_review_profile":"manual","blindspot_policy":"when_evidence"}}'));
+        self::assertSame([], $warnings('{}'));
+
+        $root = $this->project('{"planning":{"blindspot_policy":"never"}}');
+        try {
+            [, $stdout, $stderr] = $this->cli($root, ['setup', 'status']);
+            self::assertStringContainsString('[WARN] setup config: planning.blindspot_policy must be project_default or when_evidence', $stdout . $stderr);
+        } finally {
+            exec('rm -rf ' . escapeshellarg($root));
+        }
+    }
+
+    public function testEnterNamesTheRequiredReviewerThatMakesManualUnavailableAndWarnsOnce(): void
+    {
+        $root = $this->project('{"planning":{"prose_review_profile":"manual"},"review":{"required_reviewers":["correctness"]}}');
+        try {
+            [, $stdout] = $this->cli($root, ['enter', 'PLAN-1', '--format=json']);
+            $data = json_decode($stdout, true, 512, JSON_THROW_ON_ERROR);
+            self::assertArrayNotHasKey('project_planning', $data['references']);
+            $messages = array_column($data['warnings'], 'message', 'code');
+            self::assertStringContainsString('manual is unavailable because review.required_reviewers is configured', $messages['enter.planning_unavailable']);
+
+            [, $text] = $this->cli($root, ['enter', 'PLAN-1']);
+            self::assertStringContainsString("\n[WARN] Committed planning recommendations are unavailable:", $text);
+            self::assertStringNotContainsString('[WARN] [WARN]', $text);
+        } finally {
+            exec('rm -rf ' . escapeshellarg($root));
+        }
+    }
+
+    public function testAGermanProjectReadsThePlanningChoicesAndTheAdviceInGerman(): void
+    {
+        $root = $this->project('{"prompting":{"language":"de"},"planning":{"blindspot_policy":"when_evidence"}}');
+        try {
+            [$exit, , $wizard] = $this->cli($root, ['setup', 'wizard', '--interactive'], str_repeat("\n", 40));
+            self::assertSame(0, $exit, $wizard);
+            foreach ([
+                'Bestehende Review-Richtlinie für Projekt und Aufgabe beibehalten. (project_default)',
+                'Keine Loop-Review-Runde, nur wenn kein verpflichtender Reviewer konfiguriert ist. (manual)',
+                'Review-Stufen nach Anwendung der committeten Projektrichtlinie: review. (surgical)',
+                'Review-Stufen nach Anwendung der committeten Projektrichtlinie: correctness-review, blindspot-review. (standard)',
+                'Ohne konkreten Anlass nur das Correctness-Review vorschlagen; den Blind-Spot-Reviewer ergänzen, wenn',
+            ] as $line) {
+                self::assertStringContainsString($line, $wizard);
+            }
+
+            [, $text] = $this->cli($root, ['enter', 'PLAN-1']);
+            self::assertMatchesRegularExpression('/^Planungsempfehlungen des Projekts \(nur Empfehlung; committet in [0-9a-f]{40}\):$/m', $text);
+            self::assertStringContainsString('  Nur eine Empfehlung: Stufe die Aufgabe anhand der tatsächlichen Änderungen ein', $text);
+            self::assertStringNotContainsString('Advisory only: classify', $text);
+        } finally {
+            exec('rm -rf ' . escapeshellarg($root));
+        }
+    }
+
+    /** A committed one-class PHP project with this init.json. */
+    private function project(string $config): string
+    {
+        $root = sys_get_temp_dir() . '/loop-planning-' . bin2hex(random_bytes(6));
+        mkdir($root . '/.agent-loop', 0o775, true);
+        mkdir($root . '/src');
+        file_put_contents($root . '/.agent-loop/init.json', $config);
+        file_put_contents($root . '/composer.json', '{"autoload":{"psr-4":{"App\\\\":"src/"}}}');
+        file_put_contents($root . '/src/Foo.php', "<?php\nfinal class Foo {}\n");
+        $git = 'git -C ' . escapeshellarg($root);
+        exec($git . ' init -q && ' . $git . ' add . && ' . $git . ' -c user.name=Tests -c user.email=tests@example.test commit -qm initial', $output, $status);
+        self::assertSame(0, $status);
+
+        return $root;
+    }
+
+    /**
+     * @param list<string> $arguments
+     *
+     * @return array{int, string, string}
+     */
+    private function cli(string $root, array $arguments, string $input = ''): array
+    {
+        $environment = array_diff_key(getenv(), array_flip(['AGENT_LOOP_HOST_SESSION_ID', 'CLAUDE_CODE_SESSION_ID']));
+        $environment['AGENT_LOOP_INTERACTION_DIR'] = $root . '/.preferences';
+        $errors = tempnam(sys_get_temp_dir(), 'loop-planning-');
+        $process = proc_open([PHP_BINARY, dirname(__DIR__) . '/bin/agent-loop', ...$arguments], [['pipe', 'r'], ['pipe', 'w'], ['file', $errors, 'w']], $pipes, $root, $environment);
+        self::assertIsResource($process);
+        fwrite($pipes[0], $input);
+        fclose($pipes[0]);
+        $stdout = (string) stream_get_contents($pipes[1]);
+        fclose($pipes[1]);
+        $exit = proc_close($process);
+        $stderr = (string) file_get_contents($errors);
+        unlink($errors);
+
+        return [$exit, $stdout, $stderr];
     }
 }

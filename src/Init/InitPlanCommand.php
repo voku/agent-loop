@@ -118,7 +118,7 @@ final readonly class InitPlanCommand
         $review = new InitReviewPolicySettings($this->rootPath);
         $allowed = $key === 'prose_review_profile'
             ? ['project_default', ...$review->planningProseProfiles($head)]
-            : ['project_default', 'when_evidence'];
+            : InitReviewPolicySettings::PLANNING_VALUES[$key];
         $path = $this->rootPath . '/.agent-loop/init.json';
         if (is_link($path) || !is_file($path) || filesize($path) > 1048576) {
             throw new RuntimeException('An existing regular bounded init.json is required.');
