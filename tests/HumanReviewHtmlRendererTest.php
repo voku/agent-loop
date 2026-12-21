@@ -158,11 +158,17 @@ final class HumanReviewHtmlRendererTest extends TestCase
         self::assertStringContainsString('<span class="badge changes_required">changes_required</span></div><p class="meta">attempt 1 · on an earlier candidate</p><p>Wrong limit.</p></div>', $with);
         self::assertStringContainsString('<h3>architecture-review</h3><p class="empty">No result recorded.</p></div>', $with);
         self::assertStringContainsString(
-            '<h3>Findings</h3><ul><li><span class="badge fail">FAIL</span> <code>B1</code> LIMIT must be &lt;b&gt;20&lt;/b&gt;.'
+            '<h3>Stage findings</h3><ul><li data-finding data-severity="fail"><span class="badge fail">FAIL</span> <code>B1</code> LIMIT must be &lt;b&gt;20&lt;/b&gt;.'
             . ' <span class="meta">src/Foo.php:3, src/Bar.php</span> <span class="meta">(attempt 1, changes_required)</span></li>'
-            . '<li><span class="badge info">INFO</span> <code>B2</code> Name the constant.</li></ul></div>',
+            . '<li data-finding data-severity="info"><span class="badge info">INFO</span> <code>B2</code> Name the constant.</li></ul></div>',
             $with,
         );
+        // The counter covers the audit finding and both stage findings; the hotspot totals stay those of the audit.
+        self::assertStringContainsString('<span class="meta" data-result-count>1 findings visible</span>', $without);
+        self::assertStringContainsString('<span class="meta" data-result-count>3 findings visible</span>', $with);
+        self::assertSame(3, substr_count($with, ' data-finding '));
+        self::assertStringContainsString('<h2>Review hotspots</h2><span class="meta">0 fail · 1 warn</span>', $without);
+        self::assertStringContainsString('<h2>Review hotspots</h2><span class="meta">0 fail · 1 warn</span>', $with);
         self::assertStringNotContainsString('<script>alert("summary")</script>', $with);
         self::assertStringNotContainsString('<img src=x onerror=alert(2)>', $with);
 
@@ -174,7 +180,8 @@ final class HumanReviewHtmlRendererTest extends TestCase
             '<p class="meta">Versuch 2 · auf dem akzeptierten Kandidaten</p>',
             '<h3>Beobachtungen</h3>',
             '<span class="meta">(Versuch 1)</span>',
-            '<h3>Befunde</h3>',
+            '<h3>Stage-Befunde</h3>',
+            '<span class="meta" data-result-count>3 Befunde sichtbar</span>',
             '<span class="meta">(Versuch 1, changes_required)</span>',
             '<p class="empty">Kein Ergebnis festgehalten.</p>',
         ] as $text) {

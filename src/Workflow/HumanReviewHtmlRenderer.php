@@ -160,7 +160,8 @@ final readonly class HumanReviewHtmlRenderer
             ? $this->patchHtml($diff)
             : '<div class="section-body"><p class="callout">' . self::escape($this->unavailableReason($diff) ?? $this->t('Git diff unavailable.')) . '</p></div>';
 
-        $findingCount = count($findings);
+        // review.js filters and counts the stage findings too; the fail/warn totals below stay those of the audit.
+        $findingCount = count($findings) + self::shownStageFindings($reviewStages);
         $changedCount = count($changedFiles);
         $failCount = count(array_filter($findings, static fn (array $finding): bool => $finding['severity'] === 'FAIL'));
         $warnCount = count(array_filter($findings, static fn (array $finding): bool => $finding['severity'] === 'WARN'));
@@ -345,11 +346,12 @@ final readonly class HumanReviewHtmlRenderer
                 $html .= '</ul>';
             }
             if (($stage['findings'] ?? []) !== []) {
-                $html .= '<h3>' . self::escape($this->t('Findings')) . '</h3><ul>';
+                $html .= '<h3>' . self::escape($this->t('Stage findings')) . '</h3><ul>';
                 foreach ($stage['findings'] as $entry) {
                     $finding = $entry['finding'];
                     // A finding of an earlier attempt names that attempt's outcome: a FAIL there blocked an earlier candidate.
-                    $html .= '<li>' . self::badge($finding['severity'], $finding['severity']) . ' <code>' . $text($finding['id']) . '</code> ' . $text($finding['message'])
+                    $html .= '<li data-finding data-severity="' . self::escape(self::statusClass($finding['severity'])) . '">'
+                        . self::badge($finding['severity'], $finding['severity']) . ' <code>' . $text($finding['id']) . '</code> ' . $text($finding['message'])
                         . ($finding['evidence'] === [] ? '' : ' <span class="meta">' . $text(implode(', ', $finding['evidence'])) . '</span>')
                         . ($entry['attempt'] === $stage['attempt'] ? '' : ' <span class="meta">'
                             . self::escape(sprintf($this->t('(attempt %d, %s)'), $entry['attempt'], $entry['outcome'])) . '</span>')
@@ -361,6 +363,21 @@ final readonly class HumanReviewHtmlRenderer
         }
 
         return $html . '</div>';
+    }
+
+    /**
+     * The findings reviewerResults() prints; it prints none for a stage without an outcome.
+     *
+     * @param list<ReviewStage> $stages
+     */
+    private static function shownStageFindings(array $stages): int
+    {
+        $count = 0;
+        foreach ($stages as $stage) {
+            $count += $stage['outcome'] === null ? 0 : count($stage['findings'] ?? []);
+        }
+
+        return $count;
     }
 
     /** @param list<array{command:string,status:string,source:string,executed_at:?string,reused:bool}> $validation */

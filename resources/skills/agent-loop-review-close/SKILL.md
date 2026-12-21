@@ -21,7 +21,7 @@ For a governed task, resolve current state first:
 vendor/bin/agent-loop workflow status <task-id> --format=json
 ```
 
-1. **Review Correctness & Blindspots:**
+1. **Review Correctness & Blindspots:** when every pipeline review stage passed on the accepted candidate, that is the review: do not run `review code` or review the diff again, and go to step 2, where `finish` prepares the blind-spot report itself. Otherwise run:
    ```bash
    vendor/bin/agent-loop review code <task-id>
    vendor/bin/agent-loop review blindspots <task-id>
@@ -66,7 +66,7 @@ vendor/bin/agent-loop workflow close TASK-1 --status done --accept-risk
 
 ### Good
 ```bash
-# Governed review and finish loop
+# Governed review and finish loop when no pipeline review passed
 vendor/bin/agent-loop review code TASK-1
 vendor/bin/agent-loop review blindspots TASK-1
 vendor/bin/agent-loop finish TASK-1
